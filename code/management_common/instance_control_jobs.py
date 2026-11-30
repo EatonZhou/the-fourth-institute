@@ -44,14 +44,24 @@ def command(action, *, name=None, current=""):
         args += ["--name", name]
     if current:
         args += ["--current", current]
+    return _controller_result(args, 'Instance controller returned no valid result', 'Instance operation failed')
+
+
+def submit_area_move(name: str, area: str, target: str) -> dict:
+    script = Path(__file__).resolve().parents[1] / 'scripts/tfi_move_area.py'
+    args = [sys.executable, str(script), 'submit', '--name', name, '--area', area, '--target', target]
+    return _controller_result(args, 'Area move controller returned no valid result', 'Area move failed')
+
+
+def _controller_result(args, invalid_result, failure):
     result = subprocess.run(args, env=supervisor_environment(), capture_output=True,
-                            text=True, timeout=135)
+                            text=True, encoding="utf-8", timeout=135)
     try:
         value = json.loads(result.stdout)
     except ValueError:
-        raise RuntimeError("Instance controller returned no valid result") from None
+        raise RuntimeError(invalid_result) from None
     if result.returncode:
-        raise ValueError(value.get("error", "Instance operation failed"))
+        raise ValueError(value.get("error", failure))
     return value
 
 

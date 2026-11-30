@@ -23,6 +23,19 @@ from management_portal import permission_system
 from management_portal.notifications import AsyncNotificationFanout, NotificationHub
 
 
+async def _buffered_http(request):
+    # Synchronous assertions consume the response in the request's event loop.
+    # Streaming tests below retain the original iterator and its live loop.
+    response = await asgi.portal_http(request)
+    if not hasattr(response, 'body_iterator'):
+        return response
+    body = await _response_body(response)
+    async def chunks():
+        yield body
+    response.body_iterator = chunks()
+    return response
+
+
 def _browser_request(path, *, username="alice", headers=None, **kwargs):
     resolver = {"fixture-session": username}.get
     app = SimpleNamespace(state=SimpleNamespace(resolve_browser_session=resolver))
@@ -56,29 +69,33 @@ def test_bridge_reports_separate_queue_and_handler_timing(custom_executor, handl
         ticks = iter([10.0, 12.0, 12.25])
         app = SimpleNamespace(state=SimpleNamespace(http_handler_executor=executor))
 
-        def handler(request, body):
+        def handler(request, body, stream):
             assert request.url.path == '/api/timing-probe'
             assert http_timing.timed_call('portal_conv_identity', lambda: 'authorized') == 'authorized'
             if handler_error:
                 raise RuntimeError('private-handler-detail')
-            capture = asgi._ResponseCapture()
-            capture.write(b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Contract: preserved\r\n\r\n{"ok":true}')
-            capture.finish()
-            return capture
+            stream.status = 200
+            stream.headers = [(b'content-type', b'application/json'), (b'x-contract', b'preserved')]
+            stream.start()
+            stream.write(b'{"ok":true}')
 
         try:
             with mock.patch.object(asgi, 'time', SimpleNamespace(perf_counter=lambda: next(ticks))), \
                  mock.patch.object(http_timing, 'perf_counter', side_effect=[20.0, 20.125]), \
                  mock.patch.object(asgi, '_run_sync_handler', side_effect=handler):
                 response = await asgi.portal_http(_request('/api/timing-probe', app=app))
-            assert response.headers['server-timing'] == 'portal_queue;dur=2000.000, portal_conv_identity;dur=125.000, portal_handler;dur=250.000'
+                if not handler_error:
+                    result = await _response_body(response)
+            assert response.headers['server-timing'].startswith('portal_queue;dur=2000.000, portal_conv_identity;dur=125.000')
+            if handler_error:
+                assert 'portal_handler;dur=250.000' in response.headers['server-timing']
             if handler_error:
                 assert response.status_code == 500
                 assert b'private-handler-detail' not in response.body
             else:
                 assert response.status_code == 200
                 assert response.headers['x-contract'] == 'preserved'
-                assert json.loads(await _response_body(response)) == {'ok': True}
+                assert json.loads(result) == {'ok': True}
         finally:
             if executor:
                 executor.shutdown(wait=True)
@@ -153,13 +170,11 @@ def test_asgi_errors_use_portal_json_contract():
             assert payload["message"] == payload["error"]
             assert payload["http_status"] == status
 
+        response = await asgi.portal_http(_request("/api/unknown", method="BREW"))
+        assert response.status_code == 405
+        assert json.loads(await _response_body(response))["code"] == "operation.method_not_allowed"
+
     asyncio.run(exercise())
-    capture = asgi._run_sync_handler(_request("/api/unknown", method="BREW"), io.BytesIO())
-    try:
-        assert capture.status == 405
-        assert json.loads(capture.body.read())["code"] == "operation.method_not_allowed"
-    finally:
-        capture.body.close()
 
 
 def test_instruction_execution_continues_while_http_handlers_are_busy():
@@ -217,19 +232,27 @@ def test_asgi_bridge_preserves_json_response_contracts(subtests, isolated_portal
             while not started.is_set():
                 await asyncio.sleep(0.001)
             payload = b'completed response' * 40000
-            body = io.BytesIO(payload)
-            chunks = asgi._body_chunks(body)
+            stream = asgi._ResponseStream(loop)
+            def produce():
+                stream.start()
+                stream.write(payload)
+                stream.finish()
+            writer = threading.Thread(target=produce)
+            writer.start()
+            chunks = stream.chunks()
             try:
                 first = await asyncio.wait_for(anext(chunks), timeout=1)
                 assert first == payload[:256 * 1024]
                 assert not busy.done()
                 remainder = b''.join([chunk async for chunk in chunks])
                 assert first + remainder == payload
-                assert body.closed
+                assert stream.closed.is_set()
             finally:
                 release.set()
                 await busy
                 await chunks.aclose()
+                writer.join(timeout=2)
+                assert not writer.is_alive()
         asyncio.run(saturated_handlers())
     with subtests.test(contract='http_handlers_use_their_bounded_executor'), isolated_portal_case():
         async def isolated_handler_pool():
@@ -271,7 +294,7 @@ def test_asgi_bridge_preserves_json_response_contracts(subtests, isolated_portal
     with subtests.test(contract='test_asgi_bridge_preserves_json_response'), isolated_portal_case() as case_path:
         request = _request('/api/health')
         with mock.patch.object(http_overview, '_portal_health_payload', return_value={'ok': True, 'transport': 'asgi'}):
-            response = asyncio.run(asgi.portal_http(request))
+            response = asyncio.run(_buffered_http(request))
             body = asyncio.run(_response_body(response))
         assert response.status_code == 200
         assert response.headers['content-type'] == 'application/json; charset=utf-8'
@@ -279,19 +302,19 @@ def test_asgi_bridge_preserves_json_response_contracts(subtests, isolated_portal
     with subtests.test(contract='test_asgi_bridge_preserves_head_authentication_without_a_body'), isolated_portal_case() as case_path:
         request = _request('/', method='HEAD')
         with mock.patch.object(http_auth, '_check_session', return_value=False):
-            response = asyncio.run(asgi.portal_http(request))
+            response = asyncio.run(_buffered_http(request))
             body = asyncio.run(_response_body(response))
         assert response.status_code == 302
         assert response.headers['location'] == '/login'
         assert 'last-modified' not in response.headers
         assert body == b''
     with subtests.test(contract='test_login_static_dependencies_are_available_without_a_session'), isolated_portal_case() as case_path:
-        login_response = asyncio.run(asgi.portal_http(_request('/login')))
+        login_response = asyncio.run(_buffered_http(_request('/login')))
         login_body = asyncio.run(_response_body(login_response)).decode('utf-8')
         asset_paths = {path for path in re.findall('(?:href|src)="([^"]+)"', login_body) if path.startswith('/static/')}
         assert asset_paths
         for path in asset_paths:
-            response = asyncio.run(asgi.portal_http(_request(path)))
+            response = asyncio.run(_buffered_http(_request(path)))
             asyncio.run(_response_body(response))
             assert response.status_code == 200, path
             assert not response.headers['content-type'].startswith('text/html'), path
@@ -373,7 +396,7 @@ def test_usage_routes_use_authenticated_actor(subtests, isolated_portal_case):
                     web_read_caches.agent_status_backend, "get_token_usage_summary", return_value=snapshot,
                 ) as usage:
                     request = _browser_request(path, method=method, username="alice" if authenticated else None)
-                    response = asyncio.run(asgi.portal_http(request))
+                    response = asyncio.run(_buffered_http(request))
                     body = asyncio.run(_response_body(response))
 
                 if authenticated:
@@ -398,7 +421,7 @@ def test_asgi_bridge_preserves_proxy_validated_scheme_for_origin_checks_contract
             payload = json.dumps({'device_id': 'device', 'session_id': 'session'}).encode()
             request = _request('/api/terminal/start', method='POST', body=payload)
             request.scope.update({'scheme': 'https', 'client': ('192.168.125.167', 54321), 'headers': [(b'host', b'192.168.115.204'), (b'origin', b'https://192.168.115.204'), (b'x-forwarded-proto', b'https'), (b'content-type', b'application/json'), (b'content-length', str(len(payload)).encode())]})
-            response = asyncio.run(asgi.portal_http(request))
+            response = asyncio.run(_buffered_http(request))
             body = asyncio.run(_response_body(response))
             assert response.status_code == 200
             assert json.loads(body) == {'ok': True}
@@ -406,7 +429,7 @@ def test_asgi_bridge_preserves_proxy_validated_scheme_for_origin_checks_contract
         with monkeypatch.context() as monkeypatch:
             monkeypatch.setattr(asgi, 'MAX_REQUEST_BODY_BYTES', 4)
             request = _request('/login', method='POST', body=b'12345')
-            response = asyncio.run(asgi.portal_http(request))
+            response = asyncio.run(_buffered_http(request))
             assert response.status_code == 413
 
 
@@ -709,11 +732,11 @@ def test_asgi_lifespan_owns_background_services(isolated_portal_case):
         installed = {'web.lifespan': (('wall', with_stop), ('test_framework', without_stop))}
         # Other hooks keep the installed features: the Web instruction kernel the
         # lifespan may start needs the features' instruction handlers.
-        real_contributions = asgi.portal_features.contributions
+        real_contributions = asgi.contributions
 
         async def exercise() -> None:
             with mock.patch.object(asgi, 'close_notifications') as close, mock.patch.object(
-                    asgi.portal_features, 'contributions',
+                    asgi, 'contributions',
                     lambda hook: installed[hook] if hook in installed else real_contributions(hook)):
                 async with asgi.lifespan(asgi.app):
                     with_stop.assert_called_once_with()

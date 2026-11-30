@@ -19,7 +19,6 @@ from types import SimpleNamespace
 from typing import AsyncIterator, Awaitable, Callable
 
 from starlette.applications import Starlette
-from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
@@ -54,65 +53,97 @@ def _json_error(status: int, message: str, **fields: object) -> JSONResponse:
     return JSONResponse(normalize_json_error(status, {"error": message, **fields}), status_code=status)
 
 
-class _ResponseCapture:
-    def __init__(self) -> None:
+class _ResponseStream:
+    """Bounded bridge from a synchronous writer to an ASGI body consumer."""
+
+    def __init__(self, loop):
+        self.loop = loop
         self.status = 500
-        self.headers: list[tuple[bytes, bytes]] = []
-        self.body = tempfile.SpooledTemporaryFile(max_size=SPOOL_MEMORY_BYTES)
-        self._header = bytearray()
-        self._headers_complete = False
+        self.headers = []
+        self.ready = loop.create_future()
+        self.queue = asyncio.Queue(maxsize=4)
+        self.closed = threading.Event()
+        self.started = False
 
-    def write(self, data: bytes) -> int:
-        payload = bytes(data)
-        if self._headers_complete:
-            return self.body.write(payload)
-        self._header.extend(payload)
-        boundary = self._header.find(b"\r\n\r\n")
-        if boundary < 0:
-            if len(self._header) > 64 * 1024:
-                raise RuntimeError("Portal response headers exceed 64 KiB")
-            return len(payload)
-        raw_headers = bytes(self._header[:boundary])
-        body = bytes(self._header[boundary + 4 :])
-        self._header.clear()
-        lines = raw_headers.split(b"\r\n")
-        try:
-            self.status = int(lines[0].split(b" ", 2)[1])
-        except (IndexError, ValueError) as exc:
-            raise RuntimeError("Portal returned an invalid HTTP status line") from exc
-        for line in lines[1:]:
-            name, separator, value = line.partition(b":")
-            if not separator:
-                continue
-            if name.lower() in {b"connection", b"transfer-encoding"}:
-                continue
-            self.headers.append((name.strip().lower(), value.strip()))
-        self._headers_complete = True
-        if body:
-            self.body.write(body)
-        return len(payload)
+    def start(self):
+        self.started = True
+        self.loop.call_soon_threadsafe(self.ready.set_result, None)
 
-    def flush(self) -> None:
+    def _put(self, value):
+        if self.closed.is_set():
+            raise BrokenPipeError("HTTP consumer disconnected")
+        pending = asyncio.run_coroutine_threadsafe(self.queue.put(value), self.loop)
+        while True:
+            try:
+                return pending.result(timeout=0.1)
+            except FutureTimeoutError:
+                if self.closed.is_set():
+                    pending.cancel()
+                    raise BrokenPipeError("HTTP consumer disconnected") from None
+
+    def write(self, data):
+        if not self.started:
+            raise RuntimeError("Response body precedes headers")
+        for offset in range(0, len(data), 256 * 1024):
+            self._put(bytes(data[offset:offset + 256 * 1024]))
+        return len(data)
+
+    def flush(self):
         return None
 
-    def finish(self) -> None:
-        if not self._headers_complete:
-            raise RuntimeError("Portal handler completed without an HTTP response")
-        self.body.seek(0)
+    def finish(self, error=None):
+        if not self.started:
+            error = error or RuntimeError("Portal handler completed without an HTTP response")
+            self.loop.call_soon_threadsafe(self.ready.set_exception, error)
+        elif not self.closed.is_set():
+            try:
+                self._put(error)
+            except BrokenPipeError:
+                pass
+
+    async def chunks(self):
+        try:
+            while True:
+                chunk = await self.queue.get()
+                if chunk is None:
+                    return
+                if isinstance(chunk, BaseException):
+                    raise chunk
+                yield chunk
+        finally:
+            self.closed.set()
 
 
-async def _body_chunks(stream) -> AsyncIterator[bytes]:
-    try:
-        while True:
-            # A completed response must not queue behind blocking domain RPCs
-            # in asyncio's handler executor. Starlette's response I/O workers
-            # have an independent, bounded capacity and retain backpressure.
-            chunk = await run_in_threadpool(stream.read, 256 * 1024)
-            if not chunk:
-                return
-            yield chunk
-    finally:
-        stream.close()
+class _ASGIHandler(portal.Handler):
+    """Adapt the existing request dispatcher without serializing HTTP headers."""
+
+    def send_response_only(self, code, message=None):
+        if self.wfile.started:
+            raise RuntimeError("Cannot replace a started HTTP response")
+        self.wfile.status = int(code)
+
+    def send_header(self, keyword, value):
+        if keyword.lower() not in {"connection", "transfer-encoding"}:
+            self.wfile.headers.append((keyword.lower().encode("latin-1"), str(value).encode("latin-1")))
+            if sum(len(k) + len(v) + 4 for k, v in self.wfile.headers) > 64 * 1024:
+                raise RuntimeError("Portal response headers exceed 64 KiB")
+
+    def end_headers(self):
+        self.wfile.start()
+
+
+class _BridgeResponse(StreamingResponse):
+    def __init__(self, stream):
+        super().__init__(stream.chunks(), status_code=stream.status)
+        self.raw_headers = stream.headers
+        self.stream = stream
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            # Also covers disconnect before the body's first iteration.
+            self.stream.closed.set()
 
 
 def _request_headers(request: Request) -> Message:
@@ -125,28 +156,37 @@ def _request_headers(request: Request) -> Message:
     return headers
 
 
-def _run_sync_handler(
-    request: Request,
-    body,
-) -> _ResponseCapture:
-    capture = _ResponseCapture()
-    handler = portal.Handler.__new__(portal.Handler)
+def _http_request(request: Request):
+    """One transport adapter and identity observation per ASGI request."""
+    adapter = getattr(request.state, "portal_http_request", None)
+    if adapter is None:
+        client = request.client or SimpleNamespace(host="127.0.0.1", port=0)
+        adapter = SimpleNamespace(
+            headers=_request_headers(request),
+            _asgi_request_scheme=request.url.scheme,
+            client_address=(str(client.host), int(client.port or 0)),
+        )
+        state = getattr(request.scope.get("app"), "state", None)
+        http_auth.bind_request_identity(adapter, getattr(state, "resolve_browser_session", None))
+        request.state.portal_http_request = adapter
+    return adapter
+
+
+def _run_sync_handler(request: Request, body, stream) -> None:
+    handler = _ASGIHandler.__new__(_ASGIHandler)
     handler.command = request.method.upper()
-    handler.path = request.url.path + (
-        f"?{request.url.query}" if request.url.query else ""
-    )
+    handler.path = request.url.path + (f"?{request.url.query}" if request.url.query else "")
     handler.request_version = "HTTP/1.1"
     handler.requestline = f"{handler.command} {handler.path} HTTP/1.1"
     handler.close_connection = True
     handler.directory = str(portal.ROOT)
-    handler.headers = _request_headers(request)
-    app_state = getattr(request.scope.get("app"), "state", None)
-    http_auth.bind_request_identity(handler, getattr(app_state, "resolve_browser_session", None))
+    adapter = _http_request(request)
+    handler.headers = adapter.headers
+    handler.request_identity = adapter.request_identity
     handler.rfile = body
-    handler.wfile = capture
-    client = request.client or SimpleNamespace(host="127.0.0.1", port=0)
-    handler.client_address = (str(client.host), int(client.port or 0))
-    handler._asgi_request_scheme = request.url.scheme
+    handler.wfile = stream
+    handler.client_address = adapter.client_address
+    handler._asgi_request_scheme = adapter._asgi_request_scheme
     server_host, server_port = request.scope.get("server") or ("127.0.0.1", 0)
     handler.server = SimpleNamespace(server_address=(server_host, int(server_port or 0)))
     method = getattr(handler, f"do_{handler.command}", None)
@@ -157,59 +197,57 @@ def _run_sync_handler(
             handler.send_error(405, "Method Not Allowed")
     else:
         method()
-    capture.finish()
-    return capture
 
 
-async def portal_http(request: Request) -> StreamingResponse:
+async def portal_http(request: Request) -> Response:
     body = tempfile.SpooledTemporaryFile(max_size=SPOOL_MEMORY_BYTES)
-    total = 0
+    stream = _ResponseStream(asyncio.get_running_loop())
+    work = None
     timings = {}
 
     def execute():
         started = time.perf_counter()
         timings["portal_queue"] = (started - submitted) * 1000
+        error = None
         try:
             with capture_timings(timings):
-                return _run_sync_handler(request, body)
+                _run_sync_handler(request, body, stream)
+        except BaseException as exc:
+            error = exc
         finally:
-            # Wall time includes domain RPC/cache waits, not just CPU work.
-            # It excludes receiving the request and streaming the response.
+            body.close()
             timings["portal_handler"] = (time.perf_counter() - started) * 1000
+            stream.finish(error)
 
     def timing_header():
-        return ", ".join(f"{name};dur={duration:.3f}" for name, duration in timings.items())
+        # Handler wall time is final only if it already ended. For an open
+        # stream, report just queue/domain timings known when headers arrive.
+        return ", ".join(f"{name};dur={duration:.3f}" for name, duration in tuple(timings.items()))
 
     try:
+        total = 0
         async for chunk in request.stream():
             total += len(chunk)
             if total > MAX_REQUEST_BODY_BYTES:
-                body.close()
                 return _json_error(413, f"request body exceeds {MAX_REQUEST_BODY_BYTES // (1024 * 1024)} MiB")
             body.write(chunk)
         body.seek(0)
-        app = request.scope.get("app")
-        handler_executor = getattr(
-            getattr(app, "state", None),
-            "http_handler_executor",
-            None,
-        )
+        state = getattr(request.scope.get("app"), "state", None)
+        executor = getattr(state, "http_handler_executor", None)
         if request.method in {"GET", "HEAD"} and request.url.path.startswith("/static/"):
-            # Slow domain RPCs must not starve the scripts/styles needed to show
-            # their error or recovery UI. Keep the existing handler and its
-            # routing/authorization rules; only isolate the bounded I/O capacity.
-            handler_executor = getattr(
-                getattr(app, "state", None), "static_handler_executor", None,
-            ) or handler_executor
+            executor = getattr(state, "static_handler_executor", None) or executor
         submitted = time.perf_counter()
-        if handler_executor is None:
-            capture = await asyncio.to_thread(execute)
-        else:
-            capture = await asyncio.get_running_loop().run_in_executor(
-                handler_executor,
-                execute,
-            )
+        work = asyncio.get_running_loop().run_in_executor(executor, execute)
+        try:
+            await asyncio.shield(stream.ready)
+        except asyncio.CancelledError:
+            stream.closed.set()
+            # The worker retains the request body until it finishes. Observe
+            # a possible later header failure without resending the operation.
+            stream.ready.add_done_callback(lambda ready: ready.exception())
+            raise
     except Exception as exc:
+        stream.closed.set()
         if http_responses._is_json_api_path(request.url.path):
             status, payload = exception_http_error(exc)
             response = JSONResponse(payload, status_code=status)
@@ -218,13 +256,9 @@ async def portal_http(request: Request) -> StreamingResponse:
             return response
         raise
     finally:
-        if not body.closed:
+        if work is None:
             body.close()
-    response = StreamingResponse(
-        _body_chunks(capture.body),
-        status_code=capture.status,
-    )
-    response.raw_headers = capture.headers
+    response = _BridgeResponse(stream)
     response.headers.append("server-timing", timing_header())
     return response
 
@@ -277,7 +311,7 @@ def _event_subscription_predicate(request: Request, domains: set[str]):
 async def portal_events(request: Request):
     try:
         actor = await asyncio.to_thread(http_auth._get_page_api_actor,
-                                       SimpleNamespace(headers=_request_headers(request)))
+                                       _http_request(request))
     except PermissionError as exc:
         return _json_error(403, str(exc))
     except Exception as exc:
@@ -394,7 +428,7 @@ def _instruction_principal(request: Request) -> tuple[str, str]:
     the bearer token Portal issued to the Resident.
     """
 
-    handler = SimpleNamespace(headers=_request_headers(request))
+    handler = _http_request(request)
     identity = http_auth._get_agent_api_auth(handler, scope="instructions")
     if identity is None:
         return "", ""
@@ -413,8 +447,7 @@ def _execution_id(request: Request, entry: str) -> str:
 
 
 def _same_origin(request: Request) -> bool:
-    handler = SimpleNamespace(headers=_request_headers(request), _asgi_request_scheme=request.url.scheme)
-    return bool(http_auth._same_origin_request(handler))
+    return bool(http_auth._same_origin_request(_http_request(request)))
 
 
 async def tool_settings_api(request: Request):

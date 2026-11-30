@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import pytest
 
-from management_portal.web import http_auth, http_overview, http_responses
+from management_portal.web import http_auth, http_documents, http_overview, http_responses
 from management_portal.web import serve_management_portal as server
 
 RESIDENT = 'resident_0123456789ab'
@@ -25,12 +25,9 @@ def entry(monkeypatch, tmp_path):
     response = lambda request, status, payload, **kwargs: (status, payload)
     monkeypatch.setattr(http_responses, '_serve_http_error', response)
     monkeypatch.setattr(http_responses, '_serve_json', response)
-    for owner in [server._PORTAL_PAGES_HTTP, server._LINEAGE_HTTP, server._AGENT_WORKBENCH_HTTP]:
+    for owner in [server._LINEAGE_HTTP, server._AGENT_WORKBENCH_HTTP]:
         monkeypatch.setattr(owner, 'respond', response)
-    pages = server._PORTAL_PAGES_HTTP
-    monkeypatch.setattr(pages, 'document', response)
-    monkeypatch.setattr(pages, 'lineage_html', lambda: b'Society')
-    monkeypatch.setattr(pages, 'hatg_html', lambda: b'HATG')
+    monkeypatch.setattr(http_documents, '_serve_authenticated_document', response)
     lineage = Mock()
     monkeypatch.setattr(server._LINEAGE_HTTP, 'lineage', lambda: lineage)
     monkeypatch.setattr(server._LINEAGE_HTTP, 'service_status', lambda: {'ready': True})

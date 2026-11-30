@@ -13,6 +13,9 @@ const {chromium} = require("../../../management_portal/features/test_framework/t
         responses.push({status: response.status(), type: response.headers()['content-type']});
     });
     await page.goto(`${process.argv[2]}/join#invite=fixture-invitation`);
+    const entry = await page.locator('script[src*="portal_join.mjs"]').getAttribute('src');
+    assert.match(entry, /portal_v=sha256-/);
+    assert.deepEqual(errors, [], JSON.stringify(errors));
     await page.locator('[data-step="human"]').waitFor({state: 'visible', timeout: 10000});
     assert.deepEqual(errors, []);
     assert.equal(responses.length, 1);

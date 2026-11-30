@@ -59,8 +59,9 @@ def bind_request_identity(handler: SimpleHTTPRequestHandler, resolve_session: Se
 def _get_session_username(handler: SimpleHTTPRequestHandler) -> str | None:
     identity = getattr(handler, "request_identity", None)
     if identity is None:
-        # Standalone ASGI routes and narrow adapters can supply just headers.
-        identity = RequestIdentity(handler.headers.get("Cookie", ""))
+        # Narrow adapters can supply just headers; cache only on that request.
+        bind_request_identity(handler)
+        identity = handler.request_identity
     return identity.session_username
 
 

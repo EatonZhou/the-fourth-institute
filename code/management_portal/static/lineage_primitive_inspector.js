@@ -1,5 +1,6 @@
 // Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const PortalJSON = window.PortalJSON;
   const PortalLineageProgram = window.PortalLineageProgram;
 
 window.PortalLineagePrimitiveInspector ??= (function (global) {
@@ -20,10 +21,7 @@ window.PortalLineagePrimitiveInspector ??= (function (global) {
     return Array.isArray(value) ? value : [];
   }
 
-  function clone(value) {
-    if (value === undefined) return undefined;
-    return JSON.parse(JSON.stringify(value));
-  }
+  const clone = PortalJSON.cloneOptional;
 
   function text(value, fallback = "") {
     const normalized = String(value ?? "").trim();

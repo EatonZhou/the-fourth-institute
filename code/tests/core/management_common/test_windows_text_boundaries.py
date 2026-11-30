@@ -39,7 +39,8 @@ def test_service_export_writes_utf8_definitions_and_reads_unicode_proposal(tmp_p
 
 @pytest.mark.parametrize('owner', ['area-controller','node-resolver'])
 def test_utf8_child_json_is_not_decoded_with_parent_ansi_locale(tmp_path,monkeypatch,owner):
-    from management_portal.web import http_admin; from management_portal.execution.providers import dsh_client
+    from management_common import instance_control_jobs
+    from management_portal.execution.providers import dsh_client
     expected={'status':'completed','module':'中文 clients 🧪'}
     original=subprocess.run
     def child(command,**kwargs):
@@ -49,7 +50,7 @@ def test_utf8_child_json_is_not_decoded_with_parent_ansi_locale(tmp_path,monkeyp
         return original([sys.executable,'-c',code],**kwargs)
     monkeypatch.setattr(subprocess,'run',child)
     if owner=='area-controller':
-        assert http_admin._move_area_command('test','features','中文 target 🧪')==expected
+        assert instance_control_jobs.submit_area_move('test','features','中文 target 🧪')==expected
     else:
         monkeypatch.setattr(dsh_client,'RUNTIME',tmp_path)
         assert dsh_client._runtime_modules(['module'])==expected

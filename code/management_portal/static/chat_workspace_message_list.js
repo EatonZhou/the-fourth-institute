@@ -6,7 +6,7 @@ window.PortalChatWorkspaceMessageList ??= (() => {
   const DEPENDENCIES = Object.freeze([
     "commonMessageActionsHtml", "escapeHtml", "footerTime", "messageAfterKey",
     "renderMessageAttachments", "renderMessageContent", "messageAuthoredByViewer", "messageAuthorHeaderHtml",
-    "messageContextRefsHtml", "messageFoldBodyHtml", "messageFoldChoices", "messageFoldDefaults",
+    "messageContextRefsHtml", "messageFoldBodyHtml", "foldPolicy",
     "messageInstanceKey", "messageNodeKey", "messageQuoteHtml", "messageRenderKey",
     "messageRole", "messageSenderIdentity", "messageSystemPresentation", "messageTitle",
     "normalizeMessageStream", "PRE_PROVIDER_RUNTIME_PHASES", "renderMarkdownWithAttachmentRefs",
@@ -179,7 +179,7 @@ window.PortalChatWorkspaceMessageList ??= (() => {
     const {
       commonMessageActionsHtml, escapeHtml, footerTime, messageAfterKey, renderMessageAttachments, renderMessageContent,
       messageAuthoredByViewer, messageAuthorHeaderHtml, messageContextRefsHtml,
-      messageFoldBodyHtml, messageFoldChoices, messageFoldDefaults, messageInstanceKey,
+      messageFoldBodyHtml, foldPolicy, messageInstanceKey,
       messageNodeKey, messageQuoteHtml, messageRenderKey, messageRole, messageSenderIdentity,
       messageSystemPresentation, messageTitle, normalizeMessageStream,
       PRE_PROVIDER_RUNTIME_PHASES, renderMarkdownWithAttachmentRefs, renderResidentHandoffs,
@@ -305,10 +305,7 @@ window.PortalChatWorkspaceMessageList ??= (() => {
         ? options.collapsedWorkGroups : new Set(options.collapsedWorkGroups || []);
       const workGroups = familyWorkGroups(options.allMessages || items, collapsedWorkGroups);
       const compactHeaders = compactHumanHeaders(items);
-      const foldDefaults = options.messageFoldDefaults instanceof Set
-        ? options.messageFoldDefaults
-        : messageFoldDefaults(items, { runtimeLive });
-      const foldSizes = options.messageFoldSizes instanceof Map ? options.messageFoldSizes : new Map();
+      const folds = options.foldView || foldPolicy.renderFor(items, { runtimeLive });
       const renderStartIndex = Math.max(0, Math.min(
         items.length,
         Number.isFinite(Number(options.renderStartIndex)) ? Number(options.renderStartIndex) : 0,
@@ -382,9 +379,7 @@ window.PortalChatWorkspaceMessageList ??= (() => {
         // Only a plain body folds; cards, questions and forwarded references keep their own display.
         const bodyBlockHtml = options.foldLongMessages !== false && !residentHandoffParts(content).some(part => part.cards)
           && content.trim() && bodyHtml && bodyHtml === defaultBodyHtml
-          ? messageFoldBodyHtml(key, bodyHtml, messageFoldChoices.has(key)
-            ? messageFoldChoices.get(key) === "expanded"
-            : foldDefaults.has(key), foldSizes.get(key))
+          ? messageFoldBodyHtml(key, bodyHtml, folds.expanded(key), folds.size(key))
           : window.PortalI18n.html`<div class="messageContent markdownBody">${bodyHtml || window.PortalI18n.markup("<span class=\"paneNote\">无正文。</span>")}</div>`;
         const prefixHtml = historyPrefix + (options.renderMessagePrefix ? String(options.renderMessagePrefix(item, callbackIndex, callbackMessages) || "") : "");
         const showDefaultActions = options.defaultMessageActions !== false

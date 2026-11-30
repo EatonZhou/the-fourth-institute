@@ -2,6 +2,7 @@ FEATURE = {
     'key': 'paper',
     'title': 'Paper',
     'order': 0,
+    'frontend': {'page_modules': {'paper': ('paper_page.mjs',)}},
     'contributions': {
         'semantic_search.paper_catalog': 'management_portal.features.paper.search:semantic_search_catalog',
         'isa.instructions': 'management_portal.features.paper.instructions',

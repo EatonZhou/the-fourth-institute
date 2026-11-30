@@ -26,7 +26,7 @@ from management_portal.web.http_agent_status import AgentStatusHttp
 from management_portal.web.http_agent_workbench import AgentWorkbenchHttp
 from management_portal.web.http_knowledge import KnowledgeHttp
 from management_portal.web.http_lineage import LineageHttp
-from management_portal.web.http_portal_pages import PortalPagesHttp
+from management_portal.web import http_portal_pages
 from management_portal.web.http_portal_session import PortalSessionHttp
 from management_portal.web.http_principal_backpack import PrincipalBackpackHttp
 from management_portal.web.http_public_auth import PublicAuthHttp
@@ -94,8 +94,8 @@ def _route_not_found(request, _parsed, _actor: str):
 
 _UI_STATE_HTTP = UiStateHttp(respond=http_responses._serve_json, read_json=http_request_body._read_request_json)
 _AGENT_STATUS_HTTP = AgentStatusHttp(
-    respond=lambda *args: http_responses._serve_json(*args),
-    unavailable=lambda request: http_responses._serve_unavailable_json(request),
+    respond=http_responses._serve_json,
+    unavailable=http_responses._serve_unavailable_json,
     resident_api=web_clients.resident_api,
     cached_summary=web_read_caches._cached_agent_status_summary,
     cached_active=web_read_caches._cached_active_agents,
@@ -104,18 +104,18 @@ _AGENT_STATUS_HTTP = AgentStatusHttp(
 )
 
 _ADMIN_HTTP = AdminHttp(
-    respond=lambda *args: http_responses._serve_json(*args),
-    session_actor=lambda request: http_auth._get_session_username(request),
+    respond=http_responses._serve_json,
+    session_actor=http_auth._get_session_username,
     access_payload=lambda actor: web_accounts._admin_access_payload(actor),
-    read_json=lambda request: http_request_body._read_request_json(request),
+    read_json=http_request_body._read_request_json,
     is_admin=lambda actor: web_accounts._PORTAL_ACCESS.user(actor).get("category") == "portal_admin",
 )
 
 _PORTAL_SESSION_HTTP = PortalSessionHttp(
-    respond=lambda *args: http_responses._serve_json(*args),
-    exception_response=lambda *args: http_responses._serve_exception_json(*args),
-    read_json=lambda request: http_request_body._read_request_json(request),
-    session_actor=lambda request: http_auth._get_request_actor(request),
+    respond=http_responses._serve_json,
+    exception_response=http_responses._serve_exception_json,
+    read_json=http_request_body._read_request_json,
+    session_actor=http_auth._get_request_actor,
     access=lambda: web_accounts._PORTAL_ACCESS,
     avatar=lambda actor: user_avatar.get_user_avatar(actor),
     deployment=http_instance.deployment(),
@@ -135,9 +135,9 @@ def _provision_open_session(username: str) -> None:
 
 
 _BACKPACK_HTTP = PrincipalBackpackHttp(
-    respond=lambda *args: http_responses._serve_json(*args),
-    read_json=lambda request, **kwargs: http_request_body._read_bounded_json_object(request, **kwargs),
-    session_actor=lambda request: http_auth._get_session_username(request),
+    respond=http_responses._serve_json,
+    read_json=http_request_body._read_bounded_json_object,
+    session_actor=http_auth._get_session_username,
     backend=lambda: principal_backpack.PrincipalBackpack(
         access=web_accounts._PORTAL_ACCESS,
         resources=get_resource_service(),
@@ -163,7 +163,7 @@ _RESOURCE_HTTP = ResourceHttp(
     download_disposition=http_files._download_content_disposition,
     auth_document=http_documents._serve_authenticated_document, knowledge_html=http_documents._prepare_knowledge_html,
     status_payload=http_overview._resource_service_status_payload,
-    notify_index=lambda *args, **kwargs: web_resources._notify_resource_index(*args, **kwargs),
+    notify_index=web_resources._notify_resource_index,
     resource_service=lambda: get_resource_service(),
 )
 
@@ -172,7 +172,7 @@ _ACCOUNT_HTTP = AccountHttp(
     avatar_queries=account_avatars,
     respond=http_responses._serve_json, exception=http_responses._serve_exception_json,
     serve_bytes=http_documents._serve_bytes,
-    same_origin=lambda request: http_auth._same_origin_request(request),
+    same_origin=http_auth._same_origin_request,
     access=lambda: web_accounts._PORTAL_ACCESS,
     two_factor=lambda: web_accounts._PORTAL_TWO_FACTOR, passkeys=lambda: web_accounts._PORTAL_PASSKEYS,
     change_password=web_accounts._change_portal_password,
@@ -186,19 +186,6 @@ _ACCOUNT_HTTP = AccountHttp(
     confirm_two_factor=http_sign_in._confirm_two_factor_setup,
     send_empty=http_responses._send_empty,
     user_allowed=lambda username: web_accounts._portal_user_allowed(username),
-)
-
-_PORTAL_PAGES_HTTP = PortalPagesHttp(
-    root=ROOT,
-    document=http_documents._serve_authenticated_document,
-    respond=http_responses._serve_json,
-    exception=http_responses._serve_exception_json,
-    lineage_html=lambda: http_documents._prepare_lineage_html(),
-    hatg_html=lambda: http_documents._prepare_hatg_panel_template(),
-    settings_html=lambda: http_documents._prepare_settings_html(),
-    management_html=lambda: http_documents._prepare_portal_management_html(),
-    require_admin=lambda actor: web_accounts._require_authenticated_actor(actor),
-    workspace_adapter=resident_workspace_adapter,
 )
 
 _AGENT_WORKBENCH_HTTP = AgentWorkbenchHttp(
@@ -338,7 +325,7 @@ def _portal_route_definitions() -> tuple[RouteDefinition, ...]:
         *http_user_enrollment.routes(),
         *http_user_guide.routes(),
         *http_static_files.routes(),
-        *_PORTAL_PAGES_HTTP.routes(principal_route),
+        *http_portal_pages.routes(),
         *_ACCOUNT_HTTP.routes(principal_route),
         *_PORTAL_SESSION_HTTP.routes(principal_route),
         *_ADMIN_HTTP.routes(),

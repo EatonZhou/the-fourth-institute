@@ -1,3 +1,4 @@
+import { default as PortalJSON } from "/static/portal_json.mjs";
 import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
 import { PortalHatgPanelBindings } from "/static/hatg_panel_bindings.js";
 import { PortalHatgGraph } from "/static/lineage_graph.js";
@@ -19,6 +20,19 @@ export const LineageTemplateGraph = (() => {
     type_mismatch: t('端口类型不匹配'), kind_mismatch: t('这两个节点之间不能用这种连线'),
   });
   const LISTS = ['roles', 'components', 'wires', 'match'];
+
+  // Camera owns transform state. Preserve observer-style microtask batching,
+  // but subscribe to that state instead of inferring it from DOM style writes.
+  function onCameraChange(root, callback) {
+    let queued = false, stopped = false;
+    const changed = () => {
+      if (queued || stopped) return;
+      queued = true;
+      queueMicrotask(() => { queued = false; if (!stopped) callback(); });
+    };
+    root.addEventListener('hatg:transform', changed);
+    return () => { stopped = true; root.removeEventListener('hatg:transform', changed); };
+  }
 
   function collections(body) {
     LISTS.forEach(key => { if (!Array.isArray(body[key])) body[key] = []; });
@@ -134,7 +148,7 @@ export const LineageTemplateGraph = (() => {
   // without creating an interactive graph controller for every small card.
   function thumbnail(source, scope = null) {
     if(source.presentation || source.organization)return recipeThumbnail(source,scope);
-    const body = collections(JSON.parse(JSON.stringify(source)));
+    const body = collections(PortalJSON.clone(source));
     const slots = [...body.roles.filter(item => !['new', 'fork'].includes(item.from)), ...foundNodes(body)];
     const slotKeys = new Set(slots.map(item => item.key));
     const nodes = [...body.roles, ...body.components, ...foundNodes(body)];
@@ -341,7 +355,7 @@ export const LineageTemplateGraph = (() => {
 
   function project(body, {workshop = false, groups = [], scope = null} = {}) {
     const program = PortalLineageProgram;
-    const source = collections(JSON.parse(JSON.stringify(body)));
+    const source = collections(PortalJSON.clone(body));
     const saved = source.layout || {};
     const automatic = autoLayout(source);
     const place = key => (saved[key] ? { ...saved[key] } : { ...automatic[key] });
@@ -536,7 +550,7 @@ export const LineageTemplateGraph = (() => {
   }
 
   function placement(body) {
-    const source=collections(JSON.parse(JSON.stringify(body)));
+    const source=collections(PortalJSON.clone(body));
     const layout={...autoLayout(source),...source.layout};
     const slot=source.roles.find(row=>row.from==='target');
     const points=Object.values(layout);
@@ -569,8 +583,7 @@ export const LineageTemplateGraph = (() => {
     const anchorNode = geometry.slot && root.querySelector(`[data-node-id="${CSS.escape(geometry.slot)}"]`);
     const worldWidth = Number(root.dataset.worldWidth), worldHeight = Number(root.dataset.worldHeight);
     let lastEvent=null,destroyed=false;
-    const observer=new MutationObserver(()=>{if(lastEvent&&!destroyed)onViewportChange(lastEvent);});
-    observer.observe(view.root.querySelector('.hatgWorld'),{attributes:true,attributeFilter:['style']});
+    const stopCamera=onCameraChange(view.root,()=>{if(lastEvent&&!destroyed)onViewportChange(lastEvent);});
     function move(event) {
       lastEvent=event;
       // The anchor is held a little ahead of the pointer so even a pointer
@@ -595,7 +608,7 @@ export const LineageTemplateGraph = (() => {
       return {x:target.x,y:target.y,hit:resident ? hit : null,
         event:{clientX:event.clientX+28,clientY:event.clientY+28,target:resident ? hit : view.root}};
     }
-    return {move,destroy(){destroyed=true;observer.disconnect();controller.destroy();root.remove();}};
+    return {move,destroy(){destroyed=true;stopCamera();controller.destroy();root.remove();}};
   }
 
   function mount({ root, body, workshop = false, readOnly = false, viewState = {}, groups = () => [], scope = () => null, residentInfo = () => null, onOpenResident = () => {}, onOpenDuty = null, isReadonly = () => false, onBeforeChange = () => {}, onChange = () => {}, onSelect = () => {} }) {
@@ -780,7 +793,7 @@ export const LineageTemplateGraph = (() => {
       change(source => {
         const key = nextKey(source, kind === 'event_source' ? 'event' : kind);
         keepPlaces(source);
-        source.components.push({ key, kind, title: definition.default_title || definition.title || kind, config: JSON.parse(JSON.stringify(definition.default_config || {})) });
+        source.components.push({ key, kind, title: definition.default_title || definition.title || kind, config: PortalJSON.clone(definition.default_config || {}) });
         source.layout[key] = point(position);
         return key;
       });
@@ -890,13 +903,12 @@ export const LineageTemplateGraph = (() => {
     });
 
     const abort = new AbortController();
-    const roleCamera=new MutationObserver(()=>{
+    const stopCamera=onCameraChange(canvas,()=>{
       if(readOnly){
         viewState.camera=controller.getTransform();
         viewState.foldedCamera=isFoldedRecipe();
       }
     });
-    roleCamera.observe(canvas.querySelector('.hatgWorld'),{attributes:true,attributeFilter:['style']});
     const summaryResize=new ResizeObserver(()=>{
       summaryBindings.forEach(binding=>binding.refresh());
     });
@@ -945,7 +957,7 @@ export const LineageTemplateGraph = (() => {
       selected: () => selected,
       fit, arrange,
       remove: key => { if (!isReadonly(key)) change(source => { removeElement(source, key); return ''; }); },
-      destroy() { roleCamera.disconnect();summaryResize.disconnect();summaryBindings.forEach(binding=>binding.destroy());clearTimeout(hintTimer); abort.abort(); controller.destroy(); root.replaceChildren(); },
+      destroy() { stopCamera();summaryResize.disconnect();summaryBindings.forEach(binding=>binding.destroy());clearTimeout(hintTimer); abort.abort(); controller.destroy(); root.replaceChildren(); },
     });
   }
 
@@ -955,7 +967,7 @@ export const LineageTemplateGraph = (() => {
     if(includeResident)add('resident','Resident',body('roles',{key:'resident',from:'new',settings:{}}),'user');
     for (const kind of ['event_source','effect','loop','filter','selector','reducer','seed','blackboard']) {
       const definition = PortalLineageProgram.manifest.component_kinds[kind];
-      add(kind,definition.title,body('components',{key:kind,kind,title:definition.default_title || definition.title,config:JSON.parse(JSON.stringify(definition.default_config || {}))}),definition.icon || kind);
+      add(kind,definition.title,body('components',{key:kind,kind,title:definition.default_title || definition.title,config:PortalJSON.clone(definition.default_config || {})}),definition.icon || kind);
     }
     return items;
   }

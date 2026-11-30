@@ -110,7 +110,8 @@ def test_automation_list_filters_using_current_resident(entry, monkeypatch):
 def test_resource_address_redirect_preserves_resident(entry, monkeypatch):
     from management_portal.web import serve_management_portal as server
     location = Mock(return_value='/resource/repo?item=' + REPO)
-    monkeypatch.setattr(server._PORTAL_PAGES_HTTP, 'resource_location', location)
+    from management_portal.web import web_resources
+    monkeypatch.setattr(web_resources, '_resource_portal_location', location)
     request = entry.request
     request.send_response = Mock()
     request.send_header = Mock()

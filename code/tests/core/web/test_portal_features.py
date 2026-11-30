@@ -47,8 +47,9 @@ def known_application(name):
 
 
 native_views = []
-shell._PORTAL_PAGES_HTTP.respond = lambda _request, status, payload: native_views.append(payload)
-shell._PORTAL_PAGES_HTTP.development_native_views(None, shell.urlparse("/development/native-views"), "alice")
+from management_portal.web import http_portal_pages, http_responses
+http_responses._serve_json = lambda _request, status, payload: native_views.append(payload)
+http_portal_pages.development_native_views(None, shell.urlparse("/development/native-views"), "alice")
 print(json.dumps({
     "chatroom_search": chatroom_search,
     "native_views": native_views,
@@ -193,11 +194,9 @@ def test_development_page_lists_the_installed_native_views(monkeypatch):
     :design: decision_15aab18c0ab3
     """
     from urllib.parse import urlparse
-    from management_portal.web import serve_management_portal as shell
-
-    pages = shell._PORTAL_PAGES_HTTP
+    from management_portal.web import http_portal_pages as pages, http_responses
     replies = []
-    monkeypatch.setattr(pages, "respond", lambda _request, status, payload: replies.append((status, payload)))
+    monkeypatch.setattr(http_responses, "_serve_json", lambda _request, status, payload: replies.append((status, payload)))
     for query in ("", "view=wall", "view=test", "view=missing"):
         pages.development_native_views(None, urlparse("/development/native-views?" + query), "alice")
     listed, wall, test, missing = replies

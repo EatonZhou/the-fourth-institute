@@ -8,7 +8,7 @@ export default (() => {
   // message's quote block goes to the message it quotes. A failed click goes to
   // the host's onError, or else to a toast.
   const DEPENDENCIES = Object.freeze([
-    "bindResourceChips", "composerQuoteHtml", "currentController", "els", "historyScope", "inheritanceCardHtml", "prepareMessageNavigation",
+    "bindResourceChips", "composerQuoteHtml", "currentController", "els", "draftScope", "historyScope", "inheritanceCardHtml", "prepareMessageNavigation",
     "messageRenderKey", "messageQuoteExcerpt", "messageQuotable", "messageRole", "contractResidentId", "messageViewportAtTail", "options", "state", "syncMessageScrollMode", "toggleMessageFold",
   ]);
 
@@ -16,7 +16,7 @@ export default (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalChatWorkspaceMessageHistory is missing: ${missing.join(", ")}`);
     const {
-      bindResourceChips, composerQuoteHtml, currentController, els, historyScope, inheritanceCardHtml, prepareMessageNavigation,
+      bindResourceChips, composerQuoteHtml, currentController, els, draftScope, historyScope, inheritanceCardHtml, prepareMessageNavigation,
       messageRenderKey, messageQuoteExcerpt, messageQuotable, messageRole, contractResidentId, messageViewportAtTail, options, state, syncMessageScrollMode, toggleMessageFold,
     } = dependencies;
 
@@ -229,7 +229,7 @@ export default (() => {
 
     // The displayed quote is restored and persisted by the composition's draft owner.
     const composerQuotes = new Map();
-    const composerQuoteScope = () => historyScope() || state.activeDraftScope || "";
+    const composerQuoteScope = () => historyScope() || draftScope() || "";
     const composerQuote = (scope = composerQuoteScope()) => composerQuotes.get(scope) || null;
     const restoreQuote = (quote, scope = composerQuoteScope()) => {
       if (quote) composerQuotes.set(scope, quote);

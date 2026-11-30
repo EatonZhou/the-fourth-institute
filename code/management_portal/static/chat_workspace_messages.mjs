@@ -362,7 +362,6 @@ export default (() => {
     }
 
     const MESSAGE_FOLD_CARD_PARTS = new Set(["native_turn", "resource_changes", "subagent_run", "async_questions", "tool_call", "tool_result"]);
-    const messageFoldChoices = new Map();
 
     // A reply is an Agent message with text of its own; cards and questions are not replies.
     function messageFoldReply(item) {
@@ -420,7 +419,7 @@ export default (() => {
       messageContextRefsHtml, messageSubmenuHtml, closeMessageSubmenus,
       bindMessageSubmenus, commonMessageActionsHtml, messageQuoteExcerpt, messageQuotable,
       messageQuoteHtml, composerQuoteHtml, messageCopyText, MESSAGE_FOLD_MIN_LINES,
-      messageFoldChoices, messageFoldDefaults, messageFoldBodyHtml,
+      messageFoldDefaults, messageFoldBodyHtml,
       applyMessageFold, normalizeMessageStream, messageRenderKey, messageInstanceKey,
       messageNodeKey, messageInstanceSelector, messageAfterKey, messageSenderIdentity,
     });

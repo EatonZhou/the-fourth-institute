@@ -2,7 +2,8 @@ FEATURE = {
     'key': 'test_framework',
     'title': 'Test',
     'order': 6,
-    'frontend': {'public_static': ('portal_demo_player.js',)},
+    'frontend': {'page_modules': {'test_demo_components': ('test_demo_components_page.mjs',)},
+                 'public_static': ('portal_demo_player.js',)},
     'contributions': {
         'web.routes': 'management_portal.features.test_framework.web:routes',
         'web.lifespan': 'management_portal.features.test_framework.api:start_runtime',

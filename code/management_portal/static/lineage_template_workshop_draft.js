@@ -1,7 +1,8 @@
+import { default as PortalJSON } from "/static/portal_json.mjs";
 import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
 
 export const LineageTemplateWorkshopDraft = (() => {
-  const clone = value => JSON.parse(JSON.stringify(value));
+  const clone = PortalJSON.clone;
   const lists = ['roles', 'components', 'wires', 'match'];
   const empty = () => ({roles:[],components:[],wires:[],match:[],function_block:true});
   // Local content history; resource versions and server operations stay outside it.

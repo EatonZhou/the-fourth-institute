@@ -5,27 +5,8 @@ from management_common.feature_contributions import contribution
 import sys
 import logging
 from urllib.parse import parse_qs
-from pathlib import Path
 from management_common.portal import network as portal_network
 from management_portal.web.http_routes import RouteDefinition
-
-
-def _move_area_command(name: str, area: str, target: str) -> dict:
-    """Submit through the controller in the service owner's environment, as start/stop do."""
-    import json
-    import subprocess
-    from management_common.instance_control_jobs import supervisor_environment
-    script = (Path(__file__).resolve().parents[2] / 'scripts/tfi_move_area.py')
-    result = subprocess.run([sys.executable, str(script), 'submit', '--name', name, '--area', area,
-                             '--target', target], env=supervisor_environment(),
-                            capture_output=True, text=True, encoding="utf-8", timeout=135)
-    try:
-        value = json.loads(result.stdout)
-    except ValueError:
-        raise RuntimeError('Area move controller returned no valid result') from None
-    if result.returncode:
-        raise ValueError(value.get('error', 'Area move failed'))
-    return value
 
 
 class AdminHttp:
@@ -201,7 +182,8 @@ class AdminHttp:
                     or not all(isinstance(payload[key], str) for key in payload)):
                 raise ValueError('Only an area and its new absolute location are accepted')
             from management_common.instance.manifest import load
-            return self.respond(request, 202, _move_area_command(load().name, payload['area'], payload['target']))
+            from management_common.instance_control_jobs import submit_area_move
+            return self.respond(request, 202, submit_area_move(load().name, payload['area'], payload['target']))
         except PermissionError as exc:
             return self.respond(request, 403, {'error': str(exc)})
         except ValueError as exc:

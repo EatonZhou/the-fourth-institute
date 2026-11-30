@@ -15,6 +15,7 @@ import tempfile
 
 from build_portal_translations import OUTPUT, build
 from build_portal_classic_scripts import generated_files
+from build_portal_module_graph import output as module_graph_output
 from portal_translation_bundles import outputs as translation_outputs, prune
 
 CODE = Path(__file__).resolve().parents[1]
@@ -51,6 +52,8 @@ def run(*, check: bool, with_paper: bool) -> list[str]:
     outputs[OUTPUT] = build().encode("utf-8")
     outputs.update(translation_outputs(CODE))
     outputs.update({path: content.encode("utf-8") for path, content in generated_files().items()})
+    graph, data = module_graph_output(CODE / 'management_portal', outputs)
+    outputs[graph] = data
     for path, data in outputs.items():
         emit(path, data, check=check)
     prune(CODE, outputs, check=check)

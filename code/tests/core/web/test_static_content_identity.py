@@ -193,6 +193,10 @@ def test_browser_finishes_document_across_static_publication(tmp_path, monkeypat
     dependency = assets / 'dependency.js'
     def release(version):
         dependency.write_text(f'export const version = {version};')
+        from scripts.build_portal_module_graph import output
+        manifest, payload = output(tmp_path, {})
+        manifest.parent.mkdir(exist_ok=True)
+        manifest.write_bytes(payload)
 
     release(1)
     documents = []

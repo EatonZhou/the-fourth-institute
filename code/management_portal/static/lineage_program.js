@@ -1,4 +1,7 @@
 // Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalJSON = window.PortalJSON;
+
 window.PortalLineageProgram ??= (function (global) {
   "use strict";
 
@@ -342,10 +345,7 @@ window.PortalLineageProgram ??= (function (global) {
     return Math.round(finiteNumber(value, fallback) * 100) / 100;
   }
 
-  function clone(value) {
-    if (value === undefined) return undefined;
-    return JSON.parse(JSON.stringify(value));
-  }
+  const clone = PortalJSON.cloneOptional;
 
   function normalizeArgumentBinding(binding, depth = 0) {
     const item = object(binding);
@@ -1194,3 +1194,4 @@ window.PortalLineageProgram ??= (function (global) {
     buildWireSaveRequest,
   });
 })(window);
+})();

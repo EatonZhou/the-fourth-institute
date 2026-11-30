@@ -22,6 +22,11 @@ test("localization tools report findings without editing authored inputs", t => 
   const js = 'button.textContent = "Save draft";';
   fs.writeFileSync(path.join(dir, "page.html"), html);
   fs.writeFileSync(path.join(dir, "view.js"), js);
+  // Generated dictionaries are not authored UI. Broken disposable outputs
+  // must neither contribute source records nor become audit parse failures.
+  fs.mkdirSync(path.join(dir, "translations"));
+  fs.writeFileSync(path.join(dir, "translations", "core.en.fixture.js"), "const =");
+  fs.writeFileSync(path.join(dir, "portal_translation_manifest.js"), "const =");
   function run(name, ...args) {
     return spawnSync(process.execPath, [path.join(scripts, "portal_i18n_" + name + ".cjs"), ...args], {
       cwd: root, encoding: "utf8", env: { ...process.env, NODE_PATH: path.join(code, "node_modules") }

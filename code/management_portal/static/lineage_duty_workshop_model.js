@@ -1,5 +1,6 @@
+import { default as PortalJSON } from "/static/portal_json.mjs";
 export const LineageDutyWorkshopModel = (() => {
-  const copy = value => JSON.parse(JSON.stringify(value));
+  const copy = PortalJSON.clone;
   const canonical = value => JSON.stringify(value, function (_key, item) {
     return item && !Array.isArray(item) && typeof item === 'object'
       ? Object.fromEntries(Object.keys(item).sort().map(key => [key,item[key]])) : item;

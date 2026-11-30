@@ -17,19 +17,6 @@
     <link rel="stylesheet" href="/static/settings.css" />
     <link rel="stylesheet" href="/static/portal_design_system.css" data-portal-skin="default" />
     <link rel="stylesheet" href="/static/portal_themes.css" data-portal-skin-provider="themes" />
-    <script type="module" src="/static/portal_foundation.mjs"></script>
-    <script defer src="/static/portal_api.js"></script>
-    <script defer src="/static/portal_instruction_client.js"></script>
-    <script defer src="/static/portal_resident_service.js"></script>
-    <script defer src="/static/portal_passkeys.js"></script>
-    <script defer src="/static/portal_identity.js"></script>
-    <script type="module" src="/static/portal_shell.mjs"></script>
-    <script defer src="/static/portal_form_controls.js"></script>
-    <script defer src="/static/portal_button_tooltips.js"></script>
-    <script defer src="/static/portal_toolbar.js"></script>
-    <script defer src="/static/portal_detail_surface.js"></script>
-    <script defer src="/static/portal_command_registry.js"></script>
-    <script defer src="/static/portal_command_palette.js"></script>
   </head>
   <body class="portalBoardShell settingsPage">
     <header class="portalSiteHeader settingsHeader" data-portal-site-header data-portal-nav-active=""></header>
@@ -38,6 +25,6 @@
       <header class="settingsTitle"><h1><!--portal-i18n:"User Menu"-->User Menu</h1></header>
       <div data-portal-settings-host></div>
     </main>
-    <script type="module" src="/static/settings.mjs"></script>
+    <script type="module" data-portal-navigation src="/static/settings_page.mjs"></script>
   </body>
 </html>

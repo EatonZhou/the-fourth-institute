@@ -14,13 +14,13 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
     "captureReadingPosition", "restoreReadingPosition",
     "addFiles", "bindAttachmentRefs", "bindLinkPreview", "bindMessageAvatars", "bindResourceChips",
     "bindResponseSourcePaths", "contractResidentId", "currentController", "currentConversationSearch", "els",
-    "familyWorkGroups", "historyScope", "inheritanceViewFor", "measureMessageFolds", "messageAfterKey",
-    "messageFoldDefaults", "messageIdentity", "messageInstanceKey", "messageInstanceSelector", "messageListHtml",
+    "familyWorkGroups", "draftScope", "historyScope", "inheritanceViewFor", "folds", "messageAfterKey",
+    "messageIdentity", "messageInstanceKey", "messageInstanceSelector", "messageListHtml",
     "messageRenderKey", "messageRole", "messageViewportMeasurable", "normalizeMessageStream", "openImagePreview",
     "options", "patchSubagentLive", "preserveRuntimeDisclosureState", "reconcileMessageList",
     "rememberSubagentPlaces", "requestWorkspacePreview", "requireImageEditor", "resetMessageScrollGesture",
-    "restoreDraftScope", "revealFinishedSubagents", "runtimeStreamHtml", "showMessageFoldDefaults", "state",
-    "syncHistory", "syncMessageScrollMode", "updateMessageFoldDefaults",
+    "restoreDraftScope", "revealFinishedSubagents", "runtimeStreamHtml", "state",
+    "syncHistory", "syncMessageScrollMode",
   ]);
 
   function createMessageDrawing(dependencies) {
@@ -30,13 +30,13 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
       captureReadingPosition, restoreReadingPosition,
       addFiles, bindAttachmentRefs, bindLinkPreview, bindMessageAvatars, bindResourceChips,
       bindResponseSourcePaths, contractResidentId, currentController, currentConversationSearch, els,
-      familyWorkGroups, historyScope, inheritanceViewFor, measureMessageFolds, messageAfterKey,
-      messageFoldDefaults, messageIdentity, messageInstanceKey, messageInstanceSelector, messageListHtml,
+      familyWorkGroups, draftScope, historyScope, inheritanceViewFor, folds, messageAfterKey,
+      messageIdentity, messageInstanceKey, messageInstanceSelector, messageListHtml,
       messageRenderKey, messageRole, messageViewportMeasurable, normalizeMessageStream, openImagePreview,
       options, patchSubagentLive, preserveRuntimeDisclosureState, reconcileMessageList,
       rememberSubagentPlaces, requestWorkspacePreview, requireImageEditor, resetMessageScrollGesture,
-      restoreDraftScope, revealFinishedSubagents, runtimeStreamHtml, showMessageFoldDefaults, state,
-      syncHistory, syncMessageScrollMode, updateMessageFoldDefaults,
+      restoreDraftScope, revealFinishedSubagents, runtimeStreamHtml, state,
+      syncHistory, syncMessageScrollMode,
     } = dependencies;
 
     // An image from a message opens in the image editor; what the reader saves
@@ -101,7 +101,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
         bindMessageReferences(root);
         bindMessageAvatars(root);
       }
-      measureMessageFolds(roots);
+      folds.measure(roots);
       revealFinishedSubagents(els.messages, options.onSubagentFinished);
       options.onMessagesRendered?.(els.messages, currentController(), incremental, roots);
     };
@@ -235,7 +235,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
       state.messageByKey.set(messageIdentity(message), message);
       // The same fold rules as a whole render; the rows kept above the redrawn
       // ones change in place.
-      showMessageFoldDefaults(updateMessageFoldDefaults());
+      folds.show(folds.update(state.messages, { runtimeLive: state.runtimeLive }));
       currentConversationSearch()?.update(true);
       const renderOptions = state.messageRenderOptions;
       const html = messageListHtml(state.messages.slice(start), {
@@ -250,8 +250,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
         collapsedAgentGroups: state.collapsedAgentGroups,
         collapsedWorkGroups: state.collapsedWorkGroups,
         expandedAgentGroups: state.expandedAgentGroups,
-        messageFoldDefaults: state.messageFoldDefaults,
-        messageFoldSizes: state.messageFoldSizes,
+        foldView: folds.render,
         messageIndexOffset: start,
         allMessages: state.messages,
       });
@@ -273,7 +272,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
       const previousRuntime = messageRuntimeSignature();
       const previousScrollHeight = Number(els.messages?.scrollHeight || 0);
       const previousScrollTop = Number(els.messages?.scrollTop || 0);
-      const previousDraftScope = String(state.activeDraftScope || "");
+      const previousDraftScope = String(draftScope() || "");
       const nextScope = String(historyScope() || "");
       const scopeChanged = state.messageScrollScope === null || state.messageScrollScope !== nextScope;
       state.messageScrollScope = nextScope;
@@ -294,7 +293,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
       const runtimeChanged = messageRuntimeSignature() !== previousRuntime;
       state.messageRenderOptions = { ...renderOptions };
       syncHistory(nextScope);
-      const foldChanges = updateMessageFoldDefaults();
+      const foldChanges = folds.update(state.messages, { runtimeLive: state.runtimeLive });
       const context = messageRenderContext(renderOptions);
       const messagesUnchanged = previousSignatures.length === signatures.length
         && previousSignatures.every((signature, index) => signature === signatures[index]);
@@ -344,8 +343,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
         collapsedAgentGroups: state.collapsedAgentGroups,
         collapsedWorkGroups: state.collapsedWorkGroups,
         expandedAgentGroups: state.expandedAgentGroups,
-        messageFoldDefaults: state.messageFoldDefaults,
-        messageFoldSizes: state.messageFoldSizes,
+        foldView: folds.render,
         renderStartIndex: range ? range.start : 0,
         renderEndIndex: range ? range.end : state.messages.length,
       });
@@ -425,9 +423,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
       });
       revealFinishedSubagents(els.messages, options.onSubagentFinished);
       // A turn that starts or ends changes which messages start expanded.
-      const foldDefaults = messageFoldDefaults(state.messages, { runtimeLive: state.runtimeLive });
-      if (foldDefaults.size !== state.messageFoldDefaults.size
-        || [...foldDefaults].some(key => !state.messageFoldDefaults.has(key))) {
+      if (folds.needsUpdate(state.messages, { runtimeLive: state.runtimeLive })) {
         setMessages(state.messages, {
           ...state.messageRenderOptions,
           runtimeDetails: state.runtimeDetails,

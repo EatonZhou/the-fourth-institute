@@ -90,8 +90,9 @@ def test_test_view_routes_are_independent_from_framework_and_tau(monkeypatch, wi
     builtins.cache_clear()
     try:
         replies = []
-        monkeypatch.setattr(shell._PORTAL_PAGES_HTTP, 'respond', lambda request, status, body: replies.append((status, body)))
-        shell._PORTAL_PAGES_HTTP.development_native_views(None, urlparse('/development/native-views?view=test'), 'viewer')
+        from management_portal.web import http_portal_pages, http_responses
+        monkeypatch.setattr(http_responses, '_serve_json', lambda request, status, body: replies.append((status, body)))
+        http_portal_pages.development_native_views(None, urlparse('/development/native-views?view=test'), 'viewer')
         assert replies[-1][0] == (200 if with_view else 404)
         assert ('test' in builtins()) is with_view
         routes = {route.path: route for route in web.routes(shell)}

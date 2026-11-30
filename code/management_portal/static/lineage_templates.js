@@ -1,3 +1,4 @@
+import { default as PortalJSON } from "/static/portal_json.mjs";
 import { LineageTemplatesApplication } from "/static/lineage_templates_application.js";
 import { LineageTemplatesDialogs } from "/static/lineage_templates_dialogs.js";
 import { LineageTemplatesEditing } from "/static/lineage_templates_editing.js";
@@ -8,7 +9,7 @@ export const LineageTemplates = (() => {
   const MIME = window.PortalCompatibility.identifier("template_transfer");
   const t = value => window.PortalI18n.t(value);
   const esc = value => window.PortalUIPrimitives.escapeHtml(String(value ?? ''));
-  const clone = value => JSON.parse(JSON.stringify(value));
+  const clone = PortalJSON.clone;
   const categories = () => ({ apply: t('施加'), structure: t('结构'), team: t('团队') });
   const targetLabels = () => ({ resident: 'Resident', selection: t('选区'), canvas: t('画布') });
   // Drafts expose template parameters as editable prose, not executable bindings.

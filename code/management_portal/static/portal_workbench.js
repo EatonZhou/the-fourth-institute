@@ -1,5 +1,6 @@
 // Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
+  const PortalJSON = window.PortalJSON;
   const PortalWorkbenchStorage = window.PortalWorkbenchStorage;
   const PortalWorkbenchRuntimeContext = window.PortalWorkbenchRuntimeContext;
   const PortalWorkbenchLayoutModel = window.PortalWorkbenchLayoutModel;
@@ -43,9 +44,7 @@
     return `${prefix}-${generatedId.toString(36)}`;
   }
 
-  function clone(value) {
-    return JSON.parse(JSON.stringify(value));
-  }
+  const clone = PortalJSON.clone;
 
   const escapeHtml = global.PortalUIPrimitives.escapeHtml;
 

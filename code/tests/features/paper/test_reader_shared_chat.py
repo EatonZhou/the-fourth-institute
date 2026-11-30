@@ -44,21 +44,20 @@ def test_shared_paper_identity_history_and_context(owners, monkeypatch, tmp_path
     monkeypatch.setattr(paper_chat_context,'resource_index_papers',lambda:pytest.fail('library scan'))
     monkeypatch.setattr(store,'paper_by_id',lambda *a,**k:pytest.fail('undirected lookup'))
     pid=docs[0]['paper_id'];key='paper:'+pid
-    from management_portal.web.http_portal_pages import PortalPagesHttp
+    from management_portal.web import http_portal_pages, http_responses
     from urllib.parse import urlparse
-    route=PortalPagesHttp.__new__(PortalPagesHttp)
-    route.workspace_adapter=adapter
-    route.respond=lambda request,status,body:(status,body)
-    route.exception=lambda request,error:(_ for _ in ()).throw(error)
-    status,session=route.chat_workspace_session(None,urlparse('/chat-workspace/api/session?surface=paper&workspace_key='+key+'&paper_id='+pid),ACTOR)
+    def respond(request,status,body):
+        return status,body
+    monkeypatch.setattr(http_responses, '_serve_json', respond)
+    status,session=http_portal_pages.chat_workspace_session(None,urlparse('/chat-workspace/api/session?surface=paper&workspace_key='+key+'&paper_id='+pid),ACTOR)
     assert status==200 and session['resident_id']==''
     # Explicit foreign fields remain rejected; only absent route defaults vanish.
-    status,_=route.chat_workspace_session(None,urlparse('/chat-workspace/api/session?surface=paper&workspace_key='+key+'&paper_id='+pid+'&project_id=foreign'),ACTOR)
+    status,_=http_portal_pages.chat_workspace_session(None,urlparse('/chat-workspace/api/session?surface=paper&workspace_key='+key+'&paper_id='+pid+'&project_id=foreign'),ACTOR)
     assert status==400
     from management_portal.web.http_portal_session import PortalSessionHttp
     prepare_route=PortalSessionHttp.__new__(PortalSessionHttp)
     prepare_route.workspace_adapter=adapter
-    prepare_route.respond=route.respond
+    prepare_route.respond=respond
     prepare_route.session_actor=lambda request:ACTOR
     prepare_route.read_json=lambda request:request
     # Current Paper Chat never implicitly creates a personal research Resident.

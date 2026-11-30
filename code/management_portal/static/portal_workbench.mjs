@@ -1,3 +1,4 @@
+import PortalJSON from "./portal_json.mjs";
 import PortalWorkbenchStorage from "./portal_workbench_storage.mjs";
 import PortalWorkbenchRuntimeContext from "./portal_workbench_runtime_context.mjs";
 import PortalWorkbenchLayoutModel from "./portal_workbench_layout_model.mjs";
@@ -41,9 +42,7 @@ export default (function (global) {
     return `${prefix}-${generatedId.toString(36)}`;
   }
 
-  function clone(value) {
-    return JSON.parse(JSON.stringify(value));
-  }
+  const clone = PortalJSON.clone;
 
   const escapeHtml = global.PortalUIPrimitives.escapeHtml;
 

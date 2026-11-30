@@ -2,6 +2,7 @@ FEATURE = {
     'key': 'projects',
     'title': 'Projects',
     'order': 1,
+    'frontend': {'page_modules': {'projects': ('projects_page.mjs',)}},
     'contributions': {
         'web.routes': 'management_portal.features.projects.http:routes',
         'web.navigation': 'management_portal.features.projects.http:NAVIGATION',

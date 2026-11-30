@@ -1,3 +1,4 @@
+import PortalJSON from "./portal_json.mjs";
 // @classic PortalLineageProgram
 export default (function (global) {
   "use strict";
@@ -342,10 +343,7 @@ export default (function (global) {
     return Math.round(finiteNumber(value, fallback) * 100) / 100;
   }
 
-  function clone(value) {
-    if (value === undefined) return undefined;
-    return JSON.parse(JSON.stringify(value));
-  }
+  const clone = PortalJSON.cloneOptional;
 
   function normalizeArgumentBinding(binding, depth = 0) {
     const item = object(binding);

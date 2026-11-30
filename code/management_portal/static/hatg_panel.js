@@ -1,3 +1,4 @@
+import { default as PortalJSON } from "/static/portal_json.mjs";
 import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
 import { default as PortalLineageWorkbenchController } from "/static/lineage_workbench_controller.mjs";
 import { LineageTemplatesShelf } from "/static/lineage_templates_shelf.js";
@@ -93,7 +94,7 @@ export const PortalHatgPanel = (() => {
     return panelHost.hatgComponentOptions.onResidentsDeleted?.(ids);
   }
   const residentDiscovery = window.PortalResidentDiscoveryService.createClient({ post: apiPost });
-  const clone = value => JSON.parse(JSON.stringify(value));
+  const clone = PortalJSON.clone;
   const normalizeOptionalLimit = (value, maximum = Number.MAX_SAFE_INTEGER) => (
     PortalLineageProgram?.normalizeOptionalLimit?.(value, maximum)
     ?? null

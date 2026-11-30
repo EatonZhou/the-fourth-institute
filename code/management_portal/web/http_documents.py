@@ -60,6 +60,7 @@ def _serve_bytes(
         if b"script-group" in data:
             from .script_groups import expand_document
             data = expand_document(data.decode("utf-8")).encode("utf-8")
+        data = frontend_manifest.expand_feature_pages(data)
         data = frontend_manifest.declare_workbench_entry(data, getattr(handler, "path", ""))
         data = http_static_files._version_static_asset_urls(data)
         from management_portal.web.page_bootstrap import inject_page_bootstrap
@@ -102,19 +103,3 @@ def _prepare_knowledge_html(
         hide_detail_graph=hide_detail_graph,
         portal_root=WORKSPACE_ROOT,
     )
-
-
-def _prepare_lineage_html() -> bytes:
-    return frontend_assets.catalog().template("lineage.html").read_bytes()
-
-
-def _prepare_hatg_panel_template() -> bytes:
-    return frontend_assets.catalog().template("hatg-panel.html").read_bytes()
-
-
-def _prepare_settings_html() -> bytes:
-    return frontend_assets.catalog().template("settings.html").read_bytes()
-
-
-def _prepare_portal_management_html() -> bytes:
-    return frontend_assets.catalog().template("portal_management.html").read_bytes()

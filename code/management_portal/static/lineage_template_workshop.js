@@ -1,3 +1,4 @@
+import { default as PortalJSON } from "/static/portal_json.mjs";
 import { default as PortalTemplateStore } from "/static/template_store.mjs";
 import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
 import { LineageTemplateWorkshopDraft } from "/static/lineage_template_workshop_draft.js";
@@ -7,7 +8,7 @@ import { TemplateWorkshopSurface } from "/static/template_workshop_surface.js";
 export const LineageTemplateWorkshop = (() => {
   const t = text => window.PortalI18n.t(text);
   const esc = text => window.PortalUIPrimitives.escapeHtml(String(text ?? ''));
-  const clone = value => JSON.parse(JSON.stringify(value));
+  const clone = PortalJSON.clone;
   const request = (name, args, options) => window.PortalInstructionClient.execute(name, args, options);
   function mount({root, lineageId, templateId = '', storeId = '', execute = request, onSaved, onDeleted, onOpenWorkshop, onOpened, graphViews = {}}) {
     root.querySelectorAll('[id]').forEach(node => { node.dataset.workshopId ||= node.id; });

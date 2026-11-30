@@ -115,12 +115,16 @@ export default (function () {
     messageTitle, messageAuthorHeaderHtml, bindMessageAvatars, messageContextRefsHtml,
     messageSubmenuHtml, closeMessageSubmenus, bindMessageSubmenus, commonMessageActionsHtml,
     messageQuoteExcerpt, messageQuotable, messageQuoteHtml, composerQuoteHtml, messageCopyText,
-    MESSAGE_FOLD_MIN_LINES, messageFoldChoices, messageFoldDefaults, messageFoldBodyHtml,
+    MESSAGE_FOLD_MIN_LINES, messageFoldDefaults, messageFoldBodyHtml,
     applyMessageFold, normalizeMessageStream, messageRenderKey, messageInstanceKey, messageNodeKey,
     messageInstanceSelector, messageAfterKey, messageSenderIdentity,
   } = PortalChatWorkspaceMessages.createMessages({
     escapeHtml, messageAvatarPlaceholderHtml, outwardToResidents, resourceChips,
     runtimeActivityPhase, selectedRefLabels,
+  });
+
+  const foldPolicy = PortalChatWorkspaceMessageFolds.createFoldPolicy({
+    defaultsFor: messageFoldDefaults, keyFor: messageRenderKey,
   });
 
   const {
@@ -130,7 +134,7 @@ export default (function () {
   } = PortalChatWorkspaceMessageList.createMessageList({
     commonMessageActionsHtml, escapeHtml, footerTime, messageAfterKey, renderMessageAttachments, renderMessageContent,
     messageAuthoredByViewer, messageAuthorHeaderHtml, messageContextRefsHtml, messageFoldBodyHtml,
-    messageFoldChoices, messageFoldDefaults, messageInstanceKey, messageNodeKey, messageQuoteHtml,
+    foldPolicy, messageInstanceKey, messageNodeKey, messageQuoteHtml,
     messageRenderKey, messageRole, messageSenderIdentity, messageSystemPresentation, messageTitle,
     normalizeMessageStream, PRE_PROVIDER_RUNTIME_PHASES, renderMarkdownWithAttachmentRefs,
     renderResidentHandoffs, residentHandoffParts, responseSourcesHtml, runtimeDetailsHtml,
@@ -401,15 +405,9 @@ export default (function () {
       collapsedAgentGroups: new Set(),
       collapsedWorkGroups: new Set(),
       expandedAgentGroups: new Set(),
-      messageFoldDefaults: new Set(),
-      messageFoldSizes: new Map(),
       recentFileSignatures: new Map(),
       composerInputFocused: false,
       composerImeActive: false,
-      activeDraftScope: "",
-      recoveredSubmission: null,
-      restoringDraft: false,
-      submissionSequence: 0,
       updateRevision: "",
       messageByKey: new Map(),
       messageScrollScope: null,
@@ -693,12 +691,17 @@ export default (function () {
       els, messageInstanceSelector, messageNodeKey, messageViewportAtTail, root, state,
     });
 
-    const {
-      measureMessageFolds, updateMessageFoldDefaults, showMessageFoldDefaults, toggleMessageFold,
-      destroyMessageFolds,
-    } = PortalChatWorkspaceMessageFolds.createMessageFolds({
-      MESSAGE_FOLD_MIN_LINES, applyMessageFold, els, messageFoldChoices, messageFoldDefaults,
-      messageRenderKey, messageViewportAtTail, messageViewportMeasurable, state, syncMessageScrollMode,
+    const folds = PortalChatWorkspaceMessageFolds.createMessageFolds({
+      minimumLines: MESSAGE_FOLD_MIN_LINES, applyFold: applyMessageFold,
+      view: foldPolicy.createView(),
+      viewport: {
+        element: els.messages, isFollowing: () => state.messageTailFollowIntent,
+        measurable: messageViewportMeasurable,
+        updateFollow: () => {
+          state.messageTailFollowIntent = messageViewportAtTail(els.messages);
+          syncMessageScrollMode();
+        },
+      },
     });
     const markComposerInputActivity = (activity = {}) => {
       state.composerInputFocused = !!activity.focused;
@@ -728,14 +731,23 @@ export default (function () {
     };
     const historyScope = () => configuredHistoryScope();
 
-    const {
-      captureWorkspaceDraft, saveActiveDraft, markDraftSaved, openDraftScope, clearActiveDraft, clearDraft,
-      recoverSubmission, keepSubmissionDraft, forgetConfirmedSubmission, destroyComposerDrafts, clearDraftQuote,
-    } = PortalChatWorkspaceComposerDrafts.createComposerDrafts({
-      createDraftStore, els, id, normalizeWorkspaceDraft, options,
-      persistedDraftAttachments, state, workspaceDraftHasContent,
-      draftQuote: () => composerQuote(state.activeDraftScope),
+    const drafts = PortalChatWorkspaceComposerDrafts.createComposerDrafts({
+      store: options.draftStore || createDraftStore({
+        namespace: String(options.draftNamespace || id), owner: options.draftOwner || "anonymous",
+        delay: options.draftSaveDelay || 180,
+      }),
+      normalizeWorkspaceDraft, workspaceDraftHasContent,
+      capture: () => ({
+        text: serializeComposerInput(els.input, state.attachments, { mode: "draft" }),
+        attachments: persistedDraftAttachments(state.attachments), refs: refsPayload(state.refs),
+        quote: composerQuote(drafts.draftScope()), selection: composerSelectionSnapshot(els.input),
+        input_height: state.composerInputHeight,
+      }),
     });
+    const {
+      draftScope, discardRecovery, withoutDraftSaving, saveActiveDraft, markDraftSaved, openDraftScope,
+      clearActiveDraft, clearDraft, forgetConfirmedSubmission, destroyComposerDrafts, clearDraftQuote,
+    } = drafts;
 
     const {
       attachmentPreviewOptions, renderAttachments, renderAttachmentTrayOnly, resumeAttachmentRefs, withoutAttachmentReconcile,
@@ -766,8 +778,9 @@ export default (function () {
     const {
       revealMessage, cancelMessageNavigation, navigateUserMessage, inheritanceViewFor, composerQuote, renderComposerQuote, setQuote, clearQuote, messageQuoteTarget, toggleMessagePin, isMessagePinned, renderPinnedMessages, destroyMessageHistory, restoreQuote,
     } = PortalChatWorkspaceMessageHistory.createMessageHistory({
+      draftScope,
       bindResourceChips, composerQuoteHtml, currentController: () => controller, els, historyScope, inheritanceCardHtml, prepareMessageNavigation,
-      messageRenderKey, messageQuoteExcerpt, messageQuotable, messageRole, contractResidentId, messageViewportAtTail, options, state, syncMessageScrollMode, toggleMessageFold,
+      messageRenderKey, messageQuoteExcerpt, messageQuotable, messageRole, contractResidentId, messageViewportAtTail, options, state, syncMessageScrollMode, toggleMessageFold: folds.toggle,
     });
     roundRail = PortalChatWorkspaceRoundRail.create({
       root, viewport: els.messages, state, scope: historyScope, keyFor: messageRenderKey, roleFor: messageRole,
@@ -794,22 +807,22 @@ export default (function () {
       });
     const { appendMessage, setMessages, setRuntime, redrawMessages, bindMessageReferences } = PortalChatWorkspaceMessageDrawing
       .createMessageDrawing({
+        draftScope,
         addFiles, bindAttachmentRefs, bindLinkPreview, bindMessageAvatars, bindResourceChips, bindResponseSourcePaths,
         contractResidentId, currentController: () => controller, currentConversationSearch: () => conversationSearch,
-        els, familyWorkGroups, historyScope, inheritanceViewFor, measureMessageFolds, messageAfterKey,
-        messageFoldDefaults, messageIdentity, messageInstanceKey, messageInstanceSelector, messageListHtml,
+        els, familyWorkGroups, historyScope, inheritanceViewFor, folds, messageAfterKey,
+        messageIdentity, messageInstanceKey, messageInstanceSelector, messageListHtml,
         messageRenderKey, messageRole, messageViewportMeasurable, normalizeMessageStream, openImagePreview, options,
         patchSubagentLive, preserveRuntimeDisclosureState, reconcileMessageList, rememberSubagentPlaces,
         requestWorkspacePreview, requireImageEditor, resetMessageScrollGesture,
         captureReadingPosition, restoreReadingPosition,
         restoreDraftScope: (...args) => restoreDraftScope(...args), revealFinishedSubagents, runtimeStreamHtml,
-        showMessageFoldDefaults, state, syncHistory: (...args) => syncHistory(...args), syncMessageScrollMode,
-        updateMessageFoldDefaults,
+        state, syncHistory: (...args) => syncHistory(...args), syncMessageScrollMode,
       });
     const { destroyMessageActions } = PortalChatWorkspaceMessageActions.createMessageActions({
       bindMessageSubmenus, closeMessageSubmenus, consecutiveAgentGroups, currentController: () => controller, els,
       messageCopyText, messageRenderKey, messageRole, options, redrawMessages, residentHandoffCards,
-      state, toggleMessageFold,
+      state, toggleMessageFold: folds.toggle,
     });
     const historyPreviewUrl = () => state.messageRenderOptions?.previewUrlForPath || options.previewUrlForPath;
     const history = createInputHistory({
@@ -967,11 +980,10 @@ export default (function () {
     const restoreDraftScope = (scope, { force = false, focus = document.activeElement === els.input } = {}) => {
       const nextScope = String(scope || "").trim();
       if (!nextScope || !els.input) return false;
-      if (!force && state.activeDraftScope === nextScope) return false;
+      if (!force && draftScope() === nextScope) return false;
       closeMentionMenu();
       const draft = openDraftScope(nextScope);
-      state.restoringDraft = true;
-      try {
+      withoutDraftSaving(() => {
         withoutAttachmentReconcile(() => {
           state.attachments = normalizeComposerAttachments(draft.attachments);
           state.refs = normalizeRefs(draft.refs);
@@ -988,17 +1000,13 @@ export default (function () {
           if (focus && draft.selection) restoreComposerSelection(els.input, draft.selection);
           updateControls();
         });
-      } finally {
-        state.restoringDraft = false;
-      }
+      });
       markDraftSaved();
       return true;
     };
     const clearComposerInput = ({ notify = true, focus = true } = {}) => {
-      const restoring = state.restoringDraft;
-      state.restoringDraft = true;
-      state.recoveredSubmission = null;
-      try {
+      discardRecovery();
+      withoutDraftSaving(() => {
         setInputText(els.input, "", { focus });
         releaseAttachmentPreviews(state.attachments);
         state.attachments = [];
@@ -1006,9 +1014,7 @@ export default (function () {
         renderAttachments({ notify });
         closeSlashCommandMenu();
         closeMentionMenu();
-      } finally {
-        state.restoringDraft = restoring;
-      }
+      });
     };
     const patchComposerElement = (current, desired) => {
       if (!current || !desired) return;
@@ -1155,6 +1161,18 @@ export default (function () {
       options.onComposerRendered?.(controller);
       updateControls();
     };
+    const submissions = PortalChatWorkspaceComposerDrafts.createSubmissionController({
+      drafts, newMessageIdentity, remember: (scope, item) => history.remember(scope, item),
+      composer: {
+        workspace: () => controller, scope: historyScope,
+        payload: () => controller.payload(), clear: () => controller.clear(),
+        clearQuote: options => controller.clearQuote(options), setBusy: value => controller.setBusy(value),
+        restoreScope: scope => restoreDraftScope(scope, { force: true }),
+        snapshot: composerSnapshot, signature: composerMutationSignature, restore: restoreComposerSnapshot,
+        refs: () => refsPayload(state.refs), setRefs: refs => { state.refs = normalizeRefs(refs); controller.refreshRefs(); },
+        quote: () => composerQuote(draftScope()), focus: () => els.input?.focus(),
+      },
+    });
     const controller = {
       captureReadingPosition,
       restoreReadingPosition(position) {
@@ -1218,8 +1236,8 @@ export default (function () {
           slash_commands: normalizeSlashCommands(next.slash_commands || options.slash_commands),
         };
         const nextDraftScope = configuredHistoryScope(normalizedComposer).trim() || id;
-        const draftScopeChanged = state.activeDraftScope !== nextDraftScope;
-        if (draftScopeChanged && state.activeDraftScope) saveActiveDraft({ immediate: true });
+        const draftScopeChanged = draftScope() !== nextDraftScope;
+        if (draftScopeChanged && draftScope()) saveActiveDraft({ immediate: true });
         const signature = JSON.stringify({
           placeholder: normalizedComposer.placeholder || "",
           meta: normalizedComposer.meta || "",
@@ -1261,7 +1279,7 @@ export default (function () {
       },
       payload() {
         const nextScope = historyScope();
-        if (nextScope && state.activeDraftScope !== nextScope) restoreDraftScope(nextScope, { force: true });
+        if (nextScope && draftScope() !== nextScope) restoreDraftScope(nextScope, { force: true });
         reconcileAttachmentsFromInput();
         return {
           ...serializeComposerPayload(els.input, state.attachments),
@@ -1285,13 +1303,13 @@ export default (function () {
         return serializeComposerInput(els.input, state.attachments, { mode: "draft" });
       },
       setInputText(value) {
-        state.recoveredSubmission = null;
+        discardRecovery();
         setInputText(els.input, value || "");
         refreshSlashCommandMenu();
         updateControls();
       },
       setDraftText(value, attachments = null) {
-        state.recoveredSubmission = null;
+        discardRecovery();
         withoutAttachmentReconcile(() => {
           if (attachments !== null) state.attachments = normalizeComposerAttachments(attachments);
           setComposerDraftInput(els.input, value || "", state.attachments, attachmentPreviewOptions());
@@ -1302,7 +1320,7 @@ export default (function () {
         saveActiveDraft();
       },
       draftScope() {
-        return state.activeDraftScope || historyScope();
+        return draftScope() || historyScope();
       },
       saveDraft(saveOptions = {}) {
         saveActiveDraft({ immediate: saveOptions.immediate !== false });
@@ -1310,10 +1328,10 @@ export default (function () {
       restoreDraft(scope = historyScope(), restoreOptions = {}) {
         return restoreDraftScope(scope, { force: restoreOptions.force !== false });
       },
-      clearDraft(scope = state.activeDraftScope || historyScope(), expected = null) {
+      clearDraft(scope = draftScope() || historyScope(), expected = null) {
         return clearDraft(scope, expected);
       },
-      confirmSubmittedMessages(messageIds, scope = state.activeDraftScope || historyScope()) {
+      confirmSubmittedMessages(messageIds, scope = draftScope() || historyScope()) {
         if (!forgetConfirmedSubmission(messageIds, scope)) return;
         // Clear only this unedited recovery, leaving a newer shared draft intact.
         clearComposerInput({ focus: false });
@@ -1332,91 +1350,7 @@ export default (function () {
       clearQuote,
       // Shows a message of this conversation, loading earlier history until it is there.
       revealMessage,
-      async submit(send, submitOptions = {}) {
-        if (typeof send !== "function") throw new Error("workspace.submit requires a send function");
-        const nextScope = historyScope();
-        if (nextScope && state.activeDraftScope !== nextScope) restoreDraftScope(nextScope, { force: true });
-        const scope = state.activeDraftScope || historyScope();
-        const sequence = ++state.submissionSequence;
-        const snapshot = composerSnapshot();
-        const draftSnapshot = captureWorkspaceDraft();
-        const payload = submitOptions.payload && typeof submitOptions.payload === "object"
-          ? submitOptions.payload
-          : controller.payload();
-        const refsSnapshot = refsPayload(payload.refs || state.refs);
-        const historyText = String(submitOptions.historyText ?? payload.plainText ?? payload.text ?? "").trim();
-        const historyDraftText = String(draftSnapshot.text || historyText).trim();
-        const context = {
-          scope,
-          sequence,
-          payload,
-          refs: refsSnapshot,
-          snapshot,
-          workspace: controller,
-          messageIdentity: submitOptions.messageIdentity || newMessageIdentity(),
-          submittedAt: new Date().toISOString(),
-        };
-        const optimistic = submitOptions.optimistic === true;
-        if (submitOptions.clear !== false) controller.clear();
-        if (optimistic && submitOptions.clear !== false) {
-          state.refs = normalizeRefs({});
-          controller.refreshRefs();
-          controller.clearQuote({ scope });
-          clearActiveDraft();
-        }
-        const submissionComposerSignature = () => JSON.stringify([
-          composerMutationSignature(), composerQuote(state.activeDraftScope),
-        ]);
-        const submittedSignature = submissionComposerSignature();
-        if (!optimistic && submitOptions.busy !== false) controller.setBusy(true);
-        if (optimistic && submitOptions.focus !== false) els.input?.focus?.();
-        let committed = false;
-        const accept = () => {
-          if (!optimistic && submitOptions.clearRefsOnSuccess && state.activeDraftScope === scope) {
-            const refsUnchanged = JSON.stringify(refsPayload(state.refs)) === JSON.stringify(refsSnapshot);
-            if (refsUnchanged) {
-              state.refs = normalizeRefs({});
-              controller.refreshRefs();
-            }
-            saveActiveDraft({ immediate: true });
-          }
-        };
-        try {
-          const result = await send(payload, context);
-          committed = true;
-          context.result = result;
-          accept();
-          if (submitOptions.rememberHistory !== false && historyDraftText) {
-            history.remember(scope, {
-              // A conversation that names the message itself (a Chatroom) gives its ID back.
-              id: submitOptions.sentMessageId?.(result) || context.messageIdentity,
-              created_at: context.submittedAt,
-              text: historyDraftText,
-              meta: { attachments: draftSnapshot.attachments },
-            });
-          }
-          await submitOptions.onSuccess?.(result, context);
-          return result;
-        } catch (error) {
-          context.error = error;
-          const sameScope = state.activeDraftScope === scope;
-          const composerUntouched = submissionComposerSignature() === submittedSignature;
-          if (!committed && !optimistic && submitOptions.clear !== false && sameScope && composerUntouched && state.submissionSequence === sequence) {
-            restoreComposerSnapshot(snapshot);
-            state.refs = normalizeRefs(refsSnapshot);
-            controller.refreshRefs();
-            recoverSubmission(context.messageIdentity);
-          } else if (!committed && !optimistic && submitOptions.clear !== false && !sameScope) {
-            keepSubmissionDraft(scope, draftSnapshot, context.messageIdentity);
-          }
-          if (!committed) await submitOptions.onRollback?.(error, context);
-          else await submitOptions.onSuccessError?.(error, context);
-          throw error;
-        } finally {
-          if (!optimistic && submitOptions.busy !== false && state.submissionSequence === sequence) controller.setBusy(false);
-          if (!optimistic && submitOptions.focus !== false && state.activeDraftScope === scope) els.input?.focus?.();
-        }
-      },
+      submit: (send, submitOptions) => submissions.submit(send, submitOptions),
       setBusy(value) {
         state.busy = !!value;
         updateControls();
@@ -1526,7 +1460,7 @@ export default (function () {
         destroyComposerAttachments();
         destroyMessageViewport();
         destroyMessageActions();
-        destroyMessageFolds();
+        folds.destroy();
         destroyMessageHistory();
         destroyComposerHeight();
         if (root.__portalChatWorkspaceController === controller) {
@@ -1566,7 +1500,7 @@ export default (function () {
         onBeforeKeydown: event => handleSlashCommandKey(event) || handleMentionKey(event),
         onInputActivityChange: markComposerInputActivity,
         onInput: (_event, meta = {}) => {
-          state.recoveredSubmission = null;
+          discardRecovery();
           const recalled = meta?.source === "history";
           if (!recalled) history.reset(historyScope());
           reconcileAttachmentsFromInput({ notify: true });

@@ -6,7 +6,7 @@
   const COOKIE = "portal_language";
   const preloadedCatalog = Boolean(window.__PORTAL_TRANSLATIONS__);
   const catalog = window.__PORTAL_TRANSLATIONS__ ||= {};
-  const htmlCache = new WeakMap();
+  let htmlCache = new WeakMap();
   const markupTemplates = new Map();
   const staticNodes = [];
   const staticAttributes = [];
@@ -18,6 +18,9 @@
   window.addEventListener("portal:translation-catalog", () => {
     messagePatterns = undefined;
     fragmentCatalog = undefined;
+    // A feature can arrive after a same-language render used source text.
+    // Tagged templates and markup must both observe the new dictionary.
+    htmlCache = new WeakMap();
   });
   const normalize = window.PortalText.normalize;
   let preference = normalize(window.__PORTAL_LANGUAGE__ || readPreference());

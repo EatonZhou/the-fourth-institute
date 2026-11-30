@@ -8,7 +8,6 @@ from urllib.parse import parse_qs, quote
 
 from management_portal.features.article import build as article_build, build_profile as article_build_profile, build_results as article_build_results, dependencies as article_dependencies, files as article_files, git as article_git, registry as article_registry, semantic_index as article_semantic_index, settings as article_settings, synctex as article_synctex, texlab_backend as article_texlab_backend; from management_portal.web import http_auth, http_documents, http_files, http_request_body, http_responses, web_resources
 from management_portal.features.article import workspace as article_workspace
-from management_portal.web.http_static_files import public_static_route
 from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition
 from management_portal.resources.git.git import GitAuthenticationRequired, GitOperationError
 from management_portal.resources import get_resource_service
@@ -365,12 +364,6 @@ class ArticlesHttp:
             return self.exception_response(request, exc)
 
 
-def page_assets() -> tuple[str, ...]:
-    """The Article page's own style sheet and scripts: the parts and the root script it loads."""
-    page = (ROOT / "templates" / "article_workspace.html").read_text(encoding="utf-8")
-    return tuple(dict.fromkeys(re.findall(r'(?:src|href)="(/static/article_workspace[a-z_]*\.(?:css|js))"', page)))
-
-
 def routes(_portal):
     """The Article workspace page, list and API (``web.routes``)."""
     http = ArticlesHttp(
@@ -421,8 +414,6 @@ def routes(_portal):
         ("POST", "stop", http.with_action(http.action, "stop")),
     )
     return (
-        *(public_static_route(path)
-          for path in page_assets()),
         RouteDefinition("GET", "/api/articles", http.list_articles, "portal-catalog-get"),
         RouteDefinition("POST", "/api/articles/preflight", http.preflight, "portal-articles"),
         *(RouteDefinition(method, f"/api/articles/{{article_id}}/{path}", handler, "portal-articles", match="template")

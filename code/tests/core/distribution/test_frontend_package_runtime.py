@@ -6,6 +6,7 @@
 """
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -64,6 +65,14 @@ def test_selected_archive_boots_login_and_generated_assets(source_checkout, tmp_
         assert present == (selection == 'full' or '/zotero_prototype/' not in item['output'])
     # Paper's prototype directory is a runtime dependency, not disposable notes.
     assert (code / 'management_portal/features/paper/reader_app/zotero_prototype/index.html').exists() == (selection == 'full')
+
+    # Both selections must ship the anonymous entry and the graph for its exact bytes.
+    portal = code / 'management_portal'
+    entry = portal / 'static/portal_join.mjs'
+    digest = 'sha256-' + hashlib.sha256(entry.read_bytes()).hexdigest()
+    graph = json.loads((portal / 'web/module_graph.json').read_bytes())['modules']
+    assert './portal_user_enrollment.js' in graph[digest]['imports']
+    assert '/static/portal_join.mjs' in json.loads((portal / 'web/public_static.json').read_bytes())['paths']
 
     # Exercise the unpacked package's HTML delivery and language selection.
     translation_index = json.loads((code / 'management_portal/static/portal_translation_manifest.json').read_bytes())

@@ -76,6 +76,7 @@ def source(tmp_path):
     root = tmp_path / 'source'
     (root / 'scripts').mkdir(parents=True)
     shutil.copyfile((Path(__file__).resolve().parents[3] / 'scripts/build_frontend_assets.py'), root / 'scripts/build_frontend_assets.py')
+    shutil.copyfile((Path(__file__).resolve().parents[3] / 'scripts/build_portal_module_graph.py'), root / 'scripts/build_portal_module_graph.py')
     (root / 'scripts/build_portal_translations.py').write_text(
         'from pathlib import Path\nROOT=Path(__file__).resolve().parents[1]\n'
         'OUTPUT=ROOT/"static/translations.js"\n'

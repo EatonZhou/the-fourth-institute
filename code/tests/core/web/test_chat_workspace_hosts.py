@@ -174,8 +174,6 @@ def test_native_chat_entry_is_owned_by_frontend_resource_registry():
     for name in ("index.html", "lineage.html", "template_workshop.html"):
         template = ROOT / "management_portal" / "web" / "templates" / name
         source = template.read_bytes()
-        assert source.count(b'<script type="module" data-portal-script-group="chat-workspace"></script>') == 1
         expanded = script_groups.expand_document(source.decode()).encode()
-        assert b'type="module" data-portal-script-group="chat-workspace"' not in expanded
         versioned = http_static_files._version_static_asset_urls(expanded)
         assert f'/static/{module}?portal_v=sha256-'.encode() in versioned

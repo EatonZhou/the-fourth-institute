@@ -35,7 +35,9 @@ function vmScript(file) {
   for (const [start, end, replacement] of edits.sort((a, b) => b[0] - a[0])) {
     text = text.slice(0, start - body.start - 1) + replacement + text.slice(end - body.start - 1);
   }
-  const script = `(() => {"use strict";${text}})();`;
+  const jsonDependency = ast.program.body.some(node => node.type === 'ImportDeclaration' && node.source.value.endsWith('/portal_json.mjs'));
+  const prelude = jsonDependency ? fs.readFileSync(fixtureStaticPath('portal_json.js'), 'utf8') : '';
+  const script = `${prelude}\n(() => {"use strict";${text}})();`;
   scripts.set(file, script);
   return script;
 }

@@ -1,3 +1,4 @@
+import PortalJSON from "./portal_json.mjs";
 // @classic PortalLineageInvocationInspector
 export default (function (global) {
   "use strict";
@@ -15,10 +16,7 @@ export default (function (global) {
     return Array.isArray(value) ? value : [];
   }
 
-  function clone(value) {
-    if (value === undefined) return undefined;
-    return JSON.parse(JSON.stringify(value));
-  }
+  const clone = PortalJSON.cloneOptional;
 
   function text(value, fallback = "") {
     const normalized = String(value ?? "").trim();

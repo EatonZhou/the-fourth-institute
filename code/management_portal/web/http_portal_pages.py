@@ -8,7 +8,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode
 
 from management_common.operation.errors import OperationError
-from management_portal.web import frontend_assets
+from management_portal.web import frontend_assets, http_documents, http_responses, web_accounts
+from management_portal.web.views import resident_workspace_adapter
 from management_portal.web.http_errors import instruction_error_payload
 from management_portal.web.http_routes import RouteDefinition
 from management_portal.web.http_auth import _principal_route
@@ -38,145 +39,146 @@ def home_page(root: Path) -> bytes:
     return page.replace(_HOME_SCRIPT, panels + _HOME_SCRIPT, 1)
 
 
-class PortalPagesHttp:
-    def __init__(
-        self, *, root: Path, document, respond, exception,
-        lineage_html, hatg_html, settings_html, management_html,
-        require_admin, workspace_adapter,
-    ):
-        self.root = root
-        self.document = document
-        self.respond = respond
-        self.exception = exception
-        self.lineage_html = lineage_html
-        self.hatg_html = hatg_html
-        self.settings_html = settings_html
-        self.management_html = management_html
-        self.require_admin = require_admin
-        self.workspace_adapter = workspace_adapter
-
-    @staticmethod
-    def _redirect(request, location):
-        request.send_response(302)
-        request.send_header("Location", location)
-        request.end_headers()
-
-    def workbenches_create(self, request, parsed, actor):
-        parameters = {key: values[-1] for key, values in parse_qs(parsed.query).items()}
-        parameters["panel"] = "studio"
-        return self._redirect(request, "/workbenches?" + urlencode(parameters))
-
-    def workbenches_edit(self, request, parsed, actor):
-        parameters = {key: values[-1] for key, values in parse_qs(parsed.query).items()}
-        parameters["panel"] = "settings"
-        return self._redirect(request, "/workbenches?" + urlencode(parameters))
-
-    def workbenches(self, request, parsed, actor):
-        return self.document(request, 200, frontend_assets.catalog().template("workbenches.html").read_bytes(), extra_headers={"Content-Security-Policy": "frame-src 'self'; object-src 'none'"})
-
-    def wall(self, request, parsed, actor):
-        return self._redirect(request, wall_page_location(parsed.query))
-
-    def development_native_views(self, request, parsed, actor):
-        """The installed features' views of the development projection page (``web.native_view``).
-
-        Without ``view`` the reply lists them; with ``view`` it carries that
-        view's markup and its module entry. Domain APIs retain
-        their own authorization.
-        """
-        views = {view["id"]: view for _feature, view in contributions("web.native_view")}
-        requested = (parse_qs(parsed.query).get("view") or [""])[-1]
-        if not requested:
-            return self.respond(request, 200, {"views": [
-                {key: view[key] for key in ("id", "label", "icon", "title")} for view in views.values()]})
-        if requested not in views:
-            return self.respond(request, 404, {"error": f"没有安装视图 {requested}"})
-        template = Path(views[requested]["template"]).read_text(encoding="utf-8")
-        return self.respond(request, 200, {"html": template, "entry": views[requested]["module"]})
-
-    def home(self, request, parsed, actor):
-        return self.document(request, 200, home_page(self.root))
+def _document(request, template, **options):
+    content = frontend_assets.catalog().template(template).read_bytes()
+    return http_documents._serve_authenticated_document(request, 200, content, **options)
 
 
-    def lineage(self, request, parsed, actor):
-        return self.document(request, 200, self.lineage_html())
+def _redirect(request, location):
+    request.send_response(302)
+    request.send_header("Location", location)
+    request.end_headers()
 
-    def frontier(self, request, parsed, actor):
-        return self.document(request, 200, frontend_assets.catalog().template("frontier.html").read_bytes())
 
-    def hatg_panel(self, request, parsed, actor):
-        return self.document(request, 200, self.hatg_html())
+def workbenches_create(request, parsed, actor):
+    parameters = {key: values[-1] for key, values in parse_qs(parsed.query).items()}
+    parameters["panel"] = "studio"
+    return _redirect(request, "/workbenches?" + urlencode(parameters))
 
-    def template_workshop(self, request, parsed, actor):
-        return self.document(request, 200, frontend_assets.catalog().template("template_workshop.html").read_bytes())
 
-    def chat_workspace_session(self, request, parsed, actor):
-        qs = parse_qs(parsed.query)
-        surface = str((qs.get("surface") or [""])[0]).strip()
-        workspace_key = str((qs.get("workspace_key") or [""])[0]).strip()
-        context = {
-            "project_id": str((qs.get("project_id") or [""])[0]).strip(),
-            "paper_id": str((qs.get("paper_id") or [""])[0]).strip(),
-            "query": str((qs.get("query") or [""])[0]).strip(),
-        }
-        # Absent cross-surface query fields are not part of a Paper contract.
-        context = {key: value for key, value in context.items() if value}
-        try:
-            return self.respond(request, 200, self.workspace_adapter.get_workspace(actor or "", surface, workspace_key, context))
-        except PermissionError as exc:
-            return self.respond(request, 403, {"error": str(exc)})
-        except OperationError as exc:
-            return self.respond(request, exc.http_status, instruction_error_payload(exc))
-        except ValueError as exc:
-            return self.respond(request, 400, {"error": str(exc)})
-        except Exception as exc:
-            return self.exception(request, exc)
+def workbenches_edit(request, parsed, actor):
+    parameters = {key: values[-1] for key, values in parse_qs(parsed.query).items()}
+    parameters["panel"] = "settings"
+    return _redirect(request, "/workbenches?" + urlencode(parameters))
 
-    def principal_backpack(self, request, parsed, actor):
-        return self.document(request, 200, frontend_assets.catalog().template("principal_backpack.html").read_bytes())
 
-    def settings(self, request, parsed, actor):
-        return self.document(request, 200, self.settings_html())
+def workbenches(request, parsed, actor):
+    return _document(request, "workbenches.html", extra_headers={"Content-Security-Policy": "frame-src 'self'; object-src 'none'"})
 
-    def portal_management(self, request, parsed, actor):
-        try:
-            self.require_admin(actor or "")
-        except PermissionError as exc:
-            return self.respond(request, 403, {"error": str(exc)})
-        return self.document(request, 200, self.management_html())
 
-    def routes(self, principal_route):
-        """The Portal's authenticated documents and page redirects.
+def wall(request, parsed, actor):
+    return _redirect(request, wall_page_location(parsed.query))
 
-        ``principal_route`` declares a route Users and Residents both call.
-        """
-        return (
-            principal_route("GET", "/workbenches/create", self.workbenches_create, "portal-portal-get"),
-            principal_route("GET", "/workbenches/edit", self.workbenches_edit, "portal-portal-get"),
-            principal_route("GET", "/workbenches", self.workbenches, "portal-portal-get", page=True),
-            principal_route("GET", "/workbenches/", self.workbenches, "portal-portal-get", page=True),
-            principal_route("GET", "/workbenches/view", self.workbenches, "portal-portal-get", page=True),
-            principal_route("GET", "/development", self.workbenches, "portal-portal-get", page=True),
-            principal_route("GET", "/development/native-views", self.development_native_views, "portal-portal-get"),
-            RouteDefinition("GET", "/wall", self.wall, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/wall/", self.wall, "portal-pages-get", page=True),
-            RouteDefinition("GET", "", self.home, "portal-pages-get"),
-            RouteDefinition("GET", "/", self.home, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/index.html", self.home, "portal-pages-get", page=True),
-            principal_route("GET", "/lineage", self.lineage, "portal-pages-get", page=True),
-            _principal_route("GET", "/frontier", self.frontier, "portal-pages-get", page=True),
-            principal_route("GET", "/lineage/", self.lineage, "portal-pages-get", page=True),
-            principal_route("GET", "/lineage.html", self.lineage, "portal-pages-get", page=True),
-            principal_route("GET", "/hatg-panel.html", self.hatg_panel, "portal-pages-get", page=True),
-            principal_route("GET", "/template-workshop", self.template_workshop, "portal-pages-get", page=True),
-            principal_route("GET", "/chat-workspace/api/session", self.chat_workspace_session, "portal-pages-get"),
-            RouteDefinition("GET", "/principal-backpack", self.principal_backpack, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/principal-backpack/", self.principal_backpack, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/principal_backpack.html", self.principal_backpack, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/settings", self.settings, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/settings/", self.settings, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/settings.html", self.settings, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/portal-management", self.portal_management, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/portal-management/", self.portal_management, "portal-pages-get", page=True),
-            RouteDefinition("GET", "/portal_management.html", self.portal_management, "portal-pages-get", page=True),
-        )
+
+def development_native_views(request, parsed, actor):
+    """The installed features' views of the development projection page (``web.native_view``).
+
+    Without ``view`` the reply lists them; with ``view`` it carries that
+    view's markup and its module entry. Domain APIs retain
+    their own authorization.
+    """
+    views = {view["id"]: view for _feature, view in contributions("web.native_view")}
+    requested = (parse_qs(parsed.query).get("view") or [""])[-1]
+    if not requested:
+        return http_responses._serve_json(request, 200, {"views": [
+            {key: view[key] for key in ("id", "label", "icon", "title")} for view in views.values()]})
+    if requested not in views:
+        return http_responses._serve_json(request, 404, {"error": f"没有安装视图 {requested}"})
+    template = Path(views[requested]["template"]).read_text(encoding="utf-8")
+    return http_responses._serve_json(request, 200, {"html": template, "entry": views[requested]["module"]})
+
+
+def home(request, parsed, actor):
+    return http_documents._serve_authenticated_document(request, 200, home_page(frontend_assets.ROOT / "web"))
+
+
+def lineage(request, parsed, actor):
+    return _document(request, "lineage.html")
+
+
+def frontier(request, parsed, actor):
+    return _document(request, "frontier.html")
+
+
+def hatg_panel(request, parsed, actor):
+    return _document(request, "hatg-panel.html")
+
+
+def template_workshop(request, parsed, actor):
+    return _document(request, "template_workshop.html")
+
+
+def chat_workspace_session(request, parsed, actor):
+    qs = parse_qs(parsed.query)
+    surface = str((qs.get("surface") or [""])[0]).strip()
+    workspace_key = str((qs.get("workspace_key") or [""])[0]).strip()
+    context = {
+        "project_id": str((qs.get("project_id") or [""])[0]).strip(),
+        "paper_id": str((qs.get("paper_id") or [""])[0]).strip(),
+        "query": str((qs.get("query") or [""])[0]).strip(),
+    }
+    # Absent cross-surface query fields are not part of a Paper contract.
+    context = {key: value for key, value in context.items() if value}
+    try:
+        return http_responses._serve_json(request, 200, resident_workspace_adapter.get_workspace(actor or "", surface, workspace_key, context))
+    except PermissionError as exc:
+        return http_responses._serve_json(request, 403, {"error": str(exc)})
+    except OperationError as exc:
+        return http_responses._serve_json(request, exc.http_status, instruction_error_payload(exc))
+    except ValueError as exc:
+        return http_responses._serve_json(request, 400, {"error": str(exc)})
+    except Exception as exc:
+        return http_responses._serve_exception_json(request, exc)
+
+
+def principal_backpack(request, parsed, actor):
+    return _document(request, "principal_backpack.html")
+
+
+def settings(request, parsed, actor):
+    return _document(request, "settings.html")
+
+
+def portal_management(request, parsed, actor):
+    try:
+        web_accounts._require_authenticated_actor(actor or "")
+    except PermissionError as exc:
+        return http_responses._serve_json(request, 403, {"error": str(exc)})
+    return _document(request, "portal_management.html")
+
+
+def routes():
+    """The Portal's authenticated documents and page redirects.
+
+    ``principal_route`` declares a route Users and Residents both call.
+    """
+    return (
+        _principal_route("GET", "/workbenches/create", workbenches_create, "portal-portal-get"),
+        _principal_route("GET", "/workbenches/edit", workbenches_edit, "portal-portal-get"),
+        _principal_route("GET", "/workbenches", workbenches, "portal-portal-get", page=True),
+        _principal_route("GET", "/workbenches/", workbenches, "portal-portal-get", page=True),
+        _principal_route("GET", "/workbenches/view", workbenches, "portal-portal-get", page=True),
+        _principal_route("GET", "/development", workbenches, "portal-portal-get", page=True),
+        _principal_route("GET", "/development/native-views", development_native_views, "portal-portal-get"),
+        RouteDefinition("GET", "/wall", wall, "portal-pages-get", page=True),
+        RouteDefinition("GET", "/wall/", wall, "portal-pages-get", page=True),
+        RouteDefinition("GET", "", home, "portal-pages-get"),
+        RouteDefinition("GET", "/", home, "portal-pages-get", page=True),
+        RouteDefinition("GET", "/index.html", home, "portal-pages-get", page=True),
+        _principal_route("GET", "/lineage", lineage, "portal-pages-get", page=True),
+        _principal_route("GET", "/frontier", frontier, "portal-pages-get", page=True),
+        _principal_route("GET", "/lineage/", lineage, "portal-pages-get", page=True),
+        _principal_route("GET", "/lineage.html", lineage, "portal-pages-get", page=True),
+        _principal_route("GET", "/hatg-panel.html", hatg_panel, "portal-pages-get", page=True),
+        _principal_route("GET", "/template-workshop", template_workshop, "portal-pages-get", page=True),
+        _principal_route("GET", "/chat-workspace/api/session", chat_workspace_session, "portal-pages-get"),
+        RouteDefinition("GET", "/principal-backpack", principal_backpack, "portal-pages-get", page=True),
+        RouteDefinition("GET", "/principal-backpack/", principal_backpack, "portal-pages-get", page=True),
+        RouteDefinition("GET", "/principal_backpack.html", principal_backpack, "portal-pages-get", page=True),
+        RouteDefinition("GET", "/settings", settings, "portal-pages-get", page=True),
+        RouteDefinition("GET", "/settings/", settings, "portal-pages-get", page=True),
+        RouteDefinition("GET", "/settings.html", settings, "portal-pages-get", page=True),
+        RouteDefinition("GET", "/portal-management", portal_management, "portal-pages-get", page=True),
+        RouteDefinition("GET", "/portal-management/", portal_management, "portal-pages-get", page=True),
+        RouteDefinition("GET", "/portal_management.html", portal_management, "portal-pages-get", page=True),
+    )

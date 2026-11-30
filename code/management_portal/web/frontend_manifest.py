@@ -29,6 +29,17 @@ CORE_BUILTINS = {
 }
 
 
+_FEATURE_PAGE = re.compile(rb'<script type="module" data-portal-feature-page="([a-z0-9_]+)"( data-portal-navigation)?></script>')
+
+
+def expand_feature_pages(data: bytes) -> bytes:
+    return _FEATURE_PAGE.sub(lambda m: frontend_assets.catalog().page_entry(m[1].decode(), navigation=bool(m[2])).encode(), data)
+
+
+def uses_navigation(data: bytes) -> bool:
+    return b"data-portal-navigation " in data or any(source in data for source in _NAVIGATION_SCRIPTS)
+
+
 @cache
 def builtins() -> dict[str, dict]:
     """Core page entries plus installed features, shared with the Workbench store."""
@@ -61,7 +72,7 @@ def _script() -> bytes:
 def declare_workbench_entry(data: bytes, request_path: str) -> bytes:
     """Install the projection entry only on pages declared by installed workbenches."""
     path = urlsplit(request_path).path.rstrip("/")
-    if (not any(source in data for source in _NAVIGATION_SCRIPTS)
+    if (not uses_navigation(data)
             or not any(item["initialize"] and urlsplit(item["path"]).path.rstrip("/") == path
                        for item in manifest()["workbenches"].values())):
         return data
@@ -71,7 +82,7 @@ def declare_workbench_entry(data: bytes, request_path: str) -> bytes:
 
 def inject(data: bytes) -> bytes:
     """Add the manifest to the head of a Portal page that loads the site navigation."""
-    if not any(source in data for source in _NAVIGATION_SCRIPTS) or b"window.__PORTAL_FRONTEND__=" in data:
+    if not uses_navigation(data) or b"window.__PORTAL_FRONTEND__=" in data:
         return data
     head = re.search(rb"<head\b[^>]*>", data, re.IGNORECASE)
     if head is None:

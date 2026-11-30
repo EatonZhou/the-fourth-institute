@@ -17,7 +17,7 @@ from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlencode, urljoin, unquote, urlparse, urlunparse
 
-from management_portal.web import frontend_assets, http_files, script_groups
+from management_portal.web import frontend_assets, http_files
 from management_portal.web import http_auth, http_instance, http_responses
 from management_portal.web.http_routes import RouteDefinition
 from management_portal.web.http_validators import if_none_match_matches
@@ -46,11 +46,11 @@ _SCRIPT_TAG_RE = re.compile(rb"<script\b[^>]*>", re.IGNORECASE)
 _MODULE_TAG_RE = re.compile(rb"""(?:^|\s)type=["']module["']""", re.IGNORECASE)
 _SOURCE_RE = re.compile(rb"""\bsrc=["'](/static/[^"'?]+)""", re.IGNORECASE)
 _PAGE_MODULE_RE = re.compile(rb"""<link\b[^>]*\bdata-portal-page-module\b[^>]*\bhref=["'](/static/[^"'?]+)""")
-_MODULE_EDGE_RE = re.compile(
-    rb"""^(?:import|export)\s+(?:[^;'"\n]+?\s+from\s+)?["']((?:/static/|\./|\.\./)[^"']+)["']""",
-    re.MULTILINE,
-)
-_DYNAMIC_MODULE_RE = re.compile(rb"""\bimport\(\s*["'](/static/[^"']+)["']\s*\)""")
+
+
+@lru_cache(maxsize=2)
+def _module_graph(payload: bytes) -> dict:
+    return json.loads(payload)['modules']
 
 
 @lru_cache(maxsize=2)
@@ -62,6 +62,17 @@ def _version_static_asset_urls(data: bytes) -> bytes:
     # Resolve dependencies from the same bytes used to compute each URL.
     native_assets: dict[str, Path] = {}
     assets: dict[str, tuple[bytes, str]] = {}
+    graph = None
+
+    def module_edges(entry: tuple[bytes, str]) -> dict:
+        nonlocal graph
+        if graph is None:
+            payload, _, _ = _cached_static_payload(ROOT / 'web/module_graph.json', gzip_variant=False)
+            graph = _module_graph(payload)
+        try:
+            return graph[entry[1]]
+        except KeyError:
+            raise ValueError('Frontend module changed; rebuild frontend assets') from None
 
     def asset(url_path: str) -> tuple[bytes, str] | None:
         if url_path not in assets:
@@ -105,7 +116,7 @@ def _version_static_asset_urls(data: bytes) -> bytes:
         roots.update(path.decode() for path in _PAGE_MODULE_RE.findall(document))
         from management_portal.web import frontend_manifest
 
-        lazy = set(frontend_manifest.manifest()["modules"].values()) if any(path in assets for path in ("/static/portal_nav.js", "/static/portal_shell.mjs", "/static/workbenches_entry.mjs")) else set()
+        lazy = set(frontend_manifest.manifest()["modules"].values()) if frontend_manifest.uses_navigation(document) else set()
         pending = set(roots | lazy)
         if any(b"data-portal-native-views" in tag[0] for tag in _SCRIPT_TAG_RE.finditer(document)):
             from management_common.feature_contributions import contributions
@@ -134,7 +145,7 @@ def _version_static_asset_urls(data: bytes) -> bytes:
             found.add(path)
             declaration = loader_entry(path)
             if declaration is None:
-                pending.update(target.decode() for target in _DYNAMIC_MODULE_RE.findall(entry[0]))
+                pending.update(module_edges(entry)['dynamic'])
             elif "bundles" in declaration:
                 for bundle in declaration["bundles"].values():
                     asset(bundle)
@@ -147,16 +158,16 @@ def _version_static_asset_urls(data: bytes) -> bytes:
                     asset(style)
                 if markup := declaration.get("markup"):
                     asset(markup)
-            for target in _MODULE_EDGE_RE.findall(entry[0]):
-                dependency = urljoin(path, target.decode())
+            for target in module_edges(entry)['imports']:
+                dependency = urljoin(path, target)
                 if dependency.startswith("/static/"):
                     walk(dependency, found)
 
-        for url, (source, _) in tuple(assets.items()):
+        for url, entry in tuple(assets.items()):
             if loader_entry(url) is not None:
                 pending.add(url)
             elif url.endswith((".js", ".mjs")):
-                pending.update(path.decode() for path in _DYNAMIC_MODULE_RE.findall(source))
+                pending.update(module_edges(entry)['dynamic'])
 
         modules: dict[str, set[str]] = {}
         seen = set()
@@ -180,7 +191,6 @@ def _version_static_asset_urls(data: bytes) -> bytes:
         else:
             asset_scopes = _translation_asset_scopes(manifest_bytes)
             public = bool(needed & {'/static/portal_public_login.mjs', '/static/portal_user_guide.mjs'})
-            # join is still a classic public document.
             public = public or b'data-portal-public-language' in document
             scopes = {'public' if public else 'core'}
             scopes.update(asset_scopes[path] for path in needed if path in asset_scopes)
@@ -346,253 +356,14 @@ def _serve_static_file(
     )
 
 
-_PUBLIC_STATIC_PREFIXES = ("/static/assets/", "/static/vendor/", "/static/translations/")
-
-_PUBLIC_PROJECTION_UNITS = (
-    "portal_projections", "projection_host", "workbench_studio",
-    "development_workspace", "portal_workbench_catalog",
-)
-
+# Public exposure is reviewed independently of the browser dependency graph.
+_PUBLIC_DECLARATION = json.loads(Path(__file__).with_name("public_static.json").read_text())
+_PUBLIC_STATIC_PREFIXES = tuple(_PUBLIC_DECLARATION["prefixes"])
+_PUBLIC_STATIC_PATHS = tuple(_PUBLIC_DECLARATION["paths"])
 _APPLICATION_JS = {
     "portal_projections.js", "projection_host.js", "projection_sdk.js",
     "workbench_studio.js",
 }
-
-_PUBLIC_STATIC_PATHS = (
-    *(f"/static/{name}.{ext}" for name in _PUBLIC_PROJECTION_UNITS for ext in ("mjs", "js")),
-    '/static/portal_translation_manifest.js',
-    '/static/portal_translation_loader.js',
-    '/static/hatg_mailbox_panel.js',
-    '/static/template_workshop_surface.js',
-    '/static/hatg_graph_model.js',
-    '/static/hatg_lineage_state.js',
-    '/static/hatg_program_edits.js',
-    '/static/hatg_family_blocks.js',
-    '/static/hatg_node_status.js',
-    '/static/hatg_canvas_selection.js',
-    '/static/hatg_function_block_menu.js',
-    '/static/hatg_program_inspector_references.js',
-    '/static/hatg_program_inspector_primitive_fields.js',
-    '/static/hatg_program_inspector_delivery.js',
-    '/static/hatg_program_inspector_observation.js',
-    '/static/hatg_program_inspector_manual_events.js',
-    '/static/hatg_program_inspector_saving.js',
-    '/static/hatg_program_inspector_render.js',
-    '/static/hatg_program_inspector.js',
-    '/static/hatg_relations.js',
-    '/static/hatg_layout.js',
-    '/static/hatg_toolbar.js',
-    '/static/hatg_graph_projection.js',
-    '/static/hatg_graph_view.js',
-    '/static/hatg_resident_runtime.js',
-    '/static/hatg_workspace_results.js',
-    '/static/hatg_resident_dialogs.js',
-    '/static/hatg_lineage_dialogs.js',
-    '/static/hatg_seeds.js',
-    '/static/hatg_leader.js',
-    '/static/hatg_graph_search.js',
-    '/static/hatg_panel.css',
-    '/static/hatg_panel_edges.css',
-    '/static/hatg_panel_nodes.css',
-    '/static/hatg_panel_navigation.css',
-    '/static/hatg_panel_library.css',
-    '/static/hatg_panel_inspector.css',
-    '/static/hatg_panel_relations.css',
-    '/static/hatg_panel_dialogs.css',
-    '/static/hatg_panel_responsive.css',
-    '/static/hatg_panel_effect_scripts.css',
-    '/static/hatg_panel_lineage_loading.js',
-    '/static/hatg_panel_template_shelf.js',
-    '/static/hatg_panel_bindings.js',
-    '/static/hatg_panel_mount.js',
-    '/static/hatg_panel.js',
-    '/static/portal_script_runs.js',
-    '/static/hatg_panel_features.js',
-    '/static/hatg_panel_state.js',
-    '/static/hatg_workspace_projection.js',
-    '/static/home.css',
-    '/static/home.js',
-    '/static/home_system_resources.js',
-    '/static/home_accounts.js',
-    '/static/home_usage.js',
-    '/static/home_scheduled_triggered.js',
-    '/static/home_activity.js',
-    '/static/home_workbench.css',
-    '/static/lineage_element_fields.js',
-    '/static/lineage_function_blocks.css',
-    '/static/lineage_graph.js',
-    '/static/lineage_graph_camera.js',
-    '/static/lineage_graph_canvas_events.js',
-    '/static/lineage_graph_cards.js',
-    '/static/lineage_graph_drag.js',
-    '/static/lineage_graph_edge_routes.js',
-    '/static/lineage_graph_edges.js',
-    '/static/lineage_graph_element_index.js',
-    '/static/lineage_graph_function_blocks.js',
-    '/static/lineage_graph_hover.js',
-    '/static/lineage_graph_layout.js',
-    '/static/lineage_graph_minimap.js',
-    '/static/lineage_graph_nodes.js',
-    '/static/lineage_graph_ports.js',
-    '/static/lineage_graph_quick_fork.js',
-    '/static/lineage_graph_render.js',
-    '/static/lineage_graph_selection.js',
-    '/static/lineage_graph_viewport.js',
-    '/static/lineage_graph_wiring.js',
-    '/static/lineage_invocation_inspector.js',
-    '/static/lineage_primitive_definitions.json',
-    '/static/lineage_primitive_inspector.js',
-    '/static/lineage_program.js',
-    '/static/lineage_template_graph.js',
-    '/static/lineage_template_resident_menu.js',
-    '/static/lineage_templates.js',
-    '/static/lineage_templates_application.js',
-    '/static/lineage_templates_dialogs.js',
-    '/static/lineage_templates_editing.js',
-    '/static/lineage_templates_editor_actions.js',
-    '/static/lineage_templates_editor_draft.js',
-    '/static/lineage_templates_editor_elements.js',
-    '/static/lineage_templates_editor_inspector.js',
-    '/static/lineage_templates_editor_pages.js',
-    '/static/lineage_templates_resident_settings.js',
-    '/static/lineage_templates_shelf.js',
-    '/static/template_store.css',
-    '/static/template_store.js',
-    '/static/lineage_workbench.css',
-    '/static/lineage_workbench.js',
-    '/static/lineage_workbench_controller.js',
-    '/static/lineage_workbench_preview.js',
-    '/static/lineage_workbench_preview_chat_links.js',
-    '/static/lineage_workbench_preview_documents.js',
-    '/static/lineage_workbench_preview_editing.js',
-    '/static/lineage_workbench_preview_files.js',
-    '/static/lineage_workbench_preview_links.js',
-    '/static/lineage_workbench_preview_refresh.js',
-    '/static/lineage_workbench_preview_rendering.js',
-    '/static/lineage_workbench_recent.js',
-    '/static/lineage_workbench_resident_dialogs.js',
-    '/static/lineage_workbench_sidebar.js',
-    '/static/lineage_workbench_sidebar_agent_list.js',
-    '/static/lineage_workbench_sidebar_favorites.js',
-    '/static/lineage_workbench_sidebar_filters.js',
-    '/static/lineage_workbench_sidebar_reveal.js',
-    '/static/lineage_workbench_sidebar_snapshot.js',
-    '/static/lineage_workbench_sidebar_targets.js',
-    '/static/lineage_workbench_state.js',
-    '/static/lineage_workbench_card_menus.js',
-    '/static/lineage_workbench_chatrooms.js',
-    '/static/lineage_workbench_location.js',
-    '/static/lineage_workbench_chat_targets.js',
-    '/static/lineage_workbench_selection.js',
-    '/static/lineage_workbench_chat_detail.js',
-    '/static/lineage_workbench_layout.js',
-    '/static/lineage_workbench_editors.js',
-    '/static/lineage_workbench_dialog_controls.js',
-    '/static/lineage_workbench_watchboard.js',
-    '/static/lineage_workbench_which_resident.js',
-    '/static/markdown.js',
-    '/static/portal_agent_inbox.js',
-    '/static/portal_mailbox_todos.js',
-    '/static/portal_mailbox_alerts.js',
-    '/static/portal_board_shell.js',
-    '/static/portal_button_tooltips.js',
-    '/static/portal_model_api_settings.js',
-    '/static/portal_resident_runtime_controller.js',
-    *script_groups.scripts("password-recovery"),
-    *script_groups.scripts("portal-shell"),
-    *script_groups.scripts("chat-workspace"),
-    '/static/portal_resident_avatar.css',
-    '/static/portal_resident_avatar.js',
-    '/static/portal_resident_menu.js',
-    '/static/portal_resident_menu_duties.js',
-    '/static/portal_resident_menu_events.js',
-    '/static/portal_resident_menu_family.js',
-    '/static/portal_resident_menu_group.js',
-    '/static/portal_resident_menu_identity.js',
-    '/static/portal_resident_menu_journal.js',
-    '/static/portal_resident_menu_memory.js',
-    '/static/portal_resident_menu_resident.js',
-    '/static/portal_resident_menu_runtime.js',
-    '/static/portal_resident_menu_tabs.js',
-    '/static/portal_resident_menu_transfer.js',
-    '/static/portal_resident_menu.css',
-    '/static/portal_workspace_menu.js',
-    '/static/portal_workspace_menu.css',
-    '/static/portal_command_palette.js',
-    '/static/portal_component_recovery.js',
-    '/static/portal_components.css',
-    '/static/portal_components_markdown.css',
-    '/static/portal_components_chat_frame.css',
-    '/static/portal_components_messages.css',
-    '/static/portal_components_composer.css',
-    '/static/portal_components_queue.css',
-    '/static/portal_components_resource_chips.css',
-    '/static/portal_components_agent_inbox.css',
-    '/static/portal_components_turn_cards.css',
-    '/static/portal_components_conversation.css',
-    '/static/portal_demo_frame.js',
-    '/static/portal_design_system.css',
-    '/static/portal_detail_surface.js',
-    '/static/portal_editor_open_service.js',
-    '/static/portal_file_links.js',
-    '/static/portal_form_controls.js',
-    '/static/portal_hatg_loader.js',
-    '/static/portal_home_components.js',
-    '/static/portal_identity.js',
-    '/static/portal_image_editor.css',
-    '/static/portal_image_editor.js',
-    '/static/portal_instruction_client.js',
-    '/static/portal_user_enrollment.js',
-    '/static/portal_sha256.js',
-    '/static/portal_user_enrollment.css',
-    '/static/portal_lineage_catalogs.js',
-    '/static/portal_society_service.js',
-    '/static/portal_live_tour.css',
-    '/static/portal_live_tour.js',
-    '/static/portal_management.js',
-    '/static/portal_management_accounts.js',
-    '/static/portal_management_execution.js',
-    '/static/portal_management_guards.js',
-    '/static/portal_management_layout.js',
-    '/static/portal_management_paths.js',
-    '/static/portal_management_permission_system.js',
-    '/static/portal_management_sections.js',
-    '/static/portal_management_services.js',
-    '/static/portal_management_users.js',
-    '/static/portal_mermaid.mjs',
-    '/static/portal_mermaid_realm.mjs',
-    '/static/portal_page_state.js',
-    '/static/portal_personal_workspaces.js',
-    '/static/portal_passkeys.js',
-    '/static/portal_pdf_preview.js',
-    '/static/portal_preview_contract.js',
-    '/static/portal_preview_renderers.js',
-    '/static/portal_preview_runtime.js',
-    '/static/portal_resident_discovery_service.js',
-    '/static/portal_resource_chips.js',
-    '/static/portal_resource_favorites.js',
-    '/static/portal_resource_header.js',
-    '/static/portal_foundation.mjs',
-    '/static/' + script_groups.entrypoint('password-recovery'),
-    '/static/portal_public_login.mjs',
-    '/static/portal_login.mjs',
-    '/static/portal_user_guide.mjs',
-    '/static/portal_themes.css',
-    '/static/portal_translations.js',
-    '/static/portal_workbench.css',
-    *script_groups.scripts("portal-workbench"),
-    *script_groups.scripts("portal-workspace-surface"),
-    '/static/projection_sdk.js',
-    '/static/resident_projection.js',
-    '/static/settings.css',
-    '/static/settings.js',
-    '/static/portal_tool_settings.js',
-    '/static/workbench_studio.css',
-    '/static/portal_workbench_catalog.css',
-    # Reviewed shared host dependency. The rest of this registry stays protected.
-    "/static/projection_libraries/portal-graph/1.0.0/geometry.js",
-)
-
 
 def _public_content_type(url_path: str, path: Path) -> str:
     if url_path.startswith("/static/assets/"):

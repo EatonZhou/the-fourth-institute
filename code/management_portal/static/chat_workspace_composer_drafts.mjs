@@ -1,4 +1,3 @@
-import PortalChatWorkspaceComposer from "./chat_workspace_composer.mjs";
 import PortalChatWorkspaceRefs from "./chat_workspace_refs.mjs";
 // @classic PortalChatWorkspaceComposerDrafts
 export default (() => {
@@ -8,30 +7,24 @@ export default (() => {
   // destroyed; a composition that was only loaded, shown or cleared is not an
   // edit and is not written. A send that fails is kept as the draft of the
   // message it tried to send until that message turns out to have arrived.
-  // The Workspace's state holds the conversation shown (activeDraftScope), the
-  // recovered send (recoveredSubmission) and whether a draft is being loaded
-  // (restoringDraft); destroyComposerDrafts writes the last edit and stops
-  // listening to the page.
+  // Draft identity, recovery and restoration belong to this mounted owner.
+  // The composer supplies a snapshot; no other owner can mutate this state.
   const DEPENDENCIES = Object.freeze([
-    "createDraftStore", "els", "id", "normalizeWorkspaceDraft", "options",
-    "persistedDraftAttachments", "state", "workspaceDraftHasContent", "draftQuote",
+    "store", "capture", "normalizeWorkspaceDraft", "workspaceDraftHasContent",
   ]);
 
-  function createComposerDrafts(dependencies) {
-    const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
-    if (missing.length) throw new Error(`PortalChatWorkspaceComposerDrafts is missing: ${missing.join(", ")}`);
-    const {
-      createDraftStore, els, id, normalizeWorkspaceDraft, options,
-      persistedDraftAttachments, state, workspaceDraftHasContent, draftQuote,
-    } = dependencies;
-    const { composerSelectionSnapshot, serializeComposerInput } = PortalChatWorkspaceComposer;
-    const { refsPayload } = PortalChatWorkspaceRefs;
-
-    const draftStore = options.draftStore || createDraftStore({
-      namespace: String(options.draftNamespace || id),
-      owner: options.draftOwner || "anonymous",
-      delay: options.draftSaveDelay || 180,
-    });
+  function createComposerDrafts({ store: draftStore, capture, normalizeWorkspaceDraft, workspaceDraftHasContent }) {
+    let activeDraftScope = "";
+    let recoveredSubmission = null;
+    let restoringDraft = false;
+    let destroyed = false;
+    const draftScope = () => activeDraftScope;
+    const discardRecovery = () => { recoveredSubmission = null; };
+    const withoutDraftSaving = callback => {
+      const restoring = restoringDraft;
+      restoringDraft = true;
+      try { return callback(); } finally { restoringDraft = restoring; }
+    };
     // What the composition was when it was last loaded or saved.
     let draftBaseline = null;
 
@@ -49,25 +42,18 @@ export default (() => {
     // The composition shown, as a draft. It belongs to a recovered send only
     // while its content is what that send tried to send.
     const captureWorkspaceDraft = () => {
-      const draft = {
-        text: serializeComposerInput(els.input, state.attachments, { mode: "draft" }),
-        attachments: persistedDraftAttachments(state.attachments),
-        refs: refsPayload(state.refs),
-        quote: draftQuote(),
-        selection: composerSelectionSnapshot(els.input),
-        input_height: state.composerInputHeight,
-      };
-      if (state.recoveredSubmission?.content !== draftContentSignature(draft)) {
-        state.recoveredSubmission = null;
+      const draft = capture();
+      if (recoveredSubmission?.content !== draftContentSignature(draft)) {
+        recoveredSubmission = null;
       }
-      return { ...draft, submitted_message_id: state.recoveredSubmission?.messageId || "" };
+      return { ...draft, submitted_message_id: recoveredSubmission?.messageId || "" };
     };
     // The composition shown is now the saved one; only later edits are saved.
     const markDraftSaved = () => {
       draftBaseline = draftSignatures(captureWorkspaceDraft());
     };
     const saveActiveDraft = ({ immediate = false } = {}) => {
-      if (state.restoringDraft || !state.activeDraftScope) return;
+      if (destroyed || restoringDraft || !activeDraftScope) return;
       const draft = captureWorkspaceDraft();
       const signature = draftSignatures(draft);
       // Loading, hiding and destroying an untouched composition are not edits.
@@ -76,12 +62,12 @@ export default (() => {
         signature.content !== draftBaseline?.content
         || signature.submission !== draftBaseline?.submission
         || (signature.view !== draftBaseline?.view
-          && signature.content === draftContentSignature(draftStore.read(state.activeDraftScope)))
+          && signature.content === draftContentSignature(draftStore.read(activeDraftScope)))
       ) {
-        draftStore.schedule(state.activeDraftScope, draft);
+        draftStore.schedule(activeDraftScope, draft);
       }
       draftBaseline = signature;
-      if (immediate) draftStore.flush(state.activeDraftScope);
+      if (immediate) draftStore.flush(activeDraftScope);
     };
     const saveDraftBeforePageLeave = () => saveActiveDraft({ immediate: true });
     const saveDraftWhenHidden = () => {
@@ -94,27 +80,27 @@ export default (() => {
     // `scope`, which becomes the conversation shown. The caller loads it and
     // then marks it saved.
     const openDraftScope = scope => {
-      if (state.activeDraftScope && state.activeDraftScope !== scope) saveActiveDraft({ immediate: true });
-      state.activeDraftScope = scope;
+      if (activeDraftScope && activeDraftScope !== scope) saveActiveDraft({ immediate: true });
+      activeDraftScope = scope;
       const draft = draftStore.read(scope);
-      state.recoveredSubmission = draft.submitted_message_id
+      recoveredSubmission = draft.submitted_message_id
         ? { messageId: draft.submitted_message_id, content: draftContentSignature(draft) }
         : null;
       return draft;
     };
     const clearActiveDraft = () => {
-      if (state.activeDraftScope) draftStore.clear(state.activeDraftScope);
+      if (activeDraftScope) draftStore.clear(activeDraftScope);
       markDraftSaved();
     };
     // A host clears a conversation's draft, if `expected` is given only while it is that draft.
     const clearDraft = (scope, expected = null) => {
       if (expected && draftContentSignature(draftStore.read(scope)) !== draftContentSignature(normalizeWorkspaceDraft(expected))) return false;
       draftStore.clear(scope);
-      if (scope === state.activeDraftScope) markDraftSaved();
+      if (scope === activeDraftScope) markDraftSaved();
       return true;
     };
     const clearDraftQuote = (scope, messageId) => {
-      if (scope === state.activeDraftScope) {
+      if (scope === activeDraftScope) {
         saveActiveDraft({ immediate: true });
         return;
       }
@@ -125,7 +111,7 @@ export default (() => {
     // A send that failed in the conversation shown: the input, put back, is
     // kept as the draft of the message it tried to send.
     const recoverSubmission = messageId => {
-      state.recoveredSubmission = {
+      recoveredSubmission = {
         messageId,
         content: draftContentSignature(captureWorkspaceDraft()),
       };
@@ -144,21 +130,112 @@ export default (() => {
       const accepted = new Set((messageIds || []).filter(Boolean));
       if (!accepted.size) return false;
       if (accepted.has(draftStore.read(scope).submitted_message_id)) draftStore.clear(scope);
-      if (state.activeDraftScope !== scope) return false;
+      if (destroyed || activeDraftScope !== scope) return false;
       return accepted.has(captureWorkspaceDraft().submitted_message_id);
     };
 
     const destroyComposerDrafts = () => {
+      if (destroyed) return;
       saveActiveDraft({ immediate: true });
+      destroyed = true;
       window.removeEventListener("pagehide", saveDraftBeforePageLeave);
       document.removeEventListener("visibilitychange", saveDraftWhenHidden);
     };
 
     return {
+      draftScope, discardRecovery, withoutDraftSaving, isDestroyed: () => destroyed,
       captureWorkspaceDraft, saveActiveDraft, markDraftSaved, openDraftScope, clearActiveDraft, clearDraft,
       recoverSubmission, keepSubmissionDraft, forgetConfirmedSubmission, destroyComposerDrafts, clearDraftQuote,
     };
   }
 
-  return Object.freeze({ createComposerDrafts, dependencies: DEPENDENCIES });
+  function createSubmissionController({ drafts, composer, remember, newMessageIdentity }) {
+    let sequenceNumber = 0;
+    return { async submit(send, submitOptions = {}) {
+      if (drafts.isDestroyed()) throw new Error("Cannot submit a destroyed Chat Workspace");
+      const controller = composer.workspace();
+      if (typeof send !== "function") throw new Error("workspace.submit requires a send function");
+      const nextScope = composer.scope();
+      if (nextScope && drafts.draftScope() !== nextScope) composer.restoreScope(nextScope);
+      const scope = drafts.draftScope() || composer.scope();
+      const sequence = ++sequenceNumber;
+      const snapshot = composer.snapshot();
+      const draftSnapshot = drafts.captureWorkspaceDraft();
+      const payload = submitOptions.payload && typeof submitOptions.payload === "object"
+        ? submitOptions.payload
+        : composer.payload();
+      const refsSnapshot = PortalChatWorkspaceRefs.refsPayload(payload.refs || composer.refs());
+      const historyText = String(submitOptions.historyText ?? payload.plainText ?? payload.text ?? "").trim();
+      const historyDraftText = String(draftSnapshot.text || historyText).trim();
+      const context = {
+        scope,
+        sequence,
+        payload,
+        refs: refsSnapshot,
+        snapshot,
+        workspace: controller,
+        messageIdentity: submitOptions.messageIdentity || newMessageIdentity(),
+        submittedAt: new Date().toISOString(),
+      };
+      const optimistic = submitOptions.optimistic === true;
+      if (submitOptions.clear !== false) composer.clear();
+      if (optimistic && submitOptions.clear !== false) {
+        composer.setRefs([]);
+        composer.clearQuote({ scope });
+        drafts.clearActiveDraft();
+      }
+      const submissionComposerSignature = () => JSON.stringify([
+        composer.signature(), composer.quote(),
+      ]);
+      const submittedSignature = submissionComposerSignature();
+      if (!optimistic && submitOptions.busy !== false) composer.setBusy(true);
+      if (optimistic && submitOptions.focus !== false) composer.focus();
+      let committed = false;
+      const accept = () => {
+        if (!drafts.isDestroyed() && !optimistic && submitOptions.clearRefsOnSuccess && drafts.draftScope() === scope) {
+          const refsUnchanged = JSON.stringify(composer.refs()) === JSON.stringify(refsSnapshot);
+          if (refsUnchanged) {
+            composer.setRefs([]);
+          }
+          drafts.saveActiveDraft({ immediate: true });
+        }
+      };
+      try {
+        const result = await send(payload, context);
+        committed = true;
+        context.result = result;
+        accept();
+        if (submitOptions.rememberHistory !== false && historyDraftText) {
+          remember(scope, {
+            // A conversation that names the message itself (a Chatroom) gives its ID back.
+            id: submitOptions.sentMessageId?.(result) || context.messageIdentity,
+            created_at: context.submittedAt,
+            text: historyDraftText,
+            meta: { attachments: draftSnapshot.attachments },
+          });
+        }
+        await submitOptions.onSuccess?.(result, context);
+        return result;
+      } catch (error) {
+        context.error = error;
+        const sameScope = !drafts.isDestroyed() && drafts.draftScope() === scope;
+        const composerUntouched = sameScope && submissionComposerSignature() === submittedSignature;
+        if (!committed && !optimistic && submitOptions.clear !== false && sameScope && composerUntouched && sequenceNumber === sequence) {
+          composer.restore(snapshot);
+          composer.setRefs(refsSnapshot);
+          drafts.recoverSubmission(context.messageIdentity);
+        } else if (!committed && !optimistic && submitOptions.clear !== false && !sameScope) {
+          drafts.keepSubmissionDraft(scope, draftSnapshot, context.messageIdentity);
+        }
+        if (!committed) await submitOptions.onRollback?.(error, context);
+        else await submitOptions.onSuccessError?.(error, context);
+        throw error;
+      } finally {
+        if (!drafts.isDestroyed() && !optimistic && submitOptions.busy !== false && sequenceNumber === sequence) composer.setBusy(false);
+        if (!drafts.isDestroyed() && !optimistic && submitOptions.focus !== false && drafts.draftScope() === scope) composer.focus();
+      }
+    } };
+  }
+
+  return Object.freeze({ createComposerDrafts, createSubmissionController, dependencies: DEPENDENCIES });
 })();

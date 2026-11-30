@@ -40,7 +40,8 @@ def test_chat_unit_follows_the_group_list_of_the_published_tree(tmp_path):
     (tmp_path / MODULE).write_text('import part from "./chat_workspace_new.mjs";\n// @classic\nexport default part;\n')
     (static / 'chat_workspace_new.mjs').write_text('// @classic Foo\nexport default {};\n')
     for name in ('chat_workspace_new.js', 'portal_chat_workspace.js', 'chat_workspace_unlisted.js'):
-        (static / name).write_text('')
+        directory = feature / 'static' if name in ('repo_workspace.css', 'repo_workspace.js') else static
+        (directory / name).write_text('')
     assert expand(ENTRY, root=tmp_path) == {
         ENTRY, MODULE, 'management_portal/static/chat_workspace_new.js',
         'management_portal/static/chat_workspace_new.mjs'}
@@ -74,7 +75,7 @@ def test_management_panel_and_scheme_page_publish_with_their_parts():
     html = (ROOT / page).read_text(encoding='utf-8')
     management = {page, *(f'management_portal{source}' for source in
                           re.findall(r'(?:src|href)="(/static/portal_management[a-z_]*\.(?:js|css))"', html))}
-    closure = set(units.native_frontend_unit(ROOT, 'portal_management.mjs'))
+    closure = set(units.native_frontend_unit(ROOT, 'portal_management_page.mjs'))
     assert {'management_portal/static/portal_management.mjs',
             'management_portal/static/portal_management_layout.mjs'} <= closure
     management.update(closure)
@@ -90,14 +91,19 @@ def test_management_panel_and_scheme_page_publish_with_their_parts():
 
 def test_page_scripts_publish_with_their_page():
     """选中 Paper、Article、Repo、首页或组件演示页的任一脚本、样式或页面本身时，页面与它按名加载的全部脚本和样式整组发布"""
+    all_units = units.release_units(ROOT)
     for page, prefix in units.PAGES:
         unit = set(units.page_unit(ROOT, page, prefix))
-        static = {path.relative_to(ROOT).as_posix() for path in (ROOT / 'management_portal/static').glob(f'{prefix}*')
-                  if path.suffix in {'.js', '.css'} and (path.stem == prefix or path.stem.startswith(f'{prefix}_'))}
-        assert page in unit and f'management_portal/static/{prefix}.js' in unit
-        assert static <= unit, (page, static - unit)
+        owner = (ROOT / page).parents[1]
+        asset = owner / 'static' / (prefix + '.js')
+        if not asset.is_file():
+            asset = ROOT / 'management_portal/static' / (prefix + '.js')
+        assert {page, asset.relative_to(ROOT).as_posix()} <= unit
+        if 'data-portal-feature-page' in (ROOT / page).read_text():
+            assert any(path.endswith('_page.mjs') for path in unit)
+            assert (owner / 'feature.py').relative_to(ROOT).as_posix() in unit
         for selected in unit:
-            assert unit <= expand(selected), (page, selected)
+            assert unit <= set(units.expand_release_unit_paths([selected], ROOT, all_units)), (page, selected)
     assert ENTRY not in expand('management_portal/features/repo/static/repo_workspace.js')
 
 
@@ -105,6 +111,9 @@ def test_page_unit_follows_the_page_of_the_published_tree(tmp_path):
     """页面单元按被发布源码树中页面的脚本标签取文件；页面不再加载的旧模块不随行，已删除的模块不阻止发布"""
     static = tmp_path / 'management_portal/static'
     static.mkdir(parents=True)
+    feature = tmp_path / 'management_portal/features/repo'
+    (feature / 'templates').mkdir(parents=True)
+    (feature / 'static').mkdir()
     (tmp_path / 'management_portal/features/repo/templates/repo_workspace.html').write_text(
         '<link rel="stylesheet" href="/static/repo_workspace.css" />'
         '<script src="/static/portal_ui.js"></script>'
@@ -112,7 +121,8 @@ def test_page_unit_follows_the_page_of_the_published_tree(tmp_path):
         '<script src="/static/repo_workspace_removed.js" defer></script>'
         '<script src="/static/repo_workspace.js" defer></script>')
     for name in ('repo_workspace.css', 'portal_ui.js', 'repo_workspace_new.js', 'repo_workspace.js', 'repo_workspace_unlisted.js'):
-        (static / name).write_text('')
+        directory = feature / 'static' if name in ('repo_workspace.css', 'repo_workspace.js') else static
+        (directory / name).write_text('')
     assert expand('management_portal/features/repo/static/repo_workspace.js', root=tmp_path) == {
         'management_portal/features/repo/templates/repo_workspace.html', 'management_portal/features/repo/static/repo_workspace.css',
         'management_portal/static/repo_workspace_new.js', 'management_portal/features/repo/static/repo_workspace.js'}

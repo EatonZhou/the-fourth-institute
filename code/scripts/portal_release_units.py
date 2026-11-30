@@ -189,6 +189,7 @@ PAGES = (
     ('management_portal/features/article/templates/article_workspace.html', 'article_workspace'),
     ('management_portal/features/repo/templates/repo_workspace.html', 'repo_workspace'),
     ('management_portal/features/projects/templates/projects.html', 'project'),
+    ('management_portal/features/backup/templates/resource_backup.html', 'resource_backup'),
     ('management_portal/web/templates/index.html', 'home'),
     ('management_portal/features/test_framework/templates/test_demo_components.html', 'test_demo_components'),
     ('knowledge_board_lan/knowledge_board.html', 'knowledge_board'),
@@ -214,9 +215,24 @@ def page_unit(root: Path, page: str, prefix: str) -> tuple[str, ...]:
     document = root / page
     if not document.is_file():
         return ()
-    names = re.findall(rf'(?:src|href)="/static/({re.escape(prefix)}[a-z_]*\.(?:js|css))"', document.read_text(encoding='utf-8'))
-    dynamic = (path for path in PAGE_RUNTIME_FILES.get(page, ()) if (root / path).is_file())
-    return tuple(dict.fromkeys((page, *(f'management_portal/static/{name}' for name in names), *dynamic)))
+    html = document.read_text(encoding='utf-8')
+    owner = document.parent.parent
+    files = [document]
+    if marker := re.search(r'data-portal-feature-page="([^"]+)"', html):
+        from management_common.distribution.feature_manifest import installed_features
+
+        feature = next(f for f in installed_features(owner.parent) if f.key == owner.name)
+        entries = feature.frontend.page_modules[marker[1]]
+        files.append(owner / 'feature.py')
+        files.extend(root / name for name in native_frontend_unit(root, *entries, leaf_root=owner / 'static')
+                     if (root / name).is_relative_to(owner))
+    names = re.findall(rf'(?:src|href)="/static/({re.escape(prefix)}[a-z_]*\.(?:js|css))"', html)
+    for name in names:
+        file = owner / 'static' / name
+        files.append(file if file.is_file() else root / 'management_portal/static' / name)
+    files.extend(root / path for path in PAGE_RUNTIME_FILES.get(page, ()))
+    return tuple(dict.fromkeys(file.relative_to(root).as_posix() for file in files if file.is_file()))
+
 
 
 # The Portal Management panel (portal_management.js) and the permission scheme
@@ -282,10 +298,11 @@ def feature_frontend_units(root: Path) -> tuple[tuple[str, ...], ...]:
     return tuple(units)
 
 
-def native_frontend_unit(root: Path, *entries: str) -> tuple[str, ...]:
+def native_frontend_unit(root: Path, *entries: str, leaf_root: Path | None = None) -> tuple[str, ...]:
     """A lazy entry and its deployable dependencies, including classic callers."""
     paths = {}
     stable_entries = {
+        'portal_signed_in_shell.mjs', 'portal_account_surface.mjs',
         'portal_foundation.mjs', 'portal_shell.mjs', 'portal_workbench.mjs',
         'portal_workspace_surface.mjs', 'portal_chat_workspace.mjs', 'lineage_workbench_controller.mjs',
         'portal_detail_surface.mjs', 'portal_resident_avatar.mjs', 'portal_user_avatar.mjs',
@@ -302,7 +319,7 @@ def native_frontend_unit(root: Path, *entries: str) -> tuple[str, ...]:
         if path is None or path in paths or (name in stable_entries and name not in entries):
             return
         source = path.read_text(encoding='utf-8')
-        if path.suffix == '.js' and name not in entries and not re.search(r'(?m)^(?:import|export) ', source):
+        if path.suffix == '.js' and path.parent != leaf_root and name not in entries and not re.search(r'(?m)^(?:import|export) ', source):
             return
         paths[path] = None
         for dependency in imports.findall(source):
@@ -337,17 +354,25 @@ def release_units(root: Path) -> tuple[tuple[str, ...], ...]:
             'management_portal/static/portal_login.mjs', 'management_portal/static/portal_public_login.mjs',
             'management_portal/static/portal_foundation.mjs',
         ),
+        ('management_portal/web/templates/join.html', *native_frontend_unit(root, 'portal_join.mjs')),
         ('management_portal/web/templates/user_guide.html', 'management_portal/static/portal_user_guide.mjs'),
     )
     native_panels = (
+        native_frontend_unit(root, 'portal_account_surface.mjs'),
+        native_frontend_unit(root, 'portal_signed_in_shell.mjs'),
+        ('management_portal/web/templates/index.html', *native_frontend_unit(root, 'home_page_shell.mjs')),
+        ('management_portal/web/templates/lineage.html', *native_frontend_unit(root, 'lineage_page_shell.mjs')),
+        ('management_portal/web/templates/template_workshop.html', *native_frontend_unit(root, 'template_workshop_shell.mjs')),
         *(native_frontend_unit(root, script) for script in (
             'portal_detail_surface.mjs', 'portal_resident_avatar.mjs', 'portal_user_avatar.mjs',
             'portal_code_editor.mjs', 'portal_resident_discovery_service.mjs',
         )),
         ('management_portal/web/templates/workbenches.html',
          *native_frontend_unit(root, 'workbenches_entry.mjs')),
-        ('management_portal/web/templates/portal_management.html', *native_frontend_unit(root, 'portal_management.mjs')),
-        ('management_portal/web/templates/settings.html', *native_frontend_unit(root, 'settings.mjs')),
+        ('management_portal/web/templates/portal_management.html', *native_frontend_unit(root, 'portal_management_page.mjs')),
+        ('management_portal/web/templates/settings.html', *native_frontend_unit(root, 'settings_page.mjs')),
+        ('management_portal/web/templates/principal_backpack.html', *native_frontend_unit(root, 'principal_backpack_page.mjs')),
+        ('management_portal/web/templates/resource_catalog.html', *native_frontend_unit(root, 'resource_catalog_page.mjs')),
         native_frontend_unit(root, 'portal_permission_schemes.mjs'),
         native_frontend_unit(root, 'portal_resident_menu_host.mjs', 'portal_chat_navigation.mjs'),
         native_frontend_unit(root, 'portal_detail_navigation.mjs', 'principal_backpack.mjs', 'portal_scope_menu.mjs'),
