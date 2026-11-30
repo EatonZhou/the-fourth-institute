@@ -2,7 +2,6 @@
 
 import re
 import time
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, quote
 
@@ -43,31 +42,11 @@ class ArticlesHttp:
         return route
 
     def list_articles(self, request, parsed, actor):
-        articles = []
-        user = self.session_actor(request) or ""
+        from . import read_views
+
         try:
-            visible_ids = {
-                str(item.get("resource_id") or "")
-                for item in self.resource_service().query(
-                    resource_types=["article"], actor=user, limit=5000,
-                ).get("resources") or []
-            }
-            for record in article_registry.load_article_records():
-                if str(record.get("id") or "") not in visible_ids:
-                    continue
-                item = dict(record)
-                try:
-                    pdf_path = article_build_results.compiled_article_pdf(str(record.get("id") or ""))
-                    item["compiled_pdf"] = {
-                        "available": True,
-                        "size": pdf_path.stat().st_size,
-                        "modified_at": datetime.fromtimestamp(pdf_path.stat().st_mtime).astimezone().isoformat(),
-                        "url": f"/api/articles/{quote(str(record.get('id') or ''), safe='')}/pdf",
-                    }
-                except FileNotFoundError:
-                    item["compiled_pdf"] = {"available": False}
-                articles.append(item)
-            return self.respond(request, 200, {"articles": articles})
+            result = read_views.list_articles(self.session_actor(request) or "", resource_service=self.resource_service())
+            return self.respond(request, 200, result)
         except ValueError as exc:
             return self.respond(request, 400, {"error": str(exc)})
         except Exception as exc:

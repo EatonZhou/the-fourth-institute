@@ -30,6 +30,8 @@ FEATURE = {
         ),
     },
     'contributions': {
+        'isa.instructions': 'management_portal.features.article.instructions',
+        'web.instructions': 'management_portal.features.article.web_isa',
         'resource.registry_owner': 'management_portal.features.article.record_storage:OWNER',
         'distribution.resource_rows': 'management_portal.features.article.record_storage:selected_rows',
         'distribution.restore_resources': 'management_portal.features.article.record_storage:restore',

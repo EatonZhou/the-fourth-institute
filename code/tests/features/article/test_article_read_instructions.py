@@ -1,0 +1,163 @@
+"""Article owner reads through the real instruction gate and HTTP handlers.
+
+:module: workflow.article
+"""
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+
+import pytest
+
+from management_portal.features.article import registry, registration, build_results, build_store, http
+from management_portal.hatg import routing
+from management_portal.hatg.contracts import InstructionContext
+from management_portal.resources import get_resource_service
+from tests.support.permission_test_support import permissions, Fact
+from tests.support.registry_support import write_projects
+
+
+def call(name, actor='alice', **arguments):
+    return routing.execute({'instruction': name, 'arguments': arguments}, InstructionContext(caller=actor, entry='web'))
+
+
+def ok(name, **arguments):
+    result = call(name, **arguments)
+    assert result.status == 'committed', result.error
+    return result.result
+
+
+@pytest.fixture
+def article(tmp_path, permissions):
+    root = tmp_path / 'project'
+    root.mkdir()
+    write_projects({'projects': [{'id': 'ArticleReadTest', 'path': str(root), 'status': 'active'}]})
+    manuscripts = root / 'manuscript'
+    manuscripts.mkdir()
+    (manuscripts / 'main.tex').write_text('\\documentclass{article}\n\\title{Fixture}\n\\begin{document}\nNeedle\n\\end{document}')
+    (manuscripts / 'other.tex').write_text('Needle too')
+    (manuscripts / 'z.txt').write_text('Needle last')
+    record = registration.register_article(manuscripts)
+    permissions.users('alice', 'bob', category='intern')
+    permissions.place(Fact(record['id'], 'article', {'project_ids': []}))
+    permissions.grant('alice', record['id'], '@viewer')
+    return record['id'], manuscripts, permissions
+
+
+def http_reader(actor='alice'):
+    reader = object.__new__(http.ArticlesHttp)
+    reader.session_actor = lambda request: actor
+    reader.resource_service = get_resource_service
+    reader.require_resource = lambda rid, who: get_resource_service().get(rid, actor=who)
+    reader.respond = lambda request, status, body: (status, body)
+    reader.exception_response = lambda request, exc: (_ for _ in ()).throw(exc)
+    return reader
+
+
+def test_catalog_matches_http_pdf_and_hidden_records(article, tmp_path, monkeypatch):
+    identifier, _, permissions = article
+    pdf_root = tmp_path / 'pdfs'
+    pdf_root.mkdir()
+    monkeypatch.setattr(build_results, 'DEFAULT_BUILD_ROOT', pdf_root)
+    reader = http_reader()
+    result = ok('ListArticles')
+    assert result == reader.list_articles(None, None, 'ignored')[1]
+    item = next(row for row in result['articles'] if row['id'] == identifier)
+    assert item['compiled_pdf'] == {'available': False}
+    pdf = pdf_root / (identifier + '.pdf')
+    pdf.write_bytes(b'%PDF-1.4 fixture')
+    result = ok('ListArticles')
+    assert result == reader.list_articles(None, None, 'ignored')[1]
+    item = next(row for row in result['articles'] if row['id'] == identifier)
+    assert item['compiled_pdf']['size'] == pdf.stat().st_size
+    assert item['compiled_pdf']['modified_at']
+    assert item['compiled_pdf']['url'] == f'/api/articles/{identifier}/pdf'
+    permissions.deny('alice', identifier)
+    assert identifier not in {row['id'] for row in ok('ListArticles')['articles']}
+
+
+def test_tree_search_paging_primary_file_and_revocation(article):
+    identifier, root, permissions = article
+    build_store.save_settings(identifier, {'compiler': 'pdflatex', 'primary_file': 'other.tex',
+        'use_project_latexmkrc': False, 'shell_escape': False, 'auto_compile': False,
+        'compile_mode': 'normal', 'syntax_check': True, 'error_handling': 'continue', 'updated_at': None})
+    reader = http_reader()
+    first = ok('ListArticleFiles', article_id=identifier, limit=1)
+    old = reader.workspace_read(None, urlsplit('/?limit=1'), 'ignored', {'article_id': identifier, 'action': 'files'})
+    assert old == (200, first)
+    assert first['primary_file'] == 'other.tex'
+    assert first['record_primary_file'] == 'main.tex'
+    paths = [entry['path'] for entry in first['entries']]
+    cursor = first['next_cursor']
+    while cursor:
+        page = ok('ListArticleFiles', article_id=identifier, cursor=cursor, limit=1)
+        paths.extend(row['path'] for row in page['entries'])
+        cursor = page['next_cursor']
+    assert len(paths) == len(set(paths))
+    assert {'main.tex', 'other.tex', 'z.txt'} <= set(paths)
+    search = ok('SearchArticleFiles', article_id=identifier, query='Needle')
+    assert reader.workspace_read(None, urlsplit('/?q=Needle'), '', {'article_id': identifier, 'action': 'search'}) == (200, search)
+    assert {row['path'] for row in search['results']} == {'main.tex', 'other.tex', 'z.txt'}
+    assert ok('SearchArticleFiles', article_id=identifier, query='')['results'] == []
+    permissions.deny('alice', identifier)
+    for name, args in [('ListArticleFiles', {'cursor': first['next_cursor']}), ('SearchArticleFiles', {'query': 'Needle'})]:
+        result = call(name, article_id=identifier, **args)
+        # PAR deliberately masks denied reads as absent resources.
+        assert result.error['code'] == 'instruction.not_found'
+
+
+@pytest.mark.parametrize('name,args', [
+    ('ListArticles', {'actor':'forged'}),
+    ('ListArticleFiles', {'article_id':'article_0123456789ab', 'limit':0}),
+    ('ListArticleFiles', {'article_id':'article_0123456789ab', 'limit':True}),
+    ('SearchArticleFiles', {'article_id':'article_0123456789ab', 'query':'a'*201}),
+])
+def test_invalid_arguments_before_owner(name, args):
+    result = routing.execute({'instruction': name, 'arguments': args}, InstructionContext(caller='alice', entry='cli'))
+    assert result.error['code'] == 'instruction.invalid_arguments'
+
+
+def test_discovery_and_schema():
+    listing = ok('ListInstructions', group='application')
+    assert {'ListArticles', 'ListArticleFiles', 'SearchArticleFiles'} <= {row['instruction'] for row in listing['instructions']}
+    for name in ('ListArticles', 'ListArticleFiles', 'SearchArticleFiles'):
+        schema = ok('GetInstructionSchema', instruction=name)
+        assert schema
+
+
+def test_http_entry_and_resident_caller_keep_read_boundary(article, monkeypatch):
+    import json
+    import urllib.request
+    from management_portal.web import http_auth
+    from tests.support.resource_portal_routes_test_support import _server
+    identifier, root, permissions = article
+    resident = 'resident_123456789abc'
+    permissions.place(Fact(resident, 'resident', {}))
+    permissions.grant(resident, identifier, '@viewer')
+    context = InstructionContext(caller=resident, entry='harness')
+    result = routing.execute({'instruction':'ListArticleFiles', 'arguments':{'article_id':identifier}}, context)
+    assert result.status == 'committed', result.error
+    monkeypatch.setattr(http_auth, '_get_session_username', lambda request: 'alice')
+    monkeypatch.setattr(http_auth, '_check_session', lambda request: True)
+    server, thread, origin = _server()
+    try:
+        with urllib.request.urlopen(origin + f'/api/articles/{identifier}/files') as response:
+            assert response.status == 200
+            assert json.load(response) == result.result
+        with urllib.request.urlopen(origin + f'/api/articles/{identifier}/search?q=Needle') as response:
+            assert json.load(response) == ok('SearchArticleFiles', article_id=identifier, query='Needle')
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+    permissions.deny(resident, identifier)
+    result = routing.execute({'instruction':'ListArticleFiles', 'arguments':{'article_id':identifier}}, context)
+    assert result.error['code'] == 'instruction.not_found'
+
+
+def test_cursor_errors_and_owner_missing(article):
+    identifier, root, permissions = article
+    result = call('ListArticleFiles', article_id=identifier, cursor='broken')
+    assert result.error['code'] == 'instruction.invalid_arguments'
+    # Missing Article identities remain absent, not an empty search success.
+    missing = 'article_000000000000'
+    result = call('SearchArticleFiles', article_id=missing, query='Needle')
+    assert result.error['code'] == 'instruction.not_found'

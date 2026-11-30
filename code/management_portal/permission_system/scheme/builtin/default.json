@@ -1480,6 +1480,16 @@
     "ReadResource": {
       "a": "@viewer"
     },
+    "ListArticles": {
+      "a": "@viewer",
+      "r": "@shared"
+    },
+    "ListArticleFiles": {
+      "a": "@viewer"
+    },
+    "SearchArticleFiles": {
+      "a": "@viewer"
+    },
     "ListResourceFiles": {
       "a": "@viewer"
     },

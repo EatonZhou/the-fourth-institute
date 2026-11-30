@@ -1606,6 +1606,9 @@ modules:
   - management_portal/execution/shared/runtime_capacity.py
   - management_portal/execution/shared/tool_settings.py
   - management_portal/features/article/http.py
+  - management_portal/features/article/instructions.py
+  - management_portal/features/article/read_views.py
+  - management_portal/features/article/web_isa.py
   - management_portal/features/notice_board/http.py
   - management_portal/features/paper/http.py
   - management_portal/features/paper/http_reader.py
