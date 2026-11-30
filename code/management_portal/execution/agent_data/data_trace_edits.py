@@ -171,9 +171,13 @@ class TraceEdits:
                 return False
             if int(first["ordinal"]) > int(current["ordinal"]):
                 return False
-            remove_trace_member(connection, sequence_id, segment_id)
-            insert_trace_member(connection, sequence_id, int(first["ordinal"]), segment_id)
+            # Both membership changes are protected by locked_trace. Project
+            # only their final state, so an untouched suffix retains its tuples.
+            remove_trace_member(connection, sequence_id, segment_id, update_projection=False)
+            insert_trace_member(connection, sequence_id, int(first["ordinal"]), segment_id,
+                                update_projection=False)
             touch_sequence(connection, sequence_id, str(actor_ref or ""))
+            chat_position_index.refresh_sequence(connection, sequence_id)
             return True
 
         return self.database.write(write)

@@ -132,3 +132,154 @@ def test_full_rebuild_reference_matches_delta_with_physical_counts(record_testsu
         record_testsuite_property('projection_physical_row_writes',json.dumps({
             'reference_full_refresh':[{'table':k[0],'operation':k[1],'kind':k[2],'rows':v} for k,v in old.items()],
             'delta_refresh':[], 'method':'isolated PostgreSQL AFTER ROW trigger; identical canonical rows/activity'}))
+
+
+def physical_rows(store, trace):
+    """Observe committed tuple identity, not same-transaction xmin equality."""
+    with store.database.readonly_snapshot() as c:
+        rows=c.execute("SELECT *,xmin::text AS tuple_version FROM chat_message_positions WHERE sequence_id=%s AND source_kind<>'sync' ORDER BY source_kind,source_id",(trace,)).fetchall()
+    return {(r['source_kind'],r['source_id']):dict(r) for r in rows}
+
+
+def stable_unchanged(before,after):
+    stable=[]
+    for key in before.keys() & after.keys():
+        old={k:v for k,v in before[key].items() if k!='tuple_version'}
+        new={k:v for k,v in after[key].items() if k!='tuple_version'}
+        if old==new:
+            assert before[key]['tuple_version']==after[key]['tuple_version'], old['message_id']
+            stable.append(old['message_id'])
+    return set(stable)
+
+
+def all_pages(store,resident):
+    messages=[];ordinal=None
+    while True:
+        page=store.read_chat_message_page(resident,limit=2,**({'before_ordinal':ordinal} if ordinal is not None else {}))
+        messages[:0]=[m['message_id'] for m in page['messages']]
+        ordinal=page['next_before_ordinal']
+        if ordinal is None:return messages
+
+
+def test_committed_append_sparse_edit_and_retry_preserve_unchanged_xmin():
+    store=AgentDataStore();resident='resident_f2_committed'
+    for i in range(6):store.display_chat_message(resident,_message('m'+str(i)))
+    trace=store.trace_sequence_id(resident);before=physical_rows(store,trace)
+    store.display_chat_message(resident,_message('m6'))
+    after=physical_rows(store,trace)
+    assert stable_unchanged(before,after)=={f'm{i}' for i in range(6)}
+    assert len(after)==7
+    revised=_message('m2',text='edited')
+    store.update_chat_message(resident,'m2',revised)
+    edited=physical_rows(store,trace)
+    assert stable_unchanged(after,edited)=={'m0','m1','m3','m4','m5','m6'}
+    store.update_chat_message(resident,'m2',revised)
+    store.display_chat_message(resident,_message('m6'))
+    with store.database.transaction() as c:
+        c.execute('SELECT 1 FROM sequences WHERE sequence_id=%s FOR UPDATE',(trace,))
+        index.refresh_sequence(c,trace);oracle(c,trace)
+    assert physical_rows(store,trace)==edited
+    assert all_pages(store,resident)==[f'm{i}' for i in range(7)]
+    assert store.chat.message_agent_ids_many(['m2'])=={'m2':[resident]}
+
+
+def test_middle_move_and_delete_preserve_finally_unchanged_xmin():
+    store=AgentDataStore();resident='resident_f2_middle'
+    for i in range(6):store.display_chat_message(resident,_message('m'+str(i)))
+    store.display_chat_message(resident,_message('notice',role='system'))
+    trace=store.trace_sequence_id(resident);before=physical_rows(store,trace)
+    ids={row['message_id']:row['source_id'] for row in before.values()}
+    assert store.place_in_trace_before(resident,ids['m3'],[ids['m1']],actor_ref='sample_admin')
+    after=physical_rows(store,trace)
+    assert stable_unchanged(before,after)=={'m0','m4','m5','notice'}
+    assert all_pages(store,resident)==['m0','m3','m1','m2','m4','m5','notice']
+    assert not store.place_in_trace_before(resident,ids['m3'],[ids['m1']],actor_ref='sample_admin')
+    assert physical_rows(store,trace)==after
+    with store.database.transaction() as c:
+        c.execute('SELECT 1 FROM sequences WHERE sequence_id=%s FOR UPDATE',(trace,))
+        agent_data_traces.remove_trace_member(c,trace,ids['m2']);oracle(c,trace)
+    deleted=physical_rows(store,trace)
+    assert stable_unchanged(after,deleted)=={'m0','m3','m1'}
+    assert all_pages(store,resident)==['m0','m3','m1','m4','m5','notice']
+
+
+def test_committed_repair_and_failed_edit_retry_preserve_survivors():
+    store=AgentDataStore();resident='resident_f2_repair'
+    for i in range(5):store.display_chat_message(resident,_message('m'+str(i)))
+    trace=store.trace_sequence_id(resident);before=physical_rows(store,trace)
+    with pytest.raises(RuntimeError,match='abort'):
+        with store.database.transaction():
+            store.update_chat_message(resident,'m1',_message('m1',text='not committed'))
+            raise RuntimeError('abort')
+    assert physical_rows(store,trace)==before
+    with store.database.transaction() as c:
+        c.execute('SELECT 1 FROM sequences WHERE sequence_id=%s FOR UPDATE',(trace,))
+        c.execute("DELETE FROM chat_message_positions WHERE sequence_id=%s AND message_id='m1'",(trace,))
+        c.execute("UPDATE sequences SET updated_by_actor_ref='older-writer' WHERE sequence_id=%s",(trace,))
+    damaged=physical_rows(store,trace)
+    assert all_pages(store,resident)==['m0','m1','m2','m3','m4']
+    repaired=physical_rows(store,trace)
+    assert stable_unchanged(damaged,repaired)=={'m0','m2','m3','m4'}
+    with store.database.transaction() as c:index.bring_current(c,trace);oracle(c,trace)
+    assert physical_rows(store,trace)==repaired
+    store.update_chat_message(resident,'m1',_message('m1',text='committed retry'))
+    assert stable_unchanged(repaired,physical_rows(store,trace))=={'m0','m2','m3','m4'}
+
+
+def test_concurrent_edit_and_append_share_trace_lock_and_committed_read():
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    store=AgentDataStore();resident='resident_f2_concurrent'
+    for i in range(4):store.display_chat_message(resident,_message('m'+str(i)))
+    trace=store.trace_sequence_id(resident);before=physical_rows(store,trace)
+    ready,release,attempting,done=[threading.Event() for _ in range(4)]
+    def edit():
+        with store.database.transaction() as c:
+            c.execute('SELECT 1 FROM sequences WHERE sequence_id=%s FOR UPDATE',(trace,))
+            store.update_chat_message(resident,'m1',_message('m1',text='concurrent edit'))
+            ready.set();assert release.wait(4)
+    def append():
+        attempting.set();store.display_chat_message(resident,_message('m4'));done.set()
+    with ThreadPoolExecutor(2) as pool:
+        editing=pool.submit(edit)
+        try:
+            assert ready.wait(3);appending=pool.submit(append);assert attempting.wait(2);assert not done.wait(.1)
+            assert physical_rows(store,trace)==before
+            assert all_pages(store,resident)==['m0','m1','m2','m3']
+        finally:release.set()
+        editing.result(4);appending.result(4)
+    after=physical_rows(store,trace)
+    assert stable_unchanged(before,after)=={'m0','m2','m3'}
+    assert all_pages(store,resident)==['m0','m1','m2','m3','m4']
+    with store.database.transaction() as c:oracle(c,trace)
+
+
+def test_compound_move_rolls_back_and_repairs_lagging_trace(monkeypatch):
+    from management_portal.execution.agent_data import data_trace_edits
+    store=AgentDataStore();resident='resident_f2_move_rollback'
+    for i in range(6):store.display_chat_message(resident,_message('m'+str(i)))
+    trace=store.trace_sequence_id(resident);before=physical_rows(store,trace)
+    ids={r['message_id']:r['source_id'] for r in before.values()}
+    original=data_trace_edits.insert_trace_member
+    def fail(*args,**kwargs):
+        original(*args,**kwargs)
+        raise RuntimeError('move before projection commit')
+    with monkeypatch.context() as patch:
+        patch.setattr(data_trace_edits,'insert_trace_member',fail)
+        with pytest.raises(RuntimeError,match='projection commit'):
+            store.place_in_trace_before(resident,ids['m3'],[ids['m1']],actor_ref='sample_admin')
+    assert physical_rows(store,trace)==before
+    assert all_pages(store,resident)==[f'm{i}' for i in range(6)]
+    with store.database.transaction() as c:
+        c.execute('SELECT 1 FROM sequences WHERE sequence_id=%s FOR UPDATE',(trace,))
+        c.execute("DELETE FROM chat_message_positions WHERE sequence_id=%s AND message_id='m1'",(trace,))
+        c.execute("UPDATE sequences SET updated_by_actor_ref='old writer' WHERE sequence_id=%s",(trace,))
+    with store.database.transaction() as c:
+        instrument(c)
+        store.place_in_trace_before(resident,ids['m3'],[ids['m1']],actor_ref='sample_admin')
+        oracle(c,trace)
+        physical={key:n for key,n in counts(c).items() if key[0]=='chat_message_positions' and key[2]!='sync'}
+        assert physical=={('chat_message_positions','UPDATE','segment'):2,('chat_message_positions','INSERT','segment'):1}
+    repaired=physical_rows(store,trace)
+    assert stable_unchanged(before,repaired)=={'m0','m4','m5'}
+    assert all_pages(store,resident)==['m0','m3','m1','m2','m4','m5']

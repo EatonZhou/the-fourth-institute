@@ -252,7 +252,10 @@ def append_segments(connection: Any, sequence_id: str, segment_ids: Iterable[str
             "segment_count": sequence_count(connection, sequence_id), "updated_at": (iso_time(current["updated_at"]) or "")}
 
 
-def insert_trace_member(connection: Any, sequence_id: str, position: int, segment_id: str) -> None:
+def insert_trace_member(connection: Any, sequence_id: str, position: int, segment_id: str,
+                        *, update_projection: bool = True) -> None:
+    # A locked compound edit may reconcile once after its final state. Its
+    # caller must touch the Sequence and refresh the projection before commit.
     # Two steps keep (sequence, ordinal) unique while later members move up by one.
     connection.execute(
         "UPDATE sequence_segments SET ordinal = ordinal + 1000000000 WHERE sequence_id = %s AND ordinal >= %s",
@@ -267,11 +270,14 @@ def insert_trace_member(connection: Any, sequence_id: str, position: int, segmen
         (sequence_id, position, segment_id),
     )
     connection.execute("UPDATE operation_positions SET ordinal=ordinal+1 WHERE sequence_id=%s AND ordinal>=%s", (sequence_id, position))
-    touch_sequence(connection, sequence_id, "portal")
-    chat_position_index.refresh_sequence(connection, sequence_id)
+    if update_projection:
+        touch_sequence(connection, sequence_id, "portal")
+        chat_position_index.refresh_sequence(connection, sequence_id)
 
 
-def remove_trace_member(connection: Any, sequence_id: str, segment_id: str) -> None:
+def remove_trace_member(connection: Any, sequence_id: str, segment_id: str,
+                        *, update_projection: bool = True) -> None:
+    # See insert_trace_member: deferral is only for one locked transaction.
     row = connection.execute(
         "DELETE FROM sequence_segments WHERE sequence_id = %s AND segment_id = %s RETURNING ordinal",
         (sequence_id, segment_id),
@@ -287,8 +293,9 @@ def remove_trace_member(connection: Any, sequence_id: str, segment_id: str) -> N
         (sequence_id,),
     )
     connection.execute("UPDATE operation_positions SET ordinal=ordinal-1 WHERE sequence_id=%s AND ordinal>%s", (sequence_id, int(row["ordinal"])))
-    touch_sequence(connection, sequence_id, "portal")
-    chat_position_index.refresh_sequence(connection, sequence_id)
+    if update_projection:
+        touch_sequence(connection, sequence_id, "portal")
+        chat_position_index.refresh_sequence(connection, sequence_id)
 
 
 def trace_rows(
