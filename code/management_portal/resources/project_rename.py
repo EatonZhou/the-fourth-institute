@@ -241,7 +241,7 @@ def _rename_workbench(connection, change, changes, *, apply):
         return
     schema = _quote(_database_schema("workbenches"))
     if apply:
-        # Same lock and app-row order as Workbench's version writer. Only the
+        # Coordinate with Workbench deletion under the directory queue lock. Only the
         # draft/current and published relationships are live; archived versions
         # and their HTML/application/package content retain their original facts.
         connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (_database_schema("workbenches"),))

@@ -279,3 +279,58 @@ def test_native_entrypoint_deletion_preserves_authority_until_replaced(lifecycle
     store.activate_builtin(replacement_id, "alice", previous_app_id=second_id)
     assert http.post("/api/workbenches/delete", {"id": second_id}, "alice") == {"deleted": second_id}
     assert store.builtin("paper", "alice")["workbench_id"] == replacement_id
+
+
+def test_archived_project_cannot_be_published_or_copied(lifecycle, tmp_path, monkeypatch):
+    from tests.support.registry_support import write_projects
+
+    _, store, _, _ = lifecycle
+    root = tmp_path / 'project'
+    root.mkdir()
+    write_projects({'projects': [{'id': 'Old', 'path': str(root)}]})
+
+    def post(action, payload):
+        return http.post('/api/workbenches/' + action, payload, 'alice')
+
+    app = post('create', {'title': 'Archive', 'html': '<p>Old</p>', 'project_ids': ['Old']})
+    app_id = app['workbench_id']
+    post('update', {'id': app_id, 'expected_revision': 1, 'title': 'Second'})
+    post('publish', {'id': app_id, 'expected_revision': 2})
+    post('update', {'id': app_id, 'expected_revision': 2, 'title': 'Third'})
+    archive = store.get_revision(app_id, 'alice', 1)
+    prepare = store.prepare_application
+
+    def rename_after_read(data, actor, current):
+        prepare(data, actor, current)
+        # Model the rename owner's committed state after the page read but
+        # before revision four is saved. Revision one is historical.
+        assert data['project_ids'] == ['Old']
+        write_projects({'projects': [{'id': 'New', 'path': str(root)}]})
+        with store.connect() as conn:
+            conn.execute("UPDATE projects SET project_id='New' WHERE app_id=%s AND revision IN (2,3)", (app_id,))
+
+    with monkeypatch.context() as m:
+        m.setattr(store, 'prepare_application', rename_after_read)
+        post('update', {'id': app_id, 'expected_revision': 3, 'html': archive['html']})
+
+    assert [store.get_revision(app_id, 'alice', r)['project_ids'] for r in range(1, 5)] == [
+        ['Old'], ['New'], ['New'], ['New']]
+    with pytest.raises(ResourceOperationError) as stale:
+        post('publish', {'id': app_id, 'expected_revision': 1})
+    assert stale.value.http_status == 409
+    assert store.get(app_id, 'alice')['published_revision'] == 2
+
+    copied = {key: archive[key] for key in ('title', 'html', 'project_ids')}
+    with pytest.raises(ResourceOperationError) as missing:
+        post('create', copied)
+    assert missing.value.http_status == 404
+    assert {row['workbench_id'] for row in store.list('alice')} == {app_id}
+    with pytest.raises(ResourceOperationError) as missing:
+        store.update(app_id, {'project_ids': copied['project_ids']}, 'alice', 4)
+    assert missing.value.http_status == 404
+    assert store.get(app_id, 'alice')['revision'] == 4
+    copy = post('create', {**copied, 'project_ids': ['New']})
+    assert copy['project_ids'] == ['New'] and copy['html'] == archive['html']
+    published = post('publish', {'id': app_id, 'expected_revision': 4})
+    assert published['published_revision'] == 4 and published['project_ids'] == ['New']
+    assert store.get_revision(app_id, 'alice', 1) == {**archive, 'published_revision': 4}

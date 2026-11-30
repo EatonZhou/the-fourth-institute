@@ -83,6 +83,13 @@ def save_version(connection, app_id, revision, value):
     reconcile(connection)
 
 
+def version_projects(connection, app_id, revision):
+    rows = connection.execute(
+        "SELECT project_id FROM projects WHERE app_id=%s AND revision=%s ORDER BY project_id",
+        (app_id, revision))
+    return [row[0] for row in rows]
+
+
 def manifest(connection, row, revision=None):
     app_id = row['id']
     revision = row['revision'] if revision is None else revision
@@ -99,5 +106,5 @@ def manifest(connection, row, revision=None):
             **({'application': json.loads(application['application']), 'application_build': json.loads(application['build'])} if application else {}),
             'workbench_id': app_id, 'builtin': '' if row['builtin'] == app_id else row['builtin'],
             'created_at': iso_time(row['created_at']), 'created_by': row['actor'], 'navigation': row['navigation'],
-            'project_ids': [r[0] for r in connection.execute('SELECT project_id FROM projects WHERE app_id=%s AND revision=%s ORDER BY project_id', (app_id,revision))],
+            'project_ids': version_projects(connection, app_id, revision),
             'bindings': bindings}

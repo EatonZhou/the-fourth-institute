@@ -211,6 +211,17 @@ class Store:
         parents.extend(data.get('project_ids', ()))
         require_live_identity(connection, resource_id, parents=parents)
 
+    @staticmethod
+    def _check_project_destinations(projects):
+        if not projects:
+            return
+        from management_portal.resources.project_registry import projects_readonly
+
+        existing = {record["id"] for record in projects_readonly()}
+        for project in projects:
+            if project not in existing:
+                raise ProjectionError("projection.project_not_found", f"Project 不存在：{project}", 404)
+
     def create(self, resource_id: str, payload: dict, actor: str) -> dict:
         from management_common.directory.retention import RetentionStore
         retention = RetentionStore()
@@ -225,6 +236,7 @@ class Store:
         with self.connect() as connection:
             retention.queue.lock(connection)
             self._require_live_manifest(connection, resource_id, data)
+            self._check_project_destinations(data.get("project_ids", ()))
             connection.execute('INSERT INTO apps VALUES (%s,%s,%s,1,NULL,%s,%s,%s)',
                                (resource_id,actor,builtin,data['created_at'],data['updated_at'],data['navigation']))
             tables.save_version(connection, resource_id, 1, data)
@@ -357,11 +369,17 @@ class Store:
         revision = expected_revision + 1
         with self.connect() as connection:
             retention.queue.lock(connection)
-            self._require_live_manifest(connection, app_id, data)
             result = connection.execute('UPDATE apps SET revision=%s,updated_at=%s,navigation=%s WHERE id=%s AND revision=%s',
                                         (revision,data['updated_at'],data['navigation'],app_id,expected_revision))
             if result.rowcount != 1:
                 raise ProjectionError("projection.conflict", "工作台已被更新，请刷新后重试", 409)
+            if "project_ids" not in payload and data.get("project_ids"):
+                # A rename can change membership without advancing the page revision.
+                # The successful CAS holds the app row; inherit its live links now.
+                data["project_ids"] = tables.version_projects(connection, app_id, expected_revision)
+            self._require_live_manifest(connection, app_id, data)
+            if "project_ids" in payload:
+                self._check_project_destinations(data["project_ids"])
             tables.save_version(connection, app_id, revision, data)
         return self.get(app_id, actor)
 

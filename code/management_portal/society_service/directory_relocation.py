@@ -4,6 +4,7 @@ Registration callbacks participate in the move journal's transaction. Execution
 users belong to Resident lifecycle; native Git/Provider mechanics belong to the
 resource owner. Recovery uses the same admission check as normal completion.
 """
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_common.directory.move_store import DirectoryMoveStore
 from management_portal.resources import directory_move_owner
 from . import directory_execution_admission, handoff_location_storage
@@ -63,6 +64,9 @@ def rewrite_project_database(change, rewriter, *, apply):
     with (database.transaction() if apply else database.snapshot()) as connection:
         if apply:
             from management_common.directory.dependencies import prepare_write
+            # Directory moves enter with this lock. ID-only renames need the
+            # same fence before changing Society or Project associations.
+            get_directory_cleanup_store().lock(connection)
             prepare_write(connection)
         from .principal_hierarchy import rename_project_scopes
         scopes = rename_project_scopes(connection, change.old_id, change.new_id, apply=apply) if change.renames_id else []

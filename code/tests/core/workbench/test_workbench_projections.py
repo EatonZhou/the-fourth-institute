@@ -219,7 +219,7 @@ def test_only_who_the_permission_system_lets_change_a_workbench(store, permissio
     assert store.update(APP, {"title": "bob"}, "bob", 2)["revision"] == 3
 
 
-def test_directory_lists_published_workbenches_of_readable_projects(store, permissions, monkeypatch):
+def test_directory_lists_published_workbenches_of_readable_projects(store, permissions, monkeypatch, tmp_path):
     """工作台目录按可读 Project 列出
 
     目录列出用户能修改的、内置的，以及其有权读取的 Project 下已发布的工作台；无权读取的 Project 和无权修改的草稿不列出；目录条目标明当前用户能否修改。
@@ -228,6 +228,8 @@ def test_directory_lists_published_workbenches_of_readable_projects(store, permi
     :aspects: functional, behavior
     :design-point:
     """
+    from tests.support.registry_support import write_projects
+    write_projects({"projects": [{"id": name, "path": str(tmp_path / name)} for name in ['Readable', 'Closed']]})
     from management_portal.workbench import store as store_module
 
     asked = []
@@ -252,7 +254,7 @@ def test_directory_lists_published_workbenches_of_readable_projects(store, permi
     assert [(item["workbench_id"], item["allows"]["UpdateResource"]) for item in catalog] == [(shared, False)]
 
 
-def test_directory_stars_are_personal_and_leave_with_the_workbench(store, permissions, monkeypatch):
+def test_directory_stars_are_personal_and_leave_with_the_workbench(store, permissions, monkeypatch, tmp_path):
     """工作台收藏属于个人且随工作台删除
 
     收藏按先后顺序返回在目录中，只影响当前用户；目录条目标出当前承担内置入口的工作台；收藏前须能读取工作台，非登录身份不能收藏；工作台删除后从所有人的收藏中移除；内置入口查询返回当前用户的修改权。
@@ -261,6 +263,8 @@ def test_directory_stars_are_personal_and_leave_with_the_workbench(store, permis
     :aspects: functional, behavior
     :design-point:
     """
+    from tests.support.registry_support import write_projects
+    write_projects({"projects": [{"id": name, "path": str(tmp_path / name)} for name in ['Readable']]})
     from management_portal.identity import presentation_store
     from management_portal.workbench import http, store as store_module
 
@@ -355,8 +359,10 @@ def test_delete_page_does_not_touch_lineage(store, monkeypatch):
         store.get(APP, "alice")
 
 
-def test_workbench_project_move_requires_destination_access_and_publication(store, permissions, monkeypatch):
+def test_workbench_project_move_requires_destination_access_and_publication(store, permissions, monkeypatch, tmp_path):
     """迁移项目需管理目标项目，保留页面和绑定，且仍按修订显式发布。"""
+    from tests.support.registry_support import write_projects
+    write_projects({"projects": [{"id": name, "path": str(tmp_path / name)} for name in ['Research']]})
     place_workbenches(permissions)
     permissions.place(Fact("project", "Research", creator="bob"))
     runtime = service.ProjectionService(store)
