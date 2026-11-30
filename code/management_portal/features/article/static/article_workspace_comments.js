@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const DEPENDENCIES = Object.freeze([
-    "editorView", "state", "request", "activeDocument", "editorValue", "openArticleFile", "saveAllDirtyDocuments", "showToast",
+    "editorView", "state", "readInstruction", "writeInstruction", "activeDocument", "editorValue", "openArticleFile", "saveAllDirtyDocuments", "showToast",
   ]);
   // Resolve quoted source conservatively. Ambiguous/deleted text stays detached.
   function locate(source, anchor) {
@@ -17,11 +17,12 @@
     return at < 0 ? null : { start: at, end: at + quote.length };
   }
 
-  function createComments({ editorView, state, request, activeDocument, editorValue, openArticleFile, saveAllDirtyDocuments, showToast }) {
+  function createComments({ editorView, state, readInstruction, writeInstruction, activeDocument, editorValue, openArticleFile, saveAllDirtyDocuments, showToast }) {
     const $ = id => document.getElementById(id);
     const panel = $('articleComments'), list = $('articleCommentList'), form = $('articleCommentForm');
     const input = $('articleCommentText'), quoteBox = $('articleCommentQuote'), status = $('articleCommentStatus');
     let articleId = '', threads = [], actor = '', writable = false, generation = 0, pending = null;
+    let unconfirmed = null;
     let busy = false, loading = null, timer = null, model = null, decorationIds = [], changedTimer = null;
     const events = new AbortController();
     const node = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
@@ -45,12 +46,13 @@
       decorationIds = model.deltaDecorations([], marks);
     }
     function compose(target, initial = '') {
+      unconfirmed = null;
       pending = target;
       form.hidden = false; input.value = initial;
       quoteBox.textContent = target.action === 'create' ? target.quote : target.action === 'edit' ? '编辑评论' : '回复讨论';
       input.focus();
     }
-    function cancelCompose() { pending = null; input.value = ''; form.hidden = true; }
+    function cancelCompose() { unconfirmed = null; pending = null; input.value = ''; form.hidden = true; }
     async function navigate(t) {
       const id = articleId;
       try {
@@ -112,7 +114,7 @@
       const id = articleId, gen = generation;
       loading = (async () => {
         try {
-          const result = await request(`/api/articles/${id}/comments`);
+          const result = await readInstruction("ListArticleComments", { article_id: id });
           if (gen !== generation) return;
           threads = result.threads; writable = result.can_write; actor = result.actor;
           status.textContent = writable ? '' : '只读：需要文稿编辑权限才能评论'; render();
@@ -124,13 +126,24 @@
     async function send(payload) {
       if (busy || !writable || articleId !== state.selectedId) return;
       const id = articleId, gen = ++generation; loading = null; busy = true; render(); $('articleCommentSubmit').disabled = true;
+      const args = { article_id: id, ...payload };
+      const signature = JSON.stringify(args);
+      const key = unconfirmed?.signature === signature ? unconfirmed.key : window.PortalUIPrimitives.randomUUID();
+      unconfirmed = null;
       try {
-        const result = await request(`/api/articles/${id}/comments`, { method: 'POST', body: JSON.stringify(payload) });
+        const result = await writeInstruction("ApplyArticleCommentAction", args, { idempotencyKey: key });
         if (gen !== generation) return;
         threads = [...threads.filter(t => t.id !== result.thread.id), result.thread].sort((a,b) => a.created_at.localeCompare(b.created_at));
         if (['create','reply','edit'].includes(payload.action)) cancelCompose();
         status.textContent = '评论已保存';
-      } catch (e) { if (gen === generation) status.textContent = `未保存：${e.message || e}。草稿已保留；如有版本冲突，请复制草稿并重新打开编辑。`; }
+      } catch (e) {
+        if (gen !== generation) return;
+        // A lost response or an unfinished request can already have committed the comment.
+        if (!e.status || e.body?.error?.retryable || e.body?.error?.commit_state === 'unknown') {
+          unconfirmed = { signature, key };
+        }
+        status.textContent = `未保存：${e.message || e}。草稿已保留；如有版本冲突，请复制草稿并重新打开编辑。`;
+      }
       finally { if (gen === generation) { busy = false; $('articleCommentSubmit').disabled = false; render(); } }
     }
     function selectArticle() {

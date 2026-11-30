@@ -15,14 +15,14 @@ function familyBlocks(window, replaced) {
   return createHatgModule(window.PortalHatgFamilyBlocks, 'createFamilyBlocks', replaced);
 }
 
-// A page's own scripts in load order: those whose name starts with `prefix`.
-function pageScripts(page, prefix) {
-  const html = fs.readFileSync(path.resolve(__dirname, '../../../management_portal', page), 'utf8');
-  return [...html.matchAll(/<script src="\/static\/([a-z_]+\.js)"/g)].map(match => match[1])
+// Use the feature's module entry to find the scripts that own each operation.
+function pageScripts(entry, prefix) {
+  const source = fs.readFileSync(fixtureStaticPath(entry), 'utf8');
+  return [...source.matchAll(/^import "\.\/([a-z_]+\.js)";/gm)].map(match => match[1])
     .filter(file => file.startsWith(prefix));
 }
-const ARTICLE_SCRIPTS = pageScripts('article_workspace.html', 'article_workspace');
-const REPO_SCRIPTS = pageScripts('repo_workspace.html', 'repo_workspace');
+const ARTICLE_SCRIPTS = pageScripts('article_workspace_page.mjs', 'article_workspace');
+const REPO_SCRIPTS = pageScripts('repo_workspace_page.mjs', 'repo_workspace');
 
 // `file` names one static script or a list of them; each function comes from
 // the script that declares it.
@@ -437,20 +437,20 @@ test('Article compile results and controls belong to the initiating Article', as
     renderCompileMenu: noop, renderDependencyInstallation: noop, compileSettingValue: () => 'normal', showToast: noop,
     setOutputView: view => views.push(view), loadArticles: async () => {},
     loadBuild: async () => {}, scheduleAutoCompile: noop,
-    request: (url, opts) => { const gate = deferred(); pending.set(url, gate); options.push(opts); return gate.promise; },
+    writeInstruction: (name, args, opts) => { assert.equal(name, "CompileArticle"); const gate = deferred(); pending.set(args.article_id, gate); options.push(opts); return gate.promise; },
   });
   const first = context.compileArticle();
   state.selectedId = 'B'; state.build = {id: 'B'};
   const second = context.compileArticle();
   assert.equal(pending.size, 2);
   assert.equal(options.every(option => option.timeoutMs > 120000), true);
-  pending.get('/api/articles/A/compile').resolve({id: 'A', pdf_url: '/A.pdf'});
+  pending.get('A').resolve({build: {id: 'A', pdf_url: '/A.pdf'}});
   await first;
   assert.equal(state.build.id, 'B');
   assert.equal(state.compilingArticles.has('B'), true);
   assert.equal(button.disabled, true);
   assert.deepEqual(views, []);
-  pending.get('/api/articles/B/compile').resolve({id: 'B', pdf_url: '/B.pdf'});
+  pending.get('B').resolve({build: {id: 'B', pdf_url: '/B.pdf'}});
   await second;
   assert.equal(state.build.pdf_url, '/B.pdf');
   assert.equal(state.compilingArticles.size, 0);
@@ -466,7 +466,7 @@ test('Article dependency button installs once, recompiles on success and ignores
   const context = owner(ARTICLE_SCRIPTS, ['renderDependencyInstallation', 'installMissingDependencies'], {
     state, $, window: {PortalI18n: i18n}, renderBuildPreflight: noop,
     compileArticle: async () => compiled.push(state.selectedId), showToast: text => notices.push(text),
-    request: (url, options) => {const gate = deferred(); requests.push({url, options, ...gate}); return gate.promise;},
+    writeInstruction: (name, args, options) => {const gate = deferred(); requests.push({name, args, options, ...gate}); return gate.promise;},
   });
   context.renderDependencyInstallation();
   assert.equal($('articleInstallDependencies').hidden, false);
@@ -475,14 +475,16 @@ test('Article dependency button installs once, recompiles on success and ignores
   await context.installMissingDependencies();
   assert.equal(requests.length, 1);
   assert.equal($('articleInstallDependencies').disabled, true);
-  assert.equal(requests[0].options.body, '{}');
-  requests[0].resolve({installed_packages: ['ieeetran'], preflight: {status: 'ready', installation: {missing_files: []}}});
+  assert.equal(requests[0].name, 'InstallArticleDependencies');
+  assert.deepEqual({...requests[0].args}, {article_id: 'A'});
+  assert.equal(requests[0].options.timeoutMs, 330000);
+  requests[0].resolve({installation: {installed_packages: ['ieeetran'], preflight: {status: 'ready', installation: {missing_files: []}}}});
   await first;
   assert.deepEqual(compiled, ['A']);
   assert.equal($('articleInstallDependencies').hidden, true);
   state.buildPreflight = {status: 'blocked', installation: {available: true, missing_files: ['new.sty']}};
   const failed = context.installMissingDependencies();
-  requests[1].reject(Object.assign(new Error('network failed'), {data: {details: 'repository unavailable'}}));
+  requests[1].reject(Object.assign(new Error('network failed'), {details: {log: 'repository unavailable'}}));
   await failed;
   assert.equal($('articleInstallDependencies').disabled, false);
   assert.equal($('articleDependencyStatus').textContent, 'network failed\nrepository unavailable');
@@ -491,7 +493,7 @@ test('Article dependency button installs once, recompiles on success and ignores
   state.selectedId = 'B';
   state.buildPreflight = {status: 'blocked', installation: {available: false, missing_files: ['other.cls']}};
   context.renderDependencyInstallation();
-  requests[2].resolve({preflight: {status: 'ready'}});
+  requests[2].resolve({installation: {preflight: {status: 'ready'}}});
   await stale;
   assert.equal($('articleDependencyStatus').textContent.includes('other.cls'), true);
   assert.equal($('articleInstallDependencies').disabled, true);
@@ -506,7 +508,7 @@ function articleSaveFixture() {
   f.edit('new');
   state.compilingArticles = new Set(); state.queuedCompile = null;
   const context = owner(ARTICLE_SCRIPTS,
-    ['compileArticle', 'scheduleAutoCompile', 'stopCompilation', 'updateCompilePreference'], {
+    ['compileArticle', 'scheduleAutoCompile', 'stopCompilation', 'updateCompilePreference', 'updateSettings'], {
     state, window, $, activeDocument: () => documentState,
     updateDirtyState: () => f.syntax.updateDirtyState(),
     setPdfCompiling: noop, setCompileMenu: noop, hasDirtyDocuments: () => false,
@@ -515,7 +517,7 @@ function articleSaveFixture() {
     setOutputView: view => views.push(view), loadArticles: async () => {}, loadBuild: async () => {},
     scheduleTexlabSync: noop, loadSemanticIndex: async () => {}, scheduleArticleGitRefresh: noop,
     detailResourceGuest: {changed: value => notices.push(value)},
-    request: (url, options) => {const gate = deferred(); requests.push({url, options, ...gate}); return gate.promise;},
+    writeInstruction: (name, args, options) => {const gate = deferred(); requests.push({name, args, options, ...gate}); return gate.promise;},
   });
   context.saveOpenFile = async options => {
     const previousBuilds = f.builds.length;
@@ -533,15 +535,15 @@ test('Article explicit save waits for persistence then builds even with compile-
   assert.deepEqual(JSON.parse(f.requests[0].options.body), {path: 'main.tex', content: 'new', expected_revision: 'r1'});
   f.requests[0].resolve({path: 'main.tex', revision: 'saved'});
   assert.equal(await saved, true);
-  assert.equal(f.requests[1].url, '/api/articles/A/compile');
-  f.requests[1].resolve({pdf_url: '/new.pdf'});
+  assert.equal(f.requests[1].name, 'CompileArticle');
+  f.requests[1].resolve({build: {pdf_url: '/new.pdf'}});
   await new Promise(setImmediate);
   assert.equal(f.state.build.pdf_url, '/new.pdf');
   assert.deepEqual(f.views, ['pdf']);
   // Ctrl+S on already saved source still refreshes the PDF; read-only previews do not.
   assert.equal(await f.context.saveOpenFile(), true);
-  assert.equal(f.requests[2].url, '/api/articles/A/compile');
-  f.requests[2].resolve({pdf_url: '/new.pdf'});
+  assert.equal(f.requests[2].name, 'CompileArticle');
+  f.requests[2].resolve({build: {pdf_url: '/new.pdf'}});
   await new Promise(setImmediate);
   f.documentState.editable = false;
   assert.equal(await f.context.saveOpenFile(), false);
@@ -579,19 +581,19 @@ test('Article repeated saves coalesce into one follow-up build and survive disab
     f.requests.at(-1).resolve({path: 'main.tex', revision: 'saved-'+content});
     await saved;
   }
-  assert.equal(f.requests.filter(r => r.url.endsWith('/compile')).length, 1);
+  assert.equal(f.requests.filter(r => r.name === 'CompileArticle').length, 1);
   assert.equal(f.state.queuedCompile.trigger, 'save');
   f.state.settings.auto_compile = true;
   const toggled = f.context.updateCompilePreference({dataset: {compileSetting: 'auto_compile', compileValue: 'false'}});
-  f.requests.at(-1).resolve({auto_compile: false});
+  f.requests.at(-1).resolve({settings: {auto_compile: false}});
   await toggled;
   assert.equal(f.state.queuedCompile.trigger, 'save');
-  f.requests[0].resolve({pdf_url: '/first.pdf'});
+  f.requests[0].resolve({build: {pdf_url: '/first.pdf'}});
   await building;
-  const builds = f.requests.filter(r => r.url.endsWith('/compile'));
+  const builds = f.requests.filter(r => r.name === 'CompileArticle');
   assert.equal(builds.length, 2);
   assert.equal(f.documentState.source, 'third');
-  builds[1].resolve({pdf_url: '/latest.pdf'});
+  builds[1].resolve({build: {pdf_url: '/latest.pdf'}});
   await new Promise(setImmediate);
   assert.equal(f.state.build.pdf_url, '/latest.pdf');
   assert.equal(f.state.queuedCompile, null);
@@ -602,11 +604,11 @@ test('Article stopped compilation clears the saved follow-up request', async () 
   const building = f.context.compileArticle();
   await f.context.compileArticle({trigger: 'save'});
   const stopping = f.context.stopCompilation();
-  f.requests[1].resolve({stop_requested: true});
+  f.requests[1].resolve({build: {stop_requested: true}});
   await stopping;
   f.requests[0].reject(new Error('stopped'));
   await building;
-  assert.equal(f.requests.filter(r => r.url.endsWith('/compile')).length, 1);
+  assert.equal(f.requests.filter(r => r.name === 'CompileArticle').length, 1);
   assert.equal(f.state.queuedCompile, null);
 });
 

@@ -158,6 +158,13 @@
   });
 
 
+  const readInstruction = window.PortalInstructionClient.execute;
+  function writeInstruction(name, args, options = {}) {
+    return window.PortalInstructionClient.execute(name, args, {
+      ...options, idempotencyKey: options.idempotencyKey ?? window.PortalUIPrimitives.randomUUID(),
+    });
+  }
+
   async function request(url, options = {}) {
     return window.PortalAPI.request(url, options);
   }
@@ -437,7 +444,7 @@
     formatDate, hasDirtyDocuments, loadArticles, loadFiles, loadSemanticIndex, normalizedDiagnosticPath,
     openArticleFile, renderEditorLayers,
     renderEditorPreferenceControls: (...args) => renderEditorPreferenceControls(...args),
-    renderPdf: (...args) => renderPdf(...args), request, saveAllDirtyDocuments, setCompileMenu, setSideView,
+    renderPdf: (...args) => renderPdf(...args), readInstruction, writeInstruction, saveAllDirtyDocuments, setCompileMenu, setSideView,
     setPdfCompiling: (...args) => setPdfCompiling(...args),
     showPdfError: (...args) => showPdfError(...args), showToast, state, updateAllEditorMarkers,
     updateArticlePdfZoomControls: (...args) => updateArticlePdfZoomControls(...args),
@@ -478,7 +485,7 @@
 
   initArticleWorkbench();
   comments = articleModule("PortalArticleWorkspaceComments").createComments({
-    editorView, state, request, activeDocument: (...args) => activeDocument(...args), editorValue,
+    editorView, state, readInstruction, writeInstruction, activeDocument: (...args) => activeDocument(...args), editorValue,
     openArticleFile: (...args) => openArticleFile(...args),
     saveAllDirtyDocuments: (...args) => saveAllDirtyDocuments(...args), showToast,
   });

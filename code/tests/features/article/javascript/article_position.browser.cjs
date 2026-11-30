@@ -170,9 +170,11 @@ const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'ut
       pdf = window.pdfOwner = layout.currentArticleWorkbench().getPanel('output');
       window.completedPdfRenders = 0;
       window.buildOwner = PortalArticleWorkspaceBuild.createBuild({ ...deps(PortalArticleWorkspaceBuild), $, state,
-        request: async url => url.endsWith('/compile')
-          ? new Promise((resolve, reject) => { window.finishCompile = resolve; window.failCompile = reject; })
-          : { status: 'failed', diagnostics: [], issues: [] },
+        writeInstruction: async name => {
+          if (name !== 'CompileArticle') throw new Error(name);
+          return {build: await new Promise((resolve, reject) => { window.finishCompile = resolve; window.failCompile = reject; })};
+        },
+        readInstruction: async () => ({build: {status: 'failed', diagnostics: []}, preflight: {issues: []}}),
         renderPdf: async () => { await pdf.renderPdf(); window.completedPdfRenders += 1; },
         setPdfCompiling: pdf.setPdfCompiling,
         showPdfError: error => { throw error; },
@@ -372,6 +374,23 @@ const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'ut
     full.on('request', request => { if (request.url().includes('/api/')) fullRequests.push(new URL(request.url()).pathname); });
     full.on('pageerror', error => fullErrors.push(error.message));
     await full.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+    await full.route('**/api/instructions/execute', async route => {
+      const {instruction, arguments: args} = route.request().postDataJSON();
+      const id = args.article_id;
+      const build = {id, pdf_available: true, pdf_url: '/fixture.pdf', status: 'success', compiled_at: 'full-initial', diagnostics: []};
+      const reads = {
+        ListArticleComments: {threads: [], actor: 'fixture', can_write: false},
+        GetArticleBuild: {build},
+        GetArticleBuildPreflight: {preflight: {id, status: 'ready', issues: []}},
+        GetArticleBuildSettings: {settings: {id, primary_file: 'main.tex', synctex_available: false}},
+      };
+      if (instruction === 'CompileArticle') {
+        await new Promise(resolve => setTimeout(resolve, 5500));
+        return route.fulfill({json: {status: 'committed', result: {build: {...build, compiled_at: 'full-rebuilt'}}}});
+      }
+      if (!reads[instruction]) return route.fallback();
+      return route.fulfill({json: {status: 'committed', result: reads[instruction]}});
+    });
     await full.goto(origin + '/full?item=article_000000000001');
     await full.waitForFunction(() => document.querySelectorAll('#articlePdfDocument [data-pdf-page]').length === 5, null, { timeout: 10000 }).catch(async error => {
       throw new Error(JSON.stringify({ error: error.message, fullErrors, fullRequests, state: await full.evaluate(() => ({

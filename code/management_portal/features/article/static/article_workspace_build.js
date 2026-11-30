@@ -10,7 +10,7 @@
   const DEPENDENCIES = Object.freeze([
     "$", "addArticleChatReference", "articleStateHtml", "esc", "formatDate", "hasDirtyDocuments",
     "loadArticles", "loadFiles", "loadSemanticIndex", "normalizedDiagnosticPath", "openArticleFile",
-    "renderEditorLayers", "renderEditorPreferenceControls", "renderPdf", "request", "saveAllDirtyDocuments",
+    "renderEditorLayers", "renderEditorPreferenceControls", "renderPdf", "readInstruction", "writeInstruction", "saveAllDirtyDocuments",
     "setCompileMenu", "setPdfCompiling", "setSideView", "showPdfError", "showToast", "state", "updateAllEditorMarkers",
     "updateArticlePdfZoomControls",
   ]);
@@ -21,7 +21,7 @@
     const {
       $, addArticleChatReference, articleStateHtml, esc, formatDate, hasDirtyDocuments, loadArticles,
       loadFiles, loadSemanticIndex, normalizedDiagnosticPath, openArticleFile, renderEditorLayers,
-      renderEditorPreferenceControls, renderPdf, request, saveAllDirtyDocuments, setCompileMenu, setPdfCompiling, setSideView,
+      renderEditorPreferenceControls, renderPdf, readInstruction, writeInstruction, saveAllDirtyDocuments, setCompileMenu, setPdfCompiling, setSideView,
       showPdfError, showToast, state, updateAllEditorMarkers, updateArticlePdfZoomControls,
     } = dependencies;
 
@@ -53,7 +53,7 @@
 
     async function loadSettings() {
       if (!state.selectedId) return;
-      const payload = await request(`/api/articles/${encodeURIComponent(state.selectedId)}/settings`);
+      const { settings: payload } = await readInstruction("GetArticleBuildSettings", { article_id: state.selectedId });
       if (payload.id !== state.selectedId) return;
       state.settings = payload;
       renderSettings();
@@ -66,7 +66,7 @@
         $("articleSyncHint").textContent = window.PortalI18n.t("双击 PDF 返回源码");
       }
       const id = state.selectedId;
-      request(`/api/articles/${encodeURIComponent(id)}/preflight`).then(preflight => {
+      readInstruction("GetArticleBuildPreflight", { article_id: id }).then(({ preflight }) => {
         if (id !== state.selectedId) return;
         state.buildPreflight = preflight;
         renderBuildPreflight();
@@ -126,9 +126,7 @@
       renderDependencyInstallation();
       let ready = false;
       try {
-        const result = await request(`/api/articles/${encodeURIComponent(articleId)}/install-dependencies`, {
-          method: "POST", body: "{}", timeoutMs: 330000,
-        });
+        const { installation: result } = await writeInstruction("InstallArticleDependencies", { article_id: articleId }, { timeoutMs: 330000 });
         if (articleId !== state.selectedId) return;
         state.buildPreflight = result.preflight;
         ready = Boolean(result.preflight) && result.preflight.status !== "blocked" && !result.preflight.installation?.missing_files?.length;
@@ -137,7 +135,7 @@
       } catch (error) {
         if (articleId !== state.selectedId) return;
         showToast(error.message || String(error), "error");
-        $("articleDependencyStatus").textContent = [error.message || String(error), error.data?.details].filter(Boolean).join("\n");
+        $("articleDependencyStatus").textContent = [error.message || String(error), error.details?.log].filter(Boolean).join("\n");
       } finally {
         state.installingArticles.delete(articleId);
         if (articleId === state.selectedId) {
@@ -230,7 +228,7 @@
 
     async function loadBuild() {
       if (!state.selectedId) return;
-      const payload = await request(`/api/articles/${encodeURIComponent(state.selectedId)}/build`);
+      const { build: payload } = await readInstruction("GetArticleBuild", { article_id: state.selectedId });
       if (payload.id !== state.selectedId) return;
       state.build = payload;
       renderBuildSummary();
@@ -350,6 +348,15 @@
       }, Math.max(150, Number(delay) || 2500));
     }
 
+    async function updateSettings(changes) {
+      const id = state.selectedId;
+      const { settings } = await writeInstruction("UpdateArticleBuildSettings", { article_id: id, ...changes });
+      if (id !== state.selectedId) return false;
+      state.settings = settings;
+      renderSettings();
+      return true;
+    }
+
     async function updateCompilePreference(button) {
       if (!state.selectedId || button.disabled) return;
       const key = button.dataset.compileSetting;
@@ -358,11 +365,7 @@
       if (compileSettingValue(key) === value) return;
       button.disabled = true;
       try {
-        state.settings = await request(`/api/articles/${encodeURIComponent(state.selectedId)}/settings`, {
-          method: "POST",
-          body: JSON.stringify({ [key]: value }),
-        });
-        renderSettings();
+        if (!await updateSettings({ [key]: value })) return;
         if (key === "syntax_check") renderEditorLayers();
         if (key === "auto_compile" && value) scheduleAutoCompile();
         if (key === "auto_compile" && !value) {
@@ -386,11 +389,7 @@
       }
       input.disabled = true;
       try {
-        state.settings = await request(`/api/articles/${encodeURIComponent(state.selectedId)}/settings`, {
-          method: "POST",
-          body: JSON.stringify({ syntax_check: enabled }),
-        });
-        renderSettings();
+        if (!await updateSettings({ syntax_check: enabled })) return;
         renderEditorLayers();
       } catch (error) {
         showToast(error.message || error, "error");
@@ -409,10 +408,7 @@
       state.autoCompileTimer = 0;
       renderCompileMenu();
       try {
-        const result = await request(`/api/articles/${encodeURIComponent(articleId)}/stop`, {
-          method: "POST",
-          body: "{}",
-        });
+        const { build: result } = await writeInstruction("StopArticleBuild", { article_id: articleId });
         if (articleId !== state.selectedId) return;
         if (result.stop_requested) showToast(window.PortalI18n.t("正在停止 LaTeX 编译…"), "warning");
         else {
@@ -474,11 +470,9 @@
         };
         renderBuildSummary();
         renderCompileMenu();
-        const result = await request(`/api/articles/${encodeURIComponent(articleId)}/compile`, {
-          method: "POST",
-          timeoutMs: 540000,
-          body: JSON.stringify({ from_scratch: Boolean(fromScratch) }),
-        });
+        const { build: result } = await writeInstruction("CompileArticle", {
+          article_id: articleId, from_scratch: Boolean(fromScratch),
+        }, { timeoutMs: 540000 });
         if (articleId !== state.selectedId) return;
         state.build = { ...result, pdf_available: true, pdf_url: result.pdf_url };
         renderBuildSummary();
@@ -499,11 +493,15 @@
         if (articleId !== state.selectedId) return;
         try {
           if (!state.stopRequested) {
-            const preflight = await request(`/api/articles/${encodeURIComponent(articleId)}/preflight`);
+            const { preflight } = await readInstruction("GetArticleBuildPreflight", { article_id: articleId });
             if (articleId !== state.selectedId) return;
             state.buildPreflight = preflight;
           }
         } catch (_) {}
+        if (articleId !== state.selectedId) return;
+        if (error.details?.log) {
+          state.build = { ...state.build, status: "failed", log: error.details.log };
+        }
         setOutputView("log");
         showToast(state.stopRequested ? window.PortalI18n.t("LaTeX 编译已停止。") : (error.message || window.PortalI18n.t("LaTeX compilation failed")), state.stopRequested ? "warning" : "error");
       } finally {
@@ -531,16 +529,12 @@
       const button = event.currentTarget.querySelector('button[type="submit"]');
       button.disabled = true;
       try {
-        state.settings = await request(`/api/articles/${encodeURIComponent(state.selectedId)}/settings`, {
-          method: "POST",
-          body: JSON.stringify({
-            compiler: $("articleCompiler").value,
-            primary_file: $("articlePrimaryFile").value,
-            use_project_latexmkrc: $("articleUseLatexmkrc").checked,
-            shell_escape: $("articleShellEscape").checked,
-          }),
-        });
-        renderSettings();
+        if (!await updateSettings({
+          compiler: $("articleCompiler").value,
+          primary_file: $("articlePrimaryFile").value,
+          use_project_latexmkrc: $("articleUseLatexmkrc").checked,
+          shell_escape: $("articleShellEscape").checked,
+        })) return;
         await loadFiles();
         await loadSemanticIndex();
         showToast(window.PortalI18n.t("LaTeX 编译配置已保存。"), "success");

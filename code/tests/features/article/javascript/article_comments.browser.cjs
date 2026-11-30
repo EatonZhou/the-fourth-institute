@@ -1,19 +1,20 @@
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
+const {staticPath} = require('../../../support/frontend_fixture_paths.cjs');
 const { STATIC } = require("../../../core/javascript/portal_workspace_surface_scripts.cjs");
-const { chromium } = require(path.join(STATIC, '../test_framework/tau_runtime/node_modules/playwright'));
-const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'utf8')
+const { chromium } = require(path.join(STATIC, '../features/test_framework/tau_runtime/node_modules/playwright'));
+const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/article_workspace.html'), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '')
   .replace('</head>', '<link rel="stylesheet" href="/static/article_workspace.css"><style>body{margin:0} .articleEditorPane{display:flex;flex-direction:column;width:900px;height:700px}.articleCodeEditor{min-height:180px}#articleSourceEditor{height:100%}</style></head>')
-  .replace('</body>', '<script src="/static/article_workspace_comments.js"></script><script src="/static/vendor/monaco/vs/loader.js"></script></body>');
+  .replace('</body>', '<script src="/static/portal_ui_primitives.js"></script><script src="/static/article_workspace_comments.js"></script><script src="/static/vendor/monaco/vs/loader.js"></script></body>');
 (async () => {
   let browser;
   const server = http.createServer((req, res) => {
     const rel = decodeURIComponent(req.url.split('?')[0]).replace('/static/', '');
     if (req.url === '/') { res.setHeader('Content-Type','text/html'); return res.end(html); }
     if (rel.includes('..') || !req.url.startsWith('/static/')) { res.writeHead(404); return res.end(); }
-    try { res.setHeader('Content-Type', rel.endsWith('.css') ? 'text/css' : 'text/javascript'); res.end(fs.readFileSync(path.join(STATIC, rel))); }
+    try { res.setHeader('Content-Type', rel.endsWith('.css') ? 'text/css' : 'text/javascript'); res.end(fs.readFileSync(staticPath(rel))); }
     catch { res.writeHead(404); res.end(); }
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -23,7 +24,9 @@ const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'ut
     const origin = `http://127.0.0.1:${server.address().port}`;
     await page.route('**/*', r => r.request().url().startsWith(origin + '/') ? r.continue() : r.abort());
     const errors = []; page.on('pageerror', e => errors.push(e.message));
+    await page.addInitScript(() => { window.PortalI18n = {t: String}; });
     await page.goto(origin);
+    assert.deepEqual(errors, [], 'comment fixture scripts loaded');
     await page.evaluate(() => {
       // Use actual page markup; remove unrelated workspace regions for this owner test.
       const pane = document.getElementById('articleEditorTemplate').content.firstElementChild.cloneNode(true); document.body.replaceChildren(pane);
@@ -31,18 +34,20 @@ const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'ut
       const text = 'before selected text after';
       const doc = { source: text, editable: true };
       window.state = { selectedId: 'A', openFile: 'main.tex', documents: new Map([['main.tex', doc]]), monacoDisposables: [] };
-      window.saved = 0; window.requests = []; window.threads = []; window.fail = false; window.canWrite = true;
+      window.saved = 0; window.requests = []; window.replyKeys = []; window.threads = []; window.fail = false; window.canWrite = true;
       const editor = $('articleSourceEditor'); editor.disabled = false; editor.value = text;
       window.comments = PortalArticleWorkspaceComments.createComments({ state,
         editorView: () => ({ getEditor: () => state.editor, addDisposables: (...items) => state.monacoDisposables.push(...items) }),
         activeDocument: () => doc, editorValue: () => state.editor?.getValue() || editor.value,
         openArticleFile: async p => { state.openFile = p; }, saveAllDirtyDocuments: async () => { saved++; return true; },
         showToast: text => { window.toast = text; },
-        request: async (url, options) => {
-          requests.push(url);
-          if (!options) return { threads: structuredClone(threads), actor: 'alice', can_write: canWrite };
+        readInstruction: async name => {
+          requests.push(name); return { threads: structuredClone(threads), actor: 'alice', can_write: canWrite };
+        },
+        writeInstruction: async (name, p, options) => {
+          if (p.action === 'reply') replyKeys.push(options.idempotencyKey);
+          requests.push(name);
           if (fail) throw new Error('offline');
-          const p = JSON.parse(options.body);
           let t = threads.find(t => t.id === p.thread_id);
           if (p.action === 'create') {
             t = { id: 't1', anchor: { path: p.path, quote: p.quote, start: p.start, end: p.end, prefix: 'before ', suffix: ' after', line: 1 },
@@ -77,6 +82,11 @@ const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'ut
     await page.selectOption('#articleCommentFilter', 'resolved');
     await page.getByRole('button', { name: '重新打开', exact: true }).click();
     await page.selectOption('#articleCommentFilter', 'open');
+    const replyKeys = await page.evaluate(() => window.replyKeys);
+    assert.equal(replyKeys.length, 2);
+    assert.ok(replyKeys[0]);
+    assert.equal(replyKeys[0], replyKeys[1], 'retrying an unconfirmed reply retains its key');
+
     // Monaco highlight and navigation use the production editor API.
     await page.evaluate(async () => {
       await new Promise((resolve, reject) => {
@@ -131,7 +141,7 @@ const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'ut
     assert.ok(await page.evaluate(() => { const p=document.getElementById('articleComments'), e=document.getElementById('articleEditorPane'); return p.getBoundingClientRect().right <= e.getBoundingClientRect().right + 1; }));
     await page.evaluate(() => { state.selectedId = 'B'; window.threads = []; comments.selectArticle(); });
     await page.waitForFunction(() => !document.querySelector('.articleCommentThread'));
-    assert.ok(await page.evaluate(() => requests.every(u => u.endsWith('/comments'))));
+    assert.ok(await page.evaluate(() => requests.every(name => ['ListArticleComments','ApplyArticleCommentAction'].includes(name))));
     assert.deepEqual(errors, []);
     console.log('Article comments: selection, persistence transport, reply, error draft, resolve/reopen, Monaco navigation, stale anchor, narrow layout, isolation passed');
   } finally { await browser?.close(); await new Promise(r => server.close(r)); }
