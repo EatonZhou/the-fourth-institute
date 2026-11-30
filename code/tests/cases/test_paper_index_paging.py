@@ -269,3 +269,52 @@ def test_catalog_bootstrap_replays_inflight_edits_after_restart(monkeypatch):
     assert not delta["more"] and not delta["reset"]
     assert delta["removed"] == [deleted["resource_id"]]
     assert [row["title"] for row in delta["upserts"]] == ["Changed mid-scan"]
+
+
+def test_keyword_candidates_rank_authorized_body_hits_without_opening_library(monkeypatch, tmp_path):
+    from management_portal import paper_resource_index, paper_store
+
+    store = IndexStore()
+    papers = seed(store, 5)
+    adapter = paper_resource_index.PaperManifestAdapter()
+    body = tmp_path / "analysis.md"
+    body.write_text("A result about Straße deployment.", encoding="utf-8")
+    originals = []
+    for row, title, searchable in zip(papers, (
+        "Yearbook", "STRASSE", "Quarterly", "Hidden", "Unrelated",
+    ), (True, False, False, True, False)):
+        original = {**row["attributes"], "id": row["resource_id"], "title": title,
+                    "abstract": "Straße comparison" if title == "Quarterly" else "Unrelated abstract"}
+        if searchable:
+            original["analysis_path"] = str(body)
+        originals.append(original)
+    real_path = paper_search._safe_file_path
+    def resolve(path):
+        assert not paper_store.LOCK._is_owned()
+        return body if path == str(body) else real_path(path)
+    monkeypatch.setattr(paper_search, "_safe_file_path", resolve)
+    projected = tuple(adapter._record_for_paper(paper) for paper in originals)
+    assert "strasse deployment" in projected[0]["_paper_keyword_text"]
+    store.apply(ChangeSet(adapter="paper", upserts=projected))
+
+    from management_portal.resources.query import ResourceQuery, query_records
+    listing = query_records(projected, ResourceQuery.from_kwargs({"include_attributes": True}),
+                            access_policy=mock.Mock(readable_ids=lambda ids, actor: set(ids)))
+    assert len(listing["resources"]) == len(projected)
+    assert all("_paper_keyword_text" not in row for row in listing["resources"])
+
+    monkeypatch.setattr(paper_search, "get_resource_service", lambda: store)
+    monkeypatch.setattr("management_portal.resource_index_store.readable_flags",
+                        lambda items, actor: [r["resource_id"] != papers[3]["resource_id"] for r in items])
+    with (
+        mock.patch.object(paper_library, "resource_index_papers", side_effect=AssertionError("full library")),
+        mock.patch.object(paper_search, "_paper_search_text", side_effect=AssertionError("Paper file access")),
+    ):
+        result = paper_library.list_library({"q": "STRAẞE", "compact": "1", "rows_only": "1"}, actor="alice")
+        assert [p["id"] for p in result["papers"]] == [
+            papers[1]["resource_id"], papers[2]["resource_id"], papers[0]["resource_id"],
+        ]
+        matches = paper_library.list_library({"q": "strasse", "compact": "1", "matches_only": "1"}, actor="alice")
+        assert matches["summary"] == {"visible_count": 3}
+        assert [row["id"] for row in matches["papers"]] == [row["id"] for row in result["papers"]]
+    assert all("_paper_keyword_text" not in r and "_paper_keyword_source" not in r for r in result["papers"])

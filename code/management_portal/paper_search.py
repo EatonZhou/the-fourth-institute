@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from management_portal.paper_records import _coerce_timestamp, _paper_project_filter_values
-from management_portal.paper_store import _paper_public, _read_text_preview, _safe_file_path, _summary_text
+from management_portal.paper_store import PAPER_STORE, _paper_public, _read_text_preview, _safe_file_path, _summary_text
 from management_portal.resources import get_resource_service
 
 
@@ -61,12 +61,32 @@ def _filter_papers(papers: list[dict], params: dict) -> list[dict]:
                     project_values.append(f"project:{text}")
             if project not in project_values:
                 continue
-        # Text matching may read analysis/summary files. Apply the same AND
-        # predicates to indexed metadata first, before opening rejected papers.
-        if query and query not in _paper_search_text(paper):
-            continue
+        if query and not paper.get("_paper_keyword_indexed"):
+            if query not in _paper_search_text(paper) and not _legacy_keyword_match(paper, query):
+                continue
+        if "_paper_keyword_indexed" in paper:
+            public = {key: value for key, value in public.items()
+                      if key not in {"_paper_keyword_indexed", "_paper_keyword_source"}}
         result.append(public)
     return result
+
+
+def _legacy_keyword_match(paper: dict, query: str) -> bool:
+    """Read only authorized, unprojected Paper sources until index refresh."""
+    source = paper.get("_paper_keyword_source")
+    if not source or not (paper.get("has_analysis") or paper.get("has_summary")):
+        return False
+    manifest_path = _safe_file_path(str(source))
+    if (manifest_path is None or manifest_path.name != "manifest.json"
+            or not manifest_path.is_relative_to(PAPER_STORE.items_root.resolve())):
+        return False
+    manifest = PAPER_STORE.read_manifest(manifest_path)
+    if not manifest:
+        return False
+    stored = PAPER_STORE.manifest_to_paper(manifest, manifest_path)
+    if stored.get("id") != paper.get("id"):
+        return False
+    return query in _paper_search_text({**stored, **paper})
 
 
 def resource_index_papers(*, actor: str = "") -> list[dict]:
@@ -84,11 +104,31 @@ def resource_index_paper_rows(*, actor: str, options: dict, offset: int = 0, lim
         actor=actor, resource_types=["paper"], include_attributes=True,
         paper_rows=options, offset=offset, limit=limit,
     )
-    return [
-        {**record.get("attributes", {}), "id": record["resource_id"], "title": record["title"],
-         "abstract": record.get("summary") or record.get("attributes", {}).get("abstract") or ""}
-        for record in payload["resources"]
-    ]
+    rows = []
+    for record in payload["resources"]:
+        row = {**record.get("attributes", {}), "id": record["resource_id"], "title": record["title"],
+               "abstract": record.get("summary") or record.get("attributes", {}).get("abstract") or ""}
+        if options.get("keyword"):
+            row["_paper_keyword_indexed"] = record["_paper_keyword_indexed"]
+            if not row["_paper_keyword_indexed"]:
+                row["_paper_keyword_source"] = record.get("source", {}).get("path")
+        rows.append(row)
+    return rows
+
+
+def resource_index_keyword_candidates(*, actor: str, params: dict, favorite_ids=None) -> list[dict]:
+    """Fetch only authorized keyword candidates from the persisted Paper index."""
+    options = {"keyword": str(params["q"]).strip().casefold(),
+               "year": str(params.get("year") or "").strip(),
+               "analysis": str(params.get("analysis") or "").strip().lower()}
+    if favorite_ids is not None:
+        options["ids"] = list(favorite_ids)
+    candidates = []
+    while True:
+        rows = resource_index_paper_rows(actor=actor, options=options, offset=len(candidates), limit=500)
+        candidates.extend(rows)
+        if len(rows) < 500:
+            return candidates
 
 
 def resource_index_papers_by_ids(paper_ids, *, actor: str = "") -> list[dict]:

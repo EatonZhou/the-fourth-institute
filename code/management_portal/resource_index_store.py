@@ -871,13 +871,13 @@ class IndexStore:
     def _query_paper_rows(self, *, actor: str, options: dict[str, Any], limit: int, offset: int) -> dict[str, Any]:
         """Bounded persisted Paper reads; authorize before counting the visible offset.
 
-        The full-library aggregate/search contract remains in the regular query.
-        This entry only implements exact year/analysis and explicit ID selection.
+        Keyword queries use the stored exact substring projection. Legacy rows
+        without that projection are included for compatibility during refresh.
         """
         if options.get("catalog_changes") is True and set(options) <= {"catalog_changes", "cursor"}:
             from management_portal.resource_index_paper_changes import page
             return page(self, actor, options.get("cursor"))
-        if set(options) - {"year", "analysis", "ids"}:
+        if set(options) - {"year", "analysis", "ids", "keyword"}:
             raise ValueError("unsupported paper row filter")
         if "paper" not in self.resource_types.enabled_types():
             return {"resources": []}
@@ -899,7 +899,17 @@ class IndexStore:
                 return {"resources": []}
             clauses.append("resource_id = ANY(%s)")
             parameters.append(identifiers)
-        sql = "SELECT record_json FROM resource_index_records WHERE " + " AND ".join(clauses)
+        keyword = str(options.get("keyword") or "").strip().casefold()
+        projection = ""
+        if keyword:
+            text = f"{document}->>'_paper_keyword_text'"
+            clauses.append(f"(({text}) IS NULL OR strpos(({text}), %s) > 0)")
+            parameters.append(keyword.replace("\x00", "\ufffd"))
+            projection = f", ({text}) IS NOT NULL AS keyword_indexed"
+        sql = (
+            f"SELECT {document} - '_paper_keyword_text' AS record_json{projection}"
+            " FROM resource_index_records WHERE " + " AND ".join(clauses)
+        )
         sql += f" ORDER BY COALESCE({document}->'attributes'->>'year', '') COLLATE \"C\" DESC, "
         sql += f"COALESCE({document}->'attributes'->>'venue', '') COLLATE \"C\" DESC, "
         sql += f"COALESCE({document}->>'title', '') COLLATE \"C\" DESC, resource_id DESC LIMIT %s OFFSET %s"
@@ -912,6 +922,10 @@ class IndexStore:
                 if not rows:
                     break
                 records = [located_record(row["record_json"]) for row in rows]
+                if keyword:
+                    for row, record in zip(rows, records):
+                        record["_paper_keyword_indexed"] = row["keyword_indexed"]
+                    records = self._filter_private_records(records, actor)
                 for record, readable in zip(records, readable_flags(records, actor)):
                     if not readable:
                         continue
@@ -1099,6 +1113,7 @@ class IndexStore:
         if not visible or not visible[0]["capabilities"]["read"]:
             raise KeyError(clean_id)
         item.pop("search_terms", None)
+        item.pop("_paper_keyword_text", None)
         return item
 
     @staticmethod

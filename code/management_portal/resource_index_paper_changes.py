@@ -34,7 +34,7 @@ CREATE OR REPLACE TRIGGER paper_catalog_insert AFTER INSERT ON resource_index_re
 CREATE OR REPLACE TRIGGER paper_catalog_delete AFTER DELETE ON resource_index_records
     FOR EACH ROW WHEN (left(OLD.resource_id,6)='paper_') EXECUTE FUNCTION track_indexed_paper();
 CREATE OR REPLACE TRIGGER paper_catalog_update AFTER UPDATE ON resource_index_records
-    FOR EACH ROW WHEN (left(NEW.resource_id,6)='paper_' AND NEW.record_json IS DISTINCT FROM OLD.record_json)
+    FOR EACH ROW WHEN (left(NEW.resource_id,6)='paper_' AND (NEW.record_json - '_paper_keyword_text') IS DISTINCT FROM (OLD.record_json - '_paper_keyword_text'))
     EXECUTE FUNCTION track_indexed_paper();
 """
 
@@ -97,7 +97,8 @@ def page(store, actor, cursor):
         if ids:
             visible = ResourceAccessPolicy().readable_ids(ids, actor=actor)
             records = connection.execute(
-                "SELECT resource_id,record_json FROM resource_index_records WHERE resource_id=ANY(%s)",
+                "SELECT resource_id,record_json - '_paper_keyword_text' AS record_json "
+                "FROM resource_index_records WHERE resource_id=ANY(%s)",
                 (list(visible),),
             ).fetchall() if visible else []
             result["upserts"] = [located_record(row["record_json"]) for row in records]

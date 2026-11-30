@@ -250,7 +250,9 @@ def query_records(
     resources = []
     # Leave out what the result never carries before copying: the search
     # terms (and unrequested attributes) were copied and then dropped.
-    omitted = {"search_terms"} if query.include_attributes else {"search_terms", "attributes"}
+    omitted = {"search_terms", "_paper_keyword_text"}
+    if not query.include_attributes:
+        omitted.add("attributes")
     for score, record in selected:
         item = _copy({key: value for key, value in record.items() if key not in omitted})
         if query.q:

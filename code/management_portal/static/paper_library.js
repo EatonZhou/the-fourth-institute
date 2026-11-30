@@ -255,7 +255,14 @@
               renderTree();
               renderWorkspace();
             }
-            firstPayload = await paperApi.request(initialQuery, controller ? {signal: controller.signal} : {});
+            const cachedTotals = keyword && local && !requestedHistory.has("semantic") && !requestedHistory.has("collector");
+            const endpoint = cachedTotals ? initialQuery + "&matches_only=1" : initialQuery;
+            firstPayload = await paperApi.request(endpoint, controller ? {signal: controller.signal} : {});
+            if (cachedTotals) {
+              const current = baseCatalog.payload;
+              firstPayload = {...firstPayload, filters: current.filters,
+                summary: {...current.summary, ...firstPayload.summary}};
+            }
             if (pendingKeyword === controller) pendingKeyword = null;
           }
         }

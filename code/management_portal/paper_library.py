@@ -10,8 +10,11 @@ from management_portal.paper_collection_jobs import (
 )
 from management_portal.paper_records import _paper_project_filter_values
 from management_portal.paper_reviews import REVIEW_LENSES
-from management_portal.paper_search import _filter_papers, resource_index_papers, resource_index_paper_rows, resource_index_papers_by_ids
-from management_portal.paper_store import DATA_ROOT, LOCK, PAPER_STORE_ROOT
+from management_portal.paper_search import (
+    _filter_papers, resource_index_keyword_candidates, resource_index_papers,
+    resource_index_paper_rows, resource_index_papers_by_ids,
+)
+from management_portal.paper_store import DATA_ROOT, PAPER_STORE_ROOT
 
 
 WORKFLOW_STEPS = [
@@ -192,12 +195,20 @@ def list_library(params: dict | None = None, *, actor: str = "") -> dict:
         )
         return {"papers": [_paper_library_list_item(paper) for paper in rows]}
     semantic_view = semantic_search_jobs.search_view(semantic_id, actor=actor, surfaces=("paper",)) if semantic_id else None
-    papers = resource_index_papers(actor=actor)
-    favorites = paper_favorites.favorite_ids(actor)
-    with LOCK:
-        visible = _filter_papers(papers, params or {})
-    if str(params.get("favorite") or "").strip().lower() in {"1", "true", "yes", "on"}:
-        selected = set(paper_favorites.favorite_ids(actor, params["archive"]) if params.get("archive") else favorites)
+    keyword = str(params.get("q") or "").strip()
+    matches_only = bool(keyword and compact and params.get("matches_only") == "1" and not semantic_id and not collector_id)
+    favorites_only = str(params.get("favorite") or "").strip().lower() in {"1", "true", "yes", "on"}
+    favorites = paper_favorites.favorite_ids(actor) if not rows_only else []
+    selected = None
+    if favorites_only:
+        archive = params.get("archive") or ""
+        selected = set(paper_favorites.favorite_ids(actor, archive) if archive or rows_only else favorites)
+    # The full response still describes the whole authorized library; rich
+    # counts/facets use metadata only. A keyword page needs no full catalog.
+    papers = resource_index_papers(actor=actor) if not (keyword and (rows_only or matches_only)) else []
+    candidates = resource_index_keyword_candidates(actor=actor, params=params, favorite_ids=selected) if keyword else papers
+    visible = _filter_papers(candidates, params)
+    if selected is not None:
         visible = [paper for paper in visible if paper.get("id") in selected]
     semantic_summary = semantic_view["summary"] if semantic_view else None
     semantic_results = semantic_view["result_map"] if semantic_view else {}
@@ -230,7 +241,7 @@ def list_library(params: dict | None = None, *, actor: str = "") -> dict:
                 if str(paper.get("id") or "") in collection_results
             ]
     analysis_count = sum(1 for paper in papers if paper.get("has_analysis"))
-    review_count = 0 if rows_only else paper_state_store.count_for_papers("reviews", paper_ids=[paper["id"] for paper in papers])
+    review_count = 0 if rows_only or matches_only else paper_state_store.count_for_papers("reviews", paper_ids=[paper["id"] for paper in papers])
     if semantic_rank:
         sorted_visible = sorted(
             visible,
@@ -264,6 +275,9 @@ def list_library(params: dict | None = None, *, actor: str = "") -> dict:
         library_papers = [_paper_library_list_item(paper) for paper in sorted_visible]
     else:
         library_papers = sorted_visible
+    if matches_only:
+        return {"papers": library_papers, "folders": _folder_tree(visible, include_papers=False),
+                "favorite_ids": favorites, "summary": {"visible_count": len(visible)}}
     return {
         "summary": {
             "paper_count": len(papers),

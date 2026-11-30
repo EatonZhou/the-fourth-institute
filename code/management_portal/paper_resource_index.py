@@ -24,6 +24,7 @@ _PAPER_ATTRIBUTE_FIELDS = {
     "venue",
     "year",
     "session",
+    "folder",
     "tags",
     "project_ids",
     "workload",
@@ -117,7 +118,7 @@ class PaperManifestAdapter(_PathsAdapter):
             "optimization",
         ):
             search_terms.extend(paper.get(key) or [])
-        return resource_record(
+        record = resource_record(
             resource_id=paper_id,
             resource_type="paper",
             title=paper.get("title") or paper_id,
@@ -129,6 +130,12 @@ class PaperManifestAdapter(_PathsAdapter):
             attributes=attributes,
             search_terms=search_terms,
         )
+        from management_portal.paper_search import _paper_search_text
+
+        # Project the exact keyword corpus on source change, outside Paper LOCK.
+        search_row = {**paper, "title": record["title"], "abstract": record["summary"]}
+        record["_paper_keyword_text"] = _paper_search_text(search_row).replace("\x00", "\ufffd")
+        return record
 
     def _record_for_manifest(self, manifest_path: Path) -> dict[str, Any] | None:
         with paper_store.LOCK:

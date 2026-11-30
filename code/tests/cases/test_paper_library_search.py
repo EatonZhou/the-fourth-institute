@@ -1,3 +1,6 @@
+"""
+:module: resource.index-search
+"""
 from __future__ import annotations
 
 from unittest import mock
@@ -38,6 +41,7 @@ def test_library_text_search_prioritizes_title_before_metadata_matches_contracts
         ]
         with (
             mock.patch.object(paper_library, "resource_index_papers", return_value=papers),
+            mock.patch.object(paper_library, "resource_index_keyword_candidates", return_value=papers),
         ):
             result = paper_library.list_library({"q": "GaP", "compact": "1"}, actor="sample_admin")
 
@@ -61,6 +65,7 @@ def test_library_text_search_prioritizes_title_before_metadata_matches_contracts
         ]
         with (
             mock.patch.object(paper_library, "resource_index_papers", return_value=papers),
+            mock.patch.object(paper_library, "resource_index_keyword_candidates", return_value=papers),
         ):
             result = paper_library.list_library(
                 {"q": "Variational Automation", "compact": "1"},

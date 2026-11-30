@@ -1,4 +1,7 @@
-"""4503 synthetic indexed papers, temporary PostgreSQL and real text-preview I/O."""
+"""4503 synthetic indexed papers, temporary PostgreSQL and real text-preview I/O.
+
+:module: resource.index-search
+"""
 import json
 import time
 
@@ -50,8 +53,8 @@ def test_structured_search_avoids_rejected_document_reads(tmp_path, monkeypatch)
         'compact': '1', 'rows_only': '1', 'limit': '1', 'offset': '1'}, actor='fixture_reader')
     elapsed_ms = (time.perf_counter() - start) * 1000
     assert [p['id'] for p in value['papers']] == [records[2]['resource_id']]
-    assert sum(queries) == 4502  # Full catalog projection remains; do not call this SQL pushdown.
-    assert sum(acl_batches) >= 4503
+    assert sum(queries) == 2  # Only authorized candidates for the selected year.
+    assert sum(acl_batches) == 3
     print(json.dumps({'indexed': 4503, 'query_calls': len(queries), 'index_rows': sum(queries),
         'text_reads': len(reads), 'text_utf8_bytes': sum(reads), 'elapsed_ms': round(elapsed_ms, 3)}))
     assert len(reads) == 2
