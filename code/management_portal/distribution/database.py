@@ -135,7 +135,13 @@ class DatabaseSnapshot:
             if actual not in names:
                 continue
             self.schemas[logical] = actual
-            columns = connection.execute("SELECT table_name,column_name,data_type FROM information_schema.columns WHERE table_schema=%s ORDER BY table_name,ordinal_position", (actual,)).fetchall()
+            columns = connection.execute("""
+                SELECT c.table_name, c.column_name, c.data_type
+                FROM information_schema.columns c
+                JOIN information_schema.tables t USING (table_catalog, table_schema, table_name)
+                WHERE c.table_schema = %s AND t.table_type = 'BASE TABLE'
+                ORDER BY c.table_name, c.ordinal_position
+            """, (actual,)).fetchall()
             for row in columns:
                 key = (logical, row["table_name"])
                 self.tables.setdefault(key, Table(logical, row["table_name"], {}, ())).columns[row["column_name"]] = row["data_type"]

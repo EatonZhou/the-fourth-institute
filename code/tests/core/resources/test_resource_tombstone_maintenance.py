@@ -262,3 +262,32 @@ def test_memo_labels_cannot_prove_corruption_or_authority(records, label, intact
     else:
         assert perform(records, before)['proof_recovered'] is False
         assert json.loads(records[3].read_text())['before'] == before
+
+
+def test_owner_view_preserves_the_typed_preimage_and_row_lock(records):
+    import psycopg
+    from psycopg import sql
+    from management_common.portal.database import portal_database
+
+    store = records[0]
+    authority = portal_database(schema='lineage')
+    relation = sql.Identifier(authority.schema, 'residents')
+    with store.database.transaction() as c:
+        facts = api()._inspect(store, c, RID, locked=True)['typed']
+        raw = c.execute(sql.SQL('SELECT xmin::text AS version, to_jsonb(r)::text AS raw '
+                                'FROM {} r WHERE resident_id=%s').format(relation), (RID,)).fetchone()
+        assert (facts['xmin'], facts['raw']) == (raw['version'], raw['raw'])
+        view = c.execute(
+            'SELECT reloptions, pg_relation_is_updatable(c.oid, false) AS writable '
+            'FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace '
+            "WHERE n.nspname=%s AND c.relname='resident_deletion_facts'", (authority.schema,),
+        ).fetchone()
+        assert view['writable'] == 0
+        assert 'security_invoker=true' in view['reloptions']
+        with psycopg.connect(authority.dsn) as other, pytest.raises(psycopg.errors.LockNotAvailable):
+            other.execute(sql.SQL('SELECT resident_id FROM {} WHERE resident_id=%s '
+                                  'FOR UPDATE NOWAIT').format(relation), (RID,))
+    from management_portal.distribution.database import read_snapshot
+    with read_snapshot() as archive:
+        assert ('lineage', 'resident_deletion_facts') not in archive.tables
+        assert ('lineage', 'residents') in archive.tables

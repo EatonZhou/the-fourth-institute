@@ -294,6 +294,18 @@ def create_instruction_operation_schema(connection: Any) -> None:
     """)
 
 
+def install_resident_deletion_view(connection: Any) -> None:
+    # A subquery keeps the view read-only while allowing index lookups
+    # and FOR SHARE NOWAIT to reach the selected owner row.
+    connection.execute("""
+        CREATE OR REPLACE VIEW resident_deletion_facts WITH (security_invoker = true) AS
+        SELECT subject_id, row_version, raw FROM (
+            SELECT r.resident_id AS subject_id, r.xmin::text AS row_version, to_jsonb(r)::text AS raw
+            FROM residents r
+        ) AS owner_facts
+    """)
+
+
 class LineageDataStore:
     """Single persistence authority for SocietyService domain data.
 
@@ -336,6 +348,7 @@ class LineageDataStore:
         with self.database.install_schema() as connection:
             self._initialize(connection)
             lineage_release_snapshot.install(connection, self.database.schema)
+            install_resident_deletion_view(connection)
 
     def transaction(self, operation: Callable[[], Any]) -> Any:
         return self.database.write(lambda _connection: operation())

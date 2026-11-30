@@ -56,11 +56,10 @@ def _inspect(store, connection, resource_id, *, locked=False):
             f'SELECT revision,xmin::text AS xmin,document_json::text AS raw '
             f'FROM "{schema}".registry_documents WHERE collection=%s AND document_id=%s' + suffix,
             (collection, resource_id)).fetchone())
-    # Read the authoritative typed table in the same transaction, without
-    # initializing or mutating the Society domain owner.
+    # Keep the original CAS preimage and lock it in the registry transaction.
     result['typed'] = _row(connection.execute(
-        f'SELECT xmin::text AS xmin,to_jsonb(r)::text AS raw FROM "{authority.schema}".residents r '
-        'WHERE resident_id=%s' + suffix, (resource_id,)).fetchone())
+        f'SELECT row_version AS xmin, raw FROM "{authority.schema}".resident_deletion_facts '
+        'WHERE subject_id=%s' + suffix, (resource_id,)).fetchone())
     result['deleted'] = bool(connection.execute(
         f'SELECT resource_id FROM "{schema}".deleted_identities WHERE resource_id=%s', (resource_id,)).fetchone())
     return result
