@@ -203,7 +203,7 @@ const server = http.createServer((req, res) => {
         cursor:{revision:3},reset:true,more:false,upserts:many,removed:[],favorite_ids:[]}}));
       await page.unroute("**/paper/api/library?*");
       let releaseQuery;
-      const pending = new Promise(resolve => {releaseQuery = resolve;});
+      let pending = new Promise(resolve => {releaseQuery = resolve;});
       await page.route("**/paper/api/library?*", async r => {
         if (!new URL(r.request().url()).searchParams.has("q")) throw Error("unexpected full catalog read");
         await pending;
@@ -218,6 +218,7 @@ const server = http.createServer((req, res) => {
         await search.pressSequentially("clip", {delay:40});
         await page.locator(".paperRow").filter({hasText:"CLIP fixture"}).first().waitFor();
         assert.equal(await page.locator(".paperRow").count(),1);
+        await search.press("Enter");
         await search.click({timeout:2000});
         releaseQuery();
         await page.locator(".paperRow").filter({hasText:"authoritative match"}).first().waitFor();
@@ -227,6 +228,22 @@ const server = http.createServer((req, res) => {
         assert(await history.evaluate(button=>button.parentElement.open));
         await search.fill("");
         await page.waitForFunction(()=>document.querySelectorAll(".paperRow").length===100);
+        pending = new Promise(resolve => {releaseQuery = resolve;});
+        await search.fill("clip");
+        await search.press("Enter");
+        const candidate = page.locator(".paperRow").filter({hasText:"CLIP fixture"}).first();
+        await candidate.waitFor();
+        const box = await candidate.boundingBox();
+        await page.mouse.move(box.x + 20, box.y + 20);
+        await page.mouse.down();
+        const formal = page.waitForResponse(r => new URL(r.url()).searchParams.get("q") === "clip");
+        releaseQuery();
+        await formal;
+        await page.waitForTimeout(150);
+        assert(await candidate.isVisible(), "preserve the pressed candidate until pointer release");
+        const detail = page.waitForRequest(r => new URL(r.url()).pathname === "/paper/api/papers/detail");
+        await page.mouse.up();
+        assert.equal(new URL((await detail).url()).searchParams.get("id"), many[0].id);
         console.log("PASS 4877 cached papers: responsive keyword preview, authoritative results and local clear");
       } finally {releaseQuery();}
     } finally {unlock();await page.close();}

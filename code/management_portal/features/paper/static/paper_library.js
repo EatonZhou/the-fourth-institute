@@ -29,6 +29,28 @@
     let pendingKeyword = null;
     const searchText = new WeakMap();
 
+    // Firefox dispatches click after pointerup. Keep the pressed result in
+    // the DOM through that dispatch when a search response changes row order.
+    function finishResultPress(signal) {
+      if (!document.querySelector("#workspaceMain .paperRow:active, #folderTree [data-paper-id]:active")) return;
+      return new Promise(resolve => {
+        const listeners = new AbortController();
+        const finish = () => {
+          listeners.abort();
+          setTimeout(resolve, 0);
+        };
+        const options = {capture: true, signal: listeners.signal};
+        for (const event of ["pointerup", "pointercancel", "blur", "pagehide"]) {
+          window.addEventListener(event, finish, options);
+        }
+        window.addEventListener("pointermove", event => {
+          if (!event.buttons) finish();
+        }, options);
+        signal.addEventListener("abort", finish, options);
+        if (signal.aborted) finish();
+      });
+    }
+
     // Preview ordinary keyword searches from the current principal's hydrated
     // rows while the server resolves analysis/summary matches and final rank.
     function keywordPreview(catalog, query) {
@@ -258,6 +280,7 @@
             const cachedTotals = keyword && local && !requestedHistory.has("semantic") && !requestedHistory.has("collector");
             const endpoint = cachedTotals ? initialQuery + "&matches_only=1" : initialQuery;
             firstPayload = await paperApi.request(endpoint, controller ? {signal: controller.signal} : {});
+            if (keyword && fromSearch) await finishResultPress(controller.signal);
             if (cachedTotals) {
               const current = baseCatalog.payload;
               firstPayload = {...firstPayload, filters: current.filters,
