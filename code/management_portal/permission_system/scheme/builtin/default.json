@@ -1333,6 +1333,10 @@
       "a": "@free",
       "r": "@portal"
     },
+    "GetPortalOperationBinding": {
+      "a": "@free",
+      "r": "@portal"
+    },
     "GetPortalStatus": {
       "a": "@viewer",
       "r": "@shared"

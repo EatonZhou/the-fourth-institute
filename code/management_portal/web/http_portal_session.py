@@ -96,19 +96,17 @@ class PortalSessionHttp:
         })
 
     def operation_binding(self, request, parsed, _actor):
-        from management_portal import permission_system
-        from management_common.portal_operations import OPERATIONS, run_arguments
+        from management_portal.hatg import isa_client
+        from management_portal.hatg.contracts import InstructionError
 
         actor = self.session_actor(request) or ""
         operation = (parse_qs(parsed.query).get("operation") or [""])[0]
-        if operation not in OPERATIONS:
+        if not operation:
             return self.respond(request, 404, {"error": "未知 Portal 运维操作"})
         try:
-            binding = run_arguments(operation, {})
-        except ValueError:
-            return self.respond(request, 503, {"error": "Portal 运维入口尚未配置"})
-        if not permission_system.allows(actor, "RunScript", binding):
-            return self.respond(request, 403, {"error": "当前身份没有运行此运维脚本的权限"})
+            binding = isa_client.call(actor, "GetPortalOperationBinding", {"operation": operation})
+        except InstructionError as exc:
+            return self.respond(request, exc.http_status, {"error": str(exc)})
         return self.respond(request, 200, binding)
 
     def router_preference(self, request, _parsed, _actor):

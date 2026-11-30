@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 80
+  number: 81
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-30T04:31:31Z"
+  updated_at: "2026-11-30T19:01:53Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -65,6 +65,7 @@ links:
 | --- | --- | --- | --- |
 | `GetExecutionSettings` | 否 | 管理员读取全系统执行设置 | 对“共享”有 @admin |
 | `UpdateExecutionSettings` | 是 | 管理员修改全系统执行设置：请求时间记录和 Harness 记录通过系统 Event 开关，另有 Harness 保留天数；至少提供一项。 | 对“共享”有 @admin |
+| `GetPortalOperationBinding` | 否 | 读取已安装运维操作对应的脚本绑定 | 调用者须能对绑定的 Lineage 执行 RunScript |
 | `GetPortalStatus` | 否 | 读取 Portal 实例与组件的运行状态 | 对“共享”有 @viewer |
 | `GetRuntimeCapacity` | 否 | 读取数据库连接、主机磁盘和执行队列的容量快照 | 对“共享”有 @viewer |
 | `RestartPortal` | 是 | 重启 Portal 实例或其中的组件 | 对“Portal 运维”有 @admin |
@@ -120,6 +121,10 @@ links:
 ## Portal 服务
 
 Portal 服务指令由 Portal Web 执行。Dev 与 Release 两个部署各有自己的 Portal Web，调用发给哪个实例，就由哪个实例执行。
+
+### `GetPortalOperationBinding`
+
+参数 `operation` 为站点支持的运维操作名称。Web 属主按当前身份核验对绑定的 `RunScript` 的权限，返回 `lineage_id`、`path`、`runtime` 和空的 `arguments`。未知操作返回 404，站点未配置或脚本未安装返回 503，缺少该 Lineage 的运行权限返回 403。调用者显式提交 `RunScript` 后才启动脚本。
 
 ### `GetPortalStatus`
 
@@ -332,6 +337,7 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | --- | --- |
 | `GetExecutionSettings` | 无 |
 | `UpdateExecutionSettings` | `model_request_timing_enabled`、`harness_recording_enabled`、`harness_retention_days` |
+| `GetPortalOperationBinding` | `operation` |
 | `GetPortalStatus` | `deployment` |
 | `GetRuntimeCapacity` | `include_disks` |
 | `RestartPortal` | `deployment`、`components` |

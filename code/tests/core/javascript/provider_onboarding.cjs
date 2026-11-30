@@ -23,10 +23,6 @@ const runtimeCatalogs = {
 };
 window.PortalAPI = {get: async (path, options) => {
   const url = new URL(path, 'http://portal.invalid');
-  if (url.pathname === '/api/portal-operations') {
-    assert.equal(url.searchParams.get('operation'), 'install_provider_runtime');
-    return {lineage_id: 'lineage_test', path: '/fixture/install_provider_runtime.py', runtime: 'python'};
-  }
   const accountId = url.searchParams.get('account_id');
   assert.equal(new URL(path, 'http://portal.invalid').pathname, '/api/agent-workbench/agent-runtime-catalog');
   catalogRequests.push({accountId, signal: options.signal});
@@ -115,6 +111,9 @@ window.PortalInstructionClient = {execute: async (name, args, options) => {
         backend_priority: args.backend_priority, model: args.model, reasoning_effort: args.reasoning_effort,
         version: (roles[0]?.version || 0) + 1}];
       return {role: roles[0]};
+    case 'GetPortalOperationBinding':
+      assert.equal(args.operation, 'install_provider_runtime');
+      return {lineage_id: 'lineage_test', path: '/fixture/install_provider_runtime.py', runtime: 'python'};
     case 'RunScript':
       assert.equal(args.lineage_id, 'lineage_test');
       assert.equal(args.path, '/fixture/install_provider_runtime.py');

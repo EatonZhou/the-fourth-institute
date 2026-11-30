@@ -39,6 +39,10 @@ DECLARATIONS = (
           minimum=RETENTION_DAYS["harness_retention_days"][0], maximum=RETENTION_DAYS["harness_retention_days"][1]),
     ), (R("settings", "object", "修改后的" + SETTINGS),),
        mutates=True, owner="lineage"),
+    _d("GetPortalOperationBinding", FIXED, "读取当前调用者有权运行的已配置 Portal 运维脚本入口。", (
+        R("operation", description="运维操作名称"),
+    ), (R("lineage_id", description="已配置的运维 Lineage"), R("path", description="已安装的脚本"),
+        R("runtime", description="脚本运行时"), R("arguments", "object", "空的初始脚本参数"))),
     _d("GetPortalStatus", FIXED, "读取 Portal 各部署与各组件的运行状态。", (
         P("deployment", description="只读取这个部署；省略时读取 dev 和 release", enum=("dev", "release")),
     ), (R("deployments", "array", "每个部署的 Web 健康检查、源码目录与共享服务单元"),)),

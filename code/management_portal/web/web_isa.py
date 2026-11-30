@@ -709,6 +709,22 @@ def get_runtime_capacity(inv: Invocation) -> dict[str, Any]:
     return {"capacity": runtime_capacity(include_disks=inv.argument("include_disks") is not False)}
 
 
+def get_portal_operation_binding(inv: Invocation) -> dict[str, Any]:
+    from management_common.portal_operations import OPERATIONS, run_arguments
+    from management_portal import permission_system
+
+    operation = inv.argument("operation")
+    if operation not in OPERATIONS:
+        raise not_found("未知 Portal 运维操作")
+    try:
+        binding = run_arguments(operation, {})
+    except ValueError as exc:
+        raise InstructionError("instruction.owner_unavailable", "Portal 运维入口尚未配置") from exc
+    if not permission_system.allows(inv.caller, "RunScript", binding):
+        raise InstructionError("instruction.forbidden", "当前身份没有运行此运维脚本的权限")
+    return binding
+
+
 def get_portal_status(inv: Invocation) -> dict[str, Any]:
     sys.path.insert(0, str(REPO_ROOT)) if str(REPO_ROOT) not in sys.path else None
     from management_common.paired_services import deployment_status
@@ -791,6 +807,7 @@ HANDLERS = {
     "DeleteUser": delete_user,
     "GetUserNavigation": get_user_navigation,
     "SetUserNavigationFavorite": set_user_navigation_favorite,
+    "GetPortalOperationBinding": get_portal_operation_binding,
     "GetPortalStatus": get_portal_status,
     "GetRuntimeCapacity": get_runtime_capacity,
     "RestartPortal": restart_portal,

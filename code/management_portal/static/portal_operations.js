@@ -1,6 +1,5 @@
 export async function startOperation(operation, args, execute, signal) {
-  const query = new URLSearchParams({operation});
-  const binding = await window.PortalAPI.get("/api/portal-operations?" + query, {signal, cache: "no-store"});
+  const binding = await execute("GetPortalOperationBinding", {operation});
   if (signal?.aborted) throw signal.reason;
   const run = await execute("RunScript", {
     lineage_id: binding.lineage_id,

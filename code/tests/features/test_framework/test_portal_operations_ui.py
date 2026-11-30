@@ -46,10 +46,6 @@ def test_portal_operations_ui():
                 if (url.pathname === "/api/management/knowledge-tags") {
                   return {resource_id: "knowledge_tags_fixture", can_update: true};
                 }
-                if (url.pathname === "/api/portal-operations") {
-                  const operation = url.searchParams.get("operation");
-                  return {lineage_id: "lineage_fixture", path: "/fixture/" + operation + ".py", runtime: "python"};
-                }
                 throw Error(path);
               }};
               const runs = new Map();
@@ -62,6 +58,8 @@ def test_portal_operations_ui():
                   case "UpdateResource":
                     if (window.conflict) throw Object.assign(Error("版本已改变"), {code: "instruction.version_conflict"});
                     return {version: "v3"};
+                  case "GetPortalOperationBinding":
+                    return {lineage_id: "lineage_fixture", path: "/fixture/" + args.operation + ".py", runtime: "python"};
                   case "RunScript": {
                     const id = "script_run_" + runs.size;
                     runs.set(id, args);
@@ -189,14 +187,13 @@ def test_colab_device_uses_configured_run_script():
                 if (path.includes("/resources/resolve")) {
                   return {device_id: "device_fixture", record: attributes};
                 }
-                if (path === "/api/portal-operations?operation=colab_session") {
-                  return {lineage_id: "lineage_ops", path: "/fixture/colab_session.py", runtime: "python"};
-                }
                 throw Error(path);
               }};
               window.calls = [];
               window.PortalInstructionClient = {execute: async (name, args) => {
                 calls.push({name, args});
+                if (name === "GetPortalOperationBinding" && args.operation === "colab_session")
+                  return {lineage_id: "lineage_ops", path: "/fixture/colab_session.py", runtime: "python"};
                 if (name === "GetDeviceStatus") return {devices: []};
                 if (name === "RunScript") return {script_run_id: "script_run_fixture", status: "running"};
                 if (name === "GetScriptRun") {

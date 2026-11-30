@@ -15,6 +15,7 @@ import pytest
 
 from management_common import portal_operations as bindings
 from scripts import colab_session, install_provider_runtime, portal_operations, publish_release, tfi_dev
+from tests.support.permission_test_support import permissions  # noqa: F401
 
 
 LINEAGE = "lineage_0123456789ab"
@@ -389,3 +390,34 @@ def test_large_publish_receipt_keeps_every_path(monkeypatch, runner, tmp_path):
     assert output["paths_count"] == len(paths)
     assert output["paths"] == []
     assert json.loads((tmp_path / output["paths_artifact"]).read_text())["paths"] == paths
+
+
+def test_binding_discovery_enforces_run_script_without_starting_it(runner, permissions, monkeypatch):
+    from management_portal.hatg.contracts import InstructionCall, InstructionContext
+    from management_portal.permission_system.facts import Fact
+    from management_portal.web.web_isa import build_kernel
+
+    permissions.users("alice", "bob", category="intern")
+    permissions.place(Fact("project", "Ops"), Fact("lineage", LINEAGE, {"project": "Ops"}))
+    permissions.grant("alice", LINEAGE, "@admin")
+    kernel = build_kernel()
+    kernel.store.install()
+
+    def resolve(user, operation):
+        return kernel.execute(
+            InstructionCall("GetPortalOperationBinding", {"operation": operation}),
+            InstructionContext(caller=user, entry="web"),
+        )
+
+    for operation in bindings.OPERATIONS:
+        allowed = resolve("alice", operation)
+        assert allowed.result == bindings.run_arguments(operation, {}), allowed.error
+        denied = resolve("bob", operation)
+        assert denied.error["code"] == "instruction.forbidden"
+        assert not denied.result
+    permissions.deny("alice", LINEAGE, "@admin")
+    assert resolve("alice", "colab_session").error["code"] == "instruction.forbidden"
+    assert resolve("alice", "unknown").error["code"] == "instruction.not_found"
+    monkeypatch.setattr(bindings, "read_site_config", lambda: {})
+    assert resolve("alice", "colab_session").error["code"] == "instruction.owner_unavailable"
+    assert runner.lookups == []
