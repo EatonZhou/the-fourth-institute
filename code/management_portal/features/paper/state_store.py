@@ -132,14 +132,28 @@ def locked(*kinds):
         yield connection
 
 
-def decode(kind, row):
+def decode(kind, row, *, reviews=None):
     """The Paper wire contract uses epoch seconds; SQL uses TIMESTAMPTZ."""
     identity, fields = _kind(kind)
     record = {key: epoch_seconds(value) if fields.get(key) == "TIMESTAMPTZ" else value
               for key, value in dict(row).items() if value is not None and (key in fields or key == identity)}
     if kind == "review_jobs" and record.get("review_id"):
-        record["result"] = get("reviews", record.get("review_id")) or {}
+        review_id = record["review_id"]
+        record["result"] = (get("reviews", review_id) if reviews is None else reviews.get(review_id)) or {}
     return located_record(record)
+
+
+def decode_many(connection, kind, rows):
+    reviews = {}
+    if kind == "review_jobs":
+        review_ids = {row["review_id"] for row in rows if row["review_id"]}
+        if review_ids:
+            reviews = {
+                review["review_id"]: decode("reviews", review)
+                for review in connection.execute("SELECT * FROM reviews WHERE review_id=ANY(%s)",
+                                                 (sorted(review_ids),))
+            }
+    return [decode(kind, row, reviews=reviews) for row in rows]
 
 
 def encode(kind, record):
@@ -165,7 +179,7 @@ def records(kind, *, paper_id=None):
             f"SELECT * FROM {kind}{where} ORDER BY created_at NULLS FIRST,{identity}",
             (str(paper_id),) if paper_id is not None else (),
         ).fetchall()
-        return [decode(kind, row) for row in rows]
+        return decode_many(connection, kind, rows)
 
 
 def get(kind, record_id):
@@ -203,7 +217,7 @@ def latest_per_paper(kind, *, paper_ids):
             f"SELECT DISTINCT ON (paper_id) * FROM {kind} WHERE paper_id=ANY(%s) "
             f"ORDER BY paper_id,created_at DESC NULLS LAST,{identity} DESC", (ids,),
         ).fetchall()
-        return [decode(kind, row) for row in rows]
+        return decode_many(connection, kind, rows)
 
 
 def count_for_papers(kind, *, paper_ids):

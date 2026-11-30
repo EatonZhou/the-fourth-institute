@@ -74,6 +74,32 @@ def test_typed_paper_fields_and_unknown_field_rejection():
     assert paper_state_store.get("notes", "note-a")["body"] == "preserve"
 
 
+def test_review_job_lists_load_their_results_in_one_lookup(monkeypatch):
+    """批量读任务保留排序、共享评审、缺失评审和未关联任务的返回形状。"""
+    from management_common.postgres.database import PostgresConnection
+
+    paper_state_store.append("reviews", {"review_id": "r", "paper_id": "p", "title": "Review"})
+    for job, review in (("a", "r"), ("b", "r"), ("c", "missing"), ("d", None)):
+        paper_state_store.append("review_jobs", {"job_id": job, "paper_id": job, "review_id": review})
+
+    lookups = []
+    execute = PostgresConnection.execute
+
+    def count_reviews(connection, query, *args, **kwargs):
+        if "FROM reviews " in str(query):
+            lookups.append(query)
+        return execute(connection, query, *args, **kwargs)
+
+    monkeypatch.setattr(PostgresConnection, "execute", count_reviews)
+    for jobs in (paper_state_store.records("review_jobs"),
+                 paper_state_store.latest_per_paper("review_jobs", paper_ids=["a", "b", "c", "d"])):
+        assert [job["job_id"] for job in jobs] == ["a", "b", "c", "d"]
+        assert jobs[0]["result"] == jobs[1]["result"] == {"review_id": "r", "paper_id": "p", "title": "Review"}
+        assert jobs[2]["result"] == {}
+        assert "result" not in jobs[3]
+    assert len(lookups) == 2
+
+
 def test_locked_check_then_write_admits_one_writer_per_kind():
     """Paper 状态写锁让先查后写只放行一个写入者
 

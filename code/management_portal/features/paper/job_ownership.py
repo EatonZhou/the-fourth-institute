@@ -259,9 +259,10 @@ def recovery_loop(stop):
             from .reviews import _start_review_task
             for kind, launch in (("exp_jobs", _start_exp_task), ("review_jobs", _start_review_task)):
                 with store.database().read() as connection:
-                    pending = [store.decode(kind, row) for row in connection.execute(
+                    rows = connection.execute(
                         f"SELECT * FROM {kind} WHERE status IN ('queued','running') ORDER BY created_at,job_id"
-                    ).fetchall()]
+                    ).fetchall()
+                    pending = store.decode_many(connection, kind, rows)
                 for job in pending:
                     launch(job)
             from .store import _all_papers
