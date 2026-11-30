@@ -8,18 +8,11 @@ import pytest
 from management_common.directory import dependencies as deps
 from management_common.directory.retention import RetentionStore
 from management_portal.resources.registry_store import get_registry_store
+from tests.support.registry_support import registry_document_column_type
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures('directory_owners')
 COLLECTIONS = ('article', 'repo', 'paper', 'knowledge', 'report')
-
-
-@pytest.fixture
-def registry_column(text_column, directory_owners):
-    from tests.support.registry_history_support import retained_registry_column
-    registry = get_registry_store()
-    with retained_registry_column(registry, 'text' if text_column else 'jsonb'):
-        yield registry
 
 
 def document(collection, resource_id, root):
@@ -37,10 +30,11 @@ def dependency_rows(connection):
         "WHERE kind='resource' ORDER BY object_id").fetchall()]
 
 
-@pytest.mark.parametrize('text_column', [False])
-def test_registry_locations_and_dependency_rows_share_authoritative_transaction(tmp_path, text_column, registry_column):
+@pytest.mark.parametrize('column_type', [pytest.param('jsonb', id='False')])
+def test_registry_locations_and_dependency_rows_share_authoritative_transaction(tmp_path, column_type):
     from management_portal.resources.registry_store import registered_paths
     registry = get_registry_store()
+    assert registry_document_column_type(registry) == column_type
     expected = []
     with registry.database.transaction() as connection:
         with registry.writer(*COLLECTIONS, connection=connection) as writer:

@@ -53,3 +53,12 @@ class ProjectRegistryYaml:
 
     def write_text(self, text: str, encoding: str = "utf-8") -> None:
         write_projects(text)
+
+
+def registry_document_column_type(registry) -> str:
+    with registry.database.read() as connection:
+        row = connection.execute(
+            "SELECT format_type(atttypid, atttypmod) AS type FROM pg_attribute "
+            "WHERE attrelid='registry_documents'::regclass AND attname='document_json'"
+        ).fetchone()
+        return row['type']

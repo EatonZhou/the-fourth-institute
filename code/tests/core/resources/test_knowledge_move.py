@@ -345,9 +345,8 @@ def test_jsonb_registry_storage_preserves_move_and_nested_owner_checks(relocatio
     registry = get_registry_store()
     from management_common.directory import dependencies as deps
     from management_portal.resources.registry_directory_records import GUARD_CONDITION
-    from tests.support.registry_history_support import retained_registry_column
-    # A full shard retains the real installed guard and its cached JSONB plan.
-    # Prime it before switching the column, rather than testing an empty schema.
+    from tests.support.registry_support import registry_document_column_type
+    # Exercise the same installed guard as a populated registry.
     with registry.database.transaction() as connection:
         deps.initialize(connection)
         deps.install_source_guard(connection, table='"' + registry.database.schema + '".registry_documents',
@@ -355,22 +354,22 @@ def test_jsonb_registry_storage_preserves_move_and_nested_owner_checks(relocatio
             watched=['collection', 'document_id', 'document_json'], condition=GUARD_CONDITION)
     with registry.writer('knowledge') as writer:
         writer.put('knowledge', KNOWLEDGE_ID, writer.get('knowledge', KNOWLEDGE_ID))
-    with retained_registry_column(registry, column_type):
-        if nested_owner:
-            with registry.writer("repo") as writer:
-                writer.put("repo", "repo_0123456789ab", {"checkouts": [{
-                    "path": str(source.parent / KNOWLEDGE_ID / "history"),
-                }]})
-            with pytest.raises(ValueError, match="independently registered"):
-                invoke(payload)
-            assert current() == source and source.exists()
-            sync.assert_not_called()
-        else:
-            result = invoke(payload)
-            assert result["status"] == "completed" and result["projected"], result
-            assert not source.exists() and current().exists()
-            assert _yaml_front_matter(current().read_text())["project"] == "Destination"
-        _assert_registry_guard_rejects_unowned_write(registry)
+    assert registry_document_column_type(registry) == column_type
+    if nested_owner:
+        with registry.writer("repo") as writer:
+            writer.put("repo", "repo_0123456789ab", {"checkouts": [{
+                "path": str(source.parent / KNOWLEDGE_ID / "history"),
+            }]})
+        with pytest.raises(ValueError, match="independently registered"):
+            invoke(payload)
+        assert current() == source and source.exists()
+        sync.assert_not_called()
+    else:
+        result = invoke(payload)
+        assert result["status"] == "completed" and result["projected"], result
+        assert not source.exists() and current().exists()
+        assert _yaml_front_matter(current().read_text())["project"] == "Destination"
+    _assert_registry_guard_rejects_unowned_write(registry)
     # The restored JSONB column must also work after a TEXT plan was executed.
     with registry.writer('knowledge') as writer:
         writer.put('knowledge', KNOWLEDGE_ID, writer.get('knowledge', KNOWLEDGE_ID))
@@ -418,29 +417,29 @@ def test_full_text_update_cannot_leave_half_migrated_project(relocation, monkeyp
 def test_nested_owner_query_budget_on_jsonb(relocation, tmp_path, record_property, column_type, unrelated):
     """One move preflight does not issue one query per registered sibling."""
     import time
-    from tests.support.registry_history_support import retained_registry_column
+    from tests.support.registry_support import registry_document_column_type
     source, payload, _create, _permissions, _sync = relocation
     registry = get_registry_store()
-    with retained_registry_column(registry, column_type):
-        with registry.writer("repo") as writer:
-            for index in range(unrelated):
-                writer.put("repo", f"repo_{index:012x}", {"checkouts": [{
-                    "path": str(tmp_path / "unrelated" / str(index)),
-                }]})
-        plan = {"resource_id": KNOWLEDGE_ID, "owned": [
-            {"source": str(source)}, {"source": str(source.parent / KNOWLEDGE_ID)}]}
-        with registry.database.read() as connection:
-            class Counted:
-                calls = 0
-                def execute(self, query, params=None):
-                    self.calls += 1
-                    return connection.execute(query, params)
-            observed = Counted()
-            started = time.perf_counter()
-            move._assert_no_nested_owners(plan, observed)
-            elapsed = (time.perf_counter() - started) * 1000
-        assert observed.calls <= 5
-        record_property("column_type", column_type)
-        record_property("unrelated_registry_records", unrelated)
-        record_property("preflight_sql_calls", observed.calls)
-        record_property("preflight_ms", elapsed)
+    assert registry_document_column_type(registry) == column_type
+    with registry.writer("repo") as writer:
+        for index in range(unrelated):
+            writer.put("repo", f"repo_{index:012x}", {"checkouts": [{
+                "path": str(tmp_path / "unrelated" / str(index)),
+            }]})
+    plan = {"resource_id": KNOWLEDGE_ID, "owned": [
+        {"source": str(source)}, {"source": str(source.parent / KNOWLEDGE_ID)}]}
+    with registry.database.read() as connection:
+        class Counted:
+            calls = 0
+            def execute(self, query, params=None):
+                self.calls += 1
+                return connection.execute(query, params)
+        observed = Counted()
+        started = time.perf_counter()
+        move._assert_no_nested_owners(plan, observed)
+        elapsed = (time.perf_counter() - started) * 1000
+    assert observed.calls <= 5
+    record_property("column_type", column_type)
+    record_property("unrelated_registry_records", unrelated)
+    record_property("preflight_sql_calls", observed.calls)
+    record_property("preflight_ms", elapsed)
