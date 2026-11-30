@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from management_portal.execution.providers.ai_provider_registry import AIProviderRegistry
 
+import json
 import logging
 import time
 import os
@@ -13,6 +14,7 @@ from pathlib import Path
 
 from .accounts import ExecutionAccount
 from ..providers.catalog import AGENT_PROVIDERS
+from ..subscription_profile import tier_sample
 
 ACCOUNT_WIDE_CLAUDE_WINDOWS = frozenset({"five_hour", "seven_day"})
 
@@ -98,8 +100,30 @@ class CodexRoutes:
         return None
 
 
+def reset_cards(payload, *, observed_at):
+    value = payload.get('rateLimitResetCredits')
+    count = value.get('availableCount') if isinstance(value, dict) else None
+    if type(count) is not int or count < 0:
+        return {'status': 'unknown', 'available_count': None, 'cards': None}
+    rows = value.get('credits')
+    keys = ('id', 'resetType', 'status', 'grantedAt', 'expiresAt', 'title', 'description')
+    return {'status': 'observed', 'source': 'codex.account/rateLimits/read',
+            'observed_at': observed_at, 'available_count': count,
+            'cards': [{k: v for k, v in row.items() if k in keys and
+                       (v is None or type(v) in (str, int, float))}
+                      for row in rows if isinstance(row, dict)] if isinstance(rows, list) else None}
+
+
 class CodexAccounts:
     provider = "codex"
+
+    @staticmethod
+    def read_subscription_profile(account, accounts):
+        from management_portal.execution.providers.codex_app_server_client import client_for_socket
+        route = accounts.adapters['codex'].registry.get(account.route_id)
+        result = client_for_socket(route.socket_path).request('account/read', {'refreshToken': False}, timeout=15)
+        plan = (result.get('account') or {}).get('planType')
+        return tier_sample({'id': plan, 'name': plan}, source='codex.account/read')
 
     def __init__(self, registry=None, *, account_registry=None, provider_registry=None):
         self.registry = registry or account_registry or CodexRoutes()
@@ -232,7 +256,6 @@ class CodexAccounts:
         check_cancelled()
         payload = client.request("account/rateLimits/read", {}, timeout=15.0, cancellation_requested=cancelled)
         sample = quota_sample(payload, observed_at=time.time())
-        from ..subscription_profile import reset_cards
         credit_sample = credits(payload)
         if credit_sample is not None:
             credit_sample.update(observed_at=sample["observed_at"], stale=False)
@@ -243,6 +266,16 @@ class CodexAccounts:
 
 class ClaudeAccounts:
     provider = "claude"
+
+    @staticmethod
+    def read_subscription_profile(account, accounts):
+        from .login import login_command, login_environment
+        from .observation import login_status
+        result = login_status(login_command('claude', status=True),
+                              env=login_environment('claude', account.account_id))
+        data = json.loads(result.stdout)
+        return tier_sample({'id': data.get('planTier'), 'name': data.get('planTier') or data.get('subscriptionType')},
+                           source='claude.auth/status')
 
     def __init__(self, registry=None, *, account_registry=None, provider_registry=None):
         from ..providers.claude.reset_cards import shared_reset_cards
@@ -380,8 +413,25 @@ class ApiProfileAccounts:
         return {"status": "ok", "rate_limits": []}
 
 
+def kimi_profile(payload):
+    info = payload.get('userInfo') or {} if payload.get('kind') == 'ok' else {}
+    level = info.get('userLevel')
+    result = tier_sample({'id': str(level) if type(level) is int else '',
+                          'name': info.get('userLevelName')}, source='kimi.oauth/userinfo')
+    if info.get('region') in ('REGION_CN', 'REGION_OVERSEA'):
+        result['region'] = info['region']
+    return result
+
+
 class KimiAccounts:
     provider = "kimi"
+
+    @staticmethod
+    def read_subscription_profile(account, accounts):
+        from management_portal.execution.providers.kimi_account_runtime import client_for_route
+        # Startup may be collecting all accounts concurrently. Allow the
+        # existing server's readiness probe the normal account-read budget.
+        return kimi_profile(client_for_route(account.route_id, for_control=True, probe_timeout=15)._request('GET', 'oauth/userinfo'))
 
     def __init__(self, **kwargs):
         from .registrations import registrations
@@ -460,6 +510,11 @@ class ConfiguredAccounts:
 
 class AntigravityAccounts(ConfiguredAccounts):
     """Native authentication and the read-only ACP quota command."""
+
+    @staticmethod
+    def read_subscription_profile(account, accounts):
+        from management_portal.execution.providers.antigravity_accounts import read_subscription
+        return read_subscription(account.route_id)
 
     def __init__(self, **kwargs):
         super().__init__(AGENT_PROVIDERS["antigravity"])

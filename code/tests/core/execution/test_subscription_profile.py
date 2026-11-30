@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 
 from management_portal.execution.accounts.observation_store import AccountObservationStore
-from management_portal.execution.subscription_profile import kimi_profile, reset_cards
+from management_portal.execution.accounts.adapters import kimi_profile, reset_cards
 
 
 def test_kimi_profile_uses_native_level_without_account_identifiers():

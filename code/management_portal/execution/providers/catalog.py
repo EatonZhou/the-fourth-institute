@@ -224,6 +224,10 @@ class AgentProvider:
             LOGGER.warning("%s route %r catalog unreadable; no image input", self.provider, route, exc_info=True)
             return False
 
+    @property
+    def subscription_profile_reader(self):
+        return self._account_hook("read_subscription_profile")
+
     def _account_hook(self, name: str):
         """A route-level answer from a Provider without a catalog module, if its account adapter gives one."""
 

@@ -1,5 +1,4 @@
 """Whitelisted native subscription facts; never infer a price or plan multiplier."""
-import json
 import time
 
 
@@ -9,53 +8,13 @@ def tier_sample(tier, *, source, observed_at=None):
             'observed_at': time.time() if tier and observed_at is None else observed_at}
 
 
-def kimi_profile(payload):
-    info = payload.get('userInfo') or {} if payload.get('kind') == 'ok' else {}
-    level = info.get('userLevel')
-    result = tier_sample({'id': str(level) if type(level) is int else '',
-                          'name': info.get('userLevelName')}, source='kimi.oauth/userinfo')
-    if info.get('region') in ('REGION_CN', 'REGION_OVERSEA'):
-        result['region'] = info['region']
-    return result
-
-
-def reset_cards(payload, *, observed_at):
-    value = payload.get('rateLimitResetCredits')
-    count = value.get('availableCount') if isinstance(value, dict) else None
-    if type(count) is not int or count < 0:
-        return {'status': 'unknown', 'available_count': None, 'cards': None}
-    rows = value.get('credits')
-    keys = ('id', 'resetType', 'status', 'grantedAt', 'expiresAt', 'title', 'description')
-    return {'status': 'observed', 'source': 'codex.account/rateLimits/read',
-            'observed_at': observed_at, 'available_count': count,
-            'cards': [{k: v for k, v in row.items() if k in keys and
-                       (v is None or type(v) in (str, int, float))}
-                      for row in rows if isinstance(row, dict)] if isinstance(rows, list) else None}
-
-
 def read_profile(account, accounts):
-    if account.provider == 'kimi':
-        from management_portal.execution.providers.kimi_account_runtime import client_for_route
-        # Startup may be collecting all accounts concurrently. Allow the
-        # existing server's readiness probe the normal account-read budget.
-        return kimi_profile(client_for_route(account.route_id, for_control=True, probe_timeout=15)._request('GET', 'oauth/userinfo'))
-    if account.provider == 'codex':
-        from management_portal.execution.providers.codex_app_server_client import client_for_socket
-        route = accounts.adapters['codex'].registry.get(account.route_id)
-        result = client_for_socket(route.socket_path).request('account/read', {'refreshToken': False}, timeout=15)
-        plan = (result.get('account') or {}).get('planType')
-        return tier_sample({'id': plan, 'name': plan}, source='codex.account/read')
-    if account.provider == 'claude':
-        from .accounts.login import login_command, login_environment
-        from .accounts.observation import login_status
-        result = login_status(login_command('claude', status=True),
-                              env=login_environment('claude', account.account_id))
-        data = json.loads(result.stdout)
-        return tier_sample({'id': data.get('planTier'), 'name': data.get('planTier') or data.get('subscriptionType')},
-                           source='claude.auth/status')
-    if account.provider == 'antigravity':
-        from management_portal.execution.providers.antigravity_accounts import read_subscription
-        return read_subscription(account.route_id)
+    from .providers.catalog import AGENT_PROVIDERS
+
+    provider = AGENT_PROVIDERS.declaration(account.provider)
+    reader = provider.subscription_profile_reader if provider else None
+    if reader:
+        return reader(account, accounts)
     return tier_sample({}, source=account.provider)
 
 
