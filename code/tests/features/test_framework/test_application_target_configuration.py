@@ -193,7 +193,7 @@ def test_feature_applications_come_from_the_installed_features(configuration, mo
     :design: decision_6591e7793116, decision_15aab18c0ab3
     :design-point:
     """
-    from management_portal.features import registry as portal_features
+    from management_common import feature_contributions as portal_features
 
     assert config.get("notice_classifier")["supports_admission_pause"] is False
     assert config.get("tau")["supports_admission_pause"] is True

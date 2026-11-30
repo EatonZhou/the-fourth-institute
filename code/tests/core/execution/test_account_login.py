@@ -29,7 +29,7 @@ def test_antigravity_wrapper_imports_in_filtered_login_environment(tmp_path, mon
     env = login.local_login_environment('antigravity', 'antigravity_one')
     assert env['PORTAL_INSTANCE_ROOT'] == str(instance_root)
     assert 'PORTAL_DATABASE_URL' not in env and 'GEMINI_API_KEY' not in env
-    wrapper = Path(login.__file__).resolve().parents[2] / 'scripts/antigravity_account.py'
+    wrapper = Path(__file__).resolve().parents[3] / 'scripts/antigravity_account.py'
     result = subprocess.run([sys.executable, '-c',
         "import runpy,sys;runpy.run_path(sys.argv[1],run_name='login_import_probe');print('READY')", str(wrapper)],
         cwd=home, env=env, capture_output=True, text=True, timeout=20)

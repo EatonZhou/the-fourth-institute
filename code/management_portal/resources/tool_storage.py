@@ -129,9 +129,16 @@ class ToolStore:
         with self.database.read_current() as c:return ToolWriter(c,self.database.schema,TABLES).documents(kind)
 
     def get_many(self, kind, ids):
-        if kind!='tool':raise ValueError('Only current Tool records support batch lookup')
-        with self.database.read_current() as c:
-            rows=c.execute('SELECT resource_id,document_json FROM tool_records WHERE resource_id=ANY(%s)',(list(ids),)).fetchall()
+        if kind != 'tool':
+            raise ValueError('Only current Tool records support batch lookup')
+        resource_ids = list(ids)
+        if not resource_ids:
+            return {}
+        with self.database.read_current() as connection:
+            rows = connection.execute(
+                'SELECT resource_id, document_json FROM tool_records WHERE resource_id=ANY(%s)',
+                (resource_ids,),
+            ).fetchall()
         return {r['resource_id']:located_record(r['document_json']) for r in rows}
 
 

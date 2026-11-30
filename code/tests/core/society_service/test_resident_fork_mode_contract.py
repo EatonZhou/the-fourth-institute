@@ -71,7 +71,7 @@ def test_structure_templates_use_the_current_full_mode(mode):
         "body": {"roles": [{"key": "source", "from": "target"}, role], "components": [], "wires": []},
     }
     if mode in {"native", "visible"}:
-        with pytest.raises(TemplateError, match="fork_mode"):
+        with pytest.raises(TemplateError, match="模板 Fork 模式须为 full、compacted 或 recent"):
             kinds.normalize(template)
     else:
         assert kinds.normalize(template)["body"]["roles"][-1].get("fork_mode", "full") == "full"

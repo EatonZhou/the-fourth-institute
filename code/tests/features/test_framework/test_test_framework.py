@@ -2393,7 +2393,7 @@ def test_tau_reconnection_obeys_cancellation(tmp_path, monkeypatch, subtests, is
 def test_test_page_is_one_addressed_page_inside_the_development_page_contracts(subtests, isolated_portal_case):
     """Test 视图是开发投影页中按地址切换的一组页面：总览、用例目录、用例、运行、新运行与 TAU，每个脚本都随视图登记和提供"""
     with subtests.test(contract='test_test_page_is_one_addressed_page_inside_the_development_page'), isolated_portal_case():
-        page_root = ROOT / 'management_portal' / 'test_framework' / 'page'
+        page_root = ROOT / 'management_portal' / 'features' / 'test_framework' / 'page'
         pages = ['test_page_core.js', 'test_page_overview.js', 'test_page_catalog.js', 'test_page_case.js',
                  'test_page_run.js', 'test_page_plan.js', 'test_page_tau.js', 'test_live_adapter.js', 'test_page.js']
         assert set(web.PAGE_ASSETS) == {*pages, 'test_page.css', 'test_native_entry.mjs'}

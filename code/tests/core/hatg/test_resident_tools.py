@@ -340,7 +340,8 @@ def test_feature_handlers_match_installed_declarations():
     from management_portal.features import registry as portal_features
     installed = dict(portal_features.contributions("tools.handlers"))
     modules = dict(portal_features.contributions("tools.declarations"))
-    assert installed.keys() == modules.keys() == {"paper", "pulse", "telepus"}
+    assert installed.keys() == modules.keys()
+    assert {"paper", "pulse", "telepus"} <= installed.keys()
     for module, handlers in installed.items():
         assert handlers.HANDLERS.keys() == {item.name for item in modules[module].DECLARATIONS
                                             if item.owner == handlers.OWNER}

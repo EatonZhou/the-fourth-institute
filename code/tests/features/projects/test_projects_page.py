@@ -57,7 +57,9 @@ def test_projects_feature_serves_the_page_and_owns_project_links(monkeypatch):
 
     assert resource_portal.portal_url_for_resource("A & B", "project") == "/projects?project=A%20%26%20B"
     try:
-        monkeypatch.setattr(portal_features, "contributions", lambda hook: ())
+        from management_common import feature_contributions
+
+        monkeypatch.setattr(feature_contributions, "contributions", lambda hook: ())
         resource_portal.portal_routes.cache_clear()
         assert resource_portal.portal_url_for_resource("A & B", "project") == "/resource/knowledge?project=A%20%26%20B"
     finally:

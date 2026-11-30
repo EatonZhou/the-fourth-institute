@@ -78,16 +78,15 @@ def test_isa_reads_actual_target_and_omits_schema(monkeypatch, target):
 
 def test_projection_batches_tool_reads_and_refreshes_missing_refs(monkeypatch):
     from management_common.postgres.database import PostgresConnection
-    from management_portal.resources.registry_store import get_registry_store
+    from management_portal.resources.tool_storage import get_tool_store
     from management_portal.execution.resident.tool_settings_projection import validate_selected_tools
 
-    store = get_registry_store()
+    store = get_tool_store()
     refs = [f'tool_{i:012x}' for i in range(100, 108)]
     with store.writer(tool_store.COLLECTION) as writer:
-        writer.put(tool_store.COLLECTION, HATG,
-                   {'resource_id': HATG, 'title': 'hatg_instruction', 'tool_key': 'builtin:hatg_instruction'})
         for ref in refs:
-            writer.put(tool_store.COLLECTION, ref, {'resource_id': ref, 'title': ref, 'mount': {'type': 'mcp'}})
+            writer.put(tool_store.COLLECTION, ref, {'resource_id': ref, 'version': 1, 'name': ref, 'title': ref, 'mount': {'type': 'mcp'}})
+    hatg = tool_store.get_tool_by_key("builtin:hatg_instruction")["resource_id"]
     queries = []
     execute = PostgresConnection.execute
     def counted(self, statement, parameters=None, **kwargs):
@@ -113,7 +112,7 @@ def test_projection_batches_tool_reads_and_refreshes_missing_refs(monkeypatch):
     with pytest.raises(ValueError, match='Only builtin'):
         validate_selected_tools([{'ref': refs[0], 'capabilities': []}], [])
     with pytest.raises(ValueError, match='always provided'):
-        validate_selected_tools([{'ref': HATG}], [])
+        validate_selected_tools([{'ref': hatg}], [])
     queries.clear()
     with pytest.raises(ValueError):
         tool_store.get_tools([refs[0], 'resident_123456789abc'])

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from management_portal.execution.shared import service_runtime
+from management_common import service_launch_environment as service_runtime
 
 
 class ServiceGitTests(unittest.TestCase):

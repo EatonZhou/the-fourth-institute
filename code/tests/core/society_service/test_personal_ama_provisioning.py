@@ -105,7 +105,11 @@ def test_first_api_binding_replaces_source_site_model(future_creation_store, mon
                                     record_capability_assembly=lambda plan: None))
     assert request.provider == "deepseek_api"
     assert payloads[0][1]["model"] == "deepseek-v4-flash"
-    assert payloads[0][1]["messages"][-1] == {"role": "user", "content": "hello"}
+    message = payloads[0][1]["messages"][-1]
+    assert message["role"] == "user"
+    declarations, separator, prompt = message["content"].partition("</resident-tool-definitions>\n\n")
+    assert declarations.startswith("<resident-tool-definitions>") and separator
+    assert prompt == "hello"
 
 
 @pytest.mark.empty_execution_registrations

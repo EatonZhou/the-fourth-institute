@@ -416,7 +416,7 @@ def test_setup_command_prints_the_link_once_and_reports_refusal(enrollment, monk
     """
     from scripts import portal_setup
     monkeypatch.setattr('management_portal.permission_system.access.portal_access_control.get_portal_access_store', lambda: enrollment.access)
-    assert configuration().database_url, "the enrollment store already runs on the test database"
+    monkeypatch.setenv("PORTAL_DATABASE_URL", configuration().database_url)
     monkeypatch.setattr("sys.argv", ["portal_setup.py", "first-admin", "--username", "root", "--url", "https://portal.example/"])
     portal_setup.main()
     out = capsys.readouterr().out

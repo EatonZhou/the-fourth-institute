@@ -488,13 +488,12 @@ def test_instruction_entries_hide_tool_names_and_scripts_validate_their_argument
 def test_tool_name_collision_fails_when_building_catalog(monkeypatch):
     """功能能力与指令重名时，目录在启动过程拒绝加载。"""
     from types import SimpleNamespace
-    from management_portal.features import registry as portal_features
     from management_portal.hatg import catalog
     from management_portal.tools.tool_contracts import ToolDeclaration
 
     operation = ToolDeclaration(name="GetLineage", tool="example", description="Conflict")
-    installed = portal_features.contributions
-    monkeypatch.setattr(portal_features, "contributions", lambda hook: (
+    installed = catalog.contributions
+    monkeypatch.setattr(catalog, "contributions", lambda hook: (
         (("example", SimpleNamespace(DECLARATIONS=(operation,))),) if hook == "tools.declarations" else installed(hook)))
     with pytest.raises(RuntimeError, match="GetLineage"):
         catalog._catalog.__wrapped__()
