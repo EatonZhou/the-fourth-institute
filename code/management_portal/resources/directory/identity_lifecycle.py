@@ -88,7 +88,7 @@ def retire_identity_directory(identity, root, *, connection, actor, deleted_at):
         _unregister_identity_metadata(wid, connection=connection, actor=actor)
     artifacts = [e['object_id'] for e in selected if e['kind'] == 'artifact']
     if artifacts:
-        table = '"' + _database_schema('directory_retention') + '".artifacts'
+        table = '"' + _database_schema('directory_lifecycle') + '".artifacts'
         connection.execute(f'DELETE FROM {table} WHERE owner_id=%s AND location=ANY(%s::text[])', (identity, artifacts))
     cleanup_ids = [queue.enqueue(path, owner_id=identity, operation_id='identity-retirement:' + identity,
         actor=actor, connection=connection, preserved_locations=protections) for path, protections in frozen]
@@ -164,12 +164,13 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
         check_budget()
         refresh_directory_dependency(connection, row['collection'], row['document_id'], located_record(row['document_json']))
     from management_common.directory.retention import RetentionStore, refresh_artifact, initialize_retention_schema
+    from management_common.directory.retention_layout import physical_table
     retention = RetentionStore()
     connection.execute(f'CREATE SCHEMA IF NOT EXISTS "{retention.database.schema}"')
     initialize_retention_schema(connection, retention.database.schema)
     retention_table = retention.table
     if connection.execute('SELECT to_regclass(%s)', (retention_table,)).fetchone()[0]:
-        deps.install_source_guard(connection, table=retention_table, kind='artifact', key='location',
+        deps.install_source_guard(connection, table=physical_table(connection), kind='artifact', key='location',
             watched=['location', 'owner_id', 'category'])
         for row in connection.execute(f'SELECT location FROM {retention_table}').fetchall():
             check_budget()

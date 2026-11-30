@@ -46,7 +46,7 @@ def refresh_artifact(connection, location):
     from . import dependencies as deps
     if not deps.installed(connection):
         return
-    table = '"' + portal_database(schema='directory_retention').schema + '".artifacts'
+    table = '"' + portal_database(schema='directory_lifecycle').schema + '".artifacts'
     row = connection.execute(f'SELECT owner_id,category FROM {table} WHERE location=%s', (location,)).fetchone()
     entries = [] if row is None else [('', row['owner_id'], cleanup_path(location),
         'owned' if row['category'] in {'runtime_tmp', 'cache', 'object_data'} else 'protected')]
@@ -111,7 +111,7 @@ def relocate_artifacts(connection, relocate):
     from .cleanup_store import DirectoryCleanupStore
     from .dependencies import prepare_write
     prepare_write(connection)
-    table = f'"{portal_database(schema="directory_retention").schema}".artifacts'
+    table = f'"{portal_database(schema="directory_lifecycle").schema}".artifacts'
     queue = DirectoryCleanupStore()
     queue.lock(connection)
     if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None:
@@ -175,19 +175,16 @@ def migrate_fixed_artifacts(*, apply=False):
 
 def initialize_retention_schema(connection, schema):
     """Install current artifact declarations and their owner write guard."""
-    table = f'"{schema}".artifacts'
-    connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (table,))
-    connection.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
-    connection.executescript(DDL.replace('CREATE TABLE IF NOT EXISTS artifacts',
-                                        f'CREATE TABLE IF NOT EXISTS {table}'))
+    from .retention_layout import install_layout, physical_table
+    install_layout(connection, DDL)
     from .dependencies import guard_new_table
-    guard_new_table(connection, table=table, kind='artifact', key='location',
+    guard_new_table(connection, table=physical_table(connection), kind='artifact', key='location',
                     watched=['location', 'owner_id', 'category'])
 
 
 class RetentionStore:
     def __init__(self):
-        self.database = portal_database(schema='directory_retention')
+        self.database = portal_database(schema='directory_lifecycle')
         self.table = f'"{self.database.schema}".artifacts'
         self.queue = get_directory_cleanup_store()
 

@@ -7,9 +7,18 @@ from .lifetime_execution_lease import execution_lease
 from .portal.database import portal_database
 
 
+def retention_coordination_database():
+    """Permanent protocol identity, independent of the artifact table layout.
+
+    Old workers use this namespace for both PG and filesystem execution leases.
+    Changing it during a table move would admit concurrent builders/eviction.
+    """
+    return portal_database(schema='directory_retention')
+
+
 @contextmanager
 def cache_lease(path, *, blocking=True, shared=False):
-    database = portal_database(schema='directory_retention')
+    database = retention_coordination_database()
     location = cleanup_location(path.absolute())
     # Preserve lock identity across the representation cutover. This is a
     # process coordination key, not a stored artifact location.

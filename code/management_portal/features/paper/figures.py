@@ -261,7 +261,8 @@ def _read_figure_extraction_metadata(path: Path, *, missing_ok: bool = False) ->
 def _figure_writer_lease(paper_id: str, *, blocking: bool = True):
     """The existing extraction file lock survives a lost database connection."""
     from management_common.file.lock import lock_stream, try_lock_descriptor, unlock_descriptor
-    database = portal_database(schema="directory_retention")
+    from management_common.cache_retention_lock import retention_coordination_database
+    database = retention_coordination_database()
     identity = database.schema + ":paper-figures:" + paper_id
     key = int.from_bytes(sha256(identity.encode()).digest()[:8], "big", signed=True)
     with database.advisory_lock(key, blocking=blocking) as acquired:
