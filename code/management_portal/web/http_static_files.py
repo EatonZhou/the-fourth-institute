@@ -51,7 +51,6 @@ _MODULE_EDGE_RE = re.compile(
     re.MULTILINE,
 )
 _DYNAMIC_MODULE_RE = re.compile(rb"""\bimport\(\s*["'](/static/[^"']+)["']\s*\)""")
-_GRAPH_VENDOR_ASSET_RE = re.compile(rb"""["'](/static/[^"']+\.(?:m?js|css|html))["']""")
 
 
 @lru_cache(maxsize=2)
@@ -119,7 +118,7 @@ def _version_static_asset_urls(data: bytes) -> bytes:
         loader_entries = {}
 
         def loader_entry(path: str) -> dict | None:
-            if not path.endswith(("_loader.js", "_loader.mjs")):
+            if not path.endswith(("_loader.js", "_loader.mjs", "_vendor.mjs")):
                 return None
             sidecar = path.rsplit(".", 1)[0] + ".entry.json"
             if sidecar not in loader_entries:
@@ -136,6 +135,9 @@ def _version_static_asset_urls(data: bytes) -> bytes:
             declaration = loader_entry(path)
             if declaration is None:
                 pending.update(target.decode() for target in _DYNAMIC_MODULE_RE.findall(entry[0]))
+            elif "bundles" in declaration:
+                for bundle in declaration["bundles"].values():
+                    asset(bundle)
             else:
                 lazy.add(declaration["entry"])
                 pending.add(declaration["entry"])
@@ -145,9 +147,6 @@ def _version_static_asset_urls(data: bytes) -> bytes:
                     asset(style)
                 if markup := declaration.get("markup"):
                     asset(markup)
-            if path == "/static/portal_graph_vendor.mjs":
-                for vendor in _GRAPH_VENDOR_ASSET_RE.findall(entry[0]):
-                    asset(vendor.decode())
             for target in _MODULE_EDGE_RE.findall(entry[0]):
                 dependency = urljoin(path, target.decode())
                 if dependency.startswith("/static/"):

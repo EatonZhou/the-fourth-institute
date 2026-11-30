@@ -63,10 +63,18 @@ def test_lazy_dependencies_come_from_loader_declarations(tmp_path, monkeypatch):
     stale = "/static/decoy.js"
     (static / "decoy.js").write_text("")
     tags = []
+    vendor = "/static/fixture_vendor.mjs"
+    vendor_entry = {"bundles": {"d3": "/static/chart.js", "graphGeometry": "/static/coordinate.js"}}
+    (static / "fixture_vendor.entry.json").write_text(json.dumps(vendor_entry))
+    (static / "fixture_vendor.mjs").write_text(f'const unrelated = "{stale}";')
+    for path in vendor_entry["bundles"].values():
+        (tmp_path / path.lstrip("/")).touch()
     expected = {}
     for name in ("portal_hatg_loader", "portal_template_workshop_loader"):
         sidecar = f"/static/{name}.entry.json"
         declaration = {"entry": f"/static/{name}_new.js", "styles": [f"/static/{name}.css"]}
+        if name == "portal_hatg_loader":
+            declaration["vendor"] = vendor
         expected[sidecar] = declaration
         (tmp_path / sidecar.lstrip("/")).write_text(json.dumps(declaration))
         for path in [declaration["entry"], *declaration["styles"]]:
@@ -84,9 +92,51 @@ def test_lazy_dependencies_come_from_loader_declarations(tmp_path, monkeypatch):
     rendered = http_static_files._version_static_asset_urls(("<head>" + "".join(tags) + "</head>").encode())
     scripts = Scripts()
     scripts.feed(rendered.decode())
-    assert scripts.payloads["portalLazyEntries"] == expected
+    assert scripts.payloads["portalLazyEntries"] == {**expected, "/static/fixture_vendor.entry.json": vendor_entry}
     graphs = scripts.payloads["portalLazyModuleGraphs"]
     versions = scripts.payloads["portalStaticAssetVersions"]
     assert graphs == {decl["entry"]: [decl["entry"]] for decl in expected.values()}
     assert all(path in versions for decl in expected.values() for path in decl["styles"])
+    assert set(vendor_entry["bundles"].values()) <= versions.keys()
     assert stale not in versions
+
+
+def test_graph_vendor_standalone_and_rendered_documents(monkeypatch):
+    import threading
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import urlsplit
+    from management_portal.web import http_auth, http_static_files
+
+    # Exercise the public routes and the authenticated fallback with a fixture
+    # identity, including real content-version checks for both bundled scripts.
+    routes = http_static_files.routes()
+    monkeypatch.setattr(http_auth, "_get_page_api_actor",
+                        lambda req: "alice" if req.headers.get("Cookie") == "test_session=1" else None)
+
+    class Handler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            url = urlsplit(self.path)
+            if url.path == "/rendered":
+                data = http_static_files._version_static_asset_urls(
+                    b'<head><script type="module" src="/static/portal_graph_vendor.mjs"></script></head>')
+            elif url.path == "/standalone":
+                data = b"<head></head>"
+            else:
+                for route in routes:
+                    if route.matches("GET", url.path, route.phase):
+                        return route.handler(self, url, None)
+                return self.send_error(404)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(data)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        _browser_case("graph_vendor.browser.cjs", VENDOR_ORIGIN=f"http://127.0.0.1:{server.server_port}")
+    finally:
+        server.shutdown()
+        worker.join()
+        server.server_close()

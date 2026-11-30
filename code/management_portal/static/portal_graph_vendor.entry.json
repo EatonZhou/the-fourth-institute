@@ -1,0 +1,6 @@
+{
+  "bundles": {
+    "d3": "/static/vendor/d3/d3.v7.9.0.min.js",
+    "graphGeometry": "/static/projection_libraries/portal-graph/1.0.0/geometry.js"
+  }
+}

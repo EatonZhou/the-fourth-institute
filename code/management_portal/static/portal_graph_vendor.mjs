@@ -1,12 +1,29 @@
 // The SDK pins these UMD artifacts. Capture their CommonJS exports locally so
 // Monaco's AMD loader and other pages' graph instances remain independent.
-const sources = {
-  d3: "/static/vendor/d3/d3.v7.9.0.min.js",
-  graphGeometry: "/static/projection_libraries/portal-graph/1.0.0/geometry.js",
-};
+const declarationPath = "/static/portal_graph_vendor.entry.json";
+let sourcesPromise;
 const loaded = new Map();
 export let d3;
 export let graphGeometry;
+
+function bundleSources(assetUrl) {
+  if (!sourcesPromise) {
+    sourcesPromise = (async () => {
+      const inline = document.getElementById("portalLazyEntries");
+      const entry = inline && JSON.parse(inline.textContent)[declarationPath];
+      if (entry) return entry.bundles;
+
+      // Standalone callers may have no Portal-rendered document.
+      const response = await fetch(assetUrl(declarationPath), { credentials: "same-origin" });
+      if (!response.ok) throw new Error(`无法加载 ${declarationPath}（HTTP ${response.status}）`);
+      return (await response.json()).bundles;
+    })().catch(error => {
+      sourcesPromise = undefined;
+      throw error;
+    });
+  }
+  return sourcesPromise;
+}
 
 function loadBundle(path, assetUrl) {
   if (!loaded.has(path)) {
@@ -29,6 +46,7 @@ function loadBundle(path, assetUrl) {
 }
 
 export async function loadGraphVendor(assetUrl) {
+  const sources = await bundleSources(assetUrl);
   [d3, graphGeometry] = await Promise.all([
     loadBundle(sources.d3, assetUrl),
     loadBundle(sources.graphGeometry, assetUrl),
