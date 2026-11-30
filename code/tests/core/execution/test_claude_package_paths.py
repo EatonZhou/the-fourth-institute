@@ -23,3 +23,35 @@ def test_standalone_package_resolves_installed_paths_without_source_tree(tmp_pat
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == str(instance / 'runtime')
     assert not (package / 'systemd').exists()
+
+
+def test_standalone_package_contains_stream_adapter(tmp_path):
+    import importlib
+
+    from tests.support.claude_sdk_support import synthetic_sdk
+    package = tmp_path / "package"
+    build_package(Path(__file__).resolve().parents[3], package)
+    adapter = package / "management_portal/execution/providers/claude_stream_adapter.py"
+    assert adapter.is_file()
+    compile(adapter.read_text(encoding="utf-8"), str(adapter), "exec")
+
+    sdk = synthetic_sdk()
+    previous_sdk = sys.modules.get("claude_agent_sdk")
+    sys.modules["claude_agent_sdk"] = sdk
+    sys.path.insert(0, str(package))
+    try:
+        module = importlib.import_module("management_portal.execution.providers.claude_stream_adapter")
+        message = sdk.AssistantMessage(
+            content=[sdk.TextBlock("child output")], model="model", parent_tool_use_id="agent-call", uuid="m1",
+        )
+        event = module._subagent_events(message, "turn", 1)[0]
+        assert event["params"]["parentToolUseId"] == "agent-call"
+        assert event["params"]["event"]["params"]["item"]["text"] == "child output"
+    finally:
+        sys.path.remove(str(package))
+        sys.modules.pop("management_portal.execution.providers.claude_stream_adapter", None)
+        sys.modules.pop("management_portal.execution.providers.claude_subagent_tasks", None)
+        if previous_sdk is None:
+            sys.modules.pop("claude_agent_sdk", None)
+        else:
+            sys.modules["claude_agent_sdk"] = previous_sdk

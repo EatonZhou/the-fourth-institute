@@ -93,8 +93,9 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
     async def test_health_does_not_claim_authentication_for_configured_routes(self):
         """配置了失效路由或未登录的订阅账号，都不能从 health 推断账号结果。"""
         for route in ("missing-route", "unauthenticated-subscription"):
-            with self.subTest(route=route), mock.patch.dict(os.environ, {"PORTAL_CLAUDE_CODE_PROVIDER_PROFILE": route}):
+            with self.subTest(route=route):
                 daemon = daemon_module.ClaudeCodeDaemon()
+                daemon.default_profile = route
                 with mock.patch.object(daemon_module, "_provider_environment", side_effect=ValueError("private endpoint and token")) as environment:
                     health = await daemon.health()
                 self.assertEqual(health["status"], "ok")

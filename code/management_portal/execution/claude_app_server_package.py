@@ -34,6 +34,7 @@ MODULES = {
         "secure_paths",
     ),
     "management_common/distribution": (
+        "feature_manifest",
         "targets",
     ),
     "management_common/file": (
@@ -76,6 +77,7 @@ MODULES = {
         "claude_account_usage",
         "claude_code_daemon",
         "claude_subagent_tasks",
+        "claude_stream_adapter",
         "claude_input_media",
         "claude_message_identity",
         "claude_provider_catalog",
