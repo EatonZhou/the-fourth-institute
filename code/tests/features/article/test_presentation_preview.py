@@ -155,15 +155,15 @@ def test_conversion_errors_limits_and_cleanup(converter, monkeypatch):
 
 
 def test_resource_preview_authorizes_each_request_and_download_stays_original(tmp_path, monkeypatch):
-    handler = ResourceHttp.__new__(ResourceHttp)
+    handler = ResourceHttp()
     service = Mock()
-    handler.resource_service = lambda: service
+    monkeypatch.setattr("management_portal.resources.get_resource_service", lambda: service)
     service.read_content.return_value = (b'original', 'application/vnd.ms-powerpoint', {'filename': 'slides.ppt'})
     pdf = tmp_path / 'cached.pdf'
     convert = Mock(return_value=pdf)
     monkeypatch.setattr(preview, 'office_pdf', convert)
-    handler.media_file = Mock(return_value='pdf')
-    handler.resource_error = lambda _request, error: error
+    monkeypatch.setattr("management_portal.web.http_files._serve_media_file", Mock(return_value='pdf'))
+    monkeypatch.setattr("management_portal.web.http_responses._serve_resource_error", lambda _request, error: error)
     url = urlsplit('/api/resources/content?address=workspace_0123456789ab/file/slides.ppt&preview=pdf')
     assert handler.content(None, url, 'viewer') == 'pdf'
     service.read_content.assert_called_once_with('workspace_0123456789ab/file/slides.ppt', actor='viewer', max_bytes=preview.MAX_SOURCE_BYTES)
@@ -173,9 +173,10 @@ def test_resource_preview_authorizes_each_request_and_download_stays_original(tm
     original = tmp_path / 'slides.ppt'
     original.write_bytes(b'original')
     service.open_content.return_value = {'resolved_path': str(original)}
-    handler.download_file = Mock(return_value='original')
+    download = Mock(return_value="original")
+    monkeypatch.setattr("management_portal.web.http_files._serve_download_file", download)
     assert handler.content(None, urlsplit(url.geturl() + '&download=1'), 'viewer') == 'original'
-    handler.download_file.assert_called_once_with(None, original)
+    download.assert_called_once_with(None, original)
 
 
 @pytest.mark.parametrize('suffix', ['.ppt', '.pptx', '.doc', '.DOCX'])
@@ -235,15 +236,14 @@ def test_article_preview_authorizes_caches_and_preserves_original(tmp_path, monk
 
 @pytest.mark.parametrize('filename', ['slides.pptx', '报告.docx', 'report.doc'])
 def test_local_file_permission_checked_before_conversion(tmp_path, monkeypatch, filename):
-    handler = AgentWorkbenchHttp.__new__(AgentWorkbenchHttp)
+    handler = AgentWorkbenchHttp()
     api = Mock()
-    handler.workspace_api = lambda: api
-    handler.session_actor = lambda request: 'viewer'
-    handler.resolved_path = lambda value, _description: Path(value)
-    handler.link_permission_denied = lambda request: 'denied'
-    handler.error = lambda request, error: error
-    handler.download_file = Mock(return_value='original')
-    handler.media_file = Mock(return_value='pdf')
+    monkeypatch.setattr("management_portal.web.web_clients.workspace_api", api)
+    monkeypatch.setattr("management_portal.web.http_files._society_service_resolved_path", lambda value, _description: Path(value))
+    monkeypatch.setattr("management_portal.web.http_responses._serve_link_file_permission_denied", lambda request: 'denied')
+    monkeypatch.setattr("management_portal.web.http_responses._serve_agent_workbench_error", lambda request, error: error)
+    monkeypatch.setattr("management_portal.web.http_files._serve_download_file", Mock(return_value='original'))
+    monkeypatch.setattr("management_portal.web.http_files._serve_media_file", Mock(return_value='pdf'))
     original = tmp_path / filename
     original.write_bytes(b'original')
     api.resolve_workspace_link_file_path.return_value = original

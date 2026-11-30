@@ -9,9 +9,10 @@ import base64
 from pathlib import PurePosixPath
 from urllib.parse import parse_qs, quote
 
-from ..hatg import isa_client
-
+from management_portal.web import http_responses
 from management_portal.web.http_routes import RouteDefinition
+
+from ..hatg import isa_client
 
 
 MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
@@ -24,23 +25,18 @@ ARTIFACT_CSP = (
 
 
 class ScriptRunHttp:
-    def __init__(self, *, respond, exception, payload):
-        self.respond = respond
-        self.exception = exception
-        self.payload = payload
-
     def artifact(self, request, parsed, actor):
         query = parse_qs(parsed.query)
         run_id = (query.get("script_run_id") or [""])[0]
         lineage_id = (query.get("lineage_id") or [""])[0]
         name = (query.get("name") or [""])[0]
         if not lineage_id or not run_id or not name:
-            return self.respond(request, 400, {"error": "请指定脚本运行和产物名称"})
+            return http_responses._serve_json(request, 400, {"error": "请指定脚本运行和产物名称"})
         try:
             run = isa_client.call(actor, "GetScriptRun", {"lineage_id": lineage_id, "script_run_id": run_id})
             artifact = next((item for item in run.get("artifacts") or [] if item.get("name") == name), None)
             if artifact is None:
-                return self.respond(request, 404, {"error": "产物不存在"})
+                return http_responses._serve_json(request, 404, {"error": "产物不存在"})
             size = int(artifact["size"])
             if size < 0 or size > MAX_ARTIFACT_BYTES:
                 raise ValueError("产物超过读取上限")
@@ -84,10 +80,10 @@ class ScriptRunHttp:
             }
             if media.startswith("text/"):
                 media += "; charset=utf-8"
-            return self.payload(request, 200, bytes(data), media,
+            return http_responses._serve_payload(request, 200, bytes(data), media,
                                 cache_control="no-store", extra_headers=headers)
         except Exception as exc:
-            return self.exception(request, exc)
+            return http_responses._serve_exception_json(request, exc)
 
     def routes(self):
         """The script run artifacts."""

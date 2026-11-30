@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from management_portal.web import local_terminal_backend
 from http.server import ThreadingHTTPServer
 import http.client
 import json
@@ -61,7 +62,7 @@ def _authenticated_terminal(
         calls.append(args)
         return {"ok": True}
 
-    monkeypatch.setattr(portal.local_terminal_backend, "start_device_terminal", _start)
+    monkeypatch.setattr(local_terminal_backend, "start_device_terminal", _start)
     return calls
 
 

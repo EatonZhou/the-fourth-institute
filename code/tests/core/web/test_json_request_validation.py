@@ -3,6 +3,9 @@
 """
 from __future__ import annotations
 
+from management_portal.web import local_terminal_backend
+from functools import partial
+from tests.support.security_http_support import session_headers, session_resolver
 import http.client
 import io
 from http.server import ThreadingHTTPServer
@@ -29,6 +32,7 @@ def _request(
     *,
     body: bytes,
     content_type: str,
+    authenticated: bool = False,
 ) -> tuple[int, bytes]:
     connection = http.client.HTTPConnection(
         "127.0.0.1", server.server_address[1], timeout=5
@@ -38,7 +42,7 @@ def _request(
             "POST",
             path,
             body=body,
-            headers={"Content-Type": content_type},
+            headers={"Content-Type": content_type, **(session_headers() if authenticated else {})},
         )
         response = connection.getresponse()
         return response.status, response.read()
@@ -79,20 +83,28 @@ def test_malformed_json_never_reaches_business_handler(
         nonlocal invoked
         invoked = True
 
-    monkeypatch.setattr(http_auth, "_check_session", lambda _handler: True)
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "tester")
-    monkeypatch.setattr(http_auth, "_same_origin_request", lambda _handler: True)
-    monkeypatch.setattr(portal.local_terminal_backend, "start_device_terminal", _unexpected)
+    monkeypatch.setattr(local_terminal_backend, "start_device_terminal", _unexpected)
 
-    with _server(_QuietHandler) as server:
+    reads = []
+    read_json = http_request_body._read_request_json
+    def read_body(request):
+        reads.append(request.path)
+        return read_json(request)
+    monkeypatch.setattr(http_request_body, "_read_request_json", read_body)
+
+    with _server(partial(_QuietHandler, resolve_session=session_resolver("tester"))) as server:
+        status, _ = _request(server, "/api/terminal/start", body=b"[]", content_type="application/json")
+        assert status == 401 and not reads
         status, _body = _request(
             server,
             "/api/terminal/start",
+            authenticated=True,
             body=b"[]",
             content_type="application/json",
         )
 
     assert status == 400
+    assert reads == ["/api/terminal/start"]
     assert not invoked
 
 

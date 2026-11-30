@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+from tests.support.security_http_support import session_request
 import copy
 from types import SimpleNamespace
 
@@ -60,15 +61,14 @@ def test_terminal_routes_answer_403_and_residents_never_open_one(permissions, sh
     permissions.users("bob")
     answered = []
     respond = lambda _request, status, body: answered.append((status, body)) or (status, body)  # noqa: E731
-    workbench = AgentWorkbenchHttp.__new__(AgentWorkbenchHttp)
-    workbench.local_terminal_backend = lambda: local_terminal_backend
-    workbench.respond = respond
-    workbench.error = lambda request, exc: respond(request, 403 if isinstance(exc, PermissionError) else 500, {"error": str(exc)})
+    workbench = AgentWorkbenchHttp()
+    monkeypatch.setattr("management_portal.web.http_responses._serve_json", respond)
     assert workbench.post_local_terminal_start(None, {}, "bob")[0] == 403
     assert workbench.post_local_terminal_control(None, {"action": "restart"}, "bob")[0] == 403
-    device = TerminalHttp(session_actor=lambda _request: "bob", read_json=lambda _request: {"device_id": "device_aaaaaaaaaaaa"},
-                          respond=respond, exception_response=lambda _request, exc: pytest.fail(f"unexpected {exc!r}"))
-    assert device.start(None, None, "bob")[0] == 403
+    monkeypatch.setattr('management_portal.web.http_request_body._read_request_json', lambda _request: {'device_id': 'device_aaaaaaaaaaaa'})
+    monkeypatch.setattr('management_portal.web.http_responses._serve_exception_json', lambda _request, exc: pytest.fail(f'unexpected {exc!r}'))
+    device = TerminalHttp()
+    assert device.start(session_request('bob'), None, "bob")[0] == 403
     assert shells == []
 
     permissions.administrator("bob")

@@ -47,10 +47,10 @@ def test_actual_chat_prepare_binding_boundary(tmp_path, monkeypatch):
     def exception(req,exc):
         seen.append({'code':getattr(exc,'code',type(exc).__name__),'message':str(exc)})
         return respond(req,getattr(exc,'http_status',503),{'error':str(exc),'code':getattr(exc,'code',type(exc).__name__)})
-    endpoint=PortalSessionHttp(respond=respond,exception_response=exception,
-        read_json=lambda r:json.loads(r.rfile.read(int(r.headers['Content-Length']))),session_actor=http_auth._get_session_username,
-        access=lambda:access,avatar=None,deployment=None,build_id='fixture',preferences=None,set_preferences=None,
-        conversation_payload=None,workspace_adapter=resident_workspace_adapter)
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', respond)
+    monkeypatch.setattr('management_portal.web.http_responses._serve_exception_json', exception)
+    monkeypatch.setattr('management_portal.web.http_request_body._read_request_json', lambda r: json.loads(r.rfile.read(int(r.headers['Content-Length']))))
+    endpoint=PortalSessionHttp()
     root=Path(__file__).resolve().parents[3]
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*a): pass

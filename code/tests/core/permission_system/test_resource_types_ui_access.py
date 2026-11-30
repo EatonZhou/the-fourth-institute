@@ -1,6 +1,7 @@
 """
 :module: resource.service
 """
+from tests.support.security_http_support import session_request
 from types import SimpleNamespace
 
 from management_portal.web.http_portal_session import PortalSessionHttp
@@ -22,15 +23,17 @@ def test_resource_type_page_access_uses_separate_read_and_write_permissions(monk
     monkeypatch.setattr(permission_system, "allows", lambda actor, instruction, arguments=None: instruction in allowed[actor])
     monkeypatch.setattr(permission_system, "user_category", lambda actor: "member")
     monkeypatch.setattr(permission_system, "mode", lambda: "par")
-    http = PortalSessionHttp(
-        respond=lambda request, status, payload: payload, exception_response=None, read_json=None,
-        session_actor=lambda request: current["actor"], access=lambda: SimpleNamespace(user=lambda actor: {}),
-        avatar=lambda actor: None, deployment="dev", build_id="",
-        preferences=lambda actor: {}, set_preferences=None, conversation_payload=None, workspace_adapter=None,
-    )
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, payload: payload)
+    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS', SimpleNamespace(user=lambda actor: {}))
+    monkeypatch.setattr('management_portal.identity.user_avatar.get_user_avatar', lambda actor: None)
+    monkeypatch.setattr('management_portal.web.http_instance.deployment', lambda: 'dev')
+    monkeypatch.setattr('management_portal.web.http_instance.build_id', lambda: '')
+    monkeypatch.setattr('management_portal.web.user_preferences._portal_user_preferences', lambda actor: {})
+    monkeypatch.setattr("management_portal.web.personal_ama.provision_session", lambda actor: None)
+    http = PortalSessionHttp()
     for actor in allowed:
         current["actor"] = actor
-        flags = http.me(None, None, "")["access"]["allows"]
+        flags = http.me(session_request(current['actor']), None, "")["access"]["allows"]
         assert flags["ListResourceTypes"] is (actor != "visitor")
         assert flags["SetResourceTypeEnabled"] is (actor == "operator")
         assert "UpdateResourceType" not in flags

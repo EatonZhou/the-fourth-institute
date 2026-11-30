@@ -62,12 +62,12 @@ def test_security_changes_revoke_all_personal_tokens_for_only_the_target(account
             'reset_password' if operation == 'admin_reset' else 'revoke_sessions', 'password': PASSWORD + '-new'})
     else:
         http = portal._ACCOUNT_HTTP
-        monkeypatch.setattr(http, 'read_bounded_json', lambda *args, **kwargs: {})
-        monkeypatch.setattr(http, 'require_reauthentication', Mock())
-        monkeypatch.setattr(http, 'respond', lambda request, status, body, **kwargs: (status, body))
+        monkeypatch.setattr('management_portal.web.http_request_body._read_bounded_json_object', lambda *args, **kwargs: {})
+        monkeypatch.setattr('management_portal.web.web_accounts._require_account_reauthentication', Mock())
+        monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, body, **kwargs: (status, body))
         if operation == 'totp_enable':
             setup = http_sign_in._begin_two_factor_setup('fixture-user')
-            monkeypatch.setattr(http, 'read_bounded_json', lambda *args, **kwargs:
+            monkeypatch.setattr('management_portal.web.http_request_body._read_bounded_json_object', lambda *args, **kwargs:
                 {'setup_token': setup['setup_token'], 'code': totp_code(setup['secret'])})
             result = http.two_factor_confirm_post(Mock(), None, 'fixture-user')
         else:

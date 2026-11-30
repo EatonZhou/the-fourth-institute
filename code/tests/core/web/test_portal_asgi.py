@@ -3,6 +3,9 @@
 """
 from __future__ import annotations
 
+from tests.support.security_http_support import session_headers, session_resolver
+from management_portal.web import local_terminal_backend
+from management_portal.web.views import resident_workspace_adapter
 from tests.support.portal_asgi_test_support import _request, _response_body
 import asyncio
 import io
@@ -415,12 +418,12 @@ def test_asgi_bridge_preserves_proxy_validated_scheme_for_origin_checks_contract
     """ASGI 桥接按代理确认的 https 协议做同源检查，超大请求在分发前返回 413"""
     with subtests.test(contract='test_asgi_bridge_preserves_proxy_validated_scheme_for_origin_checks'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
-            monkeypatch.setattr(http_auth, '_check_session', lambda _handler: True)
-            monkeypatch.setattr(http_auth, '_get_session_username', lambda _handler: 'tester')
-            monkeypatch.setattr(asgi.portal.local_terminal_backend, 'open_terminal', lambda *_args, **_kwargs: {'ok': True})
+            monkeypatch.setattr(local_terminal_backend, 'open_terminal', lambda *_args, **_kwargs: {'ok': True})
             payload = json.dumps({'device_id': 'device', 'session_id': 'session'}).encode()
-            request = _request('/api/terminal/start', method='POST', body=payload)
-            request.scope.update({'scheme': 'https', 'client': ('192.168.125.167', 54321), 'headers': [(b'host', b'192.168.115.204'), (b'origin', b'https://192.168.115.204'), (b'x-forwarded-proto', b'https'), (b'content-type', b'application/json'), (b'content-length', str(len(payload)).encode())]})
+            from types import SimpleNamespace
+            app = SimpleNamespace(state=SimpleNamespace(resolve_browser_session=session_resolver("tester")))
+            request = _request('/api/terminal/start', method='POST', body=payload, app=app)
+            request.scope.update({'scheme': 'https', 'client': ('192.168.125.167', 54321), 'headers': [(b'cookie', session_headers()['Cookie'].encode()), (b'host', b'192.168.115.204'), (b'origin', b'https://192.168.115.204'), (b'x-forwarded-proto', b'https'), (b'content-type', b'application/json'), (b'content-length', str(len(payload)).encode())]})
             response = asyncio.run(_buffered_http(request))
             body = asyncio.run(_response_body(response))
             assert response.status_code == 200
@@ -543,7 +546,7 @@ def test_portal_pages_routes_preserve_redirects_actor_and_admin_access(monkeypat
         assert status == 200 and headers["content-type"].startswith("text/html") and body
 
         monkeypatch.setattr(
-            asgi.portal.resident_workspace_adapter, "get_workspace",
+            resident_workspace_adapter, "get_workspace",
             lambda actor, surface, key, context: {
                 "actor": actor, "surface": surface, "key": key, "context": context,
             },

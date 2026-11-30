@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from tests.support.security_http_support import session_request
 from management_portal.society_service.resident import prompt_domain as resident_prompt_domain
 from tests.support.personal_ama_provisioning_test_support import ui_state
 import hashlib
@@ -547,20 +548,27 @@ def test_an_existing_session_finishes_the_personal_assistant_in_the_background(u
     monkeypatch.setattr(personal_ama, "provision_account",
                         lambda username: attempted.append(username) or outcomes[len(attempted) - 1])
     opened = []
-    http = PortalSessionHttp(
-        respond=lambda _request, status, payload: (status, payload), exception_response=None, read_json=None,
-        session_actor=lambda _request: "sample_editor", access=lambda: SimpleNamespace(user=lambda _actor: {}),
-        avatar=lambda _actor: None, deployment="dev", build_id="",
-        preferences=lambda _actor: {}, set_preferences=None, conversation_payload=None, workspace_adapter=None,
-        session_opened=lambda actor: opened.append(personal_ama.provision_session(actor)))
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda _request, status, payload: (status, payload))
+    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS', SimpleNamespace(user=lambda _actor: {}))
+    monkeypatch.setattr('management_portal.identity.user_avatar.get_user_avatar', lambda _actor: None)
+    monkeypatch.setattr('management_portal.web.http_instance.deployment', lambda: 'dev')
+    monkeypatch.setattr('management_portal.web.http_instance.build_id', lambda: '')
+    monkeypatch.setattr('management_portal.web.user_preferences._portal_user_preferences', lambda _actor: {})
+    provision_session = personal_ama.provision_session
+    def observe_session(actor):
+        thread = provision_session(actor)
+        opened.append(thread)
+        return thread
+    monkeypatch.setattr(personal_ama, "provision_session", observe_session)
+    http = PortalSessionHttp()
 
-    assert http.me(None, None, "")[1]["username"] == "sample_editor"
+    assert http.me(session_request('sample_editor'), None, "")[1]["username"] == "sample_editor"
     opened[-1].join()
     assert attempted == ["sample_editor"]
-    http.me(None, None, "")
+    http.me(session_request('sample_editor'), None, "")
     assert opened[-1] is None and attempted == ["sample_editor"]
     clock[0] += personal_ama.SESSION_RETRY_SECONDS
-    http.me(None, None, "")
+    http.me(session_request('sample_editor'), None, "")
     opened[-1].join()
     assert attempted == ["sample_editor", "sample_editor"]
     clock[0] += personal_ama.SESSION_RETRY_SECONDS

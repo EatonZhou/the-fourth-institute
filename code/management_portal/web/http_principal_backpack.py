@@ -5,51 +5,58 @@ from __future__ import annotations
 import logging
 from urllib.parse import parse_qs
 
+from management_portal import resources
 from management_portal.hatg.contracts import InstructionError
-from management_portal.resources.errors import ResourceOperationError, ResourceServiceUnavailable
+from management_portal.resources.errors import (
+    ResourceOperationError,
+    ResourceServiceUnavailable,
+)
+from management_portal.society_service.shared import principal_backpack
+from management_portal.web import http_auth, http_responses, web_accounts
 from management_portal.web.http_routes import RouteDefinition
 
 
 _LOG = logging.getLogger(__name__)
 
 
-class PrincipalBackpackHttp:
-    def __init__(self, *, respond, read_json, session_actor, backend, known_users):
-        self.respond = respond
-        self.read_json = read_json
-        self.session_actor = session_actor
-        self.backend = backend
-        self.known_users = known_users
+def _backpack():
+    return principal_backpack.PrincipalBackpack(
+        access=web_accounts._PORTAL_ACCESS,
+        resources=resources.get_resource_service(),
+        credential_usernames=web_accounts._load_users().keys(),
+    )
 
+
+class PrincipalBackpackHttp:
     def _run(self, request, operation, action):
-        principal = self.session_actor(request) or ""
+        principal = http_auth._get_session_username(request) or ""
         try:
-            result = action(self.backend(), principal)
-            return self.respond(request, 200, result)
+            result = action(_backpack(), principal)
+            return http_responses._serve_json(request, 200, result)
         except PermissionError as exc:
-            return self.respond(request, 403, {"error": str(exc)})
+            return http_responses._serve_json(request, 403, {"error": str(exc)})
         except InstructionError as exc:
-            return self.respond(request, exc.http_status, {"error": str(exc), "code": exc.code, "details": exc.details})
+            return http_responses._serve_json(request, exc.http_status, {"error": str(exc), "code": exc.code, "details": exc.details})
         except ResourceOperationError as exc:
-            return self.respond(request, exc.http_status, {"error": str(exc), "code": exc.code, "details": exc.details})
+            return http_responses._serve_json(request, exc.http_status, {"error": str(exc), "code": exc.code, "details": exc.details})
         except (KeyError, FileNotFoundError):
-            return self.respond(request, 404, {"error": "身份不存在或不可读取"})
+            return http_responses._serve_json(request, 404, {"error": "身份不存在或不可读取"})
         except ValueError as exc:
-            return self.respond(request, 400, {"error": str(exc)})
+            return http_responses._serve_json(request, 400, {"error": str(exc)})
         except ResourceServiceUnavailable:
             _LOG.exception("Principal backpack resource service unavailable: %s", operation)
             message = "资源服务暂不可用，请稍后重试。"
-            return self.respond(request, 503, {"error": message, "code": "resource_service_unavailable"})
+            return http_responses._serve_json(request, 503, {"error": message, "code": "resource_service_unavailable"})
         except Exception:
             _LOG.exception("Principal backpack request failed: %s", operation)
-            return self.respond(request, 503, {"error": "背包数据暂不可用，请稍后重试"})
+            return http_responses._serve_json(request, 503, {"error": "背包数据暂不可用，请稍后重试"})
 
 
     def write_not_allowed(self, request, _parsed, _actor):
-        return self.respond(request, 405, {"error": "此背包接口不接受写入"})
+        return http_responses._serve_json(request, 405, {"error": "此背包接口不接受写入"})
 
     def not_found(self, request, _parsed, _actor):
-        return self.respond(request, 404, {"error": "未知背包接口"})
+        return http_responses._serve_json(request, 404, {"error": "未知背包接口"})
 
 
 

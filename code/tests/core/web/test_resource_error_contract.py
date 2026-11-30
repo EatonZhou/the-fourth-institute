@@ -6,6 +6,8 @@
 :feature: workbench
 """
 from __future__ import annotations
+from tests.support.security_http_support import session_handler, session_urlopen
+from management_portal import resources as resources_api
 from tests.support.resource_error_contract_test_support import resource_connection
 from tests.support.runtime_configuration_support import configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
@@ -232,20 +234,18 @@ def test_resource_read_http_errors_use_the_shared_contract(
     monkeypatch.setattr(local, "resolve", mock.Mock(side_effect=error))
     monkeypatch.setattr(local, "read_content", mock.Mock(side_effect=error))
     monkeypatch.setattr(local, "open_content", mock.Mock(side_effect=error))
-    monkeypatch.setattr(http_auth, "_check_session", lambda _handler: True)
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "test-user")
-    monkeypatch.setattr(serve_management_portal, "get_resource_service", lambda: remote)
+    monkeypatch.setattr(resources_api, "get_resource_service", lambda: remote)
     monkeypatch.setattr(web_resources, "get_resource_service", lambda: remote)
     monkeypatch.setattr(
         http_auth, "_get_agent_api_auth",
         lambda _handler: {"type": "human", "id": "test-user"},
     )
-    server = ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(QuietHandler, "test-user"))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
         with pytest.raises(urllib.error.HTTPError) as raised:
-            urllib.request.urlopen(
+            session_urlopen(
                 f"http://127.0.0.1:{server.server_address[1]}{route}?address=repo_0123456789ab",
                 timeout=5,
             )

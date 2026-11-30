@@ -3,6 +3,8 @@
 """
 from __future__ import annotations
 
+from tests.support.security_http_support import session_handler, session_headers
+from management_portal.web import http_agent_workbench
 import http.client
 import json
 from types import SimpleNamespace
@@ -64,8 +66,6 @@ def test_terminal_routes_use_selected_policy_for_scoped_users(
         calls.append("backend")
         return {}
 
-    monkeypatch.setattr(http_auth, "_check_session", lambda _handler: True)
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "bob")
     fake_backend = SimpleNamespace(
         open_terminal=backend,
         read_terminal=backend,
@@ -73,10 +73,10 @@ def test_terminal_routes_use_selected_policy_for_scoped_users(
         control_terminal=backend,
     )
     # /api/agent-workbench/local-terminal and /api/terminal each reach the backend through their own adapter.
-    monkeypatch.setattr(portal, "local_terminal_backend", fake_backend)
+    monkeypatch.setattr(http_agent_workbench, "local_terminal_backend", fake_backend)
     monkeypatch.setattr(http_terminal, "local_terminal_backend", fake_backend)
     encoded = json.dumps(body or {}).encode("utf-8") if body is not None else b""
-    with _server(_QuietHandler) as server:
+    with _server(session_handler(_QuietHandler, "bob")) as server:
         connection = http.client.HTTPConnection(
             "127.0.0.1",
             server.server_address[1],
@@ -87,7 +87,7 @@ def test_terminal_routes_use_selected_policy_for_scoped_users(
                 method,
                 path,
                 body=encoded,
-                headers={"Content-Type": "application/json"} if body is not None else {},
+                headers={**session_headers(), **({"Content-Type": "application/json"} if body is not None else {})},
             )
             response = connection.getresponse()
             response_body = response.read()

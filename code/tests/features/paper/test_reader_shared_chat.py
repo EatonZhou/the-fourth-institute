@@ -4,6 +4,7 @@
 
 :feature: workbench
 """
+from tests.support.security_http_support import session_request
 import json
 import pytest
 from tests.support.cross_owner_storage_test_support import owners, ACTOR
@@ -55,19 +56,15 @@ def test_shared_paper_identity_history_and_context(owners, monkeypatch, tmp_path
     status,_=http_portal_pages.chat_workspace_session(None,urlparse('/chat-workspace/api/session?surface=paper&workspace_key='+key+'&paper_id='+pid+'&project_id=foreign'),ACTOR)
     assert status==400
     from management_portal.web.http_portal_session import PortalSessionHttp
-    prepare_route=PortalSessionHttp.__new__(PortalSessionHttp)
-    prepare_route.workspace_adapter=adapter
-    prepare_route.respond=respond
-    prepare_route.session_actor=lambda request:ACTOR
-    prepare_route.read_json=lambda request:request
+    prepare_route = PortalSessionHttp()
     # Current Paper Chat never implicitly creates a personal research Resident.
-    status,unbound=prepare_route.chat_workspace_prepare({'surface':'paper','workspace_key':key,'message':'normal question','context':{'paper_id':pid}},None,None)
+    status,unbound=prepare_route.chat_workspace_prepare(session_request(ACTOR, {'surface':'paper','workspace_key':key,'message':'normal question','context':{'paper_id':pid}}),None,None)
     assert status==400 and '新建个人研究' in unbound['error']
     scope=adapter._workspace_identity(ACTOR,'paper',key)['resident_scope']
     historical=seed_legacy(owners,scope)
-    status,normal=prepare_route.chat_workspace_prepare({'surface':'paper','workspace_key':key,'message':'normal question','context':{'paper_id':pid}},None,None)
+    status,normal=prepare_route.chat_workspace_prepare(session_request(ACTOR, {'surface':'paper','workspace_key':key,'message':'normal question','context':{'paper_id':pid}}),None,None)
     assert status==200 and normal['resident_id']==historical['resident_id']
-    status,_=prepare_route.chat_workspace_prepare({'surface':'paper','workspace_key':key,'message':'bad context','context':{'paper_id':pid,'collection_items':[]}},None,None)
+    status,_=prepare_route.chat_workspace_prepare(session_request(ACTOR, {'surface':'paper','workspace_key':key,'message':'bad context','context':{'paper_id':pid,'collection_items':[]}}),None,None)
     assert status==400
     reader_payload={'surface':'paper','workspace_key':key,'message':'selection question','context':{'document':docs[0],'expected_principal':ACTOR,'selection':'This turn selection'}}
     full=adapter.prepare_workspace(ACTOR,reader_payload)

@@ -8,7 +8,8 @@ import hashlib
 import json
 from types import SimpleNamespace
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import Request
+from tests.support.security_http_support import session_urlopen
 
 import pytest
 
@@ -57,7 +58,7 @@ def batch_reader(workspace, resource_http, monkeypatch):
         req = Request(base + '/api/workbenches/resource', method='POST',
                       data=json.dumps({'id': 'workbench_111111111111', 'operation': operation, 'arguments': arguments}).encode(),
                       headers={'Content-Type': 'application/json'})
-        with urlopen(req, timeout=15) as response:
+        with session_urlopen(req, timeout=15) as response:
             return json.load(response)
     return SimpleNamespace(request=request, calls=calls, rpc_calls=rpc_calls, gate=gate)
 

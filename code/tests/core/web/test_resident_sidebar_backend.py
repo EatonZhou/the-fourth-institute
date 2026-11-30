@@ -171,7 +171,7 @@ def test_sidebar_snapshot_reads_its_two_directories_side_by_side(monkeypatch):
     (ResourceServiceUnavailable("restarting"), "lineage.unavailable"),
 ])
 @pytest.mark.parametrize("method", ["get_residents", "get_resident_shortcuts"])
-def test_sidebar_reads_during_a_restart_answer_with_a_code_the_page_retries(failure, code, method):
+def test_sidebar_reads_during_a_restart_answer_with_a_code_the_page_retries(failure, code, method, monkeypatch):
     """10-12 a publication restart made the sidebar read time out (504) and the
     Lineage page showed "加载失败：HTTP 504" in the Chat; the page retries
     quietly on SocietyService codes."""
@@ -181,13 +181,10 @@ def test_sidebar_reads_during_a_restart_answer_with_a_code_the_page_retries(fail
     def sidebar(_actor):
         raise failure
 
-    arguments = {name: None for name in inspect.signature(AgentWorkbenchHttp).parameters}
-    arguments.update(
-        respond=lambda request, status, payload: answered.append(("respond", status, payload)),
-        error=lambda request, exc: answered.append(("error", exc)),
-        lineage_unavailable=lambda request, exc: answered.append(("unavailable", exc.http_status, exc.code)),
-        resident_sidebar_snapshot=sidebar,
-        resident_sidebar_backend=lambda: SimpleNamespace(shortcuts=sidebar),
-    )
-    getattr(AgentWorkbenchHttp(**arguments), method)(object(), None, "CASE-A")
+    from management_portal.web import http_responses
+    monkeypatch.setattr(resident_sidebar_backend, "cached_snapshot", sidebar)
+    monkeypatch.setattr(resident_sidebar_backend, "shortcuts", sidebar)
+    monkeypatch.setattr(http_responses, "_serve_society_service_unavailable",
+                        lambda request, exc: answered.append(("unavailable", exc.http_status, exc.code)))
+    getattr(AgentWorkbenchHttp(), method)(object(), None, "CASE-A")
     assert answered == [("unavailable", 503, code)]

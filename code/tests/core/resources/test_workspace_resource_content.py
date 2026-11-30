@@ -14,7 +14,8 @@ import os
 from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import Request
+from tests.support.security_http_support import session_urlopen
 
 import pytest
 
@@ -504,11 +505,11 @@ def test_authenticated_http_reference_content_download_and_rpc(workspace, resour
     验证已认证 HTTP 引用、内容与附件下载返回真实文件字节，Resident RPC 读取同样内容；根地址下载返回 400，未授权 RPC 读取被拒绝。
     """
     base, client = resource_http
-    with urlopen(base + "/api/resources/reference?" + urlencode({"address": ADDRESS})) as response:
+    with session_urlopen(base + "/api/resources/reference?" + urlencode({"address": ADDRESS})) as response:
         reference = json.load(response)
     assert reference["title"] == "设计 plan.md"
     for download in ("", "1"):
-        with urlopen(base + "/api/resources/content?" + urlencode({"address": ADDRESS, "download": download})) as response:
+        with session_urlopen(base + "/api/resources/content?" + urlencode({"address": ADDRESS, "download": download})) as response:
             assert response.status == 200
             assert response.read() == workspace.file.read_bytes()
             # A file a Resident wrote never runs in the Portal origin: not media, so it downloads.
@@ -522,7 +523,7 @@ def test_authenticated_http_reference_content_download_and_rpc(workspace, resour
     assert client.reference(structured, actor=RESIDENT)["file_reference"] == structured
     assert client.read_content_range(structured, actor=RESIDENT, start=0, end=9)[0] == workspace.file.read_bytes()[:10]
     with pytest.raises(HTTPError) as error:
-        urlopen(base + "/api/resources/content?" + urlencode({"address": WORKSPACE, "download": "1"}))
+        session_urlopen(base + "/api/resources/content?" + urlencode({"address": WORKSPACE, "download": "1"}))
     assert error.value.code == 400
     with pytest.raises(PermissionError):
         client.read_content(ADDRESS, actor="bob")
@@ -536,12 +537,12 @@ def test_http_uses_provider_for_media_and_preserves_error_statuses(workspace, re
     base, _client = resource_http
     image = workspace.root / "sample.png"
     image.write_bytes(b"\x89PNG\x00\xff")
-    with urlopen(base + "/api/resources/content?" + urlencode({"address": WORKSPACE + "/file/sample.png", "download": "1"})) as response:
+    with session_urlopen(base + "/api/resources/content?" + urlencode({"address": WORKSPACE + "/file/sample.png", "download": "1"})) as response:
         assert response.read() == b"\x89PNG\x00\xff"
         assert response.headers.get_content_type() == "image/png"
     for suffix, expected in [("/file/missing.md", 404), ("/file/../outside.md", 400)]:
         with pytest.raises(HTTPError) as error:
-            urlopen(base + "/api/resources/content?" + urlencode({"address": WORKSPACE + suffix}))
+            session_urlopen(base + "/api/resources/content?" + urlencode({"address": WORKSPACE + suffix}))
         assert error.value.code == expected
     video = workspace.root / "large.mp4"
     payload = b"0123456789abcdef" * (256 * 1024 + 1)
@@ -549,7 +550,7 @@ def test_http_uses_provider_for_media_and_preserves_error_statuses(workspace, re
     address = WORKSPACE + "/file/large.mp4"
     url = base + "/api/resources/content?" + urlencode({"address": address})
     request = Request(url, headers={"Range": "bytes=7-19"})
-    with urlopen(request) as response:
+    with session_urlopen(request) as response:
         assert response.status == 206
         assert response.headers.get_content_type() == "video/mp4"
         assert response.headers["Accept-Ranges"] == "bytes"
@@ -557,7 +558,7 @@ def test_http_uses_provider_for_media_and_preserves_error_statuses(workspace, re
         assert response.headers["Content-Disposition"] is None
         assert response.read() == payload[7:20]
     try:
-        download_response = urlopen(url + "&download=1")
+        download_response = session_urlopen(url + "&download=1")
     except HTTPError as exc:
         pytest.fail(f"download failed with {exc.code}: {exc.read().decode('utf-8', 'replace')}")
     with download_response as response:
@@ -569,5 +570,5 @@ def test_http_uses_provider_for_media_and_preserves_error_statuses(workspace, re
     store = get_workspace_store()
     store.database.write(lambda c: c.execute(f"DELETE FROM {store.table} WHERE workspace_id=%s", (WORKSPACE,)))
     with pytest.raises(HTTPError) as error:
-        urlopen(base + "/api/resources/reference?" + urlencode({"address": ADDRESS}))
+        session_urlopen(base + "/api/resources/reference?" + urlencode({"address": ADDRESS}))
     assert error.value.code == 404

@@ -2,6 +2,7 @@
 
 :module: workflow.wall
 """
+from tests.support.security_http_support import session_headers, session_resolver
 import asyncio
 import json
 import os
@@ -75,12 +76,12 @@ def test_missing_resource_socket_returns_503_without_stale_success(monkeypatch, 
     from tests.support.portal_asgi_test_support import _request, _response_body
 
     client = ResourceServiceClient(socket_path=tmp_path / "absent.sock", timeout=0.1)
-    monkeypatch.setattr(http_auth, "_check_session", lambda handler: True)
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda handler: "alice")
-    monkeypatch.setattr(asgi.portal, "get_resource_service", lambda: client)
+    monkeypatch.setattr("management_portal.resources.get_resource_service", lambda: client)
     monkeypatch.setattr(web_resources, "get_resource_service", lambda: client)
+    from types import SimpleNamespace
+    app = SimpleNamespace(state=SimpleNamespace(resolve_browser_session=session_resolver("alice")))
     response = asyncio.run(asgi.portal_http(
-        _request("/api/resources/resolve?address=resident_111111111111"),
+        _request("/api/resources/resolve?address=resident_111111111111", headers=session_headers(), app=app),
     ))
     payload = json.loads(asyncio.run(_response_body(response)))
     assert response.status_code == 503

@@ -9,7 +9,8 @@ import hashlib
 import json
 from types import SimpleNamespace
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import Request
+from tests.support.security_http_support import session_urlopen
 
 import pytest
 
@@ -42,7 +43,7 @@ def projection_reader(workspace, resource_http, monkeypatch):
             data=json.dumps({"id": APP, "operation": "read", "arguments": {"address": ADDRESS, **arguments}}).encode(),
             headers={"Content-Type": "application/json"}, method="POST",
         )
-        with urlopen(request, timeout=10) as response:
+        with session_urlopen(request, timeout=10) as response:
             return json.load(response)
 
     return SimpleNamespace(read=read, calls=calls)

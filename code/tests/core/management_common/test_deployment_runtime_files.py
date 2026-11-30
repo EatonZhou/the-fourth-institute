@@ -5,6 +5,7 @@
 :profiles: local.fixture
 :risk: no-external-side-effects
 """
+from tests.support.security_http_support import session_request
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
@@ -97,12 +98,11 @@ def test_status_reports_deployments(paired):
 def test_the_deployment_menu_and_identity_use_deployment_names(paired, monkeypatch):
     """/api/me 与路由偏好接口返回 portal_deployment 与 deployments，不再有 instance 字段"""
     from management_portal.web.http_portal_session import PortalSessionHttp
-    http = PortalSessionHttp(
-        respond=lambda request, status, payload: payload, exception_response=None, read_json=None,
-        session_actor=lambda request: "alice", access=lambda: None, avatar=lambda actor: None,
-        deployment="dev", build_id="b1", preferences=lambda actor: {}, set_preferences=None,
-        conversation_payload=None, workspace_adapter=None)
-    route = http.router_preference(None, None, "alice")
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, payload: payload)
+    monkeypatch.setattr('management_portal.web.http_instance.deployment', lambda: 'dev')
+    monkeypatch.setattr('management_portal.web.http_instance.build_id', lambda: 'b1')
+    http = PortalSessionHttp()
+    route = http.router_preference(session_request('alice'), None, "alice")
     assert route["effective_deployment"] == route["default_deployment"] == "dev"
     assert [item["id"] for item in route["deployments"]] == ["dev"]
     assert not {"instances", "effective_instance", "default_instance"} & set(route)

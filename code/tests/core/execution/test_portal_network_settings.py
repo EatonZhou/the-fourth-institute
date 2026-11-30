@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.security_http_support import session_request
 import importlib
 import json
 from pathlib import Path
@@ -110,17 +111,18 @@ def test_router_listener_uses_manifest_port_and_bind(network):
     assert {'0.0.0.0/0', '::/0'} <= {str(item) for item in networks}
 
 
-def test_admin_http_shows_network_settings_to_administrators_only(network):
+def test_admin_http_shows_network_settings_to_administrators_only(network, monkeypatch):
     from management_portal.web import http_admin
     actor = None
-    admin = http_admin.AdminHttp(respond=lambda request, status, value: (status, value),
-                                session_actor=lambda _: actor, access_payload=lambda _: {},
-                                read_json=lambda _: {}, is_admin=lambda a: a == "admin")
-    assert admin.network_get(None, None, "admin")[0] == 403
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, value: (status, value))
+    monkeypatch.setattr('management_portal.web.http_request_body._read_request_json', lambda _: {})
+    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS.user', lambda a: {"category": "portal_admin" if a == 'admin' else "member"})
+    admin = http_admin.AdminHttp()
+    assert admin.network_get(session_request(actor), None, "admin")[0] == 403
     actor = "ordinary"
-    assert admin.network_get(None, None, "admin")[0] == 403
+    assert admin.network_get(session_request(actor), None, "admin")[0] == 403
     actor = "admin"
-    assert admin.network_get(None, None, None) == (200, network.read_settings())
+    assert admin.network_get(session_request(actor), None, None) == (200, network.read_settings())
     assert any(route.path == "/api/admin/network" and route.method == "POST" for route in admin.routes())
 
 
@@ -171,23 +173,25 @@ def test_proxy_stale_revision_and_failed_replace_keep_previous_values(network, m
     assert not list(network.config_path().parent.glob('.network-*'))
 
 
-def test_network_save_requires_session_admin_and_rejects_other_settings(network):
+def test_network_save_requires_session_admin_and_rejects_other_settings(network, monkeypatch):
     from management_portal.web.http_admin import AdminHttp
     actor = None
     payload = {'proxy': dict.fromkeys(network.PROXY_FIELDS, ''), 'expected_revision': network.read_settings()['revision']}
-    admin = AdminHttp(respond=lambda request, status, value: (status, value), session_actor=lambda _: actor,
-                      access_payload=lambda _: {}, read_json=lambda _: payload, is_admin=lambda a: a == 'admin')
-    assert admin.network_post(None, None, 'admin')[0] == 403
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, value: (status, value))
+    monkeypatch.setattr('management_portal.web.http_request_body._read_request_json', lambda _: payload)
+    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS.user', lambda a: {"category": "portal_admin" if a == 'admin' else "member"})
+    admin = AdminHttp()
+    assert admin.network_post(session_request(actor), None, 'admin')[0] == 403
     actor = 'ordinary'
-    assert admin.network_post(None, None, 'admin')[0] == 403
+    assert admin.network_post(session_request(actor), None, 'admin')[0] == 403
     actor = 'admin'
-    assert admin.network_post(None, None, None)[0] == 200
-    assert admin.network_post(None, None, None)[0] == 409
+    assert admin.network_post(session_request(actor), None, None)[0] == 200
+    assert admin.network_post(session_request(actor), None, None)[0] == 409
     payload = {'access': {'mode': 'remote'}}
-    assert admin.network_post(None, None, None)[0] == 400
+    assert admin.network_post(session_request(actor), None, None)[0] == 400
     payload = {'proxy': dict(http='http://private:password@', https='', all='', no_proxy=''),
                'expected_revision': network.read_settings()['revision']}
-    status, error = admin.network_post(None, None, None)
+    status, error = admin.network_post(session_request(actor), None, None)
     assert status == 400 and 'password' not in error['error']
 
 

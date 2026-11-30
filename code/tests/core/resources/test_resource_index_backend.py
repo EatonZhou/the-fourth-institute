@@ -4,6 +4,8 @@
 :feature: workbench
 """
 from __future__ import annotations
+from tests.support.security_http_support import session_handler, session_urlopen
+from management_portal import resources as resources_api
 from tests.support.resource_index_backend_test_support import _record
 from tests.support.runtime_configuration_support import configure_runtime, configure_option, configured_runtime, configured_option, configure_instance_name
 
@@ -1169,7 +1171,7 @@ class _QuietHandler(serve_management_portal.Handler):
 
 def test_resource_index_http_query_get_refresh_and_status_routes() -> None:
     """资源索引 HTTP 路由传递查询、刷新和状态参数"""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _QuietHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, "alice"))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -1184,10 +1186,10 @@ def test_resource_index_http_query_get_refresh_and_status_routes() -> None:
     resource_service.status.return_value = {"schema": resource_index_store.SCHEMA, "resource_count": 1, "resource_types": ["paper", "resident"]}
     try:
         with (
-            mock.patch.object(http_auth, "_check_session", return_value=True),
-            mock.patch.object(http_auth, "_get_session_username", return_value="alice"),
+
+
             mock.patch.object(
-                serve_management_portal,
+                resources_api,
                 "get_resource_service",
                 return_value=resource_service,
             ),
@@ -1197,7 +1199,7 @@ def test_resource_index_http_query_get_refresh_and_status_routes() -> None:
                 return_value=resource_service,
             ),
         ):
-            with urllib.request.urlopen(
+            with session_urlopen(
                 f"{base}/api/resource-index/query?q=robot&facet=paper&attribute.year=2026&limit=7"
             ) as response:
                 assert json.load(response) == query_payload
@@ -1208,13 +1210,13 @@ def test_resource_index_http_query_get_refresh_and_status_routes() -> None:
             assert resource_service.query.call_args.kwargs["attribute_filters"] == {"year": ["2026"]}
             assert resource_service.query.call_args.kwargs["limit"] == 7
 
-            with urllib.request.urlopen(
+            with session_urlopen(
                 f"{base}/api/resource-index/suggest?q=robot&limit=7&resource_type=paper"
             ) as response:
                 assert json.load(response) == {"resources": [resource_payload]}
             resource_service.suggest.assert_called_once_with(actor="alice", q="robot", limit=7, resource_type="paper")
 
-            with urllib.request.urlopen(
+            with session_urlopen(
                 f"{base}/api/resource-index/resources/paper_0123456789ab"
             ) as response:
                 assert json.load(response)["resource_id"] == "paper_0123456789ab"
@@ -1226,12 +1228,12 @@ def test_resource_index_http_query_get_refresh_and_status_routes() -> None:
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(request) as response:
+            with session_urlopen(request) as response:
                 assert response.status == 202
             resource_service.refresh.assert_called_once()
             assert resource_service.refresh.call_args.kwargs["adapters"] == ["paper"]
 
-            with urllib.request.urlopen(f"{base}/api/resource-index/status") as response:
+            with session_urlopen(f"{base}/api/resource-index/status") as response:
                 status = json.load(response)
                 assert status["resource_count"] == 1
                 assert status["resource_types"] == ["paper", "resident"]

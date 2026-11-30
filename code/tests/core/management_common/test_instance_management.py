@@ -5,6 +5,7 @@
 :profiles: local.fixture
 :risk: no-external-side-effects
 """
+from tests.support.security_http_support import session_request
 import json
 import os
 from pathlib import Path
@@ -182,20 +183,20 @@ class InstanceAuthorizationTests(unittest.TestCase):
         from management_portal.web.http_admin import AdminHttp
         self.admin = False
         self.payload = {"name": "one", "action": "start"}
-        self.http = AdminHttp(respond=lambda _, status, body: (status, body),
-                              session_actor=lambda _: "member",
-                              access_payload=Mock(), read_json=lambda _: self.payload,
-                              is_admin=lambda _: self.admin)
+        self.enterContext(patch('management_portal.web.http_responses._serve_json', lambda _, status, body: (status, body)))
+        self.enterContext(patch('management_portal.web.http_request_body._read_request_json', lambda _: self.payload))
+        self.enterContext(patch('management_portal.web.web_accounts._PORTAL_ACCESS.user', lambda _: {"category": "portal_admin" if self.admin else "member"}))
+        self.http = AdminHttp()
 
     def test_admin_gate_applies_to_reads_and_mutations(self):
         """安装与实例回归：admin gate applies to reads and mutations。"""
         with patch.object(instance_control_jobs, "command") as command:
-            self.assertEqual(self.http.instances_get(None, None, None)[0], 403)
-            self.assertEqual(self.http.instances_post(None, None, None)[0], 403)
+            self.assertEqual(self.http.instances_get(session_request("member"), None, None)[0], 403)
+            self.assertEqual(self.http.instances_post(session_request("member"), None, None)[0], 403)
             command.assert_not_called()
         self.admin = True
         with patch.object(instance_control_jobs, "command", return_value={"operation": {"status": "queued"}}) as command:
-            self.assertEqual(self.http.instances_post(None, None, None)[0], 202)
+            self.assertEqual(self.http.instances_post(session_request("member"), None, None)[0], 202)
             command.assert_called_once_with("start", name="one")
 
     def test_no_arbitrary_commands_or_paths(self):
@@ -205,7 +206,7 @@ class InstanceAuthorizationTests(unittest.TestCase):
             for payload in ({**self.payload, "root": "/other"}, {"name": "one", "action": "cleanup"},
                             {"name": [], "action": "start"}, []):
                 self.payload = payload
-                self.assertEqual(self.http.instances_post(None, None, None)[0], 400)
+                self.assertEqual(self.http.instances_post(session_request("member"), None, None)[0], 400)
             command.assert_not_called()
 
 

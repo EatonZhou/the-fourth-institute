@@ -1,6 +1,8 @@
 """:module: resource.identity"""
 from __future__ import annotations
 
+from tests.support.security_http_support import session_handler, session_urlopen
+from management_portal import resources as resources_api
 from management_portal.features.paper.resource_index import PaperManifestAdapter, PaperReviewAdapter
 from management_portal.features.article import registry as article_registry
 
@@ -209,7 +211,7 @@ class ResourceResolverPortalTests(unittest.TestCase):
             "target_kind": "file",
             "exists": True,
         }
-        server = ThreadingHTTPServer(("127.0.0.1", 0), _QuietHandler)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, "alice"))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -233,10 +235,10 @@ class ResourceResolverPortalTests(unittest.TestCase):
         }
         try:
             with (
-                mock.patch.object(http_auth, "_check_session", return_value=True),
-                mock.patch.object(http_auth, "_get_session_username", return_value="alice"),
+
+
                 mock.patch.object(
-                    serve_management_portal,
+                    resources_api,
                     "get_resource_service",
                     return_value=resource_service,
                 ),
@@ -246,62 +248,62 @@ class ResourceResolverPortalTests(unittest.TestCase):
                     return_value=resource_service,
                 ),
             ):
-                with urllib.request.urlopen(
+                with session_urlopen(
                     f"{base}/api/resources/resolve?address=repo_0123456789ab%2Ffile%2FREADME.md"
                 ) as response:
                     self.assertEqual(response.status, 200)
                     self.assertEqual(json.load(response)["root_id"], "repo_0123456789ab")
-                with urllib.request.urlopen(
+                with session_urlopen(
                     f"{base}/api/resources/content?address=repo_0123456789ab%2Ffile%2FREADME.md"
                 ) as response:
                     self.assertEqual(response.headers.get_content_type(), "text/markdown")
                     self.assertEqual(response.read(), b"# Repo\n")
-                with urllib.request.urlopen(f"{base}/r/repo_0123456789ab") as response:
+                with session_urlopen(f"{base}/r/repo_0123456789ab") as response:
                     self.assertEqual(response.status, 200)
                     self.assertIn(
                         "/resource/repo?item=repo_0123456789ab",
                         response.geturl(),
                     )
                     self.assertIn(b"repoWorkspace", response.read())
-                with urllib.request.urlopen(f"{base}/repo_0123456789ab/file/README.md") as response:
+                with session_urlopen(f"{base}/repo_0123456789ab/file/README.md") as response:
                     self.assertEqual(response.status, 200)
                     self.assertIn(
                         "/api/resources/content?address=repo_0123456789ab%2Ffile%2FREADME.md",
                         response.geturl(),
                     )
                     self.assertEqual(response.read(), b"# Repo\n")
-                with urllib.request.urlopen(f"{base}/article_0123456789ab") as response:
+                with session_urlopen(f"{base}/article_0123456789ab") as response:
                     self.assertEqual(response.status, 200)
                     self.assertIn(
                         "/resource/article?item=article_0123456789ab",
                         response.geturl(),
                     )
-                with urllib.request.urlopen(f"{base}/paper_0123456789ab") as response:
+                with session_urlopen(f"{base}/paper_0123456789ab") as response:
                     self.assertEqual(response.status, 200)
                     self.assertIn(
                         "/paper?paper=paper_0123456789ab",
                         response.geturl(),
                     )
-                with urllib.request.urlopen(f"{base}/resident_0123456789ab") as response:
+                with session_urlopen(f"{base}/resident_0123456789ab") as response:
                     self.assertEqual(response.status, 200)
                     self.assertIn(
                         "/lineage?resident=resident_0123456789ab",
                         response.geturl(),
                     )
-                with urllib.request.urlopen(f"{base}/lineage_0123456789ab") as response:
+                with session_urlopen(f"{base}/lineage_0123456789ab") as response:
                     self.assertEqual(response.status, 200)
                     self.assertIn(
                         "/lineage?lineage=lineage_0123456789ab",
                         response.geturl(),
                     )
                 # Workspaces open in the Lineage workbench since the WorkspaceStore refactor.
-                with urllib.request.urlopen(f"{base}/workspace_0123456789ab") as response:
+                with session_urlopen(f"{base}/workspace_0123456789ab") as response:
                     self.assertEqual(response.status, 200)
                     self.assertIn(
                         "/lineage?workspace=workspace_0123456789ab",
                         response.geturl(),
                     )
-                with urllib.request.urlopen(f"{base}/device_0123456789ab") as response:
+                with session_urlopen(f"{base}/device_0123456789ab") as response:
                     self.assertEqual(response.status, 200)
                     self.assertIn(
                         "/resource/device?item=device_0123456789ab",
@@ -334,7 +336,7 @@ class ResourceResolverPortalTests(unittest.TestCase):
                 "exists": True,
             }
             resource_service.open_content.return_value = resource_service.resolve.return_value
-            server = ThreadingHTTPServer(("127.0.0.1", 0), serve_management_portal.Handler)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(serve_management_portal.Handler, "alice"))
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -345,10 +347,10 @@ class ResourceResolverPortalTests(unittest.TestCase):
             )
             try:
                 with (
-                    mock.patch.object(http_auth, "_check_session", return_value=True),
-                    mock.patch.object(http_auth, "_get_session_username", return_value="alice"),
+
+
                     mock.patch.object(
-                        serve_management_portal,
+                        resources_api,
                         "get_resource_service",
                         return_value=resource_service,
                     ),
@@ -358,7 +360,7 @@ class ResourceResolverPortalTests(unittest.TestCase):
                         return_value=resource_service,
                     ),
                 ):
-                    with urllib.request.urlopen(request) as response:
+                    with session_urlopen(request) as response:
                         self.assertEqual(response.status, 206)
                         self.assertEqual(response.headers.get_content_type(), "application/pdf")
                         self.assertEqual(response.headers.get("Accept-Ranges"), "bytes")
@@ -388,7 +390,7 @@ class ResourceResolverPortalTests(unittest.TestCase):
                 "exists": True,
             }
             resource_service.open_content.return_value = resource_service.resolve.return_value
-            server = ThreadingHTTPServer(("127.0.0.1", 0), serve_management_portal.Handler)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(serve_management_portal.Handler, "alice"))
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -405,10 +407,10 @@ class ResourceResolverPortalTests(unittest.TestCase):
 
             try:
                 with (
-                    mock.patch.object(http_auth, "_check_session", return_value=True),
-                    mock.patch.object(http_auth, "_get_session_username", return_value="alice"),
+
+
                     mock.patch.object(
-                        serve_management_portal,
+                        resources_api,
                         "get_resource_service",
                         return_value=resource_service,
                     ),
@@ -418,24 +420,24 @@ class ResourceResolverPortalTests(unittest.TestCase):
                         return_value=resource_service,
                     ),
                 ):
-                    with urllib.request.urlopen(request("bytes=4-")) as response:
+                    with session_urlopen(request("bytes=4-")) as response:
                         self.assertEqual(response.status, 206)
                         self.assertEqual(response.headers.get_content_type(), "video/mp4")
                         self.assertEqual(response.headers.get("Content-Range"), "bytes 4-9/10")
                         self.assertEqual(response.read(), b"456789")
 
-                    with urllib.request.urlopen(request("bytes=-3")) as response:
+                    with session_urlopen(request("bytes=-3")) as response:
                         self.assertEqual(response.status, 206)
                         self.assertEqual(response.headers.get("Content-Range"), "bytes 7-9/10")
                         self.assertEqual(response.read(), b"789")
 
-                    with urllib.request.urlopen(request("bytes=4-", if_range='"stale"')) as response:
+                    with session_urlopen(request("bytes=4-", if_range='"stale"')) as response:
                         self.assertEqual(response.status, 200)
                         self.assertIsNone(response.headers.get("Content-Range"))
                         self.assertEqual(response.read(), b"0123456789")
 
                     with self.assertRaises(urllib.error.HTTPError) as range_error:
-                        urllib.request.urlopen(request("bytes=20-"))
+                        session_urlopen(request("bytes=20-"))
                     self.assertEqual(range_error.exception.code, 416)
                     self.assertEqual(range_error.exception.headers.get("Content-Range"), "bytes */10")
                     self.assertEqual(range_error.exception.headers.get("Accept-Ranges"), "bytes")

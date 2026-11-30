@@ -3,7 +3,7 @@
 from urllib.parse import parse_qs, unquote
 
 from management_portal.resources import get_resource_service
-from management_portal.web import http_responses, web_resources
+from management_portal.web import http_auth, http_responses, web_resources
 from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition
 
 
@@ -45,9 +45,9 @@ def legacy_address(request, parsed, actor):
     return _redirect_address(request, address, actor)
 
 
-def routes(principal_route):
+def routes():
     return (
-        principal_route("GET", "/r/", _shortlink, "portal-pages-get", match="prefix"),
+        http_auth._principal_route("GET", "/r/", _shortlink, "portal-pages-get", match="prefix"),
         *(RouteDefinition("GET", path, _resource_page, "portal-pages-get", page=True)
           for path in ("/resource", "/resource/", "/resource.html")),
     )

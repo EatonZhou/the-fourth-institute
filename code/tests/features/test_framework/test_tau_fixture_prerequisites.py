@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.security_http_support import session_request
 from copy import deepcopy
 from unittest.mock import Mock
 import json
@@ -70,12 +71,12 @@ def test_negative_access_fixture_uses_existing_protected_route(permissions, monk
     from management_portal.permission_system.categories import accounts
     permissions.users('test-actor')
     responses = []
-    handler = AdminHttp(respond=lambda request, status, body: responses.append((status, body)),
-        session_actor=lambda _: 'test-actor', access_payload=None, read_json=None,
-        is_admin=lambda actor: accounts().user(actor).get('category') == 'portal_admin')
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, body: responses.append((status, body)))
+    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS', accounts())
+    handler = AdminHttp()
     monkeypatch.setattr(portal_network, 'read_settings', lambda: pytest.fail('private network read before denial'))
     route = next(r for r in handler.routes() if r.method == 'GET' and r.path == '/api/admin/network')
-    route.handler(object(), None, 'test-actor')
+    route.handler(session_request('test-actor'), None, 'test-actor')
     assert responses == [(403, {'error': 'Portal administrator account required'})]
 
 

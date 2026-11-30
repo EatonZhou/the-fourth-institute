@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from management_portal.web import http_agent_workbench
 from io import BytesIO
 from types import SimpleNamespace
 from unittest import mock
@@ -77,11 +78,6 @@ def test_workbench_link_file_permission_denial_is_fixed_403_contracts(monkeypatc
                     ),
                 ),
             )
-            monkeypatch.setattr(
-                http_auth,
-                "_get_session_username",
-                lambda _handler: "[SECURITY-TEST:run_20260825_first_batch50_extension]owner",
-            )
             handler = _ResponseHarness()
 
             serve_management_portal._AGENT_WORKBENCH_HTTP.get_link_file(handler, urlparse('/api/agent-workbench/link-file?path=controlled.txt'), '')
@@ -104,14 +100,9 @@ def test_workbench_link_file_permission_denial_is_fixed_403_contracts(monkeypatc
                 ),
             )
             monkeypatch.setattr(
-                serve_management_portal,
+                http_agent_workbench,
                 "knowledge_backend",
                 SimpleNamespace(item_metadata_for_path=metadata),
-            )
-            monkeypatch.setattr(
-                http_auth,
-                "_get_session_username",
-                lambda _handler: "test-actor",
             )
             handler = _ResponseHarness()
 
@@ -128,11 +119,6 @@ def test_workbench_link_file_permission_denial_is_fixed_403_contracts(monkeypatc
                 web_clients,
                 "workspace_api",
                 SimpleNamespace(resolve_workspace_link_file_path=resolver),
-            )
-            monkeypatch.setattr(
-                http_auth,
-                "_get_session_username",
-                lambda _handler: "[SECURITY-TEST:run_20260825_first_batch50_extension]owner",
             )
             monkeypatch.setattr(http_files, "_serve_media_file", serve_media)
             monkeypatch.setattr(http_files, "_serve_download_file", serve_download)
@@ -154,11 +140,6 @@ def test_workbench_link_file_permission_denial_is_fixed_403_contracts(monkeypatc
                         side_effect=PermissionError("controlled denial")
                     ),
                 ),
-            )
-            monkeypatch.setattr(
-                http_auth,
-                "_get_session_username",
-                lambda _handler: "sample_admin",
             )
             handler = _ResponseHarness()
 

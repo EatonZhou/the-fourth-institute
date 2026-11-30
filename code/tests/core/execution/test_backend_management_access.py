@@ -1,6 +1,7 @@
 """
 :module: platform.core
 """
+from tests.support.security_http_support import session_request
 from types import SimpleNamespace
 import pytest
 
@@ -67,13 +68,15 @@ def test_backend_viewer_identity_exposes_read_flags_without_management_write(mon
     monkeypatch.setattr(permission_system, "allows", lambda actor, instruction, arguments=None: instruction in permitted)
     monkeypatch.setattr(permission_system, "user_category", lambda actor: "member")
     monkeypatch.setattr(permission_system, "mode", lambda: "par")
-    http = PortalSessionHttp(
-        respond=lambda request, status, payload: payload, exception_response=None, read_json=None,
-        session_actor=lambda request: "backend_viewer", access=lambda: SimpleNamespace(user=lambda actor: {}),
-        avatar=lambda actor: None, deployment="dev", build_id="",
-        preferences=lambda actor: {}, set_preferences=None, conversation_payload=None, workspace_adapter=None,
-    )
-    flags = http.me(None, None, "")["access"]["allows"]
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, payload: payload)
+    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS', SimpleNamespace(user=lambda actor: {}))
+    monkeypatch.setattr('management_portal.identity.user_avatar.get_user_avatar', lambda actor: None)
+    monkeypatch.setattr('management_portal.web.http_instance.deployment', lambda: 'dev')
+    monkeypatch.setattr('management_portal.web.http_instance.build_id', lambda: '')
+    monkeypatch.setattr('management_portal.web.user_preferences._portal_user_preferences', lambda actor: {})
+    monkeypatch.setattr("management_portal.web.personal_ama.provision_session", lambda actor: None)
+    http = PortalSessionHttp()
+    flags = http.me(session_request('backend_viewer'), None, "")["access"]["allows"]
     assert flags["ListProviders"] is True
     assert flags["ListProviderAccounts"] is True
     assert flags["UpdateProviderAccount"] is False

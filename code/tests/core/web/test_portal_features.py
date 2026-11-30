@@ -1,4 +1,5 @@
 "Features a Portal package may leave out (management_portal/features/registry.py, decision_15aab18c0ab3).\n\nCore code reaches a feature's part in a shared action only through the\nfeature declarations; a feature whose modules are not installed contributes\nnothing and the rest of the Portal goes on without it.\n\n:module: platform.core\n"
+from tests.support.security_http_support import session_request
 import json
 import logging
 import sys
@@ -306,16 +307,18 @@ def test_telepus_management_access_flags_follow_feature_installation(features, m
     monkeypatch.setattr(permission_system, "allows", lambda _actor, _name, _args=None: True)
     monkeypatch.setattr(permission_system, "user_category", lambda _actor: "portal_admin")
     monkeypatch.setattr(permission_system, "mode", lambda: "open")
-    session = PortalSessionHttp(
-        respond=lambda _request, _status, payload: payload, exception_response=None, read_json=None,
-        session_actor=lambda _request: "alice", access=lambda: SimpleNamespace(user=lambda _actor: {"status": "active"}),
-        avatar=lambda _actor: "", deployment="dev", build_id="test",
-        preferences=lambda _actor: {}, set_preferences=None, conversation_payload=None, workspace_adapter=None,
-    )
-    installed = session.me(None, None, None)["access"]["allows"]
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda _request, _status, payload: payload)
+    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS', SimpleNamespace(user=lambda _actor: {'status': 'active'}))
+    monkeypatch.setattr('management_portal.identity.user_avatar.get_user_avatar', lambda _actor: '')
+    monkeypatch.setattr('management_portal.web.http_instance.deployment', lambda: 'dev')
+    monkeypatch.setattr('management_portal.web.http_instance.build_id', lambda: 'test')
+    monkeypatch.setattr('management_portal.web.user_preferences._portal_user_preferences', lambda _actor: {})
+    monkeypatch.setattr("management_portal.web.personal_ama.provision_session", lambda actor: None)
+    session = PortalSessionHttp()
+    installed = session.me(session_request('alice'), None, None)["access"]["allows"]
     assert installed["GetTelepusStatus"] and installed["SetTelepusEnabled"]
     features()
-    absent = session.me(None, None, None)["access"]["allows"]
+    absent = session.me(session_request('alice'), None, None)["access"]["allows"]
     assert "GetTelepusStatus" not in absent and "SetTelepusEnabled" not in absent
 
 

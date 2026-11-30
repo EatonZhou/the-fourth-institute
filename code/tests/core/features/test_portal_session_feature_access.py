@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.security_http_support import session_request
 from types import SimpleNamespace
 
 import pytest
@@ -32,16 +33,16 @@ def test_me_does_not_import_tool_implementations(monkeypatch, installed):
     monkeypatch.setattr(permission_system, "allows", allows)
     monkeypatch.setattr(permission_system, "user_category", lambda actor: "member")
     monkeypatch.setattr(permission_system, "mode", lambda: "par")
-    session = PortalSessionHttp(
-        respond=lambda request, status, payload: (status, payload),
-        exception_response=None, read_json=None, session_actor=lambda request: "alice",
-        access=lambda: SimpleNamespace(user=lambda actor: {"status": "active"}),
-        avatar=lambda actor: "", deployment="dev", build_id="test",
-        preferences=lambda actor: {}, set_preferences=None,
-        conversation_payload=None, workspace_adapter=None,
-    )
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, payload: (status, payload))
+    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS', SimpleNamespace(user=lambda actor: {'status': 'active'}))
+    monkeypatch.setattr('management_portal.identity.user_avatar.get_user_avatar', lambda actor: '')
+    monkeypatch.setattr('management_portal.web.http_instance.deployment', lambda: 'dev')
+    monkeypatch.setattr('management_portal.web.http_instance.build_id', lambda: 'test')
+    monkeypatch.setattr('management_portal.web.user_preferences._portal_user_preferences', lambda actor: {})
+    monkeypatch.setattr("management_portal.web.personal_ama.provision_session", lambda actor: None)
+    session = PortalSessionHttp()
     try:
-        status, payload = session.me(None, None, None)
+        status, payload = session.me(session_request('alice'), None, None)
         assert status == 200 and payload["username"] == "alice"
         flags = payload["access"]["allows"]
         if installed:

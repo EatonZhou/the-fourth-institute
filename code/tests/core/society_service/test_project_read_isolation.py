@@ -2,6 +2,7 @@
 
 :module: resource.index-search
 """
+from tests.support.security_http_support import session_handler, session_urlopen
 from types import SimpleNamespace
 import json
 import threading
@@ -47,18 +48,16 @@ def resources(restricted):
 def test_http_catalog_and_suggestions_hide_denied_projects_and_knowledge(resources, monkeypatch):
     """实际 HTTP 列表与联想在分页前隐藏被拒绝项目及知识资源"""
     from management_portal.web import serve_management_portal as portal
-    monkeypatch.setattr(portal._RESOURCE_HTTP, "resource_service", lambda: resources)
+    monkeypatch.setattr('management_portal.resources.get_resource_service', lambda: resources)
     from management_portal.web import http_auth
 
-    monkeypatch.setattr(http_auth, "_check_session", lambda request: True)
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda request: "intern")
-    server = ThreadingHTTPServer(("127.0.0.1", 0), portal.Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(portal.Handler, "intern"))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
         base = f"http://127.0.0.1:{server.server_address[1]}"
         for path in ("/api/resource-index/query?limit=1", "/api/resource-index/suggest?q=Hidden"):
-            with urlopen(base + path, timeout=5) as response:
+            with session_urlopen(base + path, timeout=5) as response:
                 assert response.status == 200
                 result = json.load(response)
             assert {row["resource_id"] for row in result["resources"]} == ({"Allowed"} if "query" in path else set())

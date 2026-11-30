@@ -8,6 +8,7 @@
 :feature: workbench
 """
 from __future__ import annotations
+from tests.support.security_http_support import session_request
 from tests.support.wall_test_support import wall_project
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
@@ -1666,17 +1667,18 @@ def test_wall_scheduling_admin_endpoint_checks_identity_and_payload(monkeypatch)
     monkeypatch.setattr(wall, 'scheduling_status', lambda: {'enabled': True})
     changed = []
     monkeypatch.setattr(wall, 'set_scheduling_enabled', lambda enabled: changed.append(enabled) or {'enabled': enabled})
-    admin = AdminHttp(respond=lambda _request, status, result: (status, result),
-                      session_actor=lambda _request: actor[0], access_payload=lambda _actor: {},
-                      read_json=lambda _request: payload[0], is_admin=lambda value: value == 'admin')
-    assert admin.wall_scheduling_get(None, None, None)[0] == 403
-    assert admin.wall_scheduling_post(None, None, None)[0] == 403
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda _request, status, result: (status, result))
+    monkeypatch.setattr('management_portal.web.http_request_body._read_request_json', lambda _request: payload[0])
+    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS.user', lambda value: {"category": "portal_admin" if value == 'admin' else "member"})
+    admin = AdminHttp()
+    assert admin.wall_scheduling_get(session_request(actor[0]), None, None)[0] == 403
+    assert admin.wall_scheduling_post(session_request(actor[0]), None, None)[0] == 403
     actor[0] = 'admin'
-    assert admin.wall_scheduling_get(None, None, None) == (200, {'enabled': True})
+    assert admin.wall_scheduling_get(session_request(actor[0]), None, None) == (200, {'enabled': True})
     payload[0] = {'enabled': False, 'unexpected': 1}
-    assert admin.wall_scheduling_post(None, None, None)[0] == 400
+    assert admin.wall_scheduling_post(session_request(actor[0]), None, None)[0] == 400
     payload[0] = {'enabled': False}
-    assert admin.wall_scheduling_post(None, None, None) == (200, {'enabled': False})
+    assert admin.wall_scheduling_post(session_request(actor[0]), None, None) == (200, {'enabled': False})
     assert changed == [False]
 
 

@@ -4,6 +4,7 @@
 
 :feature: workbench
 """
+from tests.support.security_http_support import session_handler, session_headers
 import asyncio
 import json
 from types import SimpleNamespace
@@ -32,8 +33,6 @@ class NoRedirect(HTTPRedirectHandler):
 @pytest.fixture
 def browser_http(monkeypatch):
     state = SimpleNamespace(enabled=True, member=True, readable=True)
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda request:
-                        "viewer" if request.headers.get("Cookie") == "fixture=user" else None)
     monkeypatch.setattr(http_auth.agent_token_auth, "authenticate_bearer_token", lambda token, **kwargs:
                         {"agent_id": RESIDENT} if state.enabled and token == "fixture-resident" else None)
 
@@ -62,18 +61,18 @@ def browser_http(monkeypatch):
     monkeypatch.setattr(permission_system, "allows", lambda *a, **kw: False)
     monkeypatch.setattr(permission_system, "user_category", lambda *a: "member")
     monkeypatch.setattr(permission_system, "mode", lambda: "enabled")
-    monkeypatch.setattr(portal._PORTAL_SESSION_HTTP, "avatar", lambda actor: {})
+    monkeypatch.setattr('management_portal.identity.user_avatar.get_user_avatar', lambda actor: {})
 
     def provision(actor):
         assert actor == "viewer", "Resident must not provision a human AMA"
 
-    monkeypatch.setattr(portal._PORTAL_SESSION_HTTP, "session_opened", provision)
+    monkeypatch.setattr('management_portal.web.personal_ama.provision_session', provision)
 
     class QuietHandler(portal.Handler):
         def log_message(self, *_args):
             pass
 
-    with server(QuietHandler) as instance:
+    with server(session_handler(QuietHandler, "viewer")) as instance:
         origin = f"http://127.0.0.1:{instance.server_port}"
 
         def request(path, *, headers=None, payload=None):
@@ -119,15 +118,15 @@ def test_native_script_and_chat_dependencies_preserve_identity(browser_http, mon
     status, body, _ = browser_http.request("/static/portal_workbench_context.js")
     assert status == 200 and "PortalWorkbenchContext" in body
     assert browser_http.request("/static/portal_workbench_context.js", headers={"Authorization": "Bearer invalid"})[0] == 401
-    monkeypatch.setattr(portal._LINEAGE_HTTP, "lineage", lambda: SimpleNamespace(list_lineages=lambda actor: {"actor": actor}))
+    monkeypatch.setattr('management_portal.web.web_clients.lineage_domain', SimpleNamespace(list_lineages=lambda actor: {"actor": actor}))
     assert browser_http.request("/lineage/api/lineages")[1] == {"actor": RESIDENT}
-    monkeypatch.setattr(portal._AGENT_WORKBENCH_HTTP, "resident_api", lambda: SimpleNamespace(
+    monkeypatch.setattr('management_portal.web.web_clients.resident_api', SimpleNamespace(
         get_resident_session_projection=lambda target, actor: {"target": target, "actor": actor}))
-    monkeypatch.setattr(portal._AGENT_WORKBENCH_HTTP, "resident_chat_projection", lambda: SimpleNamespace(
+    monkeypatch.setattr('management_portal.web.http_agent_workbench.resident_chat_projection', SimpleNamespace(
         project_session=lambda result, actor: {**result, "viewer": actor}))
     assert browser_http.request(f"/api/agent-workbench/residents/projection?id={RESIDENT}")[1] == {
         "target": RESIDENT, "actor": RESIDENT, "viewer": RESIDENT}
-    monkeypatch.setattr(portal._RESOURCE_HTTP, "reference_payload", lambda address, actor: {"address": address, "viewer": actor})
+    monkeypatch.setattr('management_portal.web.web_resources._resource_reference_payload', lambda address, actor: {"address": address, "viewer": actor})
     assert browser_http.request(f"/api/resources/reference?address={WORKBENCH}")[1] == {
         "address": WORKBENCH, "viewer": RESIDENT}
 
@@ -140,7 +139,7 @@ def test_chat_restart_options_use_resident_identity_and_keep_target_acl(browser_
             raise PermissionError("Resident management denied")
         return {"resident_id": target, "viewer": actor, "strategies": []}
 
-    monkeypatch.setattr(portal._AGENT_WORKBENCH_HTTP, "resident_api", lambda: SimpleNamespace(
+    monkeypatch.setattr('management_portal.web.web_clients.resident_api', SimpleNamespace(
         get_resident_restart_options=options))
     path = f"/api/agent-workbench/residents/session-restart-options?id={RESIDENT}"
     status, body, headers = browser_http.request(path)
@@ -157,10 +156,10 @@ def test_chat_restart_options_use_resident_identity_and_keep_target_acl(browser_
     ({"X-Portal-Lineage-ID": ""}, 403),
 ])
 def test_chat_restart_options_reject_invalid_principal(browser_http, monkeypatch, headers, status):
-    def unexpected_access():
+    def unexpected_access(*args):
         pytest.fail("Invalid principal reached restart options")
 
-    monkeypatch.setattr(portal._AGENT_WORKBENCH_HTTP, "resident_api", unexpected_access)
+    monkeypatch.setattr('management_portal.web.web_clients.resident_api', SimpleNamespace(get_resident_restart_options=unexpected_access))
     path = f"/api/agent-workbench/residents/session-restart-options?id={RESIDENT}"
     assert browser_http.request(path, headers=headers)[0] == status
 
@@ -194,10 +193,10 @@ def test_identity_and_preferences_use_resident_without_human_provisioning(browse
 
 
 def test_user_cookie_priority_origin_check_and_private_account_routes(browser_http):
-    status, body, _ = browser_http.request(f"/api/workbenches/detail?id={WORKBENCH}", headers={"Cookie": "fixture=user"})
+    status, body, _ = browser_http.request(f"/api/workbenches/detail?id={WORKBENCH}", headers={**session_headers()})
     assert status == 200 and body["observed_actor"] == "viewer"
     status, _, _ = browser_http.request("/api/workbenches/state", headers={
-        "Cookie": "fixture=user", "Origin": "https://other.example"}, payload={"id": WORKBENCH})
+        **session_headers(), "Origin": "https://other.example"}, payload={"id": WORKBENCH})
     assert status == 403
     assert browser_http.request("/api/account/security")[0] == 401
 

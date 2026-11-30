@@ -1,55 +1,54 @@
 #!/usr/bin/env python3
 """Portal Web's HTTP shell: the request handler and the route table.
 
-The shell wires each area's HTTP adapter (``http_*.py``) to the request,
-response, identity and state modules, assembles the route table from the
-adapters' ``routes``, the installed features' ``web.routes`` and its own
-fallbacks, and dispatches each request through it: public routes, then the
+The shell assembles the route table from each area's HTTP adapter,
+the installed features' ``web.routes`` and its own fallbacks. It dispatches
+each request through the public routes, then the
 routes Users and Residents both call, then the session gate and the
 protected routes.
 """
 from __future__ import annotations
-
-from management_common.feature_contributions import contribution, contributions
 
 import sys
 from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse
 
-import knowledge_board_lan.knowledge_backend as knowledge_backend
-from management_portal.web import http_auth, http_documents, http_files, http_instance, http_overview, http_request_body, http_responses, http_sign_in, http_static_files, http_user_enrollment, http_user_guide, knowledge_item_chat_backend, local_terminal_backend, user_preferences, web_accounts, web_clients, web_inbox, web_resources; from management_portal.resources import knowledge_archive_backend, resource_views; from management_portal.society_service.shared import principal_backpack; from management_portal.web.views import resident_chat_projection, resident_recommendation_backend, resident_sidebar_backend, resident_workspace_adapter; from management_portal.identity import user_avatar
+from management_common.feature_contributions import contribution, contributions
+from management_portal.web import (
+    http_agent_status,
+    http_auth,
+    http_overview,
+    http_portal_pages,
+    http_public_pages,
+    http_request_body,
+    http_resource_navigation,
+    http_responses,
+    http_static_files,
+    http_user_enrollment,
+    http_user_guide,
+)
 from management_portal.web.http_account import AccountHttp
-from management_portal.web.views import account_avatars
 from management_portal.web.http_admin import AdminHttp
-from management_portal.web import http_agent_status
 from management_portal.web.http_agent_workbench import AgentWorkbenchHttp
 from management_portal.web.http_knowledge import KnowledgeHttp
 from management_portal.web.http_lineage import LineageHttp
-from management_portal.web import http_portal_pages
 from management_portal.web.http_portal_session import PortalSessionHttp
 from management_portal.web.http_principal_backpack import PrincipalBackpackHttp
 from management_portal.web.http_public_auth import PublicAuthHttp
-from management_portal.web import http_public_pages, http_resource_navigation
 from management_portal.web.http_resources import ResourceHttp
-from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition, RouteDispatcher
+from management_portal.web.http_routes import (
+    ROUTE_NOT_FOUND,
+    RouteDefinition,
+    RouteDispatcher,
+)
 from management_portal.web.http_script_runs import ScriptRunHttp
 from management_portal.web.http_skills import SkillsHttp
 from management_portal.web.http_terminal import TerminalHttp
 from management_portal.web.http_ui_state import UiStateHttp
-from management_portal.web.views.resident_discovery_client import ResidentDiscoveryClient
-from management_portal.resources import get_resource_service
-from management_portal.society_service import SocietyServiceUnavailable, workspace_contracts
-from management_portal.watchboards import service as watchboard_applications
 
 
 ROOT = Path(__file__).resolve().parent
-
-
-def _resident_sidebar_snapshot(
-    actor: str,
-) -> dict:
-    return resident_sidebar_backend.cached_snapshot(actor)
 
 
 def _route_workbenches_get(request, parsed, actor: str):
@@ -92,188 +91,19 @@ def _route_not_found(request, _parsed, _actor: str):
     return http_responses._send_empty(request, 404)
 
 
-_UI_STATE_HTTP = UiStateHttp(respond=http_responses._serve_json, read_json=http_request_body._read_request_json)
-_ADMIN_HTTP = AdminHttp(
-    respond=http_responses._serve_json,
-    session_actor=http_auth._get_session_username,
-    access_payload=lambda actor: web_accounts._admin_access_payload(actor),
-    read_json=http_request_body._read_request_json,
-    is_admin=lambda actor: web_accounts._PORTAL_ACCESS.user(actor).get("category") == "portal_admin",
-)
-
-_PORTAL_SESSION_HTTP = PortalSessionHttp(
-    respond=http_responses._serve_json,
-    exception_response=http_responses._serve_exception_json,
-    read_json=http_request_body._read_request_json,
-    session_actor=http_auth._get_request_actor,
-    access=lambda: web_accounts._PORTAL_ACCESS,
-    avatar=lambda actor: user_avatar.get_user_avatar(actor),
-    deployment=http_instance.deployment(),
-    build_id=http_instance.build_id(),
-    preferences=lambda actor: user_preferences._portal_user_preferences(actor),
-    set_preferences=lambda actor, value: user_preferences._set_portal_user_preferences(actor, value),
-    conversation_payload=lambda actor, **kwargs: web_inbox._cached_agent_conversation_payload(actor, **kwargs),
-    workspace_adapter=resident_workspace_adapter,
-    session_opened=lambda actor: _provision_open_session(actor),
-)
-
-
-def _provision_open_session(username: str) -> None:
-    from management_portal.web.personal_ama import provision_session
-
-    provision_session(username)
-
-
-_BACKPACK_HTTP = PrincipalBackpackHttp(
-    respond=http_responses._serve_json,
-    read_json=http_request_body._read_bounded_json_object,
-    session_actor=http_auth._get_session_username,
-    backend=lambda: principal_backpack.PrincipalBackpack(
-        access=web_accounts._PORTAL_ACCESS,
-        resources=get_resource_service(),
-        credential_usernames=web_accounts._load_users().keys(),
-    ),
-    known_users=lambda: web_accounts._load_users(),
-)
-
-
-_SCRIPT_RUN_HTTP = ScriptRunHttp(
-    respond=http_responses._serve_json, exception=http_responses._serve_exception_json,
-    payload=http_responses._serve_payload,
-)
-
-
-_RESOURCE_HTTP = ResourceHttp(
-    respond=http_responses._serve_json, exception=http_responses._serve_exception_json,
-    resource_error=http_responses._serve_resource_error, read_json=http_request_body._read_request_json,
-    reference_payload=web_resources._resource_reference_payload,
-    lineage_unavailable=http_responses._serve_society_service_unavailable,
-    download_file=http_files._serve_download_file, media_file=http_files._serve_media_file,
-    authorized_file=http_files._serve_authorized_resource_file, serve_bytes=http_documents._serve_bytes,
-    download_disposition=http_files._download_content_disposition,
-    auth_document=http_documents._serve_authenticated_document, knowledge_html=http_documents._prepare_knowledge_html,
-    status_payload=http_overview._resource_service_status_payload,
-    notify_index=web_resources._notify_resource_index,
-    resource_service=lambda: get_resource_service(),
-)
-
-
-_ACCOUNT_HTTP = AccountHttp(
-    avatar_queries=account_avatars,
-    respond=http_responses._serve_json, exception=http_responses._serve_exception_json,
-    serve_bytes=http_documents._serve_bytes,
-    same_origin=http_auth._same_origin_request,
-    access=lambda: web_accounts._PORTAL_ACCESS,
-    two_factor=lambda: web_accounts._PORTAL_TWO_FACTOR, passkeys=lambda: web_accounts._PORTAL_PASSKEYS,
-    change_password=web_accounts._change_portal_password,
-    read_bounded_json=http_request_body._read_bounded_json_object,
-    issue_token=lambda actor: web_accounts._issue_session_token(actor),
-    session_cookie=http_auth._session_cookie_value,
-    request_is_https=http_auth._request_is_https,
-    require_reauthentication=web_accounts._require_account_reauthentication,
-    passkey_context=http_auth._passkey_request_context,
-    begin_two_factor=http_sign_in._begin_two_factor_setup,
-    confirm_two_factor=http_sign_in._confirm_two_factor_setup,
-    send_empty=http_responses._send_empty,
-    user_allowed=lambda username: web_accounts._portal_user_allowed(username),
-)
-
-_AGENT_WORKBENCH_HTTP = AgentWorkbenchHttp(
-    respond=lambda *args, **kwargs: http_responses._serve_json(*args, **kwargs),
-    error=lambda *args, **kwargs: http_responses._serve_agent_workbench_error(*args, **kwargs),
-    lineage_unavailable=http_responses._serve_society_service_unavailable,
-    link_permission_denied=http_responses._serve_link_file_permission_denied,
-    media_file=lambda *args, **kwargs: http_files._serve_media_file(*args, **kwargs),
-    download_file=lambda *args, **kwargs: http_files._serve_download_file(*args, **kwargs),
-    send_empty=http_responses._send_empty,
-    media_content_type=http_files._media_content_type,
-    resolved_path=http_files._society_service_resolved_path,
-    lineage_favorite_payload=lambda actor: user_preferences._lineage_favorite_payload(actor),
-    forget_favorite=lambda actor, selection: user_preferences._set_lineage_favorite(actor, selection, False),
-    resident_sidebar_snapshot=lambda actor: _resident_sidebar_snapshot(actor),
-    resident_api=lambda: web_clients.resident_api,
-    execution_api=lambda: web_clients.execution_api,
-    workspace_api=lambda: web_clients.workspace_api,
-    watchboard_applications=lambda: watchboard_applications,
-    resident_sidebar_backend=lambda: resident_sidebar_backend,
-    resident_chat_projection=lambda: resident_chat_projection,
-    local_terminal_backend=lambda: local_terminal_backend,
-    knowledge_backend=lambda: knowledge_backend,
-    read_json=http_request_body._read_bounded_json_object,
-    read_multipart=http_request_body._read_request_multipart,
-    multipart_body_limit=http_request_body._multipart_body_limit,
-    body_too_large=http_request_body.RequestBodyTooLarge,
-    json_max_bytes=http_request_body._JSON_REQUEST_MAX_BYTES,
-    file_save_json_max_bytes=http_request_body._FILE_SAVE_JSON_MAX_BYTES,
-    chat_image_max_bytes=workspace_contracts.CHAT_IMAGE_MAX_BYTES,
-    chat_attachment_max_bytes=workspace_contracts.CHAT_ATTACHMENT_MAX_BYTES,
-    discovery_client=lambda: ResidentDiscoveryClient(),
-    recommendation_backend=lambda: resident_recommendation_backend,
-)
-
-
-_KNOWLEDGE_HTTP = KnowledgeHttp(
-    respond=lambda *args, **kwargs: http_responses._serve_json(*args, **kwargs),
-    exception_response=lambda *args, **kwargs: http_responses._serve_exception_json(*args, **kwargs),
-    resource_error=lambda *args, **kwargs: http_responses._serve_resource_error(*args, **kwargs),
-    media_file=lambda *args, **kwargs: http_files._serve_media_file(*args, **kwargs),
-    send_empty=lambda *args, **kwargs: http_responses._send_empty(*args, **kwargs),
-    session_actor=lambda request: http_auth._get_session_username(request),
-    require_resource=lambda *args: web_resources._require_resource(*args),
-    filter_graph=lambda *args: web_resources._filter_resource_graph(*args),
-    notify_resource_index=lambda **kwargs: web_resources._notify_resource_index(**kwargs),
-    resource_service=lambda: get_resource_service(),
-    resource_views=lambda: resource_views,
-    knowledge_backend=lambda: knowledge_backend,
-    knowledge_item_chat_backend=lambda: knowledge_item_chat_backend,
-    knowledge_archive_backend=lambda: knowledge_archive_backend,
-    read_json=lambda request: http_request_body._read_request_json(request),
-)
-
+_UI_STATE_HTTP = UiStateHttp()
+_ADMIN_HTTP = AdminHttp()
+_PORTAL_SESSION_HTTP = PortalSessionHttp()
+_BACKPACK_HTTP = PrincipalBackpackHttp()
+_SCRIPT_RUN_HTTP = ScriptRunHttp()
+_RESOURCE_HTTP = ResourceHttp()
+_ACCOUNT_HTTP = AccountHttp()
+_AGENT_WORKBENCH_HTTP = AgentWorkbenchHttp()
+_KNOWLEDGE_HTTP = KnowledgeHttp()
 _SKILLS_HTTP = SkillsHttp()
-
-
-_LINEAGE_HTTP = LineageHttp(
-    respond=lambda *args: http_responses._serve_json(*args),
-    exception_response=lambda request, exc: http_responses._serve_exception_json(request, exc),
-    service_unavailable=lambda request, exc: http_responses._serve_society_service_unavailable(request, exc),
-    service_status=lambda: http_overview._society_service_status_payload(),
-    lineage=lambda: web_clients.lineage_domain,
-    unavailable_error=SocietyServiceUnavailable,
-)
-
-_TERMINAL_HTTP = TerminalHttp(
-    session_actor=lambda request: http_auth._get_session_username(request),
-    read_json=lambda request: http_request_body._read_request_json(request),
-    respond=lambda *args: http_responses._serve_json(*args),
-    exception_response=lambda request, exc: http_responses._serve_exception_json(request, exc),
-)
-
-_PUBLIC_AUTH_HTTP = PublicAuthHttp(
-    same_origin=lambda request: http_auth._same_origin_request(request),
-    empty=lambda *args: http_responses._send_empty(*args),
-    respond=lambda *args: http_responses._serve_json(*args),
-    bounded_json=lambda request, **kwargs: http_request_body._read_bounded_json_object(request, **kwargs),
-    bounded_form=lambda request: http_request_body._read_bounded_form_object(request),
-    password_reset_user=lambda email: web_accounts._password_reset_user(email),
-    password_resets=lambda: web_accounts._PORTAL_PASSWORD_RESETS,
-    access=lambda: web_accounts._PORTAL_ACCESS,
-    credentials=lambda: web_accounts._PORTAL_CREDENTIALS,
-    request_client_key=lambda request: http_auth._request_client_key(request),
-    verify_credentials=lambda *args: web_accounts._verify_credentials(*args),
-    load_users=lambda: web_accounts._load_users(),
-    user_allowed=lambda username: web_accounts._portal_user_allowed(username),
-    two_factor=lambda: web_accounts._PORTAL_TWO_FACTOR,
-    start_login_challenge=lambda username: http_sign_in._start_login_challenge(username),
-    issue_session_token=lambda username: web_accounts._issue_session_token(username),
-    set_login_challenge_cookie=lambda *args: http_sign_in._set_login_challenge_cookie(*args),
-    set_session_cookie=lambda *args: http_auth._set_session_cookie(*args),
-    request_cookie=lambda *args: http_auth._request_cookie(*args),
-    login_challenge_cookie=http_sign_in._LOGIN_CHALLENGE_COOKIE,
-    verify_login_challenge=lambda *args: http_sign_in._verify_login_challenge(*args),
-    clear_login_challenge_cookie=lambda request: http_sign_in._clear_login_challenge_cookie(request),
-    login_challenge_username=lambda token: http_sign_in._login_challenge_username(token),
-)
+_LINEAGE_HTTP = LineageHttp()
+_TERMINAL_HTTP = TerminalHttp()
+_PUBLIC_AUTH_HTTP = PublicAuthHttp()
 
 
 def _feature_route_definitions() -> tuple[RouteDefinition, ...]:
@@ -301,14 +131,13 @@ def _portal_route_definitions() -> tuple[RouteDefinition, ...]:
     checks both, so the groups may come in any order before the fallbacks.
     """
     home_explanation_routes = contribution("web.home_explanation_routes")
-    principal_route = http_auth._principal_route
     return (
         *http_overview.routes(),
         *http_auth.routes(),
         *_shell_routes(),
         *(home_explanation_routes() if home_explanation_routes else ()),
-        *_AGENT_WORKBENCH_HTTP.routes(principal_route),
-        *_LINEAGE_HTTP.routes(principal_route),
+        *_AGENT_WORKBENCH_HTTP.routes(),
+        *_LINEAGE_HTTP.routes(),
         *_KNOWLEDGE_HTTP.routes(),
         *_SKILLS_HTTP.routes(),
         *http_public_pages.routes(),
@@ -316,15 +145,15 @@ def _portal_route_definitions() -> tuple[RouteDefinition, ...]:
         *http_user_guide.routes(),
         *http_static_files.routes(),
         *http_portal_pages.routes(),
-        *_ACCOUNT_HTTP.routes(principal_route),
-        *_PORTAL_SESSION_HTTP.routes(principal_route),
+        *_ACCOUNT_HTTP.routes(),
+        *_PORTAL_SESSION_HTTP.routes(),
         *_ADMIN_HTTP.routes(),
-        *_UI_STATE_HTTP.routes(principal_route),
+        *_UI_STATE_HTTP.routes(),
         *_TERMINAL_HTTP.routes(),
         *http_agent_status.routes(),
         *_BACKPACK_HTTP.routes(),
-        *_RESOURCE_HTTP.routes(principal_route),
-        *http_resource_navigation.routes(principal_route),
+        *_RESOURCE_HTTP.routes(),
+        *http_resource_navigation.routes(),
         *_SCRIPT_RUN_HTTP.routes(),
         *_PUBLIC_AUTH_HTTP.routes(),
         *_feature_route_definitions(),

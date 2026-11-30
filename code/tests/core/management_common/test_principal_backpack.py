@@ -84,3 +84,20 @@ def test_package_catalog_and_admin_profiles_add_no_authority_summary(backpack, m
     assert "authority_summary" not in backpack.detail("admin", RESIDENT)
 
 
+
+
+def test_backpack_route_reads_current_services_with_the_session_identity(monkeypatch):
+    from management_portal import resources
+    from management_portal.web import serve_management_portal, web_accounts
+    from tests.support.security_http_support import server, session_handler, session_urlopen
+
+    index = Resources()
+    monkeypatch.setattr(resources, "get_resource_service", lambda: index)
+    monkeypatch.setattr(web_accounts, "_PORTAL_ACCESS", Access())
+    monkeypatch.setattr(web_accounts, "_load_users", lambda: {"alice": {}})
+    with server(session_handler(serve_management_portal.Handler, "alice")) as web:
+        url = f"http://127.0.0.1:{web.server_port}/api/principal-backpack/catalog?principal=admin&q=Research&offset=60"
+        with session_urlopen(url) as response:
+            result = json.load(response)
+    assert result["principal"] == index.calls[-1]["actor"] == "alice"
+    assert result["users"] == [] and result["offset"] == 60

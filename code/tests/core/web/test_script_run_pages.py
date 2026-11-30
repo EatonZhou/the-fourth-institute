@@ -83,13 +83,15 @@ def artifact_reader(monkeypatch):
     return data, calls
 
 
-def test_artifact_route_reads_bounded_isa_pages_and_isolates_html(artifact_reader):
+def test_artifact_route_reads_bounded_isa_pages_and_isolates_html(artifact_reader, monkeypatch):
     """脚本产物接口按固定大小分页经 ISA 读取，HTML 产物以沙箱和禁止联网头隔离
 
     :design-point:"""
     data, calls = artifact_reader
-    handler = artifacts.ScriptRunHttp(respond=lambda *args: args, exception=lambda _, exc: (_ for _ in ()).throw(exc),
-                                     payload=lambda *args, **kwargs: (args, kwargs))
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda *args: args)
+    monkeypatch.setattr('management_portal.web.http_responses._serve_exception_json', lambda _, exc: (_ for _ in ()).throw(exc))
+    monkeypatch.setattr('management_portal.web.http_responses._serve_payload', lambda *args, **kwargs: (args, kwargs))
+    handler = artifacts.ScriptRunHttp()
     response, policy = handler.artifact(None, urlsplit("/api/script-runs/artifact?lineage_id=lineage_aaaaaaaaaaaa&script_run_id=run&name=report.html"), "viewer")
     assert response[1:] == (200, data, "text/html; charset=utf-8")
     assert [args["offset"] for name, args in calls if name == "ReadScriptRunArtifact"] == [0, 65536]
@@ -111,17 +113,20 @@ def test_artifact_route_denial_does_not_read_content(monkeypatch):
         calls.append(name)
         raise InstructionError("instruction.forbidden", "不可读取")
     monkeypatch.setattr(artifacts.isa_client, "call", denied)
-    handler = artifacts.ScriptRunHttp(respond=lambda *args: args, exception=lambda _, exc: exception_http_error(exc), payload=None)
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda *args: args)
+    monkeypatch.setattr('management_portal.web.http_responses._serve_exception_json', lambda _, exc: exception_http_error(exc))
+    handler = artifacts.ScriptRunHttp()
     status, _ = handler.artifact(None, urlsplit("/api/script-runs/artifact?lineage_id=lineage_aaaaaaaaaaaa&script_run_id=run&name=report.html"), "viewer")
     assert status == 403 and calls == ["GetScriptRun"]
 
 
-def test_artifact_route_rejects_unlisted_path(artifact_reader):
+def test_artifact_route_rejects_unlisted_path(artifact_reader, monkeypatch):
     """产物接口对未列出的文件名或越界路径返回 404
 
     :design-point:"""
     _, calls = artifact_reader
-    handler = artifacts.ScriptRunHttp(respond=lambda *args: args, exception=None, payload=None)
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda *args: args)
+    handler = artifacts.ScriptRunHttp()
     response = handler.artifact(None, urlsplit("/api/script-runs/artifact?lineage_id=lineage_aaaaaaaaaaaa&script_run_id=run&name=../../secret"), "viewer")
     assert response[1] == 404 and len(calls) == 1
 

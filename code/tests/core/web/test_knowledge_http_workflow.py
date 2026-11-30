@@ -4,6 +4,11 @@
 """
 from __future__ import annotations
 
+from tests.support.security_http_support import session_handler, session_urlopen
+from management_portal.resources import knowledge_archive_backend
+from management_portal.web import knowledge_item_chat_backend
+from management_portal.resources import resource_views
+from management_portal import resources as resources_api
 import json
 import threading
 import urllib.request
@@ -125,7 +130,7 @@ class _FixtureResourceIndex:
 
 
 def _get_json(url: str) -> dict:
-    with urllib.request.urlopen(url) as response:
+    with session_urlopen(url) as response:
         assert response.status == 200
         return json.load(response)
 
@@ -139,18 +144,18 @@ def test_knowledge_detail_route_preserves_resource_errors(error, status):
     """知识详情路由把资源缺失、无权限和非法地址分别返回 404、403、400"""
     service = mock.Mock()
     service.resolve.side_effect = error
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _QuietHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, "reader"))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
         with (
-            mock.patch.object(http_auth, "_check_session", return_value=True),
-            mock.patch.object(http_auth, "_get_session_username", return_value="reader"),
-            mock.patch.object(serve_management_portal, "get_resource_service", return_value=service),
+
+
+            mock.patch.object(resources_api, "get_resource_service", return_value=service),
             mock.patch.object(web_resources, "get_resource_service", return_value=service),
             pytest.raises(urllib.error.HTTPError) as caught,
         ):
-            urllib.request.urlopen(
+            session_urlopen(
                 f"http://127.0.0.1:{server.server_address[1]}/knowledge/api/detail?kb_id=thinking_0123456789ab"
             )
         assert caught.value.code == status
@@ -173,19 +178,19 @@ def test_knowledge_attachment_image_uses_authenticated_actor(tmp_path):
         calls.append((raw_path, actor))
         return image, "image/png"
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _QuietHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, "reader"))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
         with (
-            mock.patch.object(http_auth, "_check_session", return_value=True),
-            mock.patch.object(http_auth, "_get_session_username", return_value="reader"),
+
+
             mock.patch.object(
-                serve_management_portal.knowledge_item_chat_backend.knowledge_item_chat_backend,
+                knowledge_item_chat_backend.knowledge_item_chat_backend,
                 "resolve_attachment_image", side_effect=resolve,
             ),
         ):
-            with urllib.request.urlopen(
+            with session_urlopen(
                 f"http://127.0.0.1:{server.server_address[1]}/knowledge/api/item-chat/attachment-image?path=figure.png"
             ) as response:
                 assert response.status == 200
@@ -204,7 +209,7 @@ def test_knowledge_archive_unavailable_keeps_service_error_response(tmp_path, mo
     document = instance.document
     document['services']['components'].append('knowledge-archive-agent')
     (instance.root / 'instance.json').write_text(json.dumps(document))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _QuietHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, "reader"))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -214,17 +219,17 @@ def test_knowledge_archive_unavailable_keeps_service_error_response(tmp_path, mo
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        unavailable = serve_management_portal.knowledge_archive_backend.KnowledgeArchiveServiceUnavailable
+        unavailable = knowledge_archive_backend.KnowledgeArchiveServiceUnavailable
         with (
-            mock.patch.object(http_auth, "_check_session", return_value=True),
-            mock.patch.object(http_auth, "_get_session_username", return_value="reader"),
+
+
             mock.patch.object(
-                serve_management_portal.knowledge_archive_backend.knowledge_archive_backend,
+                knowledge_archive_backend.knowledge_archive_backend,
                 "create_job", side_effect=unavailable("archive unavailable"),
             ),
             pytest.raises(urllib.error.HTTPError) as caught,
         ):
-            urllib.request.urlopen(request)
+            session_urlopen(request)
         assert caught.value.code == 503
         response = json.loads(caught.value.read())
         assert response["service"] == instance.service_name('knowledge-archive-agent') + '.service'
@@ -236,7 +241,7 @@ def test_knowledge_archive_unavailable_keeps_service_error_response(tmp_path, mo
 
 def test_knowledge_post_rejects_oversized_json_before_business_call():
     """知识库 POST 请求体超过上限时返回 413，不调用业务接口"""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _QuietHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, "reader"))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -250,14 +255,14 @@ def test_knowledge_post_rejects_oversized_json_before_business_call():
             method="POST",
         )
         with (
-            mock.patch.object(http_auth, "_check_session", return_value=True),
+
             mock.patch.object(
-                serve_management_portal.knowledge_archive_backend.knowledge_archive_backend,
+                knowledge_archive_backend.knowledge_archive_backend,
                 "create_job",
             ) as create_job,
             pytest.raises(urllib.error.HTTPError) as caught,
         ):
-            urllib.request.urlopen(request)
+            session_urlopen(request)
         assert caught.value.code == 413
         create_job.assert_not_called()
     finally:
@@ -277,7 +282,7 @@ def test_knowledge_detail_nested_content_uses_authorized_resource_service(kind, 
     service = mock.Mock()
     service.resolve.return_value = resolution
     service.read_content.return_value = (b"nested content", "text/plain", resolution)
-    detail = serve_management_portal.resource_views.knowledge_detail(address, service=service, actor="reader")
+    detail = resource_views.knowledge_detail(address, service=service, actor="reader")
     service.resolve.assert_called_once_with(address, actor="reader")
     assert detail["address"] == address
     assert "%2Ffile%2F" in detail["download_url"]
@@ -435,7 +440,7 @@ def test_knowledge_card_click_http_chain_accepts_public_records_without_file_id(
     ]
     assert all("file_id" not in item and "path" not in item for item in public_items)
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _QuietHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, "playwright"))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -444,10 +449,10 @@ def test_knowledge_card_click_http_chain_accepts_public_records_without_file_id(
         with knowledge_source._LOCK:
             knowledge_backend._ITEM_GRAPH_CACHE.clear()
         with (
-            mock.patch.object(http_auth, "_check_session", return_value=True),
-            mock.patch.object(http_auth, "_get_session_username", return_value="playwright"),
+
+
             mock.patch.object(
-                serve_management_portal,
+                resources_api,
                 "get_resource_service",
                 return_value=index,
             ),
@@ -488,7 +493,7 @@ def test_knowledge_card_click_http_chain_accepts_public_records_without_file_id(
                 },
             ) as build_knowledge_graph,
             mock.patch.object(
-                serve_management_portal.knowledge_item_chat_backend.knowledge_item_chat_backend,
+                knowledge_item_chat_backend.knowledge_item_chat_backend,
                 "get_state",
                 return_value={
                     "kb_id": root_id,
@@ -569,16 +574,14 @@ def test_archive_apply_preserves_partial_receipt_and_waits_for_index(monkeypatch
             data=json.dumps({"archive_id": identifier, "draft_ids": ["one", "two"], "actor": "other"}).encode(),
             headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=10) as response:
+            with session_urlopen(req, timeout=10) as response:
                 return response.status, json.load(response)
         except urllib.error.HTTPError as exc:
             return exc.code, json.load(exc)
 
-    monkeypatch.setattr(http_auth, "_check_session", lambda req: True)
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda req: "reader")
     monkeypatch.setattr(web_resources, "get_resource_service", lambda: SimpleNamespace(notify_source_changed=notify))
-    client = serve_management_portal.knowledge_archive_backend.knowledge_archive_backend
-    with ThreadingHTTPServer(("127.0.0.1", 0), Archive) as archive, ThreadingHTTPServer(("127.0.0.1", 0), _QuietHandler) as web:
+    client = knowledge_archive_backend.knowledge_archive_backend
+    with ThreadingHTTPServer(("127.0.0.1", 0), Archive) as archive, ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, "reader")) as web:
         monkeypatch.setattr(client, "_base_url", f"http://127.0.0.1:{archive.server_port}")
         threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in (archive, web)]
         for thread in threads:
@@ -626,14 +629,12 @@ def test_knowledge_detail_mutation_routes_use_root_and_session(monkeypatch, perm
     service = mock.Mock()
     service.update.return_value = {"resource_id": root, "address": address, "text": "saved", "version": {"number": 4}}
     service.unregister.return_value = {"resource_id": skill, "deleted": True}
-    monkeypatch.setattr(serve_management_portal, "get_resource_service", lambda: service)
+    monkeypatch.setattr(resources_api, "get_resource_service", lambda: service)
     monkeypatch.setattr(web_resources, "get_resource_service", lambda: service)
-    monkeypatch.setattr(http_auth, "_check_session", lambda req: True)
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda req: actor)
     monkeypatch.setattr(knowledge_backend, "resolve_item_record",
                         lambda rid, **kw: {"resource_type": "skill", "kb_id": skill} if rid == skill else {"type": "thinking"})
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), _QuietHandler) as server:
+    with ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, actor)) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
 
@@ -641,7 +642,7 @@ def test_knowledge_detail_mutation_routes_use_root_and_session(monkeypatch, perm
             req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/knowledge/api/detail/{action}",
                 data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
             try:
-                with urllib.request.urlopen(req, timeout=10) as response:
+                with session_urlopen(req, timeout=10) as response:
                     return response.status, json.load(response)
             except urllib.error.HTTPError as exc:
                 return exc.code, json.load(exc)

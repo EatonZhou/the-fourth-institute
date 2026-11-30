@@ -100,8 +100,8 @@ def test_user_avatar_image_read_needs_no_viewer_permission(monkeypatch):
     store = avatars.user_avatar_store()
     principal = {'admin': False}
     monkeypatch.setattr(web_accounts, '_PORTAL_ACCESS', SimpleNamespace(is_active=lambda user: True, has_portal_authority=lambda user: principal['admin']))
-    monkeypatch.setattr(server._ACCOUNT_HTTP, 'respond', lambda handler, status, payload: (status, payload))
-    monkeypatch.setattr(server._ACCOUNT_HTTP, 'serve_bytes', lambda handler, status, data, mime, **kwargs: (status, data, mime, kwargs))
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda handler, status, payload: (status, payload))
+    monkeypatch.setattr('management_portal.web.http_documents._serve_bytes', lambda handler, status, data, mime, **kwargs: (status, data, mime, kwargs))
     address = urlparse(store.update('alice', image_payload())['url'])
     result = server._ACCOUNT_HTTP.avatar_get(Mock(), address, 'alice')
     assert result[0] == 200 and result[2] == 'image/png'
@@ -124,7 +124,7 @@ def test_message_avatar_metadata_exposes_only_avatar(monkeypatch):
     from management_portal.web import web_accounts
     store = avatars.user_avatar_store()
     monkeypatch.setattr(web_accounts, '_PORTAL_ACCESS', SimpleNamespace(is_active=lambda user: True))
-    monkeypatch.setattr(server._ACCOUNT_HTTP, 'respond', lambda handler, status, payload: (status, payload))
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda handler, status, payload: (status, payload))
     store.update('alice', {'kind': 'sprite', 'sprite_index': 3})
     address = urlparse('/api/account/avatar?principal=alice')
     status, payload = server._ACCOUNT_HTTP.avatar_get(Mock(), address, 'bob')
@@ -143,7 +143,7 @@ def test_resident_message_avatar_is_shared_without_node_read_permission(monkeypa
     from management_portal.web import serve_management_portal as server; from management_portal import resources; from management_portal.society_service.resident import avatar as resident_avatar
     from management_portal.web import web_accounts
     monkeypatch.setattr(web_accounts, '_PORTAL_ACCESS', SimpleNamespace(is_active=lambda user: True))
-    monkeypatch.setattr(server._ACCOUNT_HTTP, 'respond', lambda handler, status, payload: (status, payload))
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda handler, status, payload: (status, payload))
     service = Mock()
     service.get.side_effect = PermissionError('denied')
     monkeypatch.setattr(resources, 'get_resource_service', lambda: service)
@@ -172,7 +172,7 @@ def test_avatar_principal_titles_and_resident_settings(monkeypatch):
     get_portal_ui_state_store().put('alice', NAMESPACE, 'primary', {'resident_id': entry})
 
     http = serve_management_portal._ACCOUNT_HTTP
-    monkeypatch.setattr(http, 'respond', lambda request, status, payload: (status, payload))
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, payload: (status, payload))
     def read(query, actor):
         return http.avatar_get(Mock(), urlparse('/api/account/avatar' + query), actor)
 

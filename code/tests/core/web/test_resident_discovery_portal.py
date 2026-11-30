@@ -3,6 +3,8 @@
 """
 from __future__ import annotations
 
+from tests.support.security_http_support import session_headers, session_resolver
+from management_portal.web import http_agent_workbench
 import json
 from io import BytesIO
 from urllib.parse import urlparse
@@ -85,7 +87,10 @@ class _ResponseHarness:
         return
 
 
-def _dispatch_discovery_post(handler: _ResponseHarness):
+def _dispatch_discovery_post(handler: _ResponseHarness, actor=None):
+    if actor:
+        handler.headers.update(session_headers())
+        http_auth.bind_request_identity(handler, session_resolver(actor))
     parsed = urlparse(handler.path)
     return portal._PORTAL_HTTP_ROUTES.dispatch(
         "POST", parsed.path, handler, parsed, "", phase="dual-auth"
@@ -107,9 +112,8 @@ def test_portal_discovery_route_uses_session_actor_and_scope(monkeypatch):
         "resident_ids": ["resident_aaaaaaaaaaaa"],
     }).encode("utf-8")
     handler = _ResponseHarness(body)
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "CASE-A")
-    monkeypatch.setattr(portal, "ResidentDiscoveryClient", FakeClient)
-    _dispatch_discovery_post(handler)
+    monkeypatch.setattr(http_agent_workbench, "ResidentDiscoveryClient", FakeClient)
+    _dispatch_discovery_post(handler, "CASE-A")
     assert handler.status == 200
     assert captured == {
         "actor": "CASE-A",
@@ -133,19 +137,18 @@ def test_portal_discovery_contexts_and_recommendation_routes_preserve_actor(monk
             calls.append(("latest", kwargs))
             return {"status": "completed"}
 
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "CASE-A")
-    monkeypatch.setattr(portal, "ResidentDiscoveryClient", FakeClient)
-    monkeypatch.setattr(portal, "resident_recommendation_backend", FakeRecommendationBackend())
+    monkeypatch.setattr(http_agent_workbench, "ResidentDiscoveryClient", FakeClient)
+    monkeypatch.setattr(http_agent_workbench, "resident_recommendation_backend", FakeRecommendationBackend())
 
     contexts = _ResponseHarness(json.dumps({"resident_ids": ["resident_aaaaaaaaaaaa"]}).encode())
     contexts.path = "/api/agent-workbench/resident-discovery/contexts"
-    _dispatch_discovery_post(contexts)
+    _dispatch_discovery_post(contexts, "CASE-A")
     assert contexts.status == 200
     assert json.loads(contexts.wfile.getvalue()) == {"contexts": []}
 
     latest = _ResponseHarness(b"{}")
     latest.path = "/api/agent-workbench/resident-discovery/recommend/latest"
-    _dispatch_discovery_post(latest)
+    _dispatch_discovery_post(latest, "CASE-A")
     assert latest.status == 200
     assert json.loads(latest.wfile.getvalue()) == {"status": "completed"}
     assert calls == [
@@ -177,11 +180,10 @@ def test_portal_discovery_unavailable_uses_service_error_contract(monkeypatch):
         def search(self, **_kwargs):
             raise http_responses.ResidentDiscoveryUnavailable("Resident Discovery service is unavailable")
 
-    monkeypatch.setattr(portal, "ResidentDiscoveryClient", UnavailableClient)
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "CASE-A")
+    monkeypatch.setattr(http_agent_workbench, "ResidentDiscoveryClient", UnavailableClient)
     handler = _ResponseHarness(b"{}")
 
-    _dispatch_discovery_post(handler)
+    _dispatch_discovery_post(handler, "CASE-A")
 
     assert handler.status == 503
     response = json.loads(handler.wfile.getvalue())
@@ -209,10 +211,9 @@ def test_portal_routing_eval_submit_uses_session_actor(monkeypatch):
     }).encode("utf-8")
     handler = _ResponseHarness(body)
     handler.path = "/api/agent-workbench/resident-discovery/routing-evals/submit"
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "sample_peer")
-    monkeypatch.setattr(portal, "ResidentDiscoveryClient", FakeClient)
+    monkeypatch.setattr(http_agent_workbench, "ResidentDiscoveryClient", FakeClient)
 
-    _dispatch_discovery_post(handler)
+    _dispatch_discovery_post(handler, "sample_peer")
 
     assert handler.status == 200
     assert captured["actor"] == "sample_peer"
@@ -235,10 +236,9 @@ def test_portal_routing_eval_directory_search_uses_session_actor(monkeypatch):
     }).encode("utf-8")
     handler = _ResponseHarness(body)
     handler.path = "/api/agent-workbench/resident-discovery/routing-evals/residents/search"
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "sample_peer")
-    monkeypatch.setattr(portal, "ResidentDiscoveryClient", FakeClient)
+    monkeypatch.setattr(http_agent_workbench, "ResidentDiscoveryClient", FakeClient)
 
-    _dispatch_discovery_post(handler)
+    _dispatch_discovery_post(handler, "sample_peer")
 
     assert handler.status == 200
     assert captured == {

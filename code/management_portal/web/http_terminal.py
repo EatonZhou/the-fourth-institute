@@ -2,32 +2,31 @@
 
 from urllib.parse import parse_qs
 
-from management_portal.web import local_terminal_backend
+from management_portal.web import (
+    http_auth,
+    http_request_body,
+    http_responses,
+    local_terminal_backend,
+)
 from management_portal.web.http_routes import RouteDefinition
 
 
 class TerminalHttp:
-    def __init__(self, *, session_actor, read_json, respond, exception_response):
-        self.session_actor = session_actor
-        self.read_json = read_json
-        self.respond = respond
-        self.exception_response = exception_response
-
     def read(self, request, parsed, _actor):
         qs = parse_qs(parsed.query)
         session_id = str((qs.get("session_id") or [""])[0]).strip()
         cursor = str((qs.get("cursor") or ["0"])[0]).strip()
-        actor = self.session_actor(request) or ""
+        actor = http_auth._get_session_username(request) or ""
         try:
-            return self.respond(request, 200, local_terminal_backend.read_terminal(actor, session_id, cursor))
+            return http_responses._serve_json(request, 200, local_terminal_backend.read_terminal(actor, session_id, cursor))
         except KeyError as exc:
-            return self.respond(request, 404, {"error": str(exc)})
+            return http_responses._serve_json(request, 404, {"error": str(exc)})
         except Exception as exc:
-            return self.exception_response(request, exc)
+            return http_responses._serve_exception_json(request, exc)
 
     def start(self, request, _parsed, _actor):
-        payload = self.read_json(request)
-        actor = self.session_actor(request) or ""
+        payload = http_request_body._read_request_json(request)
+        actor = http_auth._get_session_username(request) or ""
         try:
             device_id = str(payload.get("device_id") or "")
             if not device_id:
@@ -40,15 +39,15 @@ class TerminalHttp:
                 cols=payload.get("cols"),
                 rows=payload.get("rows"),
             )
-            return self.respond(request, 200, result)
+            return http_responses._serve_json(request, 200, result)
         except KeyError as exc:
-            return self.respond(request, 404, {"error": str(exc)})
+            return http_responses._serve_json(request, 404, {"error": str(exc)})
         except PermissionError as exc:
-            return self.respond(request, 403, {"error": str(exc)})
+            return http_responses._serve_json(request, 403, {"error": str(exc)})
         except ValueError as exc:
-            return self.respond(request, 400, {"error": str(exc)})
+            return http_responses._serve_json(request, 400, {"error": str(exc)})
         except Exception as exc:
-            return self.exception_response(request, exc)
+            return http_responses._serve_exception_json(request, exc)
 
     def input(self, request, _parsed, _actor):
         return self._io(request, "input")
@@ -57,8 +56,8 @@ class TerminalHttp:
         return self._io(request, "control")
 
     def _io(self, request, operation):
-        payload = self.read_json(request)
-        actor = self.session_actor(request) or ""
+        payload = http_request_body._read_request_json(request)
+        actor = http_auth._get_session_username(request) or ""
         try:
             if operation == "input":
                 result = local_terminal_backend.write_terminal(
@@ -76,15 +75,15 @@ class TerminalHttp:
                     payload.get("cursor"),
                     payload.get("cwd"),
                 )
-            return self.respond(request, 200, result)
+            return http_responses._serve_json(request, 200, result)
         except KeyError as exc:
-            return self.respond(request, 404, {"error": str(exc)})
+            return http_responses._serve_json(request, 404, {"error": str(exc)})
         except PermissionError as exc:
-            return self.respond(request, 403, {"error": str(exc)})
+            return http_responses._serve_json(request, 403, {"error": str(exc)})
         except ValueError as exc:
-            return self.respond(request, 400, {"error": str(exc)})
+            return http_responses._serve_json(request, 400, {"error": str(exc)})
         except Exception as exc:
-            return self.exception_response(request, exc)
+            return http_responses._serve_exception_json(request, exc)
 
     def routes(self):
         """The terminal API."""

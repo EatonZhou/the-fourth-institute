@@ -149,8 +149,8 @@ def test_avatar_reads_name_lineages_and_projects_by_their_own_fields(monkeypatch
     """
     from management_portal.web import serve_management_portal as server
 
-    monkeypatch.setattr(server._ACCOUNT_HTTP, "respond", lambda handler, status, payload: (status, payload))
-    monkeypatch.setattr(server._ACCOUNT_HTTP, "serve_bytes", lambda handler, status, data, mime, **kwargs: (status, data, mime))
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda handler, status, payload: (status, payload))
+    monkeypatch.setattr('management_portal.web.http_documents._serve_bytes', lambda handler, status, data, mime, **kwargs: (status, data, mime))
     get = lambda address: server._ACCOUNT_HTTP.avatar_get(Mock(), urlparse(address), "bob")
     assert get(f"/api/account/avatar?lineage={LINEAGE}") == (200, {"avatar": None})
     store = avatar_store.scope_avatar_store()

@@ -127,16 +127,15 @@ def test_resource_address_redirect_preserves_resident(entry, monkeypatch):
 def test_repo_catalog_dependencies_preserve_principal(entry, monkeypatch, actor):
     from management_portal.web import serve_management_portal as server; from management_portal.resources import semantic_search_jobs
     entry.actor[0] = actor
-    owner = server._RESOURCE_HTTP
     service = Mock()
     service.query.return_value = {'resources': [{'resource_id': REPO}]}
     service.get.return_value = {'resource_id': REPO}
-    monkeypatch.setattr(owner, 'respond', lambda request, status, value: (status, value))
-    monkeypatch.setattr(owner, 'resource_error', lambda request, error: (403, str(error)))
-    monkeypatch.setattr(owner, 'resource_service', lambda: service)
-    monkeypatch.setattr(owner, 'status_payload', lambda: {'ok': True})
-    monkeypatch.setattr(owner, 'read_json', lambda request: {'resource_scope': 'repo', 'adapters': ['repo']})
-    monkeypatch.setattr(owner, 'notify_index', Mock())
+    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, value: (status, value))
+    monkeypatch.setattr('management_portal.web.http_responses._serve_resource_error', lambda request, error: (403, str(error)))
+    monkeypatch.setattr('management_portal.resources.get_resource_service', lambda: service)
+    monkeypatch.setattr('management_portal.web.http_overview._resource_service_status_payload', lambda: {'ok': True})
+    monkeypatch.setattr('management_portal.web.http_request_body._read_request_json', lambda request: {'resource_scope': 'repo', 'adapters': ['repo']})
+    monkeypatch.setattr('management_portal.web.web_resources._notify_resource_index', Mock())
     searches = Mock(return_value={'searches': []})
     monkeypatch.setattr(semantic_search_jobs, 'list_searches', searches)
     operations = {}

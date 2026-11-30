@@ -20,34 +20,41 @@ DOCUMENTS = ['/lineage?workspace=workspace_0123456789ab', '/lineage/',
 @pytest.fixture
 def entry(monkeypatch, tmp_path):
     actor = [RESIDENT]
-    monkeypatch.setattr(http_auth, '_get_page_api_actor', lambda request: actor[0])
-    monkeypatch.setattr(http_auth, '_get_session_username', Mock(side_effect=AssertionError('No identity reread')))
+    from tests.support.security_http_support import session_headers, session_resolver
+    from management_portal import society_service
+
+    membership = Mock()
+    monkeypatch.setattr(society_service, "get_society_service", lambda: SimpleNamespace(lineage=membership))
+    monkeypatch.setattr(http_auth.agent_token_auth, "authenticate_bearer_token",
+                        lambda token, **kwargs: {"agent_id": RESIDENT} if token == "fixture" else None)
     response = lambda request, status, payload, **kwargs: (status, payload)
     monkeypatch.setattr(http_responses, '_serve_http_error', response)
     monkeypatch.setattr(http_responses, '_serve_json', response)
-    for owner in [server._LINEAGE_HTTP, server._AGENT_WORKBENCH_HTTP]:
-        monkeypatch.setattr(owner, 'respond', response)
     monkeypatch.setattr(http_documents, '_serve_authenticated_document', response)
     lineage = Mock()
-    monkeypatch.setattr(server._LINEAGE_HTTP, 'lineage', lambda: lineage)
-    monkeypatch.setattr(server._LINEAGE_HTTP, 'service_status', lambda: {'ready': True})
-    workbench = server._AGENT_WORKBENCH_HTTP
+    monkeypatch.setattr('management_portal.web.web_clients.lineage_domain', lineage)
+    monkeypatch.setattr('management_portal.web.http_overview._society_service_status_payload', lambda: {'ready': True})
     resident, workspace, discovery, recommendation, execution = [Mock() for _ in range(5)]
-    for name, domain in [('resident_api', resident), ('workspace_api', workspace),
-                         ('discovery_client', discovery), ('recommendation_backend', recommendation),
-                         ('execution_api', execution)]:
-        monkeypatch.setattr(workbench, name, lambda domain=domain: domain)
+    from management_portal.web import http_agent_workbench, web_clients
+    monkeypatch.setattr(web_clients, 'resident_api', resident)
+    monkeypatch.setattr(web_clients, 'workspace_api', workspace)
+    monkeypatch.setattr(web_clients, 'execution_api', execution)
+    monkeypatch.setattr(http_agent_workbench, 'ResidentDiscoveryClient', lambda: discovery)
+    monkeypatch.setattr(http_agent_workbench, 'resident_recommendation_backend', recommendation)
     sidebar = Mock(return_value={'residents': []})
     shortcuts = Mock(return_value={'shortcuts': []})
-    monkeypatch.setattr(workbench, 'resident_sidebar_snapshot', sidebar)
-    monkeypatch.setattr(workbench, 'resident_sidebar_backend', lambda: SimpleNamespace(shortcuts=shortcuts))
-    monkeypatch.setattr(workbench, 'read_json', lambda *args, **kwargs: {})
-    monkeypatch.setattr(workbench, 'link_permission_denied', lambda request: (403, 'denied'))
+    monkeypatch.setattr('management_portal.web.views.resident_sidebar_backend.cached_snapshot', sidebar)
+    monkeypatch.setattr(http_agent_workbench.resident_sidebar_backend, 'shortcuts', shortcuts)
+    monkeypatch.setattr('management_portal.web.http_request_body._read_bounded_json_object', lambda *args, **kwargs: {})
+    monkeypatch.setattr('management_portal.web.http_responses._serve_link_file_permission_denied', lambda request: (403, 'denied'))
     users = Mock(return_value=[{'id': 'human-reader', 'type': 'human'}])
     monkeypatch.setattr(http_overview, 'list_users', users)
     request = SimpleNamespace(headers={'Authorization': 'Bearer fixture'})
 
     def call(path, method='GET'):
+        request.headers = ({"Authorization": "Bearer fixture", "X-Portal-Lineage-ID": LINEAGE}
+                           if actor[0] == RESIDENT else session_headers() if actor[0] else {"Authorization": "Bearer expired"})
+        http_auth.bind_request_identity(request, session_resolver(actor[0]))
         parsed = urlparse(path)
         result = server._PORTAL_HTTP_ROUTES.dispatch(method, parsed.path, request, parsed, '', phase='dual-auth')
         assert not getattr(request, '_portal_authenticated_actor', None)
@@ -89,9 +96,9 @@ def test_society_page_catalog_and_file_download_keep_principal(entry, monkeypatc
     path = e.tmp_path / 'release.zip'
     path.write_bytes(b'PK\x03\x04fixture')
     e.workspace.resolve_workspace_link_file_path.return_value = path
-    monkeypatch.setattr(e.workbench, 'resolved_path', lambda value, label: value)
+    monkeypatch.setattr('management_portal.web.http_files._society_service_resolved_path', lambda value, label: value)
     download = Mock(return_value=(200, 'download'))
-    monkeypatch.setattr(e.workbench, 'download_file', download)
+    monkeypatch.setattr('management_portal.web.http_files._serve_download_file', download)
     assert e.call('/api/agent-workbench/link-file-raw?path=release.zip&download=1') == (200, 'download')
     e.workspace.resolve_workspace_link_file_path.assert_called_once_with('release.zip', allow_outside_roots=False, actor=principal)
     download.assert_called_once_with(e.request, path)

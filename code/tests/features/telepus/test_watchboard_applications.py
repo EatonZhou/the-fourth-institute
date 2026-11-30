@@ -267,18 +267,14 @@ def test_application_http_transport_preserves_identity_and_error_contract(monkey
                 invoke = Mock(return_value={"accepted": True}, side_effect=error)
                 # Exercise this surface's registered native route and real principal
                 # boundary without booting unrelated public/static route owners.
-                adapter = AgentWorkbenchHttp.__new__(AgentWorkbenchHttp)
-                adapter.read_json = lambda *args, **kwargs: payload
-                adapter.json_max_bytes = 1024
-                adapter.body_too_large = ValueError
-                adapter.watchboard_applications = lambda: SimpleNamespace(action=invoke)
-                adapter.respond = lambda handler, code, body: (code, body)
-                adapter.error = http_responses._serve_agent_workbench_error
+                adapter = AgentWorkbenchHttp()
+                monkeypatch.setattr("management_portal.web.http_request_body._read_bounded_json_object", lambda *args, **kwargs: payload)
+                monkeypatch.setattr("management_portal.watchboards.service.action", invoke)
                 monkeypatch.setattr(http_auth, "_get_session_username", lambda handler: "alice")
                 monkeypatch.setattr(http_responses, "_serve_json", lambda handler, code, body: (code, body))
                 parsed = urlparse("/api/agent-workbench/residents/watchboard-application")
                 handler = SimpleNamespace(headers={})
-                routes = RouteDispatcher(adapter.routes(http_auth._principal_route))
+                routes = RouteDispatcher(adapter.routes())
                 response = routes.dispatch(
                     "POST", parsed.path, handler, parsed, "spoofed", phase="dual-auth"
                 )

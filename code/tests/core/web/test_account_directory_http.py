@@ -108,6 +108,6 @@ def test_no_new_directory_instructions_and_protected_route():
     from management_portal.web.http_portal_session import PortalSessionHttp
     from management_portal.web.http_routes import RouteDefinition
     assert not {'DiscoverProviderAccountDirectories', 'BrowseProviderAccountDirectories'} & instruction_catalog().keys()
-    routes = PortalSessionHttp.routes(object.__new__(PortalSessionHttp), lambda *a: RouteDefinition(*a))
+    routes = PortalSessionHttp().routes()
     route = next(r for r in routes if r.path == '/api/management/account-directories')
     assert route.phase == 'protected' and route.method == 'GET'

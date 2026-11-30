@@ -1,5 +1,6 @@
 """Shared test fixtures for workspace resource content."""
 
+from management_portal import resources as resources_api
 from tests.support.runtime_configuration_support import configure_runtime
 from pathlib import Path
 import copy
@@ -91,11 +92,10 @@ def resource_http(workspace, tmp_path, monkeypatch):
     worker.start()
     assert rpc.started.wait(2)
     client = ResourceServiceClient(rpc.socket_path, timeout=2)
-    monkeypatch.setattr(portal, "get_resource_service", lambda: client)
+    monkeypatch.setattr(resources_api, "get_resource_service", lambda: client)
     monkeypatch.setattr(web_resources, "get_resource_service", lambda: client)
-    monkeypatch.setattr(http_auth, "_check_session", lambda _handler: True)
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "alice")
-    http = ThreadingHTTPServer(("127.0.0.1", 0), portal.Handler)
+    from tests.support.security_http_support import session_handler
+    http = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(portal.Handler, "alice"))
     browser = threading.Thread(target=http.serve_forever, daemon=True)
     browser.start()
     try:

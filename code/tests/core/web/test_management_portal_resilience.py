@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from management_portal.web import http_agent_workbench
 import json
 import threading
 import time
@@ -476,9 +477,8 @@ def test_agent_workbench_get_and_post_share_error_conversion(monkeypatch, subtes
                 def fail(*_args: object, **_kwargs: object) -> dict[str, object]:
                     raise error
 
-                monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "reader")
                 monkeypatch.setattr(
-                    portal,
+                    http_agent_workbench,
                     "local_terminal_backend",
                     SimpleNamespace(open_terminal=fail),
                 )
