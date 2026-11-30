@@ -8,6 +8,7 @@ from urllib.parse import parse_qs
 
 from management_common.operation.errors import OperationError
 from management_portal.web import http_auth, http_request_body, http_responses, page_api_auth; from management_portal.features.wall import backend as wall_backend
+from management_portal.web.http_static_files import public_static_route
 from management_portal.web.http_routes import RouteDefinition
 
 # WALL's view in the development projection page (web.native_view).
@@ -27,8 +28,8 @@ def api_actor(request, *, write=False):
     return page_api_auth.authorize(auth)
 
 
-def routes(portal):
-    """The WALL API and its page scripts (``web.routes``); ``portal`` is the Web shell.
+def routes(_portal):
+    """The WALL API and its page scripts (``web.routes``).
 
     The API checks its callers itself, so it runs before the session gate.
     """
@@ -66,6 +67,6 @@ def routes(portal):
     return (
         RouteDefinition("GET", "/api/wall/", get, "wall", match="prefix", phase="public"),
         RouteDefinition("POST", "/api/wall/", post, "wall", match="prefix", phase="public"),
-        *(RouteDefinition("GET", path, portal._PUBLIC_PAGES_HTTP.static, "portal-public-get", phase="public")
+        *(public_static_route(path)
           for path in ("/static/wall.css", "/static/wall.js")),
     )

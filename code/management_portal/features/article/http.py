@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote
 
 from management_portal.features.article import build as article_build, build_profile as article_build_profile, build_results as article_build_results, dependencies as article_dependencies, files as article_files, git as article_git, registry as article_registry, semantic_index as article_semantic_index, settings as article_settings, synctex as article_synctex, texlab_backend as article_texlab_backend; from management_portal.web import http_auth, http_documents, http_files, http_request_body, http_responses, web_resources
+from management_portal.web.http_static_files import public_static_route
 from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition
 from management_portal.resources.git.git import GitAuthenticationRequired, GitOperationError
 from management_portal.resources import get_resource_service
@@ -418,8 +419,8 @@ def page_assets() -> tuple[str, ...]:
     return tuple(dict.fromkeys(re.findall(r'(?:src|href)="(/static/article_workspace[a-z_]*\.(?:css|js))"', page)))
 
 
-def routes(portal):
-    """The Article workspace page, list and API (``web.routes``); ``portal`` is the Web shell."""
+def routes(_portal):
+    """The Article workspace page, list and API (``web.routes``)."""
     http = ArticlesHttp(
         respond=lambda *args: http_responses._serve_json(*args),
         exception_response=lambda request, exc: http_responses._serve_exception_json(request, exc),
@@ -468,7 +469,7 @@ def routes(portal):
         ("POST", "stop", http.with_action(http.action, "stop")),
     )
     return (
-        *(RouteDefinition("GET", path, portal._PUBLIC_PAGES_HTTP.static, "portal-public-get", phase="public")
+        *(public_static_route(path)
           for path in page_assets()),
         RouteDefinition("GET", "/api/articles", http.list_articles, "portal-catalog-get"),
         RouteDefinition("POST", "/api/articles/preflight", http.preflight, "portal-articles"),

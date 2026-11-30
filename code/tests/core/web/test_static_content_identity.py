@@ -4,6 +4,8 @@
 :design: decision_f25266e5a0e7
 :importance: P1
 """
+from dataclasses import replace
+
 from management_common.runtime_configuration import configuration
 from tests.support.runtime_configuration_support import configure_runtime, configure_option
 import gzip
@@ -72,7 +74,12 @@ def test_static_only_update_and_old_document_recovery(tmp_path, monkeypatch):
         legacy = serve(url)
         assert legacy.status == 200
         assert legacy.response_headers['Cache-Control'] == 'public, max-age=0, must-revalidate'
-    configure_runtime(web_deployment='dev')
+    manifest = configuration().manifest
+    deployments = {**manifest.deployments, 'dev': manifest.deployments.get('dev', {})}
+    configure_runtime(
+        instance=replace(manifest, document={**manifest.document, 'deployments': deployments}),
+        web_deployment='dev',
+    )
     assert serve(new_url).response_headers['Cache-Control'] == 'public, max-age=0, must-revalidate'
 
 
@@ -131,6 +138,63 @@ def test_versioning_cannot_read_outside_static_root(tmp_path, monkeypatch):
     for url in ('/static/../secret.js', '/static/%2e%2e/secret.js', '/static/link.js'):
         html = f'<script src="{url}"></script>'.encode()
         assert static._version_static_asset_urls(html) == html
+
+
+def test_native_static_versioning_matches_http_routes(tmp_path, monkeypatch):
+    """Native static requests resolve the same bytes as versioned HTML."""
+    from http.client import HTTPConnection
+    from http.server import ThreadingHTTPServer
+    from threading import Thread
+
+    from management_portal.web import http_auth, serve_management_portal
+
+    monkeypatch.setattr(static, 'ROOT', tmp_path)
+    monkeypatch.setattr(
+        http_auth, '_get_session_username',
+        lambda request: 'alice' if request.headers.get('X-Test-Session') == 'yes' else None,
+    )
+    files = {
+        '/static/assets/logo.png': (b'logo', 'image/png'),
+        '/static/vendor/package/entry.mjs': (b'export const value = 1;', 'text/javascript; charset=utf-8'),
+        '/static/assets/private.txt': (b'not a public media file', 'text/plain'),
+        '/static/internal.txt': (b'protected', 'text/plain'),
+    }
+    for url, (payload, _) in files.items():
+        file = tmp_path / url.lstrip('/')
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(payload)
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), serve_management_portal.Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        client = HTTPConnection('127.0.0.1', server.server_port, timeout=5)
+        try:
+            def get(url, *, authenticated=False, method='GET'):
+                headers = {'X-Test-Session': 'yes'} if authenticated else {}
+                client.request(method, url, headers=headers)
+                response = client.getresponse()
+                return response.status, response.getheader('Content-Type'), response.read()
+
+            for url in ('/static/assets/logo.png', '/static/vendor/package/entry.mjs', '/static/internal.txt'):
+                payload, media_type = files[url]
+                html = static._version_static_asset_urls(f'<link href="{url}">'.encode())
+                versioned_url = unescape(html.decode().split('"')[1])
+                assert versioned_url == f'{url}?portal_v=sha256-{hashlib.sha256(payload).hexdigest()}'
+                protected = url == '/static/internal.txt'
+                if protected:
+                    assert get(versioned_url)[0] == 302
+                assert get(versioned_url, authenticated=protected) == (200, media_type, payload)
+                assert get(versioned_url, authenticated=protected, method='HEAD') == (200, media_type, b'')
+
+            rejected = '/static/assets/private.txt'
+            html = f'<link href="{rejected}">'.encode()
+            assert static._version_static_asset_urls(html) == html
+            assert get(rejected)[0] == 404
+            assert get(rejected, authenticated=True)[0] == 404
+        finally:
+            client.close()
+            server.shutdown()
+            thread.join(timeout=2)
 
 
 def test_browser_finishes_document_across_static_publication(tmp_path, monkeypatch):

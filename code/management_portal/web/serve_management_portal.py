@@ -138,8 +138,6 @@ _PUBLIC_PAGES_HTTP = PublicPagesHttp(
     root=ROOT,
     check_session=lambda request: http_auth._check_session(request),
     serve_bytes=lambda *args, **kwargs: http_documents._serve_bytes(*args, **kwargs),
-    serve_static=lambda *args: http_static_files._serve_static_file(*args),
-    send_empty=lambda *args: http_responses._send_empty(*args),
     prepare_login=lambda error: http_sign_in._prepare_login_html(error),
     prepare_verify=lambda error: http_sign_in._prepare_login_verify_html(error),
     request_cookie=lambda *args: http_auth._request_cookie(*args),
@@ -147,8 +145,6 @@ _PUBLIC_PAGES_HTTP = PublicPagesHttp(
     challenge_username=lambda token: http_sign_in._login_challenge_username(token),
     clear_challenge=lambda request: http_sign_in._clear_login_challenge_cookie(request),
     route_script=lambda: portal_route_script(),
-    respond=lambda *args: http_responses._serve_json(*args),
-    media_content_type=lambda path: http_files._media_content_type(path),
 )
 
 _BACKPACK_HTTP = PrincipalBackpackHttp(
@@ -465,9 +461,6 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Location", location)
             self.end_headers()
             return
-        static_file = http_static_files._static_fallback_file(parsed.path)
-        if static_file is not None:
-            return http_static_files._serve_static_file(self, static_file, self.guess_type(str(static_file)))
         return super().do_GET()
 
 
