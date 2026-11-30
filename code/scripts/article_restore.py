@@ -64,7 +64,7 @@ def main() -> int:
     service = get_resource_service()
     # This is a host ledger observation, not a new HATG execution or a grant.
     # Missing retained tables remain explicit missing evidence in preview.
-    receipts = ExecutionStore(portal_database(schema='resource_instructions'), create=False)
+    receipts = ExecutionStore(portal_database(schema='resource_instructions'))
     if step == 'check':
         result = article_restore_preview.preview(arguments=arguments, actor=actor,
                                                 service=service, receipt_store=receipts)

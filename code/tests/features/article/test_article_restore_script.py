@@ -39,11 +39,10 @@ def entry(monkeypatch, world, step, **context):
     monkeypatch.setattr(script, 'script_context', trusted)
     monkeypatch.setitem(sys.modules, 'portal_script', SimpleNamespace(set_output=outputs.append))
     monkeypatch.setattr(resources, 'get_resource_service', lambda: world.service)
-    def receipts(database, *, create):
-        assert database.schema.endswith('resource_instructions')
-        assert create is False
-        return world.receipt
-    monkeypatch.setattr(store, 'ExecutionStore', receipts)
+    def read_receipt(receipts, instruction_id):
+        assert receipts.database.schema.endswith('resource_instructions')
+        return world.receipt.get(instruction_id)
+    monkeypatch.setattr(store.ExecutionStore, 'get', read_receipt)
     return run, calls, outputs
 
 
