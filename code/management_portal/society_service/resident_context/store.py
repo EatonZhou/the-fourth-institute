@@ -233,7 +233,24 @@ class ResidentContextStore:
 
     def upsert_catalog(self, records: list[dict[str, Any]], *, lease_holder: str | None = None) -> dict[str, int]:
         now = utc_now()
-        seen: set[str] = set()
+        rows = {}
+        for record in records:
+            resident_id = str(record.get("resident_id") or "").strip().lower()
+            if not RESIDENT_ID.fullmatch(resident_id) or resident_id in rows:
+                continue
+            visible = record.get("discovery_visible", True)
+            managed = record.get("global_summary_managed", visible)
+            digest = fingerprint(project_summary_metadata(record))
+            if not managed:
+                digest = fingerprint({"metadata": digest, "family_managed": True})
+            rows[resident_id] = {
+                "resident_id": resident_id, "lineage_id": str(record.get("lineage_id") or ""),
+                "lineage_title": str(record.get("lineage_title") or ""), "project_id": str(record.get("project_id") or ""),
+                "title": str(record.get("title") or resident_id), "lineage_description": str(record.get("lineage_description") or ""),
+                "status": str(record.get("status") or ""), "metadata_fingerprint": digest,
+                "discovery_visible": visible, "global_summary_managed": managed,
+            }
+        payload = _document(list(rows.values()))
         created = changed = 0
         with self.transaction() as connection:
             if lease_holder is not None:
@@ -242,66 +259,55 @@ class ResidentContextStore:
                 row["resident_id"]: row["metadata_fingerprint"]
                 for row in connection.execute("SELECT resident_id, metadata_fingerprint FROM residents")
             }
-            for record in records:
-                resident_id = str(record.get("resident_id") or "").strip().lower()
-                if not RESIDENT_ID.fullmatch(resident_id) or resident_id in seen:
-                    continue
-                seen.add(resident_id)
-                digest = fingerprint(project_summary_metadata(record))
-                global_managed = record.get("global_summary_managed", record.get("discovery_visible", True))
-                if not global_managed:
-                    digest = fingerprint({"metadata": digest, "family_managed": True})
+            connection.execute("""
+                INSERT INTO residents(
+                    resident_id, lineage_id, lineage_title, project_id, title, lineage_description, status,
+                    metadata_fingerprint, discovery_visible, global_summary_managed, active, discovered_at, updated_at
+                )
+                SELECT delta.*, TRUE, %s::timestamptz, %s::timestamptz
+                FROM (
+                    SELECT resident_id, lineage_id, lineage_title, project_id, title, lineage_description, status,
+                           metadata_fingerprint, discovery_visible, global_summary_managed
+                    FROM jsonb_populate_recordset(NULL::residents, %s::jsonb)
+                    EXCEPT
+                    SELECT resident_id, lineage_id, lineage_title, project_id, title, lineage_description, status,
+                           metadata_fingerprint, discovery_visible, global_summary_managed
+                    FROM residents WHERE active
+                ) AS delta
+                ORDER BY resident_id
+                ON CONFLICT(resident_id) DO UPDATE SET
+                    lineage_id=excluded.lineage_id, lineage_title=excluded.lineage_title,
+                    project_id=excluded.project_id, title=excluded.title,
+                    lineage_description=excluded.lineage_description, status=excluded.status,
+                    metadata_fingerprint=excluded.metadata_fingerprint, active=TRUE,
+                    discovery_visible=excluded.discovery_visible,
+                    global_summary_managed=excluded.global_summary_managed,
+                    updated_at=CASE
+                        WHEN residents.metadata_fingerprint=excluded.metadata_fingerprint AND residents.active
+                        THEN residents.updated_at ELSE excluded.updated_at END
+                WHERE (residents.lineage_id, residents.lineage_title, residents.project_id,
+                       residents.title, residents.lineage_description, residents.status,
+                       residents.metadata_fingerprint, residents.active,
+                       residents.discovery_visible, residents.global_summary_managed)
+                   IS DISTINCT FROM
+                      (excluded.lineage_id, excluded.lineage_title, excluded.project_id,
+                       excluded.title, excluded.lineage_description, excluded.status,
+                       excluded.metadata_fingerprint, excluded.active,
+                       excluded.discovery_visible, excluded.global_summary_managed)
+            """, (now, now, payload))
+            family_managed = [rid for rid, row in rows.items() if not row["global_summary_managed"]]
+            if family_managed:
+                connection.execute("DELETE FROM summary_jobs WHERE resident_id=ANY(%s)", (family_managed,))
+            for resident_id, row in rows.items():
                 known = previous.get(resident_id)
-                connection.execute("""
-                    INSERT INTO residents(
-                        resident_id, lineage_id, lineage_title, project_id, title,
-                        lineage_description, status,
-                        metadata_fingerprint, active, discovery_visible,
-                        global_summary_managed, discovered_at, updated_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, TRUE, %s, %s, %s, %s)
-                    ON CONFLICT(resident_id) DO UPDATE SET
-                        lineage_id=excluded.lineage_id, lineage_title=excluded.lineage_title,
-                        project_id=excluded.project_id, title=excluded.title,
-                        lineage_description=excluded.lineage_description, status=excluded.status,
-                        metadata_fingerprint=excluded.metadata_fingerprint, active=TRUE,
-                        discovery_visible=excluded.discovery_visible,
-                        global_summary_managed=excluded.global_summary_managed,
-                        updated_at=CASE
-                            WHEN residents.metadata_fingerprint=excluded.metadata_fingerprint AND residents.active
-                            THEN residents.updated_at ELSE excluded.updated_at END
-                    WHERE (residents.lineage_id, residents.lineage_title, residents.project_id,
-                           residents.title, residents.lineage_description, residents.status,
-                           residents.metadata_fingerprint, residents.active,
-                           residents.discovery_visible, residents.global_summary_managed)
-                       IS DISTINCT FROM
-                          (excluded.lineage_id, excluded.lineage_title, excluded.project_id,
-                           excluded.title, excluded.lineage_description, excluded.status,
-                           excluded.metadata_fingerprint, excluded.active,
-                           excluded.discovery_visible, excluded.global_summary_managed)
-                """, (
-                    resident_id,
-                    str(record.get("lineage_id") or ""),
-                    str(record.get("lineage_title") or ""),
-                    str(record.get("project_id") or ""),
-                    str(record.get("title") or resident_id),
-                    str(record.get("lineage_description") or ""),
-                    str(record.get("status") or ""),
-                    digest,
-                    record.get("discovery_visible", True),
-                    global_managed,
-                    now,
-                    now,
-                ))
-                if not global_managed:
-                    connection.execute("DELETE FROM summary_jobs WHERE resident_id=%s", (resident_id,))
-                if known is not None and known == digest:
+                if known == row["metadata_fingerprint"]:
                     continue
                 if known is None:
                     created += 1
                 else:
                     changed += 1
                 reason = "catalog_created" if known is None else "metadata_changed"
-                if global_managed:
+                if row["global_summary_managed"]:
                     self._enqueue(
                         connection, resident_id, mode="full" if known is None else "incremental",
                         reason=reason, available_at=now, revive_failed=True,
@@ -309,10 +315,10 @@ class ResidentContextStore:
                 self._enqueue_embedding(connection, resident_id, reason=reason, available_at=now)
             connection.execute(
                 "UPDATE residents SET active=FALSE, updated_at=%s WHERE active AND NOT (resident_id = ANY(%s))",
-                (now, sorted(seen)),
+                (now, sorted(rows)),
             )
             self._discard_inactive_jobs(connection)
-        return {"seen": len(seen), "created": created, "changed": changed}
+        return {"seen": len(rows), "created": created, "changed": changed}
 
     @staticmethod
     def _discard_inactive_jobs(connection: Any) -> dict[str, int]:

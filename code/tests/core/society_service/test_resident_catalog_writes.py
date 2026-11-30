@@ -112,3 +112,23 @@ def test_resident_record_label_keeps_session_ownership(tmp_path):
     assert catalog._normalize(record) == record
     with pytest.raises(ValueError, match="session fields"):
         catalog._normalize({**record, "session_id": "unowned"})
+
+
+def test_refresh_updates_changed_member_while_unchanged_member_is_locked():
+    """A catalog read on an active member never waits for its unchanged row."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    store = ResidentContextStore()
+    a = {"resident_id": A, "title": "First"}
+    b = {"resident_id": B, "title": "Second"}
+    store.upsert_catalog([a, b])
+    before = physical(store, A)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with store.transaction() as connection:
+            connection.execute("SELECT 1 FROM residents WHERE resident_id=%s FOR UPDATE", (A,))
+            pending = pool.submit(store.upsert_catalog, [
+                a, {**b, "title": "Edited"}, {**a, "title": "Duplicate"}, {"resident_id": "unknown"},
+            ])
+            assert pending.result(timeout=5) == {"seen": 2, "created": 0, "changed": 1}
+    assert physical(store, A) == before
+    assert store.resident(B)["title"] == "Edited"
