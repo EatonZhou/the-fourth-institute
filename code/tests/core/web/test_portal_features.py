@@ -70,7 +70,7 @@ print(json.dumps({
 }))
 """
 # The instructions the installed features add (``isa.instructions``).
-FEATURE_INSTRUCTIONS = {'DeleteChatroom', 'UpdateChatroomReadPosition', 'ListChatroomMessages', 'RetractChatroomMessage', 'UpdateChatroom', 'UpdateChatroomMessage', 'CreateChatroom', 'CreateChatroomMessage', 'GetChatroom', 'ResolveMessageContextReferences', 'UpdateChatroomReaction', 'SearchChatroomMessages', 'ListChatrooms', 'LeaveChatroom'}
+FEATURE_INSTRUCTIONS = {'RegisterPaper', 'ListPaperArchives', 'CreatePaperArchive', 'GetPaperArchiveTree', 'CreatePaperArchiveFolder', 'PlacePaperInArchive', 'SetPaperFavorite', 'DeleteChatroom', 'UpdateChatroomReadPosition', 'ListChatroomMessages', 'RetractChatroomMessage', 'UpdateChatroom', 'UpdateChatroomMessage', 'CreateChatroom', 'CreateChatroomMessage', 'GetChatroom', 'ResolveMessageContextReferences', 'UpdateChatroomReaction', 'SearchChatroomMessages', 'ListChatrooms', 'LeaveChatroom'}
 FEATURE_TOOLS = {'CreatePost', 'UpdatePostReadVersion', 'ApplyResearchMapChanges', 'UpdatePostMarks', 'GetResearchMap', 'UpdatePost', 'DeleteReply', 'CreateReply', 'GetPost', 'ListPosts', 'ListResearchMapChanges', 'DeletePost', 'UpdateResearchMapLayout', 'SetPostUnread'}
 from management_portal.permission_system.scheme import repository
 from management_portal.permission_system.scheme.compiler import SchemeError, compile_scheme

@@ -685,6 +685,27 @@
     "GetResidentTextInputSnapshot": {
       "a": "@viewer"
     },
+    "RegisterPaper": {
+      "a": "@free"
+    },
+    "ListPaperArchives": {
+      "a": "@free"
+    },
+    "CreatePaperArchive": {
+      "a": "@free"
+    },
+    "GetPaperArchiveTree": {
+      "a": "@free"
+    },
+    "CreatePaperArchiveFolder": {
+      "a": "@free"
+    },
+    "PlacePaperInArchive": {
+      "a": "@free"
+    },
+    "SetPaperFavorite": {
+      "a": "@free"
+    },
     "GetPaperTranslationBinding": {
       "a": "@free"
     },

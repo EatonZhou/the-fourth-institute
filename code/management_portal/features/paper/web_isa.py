@@ -14,3 +14,42 @@ def resolve_message_context_references(inv):
         target_resident_id=args['target_resident_id'], reference=args['reference'])}
 
 HANDLERS = {"ResolveMessageContextReferences": resolve_message_context_references}
+
+
+def register_paper(inv):
+    from .registration import register_paper as register
+    from management_portal.web import web_resources
+
+    payload = inv.arguments
+    projects = payload.get("project_ids") or []
+    for project in projects:
+        web_resources._require_resource(project, inv.caller)
+    if projects:
+        payload["session"] = projects[0]
+    result = register(payload, inv.caller, operation_id="RegisterPaper:" + (inv.idempotency_key or inv.instruction_id))
+    paper_id = result["paper"]["id"]
+    web_resources._notify_resource_index(resource_id=paper_id, resource_type="paper", kind="created")
+    return {"paper_id": paper_id}
+
+
+def archive_operation(inv):
+    from . import favorites
+    args = inv.arguments
+    actor = inv.caller
+    if inv.name == "ListPaperArchives":
+        return {"archives": favorites.archives(actor, args.get("paper_id", ""))}
+    if inv.name == "CreatePaperArchive":
+        return favorites.create_archive(actor, args["archive"])
+    if inv.name == "GetPaperArchiveTree":
+        return favorites.archive_tree(actor, args["archive"])
+    if inv.name == "CreatePaperArchiveFolder":
+        return favorites.create_folder(actor, args["archive"], args.get("parent_id", ""), args["name"])
+    if inv.name == "PlacePaperInArchive":
+        return favorites.place_paper(actor, args["archive"], args["paper_id"], args["folder_id"])
+    return favorites.set_favorite(actor, args["paper_id"], args["favorite"], args.get("archive", ""))
+
+
+HANDLERS["RegisterPaper"] = register_paper
+for name in ("ListPaperArchives", "CreatePaperArchive", "GetPaperArchiveTree",
+             "CreatePaperArchiveFolder", "PlacePaperInArchive", "SetPaperFavorite"):
+    HANDLERS[name] = archive_operation
