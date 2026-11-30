@@ -208,7 +208,7 @@ def test_concurrent_writer_prevents_deletion_until_whole_operation_can_retry(rec
 def test_fence_serializes_future_writers_and_notification_waits_for_outer_commit(records):
     import psycopg
     from psycopg.rows import dict_row
-    from management_portal.resources.deleted_identity_boundary import require_live_identity
+    from management_portal.resources.deleted_identity_boundary import require_live_identities, require_live_identity
     store = records[0]
     expected = api().inspect_resident_memo(store, RID)
     with store.database.transaction():
@@ -218,6 +218,10 @@ def test_fence_serializes_future_writers_and_notification_waits_for_outer_commit
             other.execute("SET LOCAL lock_timeout='100ms'")
             with pytest.raises(psycopg.errors.LockNotAvailable):
                 require_live_identity(other, RID)
+            other.rollback()
+            other.execute("SET LOCAL lock_timeout='100ms'")
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                require_live_identities(other, [RID, "family_123456abcdef", RID])
             other.rollback()
     with psycopg.connect(store.database.dsn, row_factory=dict_row) as other:
         with pytest.raises(PermissionError, match='deleted identity'):

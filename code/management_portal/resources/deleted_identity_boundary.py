@@ -11,17 +11,22 @@ def reject_deleted(connection, schema, resource_ids):
         return
     # Keep a maintenance deletion from committing between this check and
     # the caller's write. The maintenance owner takes the exclusive lock.
-    for resource_id in ids:
-        connection.execute('SELECT pg_advisory_xact_lock_shared(hashtextextended(%s, 0))',
-                           (schema + ':deleted-identity:' + resource_id,))
+    connection.execute(
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended(%s || resource_id, 0)) "
+        "FROM unnest(%s::text[]) WITH ORDINALITY AS ids(resource_id, position) ORDER BY position",
+        (schema + ':deleted-identity:', ids),
+    )
     row = connection.execute(f'SELECT resource_id FROM {table} WHERE resource_id=ANY(%s) LIMIT 1', (ids,)).fetchone()
     if row:
         raise PermissionError('Cannot write or inherit from deleted identity: ' + row['resource_id'])
 
 
+def require_live_identities(connection, resource_ids):
+    reject_deleted(connection, portal_database(schema='resource_registry').schema, resource_ids)
+
+
 def require_live_identity(connection, resource_id, *, parents=()):
-    reject_deleted(connection, portal_database(schema='resource_registry').schema,
-                   [resource_id, *(parent for parent in parents if parent)])
+    require_live_identities(connection, [resource_id, *(parent for parent in parents if parent)])
 
 
 def check_registry_write(connection, schema, collection, resource_id, document):

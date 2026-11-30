@@ -52,6 +52,9 @@ def create_schema(connection: Any) -> None:
 
 def store_program(connection: Any, lineage_id: str, definition: dict, now: str) -> None:
     """Persist Family facts alongside the enclosing graph transaction."""
+    from ...identity import resource_ids as identity_contract
+    from management_portal.resources.deleted_identity_boundary import require_live_identities
+
     blocks = sorted(
         (item for item in definition.get("function_blocks", []) if item.get("family")),
         key=lambda item: item["id"],
@@ -74,19 +77,36 @@ def store_program(connection: Any, lineage_id: str, definition: dict, now: str) 
     resource_ids = {row["family_id"]: row["resource_id"] for row in connection.execute(
         "SELECT family_id,resource_id FROM families WHERE family_id=ANY(%s::text[])", (ids,),
     )} if ids else {}
+    family_rows = []
     for block in blocks:
         family_id = block["id"]
         family = block["family"]
-        from ...identity import resource_ids as identity_contract
         resource_id = resource_ids.get(family_id) or family.get("resource_id") or identity_contract.new_id("family")
         identity_contract.validate_id(resource_id, "family")
         if family.get("resource_id") and family["resource_id"] != resource_id:
             raise ValueError("Family resource_id is immutable")
-        from management_portal.resources.deleted_identity_boundary import require_live_identity
-        require_live_identity(connection, resource_id)
         family["resource_id"] = resource_id
         resource_ids[family_id] = resource_id
-        connection.execute("""
+        family_rows.append((
+            family_id, lineage_id, family["title"], family.get("goal", ""), family.get("previous_leader_id", ""),
+            family.get("human_familizer_id", ""), family.get("route_threshold", 60),
+            family.get("review_interval_seconds", 86400), family.get("lineage_scope", False),
+            resource_id, block.get("created_at") or now, now, family.get("personal_ama_id", ""),
+            family.get("history_before", ""), family.get("history_before_ordinal", 0),
+            family.get("independent_duties", []), json_text(family.get("role_bindings", {})),
+            json_text(family["duty_bindings"]) if "duty_bindings" in family else None,
+        ))
+        roster = [(rid, "member") for rid in family.get("members", [])]
+        roster.extend((family[role], role) for role in ROLES[1:] if family.get(role))
+        if family.get("facade"):
+            new_targets[family["facade"]] = sorted(rid for rid, role in roster if role in {"member", "steward"})
+        resident_ids = [rid for rid, _ in roster]
+        if len(set(resident_ids)) != len(resident_ids):
+            raise ValueError("A Resident may hold only one Family role")
+        desired_rosters[family_id] = set(roster)
+    if family_rows:
+        require_live_identities(connection, resource_ids.values())
+        connection.executemany("""
             INSERT INTO families(family_id,lineage_id,title,goal,previous_leader_id,human_familizer_id,
                 route_threshold,review_interval_seconds,lineage_scope,resource_id,created_at,updated_at,
                 personal_ama_id,history_before,history_before_ordinal,independent_duties,role_bindings,duty_bindings)
@@ -99,21 +119,7 @@ def store_program(connection: Any, lineage_id: str, definition: dict, now: str) 
                 history_before=excluded.history_before,history_before_ordinal=excluded.history_before_ordinal,
                 independent_duties=excluded.independent_duties,role_bindings=excluded.role_bindings,
                 duty_bindings=excluded.duty_bindings
-            """, (family_id, lineage_id, family["title"], family.get("goal", ""), family.get("previous_leader_id", ""),
-                  family.get("human_familizer_id", ""), family.get("route_threshold", 60),
-                  family.get("review_interval_seconds", 86400), family.get("lineage_scope", False),
-                  resource_id, block.get("created_at") or now, now, family.get("personal_ama_id", ""),
-                  family.get("history_before", ""), family.get("history_before_ordinal", 0),
-                  family.get("independent_duties", []), json_text(family.get("role_bindings", {})),
-                  json_text(family["duty_bindings"]) if "duty_bindings" in family else None))
-        roster = [(rid, "member") for rid in family.get("members", [])]
-        roster.extend((family[role], role) for role in ROLES[1:] if family.get(role))
-        if family.get("facade"):
-            new_targets[family["facade"]] = sorted(rid for rid, role in roster if role in {"member", "steward"})
-        resident_ids = [rid for rid, _ in roster]
-        if len(set(resident_ids)) != len(resident_ids):
-            raise ValueError("A Resident may hold only one Family role")
-        desired_rosters[family_id] = set(roster)
+            """, family_rows)
     family_ids = sorted(desired_rosters)
     existing_rosters: dict[str, set[tuple[str, str]]] = {family_id: set() for family_id in family_ids}
     for row in connection.execute(
