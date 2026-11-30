@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 13
+  number: 14
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-30T04:31:28Z"
+  updated_at: "2026-11-30T14:03:38Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: true
 links:
@@ -70,7 +70,7 @@ links:
 ### 每轮的工作与缓存
 
 - 取得投影的函数按“工具版本加凭据引用版本”在进程内缓存；凭据读不到时沿用上一次的投影，不更换指纹，避免一次存储抖动触发卸载重载。工具记录一次批量读取。
-- 装配记录、事件和恢复检查点里只存工具定义的指纹，正文只在进程内交给说明送达。会话压缩被记录后，清除该会话的说明回执，下一轮重新送达工具说明。
+- 装配记录、事件和恢复检查点里只存工具定义的指纹，正文只在进程内交给说明送达。Execution 在 agent schema 保存每个原生会话已送达的说明指纹和压缩世代。确认新的压缩时，压缩记录与世代在同一事务提交，使上一世代的回执失效。迟到的旧世代送达与相同压缩的重放均保留当前世代已确认的指纹。本站原始备份保留这些事实，面向新实例的发行导出省略它们，新会话重新送达。
 - MCP 服务器的会话状态保持到后端卸载它为止：Codex 线程被卸载、Claude 会话空闲回收或达到缓存上限、OpenCode 注册随主机退出、DSH 进程重启，状态都会随之结束。
 
 ### 凭据

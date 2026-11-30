@@ -7405,6 +7405,7 @@ modules:
   - management_portal/execution/resident/mcp_projection.py
   - management_portal/execution/resident/tool_mounts.py
   - management_portal/execution/resident/tool_prompt.py
+  - management_portal/execution/resident/tool_prompt_store.py
   - management_portal/execution/resident_tools.py
   - management_portal/tools/tool_names.py
   - scripts/harness_evolution.py

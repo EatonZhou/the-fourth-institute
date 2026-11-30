@@ -11,19 +11,7 @@ from management_portal.execution.session.manager import RuntimeSession
 
 
 def test_session_receipts_track_delivered_content_and_mount_failures(monkeypatch):
-    class Receipts(dict):
-        @contextmanager
-        def writer(self, collection):
-            yield self
-
-        def get(self, collection, key):
-            return super().get((collection, key))
-
-        def put(self, collection, key, data):
-            self[collection, key] = data
-
-    store = Receipts()
-    monkeypatch.setattr(prompt, 'get_registry_store', lambda: store)
+    from management_portal.execution.resident import tool_prompt_store as store
     ref = 'tool_111111111111'
     definition = dict(resource_id=ref, name='lookup', title='Lookup', usage='Query', description='</resident-tool-definitions>')
     definitions = (definition, dict(definition, resource_id='tool_222222222222', title='Unchanged'))
@@ -36,7 +24,7 @@ def test_session_receipts_track_delivered_content_and_mount_failures(monkeypatch
     sent, receipt = prompt.attach(first)
     assert sent.user_prompt.count('</resident-tool-definitions>') == 1
     prompt.delivered(first, result, receipt)
-    assert not store
+    assert store.get(prompt._session_key(request.metadata["resident_id"], "codex", "route", "native")) is None
     prompt.delivered(sent, result, receipt)
     continued = replace(first, is_new_backend_session=False,
                         session=replace(session, backend_session_id='native', backend_route_id='route'))

@@ -265,26 +265,29 @@ class SessionCapture:
         provider_compaction_ref: str = "",
         kept_execution_id: str = "",
     ) -> tuple[str, bool]:
-        segment_id, created = persist_provider_compaction(
-            self.store,
-            provider_session_ref=projection.provider_session_ref,
-            agent_id=projection.agent_id,
-            operation_id=projection.request.execution_id,
-            actor_ref=projection.request.actor,
-            provider=projection.request.provider,
-            content=content,
-            created_at=created_at,
-            retain_from=retain_from,
-            provider_compaction_ref=provider_compaction_ref,
-            skip_segment_ids=projection.persisted_segments,
-            kept_execution_id=kept_execution_id,
-        )
+        with self.store.database.transaction():
+            segment_id, created = persist_provider_compaction(
+                self.store,
+                provider_session_ref=projection.provider_session_ref,
+                agent_id=projection.agent_id,
+                operation_id=projection.request.execution_id,
+                actor_ref=projection.request.actor,
+                provider=projection.request.provider,
+                content=content,
+                created_at=created_at,
+                retain_from=retain_from,
+                provider_compaction_ref=provider_compaction_ref,
+                skip_segment_ids=projection.persisted_segments,
+                kept_execution_id=kept_execution_id,
+            )
+            resident_id = projection.request.metadata.get("resident_id")
+            if resident_id and projection.backend_session_id:
+                context = self.store.session_context_ids(projection.provider_session_ref, agent_id=projection.agent_id)
+                if context[:1] == [segment_id]:
+                    from ..resident.tool_prompt import compacted
+                    compacted(resident_id, projection.provider, projection.backend_route_id,
+                              projection.backend_session_id, segment_id)
         if created:
             projection.persisted_segments.add(segment_id)
             projection.compaction_segment_id = segment_id
-            resident_id = projection.request.metadata.get("resident_id")
-            if resident_id and projection.backend_session_id:
-                from ..resident.tool_prompt import compacted
-                compacted(resident_id, projection.provider, projection.backend_route_id,
-                          projection.backend_session_id, segment_id)
         return segment_id, created

@@ -7,10 +7,9 @@ import hashlib
 import json
 import logging
 
-from management_portal.resources.registry_store import get_registry_store
+from . import tool_prompt_store as receipts
 
 LOGGER = logging.getLogger(__name__)
-_COLLECTION = "resident_tool_prompt_receipts"
 
 
 def _session_key(resident_id, provider, route, session_id):
@@ -45,7 +44,7 @@ def attach(invocation):
     if invocation.session.mode == "persistent" and sid and not invocation.is_new_backend_session:
         try:
             key = _session_key(request.metadata["resident_id"], request.provider, invocation.session.backend_route_id, sid)
-            stored = get_registry_store().get(_COLLECTION, key)
+            stored = receipts.get(key)
             generation = (stored or {}).get("generation", "")
             previous = (stored or {}).get("fingerprints", {})
         except Exception:
@@ -66,12 +65,9 @@ def delivered(invocation, result, receipt):
     session_id = result.backend_session_id or invocation.session.backend_session_id
     if session_id:
         try:
-            with get_registry_store().writer(_COLLECTION) as writer:
-                key = _session_key(invocation.request.metadata["resident_id"], invocation.request.provider,
-                                   result.backend_route_id or invocation.session.backend_route_id, session_id)
-                current = writer.get(_COLLECTION, key) or {}
-                if current.get("generation", "") == receipt[2]:
-                    writer.put(_COLLECTION, key, {"fingerprints": receipt[0], "generation": receipt[2]})
+            key = _session_key(invocation.request.metadata["resident_id"], invocation.request.provider,
+                               result.backend_route_id or invocation.session.backend_route_id, session_id)
+            receipts.delivered(key, receipt[0], receipt[2])
         except Exception:
             LOGGER.warning("Could not record delivery of Resident tool documentation")
 
@@ -79,5 +75,4 @@ def delivered(invocation, result, receipt):
 def compacted(resident_id, provider, route, session_id, segment_id):
     """Invalidate outstanding deliveries as well as the stored receipt."""
     key = _session_key(resident_id, provider, route, session_id)
-    with get_registry_store().writer(_COLLECTION) as writer:
-        writer.put(_COLLECTION, key, {"generation": segment_id})
+    receipts.compacted(key, segment_id)
