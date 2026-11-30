@@ -161,8 +161,9 @@ def _provision_session(username: str) -> None:
         # The entry is written last, so its presence means setup already finished.
         if get_portal_ui_state_store().get(username, assistant_namespace, KEY) is not None:
             return
-    except Exception:  # noqa: BLE001 - provisioning reads the same store and reports its own failure
-        pass
-    if "error" in provision_account(username):
-        with _session_lock:
-            _session_next_attempt[username] = time.monotonic() + SESSION_RETRY_SECONDS
+        if "error" not in provision_account(username):
+            return
+    except Exception:  # Background setup retries after an unavailable UI state read.
+        logger.exception("Personal assistant UI state read failed for %s", username)
+    with _session_lock:
+        _session_next_attempt[username] = time.monotonic() + SESSION_RETRY_SECONDS

@@ -408,3 +408,25 @@ def test_login_keeps_ama_entry_and_recovers_family_failure(ui_state, monkeypatch
     assert attempted == [("newcomer", "resident_aaaaaaaaaaaa", "newcomer")] * 2
     assert ui_state.get("newcomer", personal_ama.NAMESPACE, "primary")["value"] == {"resident_id": "resident_aaaaaaaaaaaa"}
     assert ui_state.get("newcomer", personal_assistant.NAMESPACE, "primary")["value"]["presentation"] == {"kind": "personal-assistant"}
+
+
+def test_session_retries_an_unavailable_entry_before_provisioning(ui_state, monkeypatch):
+    from unittest.mock import Mock
+    from management_portal.web import personal_ama
+
+    user = "session-read-retry"
+    setup = Mock(return_value={})
+    monkeypatch.setattr(personal_ama, "provision_account", setup)
+    monkeypatch.setattr(personal_ama, "_session_next_attempt", {})
+    with monkeypatch.context() as temporary:
+        temporary.setattr(ui_state, "get", Mock(side_effect=OSError("storage unavailable")))
+        worker = personal_ama.provision_session(user)
+        worker.join(timeout=5)
+        assert not worker.is_alive()
+    setup.assert_not_called()
+    assert personal_ama.provision_session(user) is None
+    assert 0 < personal_ama._session_next_attempt[user] - personal_ama.time.monotonic() <= personal_ama.SESSION_RETRY_SECONDS
+    personal_ama._session_next_attempt[user] = 0
+    worker = personal_ama.provision_session(user)
+    worker.join(timeout=5)
+    setup.assert_called_once_with(user)
