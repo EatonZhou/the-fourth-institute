@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from management_portal.society_service.resident import prompt_domain as resident_prompt_domain
 from management_portal.execution.providers.catalog import AGENT_PROVIDERS
 from management_portal.society_service.resident import backend as resident_backend
 from management_portal.society_service.resident import catalog as resident_catalog
@@ -15,7 +16,7 @@ from management_common.instance.manifest import load as load_instance
 import pytest
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.society_service.resident import domain as resident_domain
-from management_portal.society_service.resident import access as resident_access, execution_domain as resident_execution_domain, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain
+from management_portal.society_service.resident import access as resident_access, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain
 from management_portal.society_service.resident import restart_domain as resident_restart_domain, session_backend_domain as resident_session_backend_domain
 from management_portal.execution.providers.codex import runtime_settings as codex_runtime_settings
 from tests.support.model_api_test_support import DEEPSEEK_PRIMARY, register_apis
@@ -124,7 +125,7 @@ def _restart_domain(
         "reasoning_effort": "xhigh",
         "service_tier": "priority",
     }
-    monkeypatch.setattr(resident_execution_domain, "resident_agents_instruction_block", lambda record: "<resident-identity>Restart target</resident-identity>")
+    monkeypatch.setattr(resident_prompt_domain, "resident_agents_instruction_block", lambda record: "<resident-identity>Restart target</resident-identity>")
     monkeypatch.setattr(resident_runtime_domain, "resident_runtime_identity_block", lambda record: "<resident-runtime-identity>Restart target</resident-runtime-identity>")
     monkeypatch.setattr(
         resident_runtime_domain,

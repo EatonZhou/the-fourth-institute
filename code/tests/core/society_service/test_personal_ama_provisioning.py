@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from management_portal.society_service.resident import prompt_domain as resident_prompt_domain
 from tests.support.personal_ama_provisioning_test_support import ui_state
 import hashlib
 import secrets
@@ -79,7 +80,7 @@ def test_first_api_binding_replaces_source_site_model(future_creation_store, mon
     from management_portal.execution.chat.completion_service import ChatCompletionService
     from management_portal.execution.contracts import SystemInstructions
     from management_portal.execution.session.manager import RuntimeSession
-    monkeypatch.setattr(execution, "resident_system_instructions", lambda *a: SystemInstructions())
+    monkeypatch.setattr(resident_prompt_domain, "resident_system_instructions", lambda *a: SystemInstructions())
     from management_portal.society_service.resident import input_queue_domain as resident_input_queue_domain, lifecycle_domain as resident_lifecycle_domain
     message = resident_lifecycle_domain.append_conversation_message(
         saved["resident_id"], resident_input_queue_domain.build_message("user", "hello", "api_user"),

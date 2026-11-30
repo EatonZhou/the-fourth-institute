@@ -94,7 +94,7 @@ def test_preview_and_actual_first_later_and_switch_share_one_part(resident_recor
         assert len(policy_parts) == int(enabled)
         expected = policy_parts[0].content if enabled else ""
         for turn in ("first", "later", "after_compaction"):
-            preview = execution.preview_prompt_injection(before, "CASE-A", turn=turn)
+            preview = prompts.preview_prompt_injection(before, "CASE-A", turn=turn)
             assert [part["id"] for part in preview["parts"]] == (["reporting_policy"] if enabled else [])
             if enabled:
                 assert preview["parts"][0]["sent"] and preview["parts"][0]["content"] == expected

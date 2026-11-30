@@ -992,7 +992,7 @@ def test_non_codex_resident_instructions_use_runtime_lifecycle(
         resident_record,
         {"actor": "CASE-A"},
     )
-    system_instructions = resident_execution_domain.resident_system_instructions(
+    system_instructions = resident_prompt_domain.resident_system_instructions(
         resident_record,
         {"actor": "CASE-A"},
     )
@@ -1034,7 +1034,7 @@ def test_resident_turn_prompt_avoids_provider_system_prompt_duplicates(
         "context_refs": {},
     }
     prompt = resident_prompt_domain.build_resident_prompt(resident_record, job)
-    system_instructions = resident_execution_domain.resident_system_instructions(
+    system_instructions = resident_prompt_domain.resident_system_instructions(
         resident_record,
         job,
     )

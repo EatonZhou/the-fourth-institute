@@ -2,6 +2,7 @@
 
 :module: workflow.paper
 """
+from management_portal.society_service.resident import prompt_domain as resident_prompt_domain
 import json
 from types import SimpleNamespace
 from dataclasses import replace
@@ -51,7 +52,7 @@ def test_verified_context_survives_real_normalizer_to_actual_dispatch(monkeypatc
     monkeypatch.setattr(domain.resident_execution_engine_domain,'resident_execution_request_backend',lambda *a:provider)
     monkeypatch.setattr(domain.resident_execution_engine_domain,'resident_execution_runtime_options',lambda *a,**kw:({'tools':['Read'],'permission_mode':'yolo'} if provider=='kimi' else {'sandbox':'read-only'}))
     monkeypatch.setattr(domain.resident_conversation_stream,'get_repository',lambda:SimpleNamespace(message=lambda *a:{}))
-    monkeypatch.setattr(domain,'resident_system_instructions',lambda *a,**kw:None)
+    monkeypatch.setattr(resident_prompt_domain,'resident_system_instructions',lambda *a,**kw:None)
     req=domain._build_resident_execution_request_unrestricted({'resident_id':'role'}, {'actor':'reader','raw_message':prompt,'context_refs':refs,'execution_id':'test-'+scope,'user_message_id':'msg_'+('a'*32)})
     assert req.metadata['input_variants']==spec
     sent=[]

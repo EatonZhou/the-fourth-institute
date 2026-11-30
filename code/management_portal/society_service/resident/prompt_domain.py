@@ -1,12 +1,15 @@
 """Resident domain responsibilities: prompt.
 
 The user prompt a Resident's Provider receives: sender line, reply hint,
-runtime context, attached references."""
+runtime context, attached references, instructions and preview."""
 from __future__ import annotations
 from typing import Any
+import hashlib
 import json
 from management_common.actor_identity import canonical_actor_id
 from management_portal.society_service.shared import agent_context_selection
+from management_portal.execution.providers.catalog import initial_instructions_transport_for
+from . import execution_engine_domain as resident_execution_engine_domain, store as resident_store
 from . import backend as resident_backend, domain_common as resident_domain_common, input_scope as resident_input_scope, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain
 
 MAX_RUNTIME_CONTEXT_CHARS = 120_000
@@ -181,3 +184,190 @@ def _build_resident_prompt(record: dict[str, Any], job: dict[str, Any]) -> str:
             blocks.append(reply_block)
     blocks.append(message if pure else _user_message_block(message).strip())
     return "\n\n".join(blocks) + ("\n" if not pure or len(blocks) > 1 else "")
+
+
+def resident_agents_instruction_block(record: dict[str, Any]) -> str:
+    """The Resident's resident.md, as Portal hands it to the model.
+
+    No Provider reads it on its own: Codex runs with project docs off
+    (``project_doc_max_bytes = 0``) and Claude Code, Kimi Code and DSH look for
+    other file names, so Portal delivers it wherever the working directory is.
+    """
+    workspace = resident_record_domain.resident_workspace_path(record)
+    resident_folder = resident_record_domain.resident_folder_path(record)
+    resident_id = str(
+        record.get("resident_id")
+        or workspace.name
+        or "resident"
+    ).strip()
+    instructions_path = resident_folder / resident_domain_common.RESIDENT_INSTRUCTIONS_FILE
+    content = resident_store.read_text(instructions_path)
+    if not content.strip():
+        return ""
+    return (
+        "<resident-identity>\n"
+        f"resident_id: {resident_id}\n"
+        f"instructions_file: {instructions_path.name}\n\n"
+        f"{content}\n"
+        "</resident-identity>\n"
+    )
+
+
+def resident_system_instructions(
+    record: dict[str, Any],
+    job: dict[str, Any],
+    *,
+    settings: dict[str, Any] | None = None,
+) -> object:
+    """Portal's injected input for this turn, as parts the turn may carry.
+
+    The Resident's ``prompt_injection`` setting gives each category its
+    timing; ExecutionService decides per turn which parts are due.  Placement
+    is the Provider's: rules go to its system location; resident.md goes
+    there too where the Provider takes it with them (Claude Code, Kimi Code,
+    Provider API) and before the message elsewhere; runtime identity and the
+    task Skill list go before the message, authorization context after it.
+
+    """
+    from management_portal.execution.prompt import prompt_injection
+    from management_portal.execution.prompt.agent_prompt_context import portal_system_instructions, portal_turn_instructions
+    from management_portal.execution.contracts import InjectionPart, SystemInstructions
+
+    settings = (job.get("_assembly_runtime_settings") or resident_runtime_domain.read_resident_runtime_settings(record)) if settings is None else settings
+    choices = prompt_injection.resolve(settings.get("prompt_injection"))
+    from .capability_materials import selected_skills
+    additional_skills, skill_observations = selected_skills(settings, job.get("additional_skills"),
+        resident_id=resident_domain_common.record_resident_id(record))
+    job["_assembly_skill_observations"] = skill_observations
+    allow_subagents = resident_execution_engine_domain.turn_allows_subagents(record, job, settings)
+    # An isolated business input is sent as its caller wrote it, without the
+    # Resident's identity in front.
+    isolated = bool(resident_input_scope.get(resident_domain_common.record_resident_id(record), str(job.get("user_message_id") or "")))
+    skills_with_rules = bool(additional_skills) and choices["turn_skills"] == "with_rules"
+    parts: list[InjectionPart] = []
+    if choices["core_rules"] != "off":
+        timing = "every_turn" if skills_with_rules else choices["core_rules"]
+        rules = portal_system_instructions(
+            "resident",
+            injection_policy=timing,
+            additional_skills=additional_skills if skills_with_rules else (),
+            allow_subagents=allow_subagents,
+        )
+        parts.extend(rules.parts)
+    transport = initial_instructions_transport_for(record.get("backend"))
+    resident_md = (
+        resident_agents_instruction_block(record).strip() if choices["resident_md"] != "off" else ""
+    )
+    if resident_md and transport == "system_instructions":
+        parts.append(InjectionPart("resident_md", resident_md, choices["resident_md"], "system"))
+    if choices["runtime_identity"] != "off" and not isolated:
+        parts.append(InjectionPart(
+            "runtime_identity", resident_runtime_domain.resident_runtime_identity_block(record), choices["runtime_identity"], "prompt_prefix",
+        ))
+    if resident_md and transport == "user_prompt" and not isolated:
+        parts.append(InjectionPart("resident_md", resident_md, choices["resident_md"], "prompt_prefix"))
+    if additional_skills and choices["turn_skills"] != "off" and not (
+        skills_with_rules and choices["core_rules"] != "off"
+    ):
+        skills = portal_turn_instructions(additional_skills=additional_skills)
+        if skills is not None:
+            parts.extend(skills.parts)
+    authorization = str(job.get("authorization_prompt") or "").strip()
+    if authorization and choices["authorization_context"] != "off":
+        parts.append(InjectionPart(
+            "authorization_context", authorization, choices["authorization_context"], "prompt_suffix",
+        ))
+    business_prompt = str((settings.get("prompt_context") or {}).get("system_prompt") or "")
+    if business_prompt:
+        parts.append(InjectionPart("business_instructions", business_prompt, "every_turn", "system"))
+    if not isolated:
+        if (record.get("family") or {}).get("role") in {"router", "steward"}:
+            from ..family.tasks import guide
+            path, version, content = guide(record)
+            parts.append(InjectionPart("family_work_guide", f"{content}\n阅读路径：{path}（{version}）",
+                                       "session_start", "prompt_prefix"))
+        from ..personal_assistant import instructions
+        personal = instructions(record)
+        if personal:
+            family_role = (record.get("family") or {}).get("role") in {"router", "steward"}
+            parts.append(InjectionPart("personal_assistant", personal,
+                "session_start" if family_role else "every_turn", "prompt_prefix" if family_role else "system"))
+        # The duty list and duty prompts travel with resident.md's placement.
+        from ..graph.memory import injection_parts
+        parts.extend(injection_parts(record, session_placement="system" if transport == "system_instructions" else "prompt_prefix"))
+    parts.extend(reporting_instructions(record, job).parts)
+    return SystemInstructions(parts=tuple(parts)).validate()
+
+
+PREVIEW_TURNS = ("first", "later", "after_compaction")
+
+
+def preview_prompt_injection(record: dict[str, Any], actor: str, turn: str = "first") -> dict[str, Any]:
+    """What a turn of this Resident would carry under its prompt_injection setting.
+
+    ``first`` is the first turn of a Provider session, ``later`` a turn after
+    it, ``after_compaction`` the first turn after its context was compacted.
+    The message is a placeholder; the authorization context names ``actor``
+    as the message's source.
+    """
+    from management_portal.execution.prompt import prompt_injection
+    from management_portal.execution.injection_plan import plan_injection
+    from management_portal.execution.providers.catalog import AGENT_PROVIDERS
+    from . import turn_scope as resident_turn_scope
+
+    if turn not in PREVIEW_TURNS:
+        raise ValueError("turn 只接受 " + "、".join(PREVIEW_TURNS))
+    folder = str(resident_record_domain.resident_folder_path(record))
+    cwd = str(resident_runtime_domain.resident_working_directory(record))
+    paths = [{"path": folder}, {"path": cwd}, *(
+        {"path": str(item["path"])} for item in resident_record_domain.resident_workspace_roots(record) if item.get("path")
+    )]
+    job = {"actor": actor, "message": "（本轮消息）", "context_refs": {}}
+    job["authorization_prompt"] = resident_turn_scope.context_prompt(
+        {"principal_id": resident_domain_common.record_resident_id(record), "source_principal_id": actor, "paths": paths}, job, folder,
+    )
+    parts = resident_system_instructions(record, job).parts
+    backend = resident_backend.execution_backend(record)
+    definition = AGENT_PROVIDERS.get(backend)
+    plan = plan_injection(
+        parts,
+        build_resident_message(record, job),
+        generation=True,
+        first_injection=turn == "first",
+        injected_at="2000-01-01T00:00:00Z",
+        compacted_at="2000-01-02T00:00:00Z" if turn == "after_compaction" else "",
+        system_context_survives_compaction=bool(definition and definition.system_context_survives_compaction),
+    )
+    every_start = bool(definition and definition.system_context_every_turn)
+    system_in_prompt = bool(definition and not every_start and turn != "first")
+    actual_prompt = plan.user_prompt
+    if system_in_prompt and plan.attach_system_context:
+        actual_prompt = f"{plan.system_context}\n\n{actual_prompt}"
+    labels = {name: label for name, (label, _description, _choices) in prompt_injection.CATEGORIES.items()}
+    labels["reporting_policy"] = "汇报策略（正式配置，每轮）"
+    from ..graph.memory import PART_LABELS
+    labels.update(PART_LABELS)
+    settings = resident_runtime_domain.read_resident_runtime_settings(record)
+    return {
+        "resident_id": resident_domain_common.record_resident_id(record),
+        "provider": backend,
+        "turn": turn,
+        "preset": prompt_injection.normalize(settings.get("prompt_injection"))["preset"],
+        "parts": [
+            {
+                "id": part.name,
+                "label": labels.get(part.name, part.name),
+                "timing": part.timing,
+                "placement": "prompt_prefix" if system_in_prompt and part.placement == "system" else part.placement,
+                "sent": part.name in plan.attached_parts or (every_start and part.placement == "system"),
+                "chars": len(part.content),
+                "content": part.content,
+                "content_digest": hashlib.sha256(part.content.encode()).hexdigest(),
+                "source": "resident.md" if part.name == "resident_md" else part.name,
+                "observation": "prepared_preview",
+            }
+            for part in parts
+        ],
+        "system_prompt": plan.session_system_context if every_start else "" if system_in_prompt else plan.system_context,
+        "prompt": actual_prompt,
+    }

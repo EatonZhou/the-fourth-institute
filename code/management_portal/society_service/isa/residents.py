@@ -511,7 +511,7 @@ def _readable_settings(inv: Invocation) -> tuple[str, dict[str, Any]]:
 
 
 def preview_prompt_injection(inv: Invocation) -> dict[str, Any]:
-    from management_portal.society_service.resident import execution_domain as resident_execution_domain
+    from management_portal.society_service.resident import prompt_domain as resident_prompt_domain
     from management_portal.society_service.resident import record_domain as resident_record_domain
 
     # Reading the settings checks that the caller may see this Resident's configuration.
@@ -520,7 +520,7 @@ def preview_prompt_injection(inv: Invocation) -> dict[str, Any]:
     if not record:
         raise invalid(f"Resident 不存在：{resident_id}")
     try:
-        return resident_execution_domain.preview_prompt_injection(
+        return resident_prompt_domain.preview_prompt_injection(
             record, inv.caller, str(inv.argument("turn") or "first"),
         )
     except ValueError as exc:

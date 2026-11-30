@@ -2,6 +2,7 @@
 :module: resident.fork-handoff
 """
 from __future__ import annotations
+from management_portal.society_service.resident import prompt_domain as resident_prompt_domain
 from tests.support.resident_fork_context_delivery_test_support import _accept_child_context, _compose_fixture, _delivered_window, _record_provider_turn, _trace_refs
 from tests.support.agent_data_test_support import register_session
 from management_portal.society_service.resident import backend as resident_backend
@@ -398,7 +399,7 @@ def test_fork_preserves_full_trace_and_starts_its_own_session_instructions(
     # The child starts its own Provider session with its own startup instructions;
     # the runtime injects session_start instructions once per Execution session.
     def parts(record, job):
-        return {part.name: part for part in resident_execution_domain.resident_system_instructions(record, job).parts}
+        return {part.name: part for part in resident_prompt_domain.resident_system_instructions(record, job).parts}
 
     first = parts(child, prepared)
     assert '<portal-system-prompt' in first['core_rules'].content

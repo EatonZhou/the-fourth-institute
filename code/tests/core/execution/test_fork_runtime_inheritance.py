@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from management_portal.society_service.resident import prompt_domain as resident_prompt_domain
 import pytest
 
 from management_portal.execution.resident import runtime_settings as resident_runtime_settings; from management_portal.execution.providers.codex import runtime_settings as codex_runtime_settings
@@ -186,7 +187,7 @@ def test_cross_provider_fork_keeps_trace_and_uses_target_account(resident_record
         from management_portal.execution.contracts import SystemInstructions
         monkeypatch.setattr(execution, "_prepare_resident_prompt", lambda record, job: {
             **job, "actual_sent_prompt": job["raw_message"]})
-        monkeypatch.setattr(execution, "resident_system_instructions", lambda *a: SystemInstructions())
+        monkeypatch.setattr(resident_prompt_domain, "resident_system_instructions", lambda *a: SystemInstructions())
         prepared = execution._portable_context_execution(child, {"actor": "CASE-A", "raw_message": "Continue"})
         request = execution._build_resident_execution_request(child, prepared)
         assert any(msg["role"] == "user" and {"type": "input_text", "text": "Keep the cross-provider marker"} in msg["content"]

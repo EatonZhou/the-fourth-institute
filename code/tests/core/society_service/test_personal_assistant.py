@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from management_portal.society_service.resident import prompt_domain as resident_prompt_domain
 from tests.support.personal_assistant_test_support import personal
 import pytest
 from types import SimpleNamespace
@@ -276,8 +277,8 @@ def test_personal_instructions_keep_user_customization_and_refresh_each_turn(per
     """个人行为每轮刷新并保留用户定制，压缩后仍按相同时机注入"""
     ama, assistant = personal
     record = resident_catalog.get_catalog().get(ama["resident_id"])
-    monkeypatch.setattr(resident_execution_domain, "resident_agents_instruction_block", lambda record: "用户自己的语气")
-    instructions = resident_execution_domain.resident_system_instructions(record, {}, settings={})
+    monkeypatch.setattr(resident_prompt_domain, "resident_agents_instruction_block", lambda record: "用户自己的语气")
+    instructions = resident_prompt_domain.resident_system_instructions(record, {}, settings={})
     personal = [p for p in instructions.parts if p.name == "personal_assistant"]
     assert len(personal) == 1 and personal[0].timing == "every_turn"
     assert "portal-resident-handoff" in personal[0].content

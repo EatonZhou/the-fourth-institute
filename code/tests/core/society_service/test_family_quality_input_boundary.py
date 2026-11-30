@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from management_portal.society_service.family import quality_reviewers as reviewers; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, execution_domain as resident_execution_domain, execution_work as resident_execution_work, intake_domain as resident_intake_domain, prompt_domain as resident_prompt_domain, protocol as resident_protocol, reporting as resident_reporting
+from management_portal.society_service.family import quality_reviewers as reviewers; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, execution_work as resident_execution_work, intake_domain as resident_intake_domain, prompt_domain as resident_prompt_domain, protocol as resident_protocol, reporting as resident_reporting
 from management_portal.society_service.resident.input_queue_domain import _running_turn_prompt
 from tests.support.resident_execution_test_support import resident_record, input_delivery  # noqa: F401
 
@@ -69,7 +69,7 @@ def test_settings_reads_conversation_and_preview_do_not_create_members(resident_
     snapshot = resident_protocol.get_resident_conversation_snapshot(rid, "CASE-A")
     assert isinstance(snapshot, dict)
     for turn in ("first", "later", "after_compaction"):
-        preview = resident_execution_domain.preview_prompt_injection(resident_record, "CASE-A", turn)
+        preview = resident_prompt_domain.preview_prompt_injection(resident_record, "CASE-A", turn)
         # Initiative is disabled in this policy; reading it does not inject
         # reporting instructions or provision a reviewer.
         assert '<reporting-policy>' not in preview["prompt"]

@@ -1,6 +1,7 @@
 """
 :module: resident.identity
 """
+from management_portal.society_service.resident import prompt_domain as resident_prompt_domain
 from types import SimpleNamespace
 
 import pytest
@@ -70,7 +71,7 @@ def test_two_requests_pass_history_once_and_keep_system_instructions(monkeypatch
     monkeypatch.setattr(resident_runtime_domain, 'read_resident_runtime_settings', lambda record: deepcopy(settings))
     monkeypatch.setattr(resident_input_scope, 'get', lambda *args: {})
     monkeypatch.setattr(execution, '_lineage_delivery_profile', lambda job: {'isolated': True} if fresh else {})
-    monkeypatch.setattr(execution, 'resident_system_instructions', lambda *args: SystemInstructions())
+    monkeypatch.setattr(resident_prompt_domain, 'resident_system_instructions', lambda *args: SystemInstructions())
     reads = []
     def snapshot(resident_id, *, message_id):
         reads.append((resident_id, message_id))

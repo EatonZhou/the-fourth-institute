@@ -105,7 +105,7 @@ def test_every_turn_carries_exact_cli_identity_in_front_of_the_message(
     monkeypatch.setattr(resident_backend, "record_session_id", lambda _: "existing-session")
     job = {"actor": "test-actor", "message": "query authorized papers", "context_refs": {}}
     prompt = resident_prompt_domain.build_resident_prompt(record, dict(job))
-    parts = {part.name: part for part in resident_execution_domain.resident_system_instructions(record, job).parts}
+    parts = {part.name: part for part in resident_prompt_domain.resident_system_instructions(record, job).parts}
     identity = parts["runtime_identity"]
     # The standard preset sends the identity on every turn, before the message.
     assert (identity.timing, identity.placement) == ("every_turn", "prompt_prefix")
@@ -346,7 +346,7 @@ def test_resident_md_reaches_every_provider_once(resident_record, monkeypatch, b
     job = {"actor": "sample_admin", "message": "检查出口", "context_refs": {}}
 
     prompt = resident_prompt_domain.build_resident_prompt(record, dict(job))
-    parts = resident_execution_domain.resident_system_instructions(record, dict(job)).parts
+    parts = resident_prompt_domain.resident_system_instructions(record, dict(job)).parts
     plan = plan_injection(parts, prompt, generation=True, first_injection=True)
 
     assert {part.name: part.placement for part in parts}["resident_md"] == placement

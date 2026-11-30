@@ -1,6 +1,7 @@
 """Shared test fixtures for quota wait restart handoff."""
 
 from __future__ import annotations
+from management_portal.society_service.resident import prompt_domain as resident_prompt_domain
 import time
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -10,7 +11,7 @@ from management_portal.execution.providers.codex import runtime_settings as code
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions, SystemInstructions
 from management_portal.execution.providers.catalog import AgentProvider
-from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, deferred_restart as resident_deferred_restart, execution_domain as resident_execution_domain, execution_work as resident_execution_work, record_domain as resident_record_domain, restart_domain as resident_restart_domain
+from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, deferred_restart as resident_deferred_restart, execution_work as resident_execution_work, record_domain as resident_record_domain, restart_domain as resident_restart_domain
 from management_portal.society_service.domain_ports import execution_port
 from management_portal.society_service.state_store import LineageDataStore
 from tests.support.execution_layer_test_support import _stack, _close
@@ -89,7 +90,7 @@ def resident(monkeypatch, execution, request):
     monkeypatch.setattr(AgentProvider, 'catalog', lambda self, route='': (
         codex_runtime_settings.codex_runtime_catalog(account_id=route) if self.provider == 'codex'
         else real_catalog(self, route)))
-    monkeypatch.setattr(resident_execution_domain, 'resident_system_instructions',
+    monkeypatch.setattr(resident_prompt_domain, 'resident_system_instructions',
                         lambda *a, **kw: SystemInstructions())
     # The existing fixture replaces only native/provider work here. Restore the
     # actual durable Job, restart and Mailbox repositories for the whole handoff.

@@ -1,4 +1,5 @@
 """:module: spec.design-governance"""
+from management_portal.society_service.resident import prompt_domain as resident_prompt_domain
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -90,7 +91,7 @@ def test_api_request_uses_unified_model_and_appends_current_input(monkeypatch):
     monkeypatch.setattr(resident_runtime_domain, 'read_resident_runtime_settings', lambda record: deepcopy(settings))
     monkeypatch.setattr(execution.resident_input_scope, 'get', lambda *a: {})
     monkeypatch.setattr(execution, '_lineage_delivery_profile', lambda job: {})
-    monkeypatch.setattr(execution, 'resident_system_instructions', lambda *a: SystemInstructions())
+    monkeypatch.setattr(resident_prompt_domain, 'resident_system_instructions', lambda *a: SystemInstructions())
     monkeypatch.setattr(execution.execution_port, 'delivery_context_snapshot', lambda *a, **kw: {'segments': []})
     request = execution._build_resident_execution_request(
         {'resident_id': 'resident_aaaaaaaaaaaa', 'lineage_id': 'lineage_bbbbbbbbbbbb', 'backend': 'provider_api', 'backend_route_id': 'api-a'},
