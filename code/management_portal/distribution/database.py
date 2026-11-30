@@ -38,8 +38,8 @@ METADATA = {"lineage_meta", "agent_store_meta", "registry_meta"}
 
 def _private_runtime_fact(schema, table, row):
     # Delivery state and pending deletion effects never travel as selected resources.
-    return ((schema == 'resource_registry' and (table == 'projection_release_records'
-                or (table == 'registry_documents' and row.get('collection') == 'resource_projection_releases')))
+    return ((schema == 'resource_registry' and (table in {'projection_release_records','registration_control_records'}
+                or (table == 'registry_documents' and row.get('collection') in {'resource_projection_releases','auto_registration_ignore','repo_registration_recoveries'})))
             or (schema == 'agent' and table in {'tool_prompt_receipts', 'tool_prompt_revision'})
             or (schema == 'resource_registry' and table in {'registry_documents', 'registry_collections'}
                 and row.get('collection') == 'resident_tool_prompt_receipts'))
