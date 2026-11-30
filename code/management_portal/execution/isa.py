@@ -446,8 +446,8 @@ def _registration_public(row, actor, *, login_states=None):
 
 
 def list_providers(inv):
-    from .accounts.registrations import PROVIDER_KINDS, default_route, registrations
-    from .providers.catalog import AGENT_PROVIDERS
+    from .accounts.registrations import default_route, registrations
+    from .providers.catalog import AGENT_PROVIDERS, PROVIDER_KINDS
     from .providers.updates import provider_runtime_status
     include_runtime = inv.argument("include_runtime") is not False
     runtime_status = provider_runtime_status(refresh=inv.argument("refresh") is True) if include_runtime else {}

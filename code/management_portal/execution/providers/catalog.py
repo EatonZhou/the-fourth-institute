@@ -148,6 +148,9 @@ class AgentProvider:
     resident_tool_instructions: str = ""
     paid_session_credits: bool = False
 
+    account_kinds: tuple[str, ...] = ()
+    account_config_fields: tuple[str, ...] = ()
+
     def supports_platform(self) -> bool:
         if not self.platform_hook:
             return True
@@ -333,6 +336,7 @@ AGENT_PROVIDERS = ProviderCatalog({
     p.provider: p for p in (
         AgentProvider("antigravity", "Google Antigravity", frozenset({"create", "turn", "compact", "release"}),
                       ("model", "permissions", "collaboration_mode"), 'management_portal.execution.providers.antigravity_accounts',
+                      account_kinds=('subscription_login',),
                       active_turn_input=True, media=True,
                       account_adapter="AntigravityAccounts",
                       adapter='management_portal.execution.providers.antigravity.cli_backend.AntigravityCliBackend',
@@ -369,6 +373,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       session_controls_entry="antigravity_runtime_current", runtime_updater='management_portal.execution.providers.antigravity_runtime.AntigravityRuntime'),
         AgentProvider("codex", "Codex", frozenset({"create", "turn", "fork", "compact", "release"}),
                       ("model", "reasoning_effort", "service_tier", "permissions", "collaboration_mode"), media=True, local_file_read=True, active_turn_input=True, adapter='management_portal.execution.providers.codex.backend.CodexBackend', account_adapter="CodexAccounts", options_adapter="CodexOptions", session_reset_key="codex_history_reset", native_questions=True, session_commands=("rename", "archive", "unarchive"), native_review=True, native_goals=True, local_catalog=False, seeded_compaction=True,
+                      account_kinds=('subscription_login', 'api_profile'),
                       # App-server owns the running turn and its native processes.
                       # Interrupting a follower's handover can abandon those processes.
                       handover_keeps_turn=True, upstream="openai", api_protocol="openai_responses", api_protocol_conversion=True, session_tools_fixed=True, paid_session_credits=True,
@@ -401,6 +406,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                                          SUBAGENTS, SUBAGENT_EVENTS, SUBAGENT_STOP})),
         AgentProvider("claude", "Claude Code", frozenset({"turn", "fork", "compact", "release"}),
                       ("model", "reasoning_effort", "permissions"), 'management_portal.execution.providers.claude_provider_catalog', "deepseek_primary", adapter='management_portal.execution.providers.claude.backend.ClaudeBackend', account_adapter="ClaudeAccounts", options_adapter="ClaudeOptions", session_commands=("checkpoints", "rewind"), resume_without_session=True,
+                      account_kinds=('subscription_login', 'api_profile'), account_config_fields=("models", "default_model"),
                       initial_instructions_transport="system_instructions", system_context_every_turn=True, media=True, local_file_read=True,
                       # The CLI takes a user message that arrives during a turn after the
                       # turn's current step (the daemon's ``turn/steer``).
@@ -425,6 +431,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       self_started_usage="management_portal.execution.unattributed_usage.record_self_started_claude_usage"),
         AgentProvider("kimi", "Kimi Code", frozenset({"create", "turn", "fork", "compact", "release"}),
                       ("model", "permissions"), media=True, local_file_read=True, adapter='management_portal.execution.providers.kimi.backend.KimiBackend', native_questions=True, account_adapter="KimiAccounts", options_adapter="KimiOptions", previous_session_settings={"native_questions": False}, api_protocol="openai_chat",
+                      account_kinds=('subscription_login', 'service', 'api_profile'),
                       # Kimi Code steers a prompt queued during a turn into the running one.
                       shared_service_hook="management_portal.execution.providers.kimi_code_server.service_configured",
                       active_turn_input=True,
@@ -447,6 +454,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       session_controls_entry="kimi_runtime_current", runtime_updater="KimiRuntime"),
         AgentProvider("dsh", "DeepSeek Harness", frozenset({"turn", "fork", "compact", "release"}),
                       ("model", "reasoning_effort"), 'management_portal.execution.providers.dsh_provider_catalog', "deepseek", previous_session_settings={"operations": frozenset({"turn", "compact", "release"})}, options_adapter="DshOptions", fork_accepts_context=True,
+                      account_kinds=('api_profile',),
                       adapter='management_portal.execution.providers.dsh.dsh_backend.DshBackend', runtime_package="management_portal/dsh_runtime", resume_without_session=True,
                       # The agent takes steering at the running turn's next step (bridge ``turn/steer``).
                       active_turn_input=True,
@@ -461,6 +469,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       system_instructions_place="每轮完整替换运行时系统提示", session_commands=("goal",), session_controls_entry="dsh_runtime_current", runtime_updater="DshRuntime"),
         AgentProvider("opencode", "OpenCode", frozenset({"turn", "fork", "compact", "release"}),
                       ("model", "reasoning_effort"), 'management_portal.execution.providers.opencode_provider_catalog', "zen_free", api_protocol="openai_chat",
+                      account_kinds=('service', 'api_profile'),
                       previous_session_settings={"operations": frozenset({"turn", "compact", "release"})}, options_adapter="OpenCodeOptions", fork_accepts_context=True,
                       adapter='management_portal.execution.providers.opencode_backend.OpenCodeBackend', session_commands=("diff", "revert", "unrevert"), resume_without_session=True,
                       # OpenCode keeps a message's system instructions with that message only.
@@ -478,6 +487,13 @@ AGENT_PROVIDERS = ProviderCatalog({
                       session_controls_entry="opencode_runtime_current", runtime_updater='management_portal.execution.providers.opencode_runtime.OpenCodeRuntime'),
     )
 })
+
+
+# Model API accounts use a configured API route without a native Agent runtime.
+PROVIDER_KINDS = {
+    **{name: definition.account_kinds for name, definition in AGENT_PROVIDERS.data.items()},
+    "provider_api": ("api_profile",),
+}
 
 
 def provider_name(value: object) -> str:

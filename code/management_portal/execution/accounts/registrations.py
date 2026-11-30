@@ -19,15 +19,10 @@ from management_common.account_concurrency import (
     MIN_ACCOUNT_CONCURRENCY,
 )
 from management_common.domain_database import DomainDatabase
+from management_portal.execution.providers.catalog import AGENT_PROVIDERS, PROVIDER_KINDS
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
 
 
-PROVIDER_KINDS = {
-    "antigravity": ("subscription_login",),
-    "codex": ("subscription_login", "api_profile"), "claude": ("subscription_login", "api_profile"),
-    "kimi": ("subscription_login", "service", "api_profile"), "dsh": ("api_profile",),
-    "opencode": ("service", "api_profile"), "provider_api": ("api_profile",),
-}
 IDENTIFIER = re.compile(r"^[a-z][a-z0-9_-]{0,127}$")
 DDL = """
 CREATE TABLE IF NOT EXISTS registrations (
@@ -96,7 +91,8 @@ def config_fields(provider, kind):
     """The config keys a registration of this Provider and kind accepts."""
     if kind == "api_profile":
         return {"api_id"}
-    fields = {"models", "default_model"} if provider == "claude" else set()
+    definition = AGENT_PROVIDERS.declaration(provider)
+    fields = set(definition.account_config_fields) if definition else set()
     return fields | ({"account_dir"} if kind == "subscription_login" else set())
 
 
