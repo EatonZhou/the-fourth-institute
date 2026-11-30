@@ -85,13 +85,30 @@ def message_changes(chatroom_id, after=None):
     return list(dict.fromkeys(r['message_id'] for r in rows)), str(rows[-1]['revision'] if rows else after)
 
 
-def _relations(room):
-    return {
-        'members': {actor: {} for actor in room.get('members', [])},
-        'called_residents': {actor: {} for actor in room.get('called_residents', [])},
-        'deliveries': {d['id']: {'delivery_json': {k: v for k, v in d.items() if k != 'id'}}
-                       for d in room.get('deliveries', [])},
-    }
+def _save_relations(connection, chatroom_id, previous, room):
+    for table, key in (('members', 'actor'), ('called_residents', 'resident_id')):
+        before, after = set(previous.get(table, [])), set(room.get(table, []))
+        if removed := before - after:
+            connection.execute(f'DELETE FROM {table} WHERE chatroom_id=%s AND {key}=ANY(%s)',
+                               (chatroom_id, sorted(removed)))
+        if added := after - before:
+            connection.execute(f'INSERT INTO {table}(chatroom_id,{key}) '
+                               'SELECT %s, identity FROM unnest(%s::text[]) AS identities(identity) '
+                               f'ON CONFLICT(chatroom_id,{key}) DO NOTHING', (chatroom_id, sorted(added)))
+
+    before = {item['id']: item for item in previous.get('deliveries', [])}
+    after = {item['id']: item for item in room.get('deliveries', [])}
+    if removed := before.keys() - after.keys():
+        connection.execute('DELETE FROM deliveries WHERE chatroom_id=%s AND id=ANY(%s)',
+                           (chatroom_id, sorted(removed)))
+    changed = [item for identity, item in after.items() if before.get(identity) != item]
+    if changed:
+        connection.execute(
+            "INSERT INTO deliveries(chatroom_id,id,delivery_json) "
+            "SELECT %s, item->>'id', item - 'id' FROM jsonb_array_elements(%s) AS records(item) "
+            "ON CONFLICT(chatroom_id,id) DO UPDATE SET delivery_json=excluded.delivery_json",
+            (chatroom_id, Jsonb(changed)),
+        )
 
 
 def _viewer_states(room):
@@ -190,15 +207,4 @@ class ChatroomState:
                     c, _inbox_key(chatroom_id), int(room.get('last_ordinal') or 0), changed,
                     leaving=viewers_before.keys() - viewers_after.keys(),
                 ))
-            before, after = _relations(previous or {}), _relations(room)
-            for table, key in [('members', 'actor'), ('called_residents', 'resident_id'), ('deliveries', 'id')]:
-                for identity in before[table].keys() - after[table].keys():
-                    c.execute(f'DELETE FROM {table} WHERE chatroom_id=%s AND {key}=%s', (chatroom_id, identity))
-                for identity, values in after[table].items():
-                    if before[table].get(identity) == values:
-                        continue
-                    fields = ['chatroom_id', key, *values]
-                    params = (chatroom_id, identity, *(Jsonb(v) if k in ('mentions', 'delivery_json') and v is not None else v for k, v in values.items()))
-                    update = 'DO UPDATE SET ' + ','.join(f'{k}=excluded.{k}' for k in values) if values else 'DO NOTHING'
-                    c.execute(f"INSERT INTO {table}({','.join(fields)}) VALUES ({','.join(['%s'] * len(fields))}) "
-                              f"ON CONFLICT(chatroom_id,{key}) {update}", params)
+            _save_relations(c, chatroom_id, previous or {}, room)

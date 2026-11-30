@@ -1081,3 +1081,41 @@ def test_combined_mailbox_marks_commit_together(lineage, monkeypatch):
     assert chatroom_backend.get_chatroom(BOB, room_id)["muted"]
     assert key in conversation_read_state.load(BOB)["pinned_keys"]
     assert not chatroom_backend.get_chatroom(ALICE, room_id)["muted"]
+
+
+def test_room_relation_changes_batch_members_calls_and_deliveries(isolated_portal_case):
+    from management_portal.features.chatroom import store
+
+    class RelationWrites:
+        def __init__(self, connection):
+            self.connection = connection
+            self.statements = []
+
+        def execute(self, statement, params):
+            if statement.startswith(tuple(f'{verb} {table}' for verb in ('DELETE FROM', 'INSERT INTO')
+                                          for table in ('members', 'called_residents', 'deliveries'))):
+                self.statements.append(statement)
+            return self.connection.execute(statement, params)
+
+    state = store.ChatroomState()
+    room_id = 'chatroom_abcdef000001'
+
+    def room(indices):
+        return {'chatroom_id': room_id, 'title': 'Batch', 'last_ordinal': 0,
+                'members': [f'member{i}' for i in indices], 'called_residents': [f'resident{i}' for i in indices],
+                'deliveries': [{'id': f'd{i:02}', 'content': [i, None, {'text': '收件'}]} for i in indices]}
+
+    before, after = room(range(12)), room(range(6, 18))
+    after['deliveries'][0]['content'] = ['updated']
+    state.save(room_id, before, None)
+    with state.transaction(room_id) as connection:
+        counted = RelationWrites(connection)
+        state.save(room_id, after, before, connection=counted)
+        assert len(counted.statements) == 6
+        counted.statements.clear()
+        state.save(room_id, after, after, connection=counted)
+        assert not counted.statements
+    actual = state.get(room_id)
+    for field in ('members', 'called_residents'):
+        assert actual[field] == sorted(after[field])
+    assert actual['deliveries'] == after['deliveries']
