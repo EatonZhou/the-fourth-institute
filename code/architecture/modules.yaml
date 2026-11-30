@@ -7083,7 +7083,6 @@ modules:
   - tests/support/quote_replies_test_support.py
   - tests/support/reader_ai_execution_support.py
   - tests/support/reader_ai_owner_chain_test_support.py
-  - tests/support/registry_history_support.py
   - tests/support/registry_support.py
   - tests/support/release_native_switches_pg_test_support.py
   - tests/support/repo_credentials_backend_test_support.py
