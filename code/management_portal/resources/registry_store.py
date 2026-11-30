@@ -18,6 +18,7 @@ from management_common.location_records import located_record
 from management_common.portal.database import portal_database
 
 from .registry_directory_records import COLLECTIONS, GUARD_CONDITION
+from . import content_directories
 
 SCHEMA = "resource_registry"
 SCHEMA_VERSION = "tfi.resource-registry.v2"
@@ -58,6 +59,7 @@ def initialize_directory_owner(connection):
         for statement in _DDL:
             connection.execute(statement)
         connection.execute('INSERT INTO registry_meta(key,value) VALUES (%s,%s)', ('schema', SCHEMA_VERSION))
+        content_directories.initialize(connection, schema)
     finally:
         connection.execute("SELECT set_config('search_path',%s,true)", (previous,))
 
@@ -89,7 +91,7 @@ class RegistryWriter:
 
     def get(self, collection: str, document_id: str) -> dict[str, Any] | None:
         row = self._connection.execute(
-            f"SELECT document_json FROM {self._schema}.registry_documents WHERE collection=%s AND document_id=%s",
+            f"SELECT document_json FROM {self._schema}.current_resource_documents WHERE collection=%s AND document_id=%s",
             (collection, document_id),
         ).fetchone()
         return None if row is None else located_record(row["document_json"])
@@ -99,7 +101,7 @@ class RegistryWriter:
         if not ids:
             return {}
         rows = self._connection.execute(
-            f"SELECT document_id, document_json FROM {self._schema}.registry_documents "
+            f"SELECT document_id, document_json FROM {self._schema}.current_resource_documents "
             "WHERE collection=%s AND document_id = ANY(%s)",
             (collection, ids),
         ).fetchall()
@@ -108,7 +110,7 @@ class RegistryWriter:
     def documents(self, collection: str) -> dict[str, dict[str, Any]]:
         """Every document of a collection, read under this transaction's lock."""
         rows = self._connection.execute(
-            f"SELECT document_id, document_json FROM {self._schema}.registry_documents WHERE collection=%s ORDER BY document_id",
+            f"SELECT document_id, document_json FROM {self._schema}.current_resource_documents WHERE collection=%s ORDER BY document_id",
             (collection,),
         ).fetchall()
         return {str(row["document_id"]): located_record(row["document_json"]) for row in rows}
@@ -137,12 +139,14 @@ class RegistryWriter:
             prepare_write(self._connection)
         from .deleted_identity_boundary import check_registry_write
         check_registry_write(self._connection, self._schema_name, collection, str(document_id), document)
+        if collection in content_directories.KINDS:
+            content_directories.validate(document)
         encoded = _encode(document)
         # The writer holds the collection lock, including for absent rows.
         # Compare persisted JSONB semantics (not Python's True == 1) before
         # allocating a revision or touching the directory dependency mirror.
         unchanged = self._connection.execute(
-            f"SELECT c.revision FROM {self._schema}.registry_documents d "
+            f"SELECT c.revision FROM {self._schema}.current_resource_documents d "
             f"JOIN {self._schema}.registry_collections c USING (collection) "
             "WHERE collection=%s AND document_id=%s AND document_json=%s::jsonb",
             (collection, str(document_id), encoded),
@@ -153,12 +157,15 @@ class RegistryWriter:
             self._unchanged_revisions[collection] = int(unchanged["revision"])
             return
         revision = self._next_revision(collection)
-        self._connection.execute(
-            f"INSERT INTO {self._schema}.registry_documents(collection, document_id, revision, document_json) "
-            "VALUES (%s,%s,%s,%s) ON CONFLICT(collection, document_id) DO UPDATE "
-            "SET revision=excluded.revision, document_json=excluded.document_json",
-            (collection, str(document_id), revision, encoded),
-        )
+        if collection in content_directories.KINDS:
+            content_directories.put(self._connection, self._schema, collection, str(document_id), revision, encoded)
+        else:
+            self._connection.execute(
+                f"INSERT INTO {self._schema}.registry_documents(collection, document_id, revision, document_json) "
+                "VALUES (%s,%s,%s,%s) ON CONFLICT(collection, document_id) DO UPDATE "
+                "SET revision=excluded.revision, document_json=excluded.document_json",
+                (collection, str(document_id), revision, encoded),
+            )
         self._changed.add(collection)
 
         from .registry_directory_records import refresh_directory_dependency
@@ -188,7 +195,7 @@ class RegistryWriter:
     def delete(self, collection: str, document_id: str) -> bool:
         self._check(collection)
         deleted = self._connection.execute(
-            f"DELETE FROM {self._schema}.registry_documents WHERE collection=%s AND document_id=%s",
+            f"DELETE FROM {self._schema}.{content_directories.TABLE if collection in content_directories.KINDS else 'registry_documents'} WHERE collection=%s AND document_id=%s",
             (collection, str(document_id)),
         ).rowcount
         if deleted:
@@ -280,6 +287,20 @@ class RegistryStore:
 
             with self.database.install_schema() as connection:
                 initialize(connection)
+                relations = connection.execute(
+                    "SELECT to_regclass('content_directory_records'), to_regclass('current_resource_documents')"
+                ).fetchone()
+                if not all(relations):
+                    content_directories.initialize(connection, self.database.schema)
+                if connection.execute("""
+                    SELECT 1 FROM registry_documents source
+                    WHERE source.collection=ANY(%s) AND NOT EXISTS (
+                        SELECT 1 FROM content_directory_records target
+                        WHERE (target.collection, target.document_id, target.revision, target.document_json)
+                            = (source.collection, source.document_id, source.revision, source.document_json)
+                    ) LIMIT 1
+                """, (list(content_directories.KINDS),)).fetchone():
+                    raise RuntimeError("Existing Paper/Knowledge registrations require the directory owner transfer")
             self._ready = True
 
     def revision(self, collection: str) -> int:
@@ -301,7 +322,7 @@ class RegistryStore:
     def get(self, collection: str, document_id: str) -> dict[str, Any] | None:
         with self.database.read_current() as connection:
             row = connection.execute(
-                "SELECT document_json FROM registry_documents WHERE collection=%s AND document_id=%s",
+                "SELECT document_json FROM current_resource_documents WHERE collection=%s AND document_id=%s",
                 (collection, str(document_id)),
             ).fetchone()
         return None if row is None else located_record(row["document_json"])
@@ -312,7 +333,7 @@ class RegistryStore:
             return {}
         with self.database.read_current() as connection:
             rows = connection.execute(
-                "SELECT document_id, document_json FROM registry_documents "
+                "SELECT document_id, document_json FROM current_resource_documents "
                 "WHERE collection=%s AND document_id = ANY(%s)",
                 (collection, ids),
             ).fetchall()
@@ -325,7 +346,7 @@ class RegistryStore:
             return {}
         with self.database.read_current() as connection:
             rows = connection.execute(
-                "SELECT document_id, revision FROM registry_documents "
+                "SELECT document_id, revision FROM current_resource_documents "
                 "WHERE collection=%s AND document_id = ANY(%s)",
                 (collection, ids),
             ).fetchall()
@@ -338,7 +359,7 @@ class RegistryStore:
                 "SELECT revision FROM registry_collections WHERE collection=%s", (collection,),
             ).fetchone()
             rows = connection.execute(
-                "SELECT document_id, document_json FROM registry_documents WHERE collection=%s ORDER BY document_id",
+                "SELECT document_id, document_json FROM current_resource_documents WHERE collection=%s ORDER BY document_id",
                 (collection,),
             ).fetchall()
         return (int(row["revision"]) if row else 0), {
@@ -360,7 +381,7 @@ class RegistryStore:
                 (list(names),)).fetchall()}
             result = {name: (revisions.get(name, 0), {}) for name in names}
             for row in connection.execute(
-                'SELECT collection, document_id, document_json FROM registry_documents '
+                'SELECT collection, document_id, document_json FROM current_resource_documents '
                 'WHERE collection = ANY(%s) ORDER BY collection, document_id', (list(names),)
             ).fetchall():
                 document = located_record(row['document_json'])
@@ -384,12 +405,12 @@ class RegistryStore:
                 "SELECT revision FROM registry_collections WHERE collection=%s", (collection,),
             ).fetchone()
             rows = connection.execute(
-                "SELECT document_id, document_json FROM registry_documents "
+                "SELECT document_id, document_json FROM current_resource_documents "
                 "WHERE collection=%s AND revision > %s",
                 (collection, int(revision)),
             ).fetchall()
             count = connection.execute(
-                "SELECT count(*) AS n FROM registry_documents WHERE collection=%s", (collection,),
+                "SELECT count(*) AS n FROM current_resource_documents WHERE collection=%s", (collection,),
             ).fetchone()
         return (int(row["revision"]) if row else 0), {
             str(item["document_id"]): located_record(item["document_json"]) for item in rows
@@ -402,7 +423,7 @@ class RegistryStore:
     def ids(self, collection: str) -> list[str]:
         with self.database.read_current() as connection:
             rows = connection.execute(
-                "SELECT document_id FROM registry_documents WHERE collection=%s ORDER BY document_id", (collection,),
+                "SELECT document_id FROM current_resource_documents WHERE collection=%s ORDER BY document_id", (collection,),
             ).fetchall()
         return [str(row["document_id"]) for row in rows]
 

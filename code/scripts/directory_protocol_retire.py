@@ -40,7 +40,7 @@ def external_owned_directories(connection, instance):
     if connection.execute('SELECT to_regclass(%s)', (workspace,)).fetchone()[0]:
         for row in connection.execute(f'SELECT owner_id,path FROM {workspace} WHERE deleted_at IS NULL').fetchall():
             collect(row['owner_id'], row['path'])
-    registry = '"' + _database_schema('resource_registry') + '".registry_documents'
+    registry = '"' + _database_schema('resource_registry') + '".current_resource_documents'
     if connection.execute('SELECT to_regclass(%s)', (registry,)).fetchone()[0]:
         for row in connection.execute(f'SELECT collection,document_id,document_json FROM {registry}').fetchall():
             document = json_value(row['document_json'])

@@ -514,9 +514,11 @@ class _ExportScope:
                 continue  # current authority is the Notice owner table, including during bridge
             if collection == "project_registry":
                 self.registry.append(self._project_registry_row(row, document))
-            elif collection != "device" and identity in self.ids and not identity.startswith("device_"):
+            elif collection not in {"device", "paper", "knowledge"} and identity in self.ids and not identity.startswith("device_"):
                 self.registry.append(self._repo_registry_row(row, identity, document) if collection == 'repo' else row)
         self.rows[("resource_registry", "registry_documents")] = self.registry
+        self.rows['resource_registry', 'content_directory_records'] = self.source.rows(
+            'resource_registry', 'content_directory_records', predicates={'document_id': self.ids})
         self.rows["portal_notice", "classification_jobs"] = self.source.rows("portal_notice", "classification_jobs", predicates={"post_id": self.ids})
         tool_ids = {rid for rid in self.ids if self.index.get(rid, {}).get("resource_type") == "tool"}
         if tool_ids:
@@ -552,6 +554,7 @@ class _ExportScope:
         if ('article', 'build_settings') in self.source.tables:
             self.rows['article', 'build_settings'] = self.source.rows('article', 'build_settings', predicates={'article_id': article_ids})
         collections = {row["collection"] for row in self.registry}
+        collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'content_directory_records'), []))
         if self.rows.get(("resource_registry", "tool_records")):
             collections.add("tool")
         if self.rows.get(("portal_notice", "classification_jobs")):

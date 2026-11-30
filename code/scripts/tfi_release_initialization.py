@@ -84,7 +84,13 @@ def initialize_directory_dependencies(connection):
     from management_common.postgres.database import PostgresConnection, _portal_row_factory
     from management_portal.resource_composition import initialize_installed_dependencies
     connection.row_factory = _portal_row_factory
-    return initialize_installed_dependencies(PostgresConnection(connection))
+    from management_portal.resources.registry_store import initialize_directory_owner
+    from management_portal.resources.content_directories import import_restored
+    from management_common.portal.database import portal_database
+    wrapped = PostgresConnection(connection)
+    initialize_directory_owner(wrapped)
+    import_restored(wrapped, portal_database(schema='resource_registry').schema)
+    return initialize_installed_dependencies(wrapped)
 
 
 def restore_lineage_events(engineering):

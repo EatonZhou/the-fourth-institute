@@ -202,7 +202,7 @@ def _assert_no_nested_owners(plan, connection):
     forms = sorted({value for path in paths for value in (str(path), stored_location(path))})
     registry = get_registry_store()
     nested = connection.execute(f'''
-        SELECT d.document_id FROM "{registry.database.schema}".registry_documents d,
+        SELECT d.document_id FROM "{registry.database.schema}".current_resource_documents d,
         LATERAL jsonb_array_elements(COALESCE(d.document_json->'directories','[]')
             || COALESCE(d.document_json->'checkouts','[]')
             || COALESCE(d.document_json->'roots','[]')) e

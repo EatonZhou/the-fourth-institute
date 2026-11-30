@@ -349,12 +349,12 @@ def test_jsonb_registry_storage_preserves_move_and_nested_owner_checks(relocatio
     # Exercise the same installed guard as a populated registry.
     with registry.database.transaction() as connection:
         deps.initialize(connection)
-        deps.install_source_guard(connection, table='"' + registry.database.schema + '".registry_documents',
+        deps.install_source_guard(connection, table='"' + registry.database.schema + '".content_directory_records',
             kind='resource', key="collection || ':' || {row}.document_id",
             watched=['collection', 'document_id', 'document_json'], condition=GUARD_CONDITION)
     with registry.writer('knowledge') as writer:
         writer.put('knowledge', KNOWLEDGE_ID, writer.get('knowledge', KNOWLEDGE_ID))
-    assert registry_document_column_type(registry) == column_type
+    assert registry_document_column_type(registry, table='content_directory_records') == column_type
     if nested_owner:
         with registry.writer("repo") as writer:
             writer.put("repo", "repo_0123456789ab", {"checkouts": [{
@@ -370,7 +370,7 @@ def test_jsonb_registry_storage_preserves_move_and_nested_owner_checks(relocatio
         assert not source.exists() and current().exists()
         assert _yaml_front_matter(current().read_text())["project"] == "Destination"
     _assert_registry_guard_rejects_unowned_write(registry)
-    # The restored JSONB column must also work after a TEXT plan was executed.
+    # Repeated typed-owner writes preserve the installed source guard.
     with registry.writer('knowledge') as writer:
         writer.put('knowledge', KNOWLEDGE_ID, writer.get('knowledge', KNOWLEDGE_ID))
     _assert_registry_guard_rejects_unowned_write(registry)
@@ -384,9 +384,9 @@ def _assert_registry_guard_rejects_unowned_write(registry):
         with registry.database.transaction() as connection:
             # A prior pooled owner transaction must not lend its capability.
             connection.execute("SELECT set_config('tfi.directory_dependency_writer','',true)")
-            connection.execute('UPDATE registry_documents SET document_json=%s '
+            connection.execute('UPDATE content_directory_records SET document_json=%s '
                                'WHERE collection=%s AND document_id=%s',
-                               (json_text({**before, 'unowned_write': True}), 'knowledge', KNOWLEDGE_ID))
+                               (json_text({**before, 'directory': {'owner_id': 'unowned'}}), 'knowledge', KNOWLEDGE_ID))
     assert registry.get('knowledge', KNOWLEDGE_ID) == before
 
 
@@ -420,7 +420,7 @@ def test_nested_owner_query_budget_on_jsonb(relocation, tmp_path, record_propert
     from tests.support.registry_support import registry_document_column_type
     source, payload, _create, _permissions, _sync = relocation
     registry = get_registry_store()
-    assert registry_document_column_type(registry) == column_type
+    assert registry_document_column_type(registry, table='content_directory_records') == column_type
     with registry.writer("repo") as writer:
         for index in range(unrelated):
             writer.put("repo", f"repo_{index:012x}", {"checkouts": [{
