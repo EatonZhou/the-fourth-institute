@@ -512,7 +512,7 @@ class _ExportScope:
             collection, identity, document = row["collection"], row["document_id"], row["document_json"]
             if isinstance(document, str):
                 document = json.loads(document)
-            if collection in {"notice_board_classification", "notice_board_image", "resident_tool_prompt_receipts"}:
+            if collection in {"notice_board_classification", "notice_board_image", "resident_tool_prompt_receipts", "resource_projection_releases"}:
                 continue  # Notice owns its exports; session delivery receipts stay on the source site.
             if collection == "project_registry":
                 self.registry.append(self._project_registry_row(row, document))

@@ -100,7 +100,9 @@ def initialize_directory_dependencies(connection):
     from management_portal.resources.tombstone_store import import_restored as import_tombstones
     import_tombstones(wrapped,schema)
     from management_portal.resources.live_source_store import import_restored as import_live
+    from management_portal.resources.projection_release_store import import_restored as import_projection_releases
     import_live(wrapped,schema)
+    import_projection_releases(wrapped,schema)
     from management_common.feature_contributions import contributions
     for _feature, restore in contributions('distribution.restore_resources'):
         restore(wrapped, schema)

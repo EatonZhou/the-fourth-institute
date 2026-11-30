@@ -36,9 +36,11 @@ NEVER_ROWS = {"resident_resource_projection_outbox", "instruction_executions", "
 METADATA = {"lineage_meta", "agent_store_meta", "registry_meta"}
 
 
-def _private_tool_receipt(schema, table, row):
-    # Native-session delivery state is never a portable resource or history.
-    return ((schema == 'agent' and table in {'tool_prompt_receipts', 'tool_prompt_revision'})
+def _private_runtime_fact(schema, table, row):
+    # Delivery state and pending deletion effects never travel as selected resources.
+    return ((schema == 'resource_registry' and (table == 'projection_release_records'
+                or (table == 'registry_documents' and row.get('collection') == 'resource_projection_releases')))
+            or (schema == 'agent' and table in {'tool_prompt_receipts', 'tool_prompt_revision'})
             or (schema == 'resource_registry' and table in {'registry_documents', 'registry_collections'}
                 and row.get('collection') == 'resident_tool_prompt_receipts'))
 
@@ -503,7 +505,7 @@ class DatabaseSnapshot:
         pieces = [_archive_pre_data(ddl["pre-data"])]
         pieces.append("CREATE SCHEMA distribution_history; CREATE TABLE distribution_history.records(sequence BIGINT PRIMARY KEY,source_schema TEXT NOT NULL,source_table TEXT NOT NULL,original_row JSONB NOT NULL);")
         for sequence, item in enumerate(frozen_history, 1):
-            if _private_tool_receipt(item["source_schema"], item["source_table"], item["row"]):
+            if _private_runtime_fact(item["source_schema"], item["source_table"], item["row"]):
                 continue
             historical = json.loads(json.dumps(scrub(item["row"], mappings=mappings, source_usernames=source_usernames), default=str))
             pieces.append(sql.SQL("INSERT INTO distribution_history.records VALUES ({},{},{},{});").format(
@@ -512,7 +514,7 @@ class DatabaseSnapshot:
             # New-site roles retain their names while waiting for a new account.
             pieces.append("ALTER TABLE execution_accounts.backend_roles ALTER COLUMN account_id DROP NOT NULL;")
         for (schema, name), rows in sorted(selected.items()):
-            rows = [row for row in rows if not _private_tool_receipt(schema, name, row)]
+            rows = [row for row in rows if not _private_runtime_fact(schema, name, row)]
             if not rows:
                 continue
             if (schema, name) == ('agent', 'chat_actor_activity'):

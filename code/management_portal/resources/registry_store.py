@@ -18,7 +18,7 @@ from management_common.location_records import located_record
 from management_common.portal.database import portal_database
 
 from .registry_directory_records import COLLECTIONS, GUARD_CONDITION
-from . import content_directories, repo_store, discovery_store, tombstone_store, live_source_store
+from . import content_directories, repo_store, discovery_store, tombstone_store, live_source_store, projection_release_store
 
 SCHEMA = "resource_registry"
 SCHEMA_VERSION = "tfi.resource-registry.v2"
@@ -53,6 +53,7 @@ _COLLECTION_TABLES = {
     **dict.fromkeys(discovery_store.KINDS, discovery_store.TABLE),
     **dict.fromkeys(tombstone_store.KINDS, tombstone_store.TABLE),
     **dict.fromkeys(live_source_store.KINDS, live_source_store.TABLE),
+    **dict.fromkeys(projection_release_store.KINDS, projection_release_store.TABLE),
 }
 
 
@@ -67,15 +68,17 @@ def initialize_current_owner_tables(connection, schema):
     discovery_store.initialize(connection, schema)
     tombstone_store.initialize(connection, schema)
     live_source_store.initialize(connection, schema)
+    projection_release_store.initialize(connection, schema)
     s = '"' + schema.replace('"','""') + '"'
     connection.execute(f'''CREATE OR REPLACE VIEW {s}.current_resource_documents AS
         SELECT collection,document_id,revision,document_json FROM {s}.registry_documents
-        WHERE collection NOT IN ('paper','knowledge','repo','resident','lineage','family','domain_tombstone_evidence','domain_tombstone_sources','domain_live_sources') UNION ALL
+        WHERE collection NOT IN ('paper','knowledge','repo','resident','lineage','family','domain_tombstone_evidence','domain_tombstone_sources','domain_live_sources','resource_projection_releases') UNION ALL
         SELECT collection,document_id,revision,document_json FROM {s}.content_directory_records UNION ALL
         SELECT collection,document_id,revision,document_json FROM {s}.repo_records UNION ALL
         SELECT collection,document_id,revision,document_json FROM {s}.discovery_descriptors UNION ALL
         SELECT collection,document_id,revision,document_json FROM {s}.domain_tombstone_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.domain_live_records''')
+        SELECT collection,document_id,revision,document_json FROM {s}.domain_live_records UNION ALL
+        SELECT collection,document_id,revision,document_json FROM {s}.projection_release_records''')
 
 
 def initialize_directory_owner(connection):
@@ -178,6 +181,8 @@ class RegistryWriter:
             discovery_store.validate(document)
         elif collection in tombstone_store.KINDS:
             tombstone_store.validate(document)
+        elif collection in projection_release_store.KINDS:
+            projection_release_store.validate(document)
         elif collection in live_source_store.KINDS:
             live_source_store.validate(document)
         encoded = _encode(document)

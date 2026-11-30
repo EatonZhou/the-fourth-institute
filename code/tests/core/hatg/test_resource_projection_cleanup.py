@@ -294,7 +294,7 @@ def test_projection_outbox_uses_society_owner_with_original_actor(projection, mo
     monkeypatch.setattr(isa_client, 'call', isa_call)
     configure_runtime(isa_routing='socket')
     monkeypatch.setattr(routing, 'local_kernel', lambda owner: None)
-    monkeypatch.setattr(routing, 'build_kernel', lambda owner: pytest.fail('Maintenance loaded a local kernel'))
+    monkeypatch.setattr(routing, 'build_kernel', lambda owner: pytest.fail('Maintenance loaded a local kernel'), raising=False)
 
     remote_calls = []
 
