@@ -92,6 +92,7 @@ def test_public_static_routes_keep_asset_location_and_media_type(monkeypatch):
     monkeypatch.setattr(http_static_files, "_serve_static_file", lambda request, path, media_type: (path, media_type))
     request = SimpleNamespace(headers={})
     for path, expected_root, expected_type in (
+        ("/static/portal_ui_primitives.js", http_static_files.ROOT / "static", "text/javascript; charset=utf-8"),
         ("/static/article_workspace.css", http_static_files.ROOT / "features" / "article" / "static", "text/css; charset=utf-8"),
         ("/static/wall.css", http_static_files.ROOT / "features" / "wall" / "static", "text/css; charset=utf-8"),
         ("/static/test_page.js", http_static_files.ROOT / "features" / "test_framework" / "page", "text/javascript; charset=utf-8"),

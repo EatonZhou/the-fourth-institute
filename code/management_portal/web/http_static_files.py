@@ -617,7 +617,7 @@ def public_static_route(path: str, *, match: str = "exact") -> RouteDefinition:
 def routes() -> tuple[RouteDefinition, ...]:
     """Declare public native static routes and the authenticated fallback."""
     return (
-        *(public_static_route(path) for path in _PUBLIC_STATIC_PATHS),
+        *(public_static_route(path) for path in dict.fromkeys(_PUBLIC_STATIC_PATHS)),
         *(public_static_route(path, match="prefix") for path in _PUBLIC_STATIC_PREFIXES),
         http_auth._principal_route("GET", "/static/", _route_private_static, "portal-static", match="prefix_fallback"),
     )
