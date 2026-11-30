@@ -3,6 +3,7 @@
 :module: execution.service
 """
 from contextlib import contextmanager
+import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -51,7 +52,7 @@ class HealthRows:
             rows = list(self.settings.values())
         elif "FROM execution_store_meta" in sql:
             keys = params[0] if "ANY" in sql else [params[0]]
-            rows = [{"key": key, "value": self.metadata[key]} for key in keys if key in self.metadata]
+            rows = [{"key": key, "value": json.dumps(self.metadata[key])} for key in keys if key in self.metadata]
         elif "FROM execution_workers" in sql or "FROM capacity_dispatch_state" in sql:
             rows = []
         elif "GROUP BY status" in sql:
