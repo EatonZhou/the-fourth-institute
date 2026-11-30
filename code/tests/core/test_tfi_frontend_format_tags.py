@@ -10,7 +10,7 @@ import subprocess
 
 
 def _node_test(name):
-    script = Path(__file__).resolve().parents[1] / "cases/javascript" / "tfi-format-compat" / name
+    script = Path(__file__).with_name("javascript") / name
     result = subprocess.run(["node", "--test", str(script)], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
 

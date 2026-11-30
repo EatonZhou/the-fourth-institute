@@ -46,11 +46,16 @@ const routes = python('from management_portal.resources.portal import portal_rou
       }
       if (name === '/development/native-views') return route.fulfill({json:description[url.searchParams.get('view') || 'index']});
       if (name === '/api/me') return route.fulfill({json:{username:'fixture',access:{allows:{}}}});
-      if (name === '/test/api/catalog') return route.fulfill({json:{
-        summary:{total:0,by_importance:{}}, filters:{modules:[]},modules:[],recent_runs:[],catalog_errors:[],
-        capabilities:{runners:[]},tau_residents:[],access:{can_operate:false},
-      }});
-      if (name === '/api/wall/projects') return route.fulfill({json:{projects:[]}});
+      if (name === '/api/tools/execute' && route.request().postDataJSON().operation === 'GetTestCatalog') {
+        return route.fulfill({json: {status:'committed', result:{catalog:{
+          summary:{total:0,by_importance:{}}, filters:{modules:[]},modules:[],recent_runs:[],catalog_errors:[],
+          capabilities:{runners:[]},tau_residents:[],access:{can_operate:false},
+        }}}});
+      }
+      if (name === '/api/tools/execute' && route.request().postDataJSON().operation === 'ListWallProjects') {
+        assert.equal(route.request().postDataJSON().tool, 'builtin:wall');
+        return route.fulfill({json:{status:'committed',result:{projects:[]}}});
+      }
       return route.fulfill({json:{items:[],result:{},schema:'tfi.hatg-instruction-result.v2',status:'committed'}});
     });
     await page.goto(origin + '/');

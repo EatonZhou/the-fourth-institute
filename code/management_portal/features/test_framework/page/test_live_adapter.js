@@ -124,7 +124,7 @@ export function mountTestLive(host) {
   });
 
   async function openDemo(item) {
-    const payload = await T.api(`/test/api/demo?case_id=${encodeURIComponent(item.id)}`);
+    const payload = await T.call("GetTestDemo", {case_id: item.id});
     const caseRecord = { id: payload.case_id, title: payload.title, demo: payload.demo };
     if (!player.open(caseRecord, { originState: adapter.capture({ caseId: item.id }) })) {
       throw new Error(t("此测试用例没有可播放的 Live 定义"));

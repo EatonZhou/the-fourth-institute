@@ -51,7 +51,7 @@
     host.dataset.bindingState = "loading";
     host.textContent = t("正在核对 WALL 设计点…");
     try {
-      const binding = await T.api(`/api/wall/test-binding?case_id=${encodeURIComponent(item.id)}`);
+      const binding = await window.PortalToolClient.execute("builtin:wall", "GetWallTestBinding", {case_id: item.id});
       if (!host.isConnected) return;
       if (binding.ref !== item.design_point_ref) throw new Error(t("点绑定已变化，请刷新页面。"));
       host.dataset.bindingState = binding.status;
@@ -206,7 +206,8 @@
       root.querySelectorAll("[data-source-impl]").forEach(button => button.addEventListener("click", async () => {
         button.disabled = true;
         try {
-          sourceDialog(await T.api(`/test/api/source?case_id=${encodeURIComponent(item.id)}&implementation_id=${encodeURIComponent(button.dataset.sourceImpl)}`));
+          const {source} = await T.call("GetTestCaseSource", {case_id: item.id, implementation_id: button.dataset.sourceImpl});
+          sourceDialog(source);
         } catch (error) {
           T.notify(window.PortalI18n.text`无法读取源码：${error.message || error}`, "error");
         } finally {

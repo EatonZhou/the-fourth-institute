@@ -28,3 +28,7 @@ def authorize(auth: Mapping[str, Any]) -> str:
     except (KeyError, PermissionError, ValueError) as exc:
         raise PermissionError("Resident 不在它声明的 Lineage 中") from exc
     return actor
+
+
+def test_lab_access(actor: str) -> dict[str, object]:
+    return {"actor": str(actor or ""), "can_operate": True}

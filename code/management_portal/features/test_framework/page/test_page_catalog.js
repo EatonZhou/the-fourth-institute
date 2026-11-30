@@ -21,14 +21,6 @@
     let disposed = false;
 
     const active = () => Object.keys(filters).length > 0;
-    const query = (offset = 0) => {
-      const params = T.filterQuery(filters);
-      params.set("projection", "page");
-      params.set("offset", String(offset));
-      params.set("limit", String(PAGE_SIZE));
-      return `/test/api/catalog?${params}`;
-    };
-
     function cancelSearch() {
       window.clearTimeout(searchTimer);
       searchTimer = 0;
@@ -61,7 +53,9 @@
       if (!append) renderList();
       else syncMore();
       try {
-        const payload = await T.api(query(append ? cases.length : 0));
+        const {catalog: payload} = await T.call("GetTestCatalog", {
+          ...T.catalogFilters(filters), projection: "page", offset: append ? cases.length : 0, limit: PAGE_SIZE,
+        });
         if (current !== revision || disposed) return;
         cases = append ? [...cases, ...(payload.cases || [])] : payload.cases || [];
         count = payload.count || 0;
@@ -209,9 +203,7 @@
       selectingAll = true;
       syncSelection();
       try {
-        const params = T.filterQuery(filters);
-        params.set("current", "true");
-        const result = await T.api(`/test/api/catalog/query?${params}`);
+        const result = await T.call("QueryTestCaseIds", {...T.catalogFilters(filters), current: true});
         (result.case_ids || []).forEach(id => T.selection.add(id));
         root.querySelectorAll("[data-select-case]").forEach(input => { input.checked = T.selection.has(input.dataset.selectCase); input.closest("[data-case-id]").dataset.selected = String(input.checked); });
       } catch (error) {

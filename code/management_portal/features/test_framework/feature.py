@@ -5,6 +5,8 @@ FEATURE = {
     'frontend': {'page_modules': {'test_demo_components': ('test_demo_components_page.mjs',)},
                  'public_static': ('portal_demo_player.js',)},
     'contributions': {
+        'tools.declarations': 'management_portal.features.test_framework.instructions',
+        'tools.handlers': 'management_portal.features.test_framework.web_isa',
         'web.routes': 'management_portal.features.test_framework.web:routes',
         'web.lifespan': 'management_portal.features.test_framework.api:start_runtime',
         'web.native_view': 'management_portal.features.test_framework.web:NATIVE_VIEW',

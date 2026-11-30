@@ -22,7 +22,7 @@ const CASES = [
   { id: 'test_dddddddddddd', key: 'tests/cases/test_framework.py::test_plan', title: '运行计划', importance: 'P1', module: 'operations.test-framework', features: [], aspects: ['functional'], is_design_point: true, design_point_ref: null, lifecycle: 'active', runners: ['pytest'], detail_loaded: false },
 ];
 const DETAIL = {
-  ...CASES[0], description: '只通过 Route 验证上限。', design_refs: ['decision_aaaaaaaaaaaa'], module_path: { module_label: 'HATG 原语' },
+  ...CASES[0], design_point_ref: 'wall:route-limit', description: '只通过 Route 验证上限。', design_refs: ['decision_aaaaaaaaaaaa'], module_path: { module_label: 'HATG 原语' },
   implementations: [
     { id: 'impl-a', runner: 'pytest', entrypoint: 'tests/cases/test_hatg.py::test_route', source: 'tests/cases/test_hatg.py', profiles: [], risk: 'no-external-side-effects' },
     { id: 'impl-b', runner: 'pytest', entrypoint: 'tests/cases/test_hatg.py::test_route_fast', source: 'tests/cases/test_hatg.py', profiles: ['local.fixture'], risk: 'unspecified' },
@@ -49,14 +49,12 @@ const OVERVIEW = {
   access: { actor: 'portal-test', can_operate: true },
 };
 
-function filterCases(url) {
-  const params = url.searchParams;
-  const modules = params.getAll('module'), runners = params.getAll('runner'), search = (params.get('search') || '').toLowerCase();
+function filterCases({modules = [], runners = [], search = "", importance = [], is_design_point}) {
   return CASES.filter(item => (!modules.length || modules.includes(item.module))
     && (!runners.length || runners.some(runner => runner === 'none' ? !item.runners.length : item.runners.includes(runner)))
-    && (!params.get('importance') || params.getAll('importance').includes(item.importance))
-    && (!params.get('is_design_point') || String(item.is_design_point) === params.get('is_design_point'))
-    && (!search || `${item.title} ${item.key}`.toLowerCase().includes(search)));
+    && (!importance.length || importance.includes(item.importance))
+    && (is_design_point === undefined || item.is_design_point === is_design_point)
+    && (!search || `${item.title} ${item.key}`.toLowerCase().includes(search.toLowerCase())));
 }
 
 function runRecord(state) {
@@ -92,16 +90,37 @@ function runRecord(state) {
       if (url.pathname === '/development') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body><section id="wallTestView"><div class="testPage" id="testPage"></div></section></body></html>' });
       requests.push(`${request.method()} ${url.pathname}${url.search}`);
       if (request.method() === 'POST') posts.push([url.pathname, JSON.parse(request.postData() || '{}')]);
-      if (url.pathname === '/test/api/catalog' && url.searchParams.get('projection') === 'overview') return json(OVERVIEW);
-      if (url.pathname === '/test/api/catalog' && url.searchParams.get('projection') === 'page') {
-        if (control.failPage) return json({ error: '目录暂时不可用' }, 503);
-        if (url.searchParams.get('importance') === 'P1' && control.slow) await control.slow;
-        const matched = filterCases(url);
-        return json({ schema: 'tfi.test-catalog-page.v1', count: matched.length, offset: 0, limit: 100, cases: matched });
+      if (url.pathname === '/api/tools/execute') {
+        const {tool, operation, arguments: args} = request.postDataJSON();
+        const ok = result => json({status: 'committed', result});
+        if (tool === 'builtin:wall' && operation === 'GetWallTestBinding') {
+          assert.deepEqual(args, {case_id: DETAIL.id});
+          return ok({status: 'valid', ref: DETAIL.design_point_ref, url: '/wall?project=fixture', title: 'Route'});
+        }
+        assert.equal(tool, 'builtin:test_framework');
+        if (operation === 'GetTestCatalog' && args.projection === 'overview') return ok({catalog: OVERVIEW});
+        if (operation === 'GetTestCatalog' && args.projection === 'page') {
+          if (control.failPage) return json({error: {message: '目录暂时不可用'}}, 503);
+          if (args.importance?.includes('P1') && control.slow) await control.slow;
+          const matched = filterCases(args);
+          return ok({catalog: {schema: 'tfi.test-catalog-page.v1', count: matched.length, offset: args.offset, limit: args.limit, cases: matched}});
+        }
+        if (operation === 'QueryTestCaseIds') {
+          const matches = filterCases(args);
+          return ok({case_ids: matches.map(item => item.id), count: matches.length});
+        }
+        if (operation === 'GetTestCase' && args.case_id === DETAIL.id) return ok({case: DETAIL});
+        if (operation === 'GetTestCaseSource') return ok({source: {path: 'tests/cases/test_hatg.py', content: 'line 1\nline 2\nline 3', line: 2, entrypoint: 'tests/cases/test_hatg.py::test_route'}});
+        return json({error: {message: 'missing'}}, 404);
       }
-      if (url.pathname === '/test/api/catalog/query') return json({ case_ids: filterCases(url).map(item => item.id), count: filterCases(url).length });
-      if (url.pathname === '/test/api/catalog/case') return url.searchParams.get('case_id') === DETAIL.id ? json({ case: DETAIL }) : json({ error: 'missing' }, 404);
-      if (url.pathname === '/test/api/source') return json({ path: 'tests/cases/test_hatg.py', content: 'line 1\nline 2\nline 3', line: 2, entrypoint: 'tests/cases/test_hatg.py::test_route' });
+      if (url.pathname === '/api/instructions/execute') {
+        const call = request.postDataJSON();
+        if (call.instruction === 'ResolveResource') return json({status: 'committed', result: {resource: {title: `名字 ${call.arguments.address.slice(-4)}`}}});
+      }
+      if (url.pathname === '/test/api/catalog' && url.searchParams.get('runner') === 'tau') {
+        const cases = filterCases({runners: ['tau']});
+        return json({count: cases.length, cases});
+      }
       if (url.pathname === '/test/api/preview') {
         const body = JSON.parse(request.postData());
         return json({ executable: true, campaign: '', request: body, selected_case_count: body.select.case_ids.length, selected_implementation_count: body.select.case_ids.length,
@@ -131,13 +150,12 @@ function runRecord(state) {
       if (url.pathname === '/test/api/tau/admission' && request.method() === 'POST') { admissionPaused = JSON.parse(request.postData()).paused; }
       if (url.pathname === '/test/api/tau/admission') return json({ can_manage: true, configuration: { admission_state: admissionPaused ? 'paused' : 'open', revision: 3, target_available: true, admission_paused: admissionPaused, reason: '' } });
       if (url.pathname === '/api/workbenches/native') return json({ workbench: { bindings: { main: { lineage_id: 'lineage_8794980b1bb7', residents: { facade: 'resident_ffffffffffff' } } } } });
-      if (url.pathname === '/api/wall/test-binding') return json({ status: 'unbound' });
       return json({ error: `unexpected ${url.pathname}` }, 500);
     });
     await page.goto(`${ORIGIN}/development?view=test`);
     await page.evaluate(() => {
       const tag = (parts, ...values) => String.raw({ raw: parts }, ...values);
-      window.PortalI18n = { t: x => String(x), text: tag, html: tag, markup: x => x, locale: () => 'zh-CN' };
+      window.PortalI18n = { t: x => String(x), text: tag, html: tag, markup: x => x, locale: () => 'zh-CN', requestLanguage: () => 'zh-CN', message: x => x };
       const escapeHtml = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       window.f = { chats: [], toasts: [], confirms: [] };
       window.PortalUIPrimitives = { escapeHtml, mountIcons() {}, asyncStateHtml: state => `<div class="portalAsyncState" data-state="${state.state}"><strong>${escapeHtml(state.title)}</strong>${state.actionsHtml || ''}</div>` };
@@ -147,8 +165,6 @@ function runRecord(state) {
         confirm: async options => { f.confirms.push(options.title); return true; },
         createDialogController: options => ({ open: () => { options.modal.hidden = false; }, close: () => { options.modal.hidden = true; options.onClose?.(); }, destroy() {} }),
       };
-      window.PortalAPI = { get: async url => (await fetch(url)).json() };
-      window.PortalInstructionClient = { execute: async (name, args) => name === 'ResolveResource' ? { resource: { title: `名字 ${args.address.slice(-4)}` } } : {} };
       window.PortalChatWorkspace = { panelPackage: { create: options => { f.chats.push(options.target.resident_id); return { destroy() {}, setPresented() {} }; } } };
       const states = {};
       window.PortalPageState = { create: name => ({ read: () => ({ ...(states[name] || {}) }), write: patch => { states[name] = { ...(states[name] || {}), ...patch }; } }) };
@@ -156,6 +172,9 @@ function runRecord(state) {
       window.PortalDemoPlayer = { create: () => ({ open: () => true }) };
       window.addEventListener('popstate', () => void f.view[1].activate({ isVisible: () => true }));
     });
+    for (const name of ['portal_api', 'portal_instruction_client']) {
+      await page.addScriptTag({path: path.resolve(__dirname, '../../../management_portal/static', `${name}.js`)});
+    }
     for (const name of ['test_page_core', 'test_page_overview', 'test_page_catalog', 'test_page_case', 'test_page_run', 'test_page_plan', 'test_page_tau']) {
       await page.addScriptTag({ path: path.join(page_root, `${name}.js`) });
     }
@@ -187,7 +206,7 @@ function runRecord(state) {
     await page.waitForSelector('.testCatalog [data-case-id]');
     assert.equal(new URL(page.url()).search, '?view=test&page=cases&module=lineage.hatg');
     assert.deepEqual(await page.$$eval('[data-case-id]', rows => rows.map(row => row.dataset.caseId)), ['test_aaaaaaaaaaaa', 'test_bbbbbbbbbbbb']);
-    assert.ok(requests.some(item => item.includes('projection=page') && item.includes('module=lineage.hatg')));
+    assert.ok(posts.some(([, call]) => call.operation === 'GetTestCatalog' && call.arguments.projection === 'page' && call.arguments.modules?.includes('lineage.hatg')));
     // A facet change in the same turn as typing must retain the pending search.
     await page.evaluate(() => {
       const search = document.querySelector('[data-catalog-search]');
@@ -301,6 +320,7 @@ function runRecord(state) {
     await page.evaluate(() => f.view[1].navigate('/development?view=test&case=test_aaaaaaaaaaaa'));
     await page.waitForSelector('.testCasePage .testImpl');
     assert.equal(await page.$eval('.testCasePage .testHero h1', node => node.textContent), 'Route 上限');
+    assert.equal(await page.locator('[data-wall-design-point]').getAttribute('href'), '/wall?project=fixture');
     assert.deepEqual(await page.$$eval('[data-test-section="runs"] [data-run-row]', rows => rows.map(row => row.dataset.runRow)),
       ['testrun_3333333333333333', 'testrun_2222222222222222'], 'the runs that included this case, the one just started first');
     await page.click('[data-source-impl="impl-a"]');

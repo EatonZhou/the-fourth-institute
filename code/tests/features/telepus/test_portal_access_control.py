@@ -181,11 +181,10 @@ def test_every_user_may_operate_the_test_lab() -> None:
 
     :importance: P2
     """
-    from management_portal.web import serve_management_portal as portal_server
-    from management_portal.web import http_auth, web_accounts
+    from management_portal.web import page_api_auth
 
     for actor in ("viewer", "engineer"):
-        assert http_auth._test_lab_access(actor) == {"actor": actor, "can_operate": True}
+        assert page_api_auth.test_lab_access(actor) == {"actor": actor, "can_operate": True}
 
 
 def test_user_disable_and_deletion_are_distinct_lifecycle_states_contracts(tmp_path, subtests, isolated_portal_case):

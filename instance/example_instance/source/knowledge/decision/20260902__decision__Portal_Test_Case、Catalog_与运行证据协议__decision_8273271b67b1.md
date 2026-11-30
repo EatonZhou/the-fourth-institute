@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-02'
 version:
-  number: 58
+  number: 59
   created_at: "2026-09-02"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:35Z"
+  updated_at: "2026-11-30T19:32:46Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -144,6 +144,8 @@ Implementation 的字段：
 - **一次运行属于执行它的进程。** 本地运行和 TAU Campaign 都由各自的测试执行进程执行，Web 重启不影响它们。执行进程在运行结束前退出时，Web 在启动时或下一次读取这条运行时重新启动执行单元：已经开始的本地运行记为 `error`，TAU Campaign 由新的执行进程从已记录的 Resident 消息继续。仍在运行的执行进程继续拥有自己的运行，其他进程不抢占。
 
 ## 接口协议
+
+Test 页面通过已安装的 `builtin:test_framework` 工具读取目录。`GetTestCatalog` 支持概览、工作区和带筛选条件的分页，`QueryTestCaseIds` 返回匹配的用例 ID。`GetTestCase`、`GetTestCaseSource` 和 `GetTestDemo` 分别读取用例、已登记实施的源文件和 Live 描述。浏览器沿当前会话调用，Resident 需提供所在的 Lineage 并通过成员校验。Live 文档和媒体继续使用各自的 HTTP 入口。
 
 所有接口都要求有效的 Portal 登录或 Resident 凭证，未认证返回 `401`。写接口还受 Portal 的同源和请求大小保护。页面通过目录响应中的 `access.actor` 和 `access.can_operate` 决定按钮状态；安全边界是服务端的检查。
 

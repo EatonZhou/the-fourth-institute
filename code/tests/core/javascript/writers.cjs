@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 
-const STATIC = path.resolve(__dirname, '../../../../management_portal/static');
+const STATIC = path.resolve(__dirname, '../../../management_portal/static');
 const plain = value => JSON.parse(JSON.stringify(value));
 const i18n = { t: value => value, definition: value => value,
   message: value => value, requestLanguage: () => 'en' };
@@ -18,6 +18,7 @@ function load(file, globals = {}) {
   context.document ||= { title: '', readyState: 'loading', addEventListener() {} };
   context.addEventListener ||= () => {};
   context.__PORTAL_SITE__ = { compatibility: { format_namespaces: ['archive.'], browser_identifiers: {} } };
+  vm.runInContext(fs.readFileSync(path.join(STATIC, 'portal_json.js'), 'utf8'), context, {filename: 'portal_json.js'});
   vm.runInContext(fs.readFileSync(path.join(STATIC, 'portal_state.js'), 'utf8'), context,
     { filename: 'portal_state.js' });
   vm.runInContext(fs.readFileSync(path.join(STATIC, file), 'utf8'), context, { filename: file });

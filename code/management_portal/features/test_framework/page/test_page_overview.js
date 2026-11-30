@@ -197,9 +197,7 @@
       busyTemplate = id;
       render();
       try {
-        const query = T.filterQuery(template.filters);
-        query.set("current", "true");
-        const result = await T.api(`/test/api/catalog/query?${query}`);
+        const result = await T.call("QueryTestCaseIds", {...T.catalogFilters(template.filters), current: true});
         T.prepareRun(result.case_ids || [], {}, window.PortalI18n.text`快捷组合「${template.name}」`);
       } catch (error) {
         T.notify(window.PortalI18n.text`无法选出用例：${error.message || error}`, "error");

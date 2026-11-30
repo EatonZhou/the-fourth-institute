@@ -210,10 +210,6 @@ def _request_cookie(handler: SimpleHTTPRequestHandler, name: str) -> str:
     return cookie_value(handler.headers.get("Cookie", ""), name)
 
 
-def _test_lab_access(actor: str) -> dict[str, object]:
-    return {"actor": str(actor or ""), "can_operate": True}
-
-
 def _authorize_test_api(handler: SimpleHTTPRequestHandler) -> dict[str, object] | None:
     auth = _get_agent_api_auth(handler)
     if not auth:
@@ -228,7 +224,7 @@ def _authorize_test_api(handler: SimpleHTTPRequestHandler) -> dict[str, object] 
         LOGGER.warning("Test API identity verification failed: %s; frames=%s", type(exc).__name__, failure_frames(exc))
         http_responses._serve_json(handler, 503, {"error": "Test API 身份校验暂不可用"})
         return None
-    return _test_lab_access(actor)
+    return page_api_auth.test_lab_access(actor)
 
 
 def _route_logout_get(request, _parsed, _actor: str):

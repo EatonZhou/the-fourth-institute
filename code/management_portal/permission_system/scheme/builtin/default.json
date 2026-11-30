@@ -1759,6 +1759,21 @@
     },
     "GetLineageChangesPreview:update_wire": {
       "a": "@contributor"
+    },
+    "GetTestCatalog": {
+      "a": "@free"
+    },
+    "QueryTestCaseIds": {
+      "a": "@free"
+    },
+    "GetTestCase": {
+      "a": "@free"
+    },
+    "GetTestCaseSource": {
+      "a": "@free"
+    },
+    "GetTestDemo": {
+      "a": "@free"
     }
   }
 }

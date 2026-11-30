@@ -121,7 +121,7 @@
 
   // Every case's browse fields, read once per Live session to compute the expected sets.
   function catalogCases() {
-    session.cases ||= test().api("/test/api/catalog?projection=workspace", { timeoutMs: 60_000 }).then(payload => payload.cases || []);
+    session.cases ||= test().call("GetTestCatalog", {projection: "workspace"}, {timeoutMs: 60_000}).then(({catalog}) => catalog.cases || []);
     return session.cases;
   }
 
@@ -281,7 +281,7 @@
       }
       requireCondition(section?.isConnected, "已登记 Live 的用例缺少 Live 区域");
       requireCondition(!element(section, "[data-live]").disabled, "已登记 Live 的入口被错误禁用");
-      const descriptor = await test().api(`/test/api/demo?case_id=${encodeURIComponent(item.id)}`);
+      const descriptor = await test().call("GetTestDemo", {case_id: item.id});
       checkSignal(signal);
       requireCondition(descriptor.case_id === item.id, "Live 读取了其他用例的定义");
       const live = descriptor.demo;
@@ -326,9 +326,7 @@
         const filters = { ...template.filters, ...(template.filters.module ? { module: [].concat(template.filters.module) } : {}) };
         requireCondition(address.page === "cases" && same(address.filters, filters), `${template.name} 的“查看用例”没有带上同一组筛选`);
         if (!expected.length) continue;
-        const query = test().filterQuery(template.filters);
-        query.set("current", "true");
-        const result = await test().api(`/test/api/catalog/query?${query}`);
+        const result = await test().call("QueryTestCaseIds", {...test().catalogFilters(template.filters), current: true});
         checkSignal(signal);
         requireCondition(same(sorted(result.case_ids || []), sorted(expected)), `${template.name} 的完整范围与模板规则不一致`);
       }

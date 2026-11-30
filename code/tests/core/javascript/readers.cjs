@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 
-const STATIC = path.resolve(__dirname, '../../../../management_portal/static');
+const STATIC = path.resolve(__dirname, '../../../management_portal/static');
 const clone = value => JSON.parse(JSON.stringify(value));
 const template = (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), '');
 const i18n = { t: value => value, definition: value => value, html: template, text: template };
@@ -17,6 +17,7 @@ function load(file, globals) {
   context.document ||= { title: '', readyState: 'loading', addEventListener() {} };
   context.addEventListener ||= () => {};
   context.__PORTAL_SITE__ = { compatibility: { format_namespaces: ['archive.'], browser_identifiers: {} } };
+  vm.runInContext(fs.readFileSync(path.join(STATIC, 'portal_json.js'), 'utf8'), context, {filename: 'portal_json.js'});
   vm.runInContext(fs.readFileSync(path.join(STATIC, 'portal_state.js'), 'utf8'), context,
     { filename: 'portal_state.js' });
   vm.runInContext(fs.readFileSync(path.join(STATIC, file), 'utf8'), context, { filename: file });
@@ -117,7 +118,7 @@ test('primitive definitions reject invalid shape and retry a failed install exac
 });
 
 test('Paper Exp separates provenance only when the document identifies the current paper', () => {
-  const {expView} = load("paper_artifact_presentation.js", {PortalI18n: i18n}).PortalPaperArtifactPresentation;
+  const {expView} = load("../features/paper/static/paper_artifact_presentation.js", {PortalI18n: i18n}).PortalPaperArtifactPresentation;
   for (const schema of ["", "schema: archive.exp.v9\n", "schema: tfi.paper_exp.v1\n"]) {
     const exp = "---\n" + schema + "paper_id: paper_example\ngenerated_at: 1795923947.22\nllm_model: Model A\n---\n## Experiment\n";
     assert.equal(expView(exp, "paper_example").body, "## Experiment\n");
@@ -139,9 +140,10 @@ function tourReader(payload, origin = '/development?view=test') {
   const writes = [], navigation = [], requests = [];
   const current = new URL(origin, 'https://portal.test');
   const context = load('portal_live_tour.js', {
+    CustomEvent, dispatchEvent() {},
     PortalLiveTourSessionStore: { key: 'unchanged-key', readRaw: () => null, write: value => writes.push(clone(value)), clear() {} },
     PortalUIPrimitives: { randomUUID: () => '01234567-89ab-cdef-0123-456789abcdef' },
-    PortalAPI: { get: async (url, options) => { requests.push({ url, options }); return clone(payload); } },
+    PortalToolClient: { execute: async (tool, name, args) => { requests.push({ tool, name, args: clone(args) }); return clone(payload); } },
     location: { origin: current.origin, href: current.href, pathname: current.pathname,
       search: current.search, hash: current.hash, replace: target => navigation.push(target) },
   });
@@ -159,8 +161,7 @@ for (const prefix of ['tfi']) {
     assert.equal(writes[0].revision, 'rev-1');
     assert.equal(writes[0].phase, 'target');
     assert.equal(reader.key, 'unchanged-key');
-    assert.equal(requests[0].url, '/test/api/demo?case_id=demo-case');
-    assert.equal(requests[0].options.headers.Accept, 'application/json');
+    assert.deepEqual(requests, [{tool: 'builtin:test_framework', name: 'GetTestDemo', args: {case_id: 'demo-case'}}]);
   });
   test(`live tour: ${prefix} retains case, mode, risk, step and origin guards`, async () => {
     const baseline = descriptor(`${prefix}.portal-live-tour.v1`);
@@ -214,7 +215,11 @@ test('Test Lab Live entry checks the read-only capability contract by fields', a
     element: () => ({disabled: false}), checkSignal() {},
     requireCondition: (condition, message) => assert.ok(condition, message),
     same: (a, b) => JSON.stringify(a) === JSON.stringify(b),
-    test: () => ({api: async () => descriptor}),
+    test: () => ({call: async (name, args) => {
+      assert.equal(name, "GetTestDemo");
+      assert.equal(args.case_id, "demo-case");
+      return descriptor;
+    }}),
   });
   const live = {mode: 'direct', risk: 'read-only', target: '/lineage', adapter: 'design-lineage',
     direct_steps: [{capability: 'inspect', caption: 'Inspect'}]};

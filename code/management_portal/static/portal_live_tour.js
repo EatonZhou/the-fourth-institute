@@ -220,10 +220,7 @@
   }
 
   async function fetchDescriptor(caseId) {
-    const payload = await global.PortalAPI.get(
-      `/test/api/demo?case_id=${encodeURIComponent(String(caseId || ""))}`,
-      { headers: { Accept: "application/json" } },
-    );
+    const payload = await global.PortalToolClient.execute("builtin:test_framework", "GetTestDemo", {case_id: String(caseId || "")});
     const demo = payload?.demo;
     if (
       !payload || typeof payload !== "object"

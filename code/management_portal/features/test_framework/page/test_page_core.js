@@ -99,20 +99,23 @@
     return { page: value("page"), caseId: value("case"), runId: value("run"), filters, runFilters };
   }
 
-  // The catalog filters of an address as Test Framework query parameters.
-  function filterQuery(filters = {}) {
-    const query = new URLSearchParams();
-    if (filters.q) query.set("search", filters.q);
-    if (filters.importance) query.append("importance", filters.importance);
+  function catalogFilters(filters = {}) {
+    const args = {};
+    if (filters.q) args.search = filters.q;
+    if (filters.importance) args.importance = [filters.importance];
     const modules = [].concat(filters.module || []);
-    if (modules.length) modules.forEach(module => query.append("module", module));
-    else if (filters.group) groupModules(filters.group).forEach(module => query.append("module", module.id));
-    if (filters.design === "true" || filters.design === "false") query.set("is_design_point", filters.design);
-    (filters.aspect || []).forEach(aspect => query.append("aspect", aspect));
-    if (filters.live) query.set("has_live", "true");
-    if (filters.feature) query.append("feature", filters.feature);
-    if (filters.runner) query.append("runner", filters.runner);
-    return query;
+    if (modules.length) args.modules = modules;
+    else if (filters.group) args.modules = groupModules(filters.group).map(module => module.id);
+    if (filters.design === "true" || filters.design === "false") args.is_design_point = filters.design === "true";
+    if (filters.aspect?.length) args.aspects = filters.aspect;
+    if (filters.live) args.has_live = true;
+    if (filters.feature) args.features = [filters.feature];
+    if (filters.runner) args.runners = [filters.runner];
+    return args;
+  }
+
+  function call(name, args = {}, options = {}) {
+    return window.PortalToolClient.execute("builtin:test_framework", name, args, {timeoutMs: 30_000, ...options});
   }
 
   let navigateTo = url => { window.location.href = url; };
@@ -128,7 +131,7 @@
   function loadOverview({ fresh = false } = {}) {
     if (overview && !fresh) return Promise.resolve(overview);
     if (overviewRequest && !fresh) return overviewRequest;
-    const request = api("/test/api/catalog?projection=overview").then(payload => {
+    const request = call("GetTestCatalog", {projection: "overview"}).then(({catalog: payload}) => {
       if (overviewRequest === request) {
         overview = payload;
         overviewRequest = null;
@@ -188,7 +191,7 @@
   const details = new Map();
   function caseDetail(caseId, { fresh = false } = {}) {
     if (!fresh && details.has(caseId)) return details.get(caseId);
-    const request = api(`/test/api/catalog/case?case_id=${encodeURIComponent(caseId)}`).then(payload => {
+    const request = call("GetTestCase", {case_id: caseId}).then(payload => {
       if (payload?.case?.id !== caseId) throw new Error(t("测试用例详情响应无效。"));
       return payload.case;
     });
@@ -330,8 +333,8 @@
   let chatOpener = () => false;
 
   window.PortalTest = Object.freeze({
-    access, activeStatuses, addressed, api, aspectLabels, canOperate, caseChipsHtml, caseDetail, caseHref, catalogHref,
-    chip, copyLink, crumbsHtml, draft, duration, escapeHtml, failureClassLabel, fillNames, filterQuery, FILTER_KEYS,
+    access, activeStatuses, addressed, api, call, aspectLabels, canOperate, caseChipsHtml, caseDetail, caseHref, catalogHref,
+    chip, copyLink, crumbsHtml, draft, duration, escapeHtml, failureClassLabel, fillNames, catalogFilters, FILTER_KEYS,
     forgetRuns, groupModules, href, importanceHtml, isTauRun, listHref, loadOverview, moduleGroups, moduleInfo, moduleLabel, navigate,
     notify, overview: () => overview, pageHref, personHtml, prepareRun, problemStatuses, recentRuns, relativeTime,
     rememberList, replaceListAddress, rememberRun, residentName, riskLabel, riskTone, runCaseIds, runHref, runKind, runner, runnerLabels, runRowHtml, runTitle,
