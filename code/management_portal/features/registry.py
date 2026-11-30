@@ -10,6 +10,11 @@ contributions independently of the optional packages.
 
 Hooks:
 
+``distribution.resource_rows`` selects feature-owned rows for the given resource
+    IDs and their dependencies, using the exporter's database snapshot.
+``distribution.restore_resources`` imports legacy rows into the feature schema
+    on the offline installer transaction, after the Resource tables exist.
+
 ``web.routes`` ``(portal) -> Iterable[http_routes.RouteDefinition]``
     The feature's pages, APIs and public static files.  ``portal`` is the Web
     shell module (``serve_management_portal``). Use

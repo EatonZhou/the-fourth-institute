@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 25
+  number: 26
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T08:36:00Z"
+  updated_at: "2026-11-30T13:38:38Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -132,7 +132,7 @@ Notice Board 是 Portal 所有登录用户共享的公告与讨论区，位于 H
 
 页面和 Agent 都通过 HATG 指令读写 Notice Board。指令清单、参数、结果、默认授权及已读版本更新规则统一见 decision_3e063aac15b3；本 Design 保留面板反馈、分类流程、存储和图片边界。
 
-图片通过通用上传通道写入，页面通过 `/api/uploads/<upload_id>` 读取。所有登录用户都能读取用途为 `post_image` 的上传，因为帖子本身对所有登录用户可见。较早帖子中的图片地址 `/api/notice-board/image?image_id=<图片 ID>` 继续可以读取。
+图片通过通用上传通道写入，页面通过 `/api/uploads/<upload_id>` 读取。所有登录用户都能读取用途为 `post_image` 的上传，因为帖子本身对所有登录用户可见。较早帖子中的图片地址 `/api/notice-board/image?image_id=<图片 ID>` 继续可以读取。Notice 将这些历史图片的原始文档、单行修订和集合修订保存在自己的数据库表中。选集导出跟随所选帖子及其回复中实际引用的本站历史图片。离线恢复旧备份时，安装事务核对重复副本的内容和修订，遇到冲突即终止并保留来源。
 
 数量和长度限制：
 

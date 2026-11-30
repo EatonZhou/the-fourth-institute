@@ -13,7 +13,6 @@ import pytest
 
 from management_portal.features.notice_board import backend as notice_board_backend
 from management_portal.features.notice_board.backend import NoticeBoardBackend
-from tests.support.registry_support import put_registry_document
 
 
 PNG_1X1 = base64.b64decode(
@@ -258,11 +257,11 @@ def test_notice_board_pinning_content_and_read_state_contracts(tmp_path, subtest
         # New post images are uploads (CreateUpload purpose post_image); images
         # written by the earlier board keep their address.
         image_id = "notice_image_0123456789abcdef.png"
-        put_registry_document(
-            notice_board_backend.NOTICE_BOARD_IMAGE_COLLECTION,
-            image_id,
-            {"data_base64": base64.b64encode(PNG_1X1).decode("ascii")},
-        )
+        from management_portal.features.notice_board.store import database
+        import json
+        with database().transaction() as c:
+            c.execute('INSERT INTO legacy_images VALUES(%s,%s,%s::jsonb)',
+                      (image_id, 7, json.dumps({'data_base64': base64.b64encode(PNG_1X1).decode('ascii')})))
         uploaded = {"image_id": image_id, "url": f"/api/notice-board/image?image_id={image_id}"}
         data, content_type = backend.resolve_image("reader", image_id)
         assert data == PNG_1X1

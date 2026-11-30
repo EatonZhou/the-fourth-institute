@@ -13,6 +13,8 @@ FEATURE = {
         'permission.records': 'management_portal.features.notice_board.backend:resource_records',
         'application.targets': 'management_portal.features.notice_board.classifier:APPLICATION_TARGETS',
         'upload.purposes': 'management_portal.features.notice_board.upload_purposes:PURPOSES',
+        'distribution.resource_rows': 'management_portal.features.notice_board.legacy_images:selected_rows',
+        'distribution.restore_resources': 'management_portal.features.notice_board.legacy_images:restore',
         'resource.storage': 'management_portal.features.notice_board.store:install',
     },
 }

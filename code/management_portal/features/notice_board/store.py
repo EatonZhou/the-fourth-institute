@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS read_receipts (actor_key TEXT NOT NULL,post_id TEXT N
 
 @lru_cache(maxsize=8)
 def _database(dsn,namespace):
-    return DomainDatabase('portal_notice','notice',DDL)
+    from .legacy_images import DDL as image_ddl
+    return DomainDatabase('portal_notice', 'notice', DDL + image_ddl.format(prefix=''))
 
 
 def database():

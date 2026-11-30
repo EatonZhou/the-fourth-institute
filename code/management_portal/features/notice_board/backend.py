@@ -19,9 +19,6 @@ from ...notifications import publish_local_projection_change
 from .store import NoticeState
 
 
-# Images pasted into posts before post images became uploads, kept in the
-# resource registry as ``{"content_type", "data_base64"}`` documents.
-NOTICE_BOARD_IMAGE_COLLECTION = "notice_board_image"
 NOTICE_BOARD_SCHEMA = "tfi.portal.notice_board.v1"
 NOTICE_BOARD_MODERATION_SCHEMA = "tfi.portal.notice_board_moderation.v1"
 NOTICE_BOARD_READS_SCHEMA = "tfi.portal.notice_board_reads.v1"
@@ -43,7 +40,6 @@ MAX_POST_CHARS = 30_000
 MAX_REPLY_CHARS = 8_000
 _POST_ID_RE = re.compile(r"notice_(?:[0-9a-f]{12}|[0-9a-f]{16})")
 _REPLY_ID_RE = re.compile(r"reply_[0-9a-f]{16}")
-_IMAGE_ID_RE = re.compile(r"notice_image_[0-9a-f]{16}\.(?:png|jpe?g|gif|webp)")
 _MENTION_RE = re.compile(
     r"(?<![A-Za-z0-9_@])@([A-Za-z0-9_+\-]+(?:\.[A-Za-z0-9_+\-]+)*)"
 )
@@ -360,13 +356,13 @@ class NoticeBoardBackend:
 
     def resolve_image(self, actor: str, image_id: str) -> tuple[bytes, str]:
         """The bytes and content type of an image pasted by the earlier board."""
-        from management_portal.resources.registry_store import get_registry_store
+        from .legacy_images import IMAGE_ID, get
 
         self._require_actor(actor)
         clean_image_id = str(image_id or "").strip()
-        if not _IMAGE_ID_RE.fullmatch(clean_image_id):
+        if not IMAGE_ID.fullmatch(clean_image_id):
             raise ValueError("invalid notice board image ID")
-        document = get_registry_store().get(NOTICE_BOARD_IMAGE_COLLECTION, clean_image_id)
+        document = get(clean_image_id)
         if document is None:
             raise FileNotFoundError("notice board image not found")
         content_type = {

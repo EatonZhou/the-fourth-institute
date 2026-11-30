@@ -510,7 +510,7 @@ class _ExportScope:
             collection, identity, document = row["collection"], row["document_id"], row["document_json"]
             if isinstance(document, str):
                 document = json.loads(document)
-            if collection == "notice_board_classification":
+            if collection in {"notice_board_classification", "notice_board_image"}:
                 continue  # current authority is the Notice owner table, including during bridge
             if collection == "project_registry":
                 self.registry.append(self._project_registry_row(row, document))
@@ -529,6 +529,9 @@ class _ExportScope:
             'resource_registry', 'domain_tombstone_records', predicates={'document_id': history_ids})
         self.rows['resource_registry', 'content_directory_records'] = self.source.rows(
             'resource_registry', 'content_directory_records', predicates={'document_id': self.ids})
+        from management_portal.features.registry import contributions
+        for _feature, selected_rows in contributions('distribution.resource_rows'):
+            self.rows.update(selected_rows(self.source, self.ids))
         self.rows["portal_notice", "classification_jobs"] = self.source.rows("portal_notice", "classification_jobs", predicates={"post_id": self.ids})
         tool_ids = {rid for rid in self.ids if self.index.get(rid, {}).get("resource_type") == "tool"}
         if tool_ids:
