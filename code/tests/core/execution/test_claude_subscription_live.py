@@ -45,11 +45,11 @@ class ClaudeSubscriptionLiveTest(unittest.IsolatedAsyncioTestCase):
         register_apis(entry)
         with tempfile.TemporaryDirectory(prefix="claude-socket-smoke-") as directory:
             socket = Path(directory) / "daemon.sock"
-            child = subprocess.Popen([sys.executable, "-c",
-                "import asyncio,sys; from pathlib import Path; "
-                "from management_portal import claude_code_daemon as d; "
-                "asyncio.run(d._serve(Path(sys.argv[1])))",
-                str(socket)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            child = subprocess.Popen(
+                [sys.executable, "-m", "management_portal.execution.providers.claude_code_daemon",
+                 "--socket", str(socket)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
             try:
                 for _ in range(200):
                     if socket.exists() or child.poll() is not None:
