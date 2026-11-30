@@ -121,6 +121,17 @@ const WallLayout = (function () {
   return Object.freeze({ layout, layoutGroups });
 }());
 
+// One key per submitted action. The Tool client reuses it across transport retries.
+export function readWall(name, args = {}, options = {}) {
+  return window.PortalToolClient.execute("builtin:wall", name, args, options);
+}
+
+export function changeWall(name, args, options = {}) {
+  return readWall(name, args, {
+    ...options, idempotencyKey: options.idempotencyKey || window.PortalUIPrimitives.randomUUID(),
+  });
+}
+
 export function mountNativeView(host, { elements }) {
   const element = name => host.querySelector(`#wall${name}`) || elements.get(`wall${name}`);
   const labels = { design: window.PortalI18n.t("设计"), improvement: window.PortalI18n.t("改进"), dev: window.PortalI18n.t("Dev 已完成"), inconsistency: window.PortalI18n.t("不一致"), direction: window.PortalI18n.t("方向") };
@@ -245,10 +256,6 @@ export function mountNativeView(host, { elements }) {
     block.job || {});
   };
   const completedSourceRemoved = block => !state.blocks.has(block.id) && jobFor(block).status === "completed";
-  const api = (path, payload) => payload === undefined
-    ? window.PortalAPI.get(`/api/wall/${path}`)
-    : window.PortalAPI.post(`/api/wall/${path}`, payload);
-
   function initializeSemanticSearch(activeId) {
     const project = state.project;
     state.semanticSearch = window.PortalSemanticSearch.create({
@@ -256,9 +263,10 @@ export function mountNativeView(host, { elements }) {
       projectionScope: "wall",
       initialActiveId: activeId,
       urls: {
-        list: `/api/wall/semantic-searches?project=${encodeURIComponent(project)}`,
-        start: "/api/wall/semantic-search/start", refresh: "/api/wall/semantic-search/refresh", delete: "/api/wall/semantic-search/delete",
+        list: "ListWallSearches",
+        start: "StartWallSearch", refresh: "RefreshWallSearch", delete: "DeleteWallSearch",
       },
+      client: { get: (name, options) => readWall(name, { project }, options), post: changeWall },
       startPayload: () => ({ project }),
       actionPayload: () => ({ project }),
       isDisabled: () => !state.project,
@@ -318,7 +326,7 @@ export function mountNativeView(host, { elements }) {
     text(element("DocumentationStatus"), "正在鉴权读取 SPEC 与 Design 正文…");
     documentationDialog.open({ focusTarget: element("DocumentationClose") });
     try {
-      const result = await api("documentation/preview", { project });
+      const result = await readWall("PreviewWallDocumentation", { project });
       if (generation !== documentation.generation || project !== state.project) return;
       documentation.result = result;
       element("DocumentationContent").textContent = result.markdown;
@@ -387,7 +395,7 @@ export function mountNativeView(host, { elements }) {
   const isKnowledgeSource = source => /^(decision|plan|thinking|information|procedure|evaluation|research|discussion)_[a-f0-9]{12}$/.test(source || "");
   const sourceDetail = window.PortalResourceDetail.createLocalHost({
     modal: element("SourceOverlay"),
-    load: (resource, { signal }) => window.PortalAPI.get(`/api/wall/source?${new URLSearchParams({ project: resource.project, source: resource.resourceId })}`, { signal }),
+    load: (resource, { signal }) => readWall("GetWallSource", { project: resource.project, source: resource.resourceId }, { signal }),
     onLoading: resource => {
       element("SourceTitle").textContent = resource.title || resource.resourceId;
       text(element("SourceStatus"), "正在读取完整正文…");
@@ -938,10 +946,10 @@ export function mountNativeView(host, { elements }) {
     pauseWhenHidden: true,
     shouldRefresh: () => active && !!state.project,
     fetch: ({ signal, force }) => {
-      const query = new URLSearchParams({ project: state.project });
-      if (state.scan) { query.set("refresh", "1"); state.scan = false; }
-      else if (!force && state.board?.signature) query.set("signature", state.board.signature);
-      return window.PortalAPI.get(`/api/wall/board?${query}`, { signal });
+      const query = { project: state.project };
+      if (state.scan) { query.refresh = true; state.scan = false; }
+      else if (!force && state.board?.signature) query.signature = state.board.signature;
+      return readWall("GetWallBoard", query, { signal }).then(result => result.board);
     },
     apply: payload => {
       if (payload?.unchanged === true) {
@@ -995,7 +1003,7 @@ export function mountNativeView(host, { elements }) {
 
   async function loadProjects(preferred = "") {
     try {
-      const [payload] = await Promise.all([api("projects"), window.PortalIdentity.load().catch(() => null)]);
+      const [payload] = await Promise.all([readWall("ListWallProjects"), window.PortalIdentity.load().catch(() => null)]);
       state.projects = payload.projects || [];
       state.projectCapabilities = payload.capabilities || {};
       element("Project").replaceChildren(...state.projects.map(project => new Option(project.title || project.id, project.id)));
@@ -1062,9 +1070,9 @@ export function mountNativeView(host, { elements }) {
         if (kind !== "discussion") throw new Error("实现 Resident 尚未就绪");
         let identity;
         try {
-          identity = await api("action", { project, block: point.id, action: "discuss", backend_route_id: state.account });
+          identity = await changeWall("ApplyWallAction", { project, block: point.id, action: "discuss", backend_route_id: state.account });
         } catch (error) {
-          error.message = [error.message, operationErrorText(error.data)].filter(Boolean).join(" · ");
+          error.message = [error.message, operationErrorText(error.body?.error || error.data)].filter(Boolean).join(" · ");
           throw error;
         }
         if (!current()) throw new Error("已切换 WALL 条目");
@@ -1080,8 +1088,7 @@ export function mountNativeView(host, { elements }) {
         }
         let block = state.detail;
         if (state.blocks.has(point.id)) {
-          const query = new URLSearchParams({ project, block: point.id });
-          const payload = await window.PortalAPI.get(`/api/wall/block?${query}`);
+          const payload = await readWall("GetWallBlock", { project, block: point.id });
           if (!payload.block || payload.block.id !== point.id) throw new Error("详情响应与当前点不匹配");
           block = payload.block;
         }
@@ -1218,8 +1225,7 @@ export function mountNativeView(host, { elements }) {
     renderDetail(block);
     detailDialog.open({ focusTarget: element("DetailClose") });
     try {
-      const query = new URLSearchParams({ project: state.project, block: id });
-      const payload = await window.PortalAPI.get(`/api/wall/block?${query}`, { signal: state.detailRequest.signal });
+      const payload = await readWall("GetWallBlock", { project: state.project, block: id }, { signal: state.detailRequest.signal });
       if (revision !== state.detailRevision) return;
       if (!payload.block || payload.block.id !== id) throw new Error("详情响应与当前点不匹配");
       state.detailLoading = false;
@@ -1242,7 +1248,7 @@ export function mountNativeView(host, { elements }) {
 
   async function markBlockRead(project, block) {
     if (!block.unread || !block.read_revision) return;
-    const result = await api("read", { project, block: block.id, read_revision: block.read_revision });
+    const result = await changeWall("MarkWallBlockRead", { project, block: block.id, read_revision: block.read_revision });
     if (!result.read || project !== state.project) return;
     state.readReceipts.set(actionKey(project, block.id), block.read_revision);
     const current = state.blocks.get(block.id);
@@ -1275,7 +1281,7 @@ export function mountNativeView(host, { elements }) {
     state.actionErrors.delete(key);
     renderBoard();
     try {
-      const result = await api("action", { project, ...(id ? { block: id } : {}), ...(jobId ? { job_id: jobId } : {}), action: name, backend_route_id: state.account });
+      const result = await changeWall("ApplyWallAction", { project, ...(id ? { block: id } : {}), ...(jobId ? { job_id: jobId } : {}), action: name, backend_route_id: state.account });
       if (name === "stop") {
         if (!result.accepted) throw new Error("服务端未接受停止请求");
         window.PortalUI.toast(window.PortalI18n.t("停止请求已接收，等待运行状态更新。"), "success");
@@ -1294,7 +1300,7 @@ export function mountNativeView(host, { elements }) {
       }
       if (project === state.project) coordinator.invalidate();
     } catch (error) {
-      const message = [window.PortalI18n.text`${actionLabels[name]}失败：${error.message}`, operationErrorText(error.data)].filter(Boolean).join(" · ");
+      const message = [window.PortalI18n.text`${actionLabels[name]}失败：${error.message}`, operationErrorText(error.body?.error || error.data)].filter(Boolean).join(" · ");
       state.actionErrors.set(key, message);
       window.PortalUI.toast(message, "error");
       if (project === state.project) coordinator.invalidate();
@@ -1313,7 +1319,7 @@ export function mountNativeView(host, { elements }) {
     try {
       const approved = await window.PortalUI.confirm({ title: window.PortalI18n.t("取消工程登记？"), message: state.board.project.title || project, description: window.PortalI18n.t("保留工程源码。"), confirmLabel: window.PortalI18n.t("取消登记"), tone: "danger" });
       if (!approved) return;
-      const result = await api("unregister", { project });
+      const result = await window.PortalAPI.post("/api/wall/unregister", { project });
       if (result.removed !== true) throw new Error("服务端未确认取消登记");
       window.PortalUI.toast(window.PortalI18n.t("已取消登记"), "success");
       await loadProjects(state.project === project ? "portal" : state.project);
@@ -1432,7 +1438,7 @@ export function mountNativeView(host, { elements }) {
     }
     else payload = { project: form.project, ...(form.mode === "create" ? { kind: data.get("kind") } : { block: form.block.id }), title: data.get("title").trim(), content: data.get("content"), importance: Number(data.get("importance")), related: data.getAll("related") };
     try {
-      const result = await api(form.mode, payload);
+      const result = await changeWall({ register: "RegisterWallProject", automation: "UpdateWallAutomation", create: "CreateWallBlock", edit: "UpdateWallBlock" }[form.mode], payload);
       if (form.mode === "edit") form.initial = formSignature();
       else formDialog.close({ force: true });
       window.PortalUI.toast(window.PortalI18n.t("已保存"), "success");
@@ -1487,7 +1493,7 @@ export function mountNativeView(host, { elements }) {
     state.reviewPending.set(key, pending);
     renderBoard();
     try {
-      const result = await api("review", { project, block: id, ...pending });
+      const result = await changeWall("SetWallBlockReviewed", { project, block: id, ...pending });
       if (result.block !== id || result.read_revision !== pending.read_revision || result.reviewed !== pending.reviewed) throw new Error("服务端未确认审核状态");
       if (project === state.project) state.reviewReceipts.set(key, result);
     } catch (error) {

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-06'
 version:
-  number: 46
+  number: 48
   created_at: "2026-09-06"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-02T02:58:54Z"
+  updated_at: "2026-11-30T19:29:10Z"
   updated_by:
     user: ""
-    agent: "resident_24014e2b9bf6"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -291,6 +291,10 @@ Plan 转为 Dev 成果后，成果可以继续引用原执行 Resident。删除�
 
 ## 页面与后台接口
 
+WALL 原生页面通过已安装功能工具 `builtin:wall` 调用工程、墙面、点、来源、文档预览、工作动作、自动推进、已读／审核与语义搜索。浏览器与 Resident 共用工具声明和 Web 业务处理函数。Resident 必须以自己的身份通过当前 Lineage 成员核验。工程、点与搜索的授权继续由各自属主判定。写操作使用幂等键，重复提交后依当前权限读取回执。
+
+下列 HTTP 路径保留既有协议。取消工程登记继续使用专用 HTTP 入口，部分完成由 `wall.unregister_pending` 回执指明。已读与审核的版本字段同样适用于 `MarkWallBlockRead` 和 `SetWallBlockReviewed`。
+
 页面通过 `/api/wall/projects` 读取可见工程，通过 `/api/wall/board` 读取点、模块、工作进展和操作权限，通过 `/api/wall/block` 取得单个点的完整正文。创建、编辑、任务操作和自动推进设置分别提交到 `/api/wall/create`、`edit`、`action` 和 `automation`。
 
 `POST /api/wall/documentation/preview` 接收当前工程标识，按上述只读规则返回 `manifest`、`markdown`、文件名和 `document_sha256`。服务端每次请求重新读取并校验来源，不把旧预览缓存当作当前规范；浏览器只在成功响应后开放下载。
@@ -344,7 +348,7 @@ WALL 提供三个并行的交付与验证入口：成果卡片按功能发布、
 
 全面回归与全量发布各有独立任务、手动按钮和可选周期。默认不开启周期执行，用户分别选择开关和间隔；关闭自动分析不会关闭已单独启用的回归或发布计划。周期与执行回执保存在后台，页面刷新不影响执行；重启后恢复原 message 的观察，不重新投递。用户可以按具体任务停止，停止回归不会取消全量发布。
 
-只运行回归不隐式发布代码。回归 Resident 完成实际修复并通过定向验证后，按开发交付规范发布相关修改；全面回归本身不成为发布门槛。WALL 展示进度、Resident、测试报告、发布 commit 和失败原因，测试执行与代码发布分别由既有测试框架和发布工具负责。
+只运行回归不隐式发布代码。回归 Resident 完成实际修复并通过定向验证后，按开发交付规范发布相关修改；全面回归本身不成为发布条件。WALL 展示进度、Resident、测试报告、发布 commit 和失败原因，测试执行与代码发布分别由既有测试框架和发布工具负责。
 
 ## WALL 运行事实
 

@@ -166,7 +166,7 @@
     let payload;
     const started = performance.now();
     do {
-      payload = await global.PortalAPI.get(`/api/wall/board?${new URLSearchParams({ project })}`);
+      ({board: payload} = await global.PortalToolClient.execute("builtin:wall", "GetWallBoard", {project}));
       assert(element("Project").value === project, "读取期间工程已切换");
       if (!payload.loading) break;
       assert(performance.now() - started < 30000, "工程文档扫描未完成，请等待墙面就绪后重试");
@@ -376,7 +376,7 @@
 
   const adapter = {
     id: "design-wall", version: 1,
-    ready: () => Boolean((onTestWorkspace() && global.PortalUI?.createDialogController) || (!onTestWorkspace() && element("Board") && element("Project")?.value && !element("Project").disabled && global.PortalState?.beginEphemeral && global.PortalAPI && global.WallLayout)),
+    ready: () => Boolean((onTestWorkspace() && global.PortalUI?.createDialogController) || (!onTestWorkspace() && element("Board") && element("Project")?.value && !element("Project").disabled && global.PortalState?.beginEphemeral && global.PortalToolClient && global.WallLayout)),
     capture, prepare, commit, restore,
   };
   global.PortalDesignLiveAdapters = global.PortalDesignLiveAdapters || {};

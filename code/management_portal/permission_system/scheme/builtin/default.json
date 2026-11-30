@@ -638,6 +638,71 @@
     "GetDeletedResidentHistory": {
       "a": "@admin"
     },
+    "ListWallProjects": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetWallBoard": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetWallBlock": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetWallSource": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "PreviewWallDocumentation": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RegisterWallProject": {
+      "a": "@admin"
+    },
+    "CreateWallBlock": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdateWallBlock": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ApplyWallAction": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdateWallAutomation": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "MarkWallBlockRead": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SetWallBlockReviewed": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListWallSearches": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "StartWallSearch": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RefreshWallSearch": {
+      "a": "@contributor"
+    },
+    "DeleteWallSearch": {
+      "a": "@admin"
+    },
+    "GetWallTestBinding": {
+      "a": "@free",
+      "r": "@portal"
+    },
     "GetResourceBackupOverview": {
       "a": "@free"
     },

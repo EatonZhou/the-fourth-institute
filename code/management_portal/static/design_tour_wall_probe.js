@@ -65,26 +65,34 @@
       }
       // The site navigation reads the resource types for its Resource menu.
       if (request.instruction === "ListResourceTypes") return json({ status: "committed", result: { types: [] } });
-      if (url.pathname === "/api/wall/read" && method === "POST") {
-        const payload = JSON.parse(options.body || "{}");
-        Object.assign(request, { block: payload.block, revision: payload.read_revision, inMemory: true });
-        if (state.failRead) return json({ error: "隔离已读回执失败" }, 503);
-        const block = state.points.find(item => item.id === payload.block);
-        if (!block || block.read_revision !== payload.read_revision) return json({ read: false });
-        block.unread = false;
-        return json({ read: true, block: block.id, read_revision: block.read_revision });
+      if (url.origin === location.origin && url.pathname === "/api/tools/execute" && method === "POST") {
+        const {tool, operation, arguments: args} = JSON.parse(options.body || "{}");
+        const ok = result => json({status: "committed", result});
+        if (tool === "builtin:wall") {
+          Object.assign(request, {operation, block: args?.block || ""});
+          if (operation === "ListWallProjects") return ok({projects: [state.project], capabilities: {write: false, register: false}});
+          if (args?.project === state.project.id) {
+            if (operation === "GetWallBoard") return ok({board: {project: state.project, blocks: state.points, loading: false, errors: [], jobs: [], recent_completed: state.recent, capabilities: {write: false, register: false}}});
+            if (operation === "ListWallSearches") return ok({searches: []});
+            const block = state.points.find(item => item.id === request.block);
+            if (operation === "GetWallBlock") {
+              if (state.failBody) return json({error: {message: "隔离正文读取失败"}}, 503);
+              if (!block) return json({error: {message: "隔离成果已删除或无法访问"}}, 404);
+              return ok({block: {...block, ...(state.mismatch ? {id: "fixture-wrong-point", content: "不得呈现的错误点正文"} : {})}});
+            }
+            if (operation === "MarkWallBlockRead") {
+              Object.assign(request, {revision: args.read_revision, inMemory: true});
+              if (state.failRead) return json({error: {message: "隔离已读回执失败"}}, 503);
+              if (!block || block.read_revision !== args.read_revision) return ok({read: false});
+              block.unread = false;
+              return ok({read: true, block: block.id, read_revision: block.read_revision});
+            }
+          }
+        }
       }
       if (method !== "GET" || url.origin !== location.origin) {
         state.blocked.push(request);
-        return json({ error: "隔离WALL禁止访问真实写入或外部网络" }, 403);
-      }
-      if (url.pathname === "/api/wall/projects") return json({ projects: [state.project], capabilities: { write: false, register: false } });
-      if (url.pathname === "/api/wall/board") return json({ project: state.project, blocks: state.points, loading: false, errors: [], jobs: [], recent_completed: state.recent, capabilities: { write: false, register: false } });
-      if (url.pathname === "/api/wall/block") {
-        if (state.failBody) return json({ error: "隔离正文读取失败" }, 503);
-        const block = state.points.find(item => item.id === request.block);
-        if (!block) return json({ error: "隔离成果已删除或无法访问" }, 404);
-        return json({ block: { ...block, ...(state.mismatch ? { id: "fixture-wrong-point", content: "不得呈现的错误点正文" } : {}) } });
+        return json({error: "隔离WALL禁止访问真实写入或外部网络"}, 403);
       }
       if (url.pathname === "/api/me") return json({ username: "wall-live-probe" });
       if (url.pathname === "/api/agent-conversations") return json({ schema: "tfi.portal.agent-conversation-index.v1", entries: [], unread_count: 0, content_signature: "isolated-empty" });
@@ -166,9 +174,9 @@
       const fullBody = (text, currentSignal) => wait(() => node("DetailContent").textContent.includes(text), "完整正文与精确点不符", currentSignal);
       const failedDetail = currentSignal => wait(() => node("DetailStatus").textContent.includes("失败"), "正文或回执失败未保留明确反馈", currentSignal);
       const refresh = async currentSignal => {
-        const count = state.requests.filter(request => request.path === "/api/wall/board").length;
+        const count = state.requests.filter(request => request.operation === "GetWallBoard").length;
         node("Refresh").click();
-        await wait(() => state.requests.filter(request => request.path === "/api/wall/board").length > count, "隔离刷新未读取新的版本", currentSignal);
+        await wait(() => state.requests.filter(request => request.operation === "GetWallBoard").length > count, "隔离刷新未读取新的版本", currentSignal);
         await new Promise(resolve => view().requestAnimationFrame(() => view().requestAnimationFrame(resolve)));
         check(currentSignal);
       };
@@ -180,7 +188,7 @@
           open("fixture-wall-b");
           await fullBody("完整正文 B", currentSignal);
           assert(!node("DetailContent").textContent.includes("完整正文 A"), "同名点串读了其他正文");
-          assert(state.requests.filter(request => request.path === "/api/wall/block").at(-1).block === "fixture-wall-b", "请求没有使用精确点ID");
+          assert(state.requests.filter(request => request.operation === "GetWallBlock").at(-1).block === "fixture-wall-b", "请求没有使用精确点ID");
           const link = doc().querySelector("[data-wall-test-binding] a[data-bound-test]");
           assert(link && link.dataset.boundTest === state.points[1].test_binding.case_id && new URL(link.href).searchParams.get("case") === link.dataset.boundTest, "主测试关系未指向服务端确认的同一Test");
           await detailClosed(currentSignal);
@@ -188,7 +196,7 @@
           open("fixture-wall-a");
           await failedDetail(currentSignal);
           assert(!node("DetailContent").textContent.includes("不得呈现的错误点正文"), "错误ID响应覆盖了选中点");
-          assert(!state.requests.some(request => request.path === "/api/wall/read"), "失败的正文读取不应确认已读");
+          assert(!state.requests.some(request => request.operation === "MarkWallBlockRead"), "失败的正文读取不应确认已读");
           await detailClosed(currentSignal);
         } else if (capability === "wall.design.read-revision-lifecycle") {
           assert(unread("fixture-wall-a"), "初始版本缺少未读标记");

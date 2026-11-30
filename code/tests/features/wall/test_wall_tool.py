@@ -1,0 +1,162 @@
+"""Exercise the WALL Tool at its real Web owner with an isolated execution store.
+
+:module: workflow.wall
+:importance: P2
+"""
+import uuid
+
+import pytest
+from tests.support.permission_test_support import Fact, permissions  # noqa: F401
+from tests.support.wall_test_support import wall_project  # noqa: F401
+
+from management_common.portal.database import portal_database
+from management_portal.features.wall import backend, tool_handlers, tools
+from management_portal.hatg.catalog import instruction_catalog
+from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError
+from management_portal.hatg.kernel import InstructionKernel, OwnerBinding
+from management_portal.hatg.store import ExecutionStore
+
+
+@pytest.fixture
+def run(wall_project):
+    catalog = {d.name: d for d in tools.DECLARATIONS}
+    store = ExecutionStore(portal_database(schema="wall_tool_" + uuid.uuid4().hex[:8]))
+    store.install()
+    binding = OwnerBinding(owner="web", handlers=tool_handlers.HANDLERS)
+
+    def authorize(declaration, args, context):
+        if context.caller == "denied":
+            raise PermissionError("denied by scheme")
+
+    kernel = InstructionKernel(binding, catalog=catalog, store=store, authorize=authorize)
+
+    def execute(name, arguments, *, actor="owner", key=""):
+        return kernel.execute(InstructionCall(name, arguments, idempotency_key=key),
+                              InstructionContext(actor, "web"))
+    return execute
+
+
+def test_wall_tool_discovery_and_read_boundary(run, wall_project):
+    installed = instruction_catalog(scope="tool")
+    names = set(tool_handlers.HANDLERS)
+    assert names == {name for name, d in installed.items() if d.tool == "wall"}
+    assert names.isdisjoint(instruction_catalog())
+    args = {"project": "portal", "source": "plan.md"}
+    raw = backend.handle_get("/api/wall/source", {k: [v] for k, v in args.items()}, "owner")
+    assert run("GetWallSource", args).result == raw
+    assert run("GetWallSource", args, actor="denied").error["code"] == "instruction.forbidden"
+    assert run("GetWallSource", args, actor="outsider").error["code"] == "instruction.forbidden"
+    assert run("GetWallSource", args, actor="resident_123456789abc").error["code"] == "instruction.forbidden"
+    assert run("GetWallSource", {**args, "actor": "owner"}).error["code"] == "instruction.invalid_arguments"
+    assert run("GetWallSource", {**args, "source": "unlisted.md"}).error["code"] == "instruction.not_found"
+
+
+def test_wall_tool_review_and_action_replay(run, wall_project, monkeypatch):
+    args = {"project": "portal", "block": "plan.md#plan"}
+    point = run("GetWallBlock", args).result["block"]
+    args = {**args, "read_revision": point["read_revision"], "reviewed": True}
+    receipt = run("SetWallBlockReviewed", args, key="review-a")
+    assert receipt.status == "committed", receipt.error
+    assert run("SetWallBlockReviewed", args, key="review-a").result == receipt.result
+    assert run("GetWallBlock", {"project": "portal", "block": args["block"]}, actor="viewer").result["block"]["reviewed"] is False
+    stale = run("SetWallBlockReviewed", {**args, "read_revision": "outdated"}, key="review-b")
+    assert stale.error["code"] == "instruction.invalid_arguments"
+    started = []
+    monkeypatch.setattr(backend, "_start_job", started.append)
+    action = {"project": "portal", "action": "analyse"}
+    first = run("ApplyWallAction", action, key="one-click")
+    assert first.status == "committed", first.error
+    replay = run("ApplyWallAction", action, key="one-click")
+    assert replay.replayed and started == [first.result["job"]["id"]] == [replay.result["job"]["id"]]
+
+
+def test_wall_page_tool_route(request, registered_portal_tools, permission_system_off, monkeypatch):
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+    from management_portal.web import asgi
+
+    wall_project = request.getfixturevalue("wall_project")
+    path = "/api/tools/execute"
+    body = {"tool": "builtin:wall", "operation": "GetWallSource",
+            "arguments": {"project": "portal", "source": "plan.md"}}
+    from tests.support.security_http_support import session_headers, session_resolver
+    app = Starlette(routes=[Route(path, asgi.tools_api, methods=["POST"])])
+    app.state.resolve_browser_session = session_resolver("owner")
+    with TestClient(app, base_url="http://localhost") as client:
+        assert client.post(path, json=body).status_code == 401
+        client.headers.update(session_headers())
+        assert client.post(path, json=body, headers={"Origin": "https://other.invalid"}).status_code == 403
+        client.headers.update({"Origin": "http://localhost"})
+        result = client.post(path, json=body)
+        assert result.status_code == 200, result.text
+        assert result.json()["result"]["content"] == (wall_project / "plan.md").read_text()
+        write = {"tool": "builtin:wall", "operation": "ApplyWallAction", "idempotency_key": "public-click",
+                 "arguments": {"project": "portal", "action": "analyse"}}
+        starts = []
+        monkeypatch.setattr(backend, "_start_job", starts.append)
+        first = client.post(path, json=write)
+        assert first.status_code == 200, first.text
+        second = client.post(path, json=write)
+        assert second.json()["replayed"] is True
+        assert starts == [second.json()["result"]["job"]["id"]]
+        assert second.json()["result"]["job"] == backend._read_state()["jobs"][starts[0]]
+        from types import SimpleNamespace
+        monkeypatch.setattr(backend, "get_portal_access_store", lambda: SimpleNamespace(is_active=lambda _: False))
+        assert client.post(path, json=write).status_code == 403
+        assert len(starts) == 1
+
+
+def test_wall_search_filters_before_observing_and_checks_project(run, monkeypatch):
+    from management_portal import permission_system
+    from management_portal.resources import semantic_search_jobs as jobs
+
+    records = [
+        {"search_id": key, "surface": "wall", "project": project, "updated_at": index,
+         "created_by": "colleague", "status": "running"}
+        for index, (key, project) in enumerate([("visible", "portal"), ("private", "portal"), ("elsewhere", "other")])
+    ]
+    store = jobs.surface("wall").store
+    monkeypatch.setattr(type(store), "load", lambda _: records)
+    monkeypatch.setattr(type(store), "get", lambda _, key: next(row for row in records if row["search_id"] == key))
+    reads = []
+    monkeypatch.setattr(permission_system, "allows_roles", lambda actor, roles: actor == "owner" and roles == [("@viewer", "visible")])
+    monkeypatch.setattr(jobs, "get_search", lambda surface, key, actor: reads.append((surface, key, actor)) or {"search_id": key})
+    assert run("ListWallSearches", {"project": "portal"}).result == {"searches": [{"search_id": "visible"}]}
+    assert reads == [("wall", "visible", "owner")]
+    wrong = run("RefreshWallSearch", {"project": "portal", "search_id": "elsewhere"}, key="refresh")
+    assert wrong.error["code"] == "instruction.not_found"
+
+
+def test_wall_tool_test_case_reads_current_binding(run, monkeypatch):
+    from management_portal.features.test_framework import api
+    monkeypatch.setattr(api, "case_definition", lambda key: {"design_point_ref": None})
+    assert run("GetWallTestBinding", {"case_id": "case1"}).result == {
+        "case_id": "case1", "status": "unbound", "ref": None,
+    }
+    monkeypatch.setattr(api, "case_definition", lambda key: {"design_point_ref": "ref1"})
+    observed = []
+    monkeypatch.setattr(backend, "resolve_design_point", lambda ref, actor:
+                        observed.append((ref, actor)) or {"status": "valid", "ref": ref, "url": "/wall?project=p"})
+    assert run("GetWallTestBinding", {"case_id": "case1"}, actor="viewer").result["url"] == "/wall?project=p"
+    assert observed == [("ref1", "viewer")]
+
+
+def test_wall_search_uses_current_par_resource_and_project_slots(permissions):
+    from management_portal import permission_system
+
+    actor = "wall_reader"
+    project, search = "WallProject", "search_123456789abc"
+    permissions.users(actor, category="intern")
+    permissions.place(Fact("project", project), Fact("search", search, {"project": project}))
+    context = InstructionContext(actor, "web")
+    catalog = instruction_catalog(scope="tool")
+    search_args = {"project": "wall-local-key", "search_id": search}
+    assert permission_system.allows(actor, "RegisterWallProject", {"project_id": project}) == permission_system.allows(
+        actor, "UpdateProject", {"project_id": project})
+    permissions.grant(actor, search, a="RefreshWallSearch")
+    permission_system.authorize_instruction(catalog["RefreshWallSearch"], search_args, context)
+    permissions.deny(actor, search, a="RefreshWallSearch")
+    with pytest.raises(InstructionError) as refused:
+        permission_system.authorize_instruction(catalog["RefreshWallSearch"], search_args, context)
+    assert refused.value.code == "instruction.forbidden"
