@@ -263,6 +263,12 @@ def _create_resident_lifecycle_schema(connection: Any) -> None:
             last_error TEXT NOT NULL DEFAULT ''
         )
     """)
+    # The coordinator polls this predicate every second. PostgreSQL maintains
+    # the readiness key even for older writers that only update the JSON.
+    connection.execute("""
+        CREATE INDEX IF NOT EXISTS resident_lifecycle_ready_idx ON resident_lifecycle_operations
+            ((COALESCE(payload_json ->> 'status', '') <> 'failed'), available_at, operation_id)
+    """)
 
 
 def create_effect_cleanup_schema(connection: Any) -> None:
