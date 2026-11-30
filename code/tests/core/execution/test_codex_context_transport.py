@@ -239,7 +239,6 @@ def test_slow_account_catalog_does_not_block_another_account(monkeypatch):
     from management_portal.execution.providers import codex_capabilities
 
     monkeypatch.setattr(codex_capabilities, '_cache', {})
-    monkeypatch.setattr(codex_capabilities, '_account_locks', {})
     entered, release = threading.Event(), threading.Event()
     def blocked(*args, **kwargs):
         entered.set()
@@ -255,3 +254,31 @@ def test_slow_account_catalog_does_not_block_another_account(monkeypatch):
         finally:
             release.set()
         assert slow.result(timeout=1)['models'] == ['slow']
+
+
+def test_failed_model_fetch_releases_same_account_for_the_next_reader():
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from management_portal.execution.providers import codex_capabilities
+
+    entered, release = threading.Event(), threading.Event()
+
+    def fail_first(*args, **kwargs):
+        entered.set()
+        assert release.wait(3)
+        raise ValueError('failed first page')
+
+    first = mock.Mock(request=fail_first)
+    second = mock.Mock()
+    second.request.return_value = {'data': [{'model': 'after-retry'}]}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        failed = pool.submit(codex_capabilities.runtime_catalog, first, 'failed-page-account')
+        assert entered.wait(1)
+        pending = pool.submit(codex_capabilities.runtime_catalog, second, 'failed-page-account')
+        release.set()
+        with pytest.raises(ValueError, match='failed first page'):
+            failed.result(timeout=2)
+        result = pending.result(timeout=2)
+    result['models'].clear()
+    assert codex_capabilities.runtime_catalog(second, 'failed-page-account')['models'] == ['after-retry']
+    second.request.assert_called_once()
