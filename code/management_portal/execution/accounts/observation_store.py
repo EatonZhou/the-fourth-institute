@@ -1,12 +1,13 @@
 """Append-only account refresh evidence, independent of Home presentation caches.
 
-Every completed monitor attempt is retained, including equal values and failures.
+The history window includes equal values and failures. The last observation per
+account is also the restart snapshot.
 checked_at is not a new Provider observation: each window keeps its source time.
 No raw adapter responses, credentials, exception messages or model catalogs enter
 this store. History is not exposed through an unauthenticated web endpoint.
 """
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 
 from management_common.portal.database import portal_database
@@ -15,6 +16,8 @@ from management_common.json_columns import json_text, json_value
 
 
 READING_EXPIRES_SECONDS = 8 * 3600
+HISTORY_DAYS = 30
+PRUNE_BATCH_SIZE = 512
 
 
 FIELDS = {
@@ -98,6 +101,9 @@ class AccountObservationStore:
                 id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 provider TEXT NOT NULL, account_id TEXT NOT NULL,
                 observed_at TIMESTAMPTZ NOT NULL DEFAULT now(), profile JSONB NOT NULL)''')
+            c.execute("CREATE INDEX IF NOT EXISTS observations_expiry ON observations(finished_at, id)")
+            c.execute("CREATE INDEX IF NOT EXISTS subscription_observations_expiry "
+                      "ON subscription_observations(observed_at, id)")
 
     @contextmanager
     def connection(self):
@@ -113,6 +119,30 @@ class AccountObservationStore:
                 VALUES(%s,%s,%s,%s,%s,%s) RETURNING id''',
                 (provider, account_id, instant(started_at), instant(finished_at), bool(forced),
                  json_text(evidence(sample)))).fetchone()['id']
+
+    def prune_history(self, *, now):
+        """Expire bounded batches. Return whether another batch might be ready."""
+        cutoff = instant(now) - timedelta(days=HISTORY_DAYS)
+        with self.connection() as c:
+            # restore_sample also uses the latest passive or failed observation,
+            # which need not be present in read_state's last successful sample.
+            removed = c.execute(
+                """DELETE FROM observations WHERE id IN (
+                    SELECT old.id FROM observations old
+                    WHERE old.finished_at < %s AND EXISTS (
+                        SELECT 1 FROM observations newer
+                        WHERE newer.provider=old.provider AND newer.account_id=old.account_id
+                          AND (newer.finished_at,newer.id) > (old.finished_at,old.id))
+                    ORDER BY old.finished_at,old.id LIMIT %s FOR UPDATE OF old SKIP LOCKED)""",
+                (cutoff, PRUNE_BATCH_SIZE),
+            ).rowcount
+            profiles = c.execute(
+                """DELETE FROM subscription_observations WHERE id IN (
+                    SELECT id FROM subscription_observations WHERE observed_at < %s
+                    ORDER BY observed_at,id LIMIT %s FOR UPDATE SKIP LOCKED)""",
+                (cutoff, PRUNE_BATCH_SIZE),
+            ).rowcount
+        return max(removed, profiles) == PRUNE_BATCH_SIZE
 
     def state(self, provider, account_id):
         with self.connection() as c:

@@ -16,6 +16,36 @@ from management_portal.execution.accounts.monitor import AccountMonitor
 
 
 
+def test_history_retirement_preserves_window_edges_and_restart_snapshots(monkeypatch):
+    """过期观测分批清理，边界内分页、账号最后读数和套餐当前事实仍可回读。"""
+    from management_portal.execution.accounts import observation_store as storage
+    from management_common.database.time import instant
+
+    store = AccountObservationStore()
+    now = 40 * 86400
+    cutoff = now - 30 * 86400
+    monkeypatch.setattr(storage, "PRUNE_BATCH_SIZE", 1)
+    for account, end in (("active", cutoff - 2), ("active", cutoff - 1),
+                         ("active", cutoff), ("active", now), ("dormant", cutoff - 1)):
+        store.append("codex", account, sample(), started_at=end, finished_at=end)
+    assert store.claim("codex", "active", now=100, interval=60, profile=True)
+    profile = {"status": "observed", "plan_tier": "pro"}
+    store.save_profile("codex", "active", profile)
+    with store.connection() as connection:
+        connection.execute("UPDATE subscription_observations SET observed_at=%s "
+                           "WHERE provider='codex' AND account_id='active'", (instant(cutoff - 1),))
+    assert store.prune_history(now=now)
+    assert store.prune_history(now=now)
+    assert not store.prune_history(now=now)
+    remaining = store.read("codex", "active", since=1, until=now + 1)
+    assert [instant(row["finished_at"]).timestamp() for row in remaining] == [cutoff, now]
+    assert len(store.read("codex", "dormant", since=1, until=now)) == 1
+    assert store.state("codex", "active")["profile"] == profile
+    with store.connection() as connection:
+        assert not connection.execute("SELECT 1 FROM subscription_observations WHERE provider='codex' "
+                                      "AND account_id='active'").fetchone()
+
+
 def test_equal_refreshes_are_preserved_across_restarts_and_pages():
     store = AccountObservationStore()
     a = store.append('codex', 'one', sample(), started_at=1000, finished_at=1001)

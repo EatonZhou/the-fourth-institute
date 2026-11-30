@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 39
+  number: 40
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:28Z"
+  updated_at: "2026-11-30T05:38:40Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -269,3 +269,5 @@ RPC 接收停止前，服务在 SchedulerChanges 的条件锁内设置当前代�
 ExecutionRequest 的同类型数字 schema 后缀及 schema_version 不要求等于当前生产者数字；仍按实际请求字段核验执行身份、运行选项、媒体结构与权限。Provider context seed 同样按实际 Segment 引用解析，不能把类型标签不同的对象当作种子。Harness artifact 的数字 schema_version 不参与内容解释，不因其不同拒读，artifact 类型、精确 handle 与内容 SHA 继续核验。
 
 AgentData、HarnessEffectiveness、Scheduler 的现存库不因全库结构清单或版本标签不齐而启动失败。只有完全空库初始化基本结构；现存库实际 SQL 与必要能力失败由对应功能报告。health 遇描述性 meta 缺失报告未知，连接及实际读取错误仍可见。控制消息中用于选择协议路径的类型、租约及取消 token 不随数字标签放宽。
+
+Execution 定时维护保留近 30 天的账号额度与订阅套餐观测明细，按结束时间和 ID 分批回收较早条目。每个 Provider 账号另保留一条最新额度观测，供重启后按原采样时间恢复；当前套餐、最后成功读数和尝试时间由 read_state 持有。

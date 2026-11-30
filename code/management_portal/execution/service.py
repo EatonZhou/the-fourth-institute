@@ -848,6 +848,14 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
                 resume_pending_activation()
             except Exception:
                 LOGGER.exception('Could not resume pending provider activation')
+        if time.monotonic() >= getattr(self, '_next_account_history_cleanup', 0):
+            from .accounts.observation_store import AccountObservationStore
+            try:
+                backlog = AccountObservationStore().prune_history(now=time.time())
+                self._next_account_history_cleanup = time.monotonic() + (60 if backlog else 3600)
+            except Exception:
+                self._next_account_history_cleanup = time.monotonic() + 300
+                LOGGER.exception("Account observation history cleanup failed")
         if time.monotonic() >= getattr(self, '_next_permission_cleanup_at', 0):
             try:
                 from management_portal import permission_system
