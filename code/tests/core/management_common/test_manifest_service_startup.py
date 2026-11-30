@@ -102,13 +102,15 @@ def test_postgres_command_uses_fixed_database_and_manifest_dependency(instance):
 
 
 def test_private_environment_is_parsed_without_shell_execution(instance):
+    from management_common.secret_environment import secret_environment
+
     secrets = instance.directory('secrets')
     secrets.mkdir()
     (secrets / 'postgres.env').write_text("export PORTAL_DATABASE_URL='literal $(do-not-execute)'\n")
-    assert instance_runtime.secret_environment(instance, 'postgres.env') == {'PORTAL_DATABASE_URL': 'literal $(do-not-execute)'}
+    assert secret_environment(instance, 'postgres.env') == {'PORTAL_DATABASE_URL': 'literal $(do-not-execute)'}
     (secrets / 'postgres.env').write_text('not-an-assignment')
     with pytest.raises(ValueError, match='Invalid secret environment entry'):
-        instance_runtime.secret_environment(instance, 'postgres.env')
+        secret_environment(instance, 'postgres.env')
 
 
 def test_missing_python_does_not_fall_back_to_installer_setting(instance, monkeypatch):

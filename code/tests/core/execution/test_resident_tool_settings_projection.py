@@ -67,7 +67,7 @@ def test_isa_reads_actual_target_and_omits_schema(monkeypatch, target):
         return {"resource_id": HATG, "title": "hatg_instruction"}
     monkeypatch.setattr(tool_store, "get_tool_by_key", lookup)
     raw = {"capability_config": {"schema": "ignored", "tools": [], "skills": []}} if target else {}
-    result = residents._runtime_settings_result({"runtime_settings": raw, "runtime_settings_resident_id": target})
+    result = residents._runtime_settings_result({"runtime_settings": raw, "runtime_settings_resident_id": target}, "sample_admin")
     if target:
         assert result["settings"]["capability_config"] == {"tools": [], "skills": []}
         assert result["always_provided_tools"][0]["ref"] == HATG

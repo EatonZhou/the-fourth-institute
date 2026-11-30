@@ -127,7 +127,8 @@ def test_native_fork_retains_its_own_locator_after_promotion(tmp_path, monkeypat
     client = mock.Mock()
     client.fork_thread.return_value = {'thread':{'id':'child-thread'}}
     session = SimpleNamespace(request=request, client=client, thread_id='source-thread',
-                              route=SimpleNamespace(account_id='one'), provider_cancelled=lambda:False)
+                              route=SimpleNamespace(account_id='one'), context=SimpleNamespace(emit=mock.Mock()),
+                              provider_cancelled=lambda:False)
     backend = object.__new__(CodexBackend)
     result = backend._fork(session)
     initial = client.fork_thread.call_args.args[0]['config']

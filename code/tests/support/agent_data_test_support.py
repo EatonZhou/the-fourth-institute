@@ -7,15 +7,15 @@ from management_portal.society_service.domain_ports import execution_port
 
 # The record families of AgentDataStore that stamp their rows with the clock.
 STORE_CLOCK_MODULES = (
-    "agent_data_chat_writes", "agent_data_contexts", "agent_data_executions", "agent_data_forks",
-    "agent_data_segments", "agent_data_sessions", "agent_data_trace_edits", "agent_data_traces",
+    "data_chat_writes", "data_contexts", "data_executions", "data_forks",
+    "data_segments", "data_sessions", "data_trace_edits", "data_traces",
 )
 
 
 def patch_store_clock(monkeypatch, clock):
     """Make AgentDataStore read the current time from ``clock``."""
     for name in STORE_CLOCK_MODULES:
-        monkeypatch.setattr(importlib.import_module(f"management_portal.execution.{name}"), "utc_now", clock)
+        monkeypatch.setattr(importlib.import_module(f"management_portal.execution.agent_data.{name}"), "utc_now", clock)
 
 
 def sequence_members(store, sequence_id):

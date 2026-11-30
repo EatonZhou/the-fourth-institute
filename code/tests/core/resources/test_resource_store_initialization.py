@@ -129,7 +129,7 @@ def test_missing_required_structure_reports_actual_sql_error_without_recreation(
             else:
                 connection.execute(sql.SQL("DROP VIEW {}").format(relation))
         elif damage == "column":
-            connection.execute(sql.SQL("ALTER TABLE {} DROP COLUMN {}").format(relation, column))
+            connection.execute(sql.SQL("ALTER TABLE {} RENAME COLUMN {} TO unavailable").format(relation, column))
         else:
             connection.execute(sql.SQL("DROP TABLE {}").format(relation))
     error = errors.UndefinedColumn if damage == "column" else errors.UndefinedTable

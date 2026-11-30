@@ -450,8 +450,8 @@ def test_avatar_uploads_must_belong_to_the_caller(monkeypatch):
     stored = {}
 
     class Store:
-        def update(self, username, payload, *, upload_id=None):
-            assert upload_id
+        def update(self, username, payload, *, upload_directory=None):
+            assert upload_directory is not None
             stored[username] = payload
             return {"kind": "upload", "version": "v1"}
 

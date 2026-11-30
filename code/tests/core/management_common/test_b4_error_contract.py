@@ -12,16 +12,20 @@ from management_portal.society_service.transport import SocietyServiceClient
 
 @pytest.mark.parametrize("module,name,status", [
     ('management_portal.tools.application_targets', "ApplicationUnconfigured", 404),
-    ("resident_message_contract", "MessageIdentityConflict", 409),
-    ("component_runtime", "ComponentRuntimeError", 404),
-    ("lineage_program_backlog", "EventSourcePausedError", 409),
-    ("lineage_effect_script_journal", "RecoveryPending", 409),
-    ("lineage_effect_script_journal", "ScriptChanged", 409),
+    pytest.param("management_portal.society_service.resident.message_contract", "MessageIdentityConflict", 409,
+                 id="resident_message_contract-MessageIdentityConflict-409"),
+    pytest.param("management_portal.society_service.graph.runtime", "ComponentRuntimeError", 404,
+                 id="component_runtime-ComponentRuntimeError-404"),
+    pytest.param("management_portal.society_service.lineage.program_backlog", "EventSourcePausedError", 409,
+                 id="lineage_program_backlog-EventSourcePausedError-409"),
+    pytest.param("management_portal.society_service.lineage.effect_script_journal", "RecoveryPending", 409,
+                 id="lineage_effect_script_journal-RecoveryPending-409"),
+    pytest.param("management_portal.society_service.lineage.effect_script_journal", "ScriptChanged", 409,
+                 id="lineage_effect_script_journal-ScriptChanged-409"),
 ])
 def test_declared_domain_error_survives_transport(module, name, status):
     """领域错误经远程传输后保留错误码与提交状态"""
-    module_path = module if module.startswith("management_portal.") else "management_portal.society_service." + module
-    cls = getattr(importlib.import_module(module_path), name)
+    cls = getattr(importlib.import_module(module), name)
     error = cls("domain detail")
     encoded = failure_payload(error)
     assert encoded["code"] == error.code
