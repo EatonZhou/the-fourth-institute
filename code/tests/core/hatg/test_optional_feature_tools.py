@@ -15,7 +15,7 @@ from management_portal.hatg.kernel import InstructionKernel, OwnerBinding
 
 NOTICE = {
     "CreatePost", "CreateReply", "DeletePost", "DeleteReply", "GetPost",
-    "ListPosts", "SetPostUnread", "UpdatePost", "UpdatePostMarks", "UpdatePostReadVersion",
+    "ListNoticeMentionUsers", "ListPosts", "SetPostUnread", "UpdatePost", "UpdatePostMarks", "UpdatePostReadVersion",
 }
 RESEARCH = {"GetResearchMap", "ListResearchMapChanges", "ApplyResearchMapChanges", "UpdateResearchMapLayout"}
 TEMPLATES = {"ListTemplateStore", "GetTemplateStoreItem", "InstallStoreTemplate",

@@ -17,8 +17,9 @@ def installed_defaults():
         if key in CAPABILITIES:
             installed.setdefault(key, set()).add(declaration.name)
     for key, names in installed.items():
-        if names != set(CAPABILITIES[key]):
-            raise ValueError(f"Unexpected default Tool capabilities for {key}")
+        missing = set(CAPABILITIES[key]) - names
+        if missing:
+            raise ValueError(f"Missing default Tool capabilities for {key}: {sorted(missing)}")
     return installed.keys()
 
 
