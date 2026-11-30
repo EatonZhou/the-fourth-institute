@@ -23,3 +23,34 @@ DECLARATIONS = (
          (ARTICLE, P("query", description="大小写不敏感的源码文字；最多 200 字符", max_length=200, allow_empty=True)),
          (R("id"), R("query"), R("results", "array", "path、line、column、preview"), R("truncated", "boolean"))),
 )
+
+
+
+def operation(name, description, parameters, field, *, mutates=False):
+    return D(name=name, category="resource", owner="web", discovery_group="application",
+             description=description, parameters=(ARTICLE, *parameters),
+             result=(R(field, "object", "Article owner 原结果；重试返回首次结果", replay=mutates),),
+             decides=(On("article_id", "article"),), target="article_id", mutates=mutates)
+
+
+DECLARATIONS += (
+    read("ListArticleComments", "读取 Article 评论及认证 actor、当前 can_write。",
+         (ARTICLE,), (R("threads", "array"), R("actor"), R("can_write", "boolean"))),
+    operation("ApplyArticleCommentAction", "创建/回复/解决/重开/编辑/删除评论。作者取认证主体；edit/delete/resolve/reopen 必须传线程 version，冲突409；锚点为UTF-16偏移。相同请求重试沿同一 idempotency_key。",
+        (R("action", enum=("create", "reply", "resolve", "reopen", "edit", "delete")),
+         P("thread_id"), P("message_id"), P("version", "integer", minimum=1),
+         P("path"), P("start", "integer", minimum=0), P("end", "integer", minimum=1),
+         P("quote", max_length=8000, allow_empty=True), P("text", max_length=6000)), "thread", mutates=True),
+    operation("GetArticleBuildSettings", "读取 Article 当前构建设置及工具链信息。", (), "settings"),
+    operation("UpdateArticleBuildSettings", "修改构建设置并通知资源索引；需协作权限。只填写需要改变的字段。",
+        (P("compiler"), P("primary_file"), P("use_project_latexmkrc", "boolean"),
+         P("shell_escape", "boolean"), P("auto_compile", "boolean"), P("syntax_check", "boolean"),
+         P("compile_mode"), P("error_handling")), "settings", mutates=True),
+    operation("GetArticleBuildPreflight", "读取已登记 Article 的构建和依赖预检，不安装依赖。", (), "preflight"),
+    operation("GetArticleBuild", "读取构建报告和可用PDF URL；下载保留认证HTTP。", (), "build"),
+    operation("CompileArticle", "编译 Article；需协作权限。失败返回422及有限日志，同键重试不重新编译。新尝试使用新键。",
+        (P("from_scratch", "boolean", "默认false；true重建缓存"),), "build", mutates=True),
+    operation("StopArticleBuild", "停止该 Article 的在途编译；需协作权限，保留原进程树停止行为。", (), "build", mutates=True),
+    operation("InstallArticleDependencies", "安装由Article现有预检确定的缺失依赖；需协作权限，不接受包名或命令，同键重试不重复执行。",
+        (), "installation", mutates=True),
+)

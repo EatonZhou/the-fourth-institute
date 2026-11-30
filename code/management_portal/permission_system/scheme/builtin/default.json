@@ -1480,6 +1480,33 @@
     "ReadResource": {
       "a": "@viewer"
     },
+    "ListArticleComments": {
+      "a": "@viewer"
+    },
+    "ApplyArticleCommentAction": {
+      "a": "@contributor"
+    },
+    "GetArticleBuildSettings": {
+      "a": "@viewer"
+    },
+    "UpdateArticleBuildSettings": {
+      "a": "@contributor"
+    },
+    "GetArticleBuildPreflight": {
+      "a": "@viewer"
+    },
+    "GetArticleBuild": {
+      "a": "@viewer"
+    },
+    "CompileArticle": {
+      "a": "@contributor"
+    },
+    "StopArticleBuild": {
+      "a": "@contributor"
+    },
+    "InstallArticleDependencies": {
+      "a": "@contributor"
+    },
     "ListArticles": {
       "a": "@viewer",
       "r": "@shared"

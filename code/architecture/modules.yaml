@@ -1607,7 +1607,6 @@ modules:
   - management_portal/execution/shared/tool_settings.py
   - management_portal/features/article/http.py
   - management_portal/features/article/instructions.py
-  - management_portal/features/article/read_views.py
   - management_portal/features/article/web_isa.py
   - management_portal/features/notice_board/http.py
   - management_portal/features/paper/http.py
@@ -2298,7 +2297,9 @@ modules:
   - knowledge_board_lan/knowledge_source.py
   - knowledge_board_lan/knowledge_versions.py
   - management_portal/features/article/auto_registration.py
+  - management_portal/features/article/actions.py
   - management_portal/features/article/build.py
+  - management_portal/features/article/read_views.py
   - management_portal/features/article/build_profile.py
   - management_portal/features/article/build_results.py
   - management_portal/features/article/build_store.py

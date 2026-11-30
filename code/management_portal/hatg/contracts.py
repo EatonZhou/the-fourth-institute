@@ -33,6 +33,7 @@ ERROR_STATUS = {
     "instruction.idempotency_conflict": 409,
     "instruction.in_progress": 409,
     "instruction.conflict": 409,
+    "instruction.unprocessable": 422,
     "instruction.owner_unavailable": 503,
     "instruction.projection_pending": 503,
     "instruction.failed": 500,

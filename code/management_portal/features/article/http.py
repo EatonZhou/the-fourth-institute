@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote
 
 from management_portal.features.article import build as article_build, build_profile as article_build_profile, build_results as article_build_results, dependencies as article_dependencies, files as article_files, git as article_git, registry as article_registry, semantic_index as article_semantic_index, settings as article_settings, synctex as article_synctex, texlab_backend as article_texlab_backend; from management_portal.web import http_auth, http_documents, http_files, http_request_body, http_responses, web_resources
-from management_portal.features.article import workspace as article_workspace
+from management_portal.features.article import workspace as article_workspace, actions as article_actions
 from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition
 from management_portal.resources.git.git import GitAuthenticationRequired, GitOperationError
 from management_portal.resources import get_resource_service
@@ -93,9 +93,7 @@ class ArticlesHttp:
             elif action == "semantic":
                 result = article_semantic_index.article_semantic_index(article_id)
             else:
-                result = article_build_results.load_article_build_report(article_id)
-                if result.get("pdf_available"):
-                    result["pdf_url"] = f"/api/articles/{article_id}/pdf"
+                result = article_actions.build_status(article_id)
             return self.respond(request, 200, result)
         except KeyError:
             return self.respond(request, 404, {"error": "article not found"})
@@ -113,14 +111,10 @@ class ArticlesHttp:
         try:
             user = self.session_actor(request) or ''
             self.require_resource(article_id, user)
-            can_write = permission_system.allows(user, 'UpdateResource', {'resource_id': article_id})
             if request.command == 'POST':
-                if not can_write:
-                    raise PermissionError('没有评论此 Article 的权限')
-                thread = article_comments.mutate(article_id, user, self.read_json(request))
-                return self.respond(request, 200, {'thread': thread})
-            return self.respond(request, 200, {'threads': article_comments.list_threads(article_id),
-                                             'can_write': can_write, 'actor': user})
+                article_actions.require_comment_write(article_id, user)
+                return self.respond(request, 200, article_actions.mutate_comment(article_id, user, self.read_json(request)))
+            return self.respond(request, 200, article_actions.list_comments(article_id, user))
         except article_comments.CommentConflict as exc:
             return self.respond(request, 409, {'error': str(exc)})
         except (KeyError, FileNotFoundError) as exc:
@@ -311,19 +305,10 @@ class ArticlesHttp:
         try:
             user = self.session_actor(request) or ""
             self.require_resource(article_id, user)
+            # Keep authorization ahead of parsing a potentially large request body.
             article_workspace.require_write(article_id, user)
-            if action == "stop":
-                return self.respond(request, 200, article_build.stop_article_compile(article_id))
-            payload = self.read_json(request)
-            if action == "install-dependencies":
-                if payload:
-                    raise ValueError("dependency installation accepts no package names or commands")
-                return self.respond(request, 200, article_dependencies.install_article_dependencies(article_id))
-            from_scratch = payload.get("from_scratch", False)
-            if not isinstance(from_scratch, bool):
-                raise ValueError("from_scratch must be a boolean")
-            result = article_build.compile_article_pdf(article_id, from_scratch=from_scratch)
-            result["pdf_url"] = f"/api/articles/{article_id}/pdf?v={int(time.time())}"
+            payload = {} if action == "stop" else self.read_json(request)
+            result = article_actions.build_action(article_id, user, action, payload)
             return self.respond(request, 200, result)
         except KeyError:
             return self.respond(request, 404, {"error": "article not found"})
@@ -334,7 +319,7 @@ class ArticlesHttp:
         except ValueError as exc:
             return self.respond(request, 400, {"error": str(exc)})
         except RuntimeError as exc:
-            message, _separator, details = str(exc).partition("\n")
+            message, details = article_actions.build_failure(exc)
             return self.respond(request, 422, {
                 "error": message or "LaTeX compilation failed",
                 "details": details[-12000:],
