@@ -58,7 +58,10 @@ def database():
 def _decode(row):
     if row is None:
         return None
-    return {key: value.isoformat() if hasattr(value, "isoformat") else value for key, value in dict(row).items()}
+    # Older database files may contain a generated compatibility column that
+    # is outside the current registration contract.
+    return {key: value.isoformat() if hasattr(value, "isoformat") else value
+            for key, value in dict(row).items() if key != "directory_origin"}
 
 
 def registrations(provider=None):

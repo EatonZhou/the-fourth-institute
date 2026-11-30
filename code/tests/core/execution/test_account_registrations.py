@@ -39,7 +39,9 @@ def test_registration_versions_and_roles(tmp_path):
     store._database.cache_clear()
     assert {r["role"] for r in store.roles()} == {"coding"}
     with store.database().read() as connection:
-        assert connection.execute("SELECT role FROM backend_roles WHERE role='default'").fetchone() is None
+        # Legacy direct rows remain physically present, but are not exposed as
+        # a selectable role by the owner API.
+        assert connection.execute("SELECT role FROM backend_roles WHERE role='default'").fetchone()["role"] == "default"
     assert store.registration("codex_test")["enabled"]
     with pytest.raises(InstructionError, match="角色不存在"):
         store.resolve_role("unknown")
@@ -79,6 +81,7 @@ def test_account_routing_flags_are_replaced_by_role_selection(tmp_path):
         store.update_role("coding", "codex_one", "m", "", 2, "alice", "random")
 
 
+@pytest.mark.isolated_storage_shape
 @pytest.mark.parametrize('existing', [False, True])
 def test_host_account_upgrade_and_unregister_preserve_files(tmp_path, existing):
     from management_portal.execution.accounts import registrations as store
@@ -95,7 +98,7 @@ def test_host_account_upgrade_and_unregister_preserve_files(tmp_path, existing):
     with database.transaction() as connection:
         connection.execute("ALTER TABLE registrations ADD COLUMN directory_origin TEXT "
                            "GENERATED ALWAYS AS ('adopted'::text) STORED")
-    # A fresh owner instance applies its formal DDL, including legacy-column retirement.
+    # A fresh owner instance reads an old schema without leaking legacy columns.
     store._database.cache_clear()
     upgraded = store.registration('codex_host')
     assert upgraded == row
@@ -105,6 +108,22 @@ def test_host_account_upgrade_and_unregister_preserve_files(tmp_path, existing):
     assert (home / 'after-registration').read_text() == 'host owned too'
     if existing:
         assert (home / 'host-data').read_text() == 'host owned'
+
+
+def test_post_upgrade_registration_uses_current_storage_shape(tmp_path):
+    """后续同分片注册写入当前表结构"""
+    from management_portal.execution.accounts import registrations as store
+
+    view = store.create_registration({
+        "account_id": "codex_followup", "provider": "codex", "kind": "subscription_login",
+        "config": {"account_dir": str(tmp_path / "followup")},
+    }, "alice")
+    with store.database().read() as connection:
+        row = connection.execute("SELECT * FROM registrations WHERE account_id=%s",
+                                 ("codex_followup",)).fetchone()
+    assert "directory_origin" not in row
+    assert store.registration("codex_followup") == view
+    assert view["directory_owner"] == "host"
 
 
 def test_session_cleanup_excludes_host_account_inside_instance_area():

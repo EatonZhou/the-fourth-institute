@@ -175,11 +175,13 @@ def test_windows_claude_command_uses_instance_sdk(isolated, monkeypatch):
     sdk = isolated.runtimes / "claude-agent-sdk-current"
     (sdk / "Scripts").mkdir(parents=True)
     (sdk / "Scripts/python.exe").touch()
-    package = isolated.runtimes / "claude-app-server-current/management_portal"
+    package = isolated.runtimes / "claude-app-server-current/management_portal/execution/providers"
     package.mkdir(parents=True)
     (package / "claude_code_daemon.py").touch()
     monkeypatch.setattr(instance_runtime, "os", SimpleNamespace(name="nt"))
     monkeypatch.setattr(instance_runtime, "clean_environment", lambda *args, **kwargs: {"PORTAL_INSTANCE_ROOT": "selected"})
     command, env = instance_runtime.component_command(load(isolated.root), "claude-code")
     assert command == [str(sdk / "Scripts/python.exe"), "-m", 'management_portal.execution.providers.claude_code_daemon']
-    assert env == {"PORTAL_INSTANCE_ROOT": "selected"}
+    assert env["PORTAL_INSTANCE_ROOT"] == "selected"
+    assert env["PORTAL_LOADED_MODULES_COMPONENT"] == "claude-code"
+    assert env["PORTAL_LOADED_MODULES_DIR"].endswith("runtime/loaded-modules")

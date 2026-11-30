@@ -31,6 +31,12 @@ _SUBAGENTS = 'tests/core/execution/test_subagent_trace.py'
 _NATIVE_TOOLS = 'tests/core/execution/test_claude_harness_tools.py::test_a_native_socket_turn_offers_portal_tools_and_hands_their_results_to_the_harness'
 
 ADAPTER_TESTS: dict[str, dict[str, str]] = {
+    capabilities.NATIVE_MCP: {
+        "claude": 'tests/core/execution/test_mcp_projection.py::test_partial_credential_rotation_preserves_last_complete_configuration',
+        "codex": 'tests/core/execution/test_native_mcp_probe_codex.py::test_thread_mcp_configuration_loads_selected_tools',
+        "dsh": 'tests/core/execution/test_dsh_backend.py::test_native_mcp_profile_passes_http_credential_to_dsh',
+        "opencode": 'tests/core/execution/test_opencode_adapter.py::test_native_mcp_session_receives_registration_status_and_scoped_tool_filter',
+    },
     capabilities.CONTEXT_USAGE_EVENTS: {
         "antigravity": 'tests/core/execution/test_antigravity.py::test_turn_serves_portal_tools_and_reports_native_events_and_usage',
         "codex": f"{_CODEX_TURNS}::test_codex_backend_projects_current_context_usage_from_token_events",
