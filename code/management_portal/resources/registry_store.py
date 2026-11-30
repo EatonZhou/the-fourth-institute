@@ -311,11 +311,11 @@ class RegistryStore:
             raise ValueError('Article inspection requires the exact article collection and ID')
         schema = f'"{self.database.schema}"'
         with self.database.snapshot() as connection:
-            missing = [table for table in ('registry_documents', 'deleted_identities')
+            missing = [table for table in ('current_resource_documents', 'deleted_identities')
                        if connection.execute('SELECT to_regclass(%s)', (schema + '.' + table,)).fetchone()[0] is None]
             if missing:
                 return {'status': 'indeterminate', 'reason': 'table_not_found', 'missing': missing}
-            live = connection.execute(f'SELECT revision FROM {schema}.registry_documents '
+            live = connection.execute(f'SELECT revision FROM {schema}.current_resource_documents '
                 'WHERE collection=%s AND document_id=%s', (collection, resource_id)).fetchone()
             deleted = connection.execute(f'SELECT 1 FROM {schema}.deleted_identities WHERE resource_id=%s',
                                          (resource_id,)).fetchone() is not None

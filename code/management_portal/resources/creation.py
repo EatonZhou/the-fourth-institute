@@ -358,7 +358,7 @@ class Creation:
         from .registry_store import get_registry_store
         deleted = is_deleted(self.resource_id, connection=connection)
         registry = get_registry_store()
-        if connection.execute(f'SELECT 1 FROM "{registry.database.schema}".registry_documents '
+        if connection.execute(f'SELECT 1 FROM "{registry.database.schema}".current_resource_documents '
                               'WHERE collection=%s AND document_id=%s',
                               ('retired_resource_creations', self.key)).fetchone():
             raise ValueError('Creation operation belongs to a retired instance')

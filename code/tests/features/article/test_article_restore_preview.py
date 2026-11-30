@@ -275,7 +275,8 @@ def test_owner_snapshot_exact_ids_revision_and_competition(world):
     revision = registry.revision('article')
     assert revision != before
     assert registry.inspect_article_identity('article', ARTICLE)['status'] == 'tombstoned'
-    assert registry.inspect_article_identity('article', 'article_555555555555')['status'] == 'conflict'
+    observation = registry.inspect_article_identity('article', 'article_555555555555')
+    assert observation['status'] == 'conflict' and observation['live_revision'] == revision
     assert registry.inspect_article_identity('article', 'article_666666666666')['status'] == 'not_found'
     assert registry.revision('article') == revision
     with pytest.raises(ValueError): registry.inspect_article_identity('resident', ARTICLE)

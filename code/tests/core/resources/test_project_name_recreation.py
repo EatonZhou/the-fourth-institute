@@ -59,6 +59,14 @@ def test_project_name_can_be_recreated_after_directory_cleanup(tmp_path, monkeyp
     assert project.project_summary("SameName")["text"].startswith("# SameName\n")
     with pytest.raises(ValueError, match='retired instance'):
         project.create_project(payload, actor='alice', operation_id='first-instance')
+    from management_portal.resources.registry_store import get_registry_store
+    registry = get_registry_store()
+    with registry.database.readonly_snapshot() as conn:
+        row = conn.execute("SELECT document_id, revision, document_json FROM retired_creation_records").fetchone()
+        assert row['document_id'] == row['document_json']['operation_id']
+        assert row['document_json']['resource_id'] == 'SameName'
+        assert row['revision'] == registry.revision('retired_resource_creations')
+        assert not conn.execute("SELECT 1 FROM registry_documents WHERE collection='retired_resource_creations'").fetchone()
     # A second deletion must enqueue a fresh physical operation for this name.
     project_domain.delete_project('SameName', 'alice')
     queue.run_pending()
