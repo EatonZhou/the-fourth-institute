@@ -1,4 +1,7 @@
-"""Terminal platform contract; only POSIX cases use native processes on Linux."""
+"""Terminal platform contract; only POSIX cases use native processes on Linux.
+
+:module: operations.runtime
+"""
 import builtins
 import importlib
 import os
@@ -11,8 +14,8 @@ import pytest
 
 
 def runtime():
-    assert importlib.util.find_spec('management_common.terminal_runtime'), 'terminal platform owner is missing'
-    return importlib.import_module('management_common.terminal_runtime')
+    assert importlib.util.find_spec('management_common.terminal.runtime'), 'terminal platform owner is missing'
+    return importlib.import_module('management_common.terminal.runtime')
 
 
 def test_terminal_web_import_does_not_load_posix_modules(monkeypatch):
@@ -73,7 +76,7 @@ def test_unknown_platform_is_explicit(monkeypatch):
 
 
 def test_conpty_missing_native_api_is_diagnostic(monkeypatch):
-    from management_common import terminal_windows as windows
+    from management_common.terminal import windows as windows
     monkeypatch.setattr(windows.ctypes, 'WinDLL', lambda *a, **k: object(), raising=False)
     with pytest.raises(RuntimeError, match='native ConPTY API'):
         windows._kernel()
@@ -89,7 +92,7 @@ def test_windows_command_keeps_shell_path_as_one_argument(monkeypatch):
 
 def test_conpty_transport_acknowledges_write_resize_and_preserves_final_output(tmp_path, monkeypatch):
     """Linux transport integration, not a Windows-native acceptance result."""
-    from management_common import terminal_windows as windows, process_runtime
+    from management_common.terminal import windows as windows; from management_common import process_runtime
     host = tmp_path / 'host.py'
     host.write_text('''import sys,json,base64
 print(json.dumps({'ready':123}),flush=True)
@@ -164,7 +167,7 @@ def test_windows_powershell_reopening_stdout_stays_in_console(tmp_path):
 
 @pytest.mark.parametrize('failure', ['write_error', 'unknown_receipt'])
 def test_conpty_input_failure_is_not_replayed(tmp_path, monkeypatch, failure):
-    from management_common import terminal_windows as windows, process_runtime
+    from management_common.terminal import windows as windows; from management_common import process_runtime
     record = tmp_path / 'accepted.jsonl'
     host = tmp_path / 'host-fail.py'
     host.write_text('''import sys,json
@@ -216,7 +219,7 @@ def test_close_stops_shell_foreground_job_without_affecting_peer(tmp_path):
 @pytest.mark.parametrize('fail_create', [False, True])
 def test_conpty_native_api_contract_and_handle_cleanup(monkeypatch, fail_create):
     """Win32 boundary simulation on Linux; not native Windows execution."""
-    from management_common import terminal_windows as windows
+    from management_common.terminal import windows as windows
     class Kernel:
         def __init__(self):
             self.next = 10; self.closed = []; self.console_closed = 0
@@ -289,7 +292,7 @@ def test_shell_works_without_passwd_entry(monkeypatch):
 def test_conpty_reader_start_failure_releases_host_and_streams(monkeypatch, tmp_path):
     import io
     from types import SimpleNamespace
-    from management_common import process_runtime, terminal_windows as windows
+    from management_common import process_runtime; from management_common.terminal import windows as windows
     process = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO())
     terminated = []
     monkeypatch.setattr(process_runtime, 'spawn_process', lambda *a, **kw: process)

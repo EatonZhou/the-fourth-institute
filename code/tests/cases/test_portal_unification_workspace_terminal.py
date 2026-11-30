@@ -86,10 +86,10 @@ def test_terminal_finishes_known_partial_writes_without_replaying_prefix(session
 
     :design: decision_f22e45dfd382"""
     monkeypatch.setitem(terminal._SESSIONS, session.session_id, session)
-    from management_common.terminal_posix import PosixTerminal
+    from management_common.terminal.posix import PosixTerminal
     transport = PosixTerminal.__new__(PosixTerminal)
     transport.master_fd = 42
-    with mock.patch("management_common.terminal_posix.os.write", side_effect=[2, 2]) as write:
+    with mock.patch('management_common.terminal.posix.os.write', side_effect=[2, 2]) as write:
         transport.write(b"abcd")
     assert write.call_args_list == [mock.call(42, b"abcd"), mock.call(42, b"cd")]
 

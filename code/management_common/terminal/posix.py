@@ -22,7 +22,7 @@ class PosixTerminal:
         try:
             self.resize(cols, rows)
             os.set_blocking(self.master_fd, False)
-            helper = str(Path(__file__).with_name('terminal_posix_exec.py'))
+            helper = str(Path(__file__).with_name('posix_exec.py'))
             self.process = spawn_process(
                 [sys.executable, helper, *argv], cwd=str(cwd), env=env,
                 stdin=slave, stdout=slave, stderr=slave, close_fds=True,

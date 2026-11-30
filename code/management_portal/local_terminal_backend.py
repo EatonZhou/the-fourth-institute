@@ -7,7 +7,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from management_common.terminal_runtime import shell_command, spawn_terminal
+from management_common.terminal.runtime import shell_command, spawn_terminal
 
 
 SESSION_TTL_SECONDS = 6 * 60 * 60

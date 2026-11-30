@@ -60,7 +60,7 @@ def spawn_terminal(argv: list[str], *, cwd, cols: int, rows: int):
         raise FileNotFoundError(f'Terminal executable is not available: {argv[0]}')
     command = [executable, *argv[1:]]
     if platform == 'win32':
-        from management_common.terminal_windows import WindowsTerminal
+        from management_common.terminal.windows import WindowsTerminal
         return WindowsTerminal(command, cwd=cwd, cols=cols, rows=rows, env=terminal_environment())
-    from management_common.terminal_posix import PosixTerminal
+    from management_common.terminal.posix import PosixTerminal
     return PosixTerminal(command, cwd=cwd, cols=cols, rows=rows, env=terminal_environment())
