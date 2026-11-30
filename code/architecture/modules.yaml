@@ -7455,6 +7455,7 @@ modules:
   - management_portal/features/home_report/reasoning.py
   - management_portal/features/home_report/report.py
   - management_portal/features/home_report/review.py
+  - management_portal/features/home_report/revision_actions.py
   - management_portal/features/home_report/store.py
   - management_portal/features/home_report/visual.py
   - management_portal/identity/presentation_project_deletion.py

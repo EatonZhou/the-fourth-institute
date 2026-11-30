@@ -16,7 +16,7 @@ from urllib.error import HTTPError
 import pytest
 
 from management_portal.features.home_report import http as http
-from management_portal.features.home_report import review as review
+from management_portal.features.home_report import review, revision_actions
 from management_portal.features.home_report.persistent_media import PersistentMedia
 from management_portal.resources.errors import ResourceVersionConflict
 from tests.support.home_report_persistence_test_support import reports, RID, TARGET, renderer
@@ -384,7 +384,8 @@ def test_real_http_quality_save_read_and_refresh(reports,auditing,monkeypatch):
             self.methods=methods
     registry=Service();provider.install_mutation_provider(registry)
     monkeypatch.setattr(resources,'get_resource_service',lambda:registry)
-    monkeypatch.setattr(http,'isa_reader',lambda actor:lambda name,args:registry.methods['update'](args['resource_id'],args['changes'],actor=actor))
+    monkeypatch.setattr(revision_actions,'ReportStore',lambda:store)
+    monkeypatch.setattr(revision_actions,'isa_reader',lambda actor:lambda name,args:registry.methods['update'](args['resource_id'],args['changes'],actor=actor))
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
         def do_GET(self):
@@ -454,7 +455,8 @@ def test_responsible_resident_http_update_requires_existing_resource_permission(
             updates.append((actor,name,args['resource_id']))
             return registry.methods['update'](args['resource_id'],args['changes'],actor=actor)
         return call
-    monkeypatch.setattr(http,'isa_reader',isa)
+    monkeypatch.setattr(revision_actions,'ReportStore',lambda:store)
+    monkeypatch.setattr(revision_actions,'isa_reader',isa)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
         def do_POST(self):
@@ -488,3 +490,90 @@ def test_responsible_resident_http_update_requires_existing_resource_permission(
             assert not list((store.directory(RID)/'1').glob('media*'))
     finally:
         server.shutdown();server.server_close();thread.join()
+
+
+def test_fixed_revision_actions_over_http(reports, auditing, monkeypatch):
+    from management_portal import resources
+    from management_portal.features.home_report import report
+
+    store, state = reports
+    _, deliveries, _ = auditing
+    initial = create(store, 'high')
+    address = 'workspace_123456789abc/file/existing.pptx'
+    pptx = store.file(RID, 1, 'slides.pptx', 'alice')[0].read_bytes()
+    original_read = store.read
+
+    def read(instruction, arguments):
+        if instruction == 'ResolveResource' and arguments == {'address': address}:
+            return {'resource': {'address': address}}
+        return original_read(instruction, arguments)
+
+    class AttachmentSource:
+        def read_content(self, requested, *, actor, max_bytes):
+            assert (requested, actor) == (address, 'alice')
+            return pptx, 'application/vnd.openxmlformats-officedocument.presentationml.presentation', {}
+
+    monkeypatch.setattr(resources, 'get_resource_service', AttachmentSource)
+    monkeypatch.setattr(revision_actions, 'ReportStore', lambda: store)
+    monkeypatch.setattr(report, 'isa_reader', lambda actor: read if actor == 'alice' else pytest.fail(actor))
+    store.read = read
+    monkeypatch.setattr(http.http_auth, '_get_page_api_actor', lambda req: req.headers.get('X-Test-Actor'))
+    routes = {r.path: r for r in http.routes() if r.method == 'POST'}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            parsed = urlparse(self.path)
+            routes[parsed.path].handler(self, parsed, None)
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+
+        def post(action, payload, actor='alice'):
+            headers = {'Content-Type': 'application/json'}
+            if actor:
+                headers['X-Test-Actor'] = actor
+            req = Request(f'http://127.0.0.1:{server.server_port}/api/home-report/{action}',
+                          data=json.dumps(payload).encode(), headers=headers)
+            try:
+                with urlopen(req) as response:
+                    return response.status, json.load(response)
+            except HTTPError as exc:
+                return exc.code, json.load(exc)
+
+        try:
+            ref = {'report_id': RID, 'revision': 1}
+            assert post('review', ref, None)[0] == 401
+            assert post('review', ref, 'other')[0] == 403
+            assert post('review', {**ref, 'video': True})[0] == 400
+            assert post('validate', {**ref, 'revision': 999})[0] == 404
+            assert post('validate', {'sources': [{'read': {'instruction': 'UpdateResource'}}]})[0] == 400
+            assert post('validate', {'sources': initial['sources']}) == (200, {'readable': True})
+            assert not deliveries
+            status, first = post('review', ref)
+            assert status == 200 and first['status'] == 'submitted'
+            count = len(deliveries)
+            assert post('review', ref)[1]['id'] == first['id']
+            assert len(deliveries) == count
+
+            args = {'report_id': RID, 'expected_revision': 1, 'address': address}
+            assert post('attachments', args, 'other')[0] == 403
+            status, updated = post('attachments', args)
+            assert status == 200 and updated['revision'] == 2
+            assert updated['attachments'][0]['sha256'] == hashlib.sha256(pptx).hexdigest()
+            assert updated['review']['status'] == 'submitted' and updated['review']['id'] != first['id']
+            count = len(deliveries)
+            stale_code, stale_body = post('attachments', args)
+            assert stale_code == 500 and stale_body['code'] == 'operation.failed'
+            assert store.record(RID)['revision'] == 2 and len(deliveries) == count
+            state['body'] = 'changed after revision 1'
+            assert post('validate', ref) == (200, {'readable': True, 'source_changed': True, 'latest_revision': 2})
+            state['deny'] = True
+            assert post('validate', ref)[0] == 403
+            assert len(deliveries) == count
+        finally:
+            server.shutdown()
+            worker.join()

@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from management_portal.web import http_auth, http_request_body, http_responses
-from management_portal.features.home_report.report import build_report, reauthorize, isa_reader
+from management_portal.features.home_report import revision_actions
 from management_portal.features.home_report.store import ReportStore, revision_number, authored_package_required
 from management_portal.features.home_report.persistent_media import PersistentMedia
 from management_portal.features.home_report.media import MediaStore
@@ -73,18 +73,9 @@ def _cancel_media(request, parsed, actor):
 def _validate(request, parsed, actor):
     try:
         body = http_request_body._read_bounded_json_object(request, max_bytes=256000)
-        if body.get('report_id'):
-            record, number, snapshot = ReportStore().get(body['report_id'],actor,body.get('revision'))
-            if snapshot.get('content_kind') == 'explanation':
-                return http_responses._serve_json(request,200,{'readable':True,'source_changed':False,'latest_revision':record['revision']})
-            fresh = build_report(snapshot['target'],actor=actor)
-            return http_responses._serve_json(request,200,{'readable':True,'source_changed':fresh['version'] != snapshot.get('source_version',snapshot['version']), 'latest_revision':record['revision']})
-        sources = body.get("sources")
-        allowed = {"GetMessage", "GetInputState", "GetLineage", "GetSharedState", "GetProject", "GetResearchMap", "ResolveResource"}
-        if not isinstance(sources, list) or len(sources) > 400 or any(not isinstance(s, dict) or not isinstance(s.get("read"), dict) or s["read"].get("instruction") not in allowed for s in sources):
-            raise ValueError("无效的报告来源")
-        reauthorize({"sources": sources}, actor=actor)
-        return http_responses._serve_json(request, 200, {"readable": True})
+        result = revision_actions.validate_sources(
+            actor, report_id=body.get('report_id'), revision=body.get('revision'), sources=body.get('sources'))
+        return http_responses._serve_json(request, 200, result)
     except Exception as exc:
         return http_responses._serve_exception_json(request, exc)
 
@@ -114,13 +105,7 @@ def _refresh(request, parsed, actor):
     try:
         body = http_request_body._read_bounded_json_object(request,max_bytes=131072)
         changes = {key: body[key] for key in ('expected_revision', 'quality', 'content') if key in body}
-        result = isa_reader(actor)('UpdateResource',{'resource_id':body.get('report_id'), 'changes':changes})
-        resource = result.get('resource') or result
-        store = ReportStore()
-        result = store.response(body['report_id'],actor,resource.get('revision'))
-        if result.get('quality') == 'high':
-            from management_portal.features.home_report.review import submit
-            result['review'] = submit(store, result['report_id'], result['revision'], actor)
+        result = revision_actions.refresh(body.get('report_id'), actor, changes)
         return http_responses._serve_json(request,200,result)
     except Exception as exc:
         return http_responses._serve_exception_json(request,exc)
@@ -128,15 +113,9 @@ def _refresh(request, parsed, actor):
 
 def _review(request, parsed, actor):
     try:
-        from management_portal.features.home_report.review import submit
         body = http_request_body._read_bounded_json_object(request, max_bytes=4096)
-        store = ReportStore()
-        media = None
-        if body.get('video') is True:
-            media = PersistentMedia(store).status(body.get('report_id'), body.get('revision'), actor, quality='high', include_review=False)
-            if not media or media.get('status') != 'ready':
-                raise ValueError('请先生成固定视频')
-        result = submit(store, body.get('report_id'), body.get('revision'), actor, media=media)
+        result = revision_actions.submit_review(
+            body.get('report_id'), body.get('revision'), actor, video=body.get('video') is True)
         return http_responses._serve_json(request, 200, result)
     except Exception as exc:
         return http_responses._serve_exception_json(request, exc)
@@ -156,11 +135,7 @@ def _delete(request, parsed, actor):
 def _attach(request, parsed, actor):
     try:
         body=http_request_body._read_bounded_json_object(request,max_bytes=8192)
-        store=ReportStore()
-        result=store.attach(body.get('report_id'),actor,body.get('expected_revision'),body.get('address'))
-        if result.get('quality') == 'high':
-            from management_portal.features.home_report.review import submit
-            result['review'] = submit(store, result['report_id'], result['revision'], actor)
+        result = revision_actions.attach(body.get('report_id'), actor, body.get('expected_revision'), body.get('address'))
         return http_responses._serve_json(request,200,result)
     except Exception as exc:
         return http_responses._serve_exception_json(request,exc)
