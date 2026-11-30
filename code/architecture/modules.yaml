@@ -2305,6 +2305,7 @@ modules:
   - management_portal/features/article/discovery.py
   - management_portal/features/article/files.py
   - management_portal/features/article/git.py
+  - management_portal/features/article/workspace.py
   - management_portal/features/article/registration.py
   - management_portal/features/article/registry.py
   - management_portal/features/article/resource_index.py
