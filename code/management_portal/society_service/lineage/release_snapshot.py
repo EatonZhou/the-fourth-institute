@@ -8,6 +8,7 @@ from psycopg import sql
 from .. import blackboard_storage, definition_collections
 from ..family import storage as family_storage
 from ..graph import duty_storage, graph_storage
+from ..resident import storage as resident_storage
 from . import data_definitions, metadata_storage, state_domains
 
 
@@ -28,6 +29,24 @@ _GRAPH_COLUMNS = {
 }
 
 
+# These physical columns are the portable INSERT contract. Keep the full
+# definition rows, including Lineage revision metadata, outside graph hydration.
+STRUCTURE_COLUMNS = {
+    **{name: columns for name, columns in _GRAPH_COLUMNS.items() if name not in {
+        "lineage_handoff_items", "lineage_blackboards", "lineage_blackboard_bindings",
+    }},
+    "lineages": metadata_storage.COLUMNS["lineages"],
+    "facade_members": family_storage.COLUMNS["facade_members"],
+    **{name: tuple(dict.fromkeys(("resident_id", *resident_storage.columns(resident_storage.DOMAIN_TABLES[name]))))
+       for name in ("residents", "resident_execution_configuration", "resident_derivations")},
+    "resident_workspace_bindings": ("resident_id", "workspace_id", "purpose"),
+}
+
+
+def _structure_view(table: str, columns: tuple[str, ...]) -> str:
+    return table if _GRAPH_COLUMNS.get(table) == columns else "structure_" + table
+
+
 def _view_schema(lineage_schema: str) -> str:
     name = lineage_schema + "_releasing"
     if len(name.encode()) <= 63:
@@ -40,12 +59,16 @@ def install(connection, lineage_schema: str) -> None:
     """Install alongside the Lineage schema, without adding any privileges."""
     schema = _view_schema(lineage_schema)
     connection.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
-    for table, columns in _GRAPH_COLUMNS.items():
+    views = {**_GRAPH_COLUMNS, **{
+        _structure_view(table, columns): columns for table, columns in STRUCTURE_COLUMNS.items()
+    }}
+    sources = {_structure_view(table, columns): table for table, columns in STRUCTURE_COLUMNS.items()}
+    for view, columns in views.items():
         select = sql.SQL("SELECT {} FROM {}").format(
             sql.SQL(", ").join(map(sql.Identifier, columns)),
-            sql.Identifier(lineage_schema, table),
+            sql.Identifier(lineage_schema, sources.get(view, view)),
         )
-        _install_view(connection, schema, table, select)
+        _install_view(connection, schema, view, select)
     _install_view(connection, schema, "resident_creation_operations", sql.SQL("""
         SELECT lineage_id, creation_key, jsonb_build_object('resident_id', operation_json->>'resident_id') AS operation_json
         FROM {} WHERE starts_with(creation_key, 'personal-phone-assistant:')
@@ -59,6 +82,22 @@ def _install_view(connection, schema, table, select):
         CREATE OR REPLACE VIEW {} WITH (security_invoker = true) AS
         WITH graph_source AS NOT MATERIALIZED ({}) SELECT * FROM graph_source
     """).format(sql.Identifier(schema, table), select))
+
+
+def read_structure_rows(connection, lineage_schema: str, table: str, predicates: dict) -> list[dict]:
+    """Read declared portable row shapes from the caller's source snapshot."""
+    columns = STRUCTURE_COLUMNS[table]
+    if not predicates or not all(predicates.values()):
+        return []
+    conditions = [sql.SQL("{} = ANY(%s)").format(sql.Identifier(key)) for key in predicates]
+    if "deleted_at" in columns:
+        conditions.append(sql.SQL("deleted_at IS NULL"))
+    query = sql.SQL("SELECT {} FROM {} WHERE {}").format(
+        sql.SQL(", ").join(map(sql.Identifier, columns)),
+        sql.Identifier(_view_schema(lineage_schema), _structure_view(table, columns)),
+        sql.SQL(" AND ").join(conditions),
+    )
+    return connection.execute(query, [sorted(set(values)) for values in predicates.values()]).fetchall()
 
 
 def read_definitions(connection, lineage_schema: str, lineage_ids) -> dict:

@@ -25,15 +25,11 @@ from psycopg.types.json import Jsonb
 
 from management_common.portal.database import _database_schema, portal_database_url
 from management_portal.resources.config import resource_database_schema
+from management_portal.society_service.lineage.release_snapshot import STRUCTURE_COLUMNS, read_structure_rows
 from .sanitize import scrub
 
 SCHEMAS = ("lineage", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "article", "portal_notice")
-STRUCTURE = {
-    "lineages", "project_lineage_entries", "lineage_layout_positions", "lineage_nodes", "lineage_node_references",
-    "lineage_components", "lineage_resident_nodes", "lineage_edges", "lineage_observation_targets", "function_blocks",
-    "function_block_elements", "function_block_duties", "lineage_fragments", "lineage_fragment_attachments", "families", "family_residents", "facade_members",
-    "residents", "resident_execution_configuration", "resident_derivations", "resident_workspace_bindings",
-}
+STRUCTURE = frozenset(STRUCTURE_COLUMNS)
 NEVER_ROWS = {"resident_resource_projection_outbox", "instruction_executions", "instruction_retry_guards",
               "worker_lease", "resident_workspace_transfers", "resident_lifecycle_operations", "effect_recovery_cleanup"}
 METADATA = {"lineage_meta", "agent_store_meta", "registry_meta"}
@@ -234,6 +230,16 @@ class DatabaseSnapshot:
             definition.setdefault('function_blocks', [])
         return result
 
+    def _read_structure_rows(self, name, predicates):
+        physical = set(self.tables["lineage", name].columns)
+        declared = set(STRUCTURE_COLUMNS[name])
+        if physical != declared:
+            raise ValueError(
+                f"Lineage structure schema differs for {name}: "
+                f"undeclared={sorted(physical - declared)}, missing={sorted(declared - physical)}"
+            )
+        return read_structure_rows(self.connection, self.schemas["lineage"], name, predicates)
+
     def definition_rows(self, lineage_ids):
         from management_portal.society_service.isa_migration_scope import is_deferred
 
@@ -241,47 +247,50 @@ class DatabaseSnapshot:
         if not lineage_ids:
             return {}
         output = {}
-        known = set(lineage_ids)
-        pending = set(STRUCTURE)
-        while pending:
-            changed = False
-            for name in sorted(pending):
-                table = self.tables.get(("lineage", name))
-                if not table:
-                    pending.remove(name)
-                    continue
-                keys = ("facade_id",) if name == "facade_members" else (
-                    "lineage_id", "resident_id", "node_id", "function_block_id", "family_id", "edge_id", "fragment_id")
-                predicates = {key: known for key in keys if key in table.columns}
-                rows = self.rows("lineage", name, predicates=predicates)
-                rows = [row for row in rows if not row.get("deleted_at") and (not row.get("lineage_id") or row["lineage_id"] in lineage_ids)]
-                if "resident_id" in table.columns:
-                    owned = {row["node_id"] for row in output.get(("lineage", "lineage_nodes"), []) if row.get("node_type") == "resident"}
-                    rows = [row for row in rows if row["resident_id"] in owned]
-                previous = len(output.get(("lineage", name), []))
-                output[("lineage", name)] = rows
-                if len(rows) > previous:
-                    for row in rows:
-                        known.update(row[key] for key in table.primary if isinstance(row.get(key), str) and row[key])
-                    changed = True
-            if not changed:
-                break
-        active = {row['resident_id'] for row in output.get(('lineage', 'residents'), [])}
-        if ('lineage', 'facade_members') in output:
-            output['lineage', 'facade_members'] = [
-                row for row in output['lineage', 'facade_members'] if row['facade_id'] in active]
-        stale = {row['node_id'] for row in output.get(('lineage', 'lineage_nodes'), [])
-                 if row.get('node_type') == 'resident' and row['node_id'] not in active}
+
+        def take(name, **predicates):
+            table = self.tables.get(("lineage", name))
+            if not table:
+                return []
+            rows = self._read_structure_rows(name, predicates) if all(
+                values and column in table.columns for column, values in predicates.items()
+            ) else []
+            live = [row for row in rows if not row.get('deleted_at') and all(
+                row.get(column) in values for column, values in predicates.items()
+            )]
+            output["lineage", name] = live
+            return live
+
+        for name in ("lineages", "project_lineage_entries", "lineage_layout_positions",
+                     "lineage_nodes", "lineage_node_references", "lineage_edges",
+                     "function_blocks", "families", "lineage_fragments"):
+            take(name, lineage_id=lineage_ids)
+        nodes = output.get(("lineage", "lineage_nodes"), [])
+        resident_ids = {row["node_id"] for row in nodes if row.get("node_type") == "resident"}
+        active = {row["resident_id"] for row in take("residents", resident_id=resident_ids)}
+        stale = resident_ids - active
+        owned = {row["node_id"] for row in nodes} - stale
+        for name in ("lineage_resident_nodes", "lineage_components"):
+            take(name, node_id=owned)
+        for name in ("resident_execution_configuration", "resident_derivations", "resident_workspace_bindings"):
+            take(name, resident_id=active)
+
+        def identities(name, column):
+            return {row[column] for row in output.get(("lineage", name), [])}
+
+        blocks = identities("function_blocks", "function_block_id") | {
+            row["node_id"] for row in nodes if row.get("node_type") == "function_block"
+        }
+        for name in ("function_block_elements", "function_block_duties"):
+            take(name, function_block_id=blocks)
+        take("lineage_observation_targets", edge_id=identities("lineage_edges", "edge_id"))
+        take("lineage_fragment_attachments", fragment_id=identities("lineage_fragments", "fragment_id"))
+        take("family_residents", family_id=identities("families", "family_id"), resident_id=active)
+        take("facade_members", facade_id=active)
+
         for key, rows in output.items():
             output[key] = [row for row in rows if not any(row.get(field) in stale for field in
                           ('resident_id', 'node_id', 'element_id', 'source_node_id', 'target_node_id'))]
-        # A project reference can introduce a sibling node ID into discovery,
-        # but does not select that node's owning Lineage or its typed details.
-        owned_nodes = {row['node_id'] for row in output.get(('lineage', 'lineage_nodes'), [])}
-        for name in ('lineage_resident_nodes', 'lineage_components'):
-            key = ('lineage', name)
-            if key in output:
-                output[key] = [row for row in output[key] if row['node_id'] in owned_nodes]
         # Export the graph owner’s current definitions from this snapshot.
         configs = {'lineage_components': {}, 'lineage_edges': {}}
         duty_prompts = {}

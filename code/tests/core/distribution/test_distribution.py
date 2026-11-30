@@ -409,6 +409,8 @@ def test_selected_sql_is_importable_and_source_is_unchanged(monkeypatch):
         c.execute("INSERT INTO provider_sessions VALUES('source-session')")
         c.execute("INSERT INTO executions VALUES('historical-execution','source-session')")
     with read_snapshot() as source:
+        # Reduced synthetic schema: exercise the selection and portable reader contract.
+        source._read_structure_rows = lambda name, predicates: source.rows("lineage", name, predicates=predicates)
         definitions = source.definition_rows({selected})
         assert [row["lineage_id"] for row in definitions[("lineage", "lineages")]] == [selected]
         history = source.historical_rows({resident}, {selected})

@@ -34,6 +34,8 @@ def test_project_reference_does_not_export_sibling_node_details(monkeypatch):
             connection.execute("INSERT INTO lineage_resident_nodes VALUES('owned'),('external')")
             connection.execute("INSERT INTO lineage_components VALUES('external-event')")
             with read_snapshot() as source:
+                # Reduced synthetic schema: exercise the selection and portable reader contract.
+                source._read_structure_rows = lambda name, predicates: source.rows("lineage", name, predicates=predicates)
                 rows = source.definition_rows({'selected'})
             assert rows['lineage', 'lineage_resident_nodes'] == [{'node_id': 'owned'}]
             assert rows['lineage', 'lineage_components'] == []

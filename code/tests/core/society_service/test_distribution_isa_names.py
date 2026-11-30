@@ -13,6 +13,7 @@ from psycopg import sql
 import pytest
 
 from management_portal.distribution.database import DatabaseSnapshot, Table, read_snapshot
+from tests.support.distribution_application_flows_test_support import distribution_target_dsn  # noqa: F401
 from tests.support.lineage_primitives_test_support import ACTOR, WORK_A, WORK_B, _worker, primitive_store  # noqa: F401
 
 
@@ -23,7 +24,7 @@ def test_deferred_snapshot_never_reads_graph_or_structure(monkeypatch):
     # No connection or table inventory: deferral must precede both reads.
     monkeypatch.setattr(release_snapshot, 'read_definitions',
                         lambda *_: pytest.fail('deferred graph read'))
-    source.rows = lambda *_a, **_k: pytest.fail('deferred structure read')
+    source._read_structure_rows = lambda *_a, **_k: pytest.fail('deferred structure read')
     assert source.current_definitions({'lineage_7983b047d221'}) == {}
     assert source.definition_rows({'lineage_7983b047d221'}) == {}
 
@@ -45,7 +46,7 @@ def test_definition_export_normalizes_text_and_json_without_mutating_snapshot():
     source.tables = {('lineage', name): Table('lineage', name,
         {key: 'jsonb' if key == 'config_json' else 'text' for key in rows[0]}, ('edge_id' if name == 'lineage_edges' else 'node_id',))
         for name, rows in records.items()}
-    source.rows = lambda schema, name, **kwargs: deepcopy(records[name])
+    source._read_structure_rows = lambda name, predicates: deepcopy(records[name])
     source.current_definitions = lambda ids: {'selected': {
         'lineage_id': 'selected', 'function_blocks': [], 'program': {
             'components': [{'id': 'effect', 'kind': 'effect', 'config': deepcopy(records['lineage_components'][0]['config_json'])}],
@@ -54,11 +55,11 @@ def test_definition_export_normalizes_text_and_json_without_mutating_snapshot():
         },
     }}
     selected = []
-    read_rows = source.rows
-    def checked_rows(schema, name, **kwargs):
-        selected.extend(value for values in kwargs.get('predicates', {}).values() for value in values)
-        return read_rows(schema, name, **kwargs)
-    source.rows = checked_rows
+    read_rows = source._read_structure_rows
+    def checked_rows(name, predicates):
+        selected.extend(value for values in predicates.values() for value in values)
+        return read_rows(name, predicates)
+    source._read_structure_rows = checked_rows
     result = source.definition_rows({'selected', 'lineage_7983b047d221'})
     assert 'lineage_7983b047d221' not in selected
     component = result['lineage', 'lineage_components'][0]['config_json']
@@ -106,7 +107,7 @@ def test_definition_export_retains_family_context_and_duty_prompts():
     source = object.__new__(DatabaseSnapshot)
     source.tables = {('lineage', name): Table('lineage', name, {key: 'text' for key in rows[0]}, (next(iter(rows[0])),))
                      for name, rows in records.items()}
-    source.rows = lambda schema, name, **kwargs: deepcopy(records[name])
+    source._read_structure_rows = lambda name, predicates: deepcopy(records[name])
     source.current_definitions = lambda ids: {'lineage_fixture': deepcopy(graph)}
     result = source.definition_rows({'lineage_fixture'})
     config = result['lineage', 'lineage_components'][0]['config_json']
@@ -256,3 +257,72 @@ def test_only_explicit_identity_is_deferred_and_evidence_cannot_be_mutated():
     }]
     report[0]["lineage_id"] = "forged"
     assert scope.deferred_report()[0]["lineage_id"] == deferred
+
+
+def test_portable_structure_owner_rows_restore_in_empty_database(primitive_store, distribution_target_dsn):
+    from management_common.portal.database import _database_schema
+    from management_portal.society_service.lineage import aggregate, lifecycle, release_snapshot
+
+    selected = lifecycle.create_lineage({
+        'title': 'Selected', 'nodes': [_worker(WORK_A)], 'edges': [],
+        'program': {'components': [{'id': 'effect_012345abcdef', 'kind': 'effect',
+                                  'config': {'script': 'output status="ready"', 'endpoints': []}}], 'wires': []},
+    }, ACTOR)['lineage_id']
+    sibling = lifecycle.create_lineage({'title': 'Other', 'nodes': [_worker(WORK_B)], 'edges': []}, ACTOR)['lineage_id']
+    database = aggregate.lineage_catalog_store().state_store.database
+    with database.transaction() as writer:
+        writer.execute("UPDATE lineages SET runtime_revision=17 WHERE lineage_id=%s", (selected,))
+        writer.execute("UPDATE residents SET description='Portable description' WHERE resident_id=%s", (WORK_A,))
+        writer.execute("""
+            INSERT INTO resident_execution_configuration(resident_id, execution_settings_json)
+            VALUES (%s, '{"mode":"portable"}') ON CONFLICT (resident_id)
+            DO UPDATE SET execution_settings_json=excluded.execution_settings_json
+        """, (WORK_A,))
+        writer.execute("""
+            INSERT INTO resident_derivations(resident_id, fork_mode, recent_rounds)
+            VALUES (%s, 'copy', 7) ON CONFLICT (resident_id)
+            DO UPDATE SET fork_mode=excluded.fork_mode,recent_rounds=excluded.recent_rounds
+        """, (WORK_A,))
+        writer.execute("""
+            INSERT INTO lineage_blackboards(board_id,lineage_id,title)
+            VALUES ('blackboard_012345abcdef',%s,'Outside portable structure')
+        """, (selected,))
+
+    with read_snapshot() as source:
+        assert all(set(source.tables['lineage', name].columns) == set(columns)
+                   for name, columns in release_snapshot.STRUCTURE_COLUMNS.items())
+        rows = source.definition_rows({selected, 'lineage_7983b047d221'})
+        assert set(rows) == {('lineage', name) for name in release_snapshot.STRUCTURE_COLUMNS}
+        assert {row['lineage_id'] for row in rows['lineage', 'lineages']} == {selected}
+        assert {row['resident_id'] for row in rows['lineage', 'residents']} == {WORK_A}
+        for (_, name), values in rows.items():
+            assert all(set(row) == set(release_snapshot.STRUCTURE_COLUMNS[name]) for row in values)
+
+        workspace_ids = {row['owned_workspace_id'] for row in rows['lineage', 'residents']}
+        workspace_ids.update(row['workspace_id'] for row in rows['lineage', 'resident_workspace_bindings'])
+        rows['workspace', 'workspaces'] = source.rows(
+            'workspace', 'workspaces', predicates={'workspace_id': workspace_ids},
+        )
+        source.prepare_references(rows, [])
+        # The standalone fixture also packages source-side trigger DDL's
+        # directory dependency, without including any rows from that schema.
+        source.schemas['directory_lifecycle'] = _database_schema('directory_lifecycle')
+        script = source.dump(rows)
+    assert sibling not in script and WORK_B not in script
+    assert 'Outside portable structure' not in script
+    with psycopg.connect(distribution_target_dsn, autocommit=True) as target:
+        target.execute(script)
+        assert target.execute('SELECT lineage_id, runtime_revision FROM lineage.lineages').fetchall() == [(selected, 17)]
+        assert target.execute('SELECT resident_id, description FROM lineage.residents').fetchall() == [
+            (WORK_A, 'Portable description'),
+        ]
+        assert target.execute('SELECT execution_settings_json FROM lineage.resident_execution_configuration').fetchone() == (
+            {'mode': 'portable'},
+        )
+        assert target.execute('SELECT fork_mode, recent_rounds FROM lineage.resident_derivations').fetchone() == ('copy', 7)
+        assert target.execute("SELECT config_json->>'script' FROM lineage.lineage_components").fetchone() == (
+            'output status="ready"',
+        )
+        assert target.execute('SELECT count(*) FROM lineage.lineage_blackboards').fetchone() == (0,)
+        assert target.execute('SELECT count(*) FROM lineage.resident_sessions').fetchone() == (0,)
+        assert target.execute("SELECT to_regnamespace('lineage_releasing')").fetchone() == (None,)
