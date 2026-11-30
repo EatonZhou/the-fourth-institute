@@ -523,6 +523,8 @@ class _ExportScope:
         self.rows['resource_registry', 'discovery_descriptors'] = self.source.rows(
             'resource_registry', 'discovery_descriptors', predicates={'document_id': self.ids})
         history_ids = {identity for identity in self.ids if not identity.startswith('device_')}
+        self.rows['resource_registry', 'domain_live_records'] = self.source.rows(
+            'resource_registry', 'domain_live_records', predicates={'document_id': history_ids})
         self.rows['resource_registry', 'domain_tombstone_records'] = self.source.rows(
             'resource_registry', 'domain_tombstone_records', predicates={'document_id': history_ids})
         self.rows['resource_registry', 'content_directory_records'] = self.source.rows(
@@ -567,6 +569,7 @@ class _ExportScope:
         collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'content_directory_records'), []))
         collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'discovery_descriptors'), []))
         collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'domain_tombstone_records'), []))
+        collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'domain_live_records'), []))
         if self.rows.get(('resource_registry','repo_records')):
             collections.add('repo')
         if self.rows.get(("resource_registry", "tool_records")):
