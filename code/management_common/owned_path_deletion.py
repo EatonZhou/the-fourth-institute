@@ -21,16 +21,7 @@ from .directory.paths import cleanup_location, cleanup_path, lexical_path, valid
 from .portal.database import portal_database
 
 
-def initialize_owned_deletion_schema(connection, schema):
-    """Owner DDL for fresh databases and the parent's offline migration."""
-    table = f'"{schema}".claims'
-    connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))', (table + ':init',))
-    connection.execute(f'''CREATE TABLE IF NOT EXISTS {table} (
-        claim_id TEXT PRIMARY KEY, location TEXT NOT NULL,
-        identity JSONB NOT NULL, parent_identity JSONB NOT NULL,
-        private_name TEXT NOT NULL, private_identity JSONB,
-        finished BOOLEAN NOT NULL DEFAULT FALSE
-    )''')
+from .directory.deletion_schema import initialize_owned_deletion_schema
 
 
 def _identity(info):
@@ -46,9 +37,9 @@ def _entry(parent, name):
 
 class OwnedPathDeletionStore:
     def __init__(self):
-        # Different transaction owner from Creation/Move. Intent must commit
-        # before rename even when a caller later rolls back its own transaction.
-        self.db = portal_database(schema='directory_deletion')
+        # The table shares a schema with Creation/Move, never their transaction.
+        # Intent must commit before a filesystem effect, even if the caller rolls back.
+        self.db = portal_database(schema='directory_lifecycle', transaction_owner='owned_deletion')
         self.table = f'"{self.db.schema}".claims'
 
     def install(self):

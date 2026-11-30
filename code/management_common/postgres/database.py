@@ -205,7 +205,7 @@ class PostgresConnection:
 
 
 _CURRENT_CONNECTIONS: ContextVar[
-    dict[tuple[str, str], PostgresConnection] | None
+    dict[tuple[str, str, str], PostgresConnection] | None
 ] = ContextVar("postgres_current_connections", default=None)
 
 
@@ -242,7 +242,7 @@ def atomic_transaction(*databases: PostgresDatabase) -> Iterator[None]:
     if not databases or len({db.dsn for db in databases}) != 1:
         raise ValueError("Atomic transactions require domains in one database")
     active = dict(_CURRENT_CONNECTIONS.get() or {})
-    keys = [(db.dsn, db.schema) for db in databases]
+    keys = [db.transaction_key for db in databases]
     if any(key in active for key in keys):
         raise RuntimeError("Start the atomic transaction before domain operations")
     for db in databases:
@@ -267,6 +267,7 @@ class PostgresDatabase:
         dsn: str,
         *,
         schema: str,
+        transaction_owner: str = "",
         min_size: int | None = None,
         max_size: int | None = None,
     ) -> None:
@@ -277,6 +278,9 @@ class PostgresDatabase:
         if not _IDENTIFIER.fullmatch(clean_schema):
             raise ValueError(f"Invalid PostgreSQL schema: {schema!r}")
         self.schema = clean_schema
+        # Different owners may share physical tables without inheriting one another's
+        # transaction or after-commit queue (e.g. a durable filesystem journal).
+        self.transaction_key = (self.dsn, self.schema, transaction_owner)
         self.identity = f"{self.dsn}#{self.schema}"
         self.display_name = f"{_display_dsn(self.dsn)}#{self.schema}"
         read_worker = configuration().society_read_worker
@@ -320,7 +324,7 @@ class PostgresDatabase:
 
     def _current_connection(self) -> PostgresConnection | None:
         current = _CURRENT_CONNECTIONS.get()
-        return None if current is None else current.get((self.dsn, self.schema))
+        return None if current is None else current.get(self.transaction_key)
 
     def _configure(self, connection: Any) -> None:
         psycopg, row_factory, _pool = _postgres_modules()
@@ -432,7 +436,7 @@ class PostgresDatabase:
         with pool.connection() as raw:
             connection = _SchemaConnection(raw, self.schema) if self._shared_schemas else PostgresConnection(raw)
             active = dict(_CURRENT_CONNECTIONS.get() or {})
-            active[(self.dsn, self.schema)] = connection
+            active[self.transaction_key] = connection
             token = _CURRENT_CONNECTIONS.set(active)
             try:
                 yield connection
@@ -525,7 +529,7 @@ class PostgresDatabase:
             yield current
             return
         callbacks: list[Callable[[], Any]] = []
-        key = (self.dsn, self.schema)
+        key = self.transaction_key
         token = _AFTER_COMMIT.set({**_AFTER_COMMIT.get(), key: callbacks})
         try:
             with self._connection() as connection:
@@ -540,7 +544,7 @@ class PostgresDatabase:
                 logging.getLogger(__name__).exception("Post-commit notification failed")
 
     def after_commit(self, callback: Callable[[], Any]) -> None:
-        callbacks = _AFTER_COMMIT.get().get((self.dsn, self.schema))
+        callbacks = _AFTER_COMMIT.get().get(self.transaction_key)
         if callbacks is None:
             if self._current_connection() is not None and self._current_connection().in_transaction:
                 raise RuntimeError("Post-commit effects require an owned write transaction")

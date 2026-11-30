@@ -13,6 +13,7 @@ from management_common import secure_paths as fs
 from management_common.directory.paths import remove_path
 from management_common.owned_path_deletion import OwnedPathDeletionStore, initialize_owned_deletion_schema
 from management_common.resource.lifecycle import lifecycle_scope
+from management_common.runtime_configuration import configuration
 from management_portal.features.test_framework.run_cleanup import finish_run
 from tests.support.creation_run_cleanup_test_support import open_scope, attempt
 
@@ -300,9 +301,11 @@ def test_abrupt_child_exit_after_native_claim_is_recovered(tmp_path, kind):
     outside.write_text('outside')
     make(target, kind, outside)
     expected = identity(target)
-    child = "\nimport os, sys\nfrom pathlib import Path\nfrom management_common import host_instances\nfrom management_common import secure_paths as fs\nfrom management_common.directory.paths import remove_path\n# Match the parent's isolated host-registry fixture, including when pytest's\n# temporary directory is physically beneath a deployed instance's runtime.\nhost_instances.user_home = lambda: Path(sys.argv[4])\nrename = fs.rename_child_no_replace\ndef crash(*args):\n    rename(*args)\n    os._exit(73)\nfs.rename_child_no_replace = crash\nremove_path(Path(sys.argv[1]), identity=[int(sys.argv[2]), int(sys.argv[3])])\n"
+    child = "\nimport os, sys\nfrom pathlib import Path\nfrom management_common import host_instances\nfrom management_common import secure_paths as fs\nfrom management_common.directory.paths import remove_path\n# Match the parent's isolated host-registry fixture, including when pytest's\n# temporary directory is physically beneath a deployed instance's runtime.\nhost_instances.user_home = lambda: Path(sys.argv[4])\nfrom dataclasses import replace\nfrom management_common.runtime_configuration import configuration, bind_configuration\nbind_configuration(replace(configuration(), database_url=sys.argv[5], database_namespace=sys.argv[6]))\nrename = fs.rename_child_no_replace\ndef crash(*args):\n    rename(*args)\n    os._exit(73)\nfs.rename_child_no_replace = crash\nremove_path(Path(sys.argv[1]), identity=[int(sys.argv[2]), int(sys.argv[3])])\n"
     result = subprocess.run([sys.executable, '-c', child, str(target), *map(str, expected),
-                             str(host_instances.user_home())],
+                             str(host_instances.user_home()),
+                             configuration().database_url,
+                             configuration().database_namespace],
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 73, result.stderr
     assert not os.path.lexists(target)

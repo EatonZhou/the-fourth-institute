@@ -41,6 +41,7 @@ def _database_schema(schema: str) -> str:
 def portal_database(
     *,
     schema: str,
+    transaction_owner: str = "",
     min_size: int | None = None,
     max_size: int | None = None,
 ) -> PostgresDatabase:
@@ -53,6 +54,7 @@ def portal_database(
     return PostgresDatabase(
         portal_database_url(),
         schema=_database_schema(schema),
+        transaction_owner=transaction_owner,
         min_size=selected_min,
         max_size=selected_max,
     )
