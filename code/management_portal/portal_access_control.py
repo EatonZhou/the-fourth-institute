@@ -381,7 +381,7 @@ class PortalAccessStore:
             permission_system.sync_user(clean_username, deleted=True, connection=connection)
             from management_common.directory_retention import RetentionStore
             from management_portal.resources.registry_store import registered_paths
-            retention = RetentionStore(connection=connection)
+            retention = RetentionStore()
             retention.queue.lock(connection)
             retention.release_owner(clean_username, connection=connection,
                                     preserved_paths=registered_paths(connection=connection))

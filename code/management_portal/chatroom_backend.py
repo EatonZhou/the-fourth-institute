@@ -431,10 +431,8 @@ def _mailbox_update_marks(actor, chatroom_id, *, muted, pinned, unread, expected
     key = INBOX_KEY_PREFIX + clean_id
     receipts = conversation_receipt_store.database()
     if pinned is not None:
-        receipts.ensure()
         # Enter the room transaction first, then take the actor's pin lock.
         room_domain = chatroom_store.database()
-        room_domain.ensure()
         agent_data = _agent_data()
         scope = atomic_transaction(room_domain.database, agent_data.database, receipts.database)
     else:
@@ -485,7 +483,6 @@ def _Transaction(chatroom_id, *, viewer=None, delivery_ids=None, permissions=Fal
     permission instance commit in the same transaction (decision_b820faf42218 §5.7).
     """
     domain = chatroom_store.database()
-    domain.ensure()
     agent_data = _agent_data()
     store = _store()
     with (nullcontext() if enlisted else atomic_transaction(domain.database, agent_data.database)):
@@ -498,7 +495,7 @@ def _Transaction(chatroom_id, *, viewer=None, delivery_ids=None, permissions=Fal
             store.save(chatroom_id, rooms.get(chatroom_id), previous)
             if previous and chatroom_id not in rooms:
                 from management_common.directory_retention import RetentionStore
-                RetentionStore(connection=connection).release_owner(chatroom_id, connection=connection)
+                RetentionStore().release_owner(chatroom_id, connection=connection)
             if permissions:
                 _sync_permissions(rooms.get(chatroom_id) or previous, deleted=chatroom_id not in rooms, connection=connection)
 
