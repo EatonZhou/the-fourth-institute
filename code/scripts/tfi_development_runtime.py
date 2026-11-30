@@ -96,6 +96,19 @@ def affected(paths, loaded=None, *, managed=SHARED):
                             or changed.intersection(loaded[component]))]
 
 
+def activation_state_eligible(component, state, enabled, *, initial=False):
+    """Avoid starting an intentionally inactive unit for a code-only publish.
+
+    A failed unit remains eligible when enabled so publication can recover it;
+    Worker remains eligible while inactive because maintenance deliberately
+    stops it before activation. Initial activation keeps its bootstrap behavior.
+    """
+    active = state.get("active")
+    if component in FUNCTIONAL_MODULES and active in {"inactive", "failed"} and not enabled:
+        return False
+    return initial or active != "inactive" or component == "worker"
+
+
 def health(port, expected=None):
     last = ""
     for _ in range(90):
@@ -264,9 +277,12 @@ def activate(root, paths, commit, *, initial=False):
     selected = []
     for component in components:
         unit = instance_services.unit_name(manifest, component)
-        if component in FUNCTIONAL_MODULES:
+        if not initial or component in FUNCTIONAL_MODULES:
             state = services.status(unit)
-            if state['active'] in {'inactive', 'failed'} and not services.is_enabled(unit):
+            enabled = (services.is_enabled(unit)
+                       if component in FUNCTIONAL_MODULES and state["active"] in {"inactive", "failed"}
+                       else True)
+            if not activation_state_eligible(component, state, enabled, initial=initial):
                 continue
         selected.append(component)
     completed = []

@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 from contextlib import contextmanager
-from scripts.tfi_development_runtime import affected, restart_components
+from scripts.tfi_development_runtime import affected, restart_components, activation_state_eligible
 from scripts import tfi_development_runtime as paired
 
 
@@ -117,6 +117,65 @@ class PairedRuntimeTest(unittest.TestCase):
         self.assertEqual(affected(["code/scripts/portal_services.py"], loaded), ["web"])
         loaded["web"].add("management_portal")
         self.assertEqual(affected(["code/management_portal/__init__.py"], loaded), ["web"])
+
+    def test_code_activation_does_not_start_inactive_units_but_keeps_recovery(self):
+        self.assertFalse(activation_state_eligible("society", {"active": "inactive"}, True))
+        self.assertTrue(activation_state_eligible("worker", {"active": "inactive"}, True))
+        self.assertTrue(activation_state_eligible("society", {"active": "active"}, True))
+        self.assertTrue(activation_state_eligible("society", {"active": "failed"}, True))
+        self.assertFalse(activation_state_eligible("telepus-telegram-router", {"active": "failed"}, False))
+        self.assertTrue(activation_state_eligible("telepus-telegram-router", {"active": "failed"}, True))
+        self.assertTrue(activation_state_eligible("society", {}, False))
+        self.assertTrue(activation_state_eligible("society", {"active": "inactive"}, False, initial=True))
+
+    def test_same_changed_path_mapping_keeps_active_match_and_avoids_inactive_start(self):
+        changed = ["code/management_portal/society_service/server.py"]
+        imports = {name: set() for name in (*paired.SHARED, "web", "dev-web", "gateway")}
+        imports["society"] = {"management_portal.society_service.server"}
+        old_targets = affected(changed, imports)
+        self.assertEqual(old_targets, ["society"])
+        new_targets = [name for name in old_targets
+                       if activation_state_eligible(name, {"active": "inactive"}, True)]
+        self.assertEqual(new_targets, [])
+        active_targets = [name for name in old_targets
+                          if activation_state_eligible(name, {"active": "active"}, True)]
+        self.assertEqual(active_targets, old_targets)
+
+    def test_activation_skips_inactive_shared_unit_and_recovers_failed_unit(self):
+        from management_common import loaded_modules
+        with tempfile.TemporaryDirectory() as directory:
+            root = write_pair(Path(directory))
+            imports = {name: set() for name in (*paired.SHARED, "web", "dev-web", "gateway")}
+            imports["society"].add("management_portal.society_service.server")
+            path = "code/management_portal/society_service/server.py"
+            with patch.object(loaded_modules, "loaded", return_value=imports), \
+                    control_fixture(active="inactive", enabled=True) as control, \
+                    patch.object(paired, "health", return_value={"ok": True}):
+                result = paired.activate(root, [path], "fixture")
+            self.assertEqual(result["components"], [])
+            control.restart.assert_not_called()
+
+            with patch.object(loaded_modules, "loaded", return_value=imports), \
+                    control_fixture(active="failed", enabled=True) as control, \
+                    patch.object(paired, "health", return_value={"ok": True}):
+                result = paired.activate(root, [path], "fixture")
+            self.assertEqual(result["components"], ["society"])
+            control.restart.assert_called_once_with("tfi-fixture-society.service")
+
+    def test_initial_activation_respects_disabled_functional_services(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = write_pair(Path(directory))
+            path = root / "instance.json"
+            document = json.loads(path.read_text())
+            optional = "telepus-telegram-router"
+            document["services"]["components"].append(optional)
+            path.write_text(json.dumps(document))
+            for state in ("inactive", "failed"):
+                with self.subTest(state=state), control_fixture(active=state, enabled=False), patch.object(
+                        paired, "health", return_value={"ok": True}):
+                    result = paired.activate(root, [], "installed", initial=True)
+                    self.assertNotIn(optional, result["components"])
+                    self.assertIn("worker", result["components"])
 
     def test_activation_includes_installed_functional_services(self):
         from management_common import loaded_modules
