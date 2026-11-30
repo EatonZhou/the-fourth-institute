@@ -36,20 +36,23 @@ def archive_operation(inv):
     from . import favorites
     args = inv.arguments
     actor = inv.caller
+    owner = args.get("owner")
+    if inv.name == "SetResidentPaperArchiveCollaboration":
+        return favorites.set_resident_collaboration(actor, args["enabled"])
     if inv.name == "ListPaperArchives":
-        return {"archives": favorites.archives(actor, args.get("paper_id", ""))}
+        return {"archives": favorites.archives(actor, args.get("paper_id", ""), owner=owner)}
     if inv.name == "CreatePaperArchive":
-        return favorites.create_archive(actor, args["archive"])
+        return favorites.create_archive(actor, args["archive"], owner=owner)
     if inv.name == "GetPaperArchiveTree":
-        return favorites.archive_tree(actor, args["archive"])
+        return favorites.archive_tree(actor, args["archive"], owner=owner)
     if inv.name == "CreatePaperArchiveFolder":
-        return favorites.create_folder(actor, args["archive"], args.get("parent_id", ""), args["name"])
+        return favorites.create_folder(actor, args["archive"], args.get("parent_id", ""), args["name"], owner=owner)
     if inv.name == "PlacePaperInArchive":
-        return favorites.place_paper(actor, args["archive"], args["paper_id"], args["folder_id"])
-    return favorites.set_favorite(actor, args["paper_id"], args["favorite"], args.get("archive", ""))
+        return favorites.place_paper(actor, args["archive"], args["paper_id"], args.get("folder_id", ""), owner=owner)
+    return favorites.set_favorite(actor, args["paper_id"], args["favorite"], args.get("archive", ""), owner=owner)
 
 
 HANDLERS["RegisterPaper"] = register_paper
-for name in ("ListPaperArchives", "CreatePaperArchive", "GetPaperArchiveTree",
+for name in ("SetResidentPaperArchiveCollaboration", "ListPaperArchives", "CreatePaperArchive", "GetPaperArchiveTree",
              "CreatePaperArchiveFolder", "PlacePaperInArchive", "SetPaperFavorite"):
     HANDLERS[name] = archive_operation

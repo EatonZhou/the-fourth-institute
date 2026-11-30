@@ -688,6 +688,10 @@
     "RegisterPaper": {
       "a": "@free"
     },
+    "SetResidentPaperArchiveCollaboration": {
+      "a": "@admin",
+      "r": "@portal"
+    },
     "ListPaperArchives": {
       "a": "@free"
     },

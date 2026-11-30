@@ -182,7 +182,7 @@ def list_library(params: dict | None = None, *, actor: str = "") -> dict:
         options = {"year": str(params.get("year") or "").strip(),
                    "analysis": str(params.get("analysis") or "").strip().lower()}
         if str(params.get("favorite") or "").strip().lower() in {"1", "true", "yes", "on"}:
-            options["ids"] = paper_favorites.favorite_ids(actor, params.get("archive", ""))
+            options["ids"] = paper_favorites.favorite_ids(actor, params.get("archive", ""), owner=params.get("owner"))
         rows = resource_index_paper_rows(
             actor=actor, options=options,
             offset=_paper_library_page_number(params.get("offset"), 0, 2**63 - 1),
@@ -197,7 +197,7 @@ def list_library(params: dict | None = None, *, actor: str = "") -> dict:
     selected = None
     if favorites_only:
         archive = params.get("archive") or ""
-        selected = set(paper_favorites.favorite_ids(actor, archive) if archive or rows_only else favorites)
+        selected = set(paper_favorites.favorite_ids(actor, archive, owner=params.get("owner")) if archive or rows_only or params.get("owner") else favorites)
     # The full response still describes the whole authorized library; rich
     # counts/facets use metadata only. A keyword page needs no full catalog.
     papers = resource_index_papers(actor=actor) if not (keyword and (rows_only or matches_only)) else []
@@ -348,7 +348,7 @@ def api_docs() -> dict:
             {"method": "GET", "path": "/paper/api/highlights?id=&document=", "purpose": "Read the authenticated actor's highlights for one visible Paper and PDF fingerprint."},
             {"method": "POST", "path": "/paper/api/highlights", "purpose": "Save personal highlights with {paper_id, document, operation:add, highlight:{id,text,rects:[{page,x,y,width,height}]}} or delete with operation:delete and id. Coordinates are page-relative 0–1; each request checks Paper read access."},
             {"method": "GET", "path": "/paper/api/library", "purpose": "List visible papers, filters, folder tree, workflow metadata, and the current actor's favorite_ids. favorite=1 intersects favorites with other filters."},
-            {"method": "GET", "path": "/paper/api/archives", "purpose": "List personal archives with membership for an optional paper_id."},
+            {"method": "GET", "path": "/paper/api/archives", "purpose": "List archives with optional paper_id membership. Authenticated Residents can pass owner (user ID) to the archive endpoints and favorite-filtered library to manage that user’s named archives. Omit owner for personal use."},
             {"method": "POST", "path": "/paper/api/archives", "purpose": "Create a named personal archive with {name}."},
             {"method": "GET", "path": "/paper/api/archive-tree", "purpose": "List folders and paper placements for your named archive (?archive=...). Unplaced archive members are at root."},
             {"method": "POST", "path": "/paper/api/archive-folder", "purpose": "Create a folder with {archive, name, parent_id}; empty parent_id selects the root."},

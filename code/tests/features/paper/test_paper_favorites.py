@@ -89,6 +89,8 @@ def test_library_favorite_filter_intersects_current_visibility_and_search_withou
     ]
     visible = Mock(return_value=papers)
     monkeypatch.setattr(paper_library, "resource_index_papers", visible)
+    monkeypatch.setattr(paper_library, "resource_index_keyword_candidates",
+                        lambda *, actor, params, favorite_ids: [p for p in papers if p["id"] in favorite_ids and params["q"] in p["title"]])
     result = paper_library.list_library({"favorite": "1", "q": "Attention", "year": "2026", "compact": "1"}, actor="alice")
     visible.assert_called_with(actor="alice")
     assert [item["id"] for item in result["papers"]] == [PAPER]
@@ -182,3 +184,29 @@ def test_named_archive_nested_placements(resources):
     paper_favorites.set_favorite("alice", PAPER, False, "Reading")
     assert paper_favorites.favorite_ids("alice", "Reading") == []
     assert paper_favorites.archive_tree("alice", "Reading") == {"folders": [parent, child], "placements": {}}
+
+
+def test_resident_maintains_existing_named_archives_as_actual_caller(resources, monkeypatch):
+    resident = "resident_123456789abc"
+    for owner in ("alice", "bob"):
+        paper_favorites.create_archive(owner, "Research")
+    paper_favorites.set_favorite("alice", PAPER, True)
+    with pytest.raises(PermissionError):
+        paper_favorites.archive_tree(resident, "Research", owner="alice")
+    paper_favorites.set_resident_collaboration("admin", True)
+    assert paper_favorites.archives(resident, owner="alice") == [{"name": "Research", "saved": False}]
+    f = paper_favorites.create_folder(resident, "Research", "", "Systems", owner="alice")
+    paper_favorites.place_paper(resident, "Research", PAPER, f["id"], owner="alice")
+    resources.assert_called_with(PAPER, actor=resident)
+    assert paper_favorites.favorite_ids("alice", "Research") == [PAPER]
+    assert not paper_favorites.favorite_ids("bob", "Research")
+    assert paper_favorites.archive_tree("alice", "Research")["placements"] == {PAPER: f["id"]}
+    monkeypatch.setattr("management_portal.features.paper.search.resource_index_papers_by_ids",
+                        lambda ids, *, actor: [])
+    assert not paper_favorites.archive_tree(resident, "Research", owner="alice")["placements"]
+    for actor, archive in [(resident, ""), ("bob", "Research")]:
+        with pytest.raises(PermissionError):
+            paper_favorites.set_favorite(actor, PAPER, False, archive, owner="alice")
+    paper_favorites.set_favorite(resident, PAPER, False, "Research", owner="alice")
+    assert paper_favorites.favorite_ids("alice") == [PAPER]
+    assert not paper_favorites.favorite_ids("alice", "Research")

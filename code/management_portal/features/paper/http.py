@@ -159,7 +159,7 @@ class PaperHttp:
 
     def favorite(self, request, payload, actor):
         return self.respond(request, 200, paper_favorites.set_favorite(
-            actor, payload.get("paper_id"), payload.get("favorite"), payload.get("archive", ""),
+            actor, payload.get("paper_id"), payload.get("favorite"), payload.get("archive", ""), owner=payload.get("owner"),
         ))
 
     def bibtex_export(self, request, payload, actor):
@@ -367,19 +367,19 @@ def routes(portal):
         ("POST", "research/chats/retry", backend(paper_chat_research, "retry_chat")),
         ("POST", "research/chats/rename", backend(paper_chat_research, "rename_chat")),
         ("GET", "archives", get(lambda request, qs, actor: http.respond(request, 200, {
-            "archives": paper_favorites.archives(actor, http._query_params(qs).get("paper_id", "")),
+            "archives": paper_favorites.archives(actor, http._query_params(qs).get("paper_id", ""), owner=http._query_params(qs).get("owner")),
         }))),
         ("POST", "archives", http.personal_post_route(lambda request, payload, actor: http.respond(
-            request, 200, paper_favorites.create_archive(actor, payload.get("name")),
+            request, 200, paper_favorites.create_archive(actor, payload.get("name"), owner=payload.get("owner")),
         ))),
         ("GET", "archive-tree", get(lambda request, qs, actor: http.respond(
-            request, 200, paper_favorites.archive_tree(actor, http._query_params(qs).get("archive")),
+            request, 200, paper_favorites.archive_tree(actor, http._query_params(qs).get("archive"), owner=http._query_params(qs).get("owner")),
         ))),
         ("POST", "archive-folder", http.personal_post_route(lambda request, payload, actor: http.respond(
-            request, 200, paper_favorites.create_folder(actor, payload.get("archive"), payload.get("parent_id", ""), payload.get("name")),
+            request, 200, paper_favorites.create_folder(actor, payload.get("archive"), payload.get("parent_id", ""), payload.get("name"), owner=payload.get("owner")),
         ))),
         ("POST", "archive-placement", http.personal_post_route(lambda request, payload, actor: http.respond(
-            request, 200, paper_favorites.place_paper(actor, payload.get("archive"), payload.get("paper_id"), payload.get("folder_id")),
+            request, 200, paper_favorites.place_paper(actor, payload.get("archive"), payload.get("paper_id"), payload.get("folder_id"), owner=payload.get("owner")),
         ))),
         ("GET", "library", get(http.library)),
         ("POST", "library/sync", http.personal_post_route(lambda request, payload, actor:
