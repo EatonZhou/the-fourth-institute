@@ -1288,7 +1288,12 @@ class ClaudeCodeDaemon:
     it as a ``ClaudeTurn``, a compaction as a ``ClaudeCompaction``.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        session_handle_resolver: Callable[[dict[str, Any]], Awaitable[SessionHandle]] | None = None,
+    ) -> None:
+        self.session_handle_resolver = self._handle_for if session_handle_resolver is None else session_handle_resolver
         self.max_loaded_sessions = max(1, int(configuration().option('PORTAL_CLAUDE_CODE_MAX_LOADED_SESSIONS')))
         self.idle_seconds = max(60, int(configuration().option('PORTAL_CLAUDE_CODE_IDLE_SECONDS')))
         self.default_profile = configuration().option('PORTAL_CLAUDE_CODE_PROVIDER_PROFILE').strip()
@@ -1486,7 +1491,7 @@ class ClaudeCodeDaemon:
         emit: Callable[[dict[str, Any]], Awaitable[None]],
     ) -> dict[str, Any]:
         prompt, media, blocks = await self._turn_prompt(params)
-        handle = await self._handle_for(params)
+        handle = await self.session_handle_resolver(params)
         turn_id = str(params.get("turn_id") or f"claude_turn_{os.urandom(8).hex()}")
         async with handle.lock:
             if params.get("mcp_servers") and not handle.mcp_startup_observed:
@@ -1635,7 +1640,7 @@ class ClaudeCodeDaemon:
         if handle is None or handle.invalidated:
             # Compaction does not depend on the turn's tools or instructions,
             # so a live CLI is kept whatever it was started with.
-            handle = await self._handle_for(params)
+            handle = await self.session_handle_resolver(params)
         if handle.session_id and handle.session_id != session_id:
             raise ValueError("Claude session identity changed")
         compaction_id = f"compact:{params.get('request_id') or uuid.uuid4().hex}"

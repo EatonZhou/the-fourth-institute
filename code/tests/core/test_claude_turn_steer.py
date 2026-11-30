@@ -71,7 +71,7 @@ async def _run(cli: _Cli, steer_text: str = "The fruit is BANANA."):
         events.append(event)
 
     params = {"session_key": "resident:test", "turn_id": "turn-1", "prompt": "run sleep, then name the fruit"}
-    with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+    with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
         turn = asyncio.create_task(daemon.run_turn(params, emit))
         await _wait_written(cli, 1)
         steered = await daemon.steer({
@@ -159,7 +159,7 @@ def test_steering_closes_when_the_answer_arrives() -> None:
             if event.get("method") == "turn/completed":
                 seen.append(await daemon.steer({"session_key": "resident:test", "turn_id": "turn-1", "text": "late"}))
 
-        with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+        with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
             result = await daemon.run_turn({"session_key": "resident:test", "turn_id": "turn-1", "prompt": "p"}, emit)
         return result, seen, cli
 

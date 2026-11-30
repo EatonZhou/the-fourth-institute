@@ -139,7 +139,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
             return {}
 
         with (
-            mock.patch.object(daemon, "_handle_for", get_handle),
+            mock.patch.object(daemon, "session_handle_resolver", get_handle),
             mock.patch.object(daemon_module.ClaudeTurn, "run", run),
         ):
             tasks = [
@@ -213,7 +213,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
             replacement_events.append(event)
 
         params = {"session_key": "resident:test", "turn_id": "same-turn", "prompt": "test"}
-        with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+        with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
             first = asyncio.create_task(daemon.run_turn(
                 {**params, "_tool_dispatch": first_tool}, disconnected_emit,
             ))
@@ -427,7 +427,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
         handle = daemon_module.SessionHandle(key="resident:test", signature=(), client=client, session_id="native")
         daemon._sessions[handle.key] = handle
         params = {"session_key": handle.key, "turn_id": "same-turn", "prompt": "test"}
-        with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+        with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
             task = asyncio.create_task(daemon.run_turn(params, mock.AsyncMock()))
             await started.wait()
             await daemon.interrupt({"session_key": handle.key, "turn_id": "same-turn", "session_id": "native"})
@@ -570,7 +570,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
                 async def emit(event):
                     events.append(event)
 
-                with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+                with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
                     result = await daemon.run_turn({
                         "session_key": "resident:main", "turn_id": "turn-lost", "prompt": "the original prompt",
                         "continue_prompt": "continue", "config_dir": config_dir,
@@ -631,7 +631,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
         async def emit(event):
             events.append(event)
 
-        with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+        with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
             result = await daemon.run_turn(
                 {
                     "session_key": "resident:main",
@@ -703,7 +703,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
         async def emit(event):
             events.append(event)
 
-        with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+        with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
             await daemon.run_turn({"session_key": handle.key, "prompt": "hello", "turn_id": "turn-1"}, emit)
 
         completed = project()
@@ -762,7 +762,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
         async def emit(event):
             events.append(event)
 
-        with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+        with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
             result = await daemon.run_turn(
                 {"session_key": "resident:main", "prompt": "hello", "turn_id": "turn-sub"}, emit,
             )
@@ -853,7 +853,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
             async def emit(event):
                 events.append(event)
 
-            with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+            with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
                 result = await daemon.run_turn({"session_key": "resident:main", "prompt": "hello", "turn_id": turn_id}, emit)
             emitted.extend(events)
             progress.extend(event["params"]["item"]["run"] for event in events if event.get("method") == "subagent/progress")
@@ -975,7 +975,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
                 async def emit(event):
                     events.append(event)
 
-                with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)), \
+                with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)), \
                         mock.patch.object(daemon_module, "BACKGROUND_SETTLE_SECONDS", 0.05):
                     result = await asyncio.wait_for(daemon.run_turn(
                         {"session_key": "resident:main", "prompt": "hello", "turn_id": "turn-1"}, emit), 5)
@@ -1043,7 +1043,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
         async def emit(event):
             events.append(event)
 
-        with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)), \
+        with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)), \
                 mock.patch.object(daemon_module, "BACKGROUND_SETTLE_SECONDS", 2.0):
             outcome = await asyncio.wait_for(daemon.run_turn(
                 {"session_key": "resident:main", "prompt": "hello", "turn_id": "turn-1"}, emit), 5)
@@ -1079,7 +1079,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
         async def emit(_event):
             pass
 
-        with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)), \
+        with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)), \
                 mock.patch.object(daemon_module, "BACKGROUND_SETTLE_SECONDS", 0.05):
             result = await asyncio.wait_for(daemon.run_turn(
                 {"session_key": "resident:main", "prompt": "hello", "turn_id": "turn-1"}, emit), 5)
@@ -1118,7 +1118,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
         async def emit(event):
             events.append(event)
 
-        with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+        with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
             turn = asyncio.create_task(daemon.run_turn(
                 {"session_key": "resident:main", "prompt": "hello", "turn_id": "turn-1"}, emit))
             await asyncio.wait_for(waiting.wait(), 5)
@@ -1202,7 +1202,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
         async def emit(event):
             events.append(event)
 
-        with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+        with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
             turn = asyncio.create_task(daemon.run_turn(
                 {"session_key": "resident:main", "prompt": "hello", "turn_id": "turn-1"}, emit))
             await asyncio.wait_for(progressed.wait(), 5)

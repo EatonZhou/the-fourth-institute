@@ -62,12 +62,11 @@ class ClaudeImageInputTest(unittest.IsolatedAsyncioTestCase):
                 yield daemon_module.ResultMessage(subtype='success', duration_ms=1, duration_api_ms=1,
                     is_error=False, num_turns=1, session_id='native-session', result='seen')
 
-        daemon = daemon_module.ClaudeCodeDaemon()
         handle = daemon_module.SessionHandle(key='test', signature=(), client=Client(), session_id='native-session')
+        daemon = daemon_module.ClaudeCodeDaemon(session_handle_resolver=mock.AsyncMock(return_value=handle))
         profile = {'id': 'native', 'provider': 'claude', 'kind': 'subscription_login',
                    'default_model': 'claude-opus-5-5', 'models': [{'id': 'claude-opus-5-5', 'enabled': True}]}
-        with mock.patch.object(daemon_module, '_provider_profile', return_value=profile), \
-                mock.patch.object(daemon, '_handle_for', mock.AsyncMock(return_value=handle)):
+        with mock.patch.object(daemon_module, '_provider_profile', return_value=profile):
             events = mock.AsyncMock()
             await daemon._run_turn_once({'prompt': '', 'input_media': [self.image], 'turn_id': 'image'}, events)
             await daemon._run_turn_once({'prompt': 'Follow up', 'turn_id': 'followup'}, events)
@@ -77,11 +76,11 @@ class ClaudeImageInputTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_text_only_route_rejects_images_without_opening_a_session(self):
         """纯文本路由收到图片时直接报错，不打开会话"""
-        daemon = daemon_module.ClaudeCodeDaemon()
+        open_session = mock.AsyncMock()
+        daemon = daemon_module.ClaudeCodeDaemon(session_handle_resolver=open_session)
         profile = {'id': 'text', 'provider': 'deepseek', 'kind': 'openai_compatible_chat',
                    'default_model': 'text', 'models': [{'id': 'text', 'enabled': True}]}
-        with mock.patch.object(daemon_module, '_provider_profile', return_value=profile), \
-                mock.patch.object(daemon, '_handle_for', mock.AsyncMock()) as open_session:
+        with mock.patch.object(daemon_module, '_provider_profile', return_value=profile):
             with self.assertRaisesRegex(ValueError, 'does not support images'):
                 await daemon._run_turn_once({'prompt': 'hi', 'input_media': [self.image]}, mock.AsyncMock())
             open_session.assert_not_called()

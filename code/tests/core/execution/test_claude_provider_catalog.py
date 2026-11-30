@@ -213,7 +213,7 @@ class NativeClaudeDaemonTest(unittest.IsolatedAsyncioTestCase):
 
         daemon = daemon_module.ClaudeCodeDaemon()
         handle = daemon_module.SessionHandle(key="key", signature=(), client=Client())
-        with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+        with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
             result = await daemon._run_turn_once({"prompt": "hi", "turn_id": "turn", "provider_profile": "one",
                                                   "config_dir": "/account"}, mock.AsyncMock())
         self.assertEqual(result["response"], "OK")
@@ -246,7 +246,7 @@ class NativeClaudeDaemonTest(unittest.IsolatedAsyncioTestCase):
                 async def emit(event):
                     events.append(event)
 
-                with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+                with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
                     if has_result:
                         result = await daemon._run_turn_once({"prompt": "hello", "turn_id": "turn-a"}, emit)
                         self.assertEqual(result["response"], "final answer")
@@ -289,7 +289,7 @@ class NativeClaudeDaemonTest(unittest.IsolatedAsyncioTestCase):
                 events = []
                 async def emit(event):
                     events.append(event)
-                with mock.patch.object(daemon, "_handle_for", mock.AsyncMock(return_value=handle)):
+                with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
                     result = await daemon._run_turn_once({"prompt": "hello", "turn_id": "turn"}, emit)
                 items = [e["params"]["item"] for e in events if e.get("method") == "item/completed"]
                 self.assertEqual([(i["phase"], i["text"]) for i in items], [
