@@ -6,16 +6,17 @@ window.PortalChatWorkspaceMessageViewport ??= (() => {
   // the Workspace root from its creation; destroyMessageViewport stops that and
   // drops a pending restore.
   const DEPENDENCIES = Object.freeze([
-    "els", "messageInstanceSelector", "messageNodeKey", "messageViewportAtTail", "root", "state",
+    "els", "messageInstanceSelector", "messageNodeKey", "messageViewportAtTail", "root",
   ]);
 
   function createMessageViewport(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalChatWorkspaceMessageViewport is missing: ${missing.join(", ")}`);
     const {
-      els, messageInstanceSelector, messageNodeKey, messageViewportAtTail, root, state,
+      els, messageInstanceSelector, messageNodeKey, messageViewportAtTail, root,
     } = dependencies;
 
+    let followingTail = true;
     let messageScrollGesturePending = false;
     let messageScrollPointerActive = false;
     let messageScrollTouchActive = false;
@@ -25,9 +26,14 @@ window.PortalChatWorkspaceMessageViewport ??= (() => {
       && els.messages.getClientRects().length
     );
     const syncMessageScrollMode = () => {
-      els.messages?.classList.toggle("is-following-tail", state.messageTailFollowIntent);
-      els.messages?.classList.toggle("is-reading-history", !state.messageTailFollowIntent);
+      els.messages?.classList.toggle("is-following-tail", followingTail);
+      els.messages?.classList.toggle("is-reading-history", !followingTail);
     };
+    const setFollowing = value => {
+      followingTail = value;
+      syncMessageScrollMode();
+    };
+    const updateFollow = () => setFollowing(messageViewportAtTail(els.messages));
     syncMessageScrollMode();
     // Another conversation starts with no scroll gesture in progress.
     const resetMessageScrollGesture = () => {
@@ -64,10 +70,9 @@ window.PortalChatWorkspaceMessageViewport ??= (() => {
       // A user scroll supersedes the viewport captured before a panel layout.
       // Otherwise its delayed restoration can snap a new reading position back.
       dropPendingWorkbenchViewport();
-      state.messageTailFollowIntent = messageViewportAtTail(els.messages);
+      updateFollow();
       workbenchAnchorKey = "";
       if (!messageScrollPointerActive && !messageScrollTouchActive) messageScrollGesturePending = false;
-      syncMessageScrollMode();
     };
     let workbenchAnchorKey = "";
     let pendingWorkbenchViewport = null;
@@ -86,7 +91,7 @@ window.PortalChatWorkspaceMessageViewport ??= (() => {
     };
     const captureWorkbenchViewport = () => {
       if (!messageViewportMeasurable()) return null;
-      if (state.messageTailFollowIntent) {
+      if (followingTail) {
         workbenchAnchorKey = "";
         return { followTail: true, scrollTop: els.messages.scrollTop };
       }
@@ -114,7 +119,7 @@ window.PortalChatWorkspaceMessageViewport ??= (() => {
         ? (viewportBox.top - anchorBox.top) / anchorBox.height
         : null;
       return {
-        followTail: state.messageTailFollowIntent,
+        followTail: followingTail,
         scrollTop: els.messages.scrollTop,
         anchor,
         anchorKey: messageNodeKey(anchor),
@@ -129,10 +134,10 @@ window.PortalChatWorkspaceMessageViewport ??= (() => {
       // history-scope change has since changed the authoritative tail-following
       // intent.
       const previous = pendingWorkbenchViewport;
-      if (previous?.followTail === state.messageTailFollowIntent) return;
+      if (previous?.followTail === followingTail) return;
       pendingWorkbenchViewport = {
         ...(captureWorkbenchViewport() || {
-          followTail: state.messageTailFollowIntent,
+          followTail: followingTail,
           scrollTop: previous ? previous.scrollTop : 0,
           anchor: null,
           anchorKey: "",
@@ -189,10 +194,10 @@ window.PortalChatWorkspaceMessageViewport ??= (() => {
     // After the window resizes, a reader following the tail stays at it.
     const followTailAfterResize = () => {
       window.cancelAnimationFrame(windowResizeFollowFrame);
-      if (!state.messageTailFollowIntent) return;
+      if (!followingTail) return;
       windowResizeFollowFrame = window.requestAnimationFrame(() => {
         windowResizeFollowFrame = 0;
-        if (state.messageTailFollowIntent && messageViewportMeasurable()) {
+        if (followingTail && messageViewportMeasurable()) {
           els.messages.scrollTop = els.messages.scrollHeight;
         }
       });
@@ -227,7 +232,7 @@ window.PortalChatWorkspaceMessageViewport ??= (() => {
     root.addEventListener("portal:workbench-resize", handleWorkbenchResize);
 
     return Object.freeze({
-      messageViewportMeasurable, syncMessageScrollMode, resetMessageScrollGesture,
+      messageViewportMeasurable, isFollowing: () => followingTail, setFollowing, updateFollow, resetMessageScrollGesture,
       captureReadingPosition: captureWorkbenchViewport,
       restoreReadingPosition: restoreWorkbenchViewport,
       prepareMessageNavigation: () => {

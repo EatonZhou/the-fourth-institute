@@ -20,7 +20,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
     "options", "patchSubagentLive", "preserveRuntimeDisclosureState", "reconcileMessageList",
     "rememberSubagentPlaces", "requestWorkspacePreview", "requireImageEditor", "resetMessageScrollGesture",
     "restoreDraftScope", "revealFinishedSubagents", "runtimeStreamHtml", "state",
-    "syncHistory", "syncMessageScrollMode",
+    "syncHistory", "groups", "isFollowing", "setFollowing",
   ]);
 
   function createMessageDrawing(dependencies) {
@@ -36,8 +36,22 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
       options, patchSubagentLive, preserveRuntimeDisclosureState, reconcileMessageList,
       rememberSubagentPlaces, requestWorkspacePreview, requireImageEditor, resetMessageScrollGesture,
       restoreDraftScope, revealFinishedSubagents, runtimeStreamHtml, state,
-      syncHistory, syncMessageScrollMode,
+      syncHistory, groups, isFollowing, setFollowing,
     } = dependencies;
+
+    let items = [];
+    let byKey = new Map();
+    let itemSignatures = [];
+    let renderContext = { signature: "", renderers: [] };
+    let projectionKey;
+    let renderSettings = {};
+    let renderedScope = null;
+    const projection = Object.freeze({
+      get items() { return items; },
+      get options() { return renderSettings; },
+      get: key => byKey.get(key),
+      has: key => byKey.has(key),
+    });
 
     // An image from a message opens in the image editor; what the reader saves
     // there joins the composer as an attachment.
@@ -80,7 +94,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
     // Shared by message bodies and transient navigation previews: opening a
     // reference must keep the same Workspace target and current host callbacks.
     const bindMessageReferences = root => {
-      const renderOptions = state.messageRenderOptions;
+      const renderOptions = renderSettings;
       bindAttachmentRefs(root, {
         previewUrlForPath: renderOptions.previewUrlForPath || options.previewUrlForPath,
         onOpen: (kind, path, node) => openMessageAttachment(renderOptions, kind, path, node),
@@ -125,9 +139,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
         runtimeLive: undefined,
         runtimePhase: undefined,
         force: undefined,
-        collapsedAgentGroups: [...state.collapsedAgentGroups].sort(),
-        collapsedWorkGroups: [...state.collapsedWorkGroups].sort(),
-        expandedAgentGroups: [...state.expandedAgentGroups].sort(),
+        groupRevision: groups.revision,
       }),
       renderers: [
         renderOptions.renderMarkdown || options.renderMarkdown,
@@ -154,30 +166,30 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
     const MESSAGE_LIST_TAIL_KEYS = [...RUNTIME_ROW_KEYS, "__scroll_anchor__"];
     // A message's rows: its own and the block shown after it.
     const messageRowKeys = items => items.flatMap(item => [messageInstanceKey(item), messageAfterKey(messageInstanceKey(item))]);
-    // A partial render draws state.messages[start, end) and replaces the rows
+    // A partial render draws items[start, end) and replaces the rows
     // named by replacedKeys; the rows around them stay. Older messages loaded
     // above the shown ones are drawn with the shown rows they change.
     const prependedMessageRange = (previousMessages, foldChanges) => {
-      const prependedCount = state.messages.length - previousMessages.length;
+      const prependedCount = items.length - previousMessages.length;
       let end = prependedCount;
       // Loading the first history page introduces a boundary on the existing facade message.
-      if (state.messages[prependedCount - 1]?.family_history && !state.messages[prependedCount]?.family_history) {
-        end = Math.min(state.messages.length, prependedCount + 1);
+      if (items[prependedCount - 1]?.family_history && !items[prependedCount]?.family_history) {
+        end = Math.min(items.length, prependedCount + 1);
       }
       // Older pages may move a work's header past intervening requests.
-      const nextWorkGroups = familyWorkGroups(state.messages);
+      const nextWorkGroups = familyWorkGroups(items);
       for (const [id, work] of familyWorkGroups(previousMessages)) {
         if (nextWorkGroups.get(id)?.headKey === work.headKey) continue;
-        const oldHeadIndex = state.messages.findIndex(item => messageRenderKey(item) === work.headKey);
+        const oldHeadIndex = items.findIndex(item => messageRenderKey(item) === work.headKey);
         end = Math.max(end, oldHeadIndex + 1);
       }
       for (const key of foldChanges) {
-        const index = state.messages.findIndex(item => messageRenderKey(item) === key);
+        const index = items.findIndex(item => messageRenderKey(item) === key);
         end = Math.max(end, index + 1);
       }
       // A prepend may join the first retained reply group or change the
       // compact headers of its first human burst. Stop at a role boundary.
-      while (end < state.messages.length && messageRole(state.messages[end]) === messageRole(state.messages[end - 1])) {
+      while (end < items.length && messageRole(items[end]) === messageRole(items[end - 1])) {
         end += 1;
       }
       return {
@@ -193,22 +205,22 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
       let start = 0;
       while (start < sharedLength && previousSignatures[start] === signatures[start]) start += 1;
       for (const key of foldChanges) {
-        const index = state.messages.findIndex(item => messageRenderKey(item) === key);
+        const index = items.findIndex(item => messageRenderKey(item) === key);
         if (index >= 0) start = Math.min(start, index);
       }
       // Editing or removing a group's tail changes its preceding members'
       // disclosure state too. Preserve only the prefix outside that group.
       if (
-        messageRole(state.messages[start]) === "agent"
+        messageRole(items[start]) === "agent"
         || messageRole(previousMessages[start]) === "agent"
-        || start === state.messages.length
+        || start === items.length
       ) {
-        while (start > 0 && messageRole(state.messages[start - 1]) === "agent") start -= 1;
+        while (start > 0 && messageRole(items[start - 1]) === "agent") start -= 1;
       }
       if (!start) return null;
       return {
         start,
-        end: state.messages.length,
+        end: items.length,
         replacedKeys: [...messageRowKeys(previousMessages.slice(start)), ...MESSAGE_LIST_TAIL_KEYS],
       };
     };
@@ -216,29 +228,29 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
     // One new message at the end is drawn with the reply group or human burst
     // it joins; false when the list must be drawn by setMessages instead.
     const appendMessage = message => {
-      const previous = state.messages;
+      const previous = items;
       const list = els.messages?.firstElementChild;
-      if (!message?.id || state.messageByKey.has(String(message.id))
+      if (!message?.id || byKey.has(String(message.id))
         || !previous.length || !list?.classList.contains("messageList")
-        || state.messageScrollScope !== String(historyScope() || "")
+        || renderedScope !== String(historyScope() || "")
         || (state.runtimeLive && messageRole(message) !== "agent")) return false;
       let start = previous.length - 1;
       while (start > 0 && messageRole(previous[start - 1]) === messageRole(previous[start])) start -= 1;
       const first = list.querySelector(messageInstanceSelector(messageInstanceKey(previous[start])));
       if (!first) return false;
       const prefixNode = first.previousElementSibling;
-      const wasFollowing = state.messageTailFollowIntent;
-      state.messages = [...previous, message];
-      state.contract = { ...state.contract, messages: state.messages };
+      const wasFollowing = isFollowing();
+      items = [...previous, message];
+      state.contract = { ...state.contract, messages: items };
       syncHistory();
-      state.messageItemSignatures.push(JSON.stringify(message));
-      state.messageByKey.set(messageIdentity(message), message);
+      itemSignatures.push(JSON.stringify(message));
+      byKey.set(messageIdentity(message), message);
       // The same fold rules as a whole render; the rows kept above the redrawn
       // ones change in place.
-      folds.show(folds.update(state.messages, { runtimeLive: state.runtimeLive }));
+      folds.show(folds.update(items, { runtimeLive: state.runtimeLive }));
       currentConversationSearch()?.update(true);
-      const renderOptions = state.messageRenderOptions;
-      const html = messageListHtml(state.messages.slice(start), {
+      const renderOptions = renderSettings;
+      const html = messageListHtml(items.slice(start), {
         ...options, ...renderOptions,
         chatResidentId: contractResidentId(),
         inheritance: null,
@@ -247,12 +259,10 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
         runtimeLive: state.runtimeLive,
         runtimePhase: state.runtimePhase,
         autoCollapseAgentGroups: renderOptions.autoCollapseAgentGroups === true,
-        collapsedAgentGroups: state.collapsedAgentGroups,
-        collapsedWorkGroups: state.collapsedWorkGroups,
-        expandedAgentGroups: state.expandedAgentGroups,
+        ...groups.renderOptions(),
         foldView: folds.render,
         messageIndexOffset: start,
-        allMessages: state.messages,
+        allMessages: items,
       });
       const changed = reconcileMessageList(els.messages, html, {
         currentStartNode: first,
@@ -266,72 +276,72 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
 
     const setMessages = (messages, renderOptions = {}) => {
       const readingPosition = captureReadingPosition();
-      const previousMessages = state.messages;
-      const previousSignatures = state.messageItemSignatures;
-      const previousContext = state.messageRenderContext;
+      const previousMessages = items;
+      const previousSignatures = itemSignatures;
+      const previousContext = renderContext;
       const previousRuntime = messageRuntimeSignature();
       const previousScrollHeight = Number(els.messages?.scrollHeight || 0);
       const previousScrollTop = Number(els.messages?.scrollTop || 0);
       const previousDraftScope = String(draftScope() || "");
       const nextScope = String(historyScope() || "");
-      const scopeChanged = state.messageScrollScope === null || state.messageScrollScope !== nextScope;
-      state.messageScrollScope = nextScope;
+      const scopeChanged = renderedScope === null || renderedScope !== nextScope;
+      if (scopeChanged) groups.reset();
+      renderedScope = nextScope;
       if (nextScope && previousDraftScope !== nextScope) restoreDraftScope(nextScope, { force: true });
       // Each message keeps its signature, which the next draw compares.
-      state.messages = Array.isArray(messages) ? messages : [];
+      items = Array.isArray(messages) ? messages : [];
       // The projection owner reuses this array only when message dependencies
       // are unchanged. Runtime and controls still update below.
       const signatures = renderOptions.messageProjectionKey
-        && renderOptions.messageProjectionKey === state.messageProjectionKey
-        && state.messages === previousMessages ? previousSignatures
-        : state.messages.map(item => JSON.stringify(item));
-      state.messageProjectionKey = renderOptions.messageProjectionKey;
-      state.messageItemSignatures = signatures;
+        && renderOptions.messageProjectionKey === projectionKey
+        && items === previousMessages ? previousSignatures
+        : items.map(item => JSON.stringify(item));
+      projectionKey = renderOptions.messageProjectionKey;
+      itemSignatures = signatures;
       state.runtimeDetails = Array.isArray(renderOptions.runtimeDetails) ? renderOptions.runtimeDetails : [];
       state.runtimeLive = !!renderOptions.runtimeLive;
       state.runtimePhase = String(renderOptions.runtimePhase || "");
       const runtimeChanged = messageRuntimeSignature() !== previousRuntime;
-      state.messageRenderOptions = { ...renderOptions };
+      renderSettings = { ...renderOptions };
       syncHistory(nextScope);
-      const foldChanges = folds.update(state.messages, { runtimeLive: state.runtimeLive });
+      const foldChanges = folds.update(items, { runtimeLive: state.runtimeLive });
       const context = messageRenderContext(renderOptions);
       const messagesUnchanged = previousSignatures.length === signatures.length
         && previousSignatures.every((signature, index) => signature === signatures[index]);
       const contextUnchanged = sameMessageRenderContext(previousContext, context);
       currentConversationSearch()?.update(!messagesUnchanged);
-      if (messagesUnchanged && contextUnchanged && !renderOptions.force && !foldChanges.length) {
+      if (!scopeChanged && messagesUnchanged && contextUnchanged && !renderOptions.force && !foldChanges.length) {
         // Nothing to draw but perhaps the live runtime, which setRuntime patches.
         if (runtimeChanged) setRuntime(state.runtimeDetails, state.runtimeLive, renderOptions);
         return;
       }
       // The messages shown before are all still there, below older ones loaded above.
-      const prependedCount = state.messages.length - previousMessages.length;
+      const prependedCount = items.length - previousMessages.length;
       const prependOnly = prependedCount > 0
         && previousSignatures.every((signature, index) => signature === signatures[index + prependedCount]);
       // Rows already shown may stay when they were drawn in the same context.
       const rowsReusable = !renderOptions.force && !scopeChanged
-        && previousMessages.length > 0 && state.messages.length > 0 && contextUnchanged
+        && previousMessages.length > 0 && items.length > 0 && contextUnchanged
         && els.messages.firstElementChild?.classList.contains("messageList");
-      state.messageRenderContext = context;
-      const renderedStream = normalizeMessageStream(state.messages, { ...options, ...renderOptions });
-      state.messageByKey = new Map(renderedStream.messages.map((item) => [
+      renderContext = context;
+      const renderedStream = normalizeMessageStream(items, { ...options, ...renderOptions });
+      byKey = new Map(renderedStream.messages.map((item) => [
         messageIdentity(item),
         item,
       ]));
       if (scopeChanged) {
         // Another conversation opens at its newest message.
-        state.messageTailFollowIntent = true;
+        setFollowing(true);
         resetMessageScrollGesture();
-        syncMessageScrollMode();
       }
-      const followTail = state.messageTailFollowIntent;
+      const followTail = isFollowing();
       // Drawing only the older messages leaves the tail as it was, so a
       // changed live runtime draws from the first changed message instead.
       const range = !rowsReusable ? null
         : prependOnly && !runtimeChanged ? prependedMessageRange(previousMessages, foldChanges)
         : changedMessageRange(previousMessages, previousSignatures, signatures, foldChanges);
       rememberSubagentPlaces(els.messages);
-      const messageHtml = messageListHtml(state.messages, {
+      const messageHtml = messageListHtml(items, {
         ...options,
         ...renderOptions,
         chatResidentId: contractResidentId(),
@@ -340,15 +350,13 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
         runtimeLive: state.runtimeLive,
         runtimePhase: state.runtimePhase,
         autoCollapseAgentGroups: renderOptions.autoCollapseAgentGroups === true,
-        collapsedAgentGroups: state.collapsedAgentGroups,
-        collapsedWorkGroups: state.collapsedWorkGroups,
-        expandedAgentGroups: state.expandedAgentGroups,
+        ...groups.renderOptions(),
         foldView: folds.render,
         renderStartIndex: range ? range.start : 0,
-        renderEndIndex: range ? range.end : state.messages.length,
+        renderEndIndex: range ? range.end : items.length,
       });
       const reconciled = reconcileMessageList(els.messages, messageHtml, range ? {
-        prefixKey: range.start > 0 ? messageInstanceKey(state.messages[range.start - 1]) : "",
+        prefixKey: range.start > 0 ? messageInstanceKey(items[range.start - 1]) : "",
         replacedKeys: range.replacedKeys,
       } : {});
       // Only new/replaced message subtrees need binding and measurement. The
@@ -368,8 +376,8 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
     };
 
     // Draw the list again from the current messages and live runtime.
-    const redrawMessages = () => setMessages(state.messages, {
-      ...state.messageRenderOptions,
+    const redrawMessages = () => setMessages(items, {
+      ...renderSettings,
       runtimeDetails: state.runtimeDetails,
       runtimeLive: state.runtimeLive,
       runtimePhase: state.runtimePhase,
@@ -382,7 +390,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
       state.runtimeDetails = Array.isArray(details) ? details : [];
       state.runtimeLive = !!live;
       state.runtimePhase = String(renderOptions.runtimePhase ?? state.runtimePhase ?? "");
-      state.messageRenderOptions = { ...state.messageRenderOptions, ...renderOptions };
+      renderSettings = { ...renderSettings, ...renderOptions };
       const list = els.messages?.firstElementChild;
       // An empty Chat has no list to patch. setMessages would find the
       // runtime it was just given unchanged, so it is told to draw.
@@ -394,7 +402,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
       template.innerHTML = runtimeStreamHtml(
         state.runtimeDetails,
         state.runtimeLive,
-        { ...options, ...state.messageRenderOptions, messages: state.messages },
+        { ...options, ...renderSettings, messages: items },
       );
       const nextByKey = new Map(
         [...template.content.children].map(node => [String(node.dataset.messageKey || ""), node]),
@@ -423,9 +431,9 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
       });
       revealFinishedSubagents(els.messages, options.onSubagentFinished);
       // A turn that starts or ends changes which messages start expanded.
-      if (folds.needsUpdate(state.messages, { runtimeLive: state.runtimeLive })) {
-        setMessages(state.messages, {
-          ...state.messageRenderOptions,
+      if (folds.needsUpdate(items, { runtimeLive: state.runtimeLive })) {
+        setMessages(items, {
+          ...renderSettings,
           runtimeDetails: state.runtimeDetails,
           runtimeLive: state.runtimeLive,
           runtimePhase: state.runtimePhase,
@@ -433,7 +441,7 @@ window.PortalChatWorkspaceMessageDrawing ??= (() => {
       }
     };
 
-    return { appendMessage, setMessages, setRuntime, redrawMessages, bindMessageReferences };
+    return { projection, appendMessage, setMessages, setRuntime, redrawMessages, bindMessageReferences };
   }
 
   return Object.freeze({ createMessageDrawing, dependencies: DEPENDENCIES });

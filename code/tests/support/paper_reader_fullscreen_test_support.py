@@ -54,6 +54,9 @@ window.PortalI18n={t:(s,p={})=>s.replace(/\{(\w+)\}/g,(_,k)=>p[k]??'{'+k+'}'),me
 window.PortalI18n.text=window.PortalI18n.html;
 window.readerChat={width:()=>320,mount:()=>()=>{},addSelection:()=>{},answers:()=>[]};
 </script><script src="/static/portal_ui_primitives.js"></script><script src="/static/portal_workbench.js"></script><script src="/static/paper_artifact_presentation.js"></script>'''
+    workbench_scripts = json.loads((root / 'management_portal/script_groups.json').read_text())['portal-workbench']
+    bootstrap = bootstrap.replace('<script src="/static/portal_workbench.js"></script>', ''.join(
+        f'<script src="{source}"></script>' for source in workbench_scripts))
     (bundle / 'paper.pdf').write_bytes((root/'tests/fixtures/paper-synthetic-means.pdf').read_bytes())
     from management_portal.resources.directory.registrations import register_owned
     second = tmp_path / 'second'; second.mkdir()
@@ -76,9 +79,11 @@ window.readerChat={width:()=>320,mount:()=>()=>{},addSelection:()=>{},answers:()
                 self.send_response(200); self.send_header('Content-Type', 'text/html'); self.end_headers()
                 self.wfile.write((bootstrap + '''<script type="module">import {openReader} from '/static/paper_fullscreen_reader.js';
 window.signals=[];window.openDocument=(embedded=false)=>{window.host=openReader({chat:window.readerChat,container:embedded?()=>document.getElementById('readerSlot'):undefined,paper:''' + json.dumps({'id': paper, 'title': 'Synthetic', 'pdf_url': '/original.pdf'}) + ''',principal:'reader_one',onReady:s=>signals.push({paperId:s.paperId,fingerprint:s.fingerprint}),onClose:()=>window.readerClosed=true});};window.ready=true;</script><div id="readerSlot" style="width:700px;height:600px"></div>''').encode()); return
-            if parsed.path in ('/static/paper_fullscreen_reader.js', '/static/paper_reader.js', '/static/paper_personal.js', '/static/paper_detail.js', '/static/portal_ui_primitives.js', '/static/portal_workbench.js', '/static/paper_library_view.js', '/static/paper_artifact_presentation.js'):
+            if parsed.path in workbench_scripts or parsed.path in ('/static/paper_fullscreen_reader.js', '/static/paper_reader.js', '/static/paper_personal.js', '/static/paper_detail.js', '/static/portal_ui_primitives.js', '/static/portal_workbench.js', '/static/paper_library_view.js', '/static/paper_artifact_presentation.js'):
                 self.send_response(200); self.send_header('Content-Type','text/javascript'); self.end_headers()
-                self.wfile.write((root/'management_portal'/parsed.path.lstrip('/')).read_bytes()); return
+                name = Path(parsed.path).name
+                static = root / 'management_portal' / ('features/paper/static' if name.startswith('paper_') else 'static')
+                self.wfile.write((static / name).read_bytes()); return
             for d in definitions:
                 if d.matches(self.command, parsed.path, 'dual-auth') or d.matches(self.command, parsed.path, 'protected'):
                     if d.phase == 'protected' and not http_auth._check_session(self): self.send_error(401); return

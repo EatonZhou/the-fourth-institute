@@ -116,6 +116,44 @@ const styles = ['portal_themes.css', 'portal_design_system.css', 'portal_compone
       fs.mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true });
       await page.screenshot({ path: path.join(process.env.SCREENSHOT_DIR, 'reading-folds-native.png') });
     }
+    await page.evaluate(() => {
+      for (const [id, view] of Object.entries(workspaces)) {
+        view.setMessages([message('same', 1), message(id, 2)]);
+      }
+    });
+    const group = id => page.locator('#' + id + ' [data-portal-agent-group-toggle]').first();
+    await group('first').click();
+    assert.equal(await group('first').getAttribute('aria-expanded'), 'false');
+    assert.equal(await group('second').getAttribute('aria-expanded'), 'true');
+    await page.evaluate(() => {
+      workspaces.second.followLatest();
+      workspaces.first.restoreReadingPosition({ followTail: false, scrollTop: 0 });
+    });
+    assert.deepEqual(await page.evaluate(() => Object.values(workspaces).map(view => ({
+      follows: view.els.messages.classList.contains('is-following-tail'),
+      keys: view.messages().map(item => item.id),
+    }))), [{ follows: false, keys: ['same', 'first'] }, { follows: true, keys: ['same', 'second'] }]);
+    await page.evaluate(() => {
+      mount('first');
+      workspaces.first.setMessages([message('same', 1), message('fresh', 2)]);
+    });
+    assert.equal(await group('first').getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('#first .is-following-tail').count(), 1);
+    assert.deepEqual(await page.evaluate(() => workspaces.second.messages().map(item => item.id)), ['same', 'second']);
+    await page.evaluate(() => {
+      for (const view of Object.values(workspaces)) {
+        view.setMessages(['head','tail'].map((id, n) => ({
+          ...message(id, n), family_reply: {request_message_id:'work',resident_id:'reader'}
+        })));
+      }
+    });
+    const work = id => page.locator('#' + id + ' [data-portal-work-group-toggle="work"]');
+    await work('first').click();
+    assert.equal(await work('first').getAttribute('aria-expanded'), 'false');
+    assert.equal(await work('second').getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.evaluate(() => workspaces.first.revealMessage('tail')), true);
+    assert.equal(await work('first').getAttribute('aria-expanded'), 'true');
+    console.log('PASS independent message lists, group choices and tail intent across panels and remount');
     assert.deepEqual(errors, []);
     await page.evaluate(() => { workspaces.first.destroy(); workspaces.second.destroy(); });
     console.log('PASS real ResizeObserver remeasures the view without discarding the reader choice; no page errors');

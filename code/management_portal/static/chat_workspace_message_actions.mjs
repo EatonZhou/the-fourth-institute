@@ -10,8 +10,37 @@ export default (() => {
   const DEPENDENCIES = Object.freeze([
     "bindMessageSubmenus", "closeMessageSubmenus", "consecutiveAgentGroups", "currentController", "els",
     "messageCopyText", "messageRenderKey", "messageRole", "options", "redrawMessages", "residentHandoffCards",
-    "state", "toggleMessageFold",
+    "projection", "groups", "state", "toggleMessageFold",
   ]);
+
+  function createMessageGroups() {
+    const collapsedWork = new Set();
+    const collapsedAgents = new Set();
+    const expandedAgents = new Set();
+    let revision = 0;
+    function toggle(choices, id) {
+      if (choices.has(id)) choices.delete(id);
+      else choices.add(id);
+      revision++;
+    }
+    return {
+      reset() {
+        collapsedWork.clear();
+        collapsedAgents.clear();
+        expandedAgents.clear();
+        revision++;
+      },
+      toggleWork: id => toggle(collapsedWork, id),
+      toggleAgent: (id, autoCollapse) => toggle(autoCollapse ? expandedAgents : collapsedAgents, id),
+      workCollapsed: id => collapsedWork.has(id),
+      get revision() { return revision; },
+      renderOptions: () => ({
+        collapsedWorkGroups: new Set(collapsedWork),
+        collapsedAgentGroups: new Set(collapsedAgents),
+        expandedAgentGroups: new Set(expandedAgents),
+      }),
+    };
+  }
 
   function createMessageActions(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
@@ -19,7 +48,7 @@ export default (() => {
     const {
       bindMessageSubmenus, closeMessageSubmenus, consecutiveAgentGroups, currentController, els,
       messageCopyText, messageRenderKey, messageRole, options, redrawMessages, residentHandoffCards,
-      state, toggleMessageFold,
+      projection, groups, state, toggleMessageFold,
     } = dependencies;
 
     // One menu is open at a time. It opens out in the page, so its clicks are
@@ -88,8 +117,7 @@ export default (() => {
 
     const toggleWorkGroup = toggle => {
       const groupId = toggle.dataset.portalWorkGroupToggle;
-      if (state.collapsedWorkGroups.has(groupId)) state.collapsedWorkGroups.delete(groupId);
-      else state.collapsedWorkGroups.add(groupId);
+      groups.toggleWork(groupId);
       redrawMessages();
       els.messages.querySelector(`[data-portal-work-group-toggle="${CSS.escape(groupId)}"]`)?.focus({ preventScroll: true });
     };
@@ -97,11 +125,7 @@ export default (() => {
     const toggleAgentGroup = toggle => {
       const groupId = String(toggle.dataset.portalAgentGroupToggle || "").trim();
       if (!groupId) return;
-      const choices = state.messageRenderOptions?.autoCollapseAgentGroups === true
-        ? state.expandedAgentGroups
-        : state.collapsedAgentGroups;
-      if (choices.has(groupId)) choices.delete(groupId);
-      else choices.add(groupId);
+      groups.toggleAgent(groupId, projection.options.autoCollapseAgentGroups === true);
       redrawMessages();
     };
     const openMessageLink = button => {
@@ -147,7 +171,7 @@ export default (() => {
       const menu = button.closest("[data-portal-message-menu]");
       const article = button.closest("[data-message-key]");
       const key = String(menu?.dataset.portalMessageKey || article?.dataset.messageAfterOf || article?.dataset.messageKey || "");
-      const item = state.messageByKey.get(key);
+      const item = projection.get(key);
       const action = String(button.dataset.portalMessageAction || "");
       if (menu) closeMessageMenu();
       if (action === 'round-follow') { currentController().toggleRoundFollow(key); return; }
@@ -159,7 +183,7 @@ export default (() => {
         askHandoffResident(button, item);
         return;
       }
-      const handler = state.messageRenderOptions?.onMessageAction || options.onMessageAction;
+      const handler = projection.options?.onMessageAction || options.onMessageAction;
       if (handler && item && action) {
         Promise.resolve(handler({ action, key, item, button, workspace: currentController() }))
           .catch(error => options.onError?.(error));
@@ -169,17 +193,17 @@ export default (() => {
     const copyMessages = button => {
       const menu = button.closest("[data-portal-message-menu]");
       const key = String(menu?.dataset.portalMessageKey || "");
-      const item = state.messageByKey.get(key);
+      const item = projection.get(key);
       if (!item) return;
       let items = [item];
       if (button.dataset.portalMessageCopyScope === "replies") {
         if (messageRole(item) !== "agent") return;
-        const index = state.messages.findIndex(message => messageRenderKey(message) === key);
-        const group = consecutiveAgentGroups(state.messages).get(index);
-        if (group) items = state.messages.slice(group.start, group.end + 1);
+        const index = projection.items.findIndex(message => messageRenderKey(message) === key);
+        const group = consecutiveAgentGroups(projection.items).get(index);
+        if (group) items = projection.items.slice(group.start, group.end + 1);
       }
       const format = button.dataset.portalMessageCopy === "markdown" ? "markdown" : "text";
-      const valueResolver = state.messageRenderOptions?.messageCopyValue || options.messageCopyValue;
+      const valueResolver = projection.options?.messageCopyValue || options.messageCopyValue;
       Promise.all(items.map(item => {
         const key = messageRenderKey(item);
         const article = els.messages.querySelector(`[data-message-key="${CSS.escape(key)}"]`);
@@ -268,7 +292,7 @@ export default (() => {
         if (bounds.top > event.clientY) {
           if (previous?.matches(".messageItem[data-message-key]")
             && row.matches(".messageItem[data-message-key]")
-            && state.messageByKey.has(row.dataset.messageKey)) {
+            && projection.has(row.dataset.messageKey)) {
             const before = previous.getBoundingClientRect();
             if (event.clientY >= before.bottom && event.clientX >= before.left && event.clientX <= before.right) return previous;
           }
@@ -308,7 +332,7 @@ export default (() => {
         article = messageAtGap(event.target, event);
       }
       const key = article && els.messages.contains(article) ? article.dataset.messageKey : "";
-      const menu = key && state.messageByKey.has(key)
+      const menu = key && projection.has(key)
         ? article.querySelector("[data-portal-message-menu]")
           || (openMessageMenu?.dataset.portalMessageKey === key ? openMessageMenu : null)
         : null;
@@ -336,5 +360,5 @@ export default (() => {
     return { destroyMessageActions };
   }
 
-  return Object.freeze({ createMessageActions, dependencies: DEPENDENCIES });
+  return Object.freeze({ createMessageGroups, createMessageActions, dependencies: DEPENDENCIES });
 })();

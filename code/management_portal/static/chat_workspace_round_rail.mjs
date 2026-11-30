@@ -33,7 +33,7 @@ export default (() => {
     const today = new Date().toDateString() === date.toDateString();
     return new Intl.DateTimeFormat(undefined, { ...(today ? {} : { month: 'numeric', day: 'numeric' }), hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
   }
-  function create({ root, viewport, state, scope, keyFor, roleFor, reveal, scrollTo, loadOlder, revalidate,
+  function create({ root, viewport, projection, scope, keyFor, roleFor, reveal, scrollTo, loadOlder, revalidate,
     previewText, renderPreview, bindPreview, releasePreview }) {
     // This owner projects already accepted requests onto measured message rows.
     // It never derives work state from the workspace's global runtime/busy flag.
@@ -89,11 +89,11 @@ export default (() => {
     const human = item => roleFor(item) === 'human' && !item.local_delivery && !item.pending
       && (!item.origin?.sender?.kind || item.origin.sender.kind === 'user');
     const requestFor = key => {
-      const item = state.messageByKey.get(String(key));
+      const item = projection.get(String(key));
       if (!item) return '';
       if (human(item)) return keyFor(item);
       const request = item.family_reply?.request_message_id || item.reply_to_message_id;
-      const source = state.messages.find(candidate => human(candidate) && (candidate.message_id || keyFor(candidate)) === request);
+      const source = projection.items.find(candidate => human(candidate) && (candidate.message_id || keyFor(candidate)) === request);
       return source ? keyFor(source) : '';
     };
     function resetScope() {
@@ -254,7 +254,7 @@ export default (() => {
       }
     }
     function paintHistory() {
-      const history = state.messageRenderOptions?.history;
+      const history = projection.options?.history;
       const busy = !!historyRequest || !!history?.loading;
       older.setAttribute('aria-busy', String(busy));
       older.setAttribute('aria-disabled', String(busy || !history?.can_load_older));
@@ -262,10 +262,10 @@ export default (() => {
     }
     async function requestOlder() {
       resetScope();
-      if (historyRequest || state.messageRenderOptions?.history?.loading) return;
+      if (historyRequest || projection.options?.history?.loading) return;
       cancelPress(); closePreview();
       historyNotice.classList.remove('is-directory');
-      if (!state.messageRenderOptions?.history?.can_load_older) {
+      if (!projection.options?.history?.can_load_older) {
         historyNotice.textContent = t('没有更早消息'); return;
       }
       const request = { scope: scopeKey() }; historyRequest = request;
@@ -276,7 +276,7 @@ export default (() => {
         // viewport alone preserves its reading anchor when the page arrives.
         await loadOlder();
         if (current()) {
-          historyNotice.textContent = t(state.messageRenderOptions?.history?.can_load_older ? '已加载更早消息' : '没有更早消息');
+          historyNotice.textContent = t(projection.options?.history?.can_load_older ? '已加载更早消息' : '没有更早消息');
           invalidate();
         }
       } catch (error) {
@@ -400,7 +400,7 @@ export default (() => {
       const elements = [...viewport.querySelectorAll('.messageList > [data-message-key]')];
       const liveRows = new Set(elements);
       for (const node of observedRows) if (!liveRows.has(node)) { resize.unobserve(node); observedRows.delete(node); }
-      const humanRows = state.messages.filter(human);
+      const humanRows = projection.items.filter(human);
       const keys = new Set([...humanRows, ...search].map(keyFor));
       coords = new Map();
       for (const node of elements) {
@@ -438,7 +438,7 @@ export default (() => {
     }
     function paintStatus() {
       bindings.forEach((row, node) => {
-        row.item = state.messageByKey.get(row.key) || row.item;
+        row.item = projection.get(row.key) || row.item;
         const status = statusFor(row.item);
         node.classList.toggle('is-running', status === 'running');
         node.classList.toggle('is-queued', status === 'queued');

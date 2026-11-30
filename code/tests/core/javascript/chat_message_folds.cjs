@@ -289,7 +289,7 @@ try {
       toggle(id('c3')).click();
       add(workspace, messages, [human(id('c4')), agent(id('c5'))]);
       assert.equal(fold(id('c3')), 'collapsed', `${via}: the reader's own choice wins`);
-      const shown = workspace.state.messages;
+      const shown = workspace.messages();
       workspace.setMessages([]);
       workspace.setMessages(shown);
       assert.equal(fold(id('c3')), 'collapsed', `${via}: and is still the choice when the row is drawn again`);

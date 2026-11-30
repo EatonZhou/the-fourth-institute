@@ -9,7 +9,7 @@ window.PortalChatWorkspaceMessageHistory ??= (() => {
   // the host's onError, or else to a toast.
   const DEPENDENCIES = Object.freeze([
     "bindResourceChips", "composerQuoteHtml", "currentController", "els", "draftScope", "historyScope", "inheritanceCardHtml", "prepareMessageNavigation",
-    "messageRenderKey", "messageQuoteExcerpt", "messageQuotable", "messageRole", "contractResidentId", "messageViewportAtTail", "options", "state", "syncMessageScrollMode", "toggleMessageFold",
+    "messageRenderKey", "messageQuoteExcerpt", "messageQuotable", "messageRole", "contractResidentId", "isFollowing", "options", "projection", "groups", "updateFollow", "toggleMessageFold",
   ]);
 
   function createMessageHistory(dependencies) {
@@ -17,7 +17,7 @@ window.PortalChatWorkspaceMessageHistory ??= (() => {
     if (missing.length) throw new Error(`PortalChatWorkspaceMessageHistory is missing: ${missing.join(", ")}`);
     const {
       bindResourceChips, composerQuoteHtml, currentController, els, draftScope, historyScope, inheritanceCardHtml, prepareMessageNavigation,
-      messageRenderKey, messageQuoteExcerpt, messageQuotable, messageRole, contractResidentId, messageViewportAtTail, options, state, syncMessageScrollMode, toggleMessageFold,
+      messageRenderKey, messageQuoteExcerpt, messageQuotable, messageRole, contractResidentId, isFollowing, options, projection, groups, updateFollow, toggleMessageFold,
     } = dependencies;
 
     let destroyed = false;
@@ -42,15 +42,15 @@ window.PortalChatWorkspaceMessageHistory ??= (() => {
       const find = () => els.messages.querySelector(`.messageList > [data-message-key="${CSS.escape(key)}"]`);
       let row = find();
       while (!row) {
-        if (!options.onLoadOlder || !state.messageRenderOptions?.history?.can_load_older) break;
-        const before = `${state.messages.length}:${messageRenderKey(state.messages[0] || {})}`;
+        if (!options.onLoadOlder || !projection.options?.history?.can_load_older) break;
+        const before = `${projection.items.length}:${messageRenderKey(projection.items[0] || {})}`;
         await options.onLoadOlder(currentController());
         await new Promise(resolve => window.requestAnimationFrame(resolve));
         if (destroyed || historyScope() !== scope || revision !== revealRevision) return false;
         row = find();
-        if (!row && before === `${state.messages.length}:${messageRenderKey(state.messages[0] || {})}`) break;
+        if (!row && before === `${projection.items.length}:${messageRenderKey(projection.items[0] || {})}`) break;
       }
-      if (row?.dataset.workGroupId && state.collapsedWorkGroups.has(row.dataset.workGroupId)) {
+      if (row?.dataset.workGroupId && groups.workCollapsed(row.dataset.workGroupId)) {
         els.messages.querySelector(`[data-portal-work-group-toggle="${CSS.escape(row.dataset.workGroupId)}"]`)?.click();
         row = find();
       }
@@ -68,8 +68,7 @@ window.PortalChatWorkspaceMessageHistory ??= (() => {
       const box = row.getBoundingClientRect();
       const view = els.messages.getBoundingClientRect();
       els.messages.scrollTop += box.top - view.top - (alignStart ? 12 : Math.max(12, (view.height - box.height) / 2));
-      state.messageTailFollowIntent = messageViewportAtTail(els.messages);
-      syncMessageScrollMode();
+      updateFollow();
       row.classList.remove("messageQuoteTarget");
       void row.offsetWidth;
       row.classList.add("messageQuoteTarget");
@@ -83,7 +82,7 @@ window.PortalChatWorkspaceMessageHistory ??= (() => {
     const navigateUserMessage = direction => {
       if (destroyed || !els.messages) return;
       const rows = Array.from(els.messages.querySelectorAll('.messageList > [data-message-key]')).filter(row => {
-        const item = state.messageByKey.get(row.dataset.messageKey);
+        const item = projection.get(row.dataset.messageKey);
         const sender = item?.origin?.sender?.kind;
         return item && messageRole(item) === "human" && (!sender || sender === "user");
       });
@@ -93,7 +92,7 @@ window.PortalChatWorkspaceMessageHistory ??= (() => {
         ? rows.findIndex(row => row.dataset.messageKey === userMessageCursor.key) : -1;
       let target;
       if (cursor >= 0) target = rows[cursor + direction];
-      else if (state.messageTailFollowIntent) target = direction < 0 ? rows.at(-1) : null;
+      else if (isFollowing()) target = direction < 0 ? rows.at(-1) : null;
       else {
         const top = els.messages.getBoundingClientRect().top + 12;
         const visibleRows = rows.filter(row => row.getClientRects().length);
@@ -128,13 +127,13 @@ window.PortalChatWorkspaceMessageHistory ??= (() => {
     const renderInheritanceCard = () => {
       const node = els.messages?.querySelector('.messageList > [data-message-key="__inheritance__"]');
       if (!node) return;
-      const renderOptions = { ...options, ...state.messageRenderOptions };
+      const renderOptions = { ...options, ...projection.options };
       const template = document.createElement("template");
       template.innerHTML = inheritanceCardHtml(renderOptions.inheritance, inheritanceViewFor(renderOptions.inheritance), renderOptions).trim();
       if (template.content.firstElementChild) node.replaceWith(template.content.firstElementChild);
     };
     const toggleInheritedSummary = async () => {
-      const view = inheritanceViewFor(state.messageRenderOptions?.inheritance);
+      const view = inheritanceViewFor(projection.options?.inheritance);
       if (!view) return;
       view.expanded = !view.expanded;
       const load = view.expanded && !["loading", "ready"].includes(view.status) && options.onLoadInheritedContext;
@@ -193,7 +192,7 @@ window.PortalChatWorkspaceMessageHistory ??= (() => {
     };
     // Quoting and pinning resolve the exact same message, never a reply group or turn.
     const messageQuoteTarget = key => {
-      const item = state.messageByKey.get(String(key));
+      const item = projection.get(String(key));
       if (!item || !messageQuotable(item)) return null;
       return { message_id: String(item.message_id),
         author_id: String(item.origin?.sender?.id || item.author_id
@@ -210,7 +209,7 @@ window.PortalChatWorkspaceMessageHistory ??= (() => {
         : [...pins, target]);
     };
     const isMessagePinned = key => {
-      const item = state.messageByKey.get(String(key));
+      const item = projection.get(String(key));
       return !!item && readPins().some(pin => pin.message_id === String(item.message_id || item.id || ""));
     };
     const onPinClick = event => {

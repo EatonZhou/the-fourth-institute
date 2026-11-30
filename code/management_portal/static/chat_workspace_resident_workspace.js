@@ -199,7 +199,7 @@ window.PortalChatWorkspaceResidentWorkspace ??= (() => {
       }
 
       forwardSelectionGroup(key) {
-        const items = Array.isArray(this.state.messages) ? this.state.messages : [];
+        const items = this.messages();
         const index = items.findIndex((item, itemIndex) => this.messageKey(item, itemIndex, items) === key);
         if (index < 0 || messageRole(items[index]) !== "human") return [key];
         let lastAgentKey = "";
@@ -227,7 +227,7 @@ window.PortalChatWorkspaceResidentWorkspace ??= (() => {
       }
 
       startForwardSelection(key) {
-        if (!this.forwardEnabled || !this.state.messages?.some(item => this.messageKey(item) === key && !item.pending)) return;
+        if (!this.forwardEnabled || !this.messages().some(item => this.messageKey(item) === key && !item.pending)) return;
         this.forwardSelecting = true;
         this.toggleForwardSelection(key, true);
       }
@@ -248,7 +248,7 @@ window.PortalChatWorkspaceResidentWorkspace ??= (() => {
       }
 
       rerenderForwardSelection() {
-        this.controller?.setMessages?.(this.state.messages || [], this.state.messageRenderOptions || {});
+        this.controller?.setMessages?.(this.messages(), this.controller?.messageOptions() || {});
         this.refreshForwardControls();
       }
 
@@ -273,7 +273,7 @@ window.PortalChatWorkspaceResidentWorkspace ??= (() => {
       }
 
       selectedForwardMessages() {
-        const items = Array.isArray(this.state.messages) ? this.state.messages : [];
+        const items = this.messages();
         return items.map((item, index) => ({ item, index, key: this.messageKey(item, index, items) }))
           .filter(entry => this.forwardSelected.has(entry.key))
           .map(entry => ({
@@ -281,7 +281,7 @@ window.PortalChatWorkspaceResidentWorkspace ??= (() => {
             resident_id: String(this.residentTarget?.resident_id || ""),
             message_id: String(entry.item?.message_id || entry.item?.id || ""),
             role: messageRole(entry.item),
-            author: messageTitle(entry.item, entry.index, this.state.messageRenderOptions || {}),
+            author: messageTitle(entry.item, entry.index, this.controller?.messageOptions() || {}),
             content: String(entry.item?.content || ""),
             created_at: entry.item?.created_at || "",
           }))

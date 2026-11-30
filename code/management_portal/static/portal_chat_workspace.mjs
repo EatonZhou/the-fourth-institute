@@ -388,7 +388,6 @@ export default (function () {
     const state = {
       attachments: [],
       refs: normalizeRefs(options.refsSelection || {}),
-      messages: [],
       runtimeDetails: [],
       runtimeLive: false,
       runtimePhase: "",
@@ -399,19 +398,10 @@ export default (function () {
       composer: {},
       composerSignature: "",
       composerQueueSignature: "",
-      messageItemSignatures: [],
-      messageRenderContext: { signature: "", renderers: [] },
-      messageRenderOptions: {},
-      collapsedAgentGroups: new Set(),
-      collapsedWorkGroups: new Set(),
-      expandedAgentGroups: new Set(),
       recentFileSignatures: new Map(),
       composerInputFocused: false,
       composerImeActive: false,
       updateRevision: "",
-      messageByKey: new Map(),
-      messageScrollScope: null,
-      messageTailFollowIntent: true,
       subtitle: String(options.subtitle || ""),
       subtitleParts: normalizeWorkspaceSubtitleParts(options.subtitleParts),
       statusNotice: "",
@@ -684,23 +674,19 @@ export default (function () {
     els.status?.addEventListener("dblclick", handleSubtitleCopy);
 
     const {
-      messageViewportMeasurable, syncMessageScrollMode, resetMessageScrollGesture, prepareMessageNavigation, followTailAfterResize,
+      messageViewportMeasurable, isFollowing, setFollowing, updateFollow, resetMessageScrollGesture, prepareMessageNavigation, followTailAfterResize,
       captureReadingPosition, restoreReadingPosition,
       destroyMessageViewport,
     } = PortalChatWorkspaceMessageViewport.createMessageViewport({
-      els, messageInstanceSelector, messageNodeKey, messageViewportAtTail, root, state,
+      els, messageInstanceSelector, messageNodeKey, messageViewportAtTail, root,
     });
 
     const folds = PortalChatWorkspaceMessageFolds.createMessageFolds({
       minimumLines: MESSAGE_FOLD_MIN_LINES, applyFold: applyMessageFold,
       view: foldPolicy.createView(),
       viewport: {
-        element: els.messages, isFollowing: () => state.messageTailFollowIntent,
-        measurable: messageViewportMeasurable,
-        updateFollow: () => {
-          state.messageTailFollowIntent = messageViewportAtTail(els.messages);
-          syncMessageScrollMode();
-        },
+        element: els.messages, isFollowing,
+        measurable: messageViewportMeasurable, updateFollow,
       },
     });
     const markComposerInputActivity = (activity = {}) => {
@@ -775,19 +761,35 @@ export default (function () {
       state, withoutAttachmentReconcile,
     });
 
+    const groups = PortalChatWorkspaceMessageActions.createMessageGroups();
+    const { projection, appendMessage, setMessages, setRuntime, redrawMessages, bindMessageReferences } = PortalChatWorkspaceMessageDrawing
+      .createMessageDrawing({
+        draftScope,
+        addFiles, bindAttachmentRefs, bindLinkPreview, bindMessageAvatars, bindResourceChips, bindResponseSourcePaths,
+        contractResidentId, currentController: () => controller, currentConversationSearch: () => conversationSearch,
+        els, familyWorkGroups, historyScope, inheritanceViewFor: (...args) => inheritanceViewFor(...args), folds, messageAfterKey,
+        messageIdentity, messageInstanceKey, messageInstanceSelector, messageListHtml,
+        messageRenderKey, messageRole, messageViewportMeasurable, normalizeMessageStream, openImagePreview, options,
+        patchSubagentLive, preserveRuntimeDisclosureState, reconcileMessageList, rememberSubagentPlaces,
+        requestWorkspacePreview, requireImageEditor, resetMessageScrollGesture,
+        captureReadingPosition, restoreReadingPosition,
+        restoreDraftScope: (...args) => restoreDraftScope(...args), revealFinishedSubagents, runtimeStreamHtml,
+        state, syncHistory: (...args) => syncHistory(...args), groups, isFollowing, setFollowing,
+      });
+
     const {
       revealMessage, cancelMessageNavigation, navigateUserMessage, inheritanceViewFor, composerQuote, renderComposerQuote, setQuote, clearQuote, messageQuoteTarget, toggleMessagePin, isMessagePinned, renderPinnedMessages, destroyMessageHistory, restoreQuote,
     } = PortalChatWorkspaceMessageHistory.createMessageHistory({
       draftScope,
       bindResourceChips, composerQuoteHtml, currentController: () => controller, els, historyScope, inheritanceCardHtml, prepareMessageNavigation,
-      messageRenderKey, messageQuoteExcerpt, messageQuotable, messageRole, contractResidentId, messageViewportAtTail, options, state, syncMessageScrollMode, toggleMessageFold: folds.toggle,
+      messageRenderKey, messageQuoteExcerpt, messageQuotable, messageRole, contractResidentId, isFollowing, options, projection, groups, updateFollow, toggleMessageFold: folds.toggle,
     });
     roundRail = PortalChatWorkspaceRoundRail.create({
-      root, viewport: els.messages, state, scope: historyScope, keyFor: messageRenderKey, roleFor: messageRole,
+      root, viewport: els.messages, projection, scope: historyScope, keyFor: messageRenderKey, roleFor: messageRole,
       reveal: revealMessage, loadOlder: () => options.onLoadOlder?.(controller),
       previewText: messagePreviewText,
       renderPreview: item => messagePreviewContent(item, {
-        previewUrlForPath: state.messageRenderOptions.previewUrlForPath || options.previewUrlForPath,
+        previewUrlForPath: projection.options.previewUrlForPath || options.previewUrlForPath,
       }),
       bindPreview: node => bindMessageReferences(node),
       releasePreview: releaseDeferredImages,
@@ -796,8 +798,7 @@ export default (function () {
         cancelMessageNavigation();
         prepareMessageNavigation();
         els.messages.scrollTop = Math.max(0, Math.min(top, els.messages.scrollHeight - els.messages.clientHeight));
-        state.messageTailFollowIntent = messageViewportAtTail(els.messages);
-        syncMessageScrollMode();
+        updateFollow();
       },
     });
 
@@ -805,26 +806,12 @@ export default (function () {
       .createComposerHeight({
         composerResizeEnabled, els, followTailAfterResize, id, options, root, saveActiveDraft, state,
       });
-    const { appendMessage, setMessages, setRuntime, redrawMessages, bindMessageReferences } = PortalChatWorkspaceMessageDrawing
-      .createMessageDrawing({
-        draftScope,
-        addFiles, bindAttachmentRefs, bindLinkPreview, bindMessageAvatars, bindResourceChips, bindResponseSourcePaths,
-        contractResidentId, currentController: () => controller, currentConversationSearch: () => conversationSearch,
-        els, familyWorkGroups, historyScope, inheritanceViewFor, folds, messageAfterKey,
-        messageIdentity, messageInstanceKey, messageInstanceSelector, messageListHtml,
-        messageRenderKey, messageRole, messageViewportMeasurable, normalizeMessageStream, openImagePreview, options,
-        patchSubagentLive, preserveRuntimeDisclosureState, reconcileMessageList, rememberSubagentPlaces,
-        requestWorkspacePreview, requireImageEditor, resetMessageScrollGesture,
-        captureReadingPosition, restoreReadingPosition,
-        restoreDraftScope: (...args) => restoreDraftScope(...args), revealFinishedSubagents, runtimeStreamHtml,
-        state, syncHistory: (...args) => syncHistory(...args), syncMessageScrollMode,
-      });
     const { destroyMessageActions } = PortalChatWorkspaceMessageActions.createMessageActions({
       bindMessageSubmenus, closeMessageSubmenus, consecutiveAgentGroups, currentController: () => controller, els,
       messageCopyText, messageRenderKey, messageRole, options, redrawMessages, residentHandoffCards,
-      state, toggleMessageFold: folds.toggle,
+      state, projection, groups, toggleMessageFold: folds.toggle,
     });
-    const historyPreviewUrl = () => state.messageRenderOptions?.previewUrlForPath || options.previewUrlForPath;
+    const historyPreviewUrl = () => projection.options?.previewUrlForPath || options.previewUrlForPath;
     const history = createInputHistory({
       // The host reads the person's inputs from the server (ListResidentInputHistory or
       // ListChatroomInputHistory); a Chat without that has no input history.
@@ -864,7 +851,7 @@ export default (function () {
           previewUrlForPath: historyPreviewUrl(),
         }));
       history.setQueuedItems(scopeKey, queued.reverse());
-      const ownInputs = (state.messages || []).filter(item => !item.local_delivery && messageAuthoredByViewer(item));
+      const ownInputs = (projection.items || []).filter(item => !item.local_delivery && messageAuthoredByViewer(item));
       const latest = ownInputs.length ? messageIdentity(ownInputs[ownInputs.length - 1]) : "";
       const previous = ownInputMarks.get(scopeKey);
       ownInputMarks.set(scopeKey, latest);
@@ -1176,8 +1163,7 @@ export default (function () {
     const controller = {
       captureReadingPosition,
       restoreReadingPosition(position) {
-        if (position) state.messageTailFollowIntent = position.followTail;
-        syncMessageScrollMode();
+        if (position) setFollowing(position.followTail);
         restoreReadingPosition(position);
       },
       root,
@@ -1196,7 +1182,8 @@ export default (function () {
         return uploadComposerAttachment(id);
       },
       attachments: () => state.attachments.slice(),
-      messages: () => state.messages.slice(),
+      messages: () => projection.items.slice(),
+      messageOptions: () => ({ ...projection.options }),
       roundNavigationTarget: key => roundRail.requestFor(key),
       toggleRoundFollow: key => roundRail.toggle(key),
       isRoundFollowed: key => roundRail.isFollowed(key),
@@ -1363,8 +1350,7 @@ export default (function () {
         renderSubtitle();
       },
       followLatest() {
-        state.messageTailFollowIntent = true;
-        syncMessageScrollMode();
+        setFollowing(true);
         if (messageViewportMeasurable()) {
           els.messages.scrollTop = els.messages.scrollHeight;
         }
@@ -1388,7 +1374,7 @@ export default (function () {
           if (Array.isArray(update.messages) || update.reset === true || update.mode === "reset") {
             const messages = update.reset === true || update.mode === "reset"
               ? incoming
-              : [...state.messages, ...incoming];
+              : [...projection.items, ...incoming];
             controller.setMessages(messages, {
               ...renderOptions,
               runtimeDetails: Array.isArray(runtime.details) ? runtime.details : state.runtimeDetails,
@@ -1585,12 +1571,12 @@ export default (function () {
       }
     };
     conversationSearch = createConversationSearch({
-      root, scope: historyScope, messages: () => state.messages,
+      root, scope: historyScope, messages: () => projection.items,
       onResults: items => roundRail.setSearch(items),
       cancelReveal: cancelMessageNavigation,
-      rendering: () => ({ ...options, ...state.messageRenderOptions }),
+      rendering: () => ({ ...options, ...projection.options }),
       search: options.onSearchMessages,
-      canLoadOlder: () => !!options.onLoadOlder && !!state.messageRenderOptions?.history?.can_load_older,
+      canLoadOlder: () => !!options.onLoadOlder && !!projection.options?.history?.can_load_older,
       loadOlder: () => options.onLoadOlder?.(controller),
       reveal: key => controller.revealMessage(key),
     });
@@ -1948,7 +1934,7 @@ export default (function () {
       const requestId = String(status.request_message_id || "");
       const revision = this.targetRevision;
       if (status.state !== "queued" || !residentId || !messageId || !requestId) return null;
-      const isCurrent = () => revision === this.targetRevision && this.workspace.state.messages.some(message => {
+      const isCurrent = () => revision === this.targetRevision && this.workspace.messages().some(message => {
         const current = message.family_status;
         return current?.request_message_id === requestId && current.state === "queued"
           && current.resident_id === residentId && current.message_id === messageId;
@@ -2066,7 +2052,7 @@ export default (function () {
         if (button && button.dataset.subagentAction !== "detail") return;
         const requestId = request.dataset.familyRequest;
         const toolUseId = liveCard.dataset.subagentLive;
-        const statusForRequest = () => this.workspace.state.messages
+        const statusForRequest = () => this.workspace.messages()
           .find(item => item.family_status?.request_message_id === requestId)?.family_status;
         const residentId = statusForRequest()?.resident_id;
         const scope = residentSessionScope(this.target());
@@ -2721,7 +2707,7 @@ export default (function () {
 
     appendSnapshotMessage(snapshot, update) {
       if (update?.type !== "event" || update.event?.event_type !== "conversation.message.appended"
-        || snapshot.local_submissions?.length || this.workspace.state.messages.some(item => item.local_delivery)
+        || snapshot.local_submissions?.length || this.workspace.messages().some(item => item.local_delivery)
         || snapshot.family_facade || this.conversationView()?.project || !this.detail?.chat_workspace) return false;
       const messages = snapshot.messages;
       const prior = this.detail.messages;
@@ -2735,7 +2721,7 @@ export default (function () {
       if (!this.workspace.appendMessage(projected)) return false;
       this.detail = {
         ...this.detail,
-        messages: this.workspace.state.messages,
+        messages: this.workspace.messages(),
         chat_workspace: this.workspace.contract(),
         snapshot,
       };

@@ -49,7 +49,7 @@ for(const phase of ['current']){
     const viewport=document.createElement('div');viewport.style.cssText='height:240px;overflow:auto';
     viewport.innerHTML='<div class="messageList"><div data-message-key="probe-question" style="height:180px">Synthetic question row</div></div>';root.append(viewport);
     const message={message_id:'probe-question',role:'human',content:'Synthetic question'};
-    window.probeRails.push(PortalChatWorkspaceRoundRail.create({root,viewport,state:{messages:[message],messageByKey:new Map([['probe-question',message]]),messageRenderOptions:{}},scope:()=>place,keyFor:m=>m.message_id,roleFor:m=>m.role,reveal:()=>{},scrollTo:()=>{},loadOlder:()=>{},revalidate:()=>{},previewText:()=>({text:'Synthetic question'})}));
+    window.probeRails.push(PortalChatWorkspaceRoundRail.create({root,viewport,projection:{items:[message],get:key=>key==='probe-question'?message:null,options:{}},scope:()=>place,keyFor:m=>m.message_id,roleFor:m=>m.role,reveal:()=>{},scrollTo:()=>{},loadOlder:()=>{},revalidate:()=>{},previewText:()=>({text:'Synthetic question'})}));
    }
   });
   const inside=page.locator('#rail-inside .chatRoundNode'),outside=page.locator('#rail-outside .chatRoundNode');

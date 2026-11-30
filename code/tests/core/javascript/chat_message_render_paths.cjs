@@ -176,14 +176,14 @@ const conversation = ids => ids.map((id, index) => (index % 2 ? reply(id, index)
     assert.equal(rendered.length, 0);
 
     // A forced render draws everything again.
-    workspace.setMessages(workspace.state.messages, { force: true });
+    workspace.setMessages(workspace.messages(), { force: true });
     await settle();
     assert.equal(!!lastRender('a forced render').incremental, false);
     await assertBound('m8', '/share/files/m8.txt', 'a forced render');
 
     // With a preview URL from the render options an image opens in the editor.
     const previewUrlForPath = file => (file.endsWith('.png') ? `https://chat.fixture.invalid/preview${file}` : '');
-    const withImage = [...workspace.state.messages, reply('m10', 11)];
+    const withImage = [...workspace.messages(), reply('m10', 11)];
     userScrollTo(maxScroll());
     workspace.setMessages(withImage, { previewUrlForPath });
     await settle();

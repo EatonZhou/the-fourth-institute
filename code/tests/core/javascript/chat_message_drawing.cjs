@@ -90,8 +90,8 @@ let freshCount = 0;
 const assertFresh = (workspace, label, contract = null) => {
   const fresh = makeWorkspace(`fresh${freshCount += 1}`);
   if (contract) fresh.applyContract({ ...contract, messages: [] });
-  fresh.setMessages(workspace.state.messages, {
-    ...workspace.state.messageRenderOptions,
+  fresh.setMessages(workspace.messages(), {
+    ...workspace.messageOptions(),
     runtimeDetails: workspace.state.runtimeDetails,
     runtimeLive: workspace.state.runtimeLive,
     runtimePhase: workspace.state.runtimePhase,
@@ -172,7 +172,7 @@ const assertFresh = (workspace, label, contract = null) => {
     newest.setMessages([ask('n1'), answer('n2')]);
     drawn();
     clock = 500;
-    newest.setMessages([answer('n0'), ...newest.state.messages]);
+    newest.setMessages([answer('n0'), ...newest.messages()]);
     assert.deepEqual(drawn(), ['n0', 'n1', 'n2'], 'an older page holding the newest reply renders the reply that was newest');
 
     // A Chat of another Resident or another conversation draws everything.
