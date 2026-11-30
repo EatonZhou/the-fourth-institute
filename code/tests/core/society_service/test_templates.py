@@ -99,6 +99,72 @@ def test_structure_builtins_create_owned_elements(
     assert len(block["elements"]) == components + wires + new_residents
 
 
+def test_fixed_reminder_dispatches_work_finished_through_trigger_path(lineage, monkeypatch):
+    """固定提醒由目标完成事件经有次数上限的触发线进入 Effect。"""
+    from management_portal.society_service import templates
+    from management_portal.society_service.graph import path_observation
+    from management_portal.society_service.lineage import (
+        domain as lineage_domain,
+        primitives as lineage_primitives,
+        program_effect_execution,
+        program_identity,
+    )
+
+    target_id = resident(lineage, "Target")
+    template = next(
+        item for item in templates.list_templates()
+        if item["builtin_key"] == "fixed_reminder"
+    )
+    applied = templates.apply(
+        lineage,
+        template["template_id"],
+        {"kind": "resident", "resident_ids": [target_id]},
+        ACTOR,
+        parameters={"message": "Continue", "max_rounds": 1},
+    )
+    block = next(
+        item for item in graph(lineage)["function_blocks"]
+        if item["id"] == applied["function_block_ids"][0]
+    )
+    elements = {item["key"]: item["id"] for item in block["elements"]}
+    invoked = []
+
+    def execute_effect(_lineage, _plan, effect_id, invocation, _actor, *, host):
+        invoked.append((effect_id, invocation))
+        return {"status": "completed", "effect_id": effect_id, "outputs": {}}
+
+    monkeypatch.setattr(
+        program_effect_execution,
+        "_execute_program_effect_component",
+        execute_effect,
+    )
+    event = lineage_primitives.make_event(
+        "resident.work_finished",
+        subject_resident_id=target_id,
+        payload={"message_id": "msg_fixed_reminder_fixture"},
+        correlation="fixed-reminder-trigger-path",
+    )
+    lineage_domain.dispatch_lineage_program_event(
+        lineage,
+        elements["target_done"],
+        event,
+        ACTOR,
+        cursor="fixed-reminder:target-done",
+    )
+
+    assert len(invoked) == 1
+    assert invoked[0][0] == elements["remind"]
+    trace = path_observation.observe(
+        lineage,
+        {"trigger_path_id": program_identity.event_path_id(lineage, event)},
+    )
+    assert trace["path"]["trigger_path_id"] == program_identity.event_path_id(lineage, event)
+    assert any(
+        step["node_id"] == elements["fire"]
+        for step in trace["steps"]["items"]
+    ), trace["steps"]["items"]
+
+
 @pytest.mark.parametrize("include_envelope", [False, True])
 def test_agent_loop_delivers_reviewer_event_with_component_address(lineage, monkeypatch, include_envelope):
     """agent_loop 模板在目标完成后通知审阅者，消息带来源 Event 地址
