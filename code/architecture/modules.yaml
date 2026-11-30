@@ -7829,9 +7829,9 @@ protocols:
   modules:
   - lineage
   - execution
-  designs:
-  - decision_b1ab45c4b3ec
+  designs: []
   related_designs:
+  - decision_b1ab45c4b3ec
   - decision_6ad0384e020d
   description: Society 保留页面令牌验证、授权范围和 Lineage 输入状态组合；只读 Chat 历史、回复、批量历史及输入历史经签名 RPC 交给 AgentData 属主查询。Execution 仅开放固定的只读方法名，不接受 SQL、写方法或任意属性调用。
   example: ConversationHistory 校验 Resident 身份及分页边界 → 请求 agent_data.chat_read → Execution 在 AgentData 上执行原分页查询并返回原记录 → Society 继续组合其自有输入状态与消息视图。
