@@ -541,6 +541,34 @@ def test_a_member_moved_to_another_lineage_leaves_the_family(lineage, charters):
     assert graph(lineage)["revision"] == before["revision"]
 
 
+@pytest.mark.parametrize("origin", ["external_workflow", "other_family"])
+def test_member_move_rejects_external_workflow_references(lineage, charters, origin):
+    """迁出成员仍拒绝本 Family 之外的工作流引用"""
+    from management_portal.society_service.family.definition import family_elements
+
+    member = resident(lineage, "Moving member")
+    outsider = resident(lineage, "External owner")
+    ok("Familize", {"lineage_id": lineage, "resident_ids": [member]}, key="member-family")
+    if origin == "other_family":
+        other = ok("Familize", {"lineage_id": lineage, "resident_ids": [outsider]}, key="other-family")
+        view = graph(lineage)
+        block = next(b for b in view["function_blocks"] if b["id"] == other["family_id"])
+        source = next(e["id"] for e in family_elements(view, block) if e["key"] == "member_done")
+        wire = create_graph_object(lineage, "wire", {"kind": "watch", "source": source, "target": member})
+    else:
+        wire = _wire(lineage, member, "external-workflow", shared_with=outsider)
+    target = ok("CreateLineage", {"title": "Elsewhere", "project_id": "project_test"}, key="external-target")["lineage_id"]
+    source_before, target_before = graph(lineage), graph(target)
+    refusal = run("MoveLineageObjects", {"lineage_id": lineage, "object_ids": [member],
+                  "target_lineage_id": target, "allow_empty_source": True})
+    assert refusal.status == "failed" and f"wires/{wire}" in refusal.error["message"], refusal.error
+    source_after, target_after = graph(lineage), graph(target)
+    for before, after in ((source_before, source_after), (target_before, target_after)):
+        assert after["revision"] == before["revision"]
+        assert after["function_blocks"] == before["function_blocks"]
+        assert after["program"] == before["program"]
+
+
 def test_a_new_resident_joins_the_family_it_is_made_in(lineage, charters):
     """新 Resident 按创建者和创建位置加入 Family
 

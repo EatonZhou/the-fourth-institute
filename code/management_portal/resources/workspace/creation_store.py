@@ -24,7 +24,7 @@ class WorkspaceCreationStore:
         return row
 
     def materialize(self, *, path, actor, operation_id, contents, initialize, title='', parent_id='', owner_id='',
-                    workspace_dependencies=None, resolve_workspace_dependencies=None):
+                    workspace_dependencies=None, resolve_workspace_dependencies=None, resume_legacy_copy=False):
         """Create a Workspace with explicit lifecycle ownership, self-owned by default.
 
         Initializers populate only Creation's private directory. Their result is
@@ -34,7 +34,7 @@ class WorkspaceCreationStore:
                             title=title, artifact_kind='directory', contents=contents,
                             initialize=initialize, parent_id=parent_id,
                             workspace_dependencies=workspace_dependencies,
-                            resolve_workspace_dependencies=resolve_workspace_dependencies)
+                            resolve_workspace_dependencies=resolve_workspace_dependencies, resume_legacy_copy=resume_legacy_copy)
 
     def abort(self, *, actor, operation_ids):
         """Unregister this attempt's new Workspaces and clean proven artifacts."""
@@ -51,7 +51,7 @@ class WorkspaceCreationStore:
 
     def _create(self, *, path, owner_id, actor, operation_id, title, artifact_kind,
                 contents=None, initialize=None, parent_id='', workspace_dependencies=None,
-                resolve_workspace_dependencies=None):
+                resolve_workspace_dependencies=None, resume_legacy_copy=False):
         if not actor or not operation_id:
             raise ValueError('Workspace creation requires actor and operation ID')
         raw_path = Path(path).expanduser()
@@ -70,6 +70,7 @@ class WorkspaceCreationStore:
             payload['parent_id'] = parent_id
         creation = Creation(workspace_id, actor=actor, operation_id='workspace:' + operation_id,
                             payload=payload, workspace_dependencies=workspace_dependencies)
+        legacy_replay = False
         if resolve_workspace_dependencies is not None:
             from ..creation import _workspace_dependency_document
             if creation.workspace_dependencies is None:
@@ -77,9 +78,12 @@ class WorkspaceCreationStore:
             resolved = resolve_workspace_dependencies(workspace_id, actor=actor,
                 operation_id='workspace:' + operation_id, payload=payload,
                 workspace_ids=creation.workspace_dependencies['workspace_ids'])
-            if resolved is None or _workspace_dependency_document(resolved) != creation.workspace_dependencies:
+            legacy_replay = resume_legacy_copy and resolved is None
+            if not legacy_replay and (
+                resolved is None or _workspace_dependency_document(resolved) != creation.workspace_dependencies
+            ):
                 raise ValueError('Workspace dependency resolver changed the proposed dependencies')
-        with creation.prepare([(target, artifact_kind)]):
+        with creation.prepare([(target, artifact_kind)], legacy_workspace_replay=legacy_replay):
             if creation.completed:
                 return self.workspaces.rows([workspace_id])[workspace_id], creation.artifacts[0].get('result', {})
             if initialize is None and not target.parent.is_dir():

@@ -94,10 +94,11 @@ def _resident_move_plan(
     # migrated or disconnected first.
     owned: set[str] = set()
     if family is not None:
-        from ..family import familize as family_familize, roles as family_roles
+        from ..family import definition as family_definition, familize as family_familize, roles as family_roles
 
         owned = {family["id"]} | {
-            element["id"] for element in family.get("elements") or [] if family_familize.is_generated(element)
+            element["id"] for element in family_definition.family_elements(source, family)
+            if family_familize.is_generated(element)
         }
         for role in family_roles.role_blocks(source, family):
             owned.update(role["role"]["generated"].values())

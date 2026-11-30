@@ -421,11 +421,13 @@ class Creation:
         self.registrations = ResourceRegistrationStore()
         self.lifecycle = LifecycleStore() if current_lifecycle() else None
         self._active = False
+        self._legacy_workspace_replay = False
 
     @contextmanager
-    def prepare(self, artifacts):
+    def prepare(self, artifacts, *, legacy_workspace_replay=False):
         """Persist intent before any filesystem effect; artifacts are (path, kind)."""
         from .directory.registrations import assert_empty_location
+        self._legacy_workspace_replay = legacy_workspace_replay
         self.scope_id = current_lifecycle()
         self.lifecycle = LifecycleStore() if self.scope_id else None
         lease = self.lifecycle.owner_lease(self.scope_id) if self.lifecycle else nullcontext()
@@ -435,6 +437,13 @@ class Creation:
                 self.queue.lock(conn)
                 self._prepare_identity(conn)
                 row = conn.execute(f'SELECT * FROM {self.table} WHERE operation_id=%s', (self.key,)).fetchone()
+                if legacy_workspace_replay:
+                    # Revalidate the replay selection under the same lease and lock as the claim.
+                    expected_artifacts = [(cleanup_location(path), kind) for path, kind in artifacts]
+                    if (not row or row['scope_id'] != self.scope_id or
+                            [(a['path'], a['kind']) for a in row['artifacts']] != expected_artifacts):
+                        raise CreationDependencyUnknown('Legacy Workspace replay requires its original operation and target')
+                    self.assert_workspace_dependencies((), connection=conn)
                 if row:
                     if row['aborted']:
                         raise ValueError('Creation operation was aborted')
@@ -442,7 +451,7 @@ class Creation:
                         raise ValueError('Creation operation ID was already used with different arguments')
                     if not row['completed'] and row['scope_id'] != current_lifecycle():
                         raise ValueError('Unfinished creation belongs to another resource lifecycle')
-                    if not row['completed'] and not _same_workspace_dependencies(row['workspace_dependencies'], self.workspace_dependencies):
+                    if not row['completed'] and not legacy_workspace_replay and not _same_workspace_dependencies(row['workspace_dependencies'], self.workspace_dependencies):
                         raise CreationDependencyUnknown('Creation Workspace dependency declaration changed')
                     self.artifacts = row['artifacts']
                     self.completed = row['completed']
@@ -473,7 +482,7 @@ class Creation:
                                   json.dumps(self.workspace_dependencies) if self.workspace_dependencies is not None else None))
                     self.completed = False
                 if not self.completed:
-                    if self.workspace_dependencies is not None:
+                    if self.workspace_dependencies is not None and not legacy_workspace_replay:
                         self.assert_workspace_dependencies((), connection=conn)
                     for artifact in self.artifacts:
                         self.queue.reserve(cleanup_path(artifact['path']), operation_id=self.key, purpose='resource_creation', connection=conn)
@@ -514,6 +523,17 @@ class Creation:
         self.queue.lock(connection)
         record = creation_dependency_record(self.key, connection=connection)
         declaration = record['workspace_dependencies'] if record else None
+        if self._legacy_workspace_replay:
+            sources = (self.workspace_dependencies or {}).get('workspace_ids', [])
+            if (not sources or not record or record['aborted'] or declaration is not None or
+                    (record['operation_id'], record['resource_id'], record['actor'],
+                     record['scope_id'], record['payload']) !=
+                    (self.key, self.resource_id, self.actor, self.scope_id, self.payload)):
+                raise CreationDependencyUnknown('Legacy Workspace replay requires its original NULL declaration')
+            from .workspace.store import get_workspace_store
+            if set(get_workspace_store().rows(sources, connection=connection)) != set(sources):
+                raise ValueError('Creation Workspace dependency is no longer active')
+            return
         if declaration is None or not _same_workspace_dependencies(declaration, self.workspace_dependencies):
             raise CreationDependencyUnknown('Creation Workspace dependency declaration is missing or changed')
         actual = _workspace_dependency_document(ids)['workspace_ids']

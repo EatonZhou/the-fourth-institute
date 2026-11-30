@@ -162,7 +162,8 @@ def test_legacy_commit_checks_actual_workspace_activity(registration, tmp_path):
             assert creation_dependency_record(old.key, connection=connection)["workspace_dependencies"] is None
 
 
-def test_handoff_resumes_old_copy_without_rewriting_its_null_declaration(directory_owners, tmp_path, monkeypatch):
+@pytest.fixture
+def pending_legacy_handoff_copy(directory_owners, tmp_path, monkeypatch):
     from management_portal.resources.workspace.creation_store import WorkspaceCreationStore
     from management_portal.society_service.lineage.handoff_backend import materialize_handoff_item
 
@@ -182,6 +183,7 @@ def test_handoff_resumes_old_copy_without_rewriting_its_null_declaration(directo
 
     def stage_old(store, **arguments):
         arguments.pop("resolve_workspace_dependencies")
+        arguments.pop("resume_legacy_copy", None)
         arguments["workspace_dependencies"] = None
         return materialize(store, **arguments)
 
@@ -195,9 +197,102 @@ def test_handoff_resumes_old_copy_without_rewriting_its_null_declaration(directo
         with pytest.raises(RuntimeError, match="old attempt interrupted"):
             materialize_handoff_item(item, **options)
 
+    return item, options, keys[0]
+
+
+def test_handoff_resumes_old_copy_without_rewriting_its_null_declaration(pending_legacy_handoff_copy):
+    from management_portal.society_service.lineage.handoff_backend import materialize_handoff_item
+
+    item, options, key = pending_legacy_handoff_copy
     assert classify(TARGET) == "unknown"
     result = materialize_handoff_item(item, **options)
     assert (Path(result["target_path"]) / "file").read_text() == "keep"
     with get_workspace_store().database.transaction() as connection:
-        stored = creation_dependency_record(keys[0], connection=connection)
+        stored = creation_dependency_record(key, connection=connection)
     assert stored["completed"] and stored["workspace_dependencies"] is None
+
+
+@pytest.mark.parametrize("mismatch", ["actor", "operation_id", "target", "payload", "retired_source"])
+def test_handoff_rejects_legacy_replay_after_selection_conflicts(
+    pending_legacy_handoff_copy, monkeypatch, tmp_path, mismatch,
+):
+    """旧 NULL 回放在认领事务内重新核对原请求和存活源。"""
+    from management_portal.resources.creation import CreationDependencyUnknown
+    from management_portal.resources.workspace.store import now
+    from management_portal.society_service.lineage.handoff_backend import materialize_handoff_item
+
+    item, options, key = pending_legacy_handoff_copy
+    store = get_workspace_store()
+    with store.database.read() as connection:
+        before = creation_dependency_record(key, connection=connection)
+    if mismatch == "actor":
+        options = {**options, "actor": "other_actor"}
+    elif mismatch == "operation_id":
+        options = {**options, "operation_id": "other-copy"}
+    elif mismatch == "target":
+        item = {**item, "target": {"path": str(tmp_path / "different-target")}}
+    elif mismatch == "payload":
+        item = {**item, "target": {**item["target"], "label": "Different title"}}
+
+    def selected(*args, **kwargs):
+        if mismatch == "retired_source":
+            with store.database.transaction() as connection:
+                store.cleanup.lock(connection)
+                store.mark_deleted(TARGET, deleted_at=now(), deleted_by="sample_admin", connection=connection)
+        # Simulate the stale selector result at the boundary before prepare.
+        return None
+
+    monkeypatch.setattr(workspace_dependencies, "recoverable_workspace_dependencies", selected)
+    error = ValueError if mismatch == "retired_source" else CreationDependencyUnknown
+    message = "no longer active" if mismatch == "retired_source" else "Legacy Workspace replay requires"
+    with pytest.raises(error, match=message):
+        materialize_handoff_item(item, **options)
+    assert not Path(item["target"]["path"]).exists()
+    with store.database.read() as connection:
+        assert creation_dependency_record(key, connection=connection) == before
+        if mismatch in ("actor", "operation_id"):
+            from management_portal.resources.creation import creation_operation_key
+            candidate = creation_operation_key(options["actor"], "workspace:" + options["operation_id"])
+            assert creation_dependency_record(candidate, connection=connection) is None
+
+
+def test_handoff_refuses_registration_when_source_retires_after_publication(pending_legacy_handoff_copy, monkeypatch):
+    """旧 copy 完成文件发布后仍不得登记已退役来源的结果。"""
+    from management_portal.resources.workspace.store import now
+    from management_portal.society_service.lineage.handoff_backend import materialize_handoff_item
+
+    item, options, key = pending_legacy_handoff_copy
+    store = get_workspace_store()
+    publish = Creation.publish
+
+    def retire_after_publish(creation, initialize):
+        publish(creation, initialize)
+        with store.database.transaction() as connection:
+            store.cleanup.lock(connection)
+            store.mark_deleted(TARGET, deleted_at=now(), deleted_by="sample_admin", connection=connection)
+
+    monkeypatch.setattr(Creation, "publish", retire_after_publish)
+    with pytest.raises(ValueError, match="no longer active"):
+        materialize_handoff_item(item, **options)
+    with store.database.read() as connection:
+        stored = creation_dependency_record(key, connection=connection)
+        assert stored["workspace_dependencies"] is None and not stored["completed"]
+        assert not store.rows([stored["resource_id"]], connection=connection)
+
+
+def test_handoff_new_copy_keeps_typed_dependencies_next_to_old_null(pending_legacy_handoff_copy, tmp_path):
+    """新目标的 copy 维持 typed 声明，旧 NULL 仍独立留存。"""
+    from management_portal.resources.creation import creation_operation_key
+    from management_portal.society_service.lineage.handoff_backend import materialize_handoff_item
+
+    item, options, old_key = pending_legacy_handoff_copy
+    item = {**item, "target": {"path": str(tmp_path / "new-copy")}}
+    options = {**options, "operation_id": "new-copy"}
+    result = materialize_handoff_item(item, **options)
+    new_key = creation_operation_key(options["actor"], "workspace:" + options["operation_id"])
+    with get_workspace_store().database.read() as connection:
+        old = creation_dependency_record(old_key, connection=connection)
+        new = creation_dependency_record(new_key, connection=connection)
+    assert old["workspace_dependencies"] is None and not old["completed"]
+    assert new["completed"] and new["resource_id"] == result["target_workspace_id"]
+    assert new["workspace_dependencies"] == {"version": 1, "workspace_ids": [TARGET]}

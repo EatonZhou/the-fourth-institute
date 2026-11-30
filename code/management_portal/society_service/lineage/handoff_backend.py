@@ -480,6 +480,7 @@ def materialize_handoff_item(
             dependency = {
                 "workspace_dependencies": [source_id],
                 "resolve_workspace_dependencies": recoverable_workspace_dependencies,
+                "resume_legacy_copy": True,
             }
         row, result = WorkspaceCreationStore().materialize(
             path=target_root, actor=actor, operation_id=operation_id,
