@@ -30,7 +30,7 @@ const {chromium}=require('../../../management_portal/test_framework/tau_runtime/
   }
   assert.equal(await root.locator('.workshopInfo').count(),0);await root.locator('[data-workshop-info]').click();await info.waitFor({state:'visible'});assert.equal(await page.evaluate(()=>workshop.template().template_id||''),'');assert.equal(await page.evaluate(()=>workshop.dirty()),false);
   await info.locator('[data-meta="description"]').fill('Unsent draft information');await closeInfo();assert.equal(await page.evaluate(()=>workshop.dirty()),true);await root.locator('[data-workshop-history="undo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);
-  await root.locator('[data-insert-resident]').selectOption('new');await root.locator('.hatgNode[data-node-id]').hover();await summary.waitFor({state:'visible'});assert.match(await summary.innerText(),/暂无职责/);await root.locator('[data-workshop-history="undo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);
+  await root.locator('[data-insert-resident]').click();await root.locator(`[data-resident-menu] [data-choice="${'new'}"]`).click();await root.locator('.hatgNode[data-node-id]').hover();await summary.waitFor({state:'visible'});assert.match(await summary.innerText(),/暂无职责/);await root.locator('[data-workshop-history="undo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);
   // Double click joins the protected single-click selection, including cancellation.
   await page.evaluate(()=>{window.confirmations=0;window.confirmOriginal=PortalUI.confirm;PortalUI.confirm=async()=>{confirmations++;return false;};});
   await root.locator('[data-meta="title"]').fill('Unsaved blank draft');

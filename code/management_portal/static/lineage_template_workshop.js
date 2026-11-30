@@ -123,7 +123,11 @@
           <input data-meta="title" aria-label="${esc(t('模板标题'))}" value="${esc(source.title)}" required>
           <button type="button" class="portalButton is-compact" data-workshop-info>${esc(t('模板信息'))}</button>
           <button type="button" class="portalButton is-icon" data-workshop-store data-portal-icon="archive" aria-label="${esc(t('模板商店'))}" title="${esc(t('模板商店'))}"></button>
-          ${source.kind === 'structure' ? `<select class="portalButton is-compact workshopChoice" data-workshop-view aria-label="${esc(t('视图'))}">${[['graph','图'],['list','列表'],['json','JSON']].map(([key,label])=>`<option value="${key}">${esc(t(label))}</option>`).join('')}</select>` : ''}
+          ${source.kind === 'structure' ? `<button type="button" class="portalButton is-compact" data-workshop-view aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('视图'))}">
+            <span data-workshop-view-label>${esc(t('图'))}</span><span data-portal-icon="chevron-down" aria-hidden="true"></span></button>
+            <div class="workshopChoiceMenu" popover role="menu" aria-label="${esc(t('视图'))}" data-workshop-view-menu>
+              ${[['graph','图'],['list','列表'],['json','JSON']].map(([key,label])=>`<button type="button" class="portalButton is-quiet is-compact" role="menuitemradio" tabindex="-1" data-choice="${key}" aria-checked="${key==='graph'}">${esc(t(label))}</button>`).join('')}
+            </div>` : ''}
           <div class="workshopHistoryGroup" role="group" aria-label="${esc(t('草稿历史'))}">${['undo','redo'].map(key=>`<button type="button" class="portalButton is-icon" data-workshop-history="${key}" data-portal-icon="${key}" aria-label="${esc(t(key==='undo'?'撤销':'重做'))}" title="${esc(t(key==='undo'?'撤销':'重做'))}" disabled></button>`).join('')}</div>
           <footer aria-label="${esc(t('模板操作'))}"></footer></header><main class="workshopEditorContent"></main>`;
         const cleanups = [], view = {
@@ -190,7 +194,7 @@
       if (!runtime.editorState.graph) {error(t('请切换到图视图后插入')); return;}
       void insertTemplate(id,{kind:'canvas',...runtime.editorState.graph.insertionPosition()},from).catch(error);
     }});
-    async function insertTemplate(id, target, from) {
+    async function insertTemplate(id, target, from = 'new') {
       if (runtime.draft.kind !== 'structure') throw new Error(t('当前编辑器不支持自由添加结构'));
       runtime.readDraft();
       const source = clone(templates.find(id));

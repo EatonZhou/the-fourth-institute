@@ -34,11 +34,17 @@
     // 图视图 edits the structure as a HATG graph; 列表视图 and JSON 视图 edit the same body.
     function showStructure(mode) {
       editorState.structureMode = mode;
-      bodyPage.closest('.templateWorkshop')?.querySelector('.workshopTools')?.toggleAttribute('hidden', mode !== 'graph');
+      const tools=bodyPage.closest('.templateWorkshop')?.querySelector('.workshopTools');
+      if(mode!=='graph')tools?.querySelector('[data-resident-menu]:popover-open')?.hidePopover();
+      tools?.toggleAttribute('hidden', mode !== 'graph');
       editorState.recipeMenu?.destroy();editorState.recipeMenu=null;
       disposeCode(); editorState.graph?.destroy(); editorState.graph = null;
       const viewPicker=bodyPage.closest('form').querySelector('[data-workshop-view]');
-      if(viewPicker)viewPicker.value=mode;
+      if(viewPicker){
+        const selected=bodyPage.closest('form').querySelector(`[data-workshop-view-menu] [data-choice="${mode}"]`);
+        selected.parentElement.querySelectorAll('[data-choice]').forEach(item=>item.setAttribute('aria-checked',String(item===selected)));
+        viewPicker.querySelector('[data-workshop-view-label]').textContent=selected.textContent;
+      }
       bodyPage.closest('form').querySelectorAll('[data-structure-view]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.structureView === mode)));
       const content = bodyPage.querySelector('[data-structure-content]');
       if (mode === 'json') { content.innerHTML = '<div class="templateCodeEditor" data-code-editor></div>'; mountCode(content.firstElementChild, JSON.stringify(draft.body, null, 2), 'json'); return; }

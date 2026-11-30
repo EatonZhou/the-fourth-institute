@@ -957,23 +957,70 @@
     }
     return items;
   }
+
+  function bindChoiceMenu(button, menu, choose) {
+    const abort = new AbortController();
+    const listen = (target, type, handler) => target.addEventListener(type, handler, {signal:abort.signal});
+    const items = [...menu.querySelectorAll('[data-choice]')];
+    const open = () => menu.matches(':popover-open');
+    function close(restoreFocus = false) {
+      if (open()) menu.hidePopover();
+      button.setAttribute('aria-expanded','false');
+      if (restoreFocus) button.focus({preventScroll:true});
+    }
+    function show(last = false) {
+      if (button.disabled) return;
+      menu.showPopover();
+      const anchor = button.getBoundingClientRect();
+      const {width,height} = menu.getBoundingClientRect();
+      menu.style.left = Math.max(8,Math.min(anchor.left,innerWidth-width-8))+'px';
+      menu.style.top = (anchor.bottom+height+12<=innerHeight ? anchor.bottom+4 : Math.max(8,anchor.top-height-4))+'px';
+      button.setAttribute('aria-expanded','true');
+      (last ? items.at(-1) : items.find(item=>item.getAttribute('aria-checked')==='true') || items[0])?.focus({preventScroll:true});
+    }
+    listen(button,'click',()=>open()?close(true):show());
+    listen(button,'keydown',event=>{
+      if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
+      event.preventDefault();
+      show(event.key==='ArrowUp');
+    });
+    listen(button,'dragstart',()=>close());
+    listen(menu,'toggle',()=>button.setAttribute('aria-expanded',String(open())));
+    listen(menu,'click',event=>{
+      const item=event.target.closest('[data-choice]');
+      if(item){close(true);choose(item.dataset.choice);}
+    });
+    listen(menu,'keydown',event=>{
+      if(event.key==='Tab'){close(true);return;}
+      const at=items.indexOf(document.activeElement);
+      const next={ArrowDown:(at+1)%items.length,ArrowUp:(at+items.length-1)%items.length,Home:0,End:items.length-1}[event.key];
+      if(next===undefined && event.key!=='Escape')return;
+      event.preventDefault();event.stopPropagation();
+      if(event.key==='Escape')close(true);
+      else items[next]?.focus({preventScroll:true});
+    });
+    return {close,destroy(){close();abort.abort();}};
+  }
+
   function mountTools({root,items = authoringItems(),onInsert,primitiveDrag = false}) {
-    const markup = items.map(item => item.template_id==='workshop_resident'
-      ? `<select class="portalButton is-compact workshopChoice" data-insert-resident aria-label="Resident">
-          <option value="" disabled selected>Resident</option><option value="new">${esc(t('新建 Resident'))}</option>
-          <option value="target">${esc(t('目标 Resident（留空，施加时绑定）'))}</option></select>`
-      : `<button type="button" class="portalButton is-icon" data-template-id="${esc(item.template_id)}" draggable="true" aria-label="${esc(t(item.title))}" data-portal-tooltip="${esc(t(item.title))}" title="${esc(t(item.title))}"><span data-portal-icon="${esc(item.icon)}" aria-hidden="true"></span></button>`);
+    const markup = items.map(item => {
+      const resident=item.template_id==='workshop_resident';
+      return `<button type="button" class="portalButton is-icon" data-template-id="${esc(item.template_id)}" draggable="true" aria-label="${esc(t(item.title))}" data-portal-tooltip="${esc(t(item.title))}" title="${esc(t(item.title))}" ${resident?'data-insert-resident aria-haspopup="menu" aria-expanded="false"':''}><span data-portal-icon="${esc(item.icon)}" aria-hidden="true"></span></button>`;
+    });
     root.innerHTML = markup.length ? `<div class="workshopToolGroup" role="group" aria-label="${esc(t('原语'))}"><small>${esc(t('原语'))}</small>${markup.join('')}</div>` : '';
     const abort = new AbortController();
     const resident = root.querySelector('[data-insert-resident]');
-    resident?.addEventListener('change', () => {
-      const from = resident.value;
-      resident.value = '';
-      if(from)onInsert('workshop_resident',from);
-    }, {signal:abort.signal});
+    let residentMenu;
+    if(resident){
+      root.insertAdjacentHTML('beforeend',`<div class="workshopChoiceMenu" popover role="menu" aria-label="Resident" data-resident-menu>
+        <button type="button" class="portalButton is-quiet is-compact" role="menuitem" tabindex="-1" data-choice="new">${esc(t('新建 Resident'))}</button>
+        <button type="button" class="portalButton is-quiet is-compact" role="menuitem" tabindex="-1" data-choice="target">${esc(t('目标 Resident（留空，施加时绑定）'))}</button>
+      </div>`);
+      residentMenu=bindChoiceMenu(resident,root.querySelector('[data-resident-menu]'),from=>onInsert('workshop_resident',from));
+    }
     root.addEventListener('click',event => {
       const button = event.target.closest('[data-template-id]');
-      if (button && !button.disabled) onInsert(button.dataset.templateId);
+      if (button && button!==resident && !button.disabled) onInsert(button.dataset.templateId);
     },{signal:abort.signal});
     if (primitiveDrag) root.addEventListener('dragstart',event => {
       const item = items.find(item=>item.template_id === event.target.closest('[data-template-id]')?.dataset.templateId);
@@ -981,7 +1028,7 @@
       event.dataTransfer.setData(PRIMITIVE_MIME,item.body.components[0].kind);
       event.dataTransfer.effectAllowed = 'copy';
     },{signal:abort.signal});
-    return {setEnabled(enabled) {if(resident)resident.disabled=!enabled;root.querySelectorAll('[data-template-id]').forEach(button=>{button.disabled=!enabled;button.draggable=enabled;});},destroy(){abort.abort();root.replaceChildren();}};
+    return {setEnabled(enabled) {if(!enabled)residentMenu?.close();root.querySelectorAll('[data-template-id]').forEach(button=>{button.disabled=!enabled;button.draggable=enabled;});},destroy(){residentMenu?.destroy();abort.abort();root.replaceChildren();}};
   }
-  window.LineageTemplateGraph = Object.freeze({ mount, project, dutyScope, bindings, residentContexts, residentDuties, placement, placementPreview, thumbnail, removeElement, renameKey, effectiveConfig, isWireKind, authoringItems, mountTools });
+  window.LineageTemplateGraph = Object.freeze({ mount, project, dutyScope, bindings, residentContexts, residentDuties, placement, placementPreview, thumbnail, removeElement, renameKey, effectiveConfig, isWireKind, authoringItems, mountTools, bindChoiceMenu });
 })();

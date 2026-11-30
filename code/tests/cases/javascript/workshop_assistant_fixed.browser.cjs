@@ -50,7 +50,7 @@ const {chromium}=require('../../../management_portal/test_framework/tau_runtime/
   await icon.press('Escape');
   // Camera and scrolling change content only; the entry belongs to the frame.
   await root.locator('[data-graph-zoom-in]').click();await root.locator('[data-graph-fit]').click();await anchor();
-  for(const view of ['list','json','graph']){await root.locator('[data-workshop-view]').selectOption(view);await anchor();await clean();}
+  for(const view of ['list','json','graph']){await root.locator('[data-workshop-view]').click();await root.locator(`[data-workshop-view-menu] [data-choice="${view}"]`).click();await anchor();await clean();}
   await page.evaluate(()=>{const area=document.querySelector('#fixedAssistant [data-page="body"]'),probe=document.createElement('div');probe.id='fixedScrollProbe';probe.style.height='2000px';area.append(probe);area.scrollTop=500;});await anchor();
   await page.evaluate(()=>document.getElementById('fixedScrollProbe').remove());
   await root.locator('[data-workshop-info]').click();assert.equal(await root.locator('.workshopInfoOverlay.open').isVisible(),true);await root.locator('[data-close-template-info]').click();await anchor();await icon.hover();await contained();await icon.press('Escape');
