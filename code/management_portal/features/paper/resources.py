@@ -4,11 +4,9 @@ from __future__ import annotations
 
 from management_portal.resources.address import parse_typed_address, contained_file_path
 
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
 
-from management_common.secure_paths import relative_parts
 from management_portal.features.paper import state_store as paper_state_store
 from management_portal.features.paper.records import _now
 from management_portal.features.paper.reviews import _announce_review_changes
@@ -104,13 +102,6 @@ def load_paper_resources(paper_root: str | Path | None = None) -> list[dict[str,
         seen.add(record["id"])
         records.append(record)
     return records
-
-
-def _safe_paper_relative_path(raw_path: str) -> str:
-    decoded = unquote(str(raw_path or ""))
-    if not decoded or "\x00" in decoded or "\n" in decoded or "\r" in decoded:
-        raise ValueError("invalid paper-relative path")
-    return "/".join(relative_parts(PurePosixPath(decoded).as_posix()))
 
 
 def resolve_paper_address(

@@ -22,8 +22,34 @@ from management_common.file import lock as file_lock, permissions as file_permis
 from knowledge_board_lan import knowledge_backend
 
 
+@pytest.fixture
+def paper_file(tmp_path, monkeypatch):
+    identity = "paper_0123456789ab"
+    store = SimpleNamespace(root=tmp_path, paper_by_id=lambda key: {"id": key, "_store_root": str(tmp_path)})
+    monkeypatch.setattr(paper_resources, "_paper_store_for_root", lambda root: store)
+
+    def resolve(value):
+        return paper_resources.resolve_paper_address(f"{identity}/file/{value}")["relative_path"]
+
+    return resolve
+
+
+@pytest.fixture
+def cleaner(request):
+    if request.param == "paper":
+        return request.getfixturevalue("paper_file")
+    return request.param
+
+
+CLEANERS = [
+    article_tex._safe_relative_path,
+    pytest.param("paper", id="_safe_paper_relative_path"),
+    repo_workspace_checkout._safe_relative_path,
+]
+
+
 @pytest.mark.parametrize("value", ["../secret", "a/../secret", "/absolute"])
-@pytest.mark.parametrize("cleaner", [article_tex._safe_relative_path, paper_resources._safe_paper_relative_path, repo_workspace_checkout._safe_relative_path])
+@pytest.mark.parametrize("cleaner", CLEANERS, indirect=True)
 def test_resource_relative_names_cannot_become_native_absolute_or_alias_paths(value, cleaner):
     with pytest.raises(ValueError):
         cleaner(value)
@@ -36,7 +62,7 @@ def test_folder_addresses_reject_native_path_escape(value, monkeypatch):
         folder_files.file_parts(value)
 
 
-@pytest.mark.parametrize("cleaner", [article_tex._safe_relative_path, paper_resources._safe_paper_relative_path, repo_workspace_checkout._safe_relative_path])
+@pytest.mark.parametrize("cleaner", CLEANERS, indirect=True)
 @pytest.mark.parametrize("value", ["C:/outside.txt", "C:outside.txt", r"a\..\secret", "note:stream", "NUL", "COM1"])
 def test_consumer_windows_names_refuse_native_escape(cleaner, value, monkeypatch):
     monkeypatch.setattr(secure_paths, "os", SimpleNamespace(**{**vars(os), "name": "nt"}))
@@ -58,10 +84,12 @@ def test_posix_root_and_file_names_retain_literal_colon_and_backslash(tmp_path, 
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX native names")
-def test_posix_consumer_name_compatibility_is_preserved():
-    for cleaner in (article_tex._safe_relative_path, paper_resources._safe_paper_relative_path):
+def test_posix_consumer_name_compatibility_is_preserved(paper_file):
+    for cleaner in (article_tex._safe_relative_path, paper_file):
         assert cleaner(r"dir:label/literal\name") == r"dir:label/literal\name"
-        assert cleaner("dir//./file") == "dir/file"
+    assert article_tex._safe_relative_path("dir//./file") == "dir/file"
+    with pytest.raises(ValueError):
+        paper_file("dir//./file")
     assert repo_workspace_checkout._safe_relative_path("dir:label/.Git/file") == "dir:label/.Git/file"
     with pytest.raises(ValueError):
         repo_workspace_checkout._safe_relative_path(r"literal\name")  # Existing Repo contract.
