@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 49
+  number: 50
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:33Z"
+  updated_at: "2026-11-30T11:39:35Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -64,7 +64,7 @@ Repo 也可以明确登记为不附带 Git 工作副本的导出源码树：它�
 
 - **Repo**：一个代码库在 Portal 中的登记，身份为 `repo_<12 位十六进制>`。代码库移动位置或更换远端时，ID 不变。
 - **Git checkout**：磁盘上含有 `.git` 的实际工作目录。Git 来源的 Repo 可以登记多个 checkout，登记中选定其中一个作为**主 checkout**；Repo Workspace 的全部操作都在主 checkout 内进行。导出源码复用 `canonical_checkout` 字段表达唯一内容根，不表示本地 Git 能力。
-- **Repo 登记**：PostgreSQL 资源登记表 `repo` 集合中每个 Repo 一条记录，采用 `tfi.repo.v1`，保存来源类型、内容根，以及适用时的 checkout、远端、所属 Project、简介、推送策略和 SSH 私钥引用。
+- **Repo 登记**：ResourceService 在 PostgreSQL 的 `repo_records` 中为每个 Repo 保存一条当前登记，`project_ids` 由同一行的原始 JSONB 派生，扫描更新保留其他生产者的扩展字段，采用 `tfi.repo.v1`，保存来源类型、内容根，以及适用时的 checkout、远端、所属 Project、简介、推送策略和 SSH 私钥引用。
 - **远端（remote）**：登记的远程仓库。`fetch` 取回远端信息，`pull` 把远端变化合并到当前分支，`push` 把本地提交发送到远端。
 - **推送策略**：登记中的开关，决定自动提交之后是否继续 push。它不绕过远端自己的权限。
 - **Git 凭据**：每位 Portal 用户私人保存的远端认证信息（HTTPS 的访问令牌或 SSH 口令），认证解密后核对凭据 ID、账号归属、协议、匹配对象、凭据类型、状态和秘密值字段。格式标签仅作描述，读取保留原记录。凭据加密目录为 `portal_paths` 的 `secrets_dir/repo-git-credentials`；密钥路径为 `secrets_dir/repo-git-credentials.master-key`，二者不由环境变量配置。任何接口都不返回其中的秘密内容，只返回凭据 ID 和脱敏的匹配信息。

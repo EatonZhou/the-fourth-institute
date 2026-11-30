@@ -13,6 +13,7 @@ _REBUILT_TRIGGERS = {
 } | {
     ("resource_registry", "registry_documents", "directory_dependency_guard", "guard_resource"),
     ("resource_registry", "content_directory_records", "directory_dependency_guard", "guard_resource"),
+    ("resource_registry", "repo_records", "directory_dependency_guard", "guard_resource"),
     ("workspace", "workspaces", "directory_dependency_guard", "guard_workspace"),
 }
 

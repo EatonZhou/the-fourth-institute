@@ -180,7 +180,7 @@ _ID_REFERENCES = (
     # Project access binding (features.wall.backend.register_project).
     ("portal_wall", "wall_projects", "project_id", "TRUE"),
 )
-_REGISTRY_PROJECT_LISTS = ("article", "repo")
+_REGISTRY_PROJECT_LISTS = ("article",)
 
 
 def _table(connection, schema, table):
@@ -273,6 +273,11 @@ def rewrite_database(change: ProjectRename, rewriter: Rewriter, *, apply: bool, 
             connection.execute("SET LOCAL lock_timeout = '60s'")
         if change.renames_id:
             _rename_registry(connection, change, changes, apply=apply)
+            from .repo_store import rename_project
+            repos = rename_project(connection, change.old_id, change.new_id, apply=apply)
+            if repos:
+                changes.registry['repo'] = set(repos)
+                changes.tables['resource_registry.repo_records'] = len(repos)
             for schema, table, column, predicate in _ID_REFERENCES:
                 if (_database_schema(schema), table) in preserve_tables:
                     continue

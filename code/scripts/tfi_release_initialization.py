@@ -89,7 +89,12 @@ def initialize_directory_dependencies(connection):
     from management_common.portal.database import portal_database
     wrapped = PostgresConnection(connection)
     initialize_directory_owner(wrapped)
-    import_restored(wrapped, portal_database(schema='resource_registry').schema)
+    from management_portal.resources.registry_store import initialize_current_owner_tables
+    from management_portal.resources.repo_store import import_restored as import_repos
+    schema=portal_database(schema='resource_registry').schema
+    initialize_current_owner_tables(wrapped,schema)
+    import_restored(wrapped,schema)
+    import_repos(wrapped,schema)
     return initialize_installed_dependencies(wrapped)
 
 

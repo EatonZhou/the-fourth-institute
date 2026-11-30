@@ -18,7 +18,7 @@ from management_common.location_records import located_record
 from management_common.portal.database import portal_database
 
 from .registry_directory_records import COLLECTIONS, GUARD_CONDITION
-from . import content_directories
+from . import content_directories, repo_store
 
 SCHEMA = "resource_registry"
 SCHEMA_VERSION = "tfi.resource-registry.v2"
@@ -47,6 +47,21 @@ def _encode(document: Mapping[str, Any]) -> str:
     return json_text(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+_COLLECTION_TABLES = {**dict.fromkeys(content_directories.KINDS, content_directories.TABLE), 'repo': repo_store.TABLE}
+
+
+def initialize_current_owner_tables(connection, schema):
+    """Compose the read projection once; individual owners never replace it."""
+    content_directories.initialize(connection,schema)
+    repo_store.initialize(connection,schema)
+    s = '"' + schema.replace('"','""') + '"'
+    connection.execute(f'''CREATE OR REPLACE VIEW {s}.current_resource_documents AS
+        SELECT collection,document_id,revision,document_json FROM {s}.registry_documents
+        WHERE collection NOT IN ('paper','knowledge','repo') UNION ALL
+        SELECT collection,document_id,revision,document_json FROM {s}.content_directory_records UNION ALL
+        SELECT collection,document_id,revision,document_json FROM {s}.repo_records''')
+
+
 def initialize_directory_owner(connection):
     """Create an absent registry in the installer's external transaction."""
     schema = portal_database(schema=SCHEMA).schema
@@ -59,7 +74,7 @@ def initialize_directory_owner(connection):
         for statement in _DDL:
             connection.execute(statement)
         connection.execute('INSERT INTO registry_meta(key,value) VALUES (%s,%s)', ('schema', SCHEMA_VERSION))
-        content_directories.initialize(connection, schema)
+        initialize_current_owner_tables(connection, schema)
     finally:
         connection.execute("SELECT set_config('search_path',%s,true)", (previous,))
 
@@ -141,6 +156,8 @@ class RegistryWriter:
         check_registry_write(self._connection, self._schema_name, collection, str(document_id), document)
         if collection in content_directories.KINDS:
             content_directories.validate(document)
+        elif collection == 'repo':
+            repo_store.validate(document)
         encoded = _encode(document)
         # The writer holds the collection lock, including for absent rows.
         # Compare persisted JSONB semantics (not Python's True == 1) before
@@ -157,15 +174,13 @@ class RegistryWriter:
             self._unchanged_revisions[collection] = int(unchanged["revision"])
             return
         revision = self._next_revision(collection)
-        if collection in content_directories.KINDS:
-            content_directories.put(self._connection, self._schema, collection, str(document_id), revision, encoded)
-        else:
-            self._connection.execute(
-                f"INSERT INTO {self._schema}.registry_documents(collection, document_id, revision, document_json) "
-                "VALUES (%s,%s,%s,%s) ON CONFLICT(collection, document_id) DO UPDATE "
-                "SET revision=excluded.revision, document_json=excluded.document_json",
-                (collection, str(document_id), revision, encoded),
-            )
+        table = _COLLECTION_TABLES.get(collection, "registry_documents")
+        self._connection.execute(
+            f"INSERT INTO {self._schema}.{table}(collection, document_id, revision, document_json) "
+            "VALUES (%s,%s,%s,%s) ON CONFLICT(collection, document_id) DO UPDATE "
+            "SET revision=excluded.revision, document_json=excluded.document_json",
+            (collection, str(document_id), revision, encoded),
+        )
         self._changed.add(collection)
 
         from .registry_directory_records import refresh_directory_dependency
@@ -195,7 +210,7 @@ class RegistryWriter:
     def delete(self, collection: str, document_id: str) -> bool:
         self._check(collection)
         deleted = self._connection.execute(
-            f"DELETE FROM {self._schema}.{content_directories.TABLE if collection in content_directories.KINDS else 'registry_documents'} WHERE collection=%s AND document_id=%s",
+            f"DELETE FROM {self._schema}.{_COLLECTION_TABLES.get(collection, 'registry_documents')} WHERE collection=%s AND document_id=%s",
             (collection, str(document_id)),
         ).rowcount
         if deleted:
@@ -287,20 +302,25 @@ class RegistryStore:
 
             with self.database.install_schema() as connection:
                 initialize(connection)
-                relations = connection.execute(
-                    "SELECT to_regclass('content_directory_records'), to_regclass('current_resource_documents')"
-                ).fetchone()
-                if not all(relations):
-                    content_directories.initialize(connection, self.database.schema)
+                projected = connection.execute("""
+                    SELECT EXISTS (
+                        SELECT 1 FROM pg_rewrite r JOIN pg_depend d
+                          ON d.classid='pg_rewrite'::regclass AND d.objid=r.oid
+                        WHERE r.ev_class=to_regclass('current_resource_documents')
+                          AND d.refclassid='pg_class'::regclass AND d.refobjid=to_regclass('repo_records')
+                    )
+                """).fetchone()[0]
+                if not projected:
+                    initialize_current_owner_tables(connection, self.database.schema)
                 if connection.execute("""
                     SELECT 1 FROM registry_documents source
                     WHERE source.collection=ANY(%s) AND NOT EXISTS (
-                        SELECT 1 FROM content_directory_records target
+                        SELECT 1 FROM current_resource_documents target
                         WHERE (target.collection, target.document_id, target.revision, target.document_json)
                             = (source.collection, source.document_id, source.revision, source.document_json)
                     ) LIMIT 1
-                """, (list(content_directories.KINDS),)).fetchone():
-                    raise RuntimeError("Existing Paper/Knowledge registrations require the directory owner transfer")
+                """, (list(_COLLECTION_TABLES),)).fetchone():
+                    raise RuntimeError("Existing registrations require the directory owner transfer")
             self._ready = True
 
     def revision(self, collection: str) -> int:
