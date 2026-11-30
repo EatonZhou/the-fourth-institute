@@ -29,7 +29,7 @@ def test_workshop_draft_semantics():
                                    'template_placement.browser.cjs', 'family_roles.browser.cjs', 'workshop_views.browser.cjs',
                                    'workshop_template_menu.browser.cjs','workshop_family_current.browser.cjs','template_bindings.browser.cjs',
                                    'workshop_assistant_fixed.browser.cjs','workshop_interactions.browser.cjs','workshop_v29.browser.cjs','workshop_v29_reload.browser.cjs',
-                                   'workshop_v30.browser.cjs'], ids=['editing', 'reload', 'placement', 'roles', 'views','template-menu','family-current','bindings','assistant-fixed','interactions','v29','v29-reload','v30'])
+                                   'workshop_v30.browser.cjs','workshop_toolbar.browser.cjs'], ids=['editing', 'reload', 'placement', 'roles', 'views','template-menu','family-current','bindings','assistant-fixed','interactions','v29','v29-reload','v30','toolbar'])
 def test_workshop_browser_with_real_instructions(lineage, script):
     from management_portal.script_groups import expand_document
     from management_portal.society_service import principal_hierarchy_domain, lineage_reads

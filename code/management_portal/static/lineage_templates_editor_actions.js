@@ -33,8 +33,16 @@
       if (copy) edit(result.template);
     }
 
-    view.form.addEventListener('input', schedulePreview);
-    view.form.addEventListener('change', schedulePreview);
+    view.form.addEventListener('input', event => {
+      if (!event.target.matches('[data-workshop-view]')) schedulePreview(event);
+    });
+    view.form.addEventListener('change', event => {
+      const picker = event.target;
+      if (!picker.matches('[data-workshop-view]')) { schedulePreview(event); return; }
+      if (picker.value === editorState.structureMode) return;
+      try { readDraft(); showStructure(picker.value); }
+      catch (error) { picker.value = editorState.structureMode; view.error(error); }
+    });
     bodyPage.addEventListener('change', event => {
       const name = event.target.dataset.rowField;
       if (!name) return;

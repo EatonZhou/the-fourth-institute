@@ -26,7 +26,7 @@ module.exports=async function experience(page) {
     await group.click();assert.equal(await group.getAttribute('aria-expanded'),'true');await clean();
     const cards=root.locator('[data-toolbox-group="duties"] .templateTile');
     assert.ok((await cards.nth(1).boundingBox()).x>(await cards.first().boundingBox()).x);
-    await root.locator('[data-template-id="workshop_target"]').click();
+    await root.locator('[data-insert-resident]').selectOption('target');
     assert.equal(await page.evaluate(()=>exWorkshop.template().body.roles.length),1);
     await undo.click();await clean();assert.equal(await graph.locator('.hatgNode').count(),0);
     await redo.click();assert.equal(await graph.locator('.hatgNode').count(),1);
@@ -43,10 +43,10 @@ module.exports=async function experience(page) {
     await root.locator('[data-element-json]').fill('{');assert.equal(await page.evaluate(()=>exWorkshop.dirty()),true);
     await undo.click();await clean();await redo.click();assert.equal(await root.locator('[data-element-json]').inputValue(),'{');
     await undo.click();await clean();
-    await root.locator('[data-structure-view="list"]').first().click();
+    await root.locator('[data-workshop-view]').selectOption('list');
     await root.locator('[data-structure-list="roles"] [data-structure-row]').first().evaluate(node=>{node.open=true;});
     await root.locator('[data-structure-list="roles"] [data-row-field="title"]').fill('From list');
-    await root.locator('[data-structure-view="json"]').first().click();
+    await root.locator('[data-workshop-view]').selectOption('json');
     await root.locator('.monaco-editor').waitFor();
     await page.evaluate(()=>{window.exCode=()=>monaco.editor.getEditors().find(editor=>document.querySelector('#experienceCase').contains(editor.getDomNode()));exCode().setValue('{');});
     await root.locator('[data-preview-status][data-state="error"]').waitFor({state:'attached'});
@@ -54,7 +54,7 @@ module.exports=async function experience(page) {
     await undo.click();await page.waitForFunction(()=>{try{return !!JSON.parse(exCode().getValue());}catch{return false;}});
     await redo.click();await page.waitForFunction(()=>exCode().getValue()==='{');
     await undo.click();
-    await root.locator('[data-structure-view="graph"]').first().click();
+    await root.locator('[data-workshop-view]').selectOption('graph');
     await undo.click();assert.equal(await content(),saved);
     const baseline=await content();
     await page.evaluate(()=>exWorkshop.acceptDraft({...exWorkshop.template(),title:'Assistant local change'}));

@@ -61,7 +61,7 @@ const {chromium} = require(path.join(repo, 'management_portal/test_framework/tau
     assert.equal(await page.locator('.templateGraphPalette').isVisible(),false);
     await require('./template_workshop_dirty.browser.cjs')(page);
     await require('./template_workshop_experience.browser.cjs')(page);
-    await page.locator('[data-template-id="workshop_target"]').click();
+    await page.locator('[data-insert-resident]').selectOption('target');
     await page.locator('.hatgNode[data-node-id="target"]').click();
     assert.equal(await page.locator('[data-graph-inspector]').isVisible(),true);
     await require('./template_workshop_toolbox.browser.cjs')(page);

@@ -33,11 +33,10 @@
 .workshopCanvas,[data-workshop-id="workshopEditor"] { display:contents; }
 .workshopBar { grid-column:1 / -1; grid-row:1; min-width:0; min-height:44px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:6px 10px; border-bottom:1px solid var(--border); background:var(--panel); }
 .workshopBar input { flex:1; min-width:50px; font-size:16px; background:var(--panel-2,var(--panel)); border:1px solid var(--border); border-radius:6px; padding:5px 8px; color:inherit; }
-.workshopBar footer,.workshopViewGroup,.workshopHistoryGroup { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.workshopBar footer,.workshopHistoryGroup { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
 .workshopBar footer { border-left:1px solid var(--border); padding-left:8px; }
-.workshopViewGroup { flex-wrap:nowrap; }
-.workshopViewGroup button { white-space:nowrap; }
-.workshopViewGroup [aria-pressed="true"] { color:var(--accent); border-color:var(--accent); background:var(--panel-2,var(--panel)); }
+.templateWorkshop .workshopChoice { flex:none; display:block; width:auto; min-width:5rem; padding-inline:9px; color:var(--text); background:var(--panel); appearance:auto; }
+.templateWorkshop [data-insert-resident] { width:6.5rem; }
 .workshopEditorContent { grid-column:2; grid-row:3; min-width:0; min-height:0; display:flex; position:relative; flex-direction:column; }
 .workshopEditorContent > [data-page="body"] { min-height:0; flex:1; position:relative; overflow:auto; }
 .templateGraphNavigation { position:absolute; left:10px; top:10px; z-index:20; display:flex; align-items:center; gap:3px; max-width:calc(100% - 20px); padding:3px; border:1px solid var(--border); border-radius:var(--portal-radius-lg,10px); background:var(--panel); }

@@ -188,7 +188,10 @@
       const found = list === 'match';
       const wire = list === 'wires' || (found && isWire(row));
       const identity = list === 'roles'
-        ? [{ name: 'key', label: '角色 key' }, { name: 'title', label: '标题' }, { name: 'description', label: '说明' }, { name: 'from', label: '来源', type: 'enum', options: ['target', 'lineage_leader', 'new', 'fork'] }]
+        ? [{ name: 'key', label: '角色 key' }, { name: 'title', label: '标题' }, { name: 'description', label: '说明' }, { name: 'from', label: '来源', type: 'enum', options: [
+          {value:'target',label:'目标 Resident（留空，施加时绑定）'},{value:'lineage_leader',label:'Lineage Leader'},
+          {value:'new',label:'新建 Resident'},{value:'fork',label:'Fork'},
+        ] }]
         : [{ name: 'key', label: found ? '已有元素 key' : wire ? '连线 key' : '组件 key' }, ...(list === 'components' ? [{ name: 'title', label: '标题' }] : [])];
       const route = wire ? `<p class="templateInspectorRoute"><code>${esc(row.source)}${row.source_port ? `.${esc(row.source_port)}` : ''}</code> → <code>${esc(row.target)}${row.target_port ? `.${esc(row.target_port)}` : ''}</code></p>` : '';
       const jsonKey = list === 'roles' ? 'settings' : 'config';

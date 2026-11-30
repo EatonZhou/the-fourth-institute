@@ -16,7 +16,7 @@ const {chromium}=require('../../../management_portal/test_framework/tau_runtime/
   assert.equal(await root.locator('[data-workshop-save]').isDisabled(),true);assert.equal(await page.evaluate(()=>workshop.dirty()),false);
   const open=async key=>page.evaluate(key=>workshop.openTemplate(catalog.find(t=>t.builtin_key===key).template_id),key);
   await open('agent_loop');const baseline=await page.evaluate(()=>JSON.stringify(LineageTemplateWorkshopDraft.payload(workshop.template())));
-  for(const mode of ['list','json','graph']){await root.locator(`[data-structure-view="${mode}"]`).click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);}
+  for(const mode of ['list','json','graph']){await root.locator('[data-workshop-view]').selectOption(mode);assert.equal(await page.evaluate(()=>workshop.dirty()),false);}
   assert.equal(await page.evaluate(()=>JSON.stringify(LineageTemplateWorkshopDraft.payload(workshop.template()))),baseline);
   assert.equal(await root.locator('[data-toolbox-group="organizations"] .templateTile').count(),2);
   await root.locator('[data-graph-arrange]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),true);await root.locator('[data-workshop-history="undo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);

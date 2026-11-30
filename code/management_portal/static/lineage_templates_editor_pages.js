@@ -37,6 +37,8 @@
       bodyPage.closest('.templateWorkshop')?.querySelector('.workshopTools')?.toggleAttribute('hidden', mode !== 'graph');
       editorState.recipeMenu?.destroy();editorState.recipeMenu=null;
       disposeCode(); editorState.graph?.destroy(); editorState.graph = null;
+      const viewPicker=bodyPage.closest('form').querySelector('[data-workshop-view]');
+      if(viewPicker)viewPicker.value=mode;
       bodyPage.closest('form').querySelectorAll('[data-structure-view]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.structureView === mode)));
       const content = bodyPage.querySelector('[data-structure-content]');
       if (mode === 'json') { content.innerHTML = '<div class="templateCodeEditor" data-code-editor></div>'; mountCode(content.firstElementChild, JSON.stringify(draft.body, null, 2), 'json'); return; }

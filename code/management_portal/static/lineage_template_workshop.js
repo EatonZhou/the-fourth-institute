@@ -123,7 +123,7 @@
           <input data-meta="title" aria-label="${esc(t('模板标题'))}" value="${esc(source.title)}" required>
           <button type="button" class="portalButton is-compact" data-workshop-info>${esc(t('模板信息'))}</button>
           <button type="button" class="portalButton is-icon" data-workshop-store data-portal-icon="archive" aria-label="${esc(t('模板商店'))}" title="${esc(t('模板商店'))}"></button>
-          <nav class="workshopViewGroup" aria-label="${esc(t('视图'))}" ${source.kind === 'structure' ? '' : 'hidden'}>${[['graph','图'],['list','列表'],['json','JSON']].map(([key,label])=>`<button type="button" class="portalButton is-compact" data-structure-view="${key}" aria-pressed="${key==='graph'}">${esc(t(label))}</button>`).join('')}</nav>
+          ${source.kind === 'structure' ? `<select class="portalButton is-compact workshopChoice" data-workshop-view aria-label="${esc(t('视图'))}">${[['graph','图'],['list','列表'],['json','JSON']].map(([key,label])=>`<option value="${key}">${esc(t(label))}</option>`).join('')}</select>` : ''}
           <div class="workshopHistoryGroup" role="group" aria-label="${esc(t('草稿历史'))}">${['undo','redo'].map(key=>`<button type="button" class="portalButton is-icon" data-workshop-history="${key}" data-portal-icon="${key}" aria-label="${esc(t(key==='undo'?'撤销':'重做'))}" title="${esc(t(key==='undo'?'撤销':'重做'))}" disabled></button>`).join('')}</div>
           <footer aria-label="${esc(t('模板操作'))}"></footer></header><main class="workshopEditorContent"></main>`;
         const cleanups = [], view = {
@@ -185,24 +185,21 @@
         changed();
       },
     };
-    const authoringItems = window.LineageTemplateGraph.authoringItems();
-    const tools = window.LineageTemplateGraph.mountTools({root:palette,items:authoringItems,onInsert:id=>{
+    const authoringItems = window.LineageTemplateGraph.authoringItems({includeResident:true});
+    const tools = window.LineageTemplateGraph.mountTools({root:palette,items:authoringItems,onInsert:(id,from)=>{
       if (!runtime.editorState.graph) {error(t('请切换到图视图后插入')); return;}
-      void insertTemplate(id,{kind:'canvas',...runtime.editorState.graph.insertionPosition()}).catch(error);
+      void insertTemplate(id,{kind:'canvas',...runtime.editorState.graph.insertionPosition()},from).catch(error);
     }});
-    async function insertTemplate(id, target) {
+    async function insertTemplate(id, target, from) {
       if (runtime.draft.kind !== 'structure') throw new Error(t('当前编辑器不支持自由添加结构'));
       runtime.readDraft();
       const source = clone(templates.find(id));
       if (source.kind !== 'structure') throw new Error(t('此模板不支持拖入组合，请单击打开'));
-      const incoming = source.body;
-      if (id === 'workshop_fork') {
-        const origin = runtime.draft.body.roles.find(row => row.key === runtime.editorState.graph.selected()) || runtime.draft.body.roles[0];
-        if (!origin) throw new Error(t('先添加一个角色，Fork 才有来源'));
-        incoming.roles[0].fork_of = origin.key; incoming.roles[0].fork_mode = 'full';
+      if (id === 'workshop_resident') {
+        if (!['new','target'].includes(from)) return;
+        source.body.roles[0] = {key:from,from,...(from==='new'?{settings:{}}:{})};
       }
       const key = window.LineageTemplateWorkshopDraft.appendTemplate(runtime.draft, source, target);
-      if (id === 'workshop_fork') runtime.draft.body.roles.find(row => row.key === key).fork_of = incoming.roles[0].fork_of;
       runtime.renderParameters(); runtime.editorState.graph.select(key); runtime.schedulePreview();
     }
     templates = window.LineageTemplates.mount({
