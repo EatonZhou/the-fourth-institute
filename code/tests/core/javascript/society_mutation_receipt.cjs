@@ -4,11 +4,32 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const source=fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_society_service.js'),'utf8');
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
-function moduleFixture(file,globalName,values,globals={}) {
- const context={PortalI18n:{t:String,text:(parts,...args)=>parts.reduce((s,p,i)=>s+p+(args[i]??''),'')},...globals};
- context.PortalLineageCatalogs={creationChoiceOwner:()=>null};context.window=context;
- vm.runInNewContext(fs.readFileSync(fixtureStaticPath(file),'utf8'),context);
- const owner=context[globalName];
+async function loadOwner(file, name, globals = {}) {
+ const window = {
+  PortalI18n: {t: String, text: (parts, ...args) => parts.reduce((s, p, i) => s + p + (args[i] ?? ''), '')},
+  PortalLineageCatalogs: {creationChoiceOwner: () => null},
+  PortalUIPrimitives: {escapeHtml: String},
+  ...globals,
+ };
+ window.window = window;
+ const context = vm.createContext(window);
+ const modules = new Map();
+ function getModule(specifier, parent) {
+  if (specifier.startsWith('./')) specifier = path.posix.resolve(path.posix.dirname(parent.identifier), specifier);
+  if (!specifier.startsWith('/static/')) throw Error('Unexpected static module: ' + specifier);
+  if (!modules.has(specifier)) {
+   const source = fs.readFileSync(fixtureStaticPath(specifier.slice('/static/'.length)), 'utf8');
+   modules.set(specifier, new vm.SourceTextModule(source, {context, identifier: specifier}));
+  }
+  return modules.get(specifier);
+ }
+ const module = getModule('/static/' + file);
+ await module.link(getModule);
+ await module.evaluate();
+ return module.namespace[name];
+}
+async function moduleFixture(file,globalName,values,globals={}) {
+ const owner = await loadOwner(file, globalName, globals);
  return owner[Object.keys(owner).find(key=>key.startsWith('create'))](Object.fromEntries(owner.dependencies.map(name=>[
   name,Object.hasOwn(values,name)?values[name]:(()=>{throw Error('unexpected '+name);})
  ])));
@@ -79,7 +100,7 @@ test('a failed recovery read does not mislabel a later unsent action as committe
 test('Fork releases controls at its receipt and slow refresh respects a changed selection',async()=>{
  const graph=deferred(),source={id:'parent',title:'parent'},child={id:'child',title:'child'},calls=[];
  const state={lineage:{lineage_id:'L',revision:10,nodes:[source]},selectedNodeId:'parent',graphController:{getPlacementGeometry:()=>({})}};
- const dialogs=moduleFixture('hatg_resident_dialogs.js','PortalHatgResidentDialogs',{
+ const dialogs=await moduleFixture('hatg_resident_dialogs.js','PortalHatgResidentDialogs',{
   state,nodeById:id=>state.lineage.nodes.find(n=>n.id===id),familyForFacade:()=>null,familyForNewResident:()=>null,
   flushLineageLayoutSave:async()=>{},societyService:{branchNode:async payload=>{calls.push(payload);return {resident_id:'child',refresh:graph.promise};}},
   setSyncStatus(){},toast(){},renderGraph(){},bindResidentStateCollection(){},
@@ -95,7 +116,7 @@ test('Fork releases controls at its receipt and slow refresh respects a changed 
 test('delete captures its displayed precondition before confirmation and cannot refresh another view',async()=>{
  const graph=deferred(),confirm=deferred(),node={id:'parent',title:'parent'},calls=[];
  const state={lineage:{lineage_id:'L',revision:10,nodes:[node],edges:[]},selectedNodeId:'parent',residents:[{resident_id:'parent'}]};
- const dialogs=moduleFixture('hatg_resident_dialogs.js','PortalHatgResidentDialogs',{
+ const dialogs=await moduleFixture('hatg_resident_dialogs.js','PortalHatgResidentDialogs',{
   state,nodeById:()=>node,currentNode:()=>node,nodeResidentId:n=>n.id,familyForFacade:()=>null,
   societyService:{deleteNode:async payload=>{calls.push(payload);return {deleted_resident_ids:['parent'],refresh:graph.promise};}},
   clearNodeSelection(){throw Error('must not clear another view');},setSyncStatus(){},toast(){},
@@ -114,9 +135,9 @@ test('an inspector draft retains its own version even when a newer graph was dis
   if(name==='GetLineage')return {lineage:{lineage_id:'L',revision:11}};
   calls.push({name,args,controls});throw Object.assign(Error('conflict'),{code:'instruction.version_conflict'});
  },()=>state.lineage.revision);
- const saving=moduleFixture('hatg_program_inspector_saving.js','PortalHatgProgramInspectorSaving',{
+ const saving=await moduleFixture('hatg_program_inspector_saving.js','PortalHatgProgramInspectorSaving',{
   state,definitionRevisions:new Map([[form,10]]),programComponentById:()=>component,societyService:client,
-  applyProgramMutation:request=>request({defer_refresh:true}),selectProgramComponent(){},
+  applyProgramMutation:request=>request({defer_refresh:true}),selectProgramComponent(){}, toast(){},
  },{FormData:class{get(){return '';}}});
  await assert.rejects(saving.saveProgramComponentFromInspector('c',form),error=>error.code==='instruction.version_conflict');
  assert.equal(calls.length,1);assert.equal(calls[0].controls.expectedVersion,10);
@@ -126,22 +147,25 @@ test('an inspector draft retains its own version even when a newer graph was dis
 test('wire preparation alone waits for a saved component projection',async()=>{
  const graph=deferred(),form={dataset:{programDraftDirty:'true'},isConnected:true};
  const state={lineage:{lineage_id:'L',revision:10}};
- const port={node_id:'c',port_id:'out',direction:'out'},component={id:'c'};
- const edits=moduleFixture('hatg_program_edits.js','PortalHatgProgramEdits',{
+ const component={id:'c',kind:'event_source',config:{}};
+ const program=await loadOwner('lineage_program.mjs','default');
+ const port=program.portsForNode(component).find(port=>port.direction==='out');
+ assert.ok(port);
+ const edits=await moduleFixture('hatg_program_edits.js','PortalHatgProgramEdits',{
   state,$id:id=>id==='programInspectorPanel'?{dataset:{componentId:'c'},querySelector:()=>form}:null,
   programComponentById:()=>component,displayGraphItemById:()=>component,renderGraph(){},
   saveProgramComponentFromInspector:async()=>({refresh:graph.promise}),
- },{PortalLineageProgram:{normalizePort:value=>value,portsForNode:()=>[port]}});
+ });
  let finished=false;const preparing=edits.handleProgramPortClick(port).then(()=>{finished=true;});
  await turn();assert.equal(finished,false);state.lineage.revision=11;graph.resolve({lineage:state.lineage});
- await preparing;assert.equal(state.programWireDraft,port);
+ await preparing;assert.deepEqual(JSON.parse(JSON.stringify(state.programWireDraft)),JSON.parse(JSON.stringify(port)));
 });
 
 test('a delayed inspector completion cannot clear edits made after the committed receipt',async()=>{
  const graph=deferred(),form={dataset:{programDraftDirty:'true'},isConnected:true};
  const component={id:'c',kind:'seed',config:{}},state={lineage:{lineage_id:'L',revision:10},selectedProgramObjectId:'c'};
  let selected=0;
- const saving=moduleFixture('hatg_program_inspector_saving.js','PortalHatgProgramInspectorSaving',{
+ const saving=await moduleFixture('hatg_program_inspector_saving.js','PortalHatgProgramInspectorSaving',{
   state,definitionRevisions:new Map([[form,10]]),programComponentById:()=>component,
   societyService:{saveProgramComponent:async()=>({component,refresh:graph.promise})},
   applyProgramMutation:async request=>{const receipt=await request({defer_refresh:true});form.dataset.programDraftDirty='false';return receipt;},
@@ -153,16 +177,16 @@ test('a delayed inspector completion cannot clear edits made after the committed
  await turn();assert.equal(selected,0);assert.equal(form.dataset.programDraftDirty,'true');
 });
 
-test('Execution unavailability overrides stale canvas caches and recovers at the same revisions',()=>{
+test('Execution unavailability overrides stale canvas caches and recovers at the same revisions',async()=>{
  for(const cached of ['idle','running']) {
   const node={id:'parent',status:cached,accessible:true};
   const state={lineage:{lineage_id:'L',revision:10,runtime_revision:50,nodes:[node],edges:[]},
    runtimeStatus:new Map([['parent',cached]]),residentRuntimeById:new Map([['parent',{resident_state:{display_work_state:'queued',work_phase:'waiting_quota'}}]]),localVersion:0};
-  const owner=moduleFixture('hatg_lineage_state.js','PortalHatgLineageState',{
+  const owner=await moduleFixture('hatg_lineage_state.js','PortalHatgLineageState',{
    state,clone:value=>JSON.parse(JSON.stringify(value)),nodeResidentId:n=>n.id,reconcileGraphInteractionState(){},
   });
-  const model=moduleFixture('hatg_graph_model.js','PortalHatgGraphModel',{state});
-  const status=moduleFixture('hatg_node_status.js','PortalHatgNodeStatus',{
+  const model=await moduleFixture('hatg_graph_model.js','PortalHatgGraphModel',{state});
+  const status=await moduleFixture('hatg_node_status.js','PortalHatgNodeStatus',{
    state,effectiveNodeStatus:model.effectiveNodeStatus,nodeResidentId:n=>n.id,
   },{PortalResidentProtocol:{stateView:value=>value||{}}});
   const unavailable={lineage_id:'L',revision:10,runtime_revision:0,nodes:[{...node,status:'unknown'}],edges:[],
@@ -181,9 +205,10 @@ test('Execution unavailability overrides stale canvas caches and recovers at the
 });
 
 test('canvas busy state ends at receipt; graph converges later without clearing a newer draft or switched view',async()=>{
- const context={window:{PortalI18n:{t:String},setTimeout:()=>1,clearTimeout(){},requestAnimationFrame:fn=>fn()}};
- vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/hatg_program_edits.js'),'utf8'),context);
- const module=context.window.PortalHatgProgramEdits,state={lineage:{lineage_id:'L',revision:1}};
+ const module = await loadOwner('hatg_program_edits.js', 'PortalHatgProgramEdits', {
+  setTimeout: () => 1, clearTimeout() {}, requestAnimationFrame: fn => fn(),
+ });
+ const state={lineage:{lineage_id:'L',revision:1}};
  const status={hidden:true,textContent:''},notices=[];let busy=false,commits=0;
  const values={state,$id:()=>status,toast:(...args)=>notices.push(args),
   lineageEditQueue:{capture:id=>id,isCurrent:id=>id===state.lineage.lineage_id,enqueue:(_,run)=>run()},

@@ -109,6 +109,11 @@ def test_concurrent_clients_with_one_revision_only_commit_once(resident_record):
 
 def test_missing_capability_metadata_preserves_legacy_defaults_and_is_unknown(resident_record):
     rid = resident_record["resident_id"]
+    store = resident_catalog.get_catalog().state_store
+    store.database.write(lambda connection: connection.execute(
+        "UPDATE resident_execution_configuration SET execution_settings_json = "
+        "execution_settings_json - 'capability_config' WHERE resident_id = %s", (rid,),
+    ))
     before = resident_catalog.get_catalog().state_store.read_resident_execution_settings(rid)
     result = read(rid)
     assert "capability_config" not in result["runtime_settings"]

@@ -322,20 +322,22 @@ def test_resident_mutation_lock_does_not_hold_an_identity_snapshot_contracts(mon
         with monkeypatch.context() as monkeypatch:
             tmp_path = case_path
             monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", tmp_path)
-            monkeypatch.setattr(invariant_locks, "_SLOW_SECONDS", 0.01)
+            from types import SimpleNamespace
+            monkeypatch.setattr(invariant_locks, "configuration",
+                                lambda: SimpleNamespace(society_slow_lock_seconds=0.1))
             before = lineage_domain.state_lock_health()["slow_hold_count"]
 
             with invariant_locks.resident_lock(
                 "resident_333333333333",
                 operation="test.slow_hold",
             ):
-                time.sleep(0.02)
+                time.sleep(0.12)
                 hold = next(
                     item for item in lineage_domain.state_lock_health()["active_holds"]
                     if item["scope_id"] == "resident:resident_333333333333"
                 )
                 assert "test_resident_mutation_lock_does_not_hold_an_identity_snapshot_contracts" in hold["owner_stack"]
-                assert hold["held_seconds"] >= 0.01
+                assert hold["held_seconds"] >= 0.1
 
             health = lineage_domain.state_lock_health()
             assert health["slow_hold_count"] >= before + 1

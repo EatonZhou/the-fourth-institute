@@ -153,8 +153,8 @@ def test_admin_can_bind_replace_unbind_and_replay_without_account_creation(enabl
     assert result["contact"]["portal_actor"] == "bob"
     saved = contacts.read()
     again = call(enabled_runtime, "BindTelepusContact", key="bind-bob", user_id="BOB", id_token="123456")
-    # ISA replay keeps object references, not the original display payload.
-    assert again.replayed and again.result == {"contact": {"telegram_user_id": "123456"}}
+    # The Tool declares this contact object replayable.
+    assert again.replayed and again.result == {"contact": result["contact"]}
     assert contacts.read() == saved
     changed = call(enabled_runtime, "BindTelepusContact", user_id="bob", id_token="654321", previous_id_token="123456").raise_for_error()
     assert telepus._read_telepus_telegram_user_contacts() == {"654321": changed["contact"]}

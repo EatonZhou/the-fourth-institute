@@ -260,7 +260,7 @@ def test_truncated_card_does_not_release_source(store,monkeypatch):
 def test_distribution_does_not_export_retention_or_pin_history(store,monkeypatch):
     from management_portal.distribution import database as exporter
     from management_common.postgres import configuration as pgconfig
-    from tests.core.resources.test_registry_relocation import _binary,_postgres_environment
+    from tests.core.management_common.postgres_test_database import _binary, _postgres_environment
     identity=add(store);acknowledge(store,[identity]);pin(store,[identity])
     monkeypatch.setattr(pgconfig,'postgres_settings',lambda:{'bin':str(_binary('pg_dump').parent),
         'lib':_postgres_environment()['LD_LIBRARY_PATH'].split(':')[0]})

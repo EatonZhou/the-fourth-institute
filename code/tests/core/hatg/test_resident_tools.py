@@ -312,7 +312,9 @@ def test_permission_queries_and_discovery_only_load_tool_declarations(monkeypatc
         default = owner.compiled("default")
         custom = owner.compile({**owner.get("default")["rules"], "scheme_id": "local_tools"})
         listed = {cap["name"] for module in tools.list_tools("alice")["tools"] for cap in module["capabilities"]}
-        vocab = {item["name"] for item in schemes._instruction_vocabulary() if item["category"] == "tool"}
+        tool_names = {name for name, item in catalog.instruction_catalog(scope="script").items()
+                      if item.surface == "tool"}
+        vocab = {item["name"] for item in schemes._instruction_vocabulary() if item["name"] in tool_names}
         assert listed == vocab
         assert {"GetPulse", "ExportPaperBibtex", "GetTelepusStatus"} <= listed
         assert all(default.slots(name) == custom.slots(name) and default.slots(name) for name in listed)

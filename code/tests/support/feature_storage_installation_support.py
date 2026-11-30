@@ -23,3 +23,24 @@ def runtime(tmp_path_factory):
 def configured(runtime):
     with using_configuration(replace(runtime, database_namespace='features_' + uuid.uuid4().hex[:12])) as config:
         yield config
+
+
+@pytest.fixture
+def database_environment(tmp_path, monkeypatch):
+    from management_common.runtime_configuration import configuration
+    from tests.support.runtime_owner_support import drop_test_database_schemas, reset_process_owners
+
+    # Shared fixtures initialize the session namespace. Own a fresh namespace
+    # through the same configuration port that Resource and its stores read.
+    namespace = 'pytest_6f5_' + uuid.uuid4().hex[:12]
+    dsn = configuration().database_url
+    assert dsn is not None
+    instance = write_instance(tmp_path)
+    monkeypatch.setenv('PORTAL_INSTANCE_ROOT', str(instance))
+    isolated = replace(configuration(), database_namespace=namespace, instance=load(instance))
+    reset_process_owners()
+    with using_configuration(isolated):
+        try:
+            yield dsn, namespace
+        finally:
+            drop_test_database_schemas(dsn, namespace)

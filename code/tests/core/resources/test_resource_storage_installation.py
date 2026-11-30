@@ -2,34 +2,10 @@
 
 :module: resource.service
 """
-from dataclasses import replace
-from uuid import uuid4
-
 import psycopg
 import pytest
 
-
-@pytest.fixture
-def database_environment(tmp_path, monkeypatch):
-    from management_common.instance.manifest import load
-    from management_common.runtime_configuration import configuration, using_configuration
-    from tests.support.instance_test_support import write_instance
-    from tests.support.runtime_owner_support import drop_test_database_schemas, reset_process_owners
-
-    # Shared fixtures initialize the session namespace. Own a fresh namespace
-    # through the same configuration port that Resource and its stores read.
-    namespace = 'pytest_6f5_' + uuid4().hex[:12]
-    dsn = configuration().database_url
-    assert dsn is not None
-    instance = write_instance(tmp_path)
-    monkeypatch.setenv('PORTAL_INSTANCE_ROOT', str(instance))
-    isolated = replace(configuration(), database_namespace=namespace, instance=load(instance))
-    reset_process_owners()
-    with using_configuration(isolated):
-        try:
-            yield dsn, namespace
-        finally:
-            drop_test_database_schemas(dsn, namespace)
+from tests.support.feature_storage_installation_support import database_environment
 
 
 def installed_schemas(environment):
@@ -55,7 +31,12 @@ def test_cold_read_never_installs_resource_schema(database_environment, kind):
         'index': lambda: IndexStore(),
     }
     assert installed_schemas(database_environment) == []
-    with pytest.raises(psycopg.errors.UndefinedTable):
+    # Relocated stores resolve the physical layout before issuing a table read.
+    expected_error = (
+        pytest.raises(RuntimeError, match="Resource storage missing or conflicting")
+        if kind in {"types", "content"} else pytest.raises(psycopg.errors.UndefinedTable)
+    )
+    with expected_error:
         reads[kind]()
     assert installed_schemas(database_environment) == []
 
@@ -139,6 +120,8 @@ def test_workspace_creation_after_explicit_startup_is_atomic_and_idempotent(data
     from management_common.portal.database import portal_database
     install_resource_storage()
     from management_portal.permission_system.par import PARPermissions
+    from management_portal.permission_system.scheme.repository import builtin_documents, install_published_builtins
+    install_published_builtins(builtin_documents())
     PARPermissions().prepare_active([])
     from management_common.instance.manifest import current_instance
     root = current_instance().area('projects')

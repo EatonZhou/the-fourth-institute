@@ -75,6 +75,8 @@ def test_nested_registration_survives_parent_retirement(workspace, placement):
 
 
 def test_missing_dependencies_fails_closed(workspace):
+    with workspace.store.database.transaction() as connection:
+        connection.execute(f'UPDATE {deps.schema()}.directory_dependency_state SET ready=false')
     redirect(workspace)
     result = call(workspace)
     assert result.status == 'failed'

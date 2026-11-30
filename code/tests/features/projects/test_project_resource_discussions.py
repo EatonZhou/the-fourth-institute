@@ -185,14 +185,15 @@ def test_formal_project_discussions_uses_current_actor_and_reader(monkeypatch, p
 
 
 def test_real_resource_authorization_retains_revocation_and_uses_live_provider_links(monkeypatch, permissions):
-    from management_portal.features import registry as portal_features
+    from management_common import feature_contributions
     from management_portal.resources import ResourceService
     data = Resources(monkeypatch)
     permissions.users("alice")
     permissions.place(Fact("project", "A"), Fact("project", "B"), Fact("article", RID))
     permissions.grant("alice", RID, "@viewer")
-    original = portal_features.contributions
-    monkeypatch.setattr(portal_features, "contributions", lambda hook:
+    permissions.grant("alice", "A", "@viewer")
+    original = feature_contributions.contributions
+    monkeypatch.setattr(feature_contributions, "contributions", lambda hook:
         (("projects", {"project": lambda identity: data.records.get(identity)}),)
         if hook == "resource.authoritative_records" else original(hook))
 

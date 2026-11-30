@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from tests.support.unified_id_script_test_support import _script_env
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
 import json
 import subprocess
 import sys
@@ -14,6 +15,22 @@ import yaml
 
 PORTAL_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = PORTAL_ROOT / "core_skills/tfi-unified-id/scripts/resource_id.py"
+
+def _scan_command(*arguments):
+    program = BIND_CHILD_DATABASE + (
+        "from tests.support.runtime_configuration_support import configure_runtime\n"
+        "configure_runtime(isa_routing='local', local_services=frozenset({'society', 'resource'}), "
+        "notifications_enabled=False, watch_filesystem=False)\n"
+        "import runpy, sys\n"
+        "sys.argv = sys.argv[1:]\n"
+        "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    )
+    return [sys.executable, "-c", program, str(SCRIPT), *arguments]
+
+
+def _scan_environment():
+    return {**child_database_environment(), **_script_env()}
+
 
 
 
@@ -115,9 +132,9 @@ def test_repo_scan_excludes_article_git_roots_contracts(tmp_path, subtests, isol
         _make_git_checkout(code)
         _make_git_checkout(article)
         (article / 'main.tex').write_text('\\documentclass{article}\n\\title{Article storage is not a Repo resource}\n', encoding='utf-8')
-        result = subprocess.run([sys.executable, str(SCRIPT), 'scan', 'repo', str(project), '--apply'], env=_script_env(), text=True, capture_output=True, check=False)
+        result = subprocess.run(_scan_command('scan', 'repo', str(project), '--apply'), env=_scan_environment(), text=True, capture_output=True, check=False, timeout=30)
         payload = json.loads(result.stdout)
-        assert result.returncode == 0, result.stderr
+        assert result.returncode == 0, payload
         assert payload['checkout_count'] == 1
         assert payload['created_count'] == 1
         assert payload['created'][0]['canonical_checkout'] == str(code)
@@ -128,7 +145,7 @@ def test_repo_scan_excludes_article_git_roots_contracts(tmp_path, subtests, isol
         _write_skill(skills / 'test-skill' / 'SKILL.md')
         _write_knowledge_skill_article(projects / 'Test' / 'knowledge_base' / 'skill' / 'skill-article.md')
         _write_todo(projects / 'Test' / 'knowledge_base' / 'todo' / 'task.md')
-        result = subprocess.run([sys.executable, str(SCRIPT), 'scan', 'system', '--skip-index', '--skill-root', str(skills), '--projects-root', str(projects)], env=_script_env(), text=True, capture_output=True, check=False)
+        result = subprocess.run(_scan_command('scan', 'system', '--skip-index', '--skill-root', str(skills), '--projects-root', str(projects), '--paper-root', str(tmp_path / 'papers')), env=_scan_environment(), text=True, capture_output=True, check=False, timeout=30)
         payload = json.loads(result.stdout)
         assert result.returncode == 0
         assert payload['state'] == 'clean'
@@ -140,7 +157,7 @@ def test_repo_scan_excludes_article_git_roots_contracts(tmp_path, subtests, isol
         projects = tmp_path / 'projects'
         _write_skill(skills / 'test-skill' / 'SKILL.md', 'test-skill')
         _write_todo(projects / 'Test' / 'knowledge_base' / 'todo' / 'task.md', 'todo_NOT_CANONICAL')
-        result = subprocess.run([sys.executable, str(SCRIPT), 'scan', 'system', '--skip-index', '--skill-root', str(skills), '--projects-root', str(projects)], env=_script_env(), text=True, capture_output=True, check=False)
+        result = subprocess.run(_scan_command('scan', 'system', '--skip-index', '--skill-root', str(skills), '--projects-root', str(projects), '--paper-root', str(tmp_path / 'papers')), env=_scan_environment(), text=True, capture_output=True, check=False, timeout=30)
         payload = json.loads(result.stdout)
         assert result.returncode == 2
         assert payload['state'] == 'violations'
@@ -164,23 +181,22 @@ def test_review_scan_replaces_active_and_archived_legacy_ids(tmp_path: Path) -> 
     )
     _write_review(active, "review_legacy_active")
     _write_review(archived, "review-legacy-archived")
-    command = [
-        sys.executable,
-        str(SCRIPT),
+    command = _scan_command(
         "scan",
         "review",
         "--projects-root",
         str(projects),
         "--paper-root",
         str(papers),
-    ]
+    )
 
     dry_run = subprocess.run(
         command,
-        env=_script_env(),
+        env=_scan_environment(),
         text=True,
         capture_output=True,
         check=False,
+        timeout=30,
     )
     dry_payload = json.loads(dry_run.stdout)
     assert dry_run.returncode == 0
@@ -191,10 +207,11 @@ def test_review_scan_replaces_active_and_archived_legacy_ids(tmp_path: Path) -> 
 
     applied = subprocess.run(
         [*command, "--apply"],
-        env=_script_env(),
+        env=_scan_environment(),
         text=True,
         capture_output=True,
         check=False,
+        timeout=30,
     )
     applied_payload = json.loads(applied.stdout)
     assert applied.returncode == 0
@@ -212,9 +229,10 @@ def test_review_scan_replaces_active_and_archived_legacy_ids(tmp_path: Path) -> 
 
     repeated = subprocess.run(
         command,
-        env=_script_env(),
+        env=_scan_environment(),
         text=True,
         capture_output=True,
         check=False,
+        timeout=30,
     )
     assert json.loads(repeated.stdout)["changed_count"] == 0

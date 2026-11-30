@@ -12,9 +12,8 @@ from management_portal.resources.content_changes import ContentChangeStore
 from management_portal.resources.content_change_storage import LAYOUT
 from management_portal.resources import content_retention as policy
 from management_portal.resources.registry_relocation import name
-from tests.core.resources.test_knowledge_version_recovery import version_case, ACTOR
-from tests.support.knowledge_versioning_test_support import KNOWLEDGE_ID
-from tests.core.resources.test_resource_storage_installation import database_environment
+from tests.support.knowledge_versioning_test_support import ACTOR, KNOWLEDGE_ID, version_case
+from tests.support.feature_storage_installation_support import database_environment
 from knowledge_board_lan import knowledge_versions,knowledge_backend as backend
 
 
@@ -150,25 +149,56 @@ def test_explicit_install_first_append_and_mixed_legacy_writer(database_environm
     assert store.for_changes(['after-index'])
 
 
-def test_explicit_concurrent_index_allows_new_writes(database_environment):
-    store=ContentChangeStore();store.install();dsn=portal_database_url()
-    with psycopg.connect(dsn) as writer:
-        table=LAYOUT.address(writer)
-        writer.execute(f'INSERT INTO {table}(change_id,execution_id,actor,payload) VALUES(%s,%s,%s,%s)',('held','e','a','{}'))
-        with ThreadPoolExecutor() as pool:
-            future=pool.submit(copy_context().run,policy.prepare_recovery_index)
+def test_explicit_concurrent_index_allows_new_writes(database_environment, monkeypatch, record_property):
+    store = ContentChangeStore()
+    store.install()
+    dsn = portal_database_url()
+    connect = psycopg.connect
+    waiting = Event()
+
+    # Only the maintenance session reports its server-side lock waits.
+    builder_dsn = psycopg.conninfo.make_conninfo(
+        dsn, options="-c log_lock_waits=on -c deadlock_timeout=50ms -c client_min_messages=log"
+    )
+    from management_common.portal import database as portal_db
+    monkeypatch.setattr(portal_db, "portal_database_url", lambda: builder_dsn)
+
+    def connect_with_wait_notice(conninfo="", **kwargs):
+        connection = connect(conninfo, **kwargs)
+        if conninfo == builder_dsn:
+            def on_notice(diagnostic):
+                if "still waiting for" in diagnostic.message_primary:
+                    waiting.set()
+            connection.add_notice_handler(on_notice)
+        return connection
+
+    monkeypatch.setattr(psycopg, "connect", connect_with_wait_notice)
+    with connect(dsn) as writer, connect(dsn, autocommit=True) as observer:
+        table = LAYOUT.address(writer)
+        writer.execute(
+            f"INSERT INTO {table}(change_id,execution_id,actor,payload) VALUES(%s,%s,%s,%s)",
+            ("held", "e", "a", "{}"),
+        )
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(copy_context().run, policy.prepare_recovery_index)
             try:
-                with psycopg.connect(dsn,autocommit=True) as observer:
-                    for _ in range(100):
-                        found=observer.execute("SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'CREATE INDEX CONCURRENTLY%%' AND query LIKE %s AND state='active'",('%'+LAYOUT.schemas[1]+'%',)).fetchone()[0]
-                        if found:break
-                        time.sleep(.02)
-                    assert found
-                # Concurrent build may wait for an old writer, but new writes work.
-                store.append('e','a',{'change_id':'during-index'})
-                assert store.for_changes(['during-index'])
-            finally:writer.commit()
-            assert future.result(timeout=8)['valid']
+                assert waiting.wait(timeout=4), "PostgreSQL did not report a builder lock wait"
+                race = observer.execute(
+                    """SELECT pid, phase, pg_blocking_pids(pid) FROM pg_stat_progress_create_index
+                       WHERE relid = %s::regclass AND command = 'CREATE INDEX CONCURRENTLY'
+                         AND %s = ANY(pg_blocking_pids(pid))""",
+                    (table, writer.info.backend_pid),
+                ).fetchone()
+                assert race and race[1] == "waiting for writers before build"
+                record_property("index_writer_wait", json.dumps(race))
+                store.append("e", "a", {"change_id": "during-index"})
+                assert store.for_changes(["during-index"])
+            finally:
+                writer.commit()
+            assert future.result(timeout=8)["valid"]
+    assert [row["change_id"] for row in store.for_changes(["held", "during-index"])] == [
+        "held", "during-index"
+    ]
 
 
 def test_first_metadata_install_during_old_write_is_bounded_and_retryable(database_environment,record_property):

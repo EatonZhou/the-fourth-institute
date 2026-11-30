@@ -267,16 +267,22 @@ def test_resident_context_documents_read_and_write_native_json():
 def test_registry_documents_read_and_write_both_column_types(legacy):
     """注册文档兼容 text 与 jsonb 列的读写"""
     store = RegistryStore()
-    store.database = schema("json_registry")
-    store.revision("resident")
+    from management_portal.resources.registry_store import initialize_directory_owner
+    collection = "resident" if legacy else "test_untyped"
+    if legacy:
+        store.database = schema("json_registry")
+        store.revision(collection)
+    else:
+        with store.database.transaction() as connection:
+            initialize_directory_owner(connection)
     if legacy:
         store.database.write(lambda connection: as_json_text(connection, "registry_documents", ("document_json",)))
-    with store.writer("resident") as writer:
-        writer.put("resident", RESIDENT, {"title": "a\x00b", "tags": ["x"]})
-        assert writer.get("resident", RESIDENT) == {"title": "a�b", "tags": ["x"]}
-    assert store.get("resident", RESIDENT) == {"title": "a�b", "tags": ["x"]}
-    assert store.get_many("resident", [RESIDENT]) == {RESIDENT: {"title": "a�b", "tags": ["x"]}}
-    assert store.changes_since("resident", 0)[1] == {RESIDENT: {"title": "a�b", "tags": ["x"]}}
+    with store.writer(collection) as writer:
+        writer.put(collection, RESIDENT, {"title": "a\x00b", "tags": ["x"]})
+        assert writer.get(collection, RESIDENT) == {"title": "a�b", "tags": ["x"]}
+    assert store.get(collection, RESIDENT) == {"title": "a�b", "tags": ["x"]}
+    assert store.get_many(collection, [RESIDENT]) == {RESIDENT: {"title": "a�b", "tags": ["x"]}}
+    assert store.changes_since(collection, 0)[1] == {RESIDENT: {"title": "a�b", "tags": ["x"]}}
     with store.database.read() as connection:
         assert column_types(connection, "registry_documents", ("document_json",)) == {
             "document_json": "text" if legacy else "jsonb"
@@ -287,6 +293,8 @@ def test_registry_documents_read_and_write_both_column_types(legacy):
 def test_resource_index_records_reload_from_both_column_types(legacy, monkeypatch):
     """资源索引记录可从 text 与 jsonb 列重新加载"""
     configure_runtime(resource_schema=f'json_index_{uuid.uuid4().hex[:8]}')
+    from management_portal.society_service.shared.resource_index_store import install_index_schema
+    install_index_schema()
     store = IndexStore()
     if legacy:
         store.database.write(lambda connection: (
