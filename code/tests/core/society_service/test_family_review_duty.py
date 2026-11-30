@@ -104,7 +104,9 @@ def test_saved_review_template_rebinds_to_another_family(lineage, charters):
         remove_builtin_review(lineage, f['steward_resident_id'])
     bid = install(lineage, families[0]['steward_resident_id'])['function_block_ids'][0]
     saved = ok('CreateTemplate', {'from_selection': {'lineage_id': lineage, 'element_ids': [bid]}})['template']
-    assert saved['kind'] == 'family_duty'
+    assert saved['kind'] == 'structure'
+    assert saved['body']['organization']['holder'] == 'steward'
+    assert saved['body']['organization']['bindings']
     assert families[0]['family_id'] not in str(saved['body'])
     item = ok('PublishTemplate', {'template_id': saved['template_id']})['item']
     assert item['group'] == 'duty'
@@ -182,3 +184,84 @@ def test_removal_and_reinstall_resume_accepted_review_without_duplicate(team, mo
     assert t.check()['message_id'] == mid
     assert t.repo.message(t.family['steward'], mid) == original
     assert t.check()['status'] == 'unchanged'
+
+
+@pytest.mark.parametrize("standalone", [False, True])
+def test_review_capture_preserves_effective_source_and_authority(lineage, charters, standalone):
+    first, second = [ok('Familize', {'lineage_id': lineage, 'resident_ids': [resident(lineage, name)]})
+                     for name in ('Capture source', 'Capture destination')]
+    ok('UpdateFamily', {'lineage_id': lineage, 'family_id': first['family_id'],
+                        'review_interval_seconds': 900})
+    if standalone:
+        remove_builtin_review(lineage, first['steward_resident_id'])
+        install(lineage, first['steward_resident_id'], parameters={'review_interval_seconds': 1200})
+    body, family = parent(lineage, first['family_id'])
+    from tests.support.family_tasks_test_support import _task_duty
+    duty = _task_duty(body, family, 'review')
+    saved = ok('CreateTemplate', {'from_selection': {'lineage_id': lineage, 'element_ids': [duty['id']]}})['template']
+    assert saved['created_by'] == ACTOR
+    expected_interval = 1200 if standalone else 900
+    assert next(s['default'] for s in saved['parameters'] if s['name'] == 'review_interval_seconds') == expected_interval
+    assert saved['body']['organization'] == duty['duty']['parameters']['family_structure']['organization']
+    assert saved['body']['components'] == duty['duty']['parameters']['family_structure']['components']
+    assert saved['body']['wires'] == duty['duty']['parameters']['family_structure']['wires']
+    assert saved['body']['duty']['memory'] == duty['duty']['memory']
+    assert all(identity not in str(saved['body']) for identity in
+               [lineage, first['family_id'], first['steward_resident_id'], duty['id'], *[e['id'] for e in duty['elements']]])
+    assert run('PublishTemplate', {'template_id': saved['template_id']}, actor='other-user').error
+    item = ok('PublishTemplate', {'template_id': saved['template_id']})['item']
+    installed = ok('InstallStoreTemplate', {'store_id': item['store_id']})['template']
+    remove_builtin_review(lineage, second['steward_resident_id'])
+    before = graph(lineage)
+    assert run('ApplyTemplate', {'lineage_id': lineage, 'template_id': installed['template_id'],
+        'target': {'kind': 'resident', 'resident_ids': [second['router_resident_id']]}}).error
+    assert graph(lineage) == before
+    install(lineage, second['steward_resident_id'], installed['template_id'])
+    rebound, family = parent(lineage, second['family_id'])
+    child = family_review_duty.find(rebound, family)
+    timer = next(e['id'] for e in child['elements'] if e['key'] == 'periodic_review')
+    assert next(c for c in rebound['program']['components'] if c['id'] == timer)['config']['interval_seconds'] == expected_interval
+    owned = {e['id'] for e in child['elements']}
+    for wire in rebound['program']['wires']:
+        if wire['id'] in owned:
+            args = wire['config']['invoke_profiles']['effect']['arguments']
+            assert args['review_key']['value'] == f"family.{family['id']}.review"
+    ok('UpdateTemplate', {'template_id': installed['template_id'], 'title': 'Source changed'})
+    assert run('CreateTemplate', {'from_selection': {'lineage_id': lineage, 'element_ids': [child['id']]}}).error
+
+
+def test_review_capture_refuses_manual_timer_edit(lineage, charters):
+    f = ok('Familize', {'lineage_id': lineage, 'resident_ids': [resident(lineage, 'Member')]})
+    body, family = parent(lineage, f['family_id'])
+    from tests.support.family_tasks_test_support import _task_duty
+    duty = _task_duty(body, family, 'review')
+    timer = next(e['id'] for e in duty['elements'] if e['key'] == 'periodic_review')
+    config = deepcopy(next(c['config'] for c in body['program']['components'] if c['id'] == timer))
+    config['interval_seconds'] = 987
+    ok('ApplyLineageChanges', {'lineage_id': lineage, 'function_block_id': duty['id'],
+        'operations': [{'op': 'update', 'kind': 'component', 'id': timer, 'changes': {'config': config}}]}, version=body['revision'])
+    before = graph(lineage)
+    refused = run('CreateTemplate', {'from_selection': {'lineage_id': lineage, 'element_ids': [duty['id']]}})
+    assert refused.error
+    assert graph(lineage) == before
+
+
+@pytest.mark.parametrize('damage', ['missing', 'duplicate', 'holder', 'literal'])
+def test_review_capture_refuses_nonportable_graph(lineage, charters, damage):
+    from management_portal.society_service.templates.duty_capture import capture
+    from management_portal.society_service.templates.registry import TemplateError
+    f = ok('Familize', {'lineage_id': lineage, 'resident_ids': [resident(lineage, 'Member')]})
+    body, family = parent(lineage, f['family_id'])
+    from tests.support.family_tasks_test_support import _task_duty
+    duty = _task_duty(body, family, 'review')
+    if damage == 'missing':
+        owned = {e['id'] for e in duty['elements']}
+        body['program']['components'] = [c for c in body['program']['components'] if c['id'] not in owned]
+    elif damage == 'duplicate':
+        duty['elements'].append(deepcopy(duty['elements'][0]))
+    elif damage == 'holder':
+        duty['duty']['holder_id'] = f['router_resident_id']
+    else:
+        duty['duty']['memory']['prompt'] += ' ' + f['family_id']
+    with pytest.raises(TemplateError):
+        capture(body, duty)
