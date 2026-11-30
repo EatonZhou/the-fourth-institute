@@ -65,14 +65,14 @@ const server = http.createServer((req, res) => {
     for (const name of ['portal_ui_primitives.js','portal_preview_contract.js','portal_resource_chips.js','portal_file_links.js','markdown.js','portal_preview_renderers.js']) {
       await page.addScriptTag({url:'/static/'+name});
     }
-    await page.evaluate(async ({address, content, root}) => {
+    await page.evaluate(async ({address, content, root, filename}) => {
       window.previewDocument=PortalPreviewContract.normalizeDocument(await PortalResourceChips.loadPreview(address));
       renderers.find(r=>r.id==='text').render(document.getElementById('preview'),previewDocument,{});
       const chatDocument=PortalPreviewContract.normalizeDocument(await PortalResourceChips.loadPreview(address));
       renderers.find(r=>r.id==='text').render(document.getElementById('chat-preview'),chatDocument,{});
       document.querySelector('h1').textContent=address;
-      document.getElementById('reader').innerHTML=window.MD.render(content,{basePath:`${root}/${address}.md`});
-    }, {address,content:data.content,root:contentRoot});
+      document.getElementById('reader').innerHTML=window.MD.render(content,{basePath:`${root}/${filename}`});
+    }, {address,content:data.content,root:contentRoot,filename:reference.filename});
     assert.equal(await page.evaluate(()=>previewDocument.path), address, 'resource identity stays canonical');
     assert.equal(await page.evaluate(()=>previewDocument.basePath),`${contentRoot}/${data.reference.filename}`);
     const rendered=page.locator('#preview img');
