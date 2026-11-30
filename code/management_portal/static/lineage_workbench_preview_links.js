@@ -8,7 +8,7 @@ window.PortalLineageWorkbenchPreviewLinks ??= (() => {
   // Preview.
 
   const DEPENDENCIES = Object.freeze([
-    "$id", "activePreviewPayload", "apiGet", "currentLineageWorkbench", "currentResident", "ensurePreviewVisible",
+    "$id", "activePreviewPayload", "currentLineageWorkbench", "currentResident", "ensurePreviewVisible",
     "fileBaseName", "linkLooksLikeRelativeLocalPath", "normalizeJoinedPath", "normalizeLinkFsPath",
     "openAgentPreviewDocument", "previewState", "residentFileParts", "setPreviewOpenInput", "setPreviewTitle",
     "setSideView", "showPersonalWorkspaces", "state", "stopPreviewRefresh", "withInitialPreviewLine",
@@ -18,7 +18,7 @@ window.PortalLineageWorkbenchPreviewLinks ??= (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalLineageWorkbenchPreviewLinks is missing: ${missing.join(", ")}`);
     const {
-      $id, activePreviewPayload, apiGet, currentLineageWorkbench, currentResident, ensurePreviewVisible, fileBaseName,
+      $id, activePreviewPayload, currentLineageWorkbench, currentResident, ensurePreviewVisible, fileBaseName,
       linkLooksLikeRelativeLocalPath, normalizeJoinedPath, normalizeLinkFsPath, openAgentPreviewDocument,
       previewState, residentFileParts, setPreviewOpenInput, setPreviewTitle, setSideView, showPersonalWorkspaces,
       state, stopPreviewRefresh, withInitialPreviewLine,
@@ -156,7 +156,7 @@ window.PortalLineageWorkbenchPreviewLinks ??= (() => {
     async function openWorkspaceResource(workspaceId, { isCurrent = () => true } = {}) {
       let resolved;
       try {
-        resolved = await apiGet(`/api/resources/resolve?address=${encodeURIComponent(workspaceId)}`);
+        resolved = await window.PortalInstructionClient.execute("ResolveResource", {address: workspaceId});
       } catch (error) {
         if (!isCurrent()) return false;
         if (error?.status === 404 || error?.status === 403) {
@@ -165,13 +165,13 @@ window.PortalLineageWorkbenchPreviewLinks ??= (() => {
         throw error;
       }
       if (!isCurrent()) return false;
-      const path = String(resolved?.record?.attributes?.path || "");
-      if (resolved?.resource_type !== "workspace" || !resolved.exists || !path) {
+      const path = String(resolved?.resource?.attributes?.path || "");
+      if (resolved?.target?.resource_type !== "workspace" || !resolved.target.exists || !path) {
         throw new Error(window.PortalI18n.t("Workspace 已删除或不可用"));
       }
       setSideView("workspaces", { userInitiated: true, openingResource: true });
       currentLineageWorkbench()?.focusPanel("navigation");
-      await showPersonalWorkspaces().openResource({ workspaceId, title: resolved.record.title, path });
+      await showPersonalWorkspaces().openResource({ workspaceId, title: resolved.resource.title, path });
       return isCurrent();
     }
 

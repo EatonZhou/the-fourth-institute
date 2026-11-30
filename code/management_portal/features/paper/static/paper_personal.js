@@ -51,7 +51,7 @@
     async function refreshArchives() {
       const owner = account, request = ++archiveRequest;
       try {
-        const result = await paperApi.request('/paper/api/archives');
+        const result = await window.PortalInstructionClient.execute('ListPaperArchives');
         if (owner !== String(state.principalId || '') || request !== archiveRequest) return;
         archiveSelect.replaceChildren(...result.archives.map(({name}) => new Option(archiveName(name), name)));
         archiveSelect.value = state.paperArchive;
@@ -267,7 +267,7 @@
       try {
         let nextTree = {folders: [], placements: {}};
         if (requestedView === 'favorites' && requestedArchive) {
-          nextTree = await paperApi.request('/paper/api/archive-tree?archive=' + encodeURIComponent(requestedArchive));
+          nextTree = await window.PortalInstructionClient.execute('GetPaperArchiveTree', {archive: requestedArchive});
           accountChanged();
           if (current !== sequence || principal !== account) return;
         }
@@ -320,7 +320,7 @@
         const owner = account, archive = state.paperArchive;
         button.disabled = true;
         try {
-          await paperApi.request('/paper/api/archive-folder', {method:'POST', body:{archive, parent_id:directory, name}});
+          await window.PortalInstructionClient.execute('CreatePaperArchiveFolder', {archive, parent_id:directory, name}, {idempotencyKey: window.PortalUIPrimitives.randomUUID()});
           if (owner === String(state.principalId || '') && archive === state.paperArchive && view === 'favorites') await page(true);
         } catch (error) { if (owner === String(state.principalId || '')) message(error); }
         finally { button.disabled = false; }
@@ -331,7 +331,7 @@
         if (!name) return;
         const owner = account;
         try {
-          await paperApi.request('/paper/api/archives', {method:'POST', body:{name}});
+          await window.PortalInstructionClient.execute('CreatePaperArchive', {archive:name}, {idempotencyKey: window.PortalUIPrimitives.randomUUID()});
           if (owner === state.principalId) await selectArchive(name);
         } catch (error) { if (owner === String(state.principalId || '')) message(error); }
         return;
@@ -378,7 +378,7 @@
         menu.style.bottom = (innerHeight - rect.top) + 'px'; menu.style.maxHeight = (rect.top - 4) + 'px';
       }
       try {
-        const {archives} = await paperApi.request('/paper/api/archives?paper_id=' + encodeURIComponent(id));
+        const {archives} = await window.PortalInstructionClient.execute('ListPaperArchives', {paper_id:id});
         if (menu !== picker || owner !== state.principalId) return;
         menu.replaceChildren();
         for (const archive of archives) {
@@ -392,7 +392,7 @@
             choose.addEventListener('click', async () => {
               choose.disabled = true;
               try {
-                const treeData = await paperApi.request('/paper/api/archive-tree?archive=' + encodeURIComponent(archive.name));
+                const treeData = await window.PortalInstructionClient.execute('GetPaperArchiveTree', {archive:archive.name});
                 if (menu !== picker || owner !== state.principalId) return;
                 const field = document.createElement('label'), destination = document.createElement('select');
                 destination.className = 'portalControl'; destination.setAttribute('aria-label', tr('目标目录'));
@@ -404,7 +404,7 @@
                 move.addEventListener('click', async () => {
                   move.disabled = true; check.disabled = true;
                   try {
-                    await paperApi.request('/paper/api/archive-placement', {method:'POST', body:{archive:archive.name, paper_id:id, folder_id:destination.value}});
+                    await window.PortalInstructionClient.execute('PlacePaperInArchive', {archive:archive.name, paper_id:id, folder_id:destination.value}, {idempotencyKey: window.PortalUIPrimitives.randomUUID()});
                     if (menu !== picker || owner !== state.principalId) return;
                     check.checked = true;
                     window.dispatchEvent(new CustomEvent('portal:paper-favorite-changed'));
@@ -419,7 +419,7 @@
             const favorite = check.checked;
             check.disabled = true;
             try {
-              await paperApi.request('/paper/api/favorites', {method:'POST', body:{paper_id:id, archive:archive.name, favorite}});
+              await window.PortalInstructionClient.execute('SetPaperFavorite', {paper_id:id, archive:archive.name, favorite}, {idempotencyKey: window.PortalUIPrimitives.randomUUID()});
               if (owner !== state.principalId) return;
               if (!archive.name) {
                 state.favoriteRevision++;

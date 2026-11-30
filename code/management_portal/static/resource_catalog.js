@@ -1448,6 +1448,11 @@
     </section>`;
   }
 
+  async function resolveDevice(id, options = {}) {
+    const {resource, target} = await window.PortalInstructionClient.execute("ResolveResource", {address: id}, options);
+    return {...target, record: resource};
+  }
+
   function renderDeviceDetail(record, resolution = null, warning = "") {
     const resolvedDevice = resolution?.record && typeof resolution.record === "object"
       ? resolution.record
@@ -1697,9 +1702,7 @@
           }
           return {document};
         }
-        const resolutionResult = await getJson(
-          `/api/resources/resolve?address=${encodeURIComponent(resource.resourceId)}`,
-        ).catch(error => ({ __error: error }));
+        const resolutionResult = await resolveDevice(resource.resourceId, {signal}).catch(error => ({ __error: error }));
         if (!resolutionResult?.__error && isGoogleDevice({ attributes: resolutionResult?.record })) {
           const observations = await googleDeviceObservations({ deviceId: resource.resourceId }).catch(() => new Map());
           resolutionResult.observation = observations.get(resource.resourceId)
@@ -1771,9 +1774,7 @@
     const detailSequence = state.detailSequence;
     const record = state.records.find(item => item.resource_id === id);
     if (!record) return;
-    const resolution = await getJson(
-      `/api/resources/resolve?address=${encodeURIComponent(id)}`,
-    );
+    const resolution = await resolveDevice(id);
     if (detailSequence !== state.detailSequence || state.selectedId !== id) return;
     renderDeviceDetail(record, resolution);
   }
