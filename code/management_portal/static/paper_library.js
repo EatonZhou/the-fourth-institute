@@ -14,6 +14,39 @@
     "syncFavoriteButtons", "updateChatComposerState", "writeUiState",
   ]);
 
+  // One atomic snapshot per authenticated principal. Storage failure only
+  // disables persistence, it never prevents a cold catalog from opening.
+  function catalogStore(principal, snapshot, previousRevision) {
+    return new Promise(resolve => {
+      let open;
+      try {
+        const namespace = window.__PORTAL_SITE__?.storage_namespace || "portal";
+        open = indexedDB.open(namespace + ".paper-catalog.v1", 1);
+      } catch { resolve(null); return; }
+      open.onupgradeneeded = () => open.result.createObjectStore("catalogs");
+      open.onerror = open.onblocked = () => resolve(null);
+      open.onsuccess = () => {
+        const db = open.result;
+        try {
+          const tx = db.transaction("catalogs", snapshot ? "readwrite" : "readonly");
+          const store = tx.objectStore("catalogs");
+          const op = store.get(principal);
+          if (snapshot) op.onsuccess = () => {
+            // Another tab may already have refreshed the snapshot we started from.
+            if (op.result?.revision === previousRevision) store.put(snapshot, principal);
+          };
+          tx.oncomplete = () => { db.close(); resolve(op.result || null); };
+          tx.onerror = tx.onabort = () => { db.close(); resolve(null); };
+        } catch { db.close(); resolve(null); }
+      };
+    });
+  }
+
+  function catalogPayload(snapshot) {
+    const {order, metadata} = snapshot.blocks;
+    return {...metadata, papers: order.map(id => snapshot.blocks[id.slice(6, 8)][id])};
+  }
+
   function createLibrary(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalPaperLibrary is missing: ${missing.join(", ")}`);
@@ -131,7 +164,22 @@
       return state.library?.summary?.visible_count ?? collectionPaperIds().length;
     }
 
-    async function loadLibrary({ keepDetail = true, hydrateDetail = true } = {}) {
+    async function syncCatalog(principal, cached) {
+      const result = await paperApi.request("/paper/api/library/sync", {method: "POST",
+        body: {principal, revision: cached?.revision, hashes: cached?.hashes}});
+      if (principal !== state.principalId) return null;
+      if (cached && result.revision === cached.revision) return cached;
+      const blocks = {};
+      for (const key of Object.keys(result.hashes)) {
+        blocks[key] = result.blocks[key] ?? cached?.blocks[key];
+      }
+      const snapshot = {revision: result.revision, hashes: result.hashes, blocks};
+      await catalogStore(principal, snapshot, cached?.revision);
+      return snapshot;
+    }
+
+    async function loadLibrary({ keepDetail = true, hydrateDetail = true, startup = false,
+                                 catalog = null } = {}) {
       const requestSeq = ++state.libraryRequestSeq;
       const favoriteRevision = state.favoriteRevision;
       const faceBefore = state.leftFace;
@@ -150,7 +198,7 @@
         retry.type = 'button';
         retry.className = 'portalButton is-compact';
         retry.textContent = window.PortalI18n.t('刷新');
-        retry.addEventListener('click', () => loadLibrary({keepDetail, hydrateDetail}).catch(alertError));
+        retry.addEventListener('click', () => loadLibrary({keepDetail, hydrateDetail, startup}).catch(alertError));
         header.append(`${window.PortalI18n.t('错误')}: ${error.message || error} `, retry);
       };
       if (header && state.leftFace === "library") header.textContent = window.PortalI18n.t('Loading...');
@@ -158,7 +206,30 @@
       const initialQuery = libraryQuery();
       const requestedHistory = new URLSearchParams(initialQuery.split('?')[1] || '');
       try {
-        firstPayload = await paperApi.request(initialQuery);
+        const principal = state.principalId;
+        if (catalog) {
+          firstPayload = catalogPayload(catalog);
+        } else if (startup && principal && initialQuery === "/paper/api/library?compact=1&preview_limit=100") {
+          const cached = await catalogStore(principal);
+          if (principal !== state.principalId || requestSeq !== state.libraryRequestSeq) return null;
+          if (cached) {
+            firstPayload = catalogPayload(cached);
+            void syncCatalog(principal, cached).then(updated => {
+              if (!updated || updated === cached || requestSeq !== state.libraryRequestSeq
+                  || principal !== state.principalId || libraryQuery() !== initialQuery
+                  || !state.paperHomeReady || state.paperListScope !== "library"
+                  || state.libraryRenderLimit > 100 || state.libraryPageLoading) return;
+              state.paperOverview = updated.blocks.metadata.summary;
+              return loadLibrary({keepDetail: true, hydrateDetail: false, catalog: updated});
+            }).catch(() => { /* Keep the last complete catalog on a failed background read. */ });
+          } else {
+            const snapshot = await syncCatalog(principal, null);
+            if (!snapshot) return null;
+            firstPayload = catalogPayload(snapshot);
+          }
+        } else {
+          firstPayload = await paperApi.request(initialQuery);
+        }
       } catch (error) {
         if (requestSeq === state.libraryRequestSeq) {
           state.libraryLoading = false;

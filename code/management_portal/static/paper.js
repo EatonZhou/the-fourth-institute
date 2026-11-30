@@ -219,22 +219,22 @@
     state.semanticSearch.load({ fresh: true }).catch(error => window.PortalUI.toast(window.PortalI18n.text`语义搜索：${error.message || error}`, "warning")).finally(() => {
       semanticSearchReady = true;
     });
+    if (initialRoute.kind !== "paper") {
+      renderChat();
+      renderAssistantContext();
+      bindPaperProjectionEvents();
+      await window.PortalPaperNavigation.current.restore(initialRoute, {
+        startup: true, scroll: history.state?.paperNav?.scroll || 0,
+      });
+      return;
+    }
     const openingPaper = state.selectedId && !isCollectionMode();
-    const libraryReady = loadLibrary({ keepDetail: true, hydrateDetail: false });
+    const libraryReady = loadLibrary({ keepDetail: true, hydrateDetail: false, startup: true });
     renderChat();
     // A direct/restored paper already has an identity. Its Reader does not
     // depend on the catalog; loadLibrary reports failures in the sidebar.
     if (openingPaper) libraryReady.catch(alertError);
     else await libraryReady;
-    if (state.leftFace === "ccf") {
-      await loadCcfVenues();
-      await ensureCcfYearsForFilter();
-      if (state.ccfExpandedVenue) await loadCcfYears(state.ccfExpandedVenue);
-      if (state.ccfSelectedVenue && state.ccfSelectedYear) await loadCcfPapers(state.ccfSelectedVenue, state.ccfSelectedYear);
-      renderTree();
-      renderWorkspace();
-      await loadChatHistory({ paperId: activeChatPaperId(), workspaceId: activeChatWorkspaceId(), render: true });
-    }
     if (state.selectedId && !isCollectionMode()) {
       const paperId = state.selectedId;
       const requestSeq = state.detailRequestSeq + 1;
@@ -253,7 +253,6 @@
     }
     renderAssistantContext();
     bindPaperProjectionEvents();
-    if(initialRoute.kind!=='paper'&&!state.selectedId&&JSON.stringify(window.PortalPaperNavigation.current.current)===JSON.stringify(initialRoute))await window.PortalPaperNavigation.current.restore(initialRoute,{scroll:history.state?.paperNav?.scroll||0});
   }
 
   const {

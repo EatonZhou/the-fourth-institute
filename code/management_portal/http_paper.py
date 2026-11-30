@@ -378,6 +378,8 @@ def routes(portal):
             request, 200, paper_favorites.create_archive(actor, payload.get("name")),
         ))),
         ("GET", "library", get(http.library)),
+        ("POST", "library/sync", http.personal_post_route(lambda request, payload, actor:
+            http.respond(request, 200, paper_library.sync_catalog(payload, actor)))),
         ("POST", "favorites", http.personal_post_route(http.favorite)),
         ("POST", "bibtex/export", http.personal_post_route(http.bibtex_export)),
         ("GET", "recent-reading", get(http.recent_reading)),

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import unicodedata
 
 from management_portal import paper_favorites, paper_state_store, semantic_search_jobs
@@ -282,6 +284,41 @@ def list_library(params: dict | None = None, *, actor: str = "") -> dict:
         "workflow": WORKFLOW_STEPS,
         "review_lenses": REVIEW_LENSES,
     }
+
+
+def _catalog_digest(value) -> str:
+    data = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+def sync_catalog(request: dict, actor: str) -> dict:
+    """Revalidate a principal's local catalog and transfer only changed blocks."""
+    from management_portal.resources import get_resource_service
+
+    if not actor or request.get("principal") != actor:
+        raise PermissionError("Paper catalog session changed")
+    stamp = get_resource_service().query(actor=actor, resource_types=["paper"],
+                                         paper_rows={"catalog_revision": True})
+    visible = stamp.get("ids", [])
+    revision = _catalog_digest([actor, stamp.get("generation"), visible,
+                                sorted(paper_favorites.favorite_ids(actor)),
+                                paper_state_store.count_for_papers("reviews", paper_ids=visible)])
+    if request.get("revision") == revision:
+        return {"revision": revision}
+
+    library = list_library({"compact": "1", "preview_limit": "100"}, actor=actor)
+    papers = library.pop("papers")
+    blocks = {"metadata": library, "order": [paper["id"] for paper in papers]}
+    # Bucket by stable ID so an insertion near the top of the list does not
+    # move all subsequent papers into a different transfer block.
+    for paper in papers:
+        blocks.setdefault(paper["id"][6:8], {})[paper["id"]] = paper
+    hashes = {key: _catalog_digest(value) for key, value in blocks.items()}
+    known = request.get("hashes") or {}
+    if not isinstance(known, dict):
+        raise ValueError("Invalid Paper catalog hashes")
+    return {"revision": revision, "hashes": hashes,
+            "blocks": {key: value for key, value in blocks.items() if hashes[key] != known.get(key)}}
 
 
 def api_docs() -> dict:

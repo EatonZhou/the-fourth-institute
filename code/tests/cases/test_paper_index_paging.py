@@ -165,3 +165,31 @@ def test_paper_rows_through_resource_rpc(resource_connection, monkeypatch, share
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
+
+
+def test_catalog_sync_revision_and_delta(monkeypatch):
+    store = IndexStore()
+    first, other = seed(store, count=2)
+    other = {**other, "resource_id": "paper_ff0000000000"}
+    store.apply(ChangeSet(adapter="paper", upserts=(other,)))
+    allowed = {first["resource_id"], other["resource_id"]}
+    monkeypatch.setattr("management_portal.resources.access.ResourceAccessPolicy.readable_ids",
+                        lambda self, ids, *, actor: allowed.intersection(ids))
+    monkeypatch.setattr("management_portal.resources.get_resource_service", lambda: store)
+    monkeypatch.setattr(paper_search, "get_resource_service", lambda: store)
+    request = {"principal": "alice"}
+    initial = paper_library.sync_catalog(request, "alice")
+    assert set(initial["blocks"]["order"]) == allowed
+    request.update(revision=initial["revision"], hashes=initial["hashes"])
+    with mock.patch.object(paper_library, "list_library", side_effect=AssertionError("full projection")):
+        assert paper_library.sync_catalog(request, "alice") == {"revision": initial["revision"]}
+    store.apply(ChangeSet(adapter="paper", upserts=({**first, "title": "Changed"},)))
+    updated = paper_library.sync_catalog(request, "alice")
+    assert updated["blocks"]["00"][first["resource_id"]]["title"] == "Changed"
+    assert "ff" not in updated["blocks"]
+    allowed.remove(other["resource_id"])
+    narrowed = paper_library.sync_catalog(request, "alice")
+    assert "ff" not in narrowed["hashes"]
+    assert narrowed["blocks"]["order"] == [first["resource_id"]]
+    with pytest.raises(PermissionError):
+        paper_library.sync_catalog(request, "bob")

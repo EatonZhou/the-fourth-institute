@@ -13,7 +13,7 @@
     function save(){if(!current)return;const scroll=main()?.scrollTop||0;scrolls.set(key(current),scroll);history.replaceState({...history.state,paperNav:{route:current,scroll,principal:state.principalId}},'',location.href);}
     function commit(route,push=true,snapshot=true){if(push&&key(route)!==key(current)){if(snapshot)save();history.pushState({...history.state,paperNav:{route,scroll:0,principal:state.principalId}},'',address(route));}else history.replaceState({...history.state,paperNav:{route,scroll:history.state?.paperNav?.scroll||0,principal:state.principalId}},'',address(route));current=route;state.paperNavigationRoute=route;}
     function prepare(route){state.paperHome=route.kind==='home';state.paperHomeReady=false;state.leftFace=route.kind!=='paper'&&route.scope==='ccf'?'ccf':'library';document.dispatchEvent(new CustomEvent('portal:paper-scope-restore',{detail:{scope:route.scope}}));state.paperListScope=route.scope;}
-    async function restore(route,{push=false,scroll=0}={}){
+    async function restore(route,{push=false,scroll=0,startup=false}={}){
       if(!await cancelPdfRendering())return false;
       const request=++sequence;restoring=true;
       try{
@@ -26,9 +26,9 @@
         state.query='';state.filters={};state.mode=route.kind==='paper'?'reader':'library';
         const search=document.getElementById('searchInput');if(search)search.value='';
         if(route.kind==='paper')await loadDetail(route.id,{fromNavigation:true});
-        else if(route.scope==='ccf'){await showCcfFace({remember:false});state.libraryLoading=false;}
+        else if(route.scope==='ccf'){await showCcfFace({remember:false,restoreSelection:startup});state.libraryLoading=false;}
         else {
-          await loadLibrary({keepDetail:false,hydrateDetail:false});
+          await loadLibrary({keepDetail:false,hydrateDetail:false,startup});
           if(request!==sequence)return false;
           if(!['search','collector'].includes(route.kind))state.paperOverview={...state.library?.summary};
           if(['recent','favorites'].includes(route.scope)){
@@ -39,7 +39,11 @@
           }
         }
         if(request!==sequence)return false;
-        if(route.kind==='home'&&route.scope==='ccf'&&!state.paperOverview){const root=await paperApi.request('/paper/api/library?limit=1');if(request!==sequence)return false;state.paperOverview={...root.summary};}
+        if(route.kind==='home'&&route.scope==='ccf'&&!state.paperOverview){
+          const root=await loadLibrary({keepDetail:true,hydrateDetail:false,startup:true});
+          if(request!==sequence)return false;
+          state.paperOverview={...root?.summary};
+        }
         state.paperHomeReady=route.kind==='home';syncModeTabs();writeUiState();renderWorkspace();
         requestAnimationFrame(()=>{if(request===sequence&&main())main().scrollTop=scroll;});return true;
       }finally{if(request===sequence)restoring=false;}

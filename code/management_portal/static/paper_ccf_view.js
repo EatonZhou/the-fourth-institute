@@ -49,7 +49,7 @@
       $("collectorBtn")?.toggleAttribute("disabled", isCcf);
     }
 
-    async function showCcfFace({ remember = true } = {}) {
+    async function showCcfFace({ remember = true, restoreSelection = false } = {}) {
       if (remember) rememberPreviousPaperWorkspace(currentPaperWorkspaceSnapshot({ leftFace: "ccf", mode: "library" }));
       state.leftFace = "ccf";
       state.mode = "library";
@@ -63,8 +63,15 @@
       try {
         await loadCcfVenues();
         await ensureCcfYearsForFilter();
+        if (restoreSelection && state.ccfExpandedVenue) await loadCcfYears(state.ccfExpandedVenue);
+        if (restoreSelection && state.ccfSelectedVenue && state.ccfSelectedYear) {
+          await loadCcfPapers(state.ccfSelectedVenue, state.ccfSelectedYear);
+        }
         renderTree();
         renderWorkspace();
+        if (restoreSelection) {
+          await loadChatHistory({paperId: activeChatPaperId(), workspaceId: activeChatWorkspaceId(), render: true});
+        }
       } catch (error) {
         alertError(error);
       }
