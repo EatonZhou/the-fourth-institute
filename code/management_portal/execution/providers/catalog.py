@@ -127,6 +127,8 @@ class AgentProvider:
     login: LoginProfile | None = None
     # ``() -> bool``: whether this host can run the Provider's subscription accounts; none means always.
     platform_hook: str = ""
+    subscription_platform_error: str = ""
+    shared_service_hook: str = ""
     # ``(account, accounts) -> dict``: reads the account's subscription tier; none means it reports none.
     subscription_profile_hook: str = ""
     # The request metadata key that carries a replacement of the bound session
@@ -150,6 +152,15 @@ class AgentProvider:
         if not self.platform_hook:
             return True
         return bool(self._adapter_class(self.platform_hook, "")())
+
+    def advertised_account_kinds(self, kinds: tuple[str, ...]) -> tuple[str, ...]:
+        if "subscription_login" in kinds and not self.supports_platform():
+            kinds = tuple(kind for kind in kinds if kind != "subscription_login")
+        if "service" in kinds and self.shared_service_hook:
+            configured = self._adapter_class(self.shared_service_hook, "")
+            if not configured():
+                kinds = tuple(kind for kind in kinds if kind != "service")
+        return kinds
 
     @property
     def api_upstream_protocols(self):
@@ -341,6 +352,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                           error_hook='management_portal.execution.providers.antigravity_accounts.login_error',
                       ),
                       platform_hook="management_common.antigravity_platform.supports_account_isolation",
+                      subscription_platform_error="当前平台暂不支持 Antigravity 订阅账号，未创建账号登记",
                       subscription_profile_hook='management_portal.execution.providers.antigravity_accounts.read_subscription_profile',
                       session_reset_key="antigravity_session_reset", compact_requires_session=True,
                       resident_tool_instructions=(
@@ -414,6 +426,7 @@ AGENT_PROVIDERS = ProviderCatalog({
         AgentProvider("kimi", "Kimi Code", frozenset({"create", "turn", "fork", "compact", "release"}),
                       ("model", "permissions"), media=True, local_file_read=True, adapter='management_portal.execution.providers.kimi.backend.KimiBackend', native_questions=True, account_adapter="KimiAccounts", options_adapter="KimiOptions", previous_session_settings={"native_questions": False}, api_protocol="openai_chat",
                       # Kimi Code steers a prompt queued during a turn into the running one.
+                      shared_service_hook="management_portal.execution.providers.kimi_code_server.service_configured",
                       active_turn_input=True,
                       # The Kimi Code server runs the prompt; a Worker only follows it.
                       handover_keeps_turn=True,

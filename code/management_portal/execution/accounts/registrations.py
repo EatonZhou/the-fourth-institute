@@ -172,10 +172,10 @@ def create_registration(data, actor, *, require_existing=False):
             data.get("provider") == "kimi" and data.get("kind") == "service"):
         data["route_id"] = str(data.get("account_id") or "").removeprefix("codex_") if data.get("provider") == "codex" else data.get("account_id", "")
     _validate(data)
-    if data["provider"] == "antigravity":
-        from management_common.antigravity_platform import supports_account_isolation
-        if not supports_account_isolation():
-            raise invalid("当前平台暂不支持 Antigravity 订阅账号，未创建账号登记")
+    from ..providers.catalog import AGENT_PROVIDERS
+    definition = AGENT_PROVIDERS.get(data["provider"])
+    if data["kind"] == "subscription_login" and definition and not definition.supports_platform():
+        raise invalid(definition.subscription_platform_error)
     created = None
     try:
         with database().transaction("registrations") as c:

@@ -446,7 +446,6 @@ def _registration_public(row, actor, *, login_states=None):
 
 
 def list_providers(inv):
-    from management_common.antigravity_platform import supports_account_isolation
     from .accounts.registrations import PROVIDER_KINDS, default_route, registrations
     from .providers.catalog import AGENT_PROVIDERS
     from .providers.updates import provider_runtime_status
@@ -457,14 +456,9 @@ def list_providers(inv):
     can_register = next(permitted(getattr(inv, 'caller', ''), 'RegisterProviderAccount', 'account_id', ['preview']))[1]
     providers = []
     for provider, kinds in PROVIDER_KINDS.items():
-        if provider == "antigravity" and not supports_account_isolation():
-            kinds = tuple(kind for kind in kinds if kind != "subscription_login")
-        if provider == "kimi" and "service" in kinds:
-            from management_portal.execution.providers.kimi_code_server import service_configured
-            if not service_configured():
-                # New Kimi accounts cannot use a shared service this site lacks.
-                kinds = tuple(kind for kind in kinds if kind != "service")
         definition = AGENT_PROVIDERS.get(provider)
+        if definition:
+            kinds = definition.advertised_account_kinds(kinds)
         capabilities = definition.runtime_capabilities() if definition else {}
         if definition and definition.account_operations:
             capabilities = {**capabilities, "account": {
