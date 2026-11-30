@@ -39,9 +39,9 @@ const CATALOG = {
 
 (async () => {
   const requests = [];
-  w.PortalAPI = {
-    get: async (url) => {
-      requests.push(url);
+  w.PortalInstructionClient = {
+    execute: async (instruction) => {
+      requests.push(instruction);
       if (requests.length === 1) throw new Error('catalog unavailable');
       return CATALOG;
     },
@@ -66,7 +66,7 @@ const CATALOG = {
     toggle.click();
     await settle();
     assert.equal(panel().getAttribute('aria-hidden'), 'false', 'the Refs button opens the popover');
-    assert.deepEqual(requests, ['/api/agent-context-options']);
+    assert.deepEqual(requests, ['ListAgentContextOptions']);
     assert.match(panel().querySelector('[role="alert"]')?.textContent || '', /加载失败/, 'a failed catalog says so');
     panel().querySelector('[data-refs-retry]').click();
     await settle();

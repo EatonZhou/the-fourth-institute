@@ -2,6 +2,7 @@
 from management_portal.society_service.shared import agent_context_selection as owner
 import pytest
 from tests.support.agent_context_selection_test_support import select_context_areas
+from tests.support.permission_test_support import permissions
 
 
 def test_context_options_use_host_paths_and_cache_scan(monkeypatch, tmp_path):
@@ -63,3 +64,33 @@ def test_selected_context_rejects_private_and_outside_paths(monkeypatch, tmp_pat
     for item in ['personal', 'escape', '../outside']:
         with pytest.raises(ValueError, match='无效'):
             owner.resolve({'agents': [item]})
+
+
+def test_context_isa_returns_the_shared_catalog_under_the_callers_permission(permissions, monkeypatch, tmp_path):
+    from management_portal.hatg.contracts import InstructionCall, InstructionContext
+    from management_portal.permission_system.engine.model import DENY
+    from management_portal.society_service.isa import build_kernel
+
+    agents = tmp_path / 'agents'
+    skills = tmp_path / 'skills'
+    for directory, marker in [(agents / 'team', 'README.md'), (agents / 'personal', 'README.md'),
+                              (skills / 'notes', 'SKILL.md')]:
+        directory.mkdir(parents=True)
+        (directory / marker).write_text('# ' + directory.name)
+    select_context_areas(monkeypatch, skills=skills, lineages=agents)
+    monkeypatch.setattr(owner, '_personal_folders', lambda: [(str(agents / 'personal'), 'lineage_private', 'bob')])
+    permissions.users('alice')
+    kernel = build_kernel()
+    kernel.store.install()
+    name = 'ListAgentContextOptions'
+    caller = InstructionContext(caller='alice', entry='web')
+    result = kernel.execute(InstructionCall(name, {}), caller)
+    assert result.status == 'committed', result.error
+    assert result.result == owner.list_options()
+    assert [item['id'] for item in result.result['agents']] == ['team']
+    assert [item['id'] for item in result.result['skills']] == ['notes']
+
+    permissions.grant('alice', '@shared', '@viewer', effect=DENY)
+    denied = kernel.execute(InstructionCall(name, {}), caller)
+    assert denied.error['code'] == 'instruction.not_found'
+    assert not denied.result

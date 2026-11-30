@@ -66,6 +66,7 @@
     "/static/portal_ui_primitives.js",
     "/static/chat_workspace_composer.js",
     "/static/chat_workspace_composer_menus.js",
+    "/static/portal_instruction_client.js",
     "/static/chat_workspace_refs.js",
     "/static/chat_workspace_inputs.js",
     "/static/chat_workspace_messages.js",

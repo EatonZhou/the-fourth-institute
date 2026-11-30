@@ -17,6 +17,7 @@ function documentBytes(file) {
     'from management_portal.web.http_static_files import _version_static_asset_urls',
     'from management_portal.web.page_bootstrap import inject_site_name',
     'data = expand_document(catalog().template(sys.argv[1]).read_text()).encode()',
+    'data = frontend_manifest.expand_feature_pages(data)',
     'data = frontend_manifest.declare_workbench_entry(data, "/" + sys.argv[1].removesuffix(".html"))',
     'sys.stdout.buffer.write(inject_site_name(frontend_manifest.inject(_version_static_asset_urls(data))))',
   ].join('\n'), file], {cwd: root});
@@ -230,10 +231,13 @@ test('native Chat reference pickers isolate simultaneous workspaces and pending 
   let finishCatalog;
   const pending = new Promise(resolve => { finishCatalog = resolve; });
   let requests = 0;
-  await page.route('**/api/agent-context-options', async route => {
+  const isCatalogRequest = request => request.url().endsWith('/api/instructions/execute')
+    && request.postDataJSON()?.instruction === 'ListAgentContextOptions';
+  await page.route('**/api/instructions/execute', async route => {
+    if (!isCatalogRequest(route.request())) return route.fallback();
     requests++;
     await pending;
-    await route.fulfill({json: {skills: [{id: 'remote', name: 'Remote'}], agents: []}});
+    await route.fulfill({json: {status: 'committed', result: {skills: [{id: 'remote', name: 'Remote'}], agents: []}}});
   });
   await page.evaluate(() => {
     function mount(id, options) {
@@ -250,10 +254,10 @@ test('native Chat reference pickers isolate simultaneous workspaces and pending 
   });
   const toggle = scope => page.locator('[data-refs-toggle="' + scope + '"]');
   assert.equal(requests, 0);
-  const requested = page.waitForRequest('**/api/agent-context-options');
+  const requested = page.waitForRequest(isCatalogRequest);
   await toggle('remote-picker').click();
   await requested;
-  const completed = page.waitForResponse('**/api/agent-context-options');
+  const completed = page.waitForResponse(response => isCatalogRequest(response.request()));
   await page.evaluate(() => window.remotePicker.destroy());
   await toggle('local-picker').click();
   await page.locator('[data-ref-scope="local-picker"][value="local"]').check();

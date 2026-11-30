@@ -649,7 +649,14 @@ def get_facade_summary_inputs(inv: Invocation) -> dict[str, Any]:
     )
 
 
+def list_agent_context_options(inv: Invocation) -> dict[str, Any]:
+    from ..shared.agent_context_selection import list_options
+
+    return list_options()
+
+
 HANDLERS = {
+    "ListAgentContextOptions": list_agent_context_options,
     'GetResidentTextInputSnapshot': get_resident_text_input_snapshot,
     "UpdateResidentWorkSummary": update_resident_work_summary,
     "UpdateResidentSummaryConsolidation": update_resident_summary_consolidation,

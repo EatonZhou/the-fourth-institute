@@ -10,7 +10,9 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from management_common.site.registry import get_portal_summary, get_runtime_config
-from management_portal.society_service.shared import agent_context_selection; from management_portal.web import http_auth, http_instance, http_responses, web_clients
+from management_portal.hatg import isa_client
+from management_portal.hatg.contracts import InstructionError
+from management_portal.web import http_auth, http_instance, http_responses, web_clients
 from management_portal.permission_system.access.portal_access_control import list_users
 from management_portal.resources import get_resource_service
 from management_portal.society_service import SocietyServiceBusy, SocietyServiceClient, SocietyServiceUnavailable
@@ -220,8 +222,12 @@ def _route_users(request, _parsed, _actor: str):
     return http_responses._serve_json(request, 200, list_users())
 
 
-def _route_agent_context_options(request, _parsed, _actor: str):
-    return http_responses._serve_json(request, 200, agent_context_selection.list_options())
+def _route_agent_context_options(request, _parsed, actor: str):
+    try:
+        options = isa_client.call(actor, "ListAgentContextOptions")
+    except InstructionError as exc:
+        return http_responses._serve_exception_json(request, exc)
+    return http_responses._serve_json(request, 200, options)
 
 
 def _route_config(request, _parsed, _actor: str):

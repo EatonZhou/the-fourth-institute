@@ -1,4 +1,5 @@
 import "./portal_ui_primitives.js";
+import "./portal_instruction_client.js";
 // @classic PortalChatWorkspaceRefs
 export default (() => {
   // The references a message carries: the Skills, Agents and resources a person
@@ -329,7 +330,7 @@ export default (() => {
       status = "loading";
       refresh();
       try {
-        const result = await window.PortalAPI.get("/api/agent-context-options", { cache: "no-store" });
+        const result = await window.PortalInstructionClient.execute("ListAgentContextOptions");
         if (disposed) return;
         if (!Array.isArray(result?.skills) || !Array.isArray(result?.agents)) {
           throw new Error("Invalid context options catalog");

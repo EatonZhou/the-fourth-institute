@@ -130,6 +130,10 @@ def declarations(native_providers: tuple[str, ...]) -> tuple[D, ...]:
             R("inheritance_edge_id", description="新 Resident 与候选 Fork 来源之间的继承关系 ID"),
             P("candidate_path", description="候选 Markdown 的绝对路径；文件不存在时为空"),
         ), mutates=True, target="seed_id"),
+        _d("ListAgentContextOptions", FIXED, "列出聊天引用选择器可用的共享 Skill 和 Agent。", result=(
+            R("skills", "array", "可引用的共享和第三方 Skill，含 ID、名称、路径及说明"),
+            R("agents", "array", "可引用的共享 Agent，含 ID、名称、路径及说明"),
+        )),
         _d("GetResident", ON_RESIDENT, "读取 Resident 的基本信息。", (R("resident_id", description="要读取的 Resident"),), (
             R("resident", "object", "名称、所属 Lineage、Provider、头像、自有工作区与其他绑定的摘要"),
         ), target="resident_id"),

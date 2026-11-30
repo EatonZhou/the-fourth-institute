@@ -1434,6 +1434,10 @@
       "a": "@viewer",
       "r": "@shared"
     },
+    "ListAgentContextOptions": {
+      "a": "@viewer",
+      "r": "@shared"
+    },
     "ListProviders": {
       "a": "@viewer",
       "r": "@shared"

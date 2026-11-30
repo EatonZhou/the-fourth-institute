@@ -171,11 +171,13 @@ def test_stale_execution_receipt_does_not_replace_resource_authorization(checkpo
 
 def test_chat_context_options_have_an_independent_portal_route(monkeypatch):
     """聊天上下文选项通过独立 Portal 路由返回"""
-    options = {"skills": [], "projects": []}
-    monkeypatch.setattr(http_overview.agent_context_selection, "list_options", lambda: options)
+    options = {"skills": [], "agents": []}
+    call = mock.Mock(return_value=options)
+    monkeypatch.setattr(http_overview.isa_client, "call", call)
     monkeypatch.setattr(http_responses, "_serve_json", lambda request, status, payload: (status, payload))
     monkeypatch.setattr(http_auth, "_get_page_api_actor", lambda request: "alice")
     parsed = urlparse("/api/agent-context-options")
     assert server._PORTAL_HTTP_ROUTES.dispatch(
         "GET", parsed.path, SimpleNamespace(headers={}), parsed, "", phase="dual-auth",
     ) == (200, options)
+    call.assert_called_once_with("alice", "ListAgentContextOptions")
