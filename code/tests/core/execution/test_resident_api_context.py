@@ -46,8 +46,10 @@ def test_reference_only_attachment_replays_available_history(monkeypatch, text):
     ]
 
 
-def test_history_read_fence_does_not_include_current_or_future_messages():
+def test_history_read_fence_does_not_include_current_or_future_messages(isolated_portal_case, tmp_path, monkeypatch, request):
     """历史读取只取当前输入之前的消息，不含当前与之后的消息"""
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     store = AgentDataStore()
     for message in pair('first') + [_chat('current', 'user', 'now')] + pair('future'):
         store.display_chat_message(RID, message)

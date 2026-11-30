@@ -73,14 +73,18 @@ def read_agent_chat(method: str, *args: Any, **kwargs: Any) -> Any:
     })
 
 
+def _read_agent_context(method: str, *args: Any, **kwargs: Any) -> Any:
+    return service().client.request("agent_data.context_read", {
+        "method": method, "args": list(args), "kwargs": kwargs,
+    })
+
+
 def agent_context_snapshot(agent_id: str, **kwargs: Any) -> dict[str, Any]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    return get_agent_data_store().agent_context_snapshot(agent_id, **kwargs)
+    return _read_agent_context("agent_context_snapshot", agent_id, **kwargs)
 
 
 def delivery_context_snapshot(agent_id: str, *, message_id: str, binding_id: str = "") -> dict[str, Any]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    return get_agent_data_store().delivery_context_snapshot(agent_id, message_id=message_id, binding_id=binding_id)
+    return _read_agent_context("delivery_context_snapshot", agent_id, message_id=message_id, binding_id=binding_id)
 
 
 def prepare_context_preservation(agent_id: str, **kwargs: Any) -> dict[str, Any]:
@@ -104,8 +108,7 @@ def context_preservation_capabilities() -> dict[str, Any]:
 
 
 def context_evidence_snapshot(agent_id: str) -> dict[str, Any]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    return get_agent_data_store().context_evidence_snapshot(agent_id)
+    return _read_agent_context("context_evidence_snapshot", agent_id)
 
 
 def input_source_segment_id(agent_id: str, message_id: str) -> str:
@@ -121,15 +124,11 @@ def input_source_segment_id(agent_id: str, message_id: str) -> str:
 
 
 def latest_provider_session_ref(agent_id: str, *, since: str = "") -> str:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-
-    return get_agent_data_store().latest_provider_session_ref(agent_id, since=since)
+    return _read_agent_context("latest_provider_session_ref", agent_id, since=since)
 
 
 def latest_context_compaction(agent_id: str, *, since: str = "") -> dict[str, Any] | None:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-
-    return get_agent_data_store().latest_context_compaction(agent_id, since=since)
+    return _read_agent_context("latest_context_compaction", agent_id, since=since)
 
 
 def initialization_context(agent_id: str, binding_id: str) -> dict[str, Any]:
@@ -157,9 +156,7 @@ def initialization_session_fact(agent_id: str, binding_id: str) -> dict[str, Any
 
 
 def message_in_context(agent_id: str, message_id: str, *, since: str = "") -> bool:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-
-    return get_agent_data_store().message_in_context(agent_id, message_id, since=since)
+    return _read_agent_context("message_in_context", agent_id, message_id, since=since)
 
 
 
@@ -168,20 +165,15 @@ def provider_user_prompts(
     provider: str,
     backend_session_id: str,
 ) -> list[dict[str, Any]]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-
-    return get_agent_data_store().provider_user_prompts(
+    return _read_agent_context(
+        "provider_user_prompts",
         provider=provider,
         backend_session_id=backend_session_id,
     )
 
 
-
-
 def message_provider_prompts(agent_id: str, message_id: str) -> list[dict[str, Any]]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-
-    return get_agent_data_store().message_provider_prompts(agent_id, message_id)
+    return _read_agent_context("message_provider_prompts", agent_id, message_id)
 
 
 def reset_provider_context(agent_id: str, *, reset_at: str, actor_ref: str) -> str:

@@ -67,10 +67,11 @@ def test_history_page_over_the_execution_socket(isolated_portal_case, tmp_path, 
         _close(server, thread)
 
 
-def test_context_reads_preserve_absent_and_typed_results_over_the_socket(isolated_portal_case, tmp_path):
+def test_context_reads_preserve_absent_and_typed_results_over_the_socket(isolated_portal_case, tmp_path, monkeypatch):
     from tests.support.execution_layer_test_support import _stack, _close
 
     _, server, thread, _, service = _stack(tmp_path)
+    monkeypatch.setattr(execution_client, "service", lambda: service)
     agent = "resident_000000000001"
     queries = [
         ("agent_context_snapshot", [agent], {"references_only": True}),
@@ -86,18 +87,14 @@ def test_context_reads_preserve_absent_and_typed_results_over_the_socket(isolate
         server.agent_data.ensure_agent(agent)
         for method, args, kwargs in queries:
             expected = getattr(server.agent_data, method)(*args, **kwargs)
-            actual = service.client.request("agent_data.context_read", {
-                "method": method, "args": args, "kwargs": kwargs,
-            })
+            actual = getattr(execution_client, method)(*args, **kwargs)
             assert type(actual) is type(expected)
             if method == "context_evidence_snapshot":
                 for sample in (actual, expected):
                     assert sample["trace_positions"].pop("sampled_at")
             assert actual == expected
         with pytest.raises(ValueError, match="Context input boundary"):
-            service.client.request("agent_data.context_read", {
-                "method": "delivery_context_snapshot", "args": [agent], "kwargs": {"message_id": "missing"},
-            })
+            execution_client.delivery_context_snapshot(agent, message_id="missing")
         with pytest.raises(ValueError, match="Unsupported"):
             service.client.request("agent_data.context_read", {"method": "reset_context"})
     finally:
