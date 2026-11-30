@@ -56,7 +56,7 @@ def state(actor, app_id, value=None):
         with Store().connect() as legacy:
             old = legacy.execute('SELECT data FROM preferences WHERE actor=%s AND app_id=%s',
                                  (actor, app.get('workbench_id') or app_id)).fetchone()
-        container = json.loads(old['data']) if old else {}
+        container = old['data'] if old else {}
         recovered = container.get('panels', {}).get('packaging', {})
         if not isinstance(recovered, dict):
             raise ValueError('原发布页面偏好必须是JSON对象')

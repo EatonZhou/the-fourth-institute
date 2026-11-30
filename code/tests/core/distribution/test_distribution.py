@@ -342,7 +342,7 @@ def test_packaging_recovers_exact_old_draft_once(monkeypatch):
     page.state('draft-reader', '', {})
     assert page.state('draft-reader', '') == {}  # Cleared new state cannot resurrect old submission.
     with owner.connect() as c:
-        assert c.execute('SELECT data FROM preferences WHERE actor=%s AND app_id=%s', ('draft-reader', 'published-development')).fetchone()['data'] == original
+        assert c.execute('SELECT data FROM preferences WHERE actor=%s AND app_id=%s', ('draft-reader', 'published-development')).fetchone()['data'] == json.loads(original)
 
 
 def test_candidate_times_and_platform_catalog_are_json_safe(monkeypatch):
@@ -473,7 +473,7 @@ def test_existing_configuration_migrates_to_current_content_without_changing_run
     db = database()
     with db.transaction() as c:
         c.execute("ALTER TABLE configurations ADD COLUMN revision BIGINT NOT NULL DEFAULT 4")
-    db._ready = False
+    db.install()
     assert store.get_config(config['config_id']) == config
     assert 'revision' not in store.list_configs()[0]
     assert store.get_run(run['run_id'])['snapshot'] == run['snapshot']
