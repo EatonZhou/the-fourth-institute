@@ -15,7 +15,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
@@ -47,7 +47,7 @@ def cli(monkeypatch, tmp_path):
 @pytest.fixture
 def calls(cli, monkeypatch):
     from scripts import resident_hatg_instruction as resident_cli
-    import management_portal
+    from management_portal.hatg import isa_client
 
     found = {'resident': [], 'human': []}
     catalog = {
@@ -66,11 +66,8 @@ def calls(cli, monkeypatch):
         found['human'].append((actor, name, arguments, entry))
         return catalog
 
-    human = ModuleType('management_portal.hatg.isa_client')
-    human.call = human_call
     monkeypatch.setattr(resident_cli, 'execute', execute)
-    monkeypatch.setitem(sys.modules, human.__name__, human)
-    monkeypatch.setattr(management_portal, 'isa_client', human, raising=False)
+    monkeypatch.setattr(isa_client, 'call', human_call)
     return found
 
 
