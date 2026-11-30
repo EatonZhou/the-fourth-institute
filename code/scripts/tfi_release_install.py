@@ -770,15 +770,15 @@ def configure_ports(instance, changes):
     from management_common.secret_environment import secret_environment
     from urllib.parse import urlsplit
     keys = {"entry": ("network", "entry_port"), "postgres": ("network", "postgres_port"),
-            "nats": ("network", "nats_port"), "release": ("deployments", "release", "web_port"),
-            "dev": ("deployments", "dev", "web_port")}
-    if not changes or set(changes) - set(keys) or ("dev" in changes and "dev" not in instance.deployments):
-        raise ValueError("Specify ports among: " + ", ".join(k for k in keys if k != "dev" or "dev" in instance.deployments))
+            "nats": ("network", "nats_port")}
+    keys.update({name: ("deployments", name, "web_port") for name in instance.deployments})
+    if not changes or set(changes) - keys.keys():
+        raise ValueError("Specify ports among: " + ", ".join(keys))
     states = instance_services.status(instance)
     if any(s["active"] not in {"inactive", "failed"} or s["pid"] for s in states.values()):
         raise RuntimeError("Stop the instance before changing its ports")
     document = deepcopy(instance.document)
-    if ("release" in changes and "entry" not in changes and len(document["deployments"]) == 1
+    if ("release" in changes and "entry" not in changes and not instance.development_enabled
             and document["network"]["entry_port"] == document["deployments"]["release"]["web_port"]):
         changes = {**changes, "entry": changes["release"]}  # A single Release Web is the entry.
     for key, port in changes.items():

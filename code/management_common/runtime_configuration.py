@@ -118,7 +118,7 @@ class RuntimeConfiguration:
     @property
     def deployment(self) -> str:
         manifest = self.manifest
-        selected = self.web_deployment or ('dev' if 'dev' in manifest.deployments else 'release')
+        selected = self.web_deployment or manifest.shared_deployment
         if selected not in manifest.deployments:
             raise ValueError('Deployment is not registered in the selected instance')
         return selected

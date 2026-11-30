@@ -13,7 +13,7 @@ from management_common.service.components import SHARED, RESTART_TARGETS, DEFAUL
 
 def configured_root():
     instance = load()
-    return instance.root if 'dev' in instance.deployments else None
+    return instance.root if instance.development_enabled else None
 
 
 def status(root, deployment="all"):

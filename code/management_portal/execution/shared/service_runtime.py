@@ -80,7 +80,7 @@ def component_command(instance: InstanceManifest, component: str) -> tuple[list[
                 '--binary', str(binary), '--account-id', account], env
     if component in {'web', 'dev-web'}:
         deployment = 'dev' if component == 'dev-web' else 'release'
-        return [python, '-m', 'management_portal.web.web_server', '--host', ('127.0.0.1' if len(instance.deployments) > 1 else instance.document['network']['bind']),
+        return [python, '-m', 'management_portal.web.web_server', '--host', instance.web_bind,
                 '--port', str(instance.deployments[deployment]['web_port'])], env
     try:
         module = MODULES[component]

@@ -21,7 +21,7 @@ def build_identity(instance: InstanceManifest, component: str) -> str:
     restarts the affected components; Dev Web reports the Dev worktree HEAD.
     """
     if component == 'dev-web':
-        if 'dev' not in instance.deployments:
+        if not instance.development_enabled:
             return ''
         try:
             result = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=instance.code_root('dev'),

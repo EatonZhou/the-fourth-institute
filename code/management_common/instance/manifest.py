@@ -6,6 +6,7 @@ HOME, service environment overrides or historical configuration files.
 """
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
 from functools import lru_cache
 import ipaddress
@@ -73,6 +74,30 @@ class InstanceManifest:
         return self.document["deployments"]
 
     @property
+    def development_enabled(self) -> bool:
+        return 'dev' in self.deployments
+
+    @property
+    def shared_deployment(self) -> str:
+        return 'dev' if self.development_enabled else 'release'
+
+    @property
+    def web_bind(self) -> str:
+        return '127.0.0.1' if self.development_enabled else self.document['network']['bind']
+
+    def with_development(self, release_code: Path, dev_code: Path,
+                         release_port: int, dev_port: int) -> InstanceManifest:
+        """Attach the development worktree and gateway to this release instance."""
+        document = deepcopy(self.document)
+        document['deployments']['release'].update(code_root=str(release_code), web_port=release_port)
+        document['deployments']['dev'] = {'kind': 'dev', 'code_root': str(dev_code), 'web_port': dev_port}
+        components = document['services']['components']
+        for name in ('dev-web', 'gateway'):
+            if name not in components:
+                components.append(name)
+        return validate(self.root, document)
+
+    @property
     def service_prefix(self) -> str:
         return self.document["services"]["prefix"]
 
@@ -93,7 +118,7 @@ class InstanceManifest:
 
     def code_root(self, deployment: str | None = None) -> Path:
         # Shared services run the Dev source when this instance has one.
-        selected = deployment or ("dev" if "dev" in self.deployments else "release")
+        selected = deployment or self.shared_deployment
         return Path(self.deployments[selected]["code_root"])
 
     def service_code(self, component: str) -> Path:
@@ -140,8 +165,8 @@ class InstanceManifest:
 
     def internal_web_origin(self) -> str:
         """Resident ISA clients use the Web matching the shared backend code."""
-        selected = 'dev' if 'dev' in self.deployments else 'release'
-        bind = ipaddress.ip_address('127.0.0.1' if len(self.deployments) > 1 else self.document['network']['bind'])
+        selected = self.shared_deployment
+        bind = ipaddress.ip_address(self.web_bind)
         host = ('::1' if bind.version == 6 else '127.0.0.1') if bind.is_unspecified else str(bind)
         if ':' in host:
             host = '[' + host + ']'

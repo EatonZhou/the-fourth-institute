@@ -76,8 +76,17 @@ class PairedRuntimeTest(unittest.TestCase):
 
     def test_web_changes_code_and_port_without_changing_shared_identity(self):
         from management_common.instance.manifest import load
+        from tests.support.instance_test_support import write_instance
         with tempfile.TemporaryDirectory() as directory:
-            instance = load(write_pair(Path(directory)))
+            root = Path(directory)
+            release = load(write_instance(root / 'instance'))
+            self.assertEqual(release.shared_deployment, 'release')
+            instance = release.with_development(release.code_root(), root / 'dev/code', 19002, 19001)
+            self.assertFalse(release.development_enabled)
+            self.assertEqual(instance.instance_id, release.instance_id)
+            self.assertEqual(instance.document['network'], release.document['network'])
+            self.assertEqual(instance.code_root('release'), release.code_root())
+            self.assertEqual(instance.web_bind, '127.0.0.1')
             self.assertEqual(instance.service_environment('web')['PORTAL_DEPLOYMENT'], 'release')
             self.assertEqual(instance.service_environment('dev-web')['PORTAL_DEPLOYMENT'], 'dev')
             self.assertEqual(instance.service_environment('worker'), {'PORTAL_INSTANCE_ROOT': str(instance.root)})

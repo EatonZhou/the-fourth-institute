@@ -312,7 +312,7 @@ def test_publish_invokes_configured_dev_and_keeps_partial_push_receipt(monkeypat
         "push": {"ok": False, "remote": "origin"}, "health": {"status": "not_queued"},
         "error": "发布推送失败",
     }
-    instance = SimpleNamespace(deployments={"release": {}, "dev": {}}, code_root=lambda name: dev)
+    instance = SimpleNamespace(development_enabled=True, code_root=lambda name: dev)
     monkeypatch.setattr(publish_release, "load", lambda: instance)
     monkeypatch.setattr(publish_release.subprocess, "run", lambda command, **kwargs: (
         calls.append((command, kwargs)) or
@@ -377,7 +377,7 @@ def test_large_publish_receipt_keeps_every_path(monkeypatch, runner, tmp_path):
     runner.arguments = {"message": "fix", "all": True}
     monkeypatch.setenv("PORTAL_SCRIPT_ARTIFACTS", str(tmp_path))
     monkeypatch.setattr(publish_release, "load", lambda: SimpleNamespace(
-        deployments={"dev": {}}, code_root=lambda name: tmp_path,
+        development_enabled=True, code_root=lambda name: tmp_path,
     ))
     paths = [f"code/long-file-name-{i:04d}" for i in range(3000)]
     report = {"status": "published", "paths": paths, "commit": "abc"}

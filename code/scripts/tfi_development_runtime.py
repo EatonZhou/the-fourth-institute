@@ -14,7 +14,7 @@ import uuid
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from management_common.instance.manifest import load, validate
+from management_common.instance.manifest import load
 from management_common.code_environment import runtime_python
 from management_common.paired_services import (
     configured_root, status, restart_components, request_restart,
@@ -54,26 +54,18 @@ def control(manifest):
 def configure(root, repo, dev, dev_port, release_port):
     """Register the Release (main) and Dev worktrees as the selected instance's
     deployments, without creating database consumers."""
-    from copy import deepcopy
     from management_common.host_instances import replace_manifest
     from scripts.tfi_dev import CODE_DIRECTORY, git, install_push_hook
     instance = load(root)
     main = Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
     dev = Path(dev).resolve()
     install_push_hook(main)
-    document = deepcopy(instance.document)
-    document['deployments'] = {
-        'dev': {'kind': 'dev', 'code_root': str(dev / CODE_DIRECTORY), 'web_port': dev_port},
-        'release': {'kind': 'release', 'code_root': str(main / CODE_DIRECTORY), 'web_port': release_port},
-    }
-    for component in ('dev-web', 'gateway'):
-        if component not in document['services']['components']:
-            document['services']['components'].append(component)
-    for deployment in document['deployments'].values():
+    updated = instance.with_development(main / CODE_DIRECTORY, dev / CODE_DIRECTORY, release_port, dev_port)
+    for deployment in updated.deployments.values():
         if not (Path(deployment['code_root']) / 'management_portal/web/asgi.py').is_file():
             raise ValueError('Portal source is missing')
-    replace_manifest(validate(instance.root, document), expected=instance.document)
-    return document['deployments']
+    replace_manifest(updated, expected=instance.document)
+    return updated.deployments
 
 
 def affected(paths, loaded=None, *, managed=SHARED):

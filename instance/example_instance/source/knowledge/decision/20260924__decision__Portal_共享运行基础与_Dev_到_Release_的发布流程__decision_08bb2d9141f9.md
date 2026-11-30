@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-24'
 version:
-  number: 57
+  number: 58
   created_at: "2026-09-24"
   created_by:
     user: ""
     agent: "resident_403556d33f74"
-  updated_at: "2026-11-30T04:31:27Z"
+  updated_at: "2026-11-30T05:00:29Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: false
 links:
@@ -47,7 +47,7 @@ Release 不承担并行开发，普通修改始终写在 Dev；只有 Release �
 
 ## 一套运行源码与两个 Web 入口
 
-Dev 与 Release 两个部署属于同一个已安装实例：数据库、账号、文件资产、Conversation、Session、任务队列和持久执行状态只有一份。切换 Web 不创建新账号、复制 Session 或重放输入。
+独立安装先登记 Release。添加开发工作树时，实例清单在同一安装上补充 Dev Web 和网关，保留实例身份、存储及网络配置。清单统一决定共享代码所用部署、Web 监听地址以及可配置端口。Dev 与 Release 两个部署属于同一个已安装实例：数据库、账号、文件资产、Conversation、Session、任务队列和持久执行状态只有一份。切换 Web 不创建新账号、复制 Session 或重放输入。
 
 开发站的全部服务进程和两个 Web 从同一棵 Dev 源码启动。源码根在进程启动时由实例清单确定；所有 Python 包、指令目录、权限实现、页面与静态资源均来自该完整源码树，不在导入期间按包切换来源。独立发行安装没有 Dev 时，全部进程使用该实例登记的发行源码。
 

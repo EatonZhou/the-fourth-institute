@@ -35,7 +35,7 @@ def configuration():
     worktree; nothing is recorded in the Git directory.
     """
     instance = load()
-    if "dev" not in instance.deployments:
+    if not instance.development_enabled:
         raise ValueError("The selected instance has no Dev deployment")
     roots = {name: instance.code_root(name) for name in ("release", "dev")}
     if any(root.name != CODE_DIRECTORY for root in roots.values()):

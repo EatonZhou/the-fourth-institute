@@ -38,7 +38,7 @@ def main() -> int:
     run = script_context("publish_release")
     options = publish_options(run["arguments"])
     instance = load()
-    if "dev" not in instance.deployments:
+    if not instance.development_enabled:
         raise ValueError("本站未配置 Dev 到 Release 发布")
     code = instance.code_root("dev")
     command = [sys.executable, str(code / "scripts/tfi_dev.py"), "publish", *options]
