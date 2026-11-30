@@ -50,7 +50,7 @@ def test_failed_work_keeps_model_before_configured_backend(exhausted):
     f.order[:] = ["claude:subscription_login"]
     f.accounts.append(_account("claude", "other", 95))
     f.accounts[1]["selection_catalog"].update(default_model="other", models=["other", "default"])
-    assert recovery.reconcile_failed_work([_record(f.rid)]) == 1
+    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
     payload, = f.calls
     assert (payload["target_account"], payload["model"]) == ("two", "default")
 
@@ -61,10 +61,11 @@ def test_failed_work_does_not_skip_later_default_candidates_after_two_switches(e
     record = _record(f.rid)
     recovery.set_recovery_entry(record, f.mid, switch_attempts=2, tried_accounts=["codex_two", "codex_three"])
     records.save_resident_record(record)
-    assert recovery.reconcile_failed_work([_record(f.rid)]) == 1
+    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
     payload, = f.calls
     assert payload["target_account"] == "four"
-    assert payload["resume_failed_input"] is True  # only this already-failed original input
+    assert restart._requested_restart(payload) == ("switch_account", "preserve")
+    assert recovery.recovery_entry(_record(f.rid), f.mid)["pending_restart"] == payload
     assert payload["idempotency_key"] == f"work-recovery:{f.mid}:3"
     assert recovery.recovery_entry(_record(f.rid), f.mid).get("attempts", 0) == 0  # no business replay here
 
@@ -120,3 +121,26 @@ def test_bounded_recovery_exhaustion_is_manual_not_an_infinite_retry(exhausted):
     assert projection["state"] == "manual_required" and projection["reason"] == "migration_failed"
     assert recovery.reconcile_failed_work([record]) == 0
     assert not f.calls
+
+def test_unadmitted_legacy_failure_retries_only_after_confirmation(exhausted):
+    f = exhausted
+    record = _record(f.rid)
+    recovery.set_recovery_entry(record, f.mid, switch_reason="migration_failed",
+                                switch_attempts=1, tried_accounts=["codex_two"])
+    records.save_resident_record(record)
+    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
+    payload, = f.calls
+    assert restart._requested_restart(payload) == ("switch_account", "preserve")
+    assert payload["target_account"] == "two"
+    record = _record(f.rid)
+    assert recovery.latest_failed_input(record)["message_id"] == f.mid
+    record["session_restart"] = {"request_id": payload["idempotency_key"], "status": "completed"}
+    record["backend_route_id"] = "two"
+    recovery.set_recovery_entry(record, f.mid, checked_at=0)
+    records.save_resident_record(record, commit_configuration=True)
+
+    assert recovery.reconcile_failed_work([_record(f.rid)]) == 1
+    entry = recovery.recovery_entry(_record(f.rid), f.mid)
+    assert entry["attempts"] == 1 and entry["pending_restart"] is None
+    assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
+    assert f.calls == [payload]

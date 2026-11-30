@@ -264,16 +264,62 @@ def _commit_switch_result(record, message_id, *, expected_pending=None, **values
 
 
 def _restart_quota_recovery(record, message_id, payload):
+    from . import resident_catalog, resident_record_domain
+
     rid = record["resident_id"]
-    try:
-        resident_domain_port.restart_resident_session(rid, rid, payload, portal_reason="steward_quota_recovery")
-    except Exception as error:
-        if (resident_domain_port.quota_switch_policy(record) is not True
-                or not resident_domain_port.definitive_migration_failure(error)):
-            raise
-        _commit_switch_result(record, message_id, expected_pending=payload, pending_restart=None, switch_reason="migration_failed")
+    request_id = payload["idempotency_key"]
+    receipt = record.get("session_restart") or {}
+    if receipt.get("request_id") != request_id:
+        # Old pending intents requested a combined switch and replay, which
+        # RestartSession rejects before admission. Keep their request identity.
+        request = {**payload, "operation": "switch_account"}
+        request.pop("resume_failed_input", None)
+        try:
+            receipt = resident_domain_port.restart_resident_session(
+                rid, rid, request, portal_reason="steward_quota_recovery",
+            )
+        except Exception as error:
+            if not resident_domain_port.definitive_migration_failure(error):
+                raise
+            receipt = {"status": "failed"}
+
+    if receipt.get("status") in {"failed", "cancelled"}:
+        _commit_switch_result(record, message_id, expected_pending=payload, pending_restart=None,
+                              switch_reason="migration_failed", switch_protocol=2)
         return False
-    _commit_switch_result(record, message_id, expected_pending=payload, pending_restart=None, switch_reason="")
+    if receipt.get("status") != "completed":
+        return False
+
+    with resident_record_domain.state_lock(rid):
+        current = resident_record_domain.find_resident(rid)
+        if not current:
+            return False
+        entry = recovery_entry(current, message_id)
+        if entry.get("pending_restart") != payload:
+            return False
+        saved = current.get("session_restart") or {}
+        if (saved.get("request_id") != request_id or saved.get("status") != "completed"
+                or current.get("backend_route_id") != payload["target_account"]
+                or resident_backend.execution_provider(current) != payload["target_provider"]):
+            _commit_switch_result(current, message_id, expected_pending=payload, pending_restart=None,
+                                  switch_reason="migration_failed", switch_protocol=2)
+            return False
+        failed = _recoverable_input(current)
+        if (entry.get("disabled") or not _intake_allows_recovery(current)
+                or not resident_domain_port.auto_migration_enabled(current)
+                or failed.get("message_id") != message_id
+                or (entry.get("switch_execution_id") and failed.get("execution_id") != entry["switch_execution_id"])):
+            _commit_switch_result(current, message_id, expected_pending=payload, pending_restart=None)
+            return False
+
+        def resume():
+            resident_input_recovery.requeue(rid, rid, message_id, portal_reason="steward_quota_recovery",
+                                           automatic=True)
+            updated = resident_record_domain.find_resident(rid)
+            set_recovery_entry(updated, message_id, pending_restart=None, switch_reason="")
+            resident_record_domain.save_resident_record(updated)
+
+        resident_catalog.get_catalog().state_store.transaction(resume)
     return True
 
 
@@ -319,6 +365,7 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
         with resident_record_domain.state_lock(resident_id):
             record = resident_record_domain.find_resident(resident_id)
             if (not record or not _intake_allows_recovery(record)
+                    or recovery_entry(record, message_id) != recovery
                     or _recoverable_input(record) != failed):
                 continue
             set_recovery_entry(record, message_id, checked_at=now)
@@ -336,7 +383,8 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
         policy = [settings.get("auto_switch_on_quota") is True,
                   resident_domain_port.auto_migration_priority(record),
                   settings.get("model", ""), settings.get("reasoning_effort", "")]
-        if pending and (not can_migrate or recovery.get("switch_policy") != policy):
+        admitted = pending and (record.get("session_restart") or {}).get("request_id") == pending["idempotency_key"]
+        if pending and (not can_migrate or (not admitted and recovery.get("switch_policy") != policy)):
             _commit_switch_result(record, message_id, expected_pending=pending, pending_restart=None)
             pending = None
         if pending:
@@ -364,18 +412,24 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
             changed += 1
         elif usage and can_migrate:
             explicit = resident_domain_port.quota_switch_policy(record) is True
-            if explicit and recovery.get("switch_reason") == "migration_failed":
-                continue
             switches = int(recovery.get("switch_attempts") or 0)
             receipt = record.get("session_restart") or {}
             if (explicit and receipt.get("request_id") == f"work-recovery:{message_id}:{switches}"
                     and receipt.get("status") in {"failed", "cancelled"}):
                 _commit_switch_result(record, message_id, switch_reason="migration_failed")
                 continue
+            tried = list(recovery.get("tried_accounts") or [])
+            if explicit and recovery.get("switch_reason") == "migration_failed":
+                # The old combined request was rejected before a receipt
+                # existed. Release its unused candidate for one new attempt.
+                if (recovery.get("switch_protocol") or not tried
+                        or receipt.get("request_id") == f"work-recovery:{message_id}:{switches}"):
+                    continue
+                tried.pop()
+                _commit_switch_result(record, message_id, tried_accounts=tried, switch_reason="", switch_protocol=2)
             if not explicit and switches >= MAX_RECOVERY_ATTEMPTS:
                 _notify_steward_blocked(record, message_id, "steward 备用后端切换已失败两次")
                 continue
-            tried = list(recovery.get("tried_accounts") or [])
             settings = record.get("execution_settings") or {}
             if accounts is None:
                 accounts = list(execution_port.service().accounts().get("accounts") or [])
@@ -398,10 +452,10 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
             except (KeyError, ValueError):
                 if not explicit:
                     raise
-                _commit_switch_result(record, message_id, switch_reason="migration_failed")
+                _commit_switch_result(record, message_id, switch_reason="migration_failed", switch_protocol=2)
                 continue
             payload = {**options, "active_execution_policy": "wait",
-                       "resume_failed_input": True,
+                       "operation": "switch_account",
                        "idempotency_key": f"work-recovery:{message_id}:{switches + 1}"}
             with resident_record_domain.state_lock(resident_id):
                 current = resident_record_domain.find_resident(resident_id)
@@ -411,6 +465,7 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
                         or not _intake_allows_recovery(current)):
                     continue
                 set_recovery_entry(current, message_id, pending_restart=payload, switch_policy=policy,
+                                   switch_execution_id=failed.get("execution_id"),
                                    switch_reason="",
                                    switch_attempts=switches + 1,
                                    tried_accounts=[*tried, str(target["account_id"])])

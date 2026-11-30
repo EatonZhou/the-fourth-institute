@@ -233,7 +233,7 @@ def test_steward_quota_failure_migrates_without_calling_its_model(team, monkeypa
         calls.append((target, actor, payload, kwargs))
         return {"status": "accepted"}
     monkeypatch.setattr(resident_restart_domain, "restart_resident_session", restart)
-    assert recovery.reconcile_failed_work([_record(resident_id)]) == int(enabled)
+    assert recovery.reconcile_failed_work([_record(resident_id)]) == 0
     if not enabled:
         assert calls == []
         assert recovery.latest_failed_input(_record(resident_id))["message_id"] == message_id
@@ -241,7 +241,7 @@ def test_steward_quota_failure_migrates_without_calling_its_model(team, monkeypa
     target, actor, payload, kwargs = calls[0]
     assert target == actor == resident_id
     assert payload["target_provider"] == "codex" and payload["target_account"] == "two"
-    assert payload["resume_failed_input"] is True and payload["context_strategy"] == "preserve"
+    assert resident_restart_domain._requested_restart(payload) == ("switch_account", "preserve")
     assert kwargs["portal_reason"] == "steward_quota_recovery"
     assert recovery.recovery_entry(_record(resident_id), message_id)["switch_attempts"] == 1
 
@@ -436,6 +436,6 @@ def test_steward_migration_intent_survives_interruption_without_new_request(team
     assert recovery.recovery_entry(record, message_id)["pending_restart"]
     recovery.set_recovery_entry(record, message_id, checked_at=0)
     resident_record_domain.save_resident_record(record)
-    assert recovery.reconcile_failed_work([_record(resident_id)]) == 1
+    assert recovery.reconcile_failed_work([_record(resident_id)]) == 0
     assert calls[0] == calls[1]
     assert recovery.recovery_entry(_record(resident_id), message_id)["switch_attempts"] == 1
