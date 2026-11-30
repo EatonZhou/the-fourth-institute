@@ -14,7 +14,7 @@ from management_portal.tools import application_targets as targets
 def configuration(monkeypatch):
     database = portal_database(schema="application_target_reader_" + secrets.token_hex(6))
     monkeypatch.setattr(targets, "portal_database", lambda **_kwargs: database)
-    with database.transaction() as connection:
+    with database.install_schema() as connection:
         connection.executescript("""
             CREATE TABLE lineage_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             INSERT INTO lineage_meta VALUES ('schema', 'tfi.lineage-data.v999');

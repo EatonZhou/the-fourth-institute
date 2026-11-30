@@ -31,7 +31,6 @@ def test_identity_retirement_preserves_independent_and_borrowed_roots(tmp_path):
     from management_portal.resources.registry_store import get_registry_store
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     store, registry = get_workspace_store(), get_registry_store()
-    registry._ensure()
     root = tmp_path / 'owner'
     owned, independent = root / 'workspace', root / 'borrowed'
     article = root / 'paper'

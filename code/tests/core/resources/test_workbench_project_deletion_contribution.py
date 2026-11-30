@@ -37,7 +37,6 @@ def test_contribution_joins_caller_transaction_with_current_members_and_actor(mo
         connection.execute('INSERT INTO role_requests VALUES (%s,%s,%s,%s,%s)',
                            (APP, 'lineage_aaaaaaaaaaaa', 'test', 'alice', '{}'))
     registry = get_registry_store()
-    registry._ensure()
     delete = prepared_deletion()
     # Preparation must not freeze membership or select an old published version.
     store.update(MOVED, {'project_ids': ['Other']}, 'alice', 1)
@@ -84,7 +83,6 @@ def test_contribution_propagates_entrypoint_rejection_and_rolls_back_caller_writ
     with store.connect() as connection:
         connection.execute('INSERT INTO native_entrypoints VALUES (%s,%s)', ('test-entry', APP))
     registry = get_registry_store()
-    registry._ensure()
     delete = prepared_deletion()
     with pytest.raises(ProjectionError) as failure:
         with registry.database.transaction() as connection:

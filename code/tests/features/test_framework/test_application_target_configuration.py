@@ -25,7 +25,7 @@ def configuration(monkeypatch):
     database = portal_database(schema="tau_configuration_" + secrets.token_hex(6))
     monkeypatch.setattr(config, "portal_database", lambda **_kwargs: database)
     monkeypatch.setattr(application_targets, "portal_database", lambda **_kwargs: database)
-    with database.transaction() as connection:
+    with database.install_schema() as connection:
         connection.execute("CREATE TABLE lineages (lineage_id TEXT PRIMARY KEY, deleted_at TEXT)")
         connection.execute("CREATE TABLE residents (resident_id TEXT PRIMARY KEY, deleted_at TEXT)")
         connection.execute("INSERT INTO lineages VALUES (%s,NULL),(%s,NULL)", (A, B))

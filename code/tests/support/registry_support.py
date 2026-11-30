@@ -27,7 +27,15 @@ def write_projects(payload: dict[str, Any] | str) -> None:
     from management_portal.resources import project_registry
 
     document = yaml.safe_load(payload) if isinstance(payload, str) else payload
-    project_registry.replace({**project_registry.empty_registry(), **(document or {}), "schema_version": 1})
+    registry = {**project_registry.empty_registry(), **(document or {}), "schema_version": 1}
+    # Valid seed records written in shorthand still belong to their Project.
+    # Preserve explicit directory declarations so invalid inputs remain invalid.
+    registry["projects"] = [
+        {"directory": {"owner_id": item["id"]}, **item}
+        if isinstance(item, dict) and "id" in item and "directory" not in item else item
+        for item in registry["projects"]
+    ]
+    project_registry.replace(registry)
 
 
 class ProjectRegistryYaml:

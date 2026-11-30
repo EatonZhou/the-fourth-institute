@@ -33,7 +33,6 @@ def world(tmp_path, permissions, monkeypatch):
             permissions.grant(principal, rid, level)
     permissions.grant('@principals', '@shared', '@viewer')
     registry = get_registry_store()
-    registry._ensure()
     with registry.database.transaction() as conn:
         conn.execute('INSERT INTO deleted_identities(resource_id) VALUES (%s)', (ARTICLE,))
     old = tmp_path / 'deleted-paper'

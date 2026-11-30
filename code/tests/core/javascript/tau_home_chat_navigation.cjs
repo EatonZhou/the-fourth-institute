@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const code = path.resolve(__dirname, '../../..'), portal = path.join(code, 'management_portal');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const python = text => execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', text], { cwd: code, encoding: 'utf8' });
-const html = python('from management_portal import script_groups; print(script_groups.expand_document(open("management_portal/web/templates/lineage.html").read()))');
+const html = python('from management_portal.web import script_groups; print(script_groups.expand_document(open("management_portal/web/templates/lineage.html").read()))');
 const routes = python('from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())');
 const residentId = 'resident_111111111111', lineageId = 'lineage_222222222222';
 const origin = 'http://home-navigation.fixture.invalid';
@@ -42,7 +42,7 @@ const runtimeState = () => ({work_state:'idle', ...(graphReadinessSamples ? {} :
       requests.push({ path: u.pathname, method: req.method(), instruction: body?.instruction });
       if (u.pathname === '/lineage') return route.fulfill({ contentType: 'text/html', body: html });
       if (u.pathname === '/static/portal_resource_routes.js') return route.fulfill({ contentType: 'text/javascript', body: routes });
-      if (u.pathname === '/static/portal_translations.js') return route.fulfill({contentType:'text/javascript',body:'window.__PORTAL_TRANSLATIONS__='+fs.readFileSync(path.join(portal,'static/portal_translations.json'),'utf8')+';'});
+      if (u.pathname === '/hatg-panel.html') return route.fulfill({contentType:'text/html',path:path.join(portal,'web/templates/hatg-panel.html')});
       const file = fixtureStaticPath(u.pathname);
       if (fs.existsSync(file) && fs.statSync(file).isFile()) return route.fulfill({ path: file });
       if (u.pathname === '/api/events') return route.fulfill({ contentType: 'text/event-stream', body: '' });

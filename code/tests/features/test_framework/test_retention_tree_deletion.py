@@ -10,7 +10,6 @@ import pytest
 from management_common.directory.paths import cleanup_location
 from management_common.directory.retention import RetentionStore
 from management_portal.resources.directory.registrations import unregister_tree
-from management_portal.resources.registry_store import get_registry_store
 from management_portal.resources.workspace.store import get_workspace_store
 
 
@@ -65,7 +64,6 @@ def test_workspace_tree_clears_nested_artifacts_and_releases_owner_outside(tmp_p
     root.mkdir()
     workspace = get_workspace_store()
     workspace.ensure(WID, str(root))
-    get_registry_store()._ensure()
     store = RetentionStore()
     children = declare_children(store, root)
     outside = tmp_path / 'outside'
@@ -88,7 +86,6 @@ def test_workspace_nested_artifact_invalidation_rolls_back_with_owner(tmp_path):
     root.mkdir()
     workspace = get_workspace_store()
     workspace.ensure(WID, str(root))
-    get_registry_store()._ensure()
     store = RetentionStore()
     children = declare_children(store, root)
     with pytest.raises(RuntimeError, match='rollback deletion'):
@@ -107,7 +104,6 @@ def test_late_sweep_cannot_delete_reused_workspace_contents(tmp_path):
     root.mkdir()
     workspace = get_workspace_store()
     workspace.ensure(WID, str(root))
-    get_registry_store()._ensure()
     store = RetentionStore()
     old = declare_children(store, root)[0]
     with workspace.database.transaction() as connection:

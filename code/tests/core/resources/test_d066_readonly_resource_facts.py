@@ -23,7 +23,7 @@ def database():
 
 
 def install_registry(db, documents=()):
-    with db.connect() as conn:
+    with db.install_schema() as conn:
         for statement in registry_store._DDL:
             conn.execute(statement)
         conn.execute('INSERT INTO registry_meta VALUES (%s,%s)', ('schema', registry_store.SCHEMA_VERSION))
@@ -34,7 +34,7 @@ def install_registry(db, documents=()):
 
 
 def install_index(db, records=()):
-    with db.connect() as conn:
+    with db.install_schema() as conn:
         conn.execute('CREATE TABLE resource_index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
         conn.execute('CREATE TABLE resource_index_records (resource_id TEXT PRIMARY KEY, adapter TEXT, record_json JSONB)')
         conn.execute('INSERT INTO resource_index_meta VALUES (%s,%s),(%s,%s)',
@@ -57,8 +57,8 @@ def test_registry_readonly_snapshot_never_initializes_and_detaches(database, mon
                                 ('family', 'family_0123456789ab', {'answer': [2]})])
     store = registry_store.RegistryStore()
     store.database = database
-    monkeypatch.setattr(store, '_ensure', Mock(side_effect=AssertionError('must not initialize')))
-    monkeypatch.setattr(database, '_ensure_schema', Mock(side_effect=AssertionError('must not bootstrap')))
+    monkeypatch.setattr(store, 'install', Mock(side_effect=AssertionError('must not initialize')))
+    monkeypatch.setattr(database, 'install_schema', Mock(side_effect=AssertionError('must not bootstrap')))
     result = store.readonly_snapshots('resident', 'family', 'lineage')
     assert result == {'resident': (7, {'resident_0123456789ab': {'answer': [1]}}),
                       'family': (7, {'family_0123456789ab': {'answer': [2]}}), 'lineage': (0, {})}
@@ -109,7 +109,7 @@ def test_index_readonly_facts_use_persisted_snapshot_without_workers(database, m
     monkeypatch.setattr(resource_index_store.IndexStore, '__init__', Mock(side_effect=AssertionError('store constructor')))
     monkeypatch.setattr(resource_index_backend.ResourceIndexService, '__init__', Mock(side_effect=AssertionError('index worker')))
     monkeypatch.setattr(resource_index_backend, 'get_service', Mock(side_effect=AssertionError('service singleton')))
-    monkeypatch.setattr(database, '_ensure_schema', Mock(side_effect=AssertionError('schema bootstrap')))
+    monkeypatch.setattr(database, 'install_schema', Mock(side_effect=AssertionError('schema bootstrap')))
     expected = {'revision': 'stable-revision', 'records': [
         {k: record[k] for k in ('resource_id', 'resource_type', 'title', 'attributes')}]}
     result = resource_index_backend.readonly_authorization_snapshot()
@@ -141,7 +141,7 @@ def test_cold_missing_schema_is_error_without_creation(database, monkeypatch, ta
 @pytest.mark.parametrize('target', ['registry', 'index'])
 def test_existing_schema_missing_tables_is_error_without_creation(database, monkeypatch, target):
     import psycopg
-    with database.connect() as conn:
+    with database.install_schema() as conn:
         conn.execute('CREATE TABLE sentinel (value TEXT)')
     store = registry_store.RegistryStore()
     store.database = database

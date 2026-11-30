@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
-const portal = path.resolve(__dirname, '../../../management_portal');
+const { staticPath } = require('../../support/frontend_fixture_paths.cjs');
 const {chromium} = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const prompt = fs.readFileSync(path.resolve(__dirname, "../../../management_portal/features/test_framework/config/tau_runner_prompt.md"), 'utf8');
 const example = prompt.match(/```js\n(\/\/ tau-created-component\n[\s\S]*?)\n```/);
@@ -23,15 +23,18 @@ for (const bad of [{}, {status:'failed',result:receipt.result},
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',route=>{
       const name=new URL(route.request().url()).pathname;
-      if(name.startsWith('/static/'))return route.fulfill({path:path.join(portal,name)});
+      if(name.startsWith('/static/'))return route.fulfill({path:staticPath(name)});
       return route.fulfill({contentType:'text/html',body:'<!doctype html><form id="sample"></form>'});
     });
     await page.goto('http://component-preflight.fixture.invalid');
     for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives',
-      'lineage_program','lineage_primitive_inspector','hatg_program_inspector_primitive_fields','hatg_program_inspector_saving']) {
+      'portal_form_controls']) {
       await page.addScriptTag({url:'/static/'+name+'.js'});
     }
     await page.evaluate(async component=>{
+      const { default: PortalLineageProgram } = await import('/static/lineage_program.mjs');
+      const { PortalHatgProgramInspectorPrimitiveFields } = await import('/static/hatg_program_inspector_primitive_fields.js');
+      const { PortalHatgProgramInspectorSaving } = await import('/static/hatg_program_inspector_saving.js');
       window.PortalAPI={get:async url=>(await fetch(url)).json()};
       await PortalLineageProgram.loadPrimitiveDefinitions();
       const state={lineage:{lineage_id:'lineage_fixture',program:{components:[component],wires:[]}}};

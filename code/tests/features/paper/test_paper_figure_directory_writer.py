@@ -12,12 +12,10 @@ from management_common.directory.paths import cleanup_location
 from management_common.directory.retention import RetentionStore
 from management_portal.features.paper import figures as paper_figures
 from management_portal.resources.directory.identity_lifecycle import migrate_dependencies
-from management_portal.resources.registry_store import get_registry_store
 
 
 def prepared_generation(tmp_path):
     store = RetentionStore()
-    get_registry_store()._ensure()
     with store.database.transaction() as connection:
         migrate_dependencies(connection, identities=[])
     paper = {'id': 'paper_000000000083', '_store_root': str(tmp_path)}

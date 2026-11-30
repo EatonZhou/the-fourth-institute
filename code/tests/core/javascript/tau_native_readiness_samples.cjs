@@ -6,7 +6,7 @@ const path = require('node:path');
 // Invoked by the native lineage.html fixture. No fabricated Chat/Menu markup.
 module.exports = async ({page, root, residentId, childId, sessionId, errors, requests, deleteFixtureResident}) => {
   page.setDefaultTimeout(5000);
-  const {readResidentChatReady,visibleResidentChatRoots} = require('../../../management_portal/test_framework/tau_evidence');
+  const {readResidentChatReady,visibleResidentChatRoots} = require('../../../management_portal/features/test_framework/tau_evidence');
   const discoveredRoot=visibleResidentChatRoots(page,{residentId});
   assert.equal(await discoveredRoot.count(),1);
   assert.equal(await discoveredRoot.getAttribute('id'),await root.getAttribute('id'));
@@ -22,7 +22,7 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   const prompt = fs.readFileSync(path.join(__dirname,'../../../management_portal/features/test_framework/config/tau_runner_prompt.md'),'utf8');
   const controlsExample=prompt.match(/```js\n(\/\/ tau-current-controls\n[\s\S]*?)\n```/);
   assert.ok(controlsExample, 'public dynamic-control contract must be executable');
-  const controls=new Function('require','frameworkRoot',controlsExample[1]+'; return {nativeEntryDestination,currentStatusTexts,currentSelectOptions,currentNativeDialog};')(require,path.resolve(__dirname,'../../../management_portal/test_framework'));
+  const controls=new Function('require','frameworkRoot',controlsExample[1]+'; return {nativeEntryDestination,currentStatusTexts,currentSelectOptions,currentNativeDialog};')(require,path.resolve(__dirname,'../../../management_portal/features/test_framework'));
   const discoveryExample=prompt.match(/```js\n(\/\/ tau-native-chat-locator\n[\s\S]*?)\n```/);
   assert.ok(discoveryExample, 'the public Chat discovery example must specify its Locator contract');
   const uniqueResidentChat=new Function('visibleResidentChatRoots',discoveryExample[1]+'; return uniqueResidentChat;')(visibleResidentChatRoots);
@@ -40,7 +40,7 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   await copy.waitFor({state: 'visible'});
   assert.equal(await copy.isEnabled(), true);
   assert.equal(await menu.locator('#nodeMenuSessionId').innerText(), sessionId);
-  const {readResidentMenuSession} = require('../../../management_portal/test_framework/tau_evidence');
+  const {readResidentMenuSession} = require('../../../management_portal/features/test_framework/tau_evidence');
   const menuSession = await readResidentMenuSession(menu, {residentId});
   assert.equal(menuSession.ready, true, JSON.stringify(menuSession));
   assert.equal(menuSession.session_id, sessionId);
@@ -49,8 +49,8 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   await copy.click();
   assert.deepEqual(await page.evaluate(() => sampleCopied), [sessionId], 'native event copies the full opaque ID');
   await menu.getByRole('tab').and(menu.locator('#nodeIdentityTab')).click();
-  const {readResidentMenuTitle}=require('../../../management_portal/test_framework/tau_evidence');
-  const {waitForEvidenceReady}=require('../../../management_portal/test_framework/tau_readiness_wait');
+  const {readResidentMenuTitle}=require('../../../management_portal/features/test_framework/tau_evidence');
+  const {waitForEvidenceReady}=require('../../../management_portal/features/test_framework/tau_readiness_wait');
   assert.ok((await readResidentMenuTitle(menu,{residentId,title:'Fixture Resident'})).ready);
   assert.equal((await readResidentMenuTitle(menu,{residentId:childId,title:'Fixture Resident'})).ready,false);
   const deletionExplanation=await menu.getByRole('button',{name:'Delete node',exact:true})
@@ -94,8 +94,8 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   assert.equal(requests.filter(r=>r.instruction==='ClearContext').length,0);
   const openingExample=prompt.match(/```js\n(\/\/ tau-hatg-opening\n[\s\S]*?)\n```/);
   assert.ok(openingExample, 'ordinary navigation must not wait for a hidden HATG');
-  const nativeHatgShowControl=new Function('require','frameworkRoot',openingExample[1]+'; return nativeHatgShowControl;')(require,path.resolve(__dirname,'../../../management_portal/test_framework'));
-  const {readSessionLineageIdentity:readOpeningIdentity}=require('../../../management_portal/test_framework/tau_evidence');
+  const nativeHatgShowControl=new Function('require','frameworkRoot',openingExample[1]+'; return nativeHatgShowControl;')(require,path.resolve(__dirname,'../../../management_portal/features/test_framework'));
+  const {readSessionLineageIdentity:readOpeningIdentity}=require('../../../management_portal/features/test_framework/tau_evidence');
   const hiddenGraph=page.getByRole('region',{name:'HATG',exact:true});
   assert.equal((await readOpeningIdentity(hiddenGraph,{lineageId:'lineage_222222222222'})).identity_ready,false);
   await page.evaluate(() => PortalI18n.set('zh-CN',{reload:false}));
@@ -115,6 +115,13 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   await hatg.waitFor({state:'visible'});
   assert.equal(await nativeHatgShowControl(page),null,'shown graph does not require another opening action');
   const section = page.locator('section#hatgPane');
+  // The accessible HATG region can be a loading shell before the native pane mounts.
+  try {
+    await section.waitFor({state:'visible'});
+  } catch (error) {
+    const regions = await page.getByRole('region', {name:'HATG',exact:true}).allTextContents();
+    throw new Error(JSON.stringify({regions, errors, requests:requests.filter(r=>r.path==='/hatg-panel.html')}), {cause:error});
+  }
   const oldRole = await section.getAttribute('role');
   await section.evaluate(node => node.removeAttribute('role'));
   assert.equal(await nativeHatgShowControl(page),null,'native section does not require an ARIA region');
@@ -126,7 +133,7 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   await hatg.locator('#graphNodeSearchToggle').click();
   await hatg.locator('#graphNodeSearchInput').fill(searchAbsentId);
   await page.getByText('No matching nodes',{exact:true}).waitFor({state:'visible'});
-  const {readSessionGraphSnapshot:readEmptySearch}=require('../../../management_portal/test_framework/tau_evidence');
+  const {readSessionGraphSnapshot:readEmptySearch}=require('../../../management_portal/features/test_framework/tau_evidence');
   const absentSearch=await readEmptySearch(hatg,{residentId:searchAbsentId});
   assert.equal(absentSearch.unresolved_status_count,0,'a settled native empty result is not unresolved');
   assert.equal(absentSearch.search_empty_ready,true);
@@ -134,12 +141,12 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
 
   // Both the Workbench host and its named SECTION are real region roots.
   // The latter has an implicit accessibility role and no literal role attribute.
-  const {readSessionLineageIdentity, readSessionGraphSnapshot} = require('../../../management_portal/test_framework/tau_evidence');
-  const {readHatgForkPrerequisites} = require('../../../management_portal/test_framework/tau_evidence');
-  const {readWatchboardNodePrerequisites} = require('../../../management_portal/test_framework/tau_watchboard_node_prerequisites');
+  const {readSessionLineageIdentity, readSessionGraphSnapshot} = require('../../../management_portal/features/test_framework/tau_evidence');
+  const {readHatgForkPrerequisites} = require('../../../management_portal/features/test_framework/tau_evidence');
+  const {readWatchboardNodePrerequisites} = require('../../../management_portal/features/test_framework/tau_watchboard_node_prerequisites');
   const nativePane = hatg.locator('section#hatgPane[data-lineage-pane="hatg"]');
   assert.equal(await nativePane.getAttribute('role'), null);
-  const {waitForHatgView} = require('../../../management_portal/test_framework/tau_evidence');
+  const {waitForHatgView} = require('../../../management_portal/features/test_framework/tau_evidence');
   const geometrySamples=[];
   const graphReady=await waitForHatgView(hatg,{lineageId:'lineage_222222222222',nodeIds:[residentId],edgeIds:[],
     requireExecutionOpen:true,requireWithinCanvas:true,stableMs:120,intervalMs:30,timeoutMs:3000,
@@ -176,7 +183,8 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   await assert.rejects(search.getByRole('status').innerText({timeout:150}),/Timeout/);
   await page.keyboard.press('Escape');
   // Mount the production runtime dialog without invoking a restart or model.
-  await page.evaluate(()=>{
+  await page.evaluate(async ()=>{
+    const { default: PortalChatWorkspaceRuntimeSettings } = await import('/static/chat_workspace_runtime_settings.mjs');
     const api=PortalChatWorkspaceRuntimeSettings.createRuntimeSettings({escapeHtml:PortalUIPrimitives.escapeHtml});
     window.sampleRuntime=api.createSessionRestartDialog('sample-runtime');
     sampleRuntime.open({source:{provider:'codex',account_id:'one'},providers:[{id:'codex'}],
@@ -228,7 +236,8 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   assert.equal((await readResidentChatReady(children,{residentId:childId})).ready,true);
   assert.equal(requests.filter(r=>r.instruction === 'ForkResident').length,1);
   const originalEditor = await children.getAttribute('id');
-  await page.evaluate(childId => {
+  await page.evaluate(async childId => {
+    const { default: PortalChatWorkspace } = await import('/static/portal_chat_workspace.mjs');
     const host=document.createElement('section');host.id='sample-second-editor';
     host.style.cssText='position:absolute;left:850px;top:100px;width:550px;height:700px';
     document.body.append(host);
@@ -251,7 +260,7 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   await page.evaluate(()=>sampleSecondEditor.workspace.setMessages([{id:'msg_444444444444',
     message_id:'msg_444444444444',role:'agent',content:'Native implicit-region message'}]));
   await stableRoot.getByText('Native implicit-region message',{exact:true}).waitFor({state:'visible'});
-  const {readSessionMessageCards}=require('../../../management_portal/test_framework/tau_evidence');
+  const {readSessionMessageCards}=require('../../../management_portal/features/test_framework/tau_evidence');
   const messageExample=prompt.match(/```js\n(\/\/ tau-single-message-card\n[\s\S]*?)\n```/);
   assert.ok(messageExample,'the plural helper name still requires one original messageId');
   const readDocumentedMessage=new Function('readSessionMessageCards','chat','residentId','messageId',
@@ -262,7 +271,7 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
 
   // Render real Resident message menus in both supported UI languages. The
   // open popover is portalled outside its article, but keeps its message key.
-  const currentMessageQuoteAction=new Function('require','frameworkRoot',controlsExample[1]+'; return currentMessageQuoteAction;')(require,path.resolve(__dirname,'../../../management_portal/test_framework'));
+  const currentMessageQuoteAction=new Function('require','frameworkRoot',controlsExample[1]+'; return currentMessageQuoteAction;')(require,path.resolve(__dirname,'../../../management_portal/features/test_framework'));
   for (const language of ['zh-CN','en']) {
     await page.evaluate(language=>{
       PortalI18n.apply(language);
@@ -281,7 +290,7 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
     assert.ok(quote);
     assert.equal(await quote.getAttribute('data-portal-message-action'),'quote');
     assert.equal(await currentMessageQuoteAction(page,{messageId:'msg_other'}),null);
-    const {readResidentComposerQuote}=require('../../../management_portal/test_framework/tau_evidence');
+    const {readResidentComposerQuote}=require('../../../management_portal/features/test_framework/tau_evidence');
     const quoteTarget={residentId:childId,messageId:'msg_quote_sample'};
     assert.equal((await readResidentComposerQuote(stableRoot,quoteTarget)).ready,false);
     await quote.click();
@@ -315,7 +324,8 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   await page.evaluate(()=>{sampleSecondEditor.destroy();document.getElementById('sample-second-editor').remove();});
 
   // A test host contains the actual Family status renderer, not a hand-written table.
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    const { default: PortalChatWorkspace } = await import('/static/portal_chat_workspace.mjs');
     const host = document.createElement('div'); host.id='sample-family-host'; host.setAttribute('role','dialog');
     host.setAttribute('aria-label','Sample family scope'); document.body.append(host);
     window.sampleFamily = PortalChatWorkspace.mountFamilyStatus('resident_444444444444',host);

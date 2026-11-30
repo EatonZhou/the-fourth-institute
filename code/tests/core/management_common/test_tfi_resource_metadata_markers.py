@@ -26,15 +26,14 @@ def marker_store(request, monkeypatch):
     if kind == "registry":
         monkeypatch.setattr(registry, "portal_database", lambda **kwargs: database)
 
-        def reopen():
-            store = registry.RegistryStore()
-            store._ensure()
-            return store
+        registry.RegistryStore().install()
+        reopen = registry.RegistryStore
 
         table, suffix = "registry_meta", "resource-registry.v2"
         rows_table = "registry_documents"
     else:
         monkeypatch.setattr(resource_index_store, "resource_database_schema", lambda: schema)
+        resource_index_store.install_index_schema()
         reopen = index.IndexStore
         table, suffix = "resource_index_meta", "resource-index-store.v1"
         rows_table = "resource_index_records"

@@ -32,12 +32,12 @@ def storage(request, monkeypatch):
     module = registry_store if kind == "registry" else resource_index_store
     monkeypatch.setattr(module, "portal_database", lambda **_kwargs: database)
 
-    def open_store():
-        if kind == "registry":
-            store = registry_store.RegistryStore()
-            store._ensure()
-            return store
-        return resource_index_store.IndexStore()
+    if kind == "registry":
+        registry_store.RegistryStore().install()
+        open_store = registry_store.RegistryStore
+    else:
+        resource_index_store.install_index_schema()
+        open_store = resource_index_store.IndexStore
 
     def put(store, rid=RID, title="Original"):
         if kind == "registry":

@@ -28,7 +28,6 @@ def test_unregistration_retention_uses_the_owning_transaction(workspace, monkeyp
     artifact = workspace.root / 'owned-artifact'
     artifact.mkdir()
     retention.declare(artifact, category='object_data', owner_id=WID)
-    get_registry_store()._ensure()
     original_read = PostgresDatabase.read
 
     @contextmanager
