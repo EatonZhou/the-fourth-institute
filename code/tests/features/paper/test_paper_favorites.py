@@ -161,3 +161,24 @@ def test_account_personal_data_removal_includes_paper_favorites(resources, monke
     assert web_accounts._delete_portal_user_personal_data("alice")["favorites"]
     assert paper_favorites.favorite_ids("alice") == []
     assert paper_favorites.favorite_ids("bob") == [OTHER]
+
+
+def test_named_archive_nested_placements(resources):
+    paper_favorites.create_archive("alice", "Reading")
+    parent = paper_favorites.create_folder("alice", "Reading", "", "Systems")
+    child = paper_favorites.create_folder("alice", "Reading", parent["id"], "VM")
+    paper_favorites.set_favorite("alice", PAPER, True, "Reading")
+    for folder in [child["id"], "", parent["id"]]:
+        paper_favorites.place_paper("alice", "Reading", PAPER, folder)
+        tree = paper_favorites.archive_tree("alice", "Reading")
+        assert tree["placements"].get(PAPER, "") == folder
+        assert paper_favorites.favorite_ids("alice", "Reading") == [PAPER]
+    with pytest.raises(ValueError):
+        paper_favorites.place_paper("alice", "Reading", OTHER, "missing")
+    with pytest.raises(ValueError):
+        paper_favorites.archive_tree("bob", "Reading")
+    with pytest.raises(ValueError):
+        paper_favorites.create_folder("alice", "", "", "Automatic")
+    paper_favorites.set_favorite("alice", PAPER, False, "Reading")
+    assert paper_favorites.favorite_ids("alice", "Reading") == []
+    assert paper_favorites.archive_tree("alice", "Reading") == {"folders": [parent, child], "placements": {}}

@@ -111,13 +111,17 @@ def paper_bookmark_changes(actor, after, limit):
 
 def set_favorite(actor, surface, target, favorite):
     with database().transaction('favorites:' + actor + ':' + surface) as connection:
-        if favorite:
-            connection.execute('''INSERT INTO favorites(actor,surface,target_id,position)
-                SELECT %s,%s,%s,COALESCE(MAX(position),-1)+1 FROM favorites WHERE actor=%s AND surface=%s
-                ON CONFLICT(actor,surface,target_id) DO NOTHING''', (actor, surface, target, actor, surface))
-        else:
-            connection.execute('DELETE FROM favorites WHERE actor=%s AND surface=%s AND target_id=%s', (actor, surface, target))
+        write_favorite(connection, actor, surface, target, favorite)
         return [row[0] for row in connection.execute('SELECT target_id FROM favorites WHERE actor=%s AND surface=%s ORDER BY position,target_id', (actor, surface))]
+
+
+def write_favorite(connection, actor, surface, target, favorite):
+    if favorite:
+        connection.execute('''INSERT INTO favorites(actor,surface,target_id,position)
+            SELECT %s,%s,%s,COALESCE(MAX(position),-1)+1 FROM favorites WHERE actor=%s AND surface=%s
+            ON CONFLICT(actor,surface,target_id) DO NOTHING''', (actor, surface, target, actor, surface))
+    else:
+        connection.execute('DELETE FROM favorites WHERE actor=%s AND surface=%s AND target_id=%s', (actor, surface, target))
 
 
 def forget_favorite_target(surface, target):

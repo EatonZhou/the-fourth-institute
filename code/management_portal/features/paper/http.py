@@ -372,6 +372,15 @@ def routes(portal):
         ("POST", "archives", http.personal_post_route(lambda request, payload, actor: http.respond(
             request, 200, paper_favorites.create_archive(actor, payload.get("name")),
         ))),
+        ("GET", "archive-tree", get(lambda request, qs, actor: http.respond(
+            request, 200, paper_favorites.archive_tree(actor, http._query_params(qs).get("archive")),
+        ))),
+        ("POST", "archive-folder", http.personal_post_route(lambda request, payload, actor: http.respond(
+            request, 200, paper_favorites.create_folder(actor, payload.get("archive"), payload.get("parent_id", ""), payload.get("name")),
+        ))),
+        ("POST", "archive-placement", http.personal_post_route(lambda request, payload, actor: http.respond(
+            request, 200, paper_favorites.place_paper(actor, payload.get("archive"), payload.get("paper_id"), payload.get("folder_id")),
+        ))),
         ("GET", "library", get(http.library)),
         ("POST", "library/sync", http.personal_post_route(lambda request, payload, actor:
             http.respond(request, 200, paper_library.sync_catalog(payload, actor)))),
