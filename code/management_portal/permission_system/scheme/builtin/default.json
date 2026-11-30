@@ -1484,6 +1484,32 @@
     "ReadResource": {
       "a": "@viewer"
     },
+    "GetExplanationPageReview": {
+      "a": "@viewer"
+    },
+    "SubmitExplanationPageReview": {
+      "a": "@contributor"
+    },
+    "ResumeExplanationReview": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "CancelExplanationReview": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetExplanationMedia": {
+      "a": "@viewer"
+    },
+    "StartExplanationMedia": {
+      "a": "@contributor"
+    },
+    "CancelExplanationMedia": {
+      "a": "@contributor"
+    },
+    "SubmitExplanationMediaReview": {
+      "a": "@contributor"
+    },
     "ListArticleComments": {
       "a": "@viewer"
     },

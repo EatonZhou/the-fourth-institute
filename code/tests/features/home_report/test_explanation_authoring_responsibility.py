@@ -91,11 +91,12 @@ def authoring_case(personal, workspace, monkeypatch, tmp_path):
     monkeypatch.setattr(review, 'AuthoringService', lambda **kwargs: authoring)
     media = Media(workspace.service, renderer=lambda *a: pytest.fail('authoring must not encode'))
     monkeypatch.setattr(http, 'Media', lambda: media)
-    monkeypatch.setattr(http.http_responses, '_serve_json', lambda request, status, body: (status, body))
 
     def post(ref, actor='newcomer', quality='medium', **extra):
-        monkeypatch.setattr(http.http_request_body, '_read_bounded_json_object', lambda *a, **kw: {**ref, 'quality': quality, **extra})
-        return http._media(SimpleNamespace(command='POST'), urlparse('/api/home-explanation/media'), actor)
+        with monkeypatch.context() as transport:
+            transport.setattr(http.http_responses, '_serve_json', lambda request, status, body: (status, body))
+            transport.setattr(http.http_request_body, '_read_bounded_json_object', lambda *a, **kw: {**ref, 'quality': quality, **extra})
+            return http._media(SimpleNamespace(command='POST'), urlparse('/api/home-explanation/media'), actor)
 
     return SimpleNamespace(author=author, store=store, api=ExplanationReports(store), package=package,
                            permissions=permissions, root=root, source=record['owned_workspace_id'],
@@ -348,3 +349,107 @@ def test_source_and_registered_report_authorization_still_precede_authoring(auth
         e.media.start(**ref, actor='newcomer')
     assert not e.authoring.root.exists()
     assert not e.calls and not e.provisions
+
+
+def test_signed_browser_generates_for_bound_author_and_replays_once(authoring_case, monkeypatch, tmp_path):
+    import os
+    import socket
+    import threading
+    import time
+    import uvicorn
+    from playwright.sync_api import sync_playwright
+    from management_portal.identity.portal_session_auth import PortalSessionAuthority
+    from management_portal.web import asgi, web_accounts
+
+    e = authoring_case
+    notes = b"Fixed explanation notes."
+    (e.root / "notes.md").write_bytes(notes)
+    ref = e.package(revision=1, supplement={"address": e.source + "/file/notes.md",
+                                           "sha256": hashlib.sha256(notes).hexdigest()})
+    report = e.api.register(ref, e.author)
+    signing_key = tmp_path / "test-signing-key"
+    signing_key.write_bytes(os.urandom(32))
+    authority = PortalSessionAuthority(signing_key)
+    monkeypatch.setattr(web_accounts, "_session_authority", lambda: authority)
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        origin = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        server = uvicorn.Server(uvicorn.Config(asgi.app, lifespan="off", log_level="error", access_log=False))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        try:
+            deadline = time.monotonic() + 8
+            while not server.started:
+                assert time.monotonic() < deadline
+                time.sleep(.02)
+            with sync_playwright() as playwright, playwright.chromium.launch() as browser:
+                context = browser.new_context()
+                context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin + "/") else route.abort())
+                context.add_cookies([{"url": origin, "name": authority.cookie_name,
+                                      "value": authority.issue("newcomer", max_age=600)}])
+                page = context.new_page()
+                page.set_default_timeout(8000)
+                errors, legacy = [], []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on("request", lambda request: legacy.append(request.url)
+                        if "/api/home-explanation/" in request.url and "/file?" not in request.url else None)
+                page.goto(f"{origin}/home-report?kind=report&id={report['report_id']}")
+                generate = page.get_by_role("button", name="生成讲解视频", exact=True)
+                try:
+                    generate.wait_for(timeout=15000)
+                except Exception as error:
+                    raise AssertionError((page.url, page.locator("body").inner_text()[:500], errors)) from error
+                assert not e.calls
+                endpoint = origin + "/api/instructions/execute"
+                # The owner commits before the first response is lost in transit.
+                # The browser must resolve that call with its original key.
+                committed = []
+                def lose_first_response(route):
+                    body = route.request.post_data_json
+                    if body["instruction"] == "StartExplanationMedia" and not committed:
+                        response = route.fetch()
+                        assert response.ok
+                        committed.append((body, response.json()))
+                        route.fulfill(status=503, json={"status": "failed", "error": {
+                            "code": "instruction.owner_unavailable", "message": "Receipt unavailable",
+                            "commit_state": "unknown", "retryable": True}})
+                    else:
+                        route.continue_()
+
+                page.route(endpoint, lose_first_response)
+                with page.expect_response(lambda r: r.url == endpoint and r.status == 200 and
+                        r.request.post_data_json["instruction"] == "StartExplanationMedia") as response:
+                    generate.click()
+                result = response.value.json()
+                assert result["status"] == "committed", result
+                task = result["result"]["media"]["authoring"]
+                assert task["subject"]["author"] == "newcomer"
+                assert task["subject"]["responsible_resident_id"] == e.author
+                envelope = response.value.request.post_data_json
+                assert envelope["arguments"] == {**ref, "quality": "medium"}
+                assert envelope["idempotency_key"] and committed[0][0] == envelope
+                assert result["replayed"] and not committed[0][1]["replayed"]
+                assert result["instruction_id"] == committed[0][1]["instruction_id"]
+                assert result["result"] == committed[0][1]["result"]
+
+                def issue(body, *, origin_header=origin):
+                    return context.request.post(endpoint, data=body, headers={"Origin": origin_header})
+
+                replay = issue(envelope).json()
+                assert replay["replayed"] and replay["result"] == result["result"]
+                assert len(e.calls) == 1
+                assert issue({**envelope, "arguments": {**ref, "quality": "high"}}).status == 409
+                assert issue({**envelope, "arguments": {**ref, "actor": e.author}}).status == 400
+                assert issue(envelope, origin_header="http://different.invalid").status == 403
+                page.get_by_role("button", name="取消生成", exact=True).click()
+                page.get_by_text("视频生成已取消。", exact=True).wait_for()
+                assert not errors and not legacy
+                e.permissions.deny("newcomer", e.source)
+                assert issue(envelope).status == 403
+                assert issue({"instruction": "GetExplanationMedia", "arguments": ref}).status == 404
+                context.clear_cookies()
+                assert issue(envelope).status == 401
+        finally:
+            server.should_exit = True
+            thread.join(8)

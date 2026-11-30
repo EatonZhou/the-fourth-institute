@@ -339,7 +339,8 @@
       for (const [file, name] of [["project_common.js","PortalProjectCommon"],["project_map_layout.js","PortalProjectMapLayout"],
         ["project_map_drawer.js","PortalProjectMapDrawer"],["project_map.js","PortalProjectMap"]]) await asset(file, name);
     }
-    if (kind === "explanation") await asset("markdown.js", "MD");
+    if (kind === "explanation") await Promise.all([asset("markdown.js", "MD"),
+      asset("portal_instruction_client.js", "PortalInstructionClient")]);
     await Promise.all([asset(css), asset(script, global)]);
     // Loading assets is shared; mounting belongs only to the live request.
     options.signal?.throwIfAborted();

@@ -829,9 +829,11 @@ def version_of(inv: Invocation, object_id: str) -> Any:
 
 def binding() -> OwnerBinding:
     # The installed features' Web instruction handlers (``web.instructions``) join the core ones.
-    handlers = {**HANDLERS, **{name: handler for _feature, module in feature_contributions.contributions("web.instructions")
+    modules = [module for _, module in feature_contributions.contributions("web.instructions")]
+    handlers = {**HANDLERS, **{name: handler for module in modules
                                for name, handler in module.HANDLERS.items()}}
-    return OwnerBinding(owner="web", handlers=handlers, streams={"WatchMailbox": watch_inbox}, version_of=version_of, recover_projections=recover_projections)
+    replay_views = {name: view for module in modules for name, view in getattr(module, "REPLAY_VIEWS", {}).items()}
+    return OwnerBinding(owner="web", handlers=handlers, replay_views=replay_views, streams={"WatchMailbox": watch_inbox}, version_of=version_of, recover_projections=recover_projections)
 
 
 def build_kernel() -> InstructionKernel:

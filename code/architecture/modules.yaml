@@ -7449,6 +7449,8 @@ modules:
   layer: entry
   code_paths:
   - management_portal/execution/usage/token_usage_snapshot_cache.py
+  - management_portal/features/home_report/explanation_instructions.py
+  - management_portal/features/home_report/explanation_web_isa.py
   - management_portal/features/home_report/explanations.py
   - management_portal/features/home_report/exports.py
   - management_portal/features/home_report/feature.py

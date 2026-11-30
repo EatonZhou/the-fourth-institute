@@ -195,6 +195,28 @@
     const current = key => !destroyed && presented && !document.hidden && key === token && !controller?.signal.aborted && !externalSignal?.aborted && identity() === owner;
     const button = (label, action) => { const el = node("button", t(label), "homeExplanationButton"); el.type = "button"; el.onclick = action; return el; };
     const blob = (bytes, type) => { const url = URL.createObjectURL(new Blob([bytes], { type })); urls.add(url); return url; };
+    const pendingIntents = new Map();
+    const query = (name, args) => window.PortalInstructionClient.execute(name, args, { signal: controller.signal });
+    async function mutate(name, args) {
+      const scope = JSON.stringify(args);
+      let intent = pendingIntents.get(scope);
+      if (intent?.name !== name) {
+        intent = { name, key: window.PortalUIPrimitives.randomUUID() };
+        pendingIntents.set(scope, intent);
+      }
+      const settled = () => { if (pendingIntents.get(scope) === intent) pendingIntents.delete(scope); };
+      try {
+        const result = await window.PortalInstructionClient.execute(name, args, {
+          idempotencyKey: intent.key, signal: controller.signal,
+        });
+        settled();
+        return result;
+      } catch (error) {
+        // A lost response can hide a commit. Keep its identity for the next explicit retry.
+        if (error.body?.error?.commit_state === "not_committed") settled();
+        throw error;
+      }
+    }
     function cleanup() {
       clearTimeout(mediaTimer); mediaTimer = null;
       if (video) { playbackTime = Number.isFinite(video.currentTime) ? video.currentTime : playbackTime; video.pause(); video.removeAttribute("src"); video.load(); video = null; }
@@ -355,7 +377,8 @@
       const caption = node("summary", t("审核记录"));
       const area = node("div", null, page ? "homeExplanationPageReview" : "homeExplanationVideoReview");
       disclosure.append(caption, area); region.append(disclosure);
-      const endpoint = `/api/home-explanation/${page ? "reviews" : "media"}?address=${encodeURIComponent(mediaTarget.address)}&sha256=${mediaTarget.sha256}&quality=${quality}`;
+      const params = page ? asset(mediaTarget) : { ...asset(mediaTarget), quality };
+      const refresh = () => query(page ? "GetExplanationPageReview" : "GetExplanationMedia", params);
       const unpack = result => page ? result?.review : (result?.media === undefined ? result : result.media)?.review;
       let releaseEvidence = [];
       const clearEvidence = () => { releaseEvidence.forEach(dispose => dispose()); releaseEvidence = []; };
@@ -424,53 +447,36 @@
             area.append(open, body);
           }
         }
-        if (state === "blocked" && can("can_resume") && hashPattern.test(value?.id || "")) {
-          const resume = button("恢复独立检查", async () => {
-            if (!current(key)) return;
-            resume.disabled = true;
+        const action = (label, invoke, select, retryState = value) => {
+          const control = button(label, async () => {
+            if (!current(key) || !root.contains(control) || control.disabled) return;
+            area.querySelectorAll("button").forEach(el => { el.disabled = true; });
             try {
-              const result = await window.PortalAPI.post("/api/home-explanation/reviews/resume", { review_id: value.id }, { signal: controller.signal });
-              if (current(key)) draw(result.review);
-            } catch (error) { if (current(key) && error.name !== "AbortError") failure(area, error, () => resume.click()); }
-            finally { if (current(key)) resume.disabled = false; }
-          });
-          area.append(resume);
-        }
-        if (["submitted", "pending"].includes(state)) {
-          area.append(button("刷新审核结果", async () => {
-            if (!current(key)) return;
-            try {
-              const result = await window.PortalAPI.get(endpoint, { signal: controller.signal, cache: "no-store" });
-              if (current(key)) draw(unpack(result));
+              const result = await invoke();
+              if (current(key) && root.contains(control)) draw(select(result));
             } catch (error) {
-              if (current(key) && error.name !== "AbortError") {
-                draw(value); failure(area, error);
+              if (current(key) && root.contains(control) && error.name !== "AbortError") {
+                draw(retryState);
+                failure(area, error);
               }
             }
-          }));
-          if (value?.id && can("can_cancel")) area.append(button("取消审核", async () => {
-            try {
-              const result = await window.PortalAPI.post("/api/home-explanation/reviews/cancel", { review_id: value.id }, { signal: controller.signal });
-              if (current(key)) draw(result.review);
-            } catch (error) { if (current(key)) failure(area, error); }
-          }));
+          });
+          area.append(control);
+        };
+        if (state === "blocked" && can("can_resume") && hashPattern.test(value?.id || "")) {
+          action("恢复独立检查", () => mutate("ResumeExplanationReview", { review_id: value.id }), result => result.review);
+        }
+        if (["submitted", "pending"].includes(state)) {
+          action("刷新审核结果", refresh, unpack);
+          if (value?.id && can("can_cancel")) {
+            action("取消审核", () => mutate("CancelExplanationReview", { review_id: value.id }), result => result.review);
+          }
           return;
         }
         if (quality !== "high" || !can("can_retry") || ["passed", "changes_requested", "blocked", "cancelled", "invalidated", "awaiting_author"].includes(state)) return;
-        area.append(button(page ? "提交解释页独立检查" : state === "submission_failed" ? "重试视频检查" : "检查视频质量", async () => {
-          if (!current(key)) return;
-          area.querySelectorAll("button").forEach(el => { el.disabled = true; });
-          try {
-            const result = await window.PortalAPI.post(page ? "/api/home-explanation/reviews" : "/api/home-explanation/media/review", {
-              address: mediaTarget.address, sha256: mediaTarget.sha256, quality,
-            }, { signal: controller.signal });
-            if (current(key)) draw(unpack(result));
-          } catch (error) {
-            if (current(key) && error.name !== "AbortError") {
-              draw({ ...value, status: "submission_failed" }); failure(area, error);
-            }
-          }
-        }));
+        action(page ? "提交解释页独立检查" : state === "submission_failed" ? "重试视频检查" : "检查视频质量",
+          () => mutate(page ? "SubmitExplanationPageReview" : "SubmitExplanationMediaReview", params), unpack,
+          { ...value, status: "submission_failed" });
       };
       draw(review);
     }
@@ -484,16 +490,20 @@
         choices: [["low", t("低")], ["medium", t("中")], ["high", t("高")]],
         onChange: () => { attempts = 0; mediaTarget = target; clearTimeout(mediaTimer); void fetchState(); }});
       qualityControl.root.classList.add("homeExplanationQuality"); region.querySelector(".homeExplanationSectionHead").append(qualityControl.root);
-      async function fetchState(generate = false, initial = false) {
+      async function fetchState(operation = "read", initial = false, cancelTarget = null) {
         if (!current(key) || busy) return;
         busy = true; qualityControl.disabled = true; clearTimeout(mediaTimer);
         let quality = qualityControl.value;
-        const endpoint = `/api/home-explanation/media?address=${encodeURIComponent(target.address)}&sha256=${target.sha256}&quality=${quality}`;
+
         content.querySelectorAll("button").forEach(el => { el.disabled = true; });
         try {
-          const result = generate
-            ? await window.PortalAPI.post("/api/home-explanation/media", { ...mediaTarget, quality }, { signal: controller.signal })
-            : await window.PortalAPI.get(endpoint, { signal: controller.signal, cache: "no-store" });
+          if (operation === "cancel") {
+            await mutate("CancelExplanationMedia", { ...asset(cancelTarget), quality });
+            if (!current(key)) return;
+          }
+          const result = operation === "start"
+            ? await mutate("StartExplanationMedia", { ...asset(mediaTarget), quality })
+            : await query("GetExplanationMedia", { ...target, quality });
           if (!current(key)) return;
           let media = result?.media === undefined ? result : result.media;
           // Page quality and video quality are independent. On first open,
@@ -501,7 +511,7 @@
           // Explicit tier changes remain exact reads and never trigger generation.
           if (initial && !media) {
             const alternatives = await Promise.all(["low", "medium", "high"].filter(value => value !== quality).map(async value => {
-              const response = await window.PortalAPI.get(`/api/home-explanation/media?address=${encodeURIComponent(target.address)}&sha256=${target.sha256}&quality=${value}`, { signal: controller.signal, cache: "no-store" });
+              const response = await query("GetExplanationMedia", { ...target, quality: value });
               return {quality:value, media:response?.media === undefined ? response : response.media};
             }));
             if (!current(key)) return;
@@ -525,32 +535,25 @@
             content.append(progress);
             if (++attempts < 120) mediaTimer = setTimeout(() => { void fetchState(); }, 2500);
             else content.append(button("刷新生成状态", () => { attempts = 0; void fetchState(); }));
-            content.append(button("取消生成", async () => {
-              clearTimeout(mediaTimer);
-              try { await window.PortalAPI.post("/api/home-explanation/media/cancel", { ...mediaTarget, quality }, { signal: controller.signal }); if (current(key)) void fetchState(); }
-              catch (error) { if (current(key)) failure(content, error); }
-            }));
+            content.append(button("取消生成", () => { void fetchState("cancel", false, mediaTarget); }));
           } else if (media?.status === "awaiting_authoring") {
             content.append(node("p", media.authoring?.error || t(media.authoring?.status === "submitted"
               ? "正在准备分镜，完成后即可生成视频。"
               : "分镜创作等待处理。"), "homeExplanationMuted"));
             content.append(button("刷新生成状态", () => { void fetchState(); }));
-            if (media.authoring?.status === "submission_failed") content.append(button("重试分镜创作请求", () => { void fetchState(true); }));
-            content.append(button("取消生成", async () => {
-              try { await window.PortalAPI.post("/api/home-explanation/media/cancel", { ...target, quality }, { signal: controller.signal }); if (current(key)) void fetchState(); }
-              catch (error) { if (current(key)) failure(content, error); }
-            }));
+            if (media.authoring?.status === "submission_failed") content.append(button("重试分镜创作请求", () => { void fetchState("start"); }));
+            content.append(button("取消生成", () => { void fetchState("cancel", false, target); }));
           } else {
             content.append(node("p", media?.error || t(media?.status === "cancelled" ? "视频生成已取消。" : media?.status === "authored" ? "分镜已完成，可以生成讲解视频。" : "需要连续讲解时，可以生成带字幕的视频。"), "homeExplanationMuted"));
-            content.append(button(media?.status === "failed" ? "重试生成视频" : "生成讲解视频", () => { void fetchState(true); }));
+            content.append(button(media?.status === "failed" ? "重试生成视频" : "生成讲解视频", () => { void fetchState("start"); }));
           }
         } catch (error) {
           if (current(key) && error.name !== "AbortError") {
-            content.replaceChildren(); failure(content, error, () => fetchState(false));
+            content.replaceChildren(); failure(content, error, () => fetchState());
           }
         } finally { busy = false; qualityControl.disabled = false; }
       }
-      await fetchState(false, true);
+      await fetchState("read", true);
     }
     async function load(key) {
       try {
@@ -570,7 +573,7 @@
           const reviewArea = node("div", null, "homeExplanationReviewFooter");
           pageReviewArea = reviewArea;
           tasks.push(moduleTask(reviewArea, async () => {
-            const result = await window.PortalAPI.get(`/api/home-explanation/reviews?address=${encodeURIComponent(target.address)}&sha256=${target.sha256}`, { signal: controller.signal, cache: "no-store" });
+            const result = await query("GetExplanationPageReview", target);
             if (current(key)) videoReview(reviewArea, result?.review, key, "high", true);
           }, key));
         }

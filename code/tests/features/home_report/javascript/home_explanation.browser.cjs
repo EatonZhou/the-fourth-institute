@@ -9,7 +9,7 @@ const { chromium } = require("../../../../management_portal/features/test_framew
 const root = path.resolve(__dirname, "../../../../management_portal/static");
 const out = process.env.HOME_EXPLANATION_EVIDENCE;
 if (out) fs.mkdirSync(out, { recursive: true });
-const scripts = ['portal_state.js', 'portal_text.js', 'portal_i18n.js', 'portal_ui_primitives.js', 'portal_api.js', 'markdown.js',
+const scripts = ['portal_state.js', 'portal_text.js', 'portal_i18n.js', 'portal_ui_primitives.js', 'portal_api.js', 'portal_instruction_client.js', 'markdown.js',
   'portal_preview_contract.js', 'portal_preview_runtime.js', 'portal_pdf_preview.js', 'portal_preview_renderers.js', 'home_explanation.js'];
 const css = ['portal_themes.css', 'portal_design_system.css', 'portal_components.css', 'portal_components_markdown.css', 'portal_workbench.css', 'home_dialogue.css', 'home_explanation.css'];
 const records = new Map(), requests = [], checks = [], errors = [];
@@ -52,43 +52,52 @@ const server = http.createServer((req, res) => {
     res.writeHead(reviewCopyDenied ? 403 : 200, { 'Content-Type': 'text/markdown' });
     res.end(reviewCopyDenied ? 'denied' : reviewCopyCorrupt ? 'changed bytes' : records.get(reviewEvidence.address).bytes); return;
   }
-  if (url.pathname === '/api/home-explanation/reviews/resume') {
-    const entry = { url: url.pathname, method: req.method }; requests.push(entry);
-    let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
-      entry.body = JSON.parse(body); pageReviewState = { status: 'submitted', id: 'b'.repeat(64), resumes_review_id: entry.body.review_id,
-        capabilities: { can_cancel: true, can_resume: false, can_retry: false, can_read_evidence: false } };
-      res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ review: pageReviewState }));
-    }); return;
-  }
-  if (url.pathname === '/api/home-explanation/reviews') {
-    requests.push({ url: url.pathname, method: req.method });
-    if (req.method === 'GET' && pageReviewReadDenied) { res.writeHead(403); res.end('denied'); return; }
-    if (req.method === 'POST') pageReviewState = { status: 'submitted', id: 'a'.repeat(64) };
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ review: pageReviewState })); return;
-  }
-  if (url.pathname === '/api/home-explanation/media') {
-    const entry = { url: url.pathname, method: req.method, quality: url.searchParams.get('quality') }; requests.push(entry);
-    const respond = () => { res.writeHead(deny ? 403 : 200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(deny ? { error: 'no permit' } : { media: qualityStates ? qualityStates[entry.quality] || null : state })); };
-    if (req.method === 'POST') { let body = ''; req.on('data', data => { body += data; }); req.on('end', () => { entry.body = JSON.parse(body); state = { status: 'generating', job_id: 'fixture-job', quality: entry.body.quality }; respond(); }); }
-    else respond(); return;
-  }
-  if (url.pathname === '/api/home-explanation/media/review') {
-    requests.push({ url: url.pathname, method: req.method });
-    const respond = () => {
-      if (!reviewDenied) state = { ...state, review: { status: 'submitted', message_id: 'msg_review' } };
-      res.writeHead(reviewDenied ? 403 : 200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(reviewDenied ? { error: 'review permission denied' } : { media: state }));
-    };
-    if (delayReview) reviewRelease = respond; else respond();
+  if (url.pathname === '/api/instructions/execute' && req.method === 'POST') {
+    let bytes = '';
+    req.on('data', chunk => { bytes += chunk; });
+    req.on('end', () => {
+      const { instruction, arguments: body, idempotency_key: key } = JSON.parse(bytes);
+      const mutation = !instruction.startsWith('Get');
+      requests.push({ url: url.pathname, instruction, body, mutation, key });
+      assert.equal(Boolean(key), mutation);
+      const reply = (result, error) => {
+        res.writeHead(error ? 403 : 200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(error ? { status: 'failed', error: { code: 'instruction.forbidden',
+          message: error, commit_state: 'not_committed' } } : { status: 'committed', result }));
+      };
+      switch (instruction) {
+        case 'ResumeExplanationReview':
+          pageReviewState = { status: 'submitted', id: 'b'.repeat(64), resumes_review_id: body.review_id,
+            capabilities: { can_cancel: true, can_resume: false, can_retry: false, can_read_evidence: false } };
+          return reply({ review: pageReviewState });
+        case 'CancelExplanationReview':
+          pageReviewState = { ...pageReviewState, status: 'cancelled' };
+          return reply({ review: pageReviewState });
+        case 'SubmitExplanationPageReview':
+          pageReviewState = { status: 'submitted', id: 'a'.repeat(64) };
+          return reply({ review: pageReviewState });
+        case 'GetExplanationPageReview':
+          return reply({ review: pageReviewState }, pageReviewReadDenied && 'denied');
+        case 'StartExplanationMedia':
+          state = { status: 'generating', job_id: 'fixture-job', quality: body.quality };
+          return reply({ media: state }, deny && 'no permit');
+        case 'GetExplanationMedia':
+          return reply({ media: qualityStates ? qualityStates[body.quality] || null : state }, deny && 'no permit');
+        case 'CancelExplanationMedia':
+          state = { status: 'cancelled', quality: body.quality };
+          return reply({ media: state });
+        case 'SubmitExplanationMediaReview': {
+          const respond = () => {
+            if (!reviewDenied) state = { ...state, review: { status: 'submitted', message_id: 'msg_review' } };
+            reply({ media: state }, reviewDenied && 'review permission denied');
+          };
+          if (delayReview) reviewRelease = respond; else respond();
+          return;
+        }
+        default: throw Error('Unexpected instruction ' + instruction);
+      }
+    });
     return;
-  }
-  if (url.pathname === '/api/home-explanation/media/cancel') {
-    const entry = { url: url.pathname, method: req.method }; requests.push(entry);
-    let body = ''; req.on('data', data => { body += data; }); req.on('end', () => {
-      entry.body = JSON.parse(body); state = { status: 'cancelled', quality: entry.body.quality };
-      res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ media: state }));
-    }); return;
   }
   if (url.pathname === '/api/resources/content') {
     const address = url.searchParams.get('address'); requests.push({ address, method: req.method });
@@ -107,7 +116,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
 (async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } }); page.setDefaultTimeout(8000);
+  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, hasTouch: process.argv.includes('--quality-only') }); page.setDefaultTimeout(8000);
   page.on('pageerror', error => errors.push(error.stack || error.message));
   try {
     await page.goto('http://127.0.0.1:' + server.address().port);
@@ -194,7 +203,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       await page.evaluate(() => adapter.destroy());
       check('closing the report removes the layout source', await page.locator('iframe').count(), 0);
       check('continuous prose has no browser errors', errors, []);
-      check('reading continuous prose does not generate or resubmit', requests.filter(r => r.method === 'POST').length, 0);
+      check('reading continuous prose does not generate or resubmit', requests.filter(r => r.mutation).length, 0);
       console.log(JSON.stringify({ checks, errors }));
       return;
     }
@@ -264,7 +273,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
         return root.querySelectorAll('iframe').length;
       }, target);
       check('disposed detached content cannot start after attachment', cancelled, 0);
-      check('mount lifecycle does not submit generation or reviews', requests.filter(r => r.method === 'POST').length, 0);
+      check('mount lifecycle does not submit generation or reviews', requests.filter(r => r.mutation).length, 0);
       check('mount lifecycle has no uncaught errors', errors, []);
       console.log(JSON.stringify({ checks, errors }));
       return;
@@ -295,7 +304,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       check('successful retry removes the static alternative', await page.locator('.homeExplanationSupplement').count(), 0);
       await setup(manifest('interactive-only', { ...base, supplement: undefined }));
       check('interactive-only packages need no extra prose file', await headings(), ['视频讲解', '图文解释']);
-      check('reading and retries do not request generation or review', requests.filter(r => r.method === 'POST').length, 0);
+      check('reading and retries do not request generation or review', requests.filter(r => r.mutation).length, 0);
       check('unified narrative has no browser errors', errors, []);
       console.log(JSON.stringify({ checks, errors }));
       return;
@@ -303,7 +312,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
     if (process.argv.includes('--preview-only')) {
       await setup(fixed);
       await page.evaluate(() => { adapter.destroy(); delete window.PortalHomeExplanationView; });
-      const writes = requests.filter(item => item.method === 'POST').length;
+      const writes = requests.filter(item => item.mutation).length;
       const selected = await page.evaluate(async ({ address, content }) => {
         const handle = PortalPreview.render({ root: '#root', document: {
           source: 'resource', resource_type: 'workspace', address, resource_address: address,
@@ -314,7 +323,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       }, { address: fixed.address, content: records.get(fixed.address).bytes.toString() });
       check('manifest enters native explanation through shared Preview', selected, 'explanation');
       await page.frameLocator('.homeExplanationInteraction').frameLocator('iframe').getByRole('button', { name: '沙发', exact: true }).click();
-      check('preview reopen does not create media or reviews', requests.filter(item => item.method === 'POST').length, writes);
+      check('preview reopen does not create media or reviews', requests.filter(item => item.mutation).length, writes);
       await page.evaluate(() => PortalPreview.render({ root: '#root', document: { contentKind: 'text', content: 'next document' } }));
       check('switching Preview destroys interaction frames', await page.locator('iframe').count(), 0);
       check('switching Preview releases asset URLs', await page.evaluate(() => urls.every(url => revoked.includes(url))), true);
@@ -421,7 +430,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       qualityStates=null; state={status:'awaiting_authoring',authoring:{status:'submitted'}}; await setup(subject);
       check('waiting state gives a short user-facing explanation',await page.getByText('正在准备分镜，完成后即可生成视频。').isVisible(),true);
       if(out) await page.screenshot({path:path.join(out,'waiting-390.png')});
-      check('presentation reads never dispatch generation',requests.filter(r=>r.method==='POST').length,0);
+      check('presentation reads never dispatch generation',requests.filter(r=>r.mutation).length,0);
       check('presentation has no script errors',errors,[]);
       if(out) fs.writeFileSync(path.join(out,'presentation-result.json'),JSON.stringify({checks,errors},null,2));
       return;
@@ -433,19 +442,19 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       await page.getByText('正在准备分镜，完成后即可生成视频。', { exact: true }).waitFor();
       check('authoring receipt is not a playable ready movie', await page.locator('video').count(), 0);
       await page.getByRole('button', { name: '刷新生成状态', exact: true }).click();
-      check('authoring refresh does not dispatch or generate', requests.filter(r => r.method === 'POST').length, 0);
+      check('authoring refresh does not dispatch or generate', requests.filter(r => r.mutation).length, 0);
       await page.setViewportSize({ width: 390, height: 844 });
       await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
       if (out) await page.screenshot({ path: path.join(out, 'authoring-390.png') });
       await page.getByRole('button', { name: '取消生成', exact: true }).click();
       await page.getByText('视频生成已取消。', { exact: true }).waitFor();
-      check('explicit cancel pins fixed reference and quality', requests.find(r => r.url?.endsWith('/cancel')).body,
+      check('explicit cancel pins fixed reference and quality', requests.find(r => r.instruction === 'CancelExplanationMedia').body,
         { address: planned.address, sha256: planned.sha256, quality: 'medium' });
       const successor = manifest('successor-video', {...base, quality:'medium'});
       const original = manifest('original-high-page', {...base, quality:'high', video_plan:undefined});
       qualityStates = {medium:{status:'ready',quality:'medium',result_target:successor,
         video_url:'/api/resources/content?address='+encodeURIComponent(videoRef.address),review:{status:'not_required'}}};
-      const postCount = requests.filter(r=>r.method==='POST').length;
+      const postCount = requests.filter(r=>r.mutation).length;
       await setup(original);
       await page.locator('video').waitFor();
       check('opening high page discovers existing medium video', await page.getByRole('group',{name:'视频质量'}).locator(':checked').inputValue(), 'medium');
@@ -455,7 +464,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       await page.getByRole('group',{name:'视频质量'}).locator('input[value=high]').check();
       await page.getByRole('button',{name:'生成讲解视频',exact:true}).waitFor();
       check('explicit high selection never relabels medium movie', await page.locator('video').count(),0);
-      check('result discovery and tier selection never generate',requests.filter(r=>r.method==='POST').length,postCount);
+      check('result discovery and tier selection never generate',requests.filter(r=>r.mutation).length,postCount);
       qualityStates = null;
       check('authoring UI has no script errors', errors, []);
       if (out) fs.writeFileSync(path.join(out, 'authoring-result.json'), JSON.stringify({ checks, requests, errors }, null, 2));
@@ -468,7 +477,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
         handoff: { evidence: { entries: [{ ...reviewEvidence, name: 'private-review.md', content_type: 'text/markdown' }] } } };
       state = null; requests.length = 0; deniedAddress = reviewEvidence.address;
       await setup(pageOnly);
-      check('opening blocked does not resume or preload private evidence', requests.filter(r => r.method === 'POST' || r.url === '/api/home-explanation/reviews/file').length, 0);
+      check('opening blocked does not resume or preload private evidence', requests.filter(r => r.mutation || r.url === '/api/home-explanation/reviews/file').length, 0);
       await page.getByRole('button', { name: '查看审核证据', exact: true }).click();
       await page.locator('.homeExplanationPageReview').getByText('必须补充初始条件对照。', { exact: true }).waitFor();
       check('fixed evidence uses the bounded handoff', requests.find(r => r.url === '/api/home-explanation/reviews/file').sha256, reviewEvidence.sha256);
@@ -482,9 +491,13 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       await page.getByText('文件内容已改变，无法打开这个固定版本。', { exact: true }).waitFor();
       await page.getByRole('button', { name: '恢复独立检查', exact: true }).click();
       await page.getByText('解释页已提交独立检查，尚未通过。', { exact: true }).waitFor();
-      check('explicit resume binds previous fixed review', requests.find(r => r.url === '/api/home-explanation/reviews/resume').body, { review_id: 'a'.repeat(64) });
-      check('resume does not generate media or claim passed', requests.filter(r => r.url === '/api/home-explanation/media' && r.method === 'POST').length, 0);
+      check('explicit resume binds previous fixed review', requests.find(r => r.instruction === 'ResumeExplanationReview').body, { review_id: 'a'.repeat(64) });
+      check('resume does not generate media or claim passed', requests.filter(r => r.instruction === 'StartExplanationMedia').length, 0);
       check('resume never claims passed', await page.getByText('此固定版本已通过独立审核。').count(), 0);
+      await page.getByRole('button', { name: '取消审核', exact: true }).click();
+      await page.locator('.homeExplanationPageReview').getByText('审核已取消，尚未通过。', { exact: true }).waitFor();
+      check('cancel targets resumed round once', requests.filter(r => r.instruction === 'CancelExplanationReview').map(r => r.body),
+        [{ review_id: 'b'.repeat(64) }]);
       const readerCapabilities = { can_cancel: false, can_resume: false, can_retry: false, can_read_evidence: false };
       for (const status of ['blocked', 'submitted', 'submission_failed', 'unavailable']) {
         pageReviewState = { id: 'b'.repeat(64), status, feedback: '请补充实际演化轨迹和初值对照。', capabilities: readerCapabilities,
@@ -494,11 +507,11 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
         await page.locator('.homeExplanationPageReview').getByText(pageReviewState.feedback, { exact: true }).waitFor();
         check(`${status}: artifact reader sees authenticated feedback`, await page.locator('.homeExplanationPageReview').getByText(pageReviewState.feedback).count(), 1);
         check(`${status}: artifact reader has no review mutation or evidence buttons`, await page.locator('.homeExplanationPageReview').getByRole('button').allTextContents(), status === 'submitted' ? ['刷新审核结果'] : []);
-        check(`${status}: artifact reader does not fetch evidence or mutate`, requests.filter(r => r.method === 'POST' || r.url === '/api/home-explanation/reviews/file').length, 0);
+        check(`${status}: artifact reader does not fetch evidence or mutate`, requests.filter(r => r.mutation || r.url === '/api/home-explanation/reviews/file').length, 0);
         if (status === 'submitted') {
           pageReviewReadDenied = true;
           await page.locator('.homeExplanationPageReview').getByRole('button', { name: '刷新审核结果', exact: true }).click();
-          await page.locator('.homeExplanationPageReview').getByText('HTTP 403', { exact: true }).waitFor();
+          await page.locator('.homeExplanationPageReview').getByText('denied', { exact: true }).waitFor();
           check('refresh rejection preserves reader capabilities and only permits reads', await page.locator('.homeExplanationPageReview').getByRole('button').allTextContents(), ['刷新审核结果', '重试']);
           pageReviewReadDenied = false;
         }
@@ -514,23 +527,23 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       state = null; requests.length = 0;
       await setup(pageOnly);
       await page.getByRole('button', { name: '生成讲解视频', exact: true }).waitFor();
-      check('opening without a plan does not create audio, video or review work', requests.filter(r => r.method === 'POST').length, 0);
+      check('opening without a plan does not create audio, video or review work', requests.filter(r => r.mutation).length, 0);
       await page.getByText('解释页尚未经过独立检查，不能视为高质量达标。', { exact: true }).waitFor();
       await page.getByRole('button', { name: '提交解释页独立检查', exact: true }).click();
       await page.getByText('解释页已提交独立检查，尚未通过。', { exact: true }).waitFor();
-      check('explicit review submits once', requests.filter(r => r.url === '/api/home-explanation/reviews' && r.method === 'POST').length, 1);
+      check('explicit review submits once', requests.filter(r => r.instruction === 'SubmitExplanationPageReview').length, 1);
       pageReviewState = { status: 'changes_requested', feedback: '缺少可操作的反例与因果解释。', evidence: [supplement] };
       await page.locator('.homeExplanationPageReview').getByRole('button', { name: '刷新审核结果' }).click();
       await page.getByText(pageReviewState.feedback, { exact: true }).waitFor();
       await page.getByRole('button', { name: '查看审核证据', exact: true }).click();
       check('evidence uses native authenticated preview', await page.evaluate(() => opens.at(-1)), { view: 'preview', target: { address: supplement.address } });
       await page.getByRole('button', { name: '生成讲解视频', exact: true }).click();
-      check('video request without plan retains high quality', requests.find(r => r.url === '/api/home-explanation/media' && r.method === 'POST').body,
+      check('video request without plan retains high quality', requests.find(r => r.instruction === 'StartExplanationMedia').body,
         { ...pageOnly, quality: 'high' });
       state = { status: 'awaiting_authoring', authoring: { status: 'submitted' } };
       await setup(pageOnly);
       await page.getByText('正在准备分镜，完成后即可生成视频。', { exact: true }).waitFor();
-      check('reopen retains feedback without resubmitting', requests.filter(r => r.url === '/api/home-explanation/reviews' && r.method === 'POST').length, 1);
+      check('reopen retains feedback without resubmitting', requests.filter(r => r.instruction === 'SubmitExplanationPageReview').length, 1);
       await page.setViewportSize({ width: 390, height: 844 });
       await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
       check('narrow explanation stays within viewport', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -546,7 +559,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       await setup(manifest('invalidated-quality', { ...base, quality: 'high' }));
       await page.getByText('固定产物已变化，原审核通过结论失效；请保存新固定版本后重新送审。', { exact: true }).waitFor();
       check('invalidated does not offer same-version resubmission', await page.locator('.homeExplanationVideoReview button').count(), 0);
-      check('read does not replay generation or review', requests.filter(r => r.method === 'POST').length, 0);
+      check('read does not replay generation or review', requests.filter(r => r.mutation).length, 0);
       check('invalidated UI has no script errors', errors, []);
       if (out) fs.writeFileSync(path.join(out, 'invalidated-result.json'), JSON.stringify({ checks, requests, errors }, null, 2));
       return;
@@ -554,41 +567,43 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
     if (process.argv.includes('--quality-only')) {
       const quality = page.getByRole('group', {name:'视频质量'});
       const choose = value => quality.locator(`input[value=${value}]`).check();
-      check('initial read medium without POST', [await quality.locator('input:checked').inputValue(), requests.filter(r => r.method === 'POST').length], ['medium', 0]);
+      check('initial read medium without POST', [await quality.locator('input:checked').inputValue(), requests.filter(r => r.mutation).length], ['medium', 0]);
       for (const value of ['low', 'high', 'medium']) {
         await choose(value);
         await page.waitForTimeout(80);
-        check('selection '+value+' is read only', requests.filter(r => r.method === 'POST').length, 0);
-        check('GET binds quality '+value, requests.filter(r => r.url === '/api/home-explanation/media').at(-1).quality, value);
+        check('selection '+value+' is read only', requests.filter(r => r.mutation).length, 0);
+        check('GET binds quality '+value, requests.filter(r => r.instruction === 'GetExplanationMedia').at(-1).body.quality, value);
       }
       await choose('high'); await page.waitForTimeout(80);
       await page.getByRole('button', { name: '生成讲解视频', exact: true }).click();
       await page.waitForTimeout(120);
-      check('explicit click carries fixed version and high', requests.filter(r => r.method === 'POST').at(-1).body,
+      check('explicit click carries fixed version and high', requests.filter(r => r.mutation).at(-1).body,
         { address: planned.address, sha256: planned.sha256, quality: 'high' });
       state = { status: 'ready', quality: 'high', quality_met: false, video_url: '/api/resources/content?address='+encodeURIComponent(videoRef.address),
         review: { status: 'changes_requested', feedback: '请补充因果对照，并保存新固定版本。' } };
       const high = manifest('high-quality', { ...base, quality: 'high' });
       await setup(high);
+      await page.locator('details').filter({ has: page.locator('.homeExplanationVideoReview') }).locator('summary').click();
       await page.getByText('审核要求修改；请保存新固定版本后重新送审。', { exact: true }).waitFor();
       check('byte ready is not review passed', await page.getByText('此固定版本已通过独立审核。').count(), 0);
-      check('reopen does not resubmit', requests.filter(r => r.method === 'POST').length, 1);
+      check('reopen does not resubmit', requests.filter(r => r.mutation).length, 1);
       if (out) await page.screenshot({ path: path.join(out, 'quality-desktop.png') });
       await page.setViewportSize({ width: 390, height: 844 });
       await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
       if (out) await page.screenshot({ path: path.join(out, 'quality-390.png') });
       check('narrow quality radios inside viewport', await quality.evaluate(el => { const r=el.getBoundingClientRect(); return r.left>=0 && r.right<=innerWidth && r.height>=44; }), true);
-      const count = requests.filter(r => r.method === 'POST').length;
+      const count = requests.filter(r => r.mutation).length;
       await choose('low'); await page.waitForTimeout(100);
-      check('quality switch does not replay generation', requests.filter(r => r.method === 'POST').length, count);
+      check('quality switch does not replay generation', requests.filter(r => r.mutation).length, count);
       check('no script errors', errors, []);
       if (out) fs.writeFileSync(path.join(out, 'quality-result.json'), JSON.stringify({ checks, requests, errors }, null, 2));
       return;
     }
     if (process.argv.includes('--review-only')) {
+      const highVideo = manifest('high-video-review', { ...base, quality: 'high' });
       state = { status: 'ready', job_id: 'fixture-job', video_url: '/api/resources/content?address=' + encodeURIComponent(videoRef.address) };
-      await setup(planned);
-      check('legacy ready media does not submit review on read', requests.filter(r => r.method === 'POST').length, 0);
+      await setup(highVideo);
+      check('legacy ready media does not submit review on read', requests.filter(r => r.mutation).length, 0);
       await page.getByText('视频尚未经过独立检查。', { exact: true }).waitFor();
       await page.locator('video').evaluate(v => { v.pause(); v.dataset.stablePlayer = 'yes'; });
       reviewDenied = true;
@@ -599,16 +614,17 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       await page.getByRole('button', { name: '重试视频检查', exact: true }).click();
       await page.getByText('视频已提交独立检查，结果待回读。', { exact: true }).waitFor();
       check('successful review submission keeps player and does not claim passed', await page.locator('video').getAttribute('data-stable-player'), 'yes');
-      check('review retries never regenerate media', requests.filter(r => r.method === 'POST' && r.url === '/api/home-explanation/media').length, 0);
-      state.review = { status: 'pending' }; await setup(planned);
-      check('pending review has no duplicate submit button', await page.locator('.homeExplanationVideoReview button').count(), 0);
+      check('review retries never regenerate media', requests.filter(r => r.instruction === 'StartExplanationMedia').length, 0);
+      state.review = { status: 'pending' }; await setup(highVideo);
+      check('pending review offers an explicit refresh', await page.locator('.homeExplanationVideoReview button').allTextContents(), ['刷新审核结果']);
       await page.locator('video').evaluate(v => { v.dataset.reviewPollPlayer = 'same'; });
       state.review = { status: 'submitted' };
+      await page.getByRole('button', {name: '刷新审核结果', exact: true}).click();
       await page.getByText('视频已提交独立检查，结果待回读。', { exact: true }).waitFor();
-      check('pending review polling updates only review UI', await page.locator('video').getAttribute('data-review-poll-player'), 'same');
+      check('refresh updates only review UI', await page.locator('video').getAttribute('data-review-poll-player'), 'same');
       const reviewPollCount = requests.length; await page.waitForTimeout(2700);
       check('submitted review stops status polling', requests.length, reviewPollCount);
-      state.review = { status: 'not_requested' }; delayReview = true; await setup(planned);
+      state.review = { status: 'not_requested' }; delayReview = true; await setup(highVideo);
       await page.getByRole('button', { name: '检查视频质量', exact: true }).click();
       await page.waitForTimeout(50); await page.evaluate(() => adapter.destroy()); reviewRelease?.();
       await page.waitForTimeout(50);
@@ -616,7 +632,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       check('review UI has no browser errors', errors, []);
       return;
     }
-    check('no implicit generation', requests.filter(r => r.method === 'POST').length, 0);
+    check('no implicit generation', requests.filter(r => r.mutation).length, 0);
     check('plan opens one interactive narrative without a duplicated chapter', await page.locator('.homeExplanationSupplement article').count(), 0);
     check('native Home host gives interactive diagram the reading width', await page.locator('.homeExplanationInteraction').evaluate(el => el.getBoundingClientRect().width > Math.min(800, innerWidth * .7)), true);
     check('normal markdown stays escaped', await page.evaluate(() => !!window.injected), false);
@@ -629,7 +645,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
     if (out) { await page.locator('#root').evaluate(el => { el.scrollTop = 0; }); await page.screenshot({ path: path.join(out, 'planned-desktop.png'), fullPage: true }); }
     await page.getByRole('button', { name: '生成讲解视频', exact: true }).click();
     await page.getByText('讲解视频正在生成，可以先探索交互和图文。', { exact: true }).waitFor();
-    check('only explicit button submits generation', requests.filter(r => r.method === 'POST').length, 1);
+    check('only explicit button submits generation', requests.filter(r => r.mutation).length, 1);
     await page.evaluate(() => adapter.setPresented(false));
     const count = requests.length; await page.waitForTimeout(2700);
     check('hidden generation has no polling', requests.length, count);
@@ -638,7 +654,7 @@ const check = (name, actual, expected) => { assert.deepEqual(actual, expected, n
       captions_url: '/api/resources/content?address=' + encodeURIComponent(captions.address), chapters: [{ time: 1, title: '汇总' }] };
     await page.evaluate(() => adapter.setPresented(true));
     await page.locator('video track').waitFor({ state: 'attached' });
-    check('persisted ready media restores without POST', requests.filter(r => r.method === 'POST').length, 1);
+    check('persisted ready media restores without POST', requests.filter(r => r.mutation).length, 1);
     await page.locator('video').evaluate(async video => { await video.play(); });
     await page.waitForFunction(() => document.querySelector('video').currentTime > .2);
     await page.getByRole('button', { name: /汇总/ }).click();

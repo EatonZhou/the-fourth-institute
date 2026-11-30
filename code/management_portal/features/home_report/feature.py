@@ -3,6 +3,8 @@ FEATURE = {
     'title': 'Persistent Reports',
     'order': 12,
     'contributions': {
+        'isa.instructions': 'management_portal.features.home_report.explanation_instructions',
+        'web.instructions': 'management_portal.features.home_report.explanation_web_isa',
         'resource.registry_owner': 'management_portal.features.home_report.record_storage:OWNER',
         'distribution.resource_rows': 'management_portal.features.home_report.record_storage:selected_rows',
         'distribution.restore_resources': 'management_portal.features.home_report.record_storage:restore',

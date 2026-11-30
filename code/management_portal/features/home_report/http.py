@@ -204,6 +204,7 @@ def _page(request, parsed, actor):
 <link rel="stylesheet" href="/static/portal_components_markdown.css">
 <script type="module" src="/static/portal_foundation.mjs"></script>
 <script defer src="/static/portal_api.js"></script>
+<script defer src="/static/portal_instruction_client.js"></script>
 <script defer src="/static/portal_ui_primitives.js"></script>
 <script defer src="/static/portal_toolbar.js"></script>
 <script defer src="/static/portal_resource_routes.js"></script>

@@ -149,6 +149,10 @@ class OwnerBinding:
     # (RunScript's Lineage); the recorded call and the handler keep the caller's arguments.
     authorization_arguments: Callable[[InstructionDeclaration, Mapping[str, Any], InstructionContext], Mapping[str, Any]] | None = None
 
+    # Some results contain live, separately authorized data. Keep only the usual
+    # references in the receipt and ask the owner for a read-only view on replay.
+    replay_views: dict[str, Callable[[Invocation, Mapping[str, Any]], Any]] = field(default_factory=dict)
+
     def handler(self, name: str) -> Handler:
         return self.handlers[name]
 
@@ -501,7 +505,12 @@ class InstructionKernel:
             record = self._recover_interrupted(invocation, record)
         if (record.get("error") or {}).get("code") == "instruction.projection_pending":
             record = self._recover_projection(invocation, record, now=now_iso())
-        return self._replayed_result(invocation, record)
+        receipt = self._replayed_result(invocation, record)
+        read_view = self.binding.replay_views.get(invocation.name)
+        if read_view and receipt.status == "committed":
+            with self._identity_scope(invocation.context):
+                return replace(receipt, result=read_view(invocation, receipt.result))
+        return receipt
 
     @staticmethod
     def _replayed_result(invocation: Invocation, record: dict[str, Any]) -> InstructionResult:

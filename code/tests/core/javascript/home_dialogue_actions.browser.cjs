@@ -62,7 +62,6 @@ const server=http.createServer((req,res)=>{
     res.setHeader('Content-Type',address===explanationAddress?'application/json':'text/html');
     return res.end(address===explanationAddress?explanation:interaction);
   }
-  if(url.pathname==='/api/home-explanation/media') {res.setHeader('Content-Type','application/json');return res.end('{"media":null}');}
   if(url.pathname==='/api/home-report/validate'){res.setHeader('Content-Type','application/json');return res.end('{"readable":true}');}
   const file=url.pathname==='/static/home_report.js' ? path.join(root,'features/home_report/static/home_report.js') : fixtureStaticPath('.'+url.pathname);
   if(isStaticPath(file)&&fs.existsSync(file)&&fs.statSync(file).isFile()){res.setHeader('Content-Type',file.endsWith('.css')?'text/css':/\.m?js$/.test(file)?'text/javascript':'application/octet-stream');return res.end(fs.readFileSync(file));}
@@ -82,6 +81,7 @@ const server=http.createServer((req,res)=>{
       window.instructionCalls=[];
       window.PortalInstructionClient={execute:async(name,args)=>{
         instructionCalls.push({name,args});
+        if(name==='GetExplanationMedia') return {media:null};
         if(name==='GetResidentSettings') {
           if(window.reportingDenied)throw Object.assign(new Error('no_permit'),{status:403});
           if(window.reportingMissing)return {reporting_revision:'legacy-fixture'};

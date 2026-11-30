@@ -63,9 +63,6 @@ window.PortalAPI={raw:(url,options)=>fetch(url,options)};
       res.setHeader('Content-Type','application/json');
       return res.end(JSON.stringify({reference:{view:'report',title:'汇报中的解释',target:{kind:'report',id,revision:3}}}));
     }
-    if(url.pathname==='/api/home-explanation/media') {
-      res.setHeader('Content-Type','application/json');return res.end('{"media":null}');
-    }
     if (url.pathname === '/api/home-report/validate') {
       res.writeHead(denied ? 403 : 200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(denied ? { error: '权限已撤回' } : { readable: true, source_changed: false }));
