@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from management_common.portal_paths import path as portal_path
-from management_common.latex_diagnostics import parse_latex_diagnostics
+from management_common.latex.diagnostics import parse_latex_diagnostics
 from management_portal import article_build_store
 from management_portal.resources import get_resource_service
 

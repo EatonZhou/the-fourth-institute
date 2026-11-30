@@ -1,5 +1,5 @@
 """Article names for the shared TeX source primitives."""
-from management_common.latex_source import (
+from management_common.latex.source import (
     _read_text,
     _strip_tex_comments,
     _balanced_argument,

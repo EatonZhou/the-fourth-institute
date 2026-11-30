@@ -8,7 +8,8 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
-from management_common import process_runtime, latex_toolchain, latex_source, latex_profile, latex_diagnostics
+from management_common import process_runtime
+from management_common.latex import toolchain as latex_toolchain, source as latex_source, profile as latex_profile, diagnostics as latex_diagnostics
 from management_common.clock import utc_now_iso
 from management_common.text_values import stripped_text
 

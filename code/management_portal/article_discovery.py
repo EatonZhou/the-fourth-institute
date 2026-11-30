@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from management_common.text_values import stripped_text
-from management_common.latex_source import (
+from management_common.latex.source import (
     IGNORED_DIRECTORIES as ARTICLE_TREE_IGNORED_DIRECTORIES,
     _manuscript_rank, _is_standalone_tex_document, _tex_program_hint,
     _manuscript_title, tex_candidates as _article_tex_candidates,

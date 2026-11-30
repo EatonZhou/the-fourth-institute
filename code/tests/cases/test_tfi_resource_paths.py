@@ -1,3 +1,6 @@
+"""
+:module: resource.service
+"""
 import importlib
 import json
 from pathlib import Path
@@ -58,7 +61,8 @@ def test_invalid_network_file_is_rejected_without_rewriting_it(isolated):
 def test_ssh_defaults_to_user_home_and_article_tools_to_program_dependencies(isolated,monkeypatch):
     home,_=isolated
     from management_portal import resource_identity_backend as rid,repo_workspace_network as repo,article_texlab_backend as texlab
-    from management_common import latex_toolchain,tex_tool_paths
+    from management_common import tex_tool_paths
+    from management_common.latex import toolchain as latex_toolchain
     importlib.reload(rid);importlib.reload(repo)
     assert rid.DEFAULT_SSH_KEY_ROOT==repo._SSH_KEY_ROOT==home/'.ssh'
     monkeypatch.setattr(tex_tool_paths, 'DEPENDENCIES_ROOT', home.parent / 'program/dependencies/article')

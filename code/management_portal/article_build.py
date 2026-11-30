@@ -3,7 +3,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 from typing import Any
-from management_common import latex_build
+from management_common.latex import build as latex_build
 from management_portal import article_build_profile, article_build_results, article_registry, article_settings, article_toolchain
 from management_portal.resources import get_resource_service
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from management_common.latex_profile import inspect_build_profile
+from management_common.latex.profile import inspect_build_profile
 from management_portal import (
     article_registry,
     article_settings,

@@ -682,11 +682,11 @@ modules:
     responsibility: "拥有 LaTeX 源文件分析、构建配置检查、工具链、进程执行和日志诊断的共同实现。调用方提供源目录、主文件、输出与缓存位置、报告回调及独立 BuildRuntime；资源身份、权限、持久报告、缓存租约和取消范围由各适配器拥有，不在共享机制内解析 Repo 或 Article 登记。"
     instruction_owners: []
     code_paths:
-      - "management_common/latex_build.py"
-      - "management_common/latex_toolchain.py"
-      - "management_common/latex_profile.py"
-      - "management_common/latex_source.py"
-      - "management_common/latex_diagnostics.py"
+      - "management_common/latex/build.py"
+      - "management_common/latex/toolchain.py"
+      - "management_common/latex/profile.py"
+      - "management_common/latex/source.py"
+      - "management_common/latex/diagnostics.py"
     designs: []
     layer: "service"
     level: "component"

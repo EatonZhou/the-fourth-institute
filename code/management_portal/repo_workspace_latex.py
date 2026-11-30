@@ -21,7 +21,7 @@ from management_common.file_lock import try_lock_descriptor
 from management_common.file_retention import cache_file
 from management_common.portal_paths import path as portal_path
 from management_common.secure_paths import open_target
-from management_common import latex_build, latex_source, latex_toolchain
+from management_common.latex import build as latex_build, source as latex_source, toolchain as latex_toolchain
 from management_portal.repo_workspace_checkout import (
     RepoWorkspaceConflict, _safe_relative_path, _source_root,
 )

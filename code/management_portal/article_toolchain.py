@@ -1,5 +1,5 @@
 """Article access to the host-wide TeX toolchain."""
-from management_common.latex_toolchain import (
+from management_common.latex.toolchain import (
     SUPPORTED_LATEX_COMPILERS,
     _tex_search_path,
     _tex_which,

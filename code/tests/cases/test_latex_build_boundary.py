@@ -1,4 +1,7 @@
-"""Repo and Article share TeX mechanics without sharing resource authority."""
+"""Repo and Article share TeX mechanics without sharing resource authority.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -34,7 +37,7 @@ def test_article_and_repo_build_state_is_owned_separately(monkeypatch):
 
 
 def test_shared_preflight_uses_files_without_resource_lookup(tmp_path, monkeypatch):
-    from management_common import latex_profile, latex_toolchain
+    from management_common.latex import profile as latex_profile, toolchain as latex_toolchain
     from management_portal import article_build_profile
     (tmp_path / "main.tex").write_text("\\documentclass{article}\n\\begin{document}Hi\\end{document}")
     monkeypatch.setattr(latex_toolchain, "_tex_which", lambda _: "/tools/tex")
@@ -50,7 +53,7 @@ def test_shared_preflight_uses_files_without_resource_lookup(tmp_path, monkeypat
 
 
 def test_shared_engine_rejects_source_escape_before_runtime(tmp_path):
-    from management_common.latex_build import BuildRuntime, LatexBuild
+    from management_common.latex.build import BuildRuntime, LatexBuild
     root = tmp_path / "source"
     root.mkdir()
     external = tmp_path / "outside.tex"
@@ -67,7 +70,7 @@ def test_shared_engine_rejects_source_escape_before_runtime(tmp_path):
 
 def test_repo_preflight_preserves_report_fields_without_article_project_query(tmp_path, monkeypatch):
     from management_portal import repo_workspace_latex
-    from management_common import latex_profile
+    from management_common.latex import profile as latex_profile
     monkeypatch.setattr(latex_profile, "inspect_build_profile", lambda *args, **kwargs: {
         "schema": "tfi.article-build-preflight.v1", "status": "ready", "primary_file": "main.tex",
     })
@@ -93,7 +96,10 @@ def test_article_compile_report_preserves_project_and_toolchain_context(tmp_path
         "\\documentclass{article}\n\\title{Associated manuscript}\n"
         "\\begin{document}Project context\\end{document}\n"
     )
-    write_projects({"projects": [{"id": "AssociatedProject", "path": str(project), "status": "active"}]})
+    write_projects({"projects": [{
+        "id": "AssociatedProject", "directory": {"owner_id": "AssociatedProject"},
+        "path": str(project), "status": "active",
+    }]})
     record = article_registration.register_article(source)
     calls = []
     original_environment = article_toolchain.latex_environment

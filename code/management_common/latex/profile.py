@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from typing import Any
 from management_common.text_values import stripped_text
-from management_common import latex_source, latex_toolchain
+from management_common.latex import source as latex_source, toolchain as latex_toolchain
 
 def _font_name_matches(requested: str, resolved: str) -> bool:
     normalize = lambda value: re.sub(r"[^a-z0-9]+", "", value.casefold())

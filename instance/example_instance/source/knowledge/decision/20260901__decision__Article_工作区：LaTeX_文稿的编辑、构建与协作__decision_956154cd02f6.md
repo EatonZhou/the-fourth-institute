@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 68
+  number: 69
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-27T16:16:23Z"
+  updated_at: "2026-11-30T04:12:01Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -195,7 +195,7 @@ Article 按登记 Project 的当前权限方案放置。预检展示项目祖先
 
 **contributor 点击编译后，服务用 `latexmk` 编译主文稿，把 PDF 和日志写入构建缓存；同一个 Article 同一时间只允许一次编译。**
 
-LaTeX 命令、进程执行、日志解析和增量判断由共享构建器持有；其实现位于 `management_common/latex_build.py` 及同层的工具链、源码识别、预检和诊断模块，不读取资源登记、权限或报告数据库。每个资源适配器持有独立的 `BuildRuntime`，活动构建与停止请求不跨适配器共享。Article 的 Project 关联与身份字段由 Article 适配器补入预检，独立预检和编译报告中的预检保持一致；Article 适配负责文稿身份、设置、主文件和报告位置，Repo 适配可以提供隔离源码副本及独立输出缓存。二者不互相登记资源，Article 的停止、草稿模式、诊断与 SyncTeX 合同保持在 Article 适配内。BibTeX 在所选主文件目录解析相对引用，辅助输出限定到本次构建目录，不因父目录参考文献放宽全局写权限。
+LaTeX 命令、进程执行、日志解析和增量判断由共享构建器持有；其实现位于 `management_common/latex/build.py` 及同层的工具链、源码识别、预检和诊断模块，不读取资源登记、权限或报告数据库。每个资源适配器持有独立的 `BuildRuntime`，活动构建与停止请求不跨适配器共享。Article 的 Project 关联与身份字段由 Article 适配器补入预检，独立预检和编译报告中的预检保持一致；Article 适配负责文稿身份、设置、主文件和报告位置，Repo 适配可以提供隔离源码副本及独立输出缓存。二者不互相登记资源，Article 的停止、草稿模式、诊断与 SyncTeX 合同保持在 Article 适配内。BibTeX 在所选主文件目录解析相对引用，辅助输出限定到本次构建目录，不因父目录参考文献放宽全局写权限。
 
 1. **设置。** 设置面板保存以下选项，格式为 `tfi.article-build-settings.v3`，不支持的取值会被拒绝：
    - 编译器：`pdflatex`、`xelatex` 或 `lualatex`；
@@ -261,7 +261,7 @@ TexLab 由 Article 后端持有并通过共享进程运行器管理整个原生�
 | Article 登记提供者 | ResourceService 中的 `resources/providers/article.py` | 登记、按目录协议注销并排入所属文件清理、维护自动登记忽略列表 | 登记已注销而文件清理失败时，保留持久任务并重试 |
 | Article 后端 | 14 个 `article_*.py` 模块：文件读写与搜索 `article_files`、设置 `article_settings`、语义索引 `article_semantic_index`、构建 `article_build*`、SyncTeX `article_synctex`、Git `article_git`、登记 `article_registration` 等 | 源码根边界、文件读写、搜索、设置、语义索引、构建、SyncTeX 和 Git | 临时文件替换保存；语义索引可重建 |
 | Article 构建适配 | `article_build.py`、`article_build_profile.py`、`article_build_results.py` | 解析 Article 身份、设置、Project 关联、缓存租约与报告位置，持有独立运行状态 | 每个 Article 最多一次编译；停止范围不影响 Repo 构建 |
-| 共享构建机制 | `management_common/latex_build.py`、`latex_toolchain.py`、`latex_profile.py`、`latex_source.py`、`latex_diagnostics.py` | 按调用方提供的源目录、主文件、输出、缓存与报告回调执行构建 | 统一处理进程树、超时、增量与日志；失败保留上次有效 PDF，报告区分本次结果 |
+| 共享构建机制 | `management_common/latex/build.py`、`management_common/latex/toolchain.py`、`management_common/latex/profile.py`、`management_common/latex/source.py`、`management_common/latex/diagnostics.py` | 按调用方提供的源目录、主文件、输出、缓存与报告回调执行构建 | 统一处理进程树、超时、增量与日志；失败保留上次有效 PDF，报告区分本次结果 |
 | TexLab 管理 | `article_texlab_backend.py` | 按资源生命周期与 Article 复用语言服务；普通编辑器独立由 Web 生命周期持有，同步编辑内容与诊断 | 开放生命周期内可重建退出或源码根变化的服务；关闭后等待当前请求、禁止重启并回收进程树，失败保留所有权重试 |
 | 自动登记 | `resource_auto_registration.py` | 按 decision_36f46b395d8e 发现稿件并调用正式登记 | 跳过忽略列表中的路径 |
 | 源码评论 | `article_comments.py`、`static/article_workspace_comments.js` | 共享讨论串、源码选区定位、回复与解决状态 | 事务保存；冲突保留草稿，无法定位时保留原始引用 |
