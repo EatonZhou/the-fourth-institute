@@ -39,7 +39,9 @@ def query_owner(tmp_path, monkeypatch):
     configure_runtime(component='resource' if str('0') == '1' else '')
     descriptors = CollaborationDescriptorStore()
     access = PortalAccessStore()
-    write_projects(f"schema_version: 1\nprojects:\n  - id: {PROJECT}\n  - id: {OTHER_PROJECT}\n")
+    write_projects({"projects": [
+        {"id": project, "directory": {"owner_id": project}} for project in (PROJECT, OTHER_PROJECT)
+    ]})
     access.upsert_user(ACTOR, actor=ACTOR)
     access.upsert_user(OTHER, actor=ACTOR)
     store = backend.IndexStore()

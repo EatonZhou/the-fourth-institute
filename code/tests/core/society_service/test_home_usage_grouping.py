@@ -74,8 +74,7 @@ def test_usage_move_uses_current_resident_lineage_instead_of_old_index_relation(
         projected = projection._build_variant(rows, roots, include_cached_input=False, now=now)
         assert projected["resident_lineages"][resident] == expected
         assert projected["daily_by_resident"]["2026-10-08"][resident] == 20892
-        with mock.patch.object(status, "_date_today", return_value=now.date()):
-            payload = status._token_usage_payload(projected, include_cached_input=False)
+        payload = status._token_usage_payload(projected, include_cached_input=False, today=now.date())
         assert payload["windows"]["today"]["total_tokens"] == 20892
         assert [(item["lineage_id"], item["periods"]["today"]) for item in payload["lineages"]] == [(expected, 20892)]
 
@@ -132,16 +131,14 @@ def test_account_gap_counts_only_in_the_view_with_cache_for_every_period():
     }
     supplements = {"2026-01-05": 50, "2026-09-01": 30, "2026-09-21": 180, "2026-09-22": 40}
     with (
-        mock.patch.object(projection, "_local_now", return_value=now),
         mock.patch.object(projection, "_visible_roots", return_value={resident_id: {
             "resident_id": resident_id, "title": "Worker", "lineage_id": "team", "lineage_title": "Team",
         }}),
         mock.patch.object(projection.execution_client, "token_usage", side_effect=query),
-        mock.patch.object(status, "_date_today", return_value=now.date()),
         mock.patch.object(status, "get_society_service") as service,
         mock.patch.object(status.ExecutionService, "account_usage", return_value={"accounts": account_rows(account_usage)}) as accounts,
     ):
-        service.return_value.projection.collect_resident_usage.return_value = projection.collect(actor="viewer")
+        service.return_value.projection.collect_resident_usage.return_value = projection.collect(actor="viewer", now=now)
         result = status._build_token_usage_summary("viewer")
     accounts.assert_called_once_with()
     assert result["status"] == "ok"
@@ -191,11 +188,10 @@ def test_account_supplement_subtracts_private_and_unregistered_codex_usage_only(
     inclusive = projection._build_variant(rows, {}, include_cached_input=True, now=now)
     assert inclusive["daily_by_provider"] == {"2026-09-21": {"codex": 175, "kimi": 500}}
     assert inclusive["daily_by_resident"] == {}
-    with mock.patch.object(status, "_date_today", return_value=now.date()):
-        supplement, complete = status._account_daily_supplement(inclusive, account_rows({
-            "zero": {"usage": {"daily_buckets": [{"date": "2026-09-21", "tokens": 100}]}},
-            "one": {"usage": {"daily_buckets": [{"date": "2026-09-21", "tokens": 150}]}},
-        }))
+    supplement, complete = status._account_daily_supplement(inclusive, account_rows({
+        "zero": {"usage": {"daily_buckets": [{"date": "2026-09-21", "tokens": 100}]}},
+        "one": {"usage": {"daily_buckets": [{"date": "2026-09-21", "tokens": 150}]}},
+    }), today=now.date())
     assert complete
     assert supplement == {"2026-09-21": 75}
 
@@ -205,16 +201,15 @@ def test_account_supplement_never_caps_ledger_or_invents_recent_daily_usage():
 
     :design-point:"""
     resident = {"daily_by_provider_utc": {"2026-09-21": {"codex": 100}}}
-    with mock.patch.object(status, "_date_today", return_value=date(2026, 9, 24)):
-        supplement, complete = status._account_daily_supplement(resident, account_rows({
-            "zero": {"usage": {"daily_buckets": [
-                {"date": "2026-09-21", "tokens": 50},
-                {"date": "2026-09-22", "tokens": -10},
-                {"date": "2026-09-23", "tokens": 999},
-                {"date": "2026-09-24", "tokens": 999},
-                {"date": "2026-09-25", "tokens": 999},
-            ]}},
-        }))
+    supplement, complete = status._account_daily_supplement(resident, account_rows({
+        "zero": {"usage": {"daily_buckets": [
+            {"date": "2026-09-21", "tokens": 50},
+            {"date": "2026-09-22", "tokens": -10},
+            {"date": "2026-09-23", "tokens": 999},
+            {"date": "2026-09-24", "tokens": 999},
+            {"date": "2026-09-25", "tokens": 999},
+        ]}},
+    }), today=date(2026, 9, 24))
     assert complete
     assert supplement == {}
 
@@ -229,12 +224,11 @@ def test_missing_account_usage_keeps_available_data_and_marks_only_inclusive_var
 
     :design-point:"""
     resident = {
-        "status": "ok", "daily_by_provider_utc": {},
+        "status": "ok", "today_start": "2026-09-24T00:00:00+00:00", "daily_by_provider_utc": {},
         "daily_assigned": {"2026-09-21": 10},
         "excluding_cached_input": {"daily_assigned": {"2026-09-21": 2}},
     }
     with (
-        mock.patch.object(status, "_date_today", return_value=date(2026, 9, 24)),
         mock.patch.object(status, "get_society_service") as service,
         mock.patch.object(status.ExecutionService, "account_usage", return_value={"accounts": account_rows({
             "zero": {"usage": {"daily_buckets": [{"date": "2026-09-21", "tokens": 50}]}},
@@ -255,7 +249,7 @@ def test_account_reconciliation_requires_provider_breakdown():
 
     :design-point:"""
     with pytest.raises(ValueError, match="daily provider breakdown"):
-        status._account_daily_supplement({"daily_tracked": {"2026-09-21": 10}}, {})
+        status._account_daily_supplement({"daily_tracked": {"2026-09-21": 10}}, {}, today=date(2026, 9, 24))
 
 
 def test_missing_cache_variant_is_not_presented_as_non_cache_usage():
@@ -330,9 +324,8 @@ def test_lineage_groups_all_residents_before_ranking_and_preserves_totals(includ
         {"provider": "codex", "bucket_hour": now.isoformat(), "resident_id": "resident_ffffffffffff", "usage": {"total_tokens": 30}},
         {"provider": "codex", "bucket_hour": now.isoformat(), "resident_id": "others", "usage": {"total_tokens": 5}},
     ])
-    with mock.patch.object(projection, "_parse_bucket", return_value=now), mock.patch.object(status, "_date_today", return_value=now.date()):
-        projected = projection._build_variant(rows, visible, include_cached_input=include_cache, now=now)
-        payload = status._token_usage_payload(projected, include_cached_input=include_cache)
+    projected = projection._build_variant(rows, visible, include_cached_input=include_cache, now=now)
+    payload = status._token_usage_payload(projected, include_cached_input=include_cache, today=now.date())
     assert "resident_ffffffffffff" not in str(payload)
     team_tokens = 250 if include_cache else 200
     for period in ("today", "week", "month", "year"):
@@ -389,9 +382,8 @@ def test_lineage_privacy_preserves_totals_and_anonymous_categories(include_cache
     with mock.patch.object(resource_client, "_query_all", side_effect=lambda kind, **kwargs: records[kind]), \
             mock.patch.object(resident_catalog, "get_catalog", return_value=catalog):
         visible = resource_client.visible_resident_usage_roots(actor="viewer")
-    with mock.patch.object(status, "_date_today", return_value=now.date()):
-        projected = projection._build_variant(rows, visible, include_cached_input=include_cache, now=now)
-        payload = status._token_usage_payload(projected, include_cached_input=include_cache)
+    projected = projection._build_variant(rows, visible, include_cached_input=include_cache, now=now)
+    payload = status._token_usage_payload(projected, include_cached_input=include_cache, today=now.date())
     for secret in (private_id, "Private member", secret_id, "Secret team"):
         assert secret not in str(payload)
     delta = 0 if include_cache else 2
@@ -447,9 +439,8 @@ def test_project_grouping_follows_each_readable_lineage_into_its_readable_projec
     rows = [{"provider": "codex", "bucket_hour": now.isoformat(), "resident_id": rid,
              "usage": {"total_tokens": tokens, "cached_input_tokens": 2}}
             for rid, tokens in [(first, 40), (second, 30), (other, 20), (shared, 10), (plain, 8), ("others", 5)]]
-    with mock.patch.object(status, "_date_today", return_value=now.date()):
-        projected = projection._build_variant(rows, visible, include_cached_input=include_cache, now=now)
-        payload = status._token_usage_payload(projected, include_cached_input=include_cache)
+    projected = projection._build_variant(rows, visible, include_cached_input=include_cache, now=now)
+    payload = status._token_usage_payload(projected, include_cached_input=include_cache, today=now.date())
     for secret in ("Secret project", "Hidden team", secret_team):
         assert secret not in str(payload)
     delta = 0 if include_cache else 2
@@ -476,9 +467,8 @@ def test_lineage_grouping_preserves_historical_resident_usage():
         "daily_assigned": {"2026-09-01": 90},
         "daily_by_resident": {"2026-09-01": {"r1": 30, "r2": 30, "r3": 30}},
     }
-    with mock.patch.object(status, "_date_today", return_value=date(2026, 9, 22)):
-        individual = status._build_chart_series(resident)["month"][0]
-        grouped = status._build_chart_series(resident, group_by="lineage")["month"][0]
+    individual = status._build_chart_series(resident, today=date(2026, 9, 22))["month"][0]
+    grouped = status._build_chart_series(resident, group_by="lineage", today=date(2026, 9, 22))["month"][0]
     assert grouped["tokens"] == 90
     assert sum(segment["tokens"] for segment in grouped["segments"]) == 90
     assert grouped["segments"][0]["tokens"] == sum(segment["tokens"] for segment in individual["segments"] if segment["key"] in {"r1", "r2"})
@@ -522,15 +512,13 @@ def test_all_providers_share_attribution_without_codex_cap_or_double_count(inclu
         return {"rows": [row for row in rows if start_hour <= row["bucket_hour"] < end_hour]}
 
     with (
-        mock.patch.object(projection, "_local_now", return_value=now),
         mock.patch.object(projection, "_visible_roots", return_value=visible),
         mock.patch.object(projection.execution_client, "token_usage", side_effect=token_usage),
-        mock.patch.object(status, "_date_today", return_value=now.date()),
     ):
-        projected = projection.collect(actor="usage-viewer")
+        projected = projection.collect(actor="usage-viewer", now=now)
         assert projected["status"] == "ok"
         variant = projected if include_cache else projected["excluding_cached_input"]
-        payload = status._token_usage_payload(variant, include_cached_input=include_cache)
+        payload = status._token_usage_payload(variant, include_cached_input=include_cache, today=now.date())
 
     assert set(payload["providers"]) == {"codex", "kimi", "deepseek", "openrouter"}
     expected = {"today": 150, "week": 580, "month": 690, "year": 690} if include_cache else {
@@ -564,9 +552,8 @@ def test_historical_private_resident_share_stays_anonymous():
     ]
     now = datetime(2026, 9, 23, 12, tzinfo=timezone.utc)
     visible = {public_id: {"resident_id": public_id, "title": "Public"}}
-    with mock.patch.object(status, "_date_today", return_value=now.date()):
-        variant = projection._build_variant(rows, visible, include_cached_input=True, now=now)
-        result = status._token_usage_payload(variant, include_cached_input=True)
+    variant = projection._build_variant(rows, visible, include_cached_input=True, now=now)
+    result = status._token_usage_payload(variant, include_cached_input=True, today=now.date())
     day = result["chart_series"]["month"][19]
     assert {segment["key"]: segment["tokens"] for segment in day["segments"]} == {
         public_id: 100, "other_residents": 100,
@@ -593,16 +580,14 @@ def test_new_year_keeps_previous_year_week(include_cache):
         return {"rows": [row for row in rows if start_hour <= row["bucket_hour"] < end_hour]}
 
     with (
-        mock.patch.object(projection, "_local_now", return_value=now),
         mock.patch.object(projection, "_visible_roots", return_value={resident_id: {
             "resident_id": resident_id, "title": "Public", "lineage_id": team_id, "lineage_title": "Team",
         }}),
         mock.patch.object(projection.execution_client, "token_usage", side_effect=query),
-        mock.patch.object(status, "_date_today", return_value=now.date()),
     ):
-        projected = projection.collect(actor="usage-viewer")
+        projected = projection.collect(actor="usage-viewer", now=now)
         variant = projected if include_cache else projected["excluding_cached_input"]
-        result = status._token_usage_payload(variant, include_cached_input=include_cache)
+        result = status._token_usage_payload(variant, include_cached_input=include_cache, today=now.date())
     tokens = 100 if include_cache else 80
     assert result["windows"]["week"]["total_tokens"] == tokens * 2
     for period in ("today", "month", "year"):
@@ -624,8 +609,7 @@ def test_account_supplement_reconciles_each_opaque_provider_independently():
     accounts = [{"account_id": name, "provider": provider, "usage": {"status": "ok",
         "daily_buckets": [{"date": "2026-09-21", "tokens": tokens}]}}
         for name, provider, tokens in [("first", "future", 80), ("second", "future", 70), ("third", "another", 90)]]
-    with mock.patch.object(status, "_date_today", return_value=date(2026, 9, 24)):
-        supplement, complete = status._account_daily_supplement(resident, accounts)
+    supplement, complete = status._account_daily_supplement(resident, accounts, today=date(2026, 9, 24))
     assert complete
     assert supplement == {"2026-09-21": 90}
 
@@ -645,13 +629,12 @@ def test_backend_account_scopes_reconcile_totals_without_disclosing_private_resi
     accounts = [{"provider": "codex", "account_id": "codex_one", "usage": {"status": "ok", "daily_buckets": [{"date": "2026-09-21", "tokens": 250}]}},
                 {"provider": "future", "account_id": "future_primary", "usage": {"status": "ok", "daily_buckets": []}},
                 {"provider": "future", "account_id": "future_empty", "usage": {"status": "ok", "daily_buckets": []}}]
-    with (mock.patch.object(projection, "_local_now", return_value=now),
-          mock.patch.object(status, "_date_today", return_value=now.date()),
+    with (
           mock.patch.object(projection, "_visible_roots", return_value={visible: {"resident_id": visible, "title": "Visible", "lineage_id": "team", "lineage_title": "Team"}}),
           mock.patch.object(projection.execution_client, "token_usage", side_effect=lambda **kw: {"rows": [r for r in rows if kw["start_hour"] <= r["bucket_hour"] < kw["end_hour"]]}),
           mock.patch.object(status, "get_society_service") as service,
           mock.patch.object(status.ExecutionService, "account_usage", return_value={"accounts": accounts, "catalog": [*accounts, {"provider": "unused_backend", "account_id": "unused_primary"}]})):
-        service.return_value.projection.collect_resident_usage.return_value = projection.collect(actor="viewer")
+        service.return_value.projection.collect_resident_usage.return_value = projection.collect(actor="viewer", now=now)
         result = status._build_token_usage_summary("viewer")
     scopes = {(s["provider"], s["account_id"]): s for s in result["scopes"]}
     assert result["filters"]["backends"] == ["codex", "future", "unused_backend"]
@@ -685,13 +668,12 @@ def test_native_daily_totals_keep_account_identity_and_global_deduplication(anon
                                    {"date": "2026-09-23", "tokens": 999},
                                    {"date": "2026-09-24", "tokens": 999}]}}
                 for account, tokens in [("codex_one", 80), ("codex_two", 120), ("codex_three", 40)]]
-    with (mock.patch.object(projection, "_local_now", return_value=now),
-          mock.patch.object(status, "_date_today", return_value=now.date()),
+    with (
           mock.patch.object(projection, "_visible_roots", return_value={}),
           mock.patch.object(projection.execution_client, "token_usage", side_effect=lambda **kw: {"rows": [row for row in rows if kw["start_hour"] <= row["bucket_hour"] < kw["end_hour"]]}),
           mock.patch.object(status, "get_society_service") as service,
           mock.patch.object(status.ExecutionService, "account_usage", return_value={"accounts": accounts})):
-        service.return_value.projection.collect_resident_usage.return_value = projection.collect(actor="viewer")
+        service.return_value.projection.collect_resident_usage.return_value = projection.collect(actor="viewer", now=now)
         result = status._build_token_usage_summary("viewer")
     scopes = {(scope["provider"], scope["account_id"]): scope for scope in result["scopes"]}
     expected_status = "ok" if native_status == "ok" else "partial"
@@ -720,16 +702,13 @@ def test_account_supplement_uses_utc_day_across_local_midnight():
 
     :design-point:"""
     local = timezone(timedelta(hours=8))
-    instant = datetime(2026, 9, 22, 6, tzinfo=local)
     row = {"bucket_hour": "2026-09-21T22:00:00Z", "provider": "codex", "usage": {"total_tokens": 100}}
-    with mock.patch.object(projection, "_parse_bucket", return_value=instant):
-        ledger = projection._build_variant([row], {}, include_cached_input=True, now=datetime(2026, 9, 24, 12, tzinfo=local))
+    ledger = projection._build_variant([row], {}, include_cached_input=True, now=datetime(2026, 9, 24, 12, tzinfo=local))
     assert ledger["daily_by_provider"] == {"2026-09-22": {"codex": 100}}
     assert ledger["daily_by_provider_utc"] == {"2026-09-21": {"codex": 100}}
-    with mock.patch.object(status, "_date_today", return_value=date(2026, 9, 24)):
-        supplement, complete = status._account_daily_supplement(ledger, account_rows({
-            "zero": {"usage": {"daily_buckets": [{"date": "2026-09-21", "tokens": 180}]}},
-        }))
+    supplement, complete = status._account_daily_supplement(ledger, account_rows({
+        "zero": {"usage": {"daily_buckets": [{"date": "2026-09-21", "tokens": 180}]}},
+    }), today=date(2026, 9, 24))
     assert complete
     assert supplement == {"2026-09-21": 80}
 

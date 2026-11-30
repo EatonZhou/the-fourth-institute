@@ -198,12 +198,6 @@ def _store_payload(
     return stored
 
 
-def _date_today() -> date:
-    return datetime.now().date()
-
-
-
-
 def _nonnegative_int(value: object) -> int:
     try:
         number = int(value or 0)
@@ -1275,13 +1269,13 @@ def _cap_token_map(values: dict[str, Any], limit: int) -> dict[str, int]:
 
 
 def _account_daily_supplement(
-    resident: dict[str, Any], accounts: list[dict[str, Any]],
+    resident: dict[str, Any], accounts: list[dict[str, Any]], *, today: date,
 ) -> tuple[dict[str, int], bool]:
     """Reconcile settled native account totals against the inclusive ledger."""
     by_provider = resident.get("daily_by_provider_utc")
     if not isinstance(by_provider, dict):
         raise ValueError("Execution usage is missing the daily provider breakdown")
-    settled_before = _date_today() - timedelta(days=1)
+    settled_before = today - timedelta(days=1)
     account_days: dict[tuple[str, str], int] = {}
     complete = True
     for account in accounts:
@@ -1330,8 +1324,8 @@ def _daily_usage_sources(resident: dict[str, Any], day: date) -> dict[str, Any]:
     }
 
 
-def _resident_usage_ranking(resident: dict[str, Any]) -> list[dict[str, Any]]:
-    starts = usage_read_model.period_starts(_date_today())
+def _resident_usage_ranking(resident: dict[str, Any], *, today: date) -> list[dict[str, Any]]:
+    starts = usage_read_model.period_starts(today)
     items: dict[str, dict[str, Any]] = {}
     for item in resident.get("residents") or []:
         resident_id = str(item.get("resident_id") or "")
@@ -1339,7 +1333,7 @@ def _resident_usage_ranking(resident: dict[str, Any]) -> list[dict[str, Any]]:
     days = resident.get("daily_by_resident") or {}
     for key in sorted(days):
         day = date.fromisoformat(key)
-        if not min(starts.values()) <= day <= _date_today():
+        if not min(starts.values()) <= day <= today:
             continue
         for resident_id, tokens in _daily_usage_sources(resident, day)["by_resident"].items():
             if resident_id in items:
@@ -1352,8 +1346,7 @@ def _resident_usage_ranking(resident: dict[str, Any]) -> list[dict[str, Any]]:
     )
 
 
-def _make_token_windows(resident: dict[str, Any]) -> dict[str, Any]:
-    today = _date_today()
+def _make_token_windows(resident: dict[str, Any], *, today: date) -> dict[str, Any]:
     starts = usage_read_model.period_starts(today)
     out = {}
     for key, start in starts.items():
@@ -1467,11 +1460,11 @@ def _group_usage_ranking(residents: list[dict[str, Any]], resident: dict[str, An
     return list(groups.values())
 
 
-def _build_chart_series(resident: dict[str, Any], *, group_by: str = "resident") -> dict[str, list[dict[str, Any]]]:
+def _build_chart_series(resident: dict[str, Any], *, today: date, group_by: str = "resident") -> dict[str, list[dict[str, Any]]]:
     titles = _resident_title_map(resident)
 
     def daily_points(start: date) -> list[dict[str, Any]]:
-        days = max(1, (_date_today() - start).days + 1)
+        days = max(1, (today - start).days + 1)
         points = []
         for offset in range(days):
             day = start + timedelta(days=offset)
@@ -1521,7 +1514,7 @@ def _build_chart_series(resident: dict[str, Any], *, group_by: str = "resident")
         )
         tracked_other = _nonnegative_int((resident.get("hourly_today_others") or {}).get(key))
         hourly_points.append({
-            "date": f"{_date_today().isoformat()} {key}",
+            "date": f"{today.isoformat()} {key}",
             "label": key,
             "tokens": assigned + tracked_other,
             "assigned_tokens": assigned,
@@ -1529,7 +1522,7 @@ def _build_chart_series(resident: dict[str, Any], *, group_by: str = "resident")
             "by_resident": by_resident,
         })
 
-    starts = usage_read_model.period_starts(_date_today())
+    starts = usage_read_model.period_starts(today)
     raw = {
         "today": hourly_points,
         "week": daily_points(starts["week"]),
@@ -1578,15 +1571,16 @@ def _complete_today_bucket_groups(resident: dict[str, Any]) -> dict[str, list[di
 def _token_usage_payload(
     resident: dict[str, Any],
     *,
+    today: date,
     include_cached_input: bool,
 ) -> dict[str, Any]:
-    windows = _make_token_windows(resident)
-    residents = _resident_usage_ranking(resident)
+    windows = _make_token_windows(resident, today=today)
+    residents = _resident_usage_ranking(resident, today=today)
     return {
         "windows": windows,
-        "chart_series": _build_chart_series(resident),
-        "lineage_chart_series": _build_chart_series(resident, group_by="lineage"),
-        "project_chart_series": _build_chart_series(resident, group_by="project"),
+        "chart_series": _build_chart_series(resident, today=today),
+        "lineage_chart_series": _build_chart_series(resident, today=today, group_by="lineage"),
+        "project_chart_series": _build_chart_series(resident, today=today, group_by="project"),
         "bucket_groups": _complete_today_bucket_groups(resident),
         "residents": residents,
         "lineages": _group_usage_ranking(residents, resident, "lineage"),
@@ -1617,6 +1611,9 @@ def _build_token_usage_summary(actor: str) -> dict[str, Any]:
     resident_usage_without_cache = resident_usage.get("excluding_cached_input")
     if not isinstance(resident_usage_without_cache, dict):
         raise ValueError("Execution usage is missing the non-cache variant")
+    # All display windows belong to the local day sampled by the ledger reader,
+    # even if native account collection or rendering finishes after midnight.
+    today = datetime.fromisoformat(resident_usage["today_start"]).date()
     account_usage = ExecutionService().account_usage()
     accounts = account_usage.get("accounts", [])
     def payload(source, supplement, complete=True):
@@ -1629,21 +1626,21 @@ def _build_token_usage_summary(actor: str) -> dict[str, Any]:
         variants = {
             "including_cached_input": _token_usage_payload(
                 {**source, **shared, "status": shared["status"] if complete else "partial",
-                 "daily_account_supplement": supplement}, include_cached_input=True,
+                 "daily_account_supplement": supplement}, today=today, include_cached_input=True,
             ),
             # A native account's daily total includes cached input and cannot
             # be split, so the view without cache shows only the ledger.
             "excluding_cached_input": {
                 **_token_usage_payload(
                     {**source.get("excluding_cached_input", {}), **shared, "daily_account_supplement": {}},
-                    include_cached_input=False,
+                    today=today, include_cached_input=False,
                 ),
                 "account_totals_omitted": bool(supplement),
             },
         }
         return {**variants["including_cached_input"], "variants": variants}
 
-    supplement, complete = _account_daily_supplement(resident_usage, accounts)
+    supplement, complete = _account_daily_supplement(resident_usage, accounts, today=today)
     result = payload(resident_usage, supplement, complete)
     scopes = {(item["provider"], item["account_id"]): item for item in resident_usage.get("scopes", [])}
     catalog = {(str(a.get("provider") or ""), str(a.get("account_id") or "")) for a in account_usage.get("catalog", accounts)}
@@ -1655,7 +1652,7 @@ def _build_token_usage_summary(actor: str) -> dict[str, Any]:
     for provider in providers:
         source = scopes.get((provider, None), empty)
         native_accounts = [a for a in accounts if a.get("provider") == provider]
-        gap, provider_complete = _account_daily_supplement(source, native_accounts)
+        gap, provider_complete = _account_daily_supplement(source, native_accounts, today=today)
         projected.append({"provider": provider, "account_id": None, **payload(source, gap, provider_complete)})
         unknown = scopes.get((provider, ""), empty)
         has_unknown = bool(unknown.get("daily_tracked"))
@@ -1665,7 +1662,7 @@ def _build_token_usage_summary(actor: str) -> dict[str, Any]:
             if owner == provider and account:
                 account_source = scopes.get((provider, account), empty)
                 account_gap, account_complete = _account_daily_supplement(
-                    account_source, [item for item in native_accounts if item.get("account_id") == account],
+                    account_source, [item for item in native_accounts if item.get("account_id") == account], today=today,
                 )
                 projected.append({"provider": provider, "account_id": account,
                                   "account_history_incomplete": has_unknown,

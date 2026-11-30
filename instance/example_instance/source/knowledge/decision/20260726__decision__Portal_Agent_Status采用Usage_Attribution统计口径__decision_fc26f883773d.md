@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 33
+  number: 34
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:42Z"
+  updated_at: "2026-11-30T05:29:21Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -49,3 +49,5 @@ status: obsolete
 ## 执行
 
 原资源 ID、创建信息和历史版本保留。2026-11-16 按文件夹唯一入口要求迁移，迁移前版本为 31；正文独有信息及链接保留在目标附件。
+
+首页用量的统计日期取自 Resident 用量投影的本地观察时间。一次请求中，所有 Provider、账号和缓存口径的图表沿用该日期；账号读取跨过午夜时，下一个请求才进入新一天。历史小时按所属日期的时区偏移分桶。

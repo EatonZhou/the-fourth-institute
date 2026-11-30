@@ -37,7 +37,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 mock.patch.object(status_backend.ExecutionService, "account_usage", return_value={"accounts": []}),
             ):
                 lineage.return_value.projection.collect_resident_usage.return_value = {
-                    "status": "ok", "residents": [], "daily_by_provider_utc": {}, "excluding_cached_input": {},
+                    "status": "ok", "today_start": "2026-07-22T00:00:00+08:00", "residents": [], "daily_by_provider_utc": {}, "excluding_cached_input": {},
                 }
                 try:
                     summary = status_backend.get_agent_status_summary("alice", force_refresh=True)
@@ -1037,17 +1037,6 @@ class ActiveAgentStatusTest(unittest.TestCase):
         }
         with (
             mock.patch.object(
-                resident_usage_projection,
-                "_local_now",
-                return_value=datetime(
-                    2026,
-                    7,
-                    22,
-                    17,
-                    tzinfo=timezone(timedelta(hours=8)),
-                ),
-            ),
-            mock.patch.object(
                 resident_usage_projection.execution_client,
                 "token_usage",
                 side_effect=token_usage_for_window,
@@ -1069,7 +1058,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 },
             ),
         ):
-            payload = resident_usage_projection.collect(actor="sample_admin")
+            payload = resident_usage_projection.collect(actor="sample_admin", now=datetime(2026, 7, 22, 17, tzinfo=timezone(timedelta(hours=8))))
 
         self.assertEqual(
             payload["periods"],
@@ -1091,12 +1080,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
         without_cache = payload["excluding_cached_input"]
         self.assertEqual(without_cache["periods"]["today"], 115)
         self.assertEqual(without_cache["period_others"]["today"], 5)
-        with mock.patch.object(
-            status_backend,
-            "_date_today",
-            return_value=date(2026, 7, 22),
-        ):
-            today_series = status_backend._build_chart_series(payload)["today"]
+        today_series = status_backend._build_chart_series(payload, today=date(2026, 7, 22))["today"]
         self.assertEqual(
             today_series[16]["segments"],
             [
@@ -1145,12 +1129,7 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 "2026-03-15": {resident_id: 30},
             },
         }
-        with mock.patch.object(
-            status_backend,
-            "_date_today",
-            return_value=datetime(2026, 3, 15).date(),
-        ):
-            series = status_backend._build_chart_series(resident)["year"]
+        series = status_backend._build_chart_series(resident, today=datetime(2026, 3, 15).date())["year"]
 
         self.assertEqual([point["date"] for point in series], [
             "2026-01",
@@ -1187,13 +1166,8 @@ class ActiveAgentStatusTest(unittest.TestCase):
             "periods": {"month": 150},
             "period_others": {"month": 10},
         }
-        with mock.patch.object(
-            status_backend,
-            "_date_today",
-            return_value=datetime(2026, 9, 4).date(),
-        ):
-            window = status_backend._make_token_windows(resident)["month"]
-            chart = status_backend._build_chart_series(resident)["month"]
+        window = status_backend._make_token_windows(resident, today=datetime(2026, 9, 4).date())["month"]
+        chart = status_backend._build_chart_series(resident, today=datetime(2026, 9, 4).date())["month"]
 
         self.assertEqual(window, {
             "total_tokens": 160,
@@ -1206,15 +1180,10 @@ class ActiveAgentStatusTest(unittest.TestCase):
         self.assertEqual(chart[3]["tokens"], 40)
         self.assertEqual(sum(point["tokens"] for point in chart), 160)
         self.assertEqual(window["total_tokens"], sum(point["tokens"] for point in chart))
-        with mock.patch.object(
-            status_backend,
-            "_date_today",
-            return_value=datetime(2026, 9, 4).date(),
-        ):
-            payload = status_backend._token_usage_payload(
-                resident,
-                include_cached_input=True,
-            )
+        payload = status_backend._token_usage_payload(
+            resident,
+            include_cached_input=True, today=datetime(2026, 9, 4).date(),
+        )
         self.assertEqual(payload["residents"][0]["periods"]["month"], 150)
 
     def test_recent_and_historical_usage_share_daily_totals(self) -> None:
@@ -1236,13 +1205,8 @@ class ActiveAgentStatusTest(unittest.TestCase):
                 "2026-09-05": {resident_id: 20},
             },
         }
-        with mock.patch.object(
-            status_backend,
-            "_date_today",
-            return_value=datetime(2026, 9, 5).date(),
-        ):
-            windows = status_backend._make_token_windows(resident)
-            month_chart = status_backend._build_chart_series(resident)["month"]
+        windows = status_backend._make_token_windows(resident, today=datetime(2026, 9, 5).date())
+        month_chart = status_backend._build_chart_series(resident, today=datetime(2026, 9, 5).date())["month"]
 
         self.assertEqual(windows["today"], {
             "total_tokens": 25,
@@ -1270,17 +1234,12 @@ class ActiveAgentStatusTest(unittest.TestCase):
             "daily_others": {},
             "daily_by_resident": {},
         }
-        with mock.patch.object(
-            status_backend,
-            "_date_today",
-            return_value=datetime(2026, 9, 5).date(),
-        ):
-            including_window = status_backend._make_token_windows(
-                including_cache,
-            )["month"]
-            excluding_window = status_backend._make_token_windows(
-                excluding_cache,
-            )["month"]
+        including_window = status_backend._make_token_windows(
+            including_cache, today=datetime(2026, 9, 5).date(),
+        )["month"]
+        excluding_window = status_backend._make_token_windows(
+            excluding_cache, today=datetime(2026, 9, 5).date(),
+        )["month"]
 
         self.assertEqual(including_window["total_tokens"], 80)
         self.assertEqual(excluding_window["total_tokens"], 50)

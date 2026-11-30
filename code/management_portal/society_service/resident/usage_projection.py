@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any
 
 from management_portal.execution.usage import usage_read_model
@@ -17,10 +17,6 @@ TOKEN_KEYS = (
     "reasoning_output_tokens",
     "total_tokens",
 )
-
-
-def _local_now() -> datetime:
-    return datetime.now(timezone.utc).astimezone()
 
 
 def _nonnegative_int(value: object) -> int:
@@ -71,14 +67,14 @@ def _query_windows(now: datetime) -> list[tuple[str, str]]:
     return windows
 
 
-def _parse_bucket(value: object) -> datetime | None:
+def _parse_bucket(value: object, zone: tzinfo | None) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
     except ValueError:
         return None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone()
+    return parsed.astimezone(zone)
 
 
 def _empty_variant() -> dict[str, Any]:
@@ -117,7 +113,8 @@ def _build_variant(
     today = now.date()
     starts = usage_read_model.period_starts(today)
     payload = _empty_variant()
-    payload["today_start"] = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat(timespec="seconds")
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    payload["today_start"] = midnight.astimezone(now.tzinfo).isoformat(timespec="seconds")
     payload["resident_titles"] = {
         str(record.get("resident_id") or resident_id): str(
             record.get("title") or resident_id
@@ -148,7 +145,7 @@ def _build_variant(
     item_usage: dict[str, dict[str, int]] = {}
 
     for row in rows:
-        occurred_at = _parse_bucket(row.get("bucket_hour"))
+        occurred_at = _parse_bucket(row.get("bucket_hour"), now.tzinfo)
         usage = row.get("usage") if isinstance(row.get("usage"), dict) else {}
         tokens = usage_total(
             usage,
@@ -240,8 +237,13 @@ def _build_variant(
     return payload
 
 
-def collect(*, actor: str) -> dict[str, Any]:
-    now = _local_now()
+def collect(*, actor: str, now: datetime | None = None) -> dict[str, Any]:
+    if now is None:
+        # A naive local observation lets astimezone(None) use the system rules
+        # for each historical bucket, including its offset on that date.
+        now = datetime.now()
+    elif now.utcoffset() is None:
+        raise ValueError("Resident usage requires a timezone-aware observation time")
     try:
         rows: list[dict[str, Any]] = []
         updated_at = ""

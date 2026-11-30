@@ -40,9 +40,7 @@ def observed(monkeypatch, tmp_path):
             return NOW.astimezone(tz) if tz else NOW.replace(tzinfo=None)
     monkeypatch.setattr(isa, "datetime", DateTime)
     monkeypatch.setattr(isa, "_local_zone", lambda: timezone.utc)
-    monkeypatch.setattr(projection, "_local_now", lambda: NOW)
-    monkeypatch.setattr(projection, "_parse_bucket", lambda value: datetime.fromisoformat(value.replace("Z", "+00:00")))
-    monkeypatch.setattr(home, "_date_today", lambda: NOW.date())
+    observation = SimpleNamespace(now=NOW)
     roots = {R1: {"resident_id": R1, "title": "Same title", "lineage_id": L1, "lineage_title": "Team"},
              R2: {"resident_id": R2, "title": "Same title", "lineage_id": L2, "lineage_title": "Team"},
              R3: {"resident_id": R3, "title": "Readable Resident"}}
@@ -69,12 +67,12 @@ def observed(monkeypatch, tmp_path):
     monkeypatch.setattr(projection.execution_client, "token_usage", ledger)
     monkeypatch.setattr(isa, "_SERVER", SimpleNamespace(scheduler=SimpleNamespace(token_usage=ledger)))
     monkeypatch.setattr(home, "get_society_service", lambda: SimpleNamespace(
-        projection=SimpleNamespace(collect_resident_usage=projection.collect)))
+        projection=SimpleNamespace(collect_resident_usage=lambda *, actor: projection.collect(actor=actor, now=observation.now))))
     account_read = Mock(return_value={"accounts": [{"provider": "codex", "account_id": "codex_one",
                                                     "usage": {"status": "ok", "daily_buckets": []}}]})
     monkeypatch.setattr(home.ExecutionService, "account_usage", account_read)
     monkeypatch.setattr(home, "STATUS_CACHE_PATH", tmp_path / "status.json")
-    return SimpleNamespace(clock=clock, roots=roots, authority=authority, rows=rows, add=add,
+    return SimpleNamespace(observation=observation, clock=clock, roots=roots, authority=authority, rows=rows, add=add,
                            calls=calls, account_read=account_read)
 
 
@@ -204,14 +202,36 @@ def test_bucket_identity_preserves_local_timezone_for_same_closed_hour(observed,
     """
     local = timezone(timedelta(hours=8))
     monkeypatch.setattr(isa, "_local_zone", lambda: local)
-    monkeypatch.setattr(projection, "_local_now", lambda: NOW.astimezone(local))
-    monkeypatch.setattr(projection, "_parse_bucket", lambda value: datetime.fromisoformat(value).astimezone(local))
+    observed.observation.now = NOW.astimezone(local)
     page = home._build_token_usage_summary("viewer")["variants"]["excluding_cached_input"]
     result = instruction("lineage")
     assert page["bucket_groups"]["lineage"] == result["bucket_groups"]
     closed = NOW.replace(hour=12, minute=0).astimezone(local).isoformat(timespec="seconds")
     assert matrix(result["bucket_groups"])[closed]
     assert closed.endswith("20:00:00+08:00")
+
+    # The ledger closes on Dec 31, but the account reader returns after midnight.
+    before = datetime(2026, 12, 31, 23, 59, 59, tzinfo=local)
+    after = before + timedelta(seconds=2)
+    observed.observation.now = before
+    def finish_after_midnight():
+        observed.observation.now = after
+        return observed.account_read.return_value
+    observed.account_read.side_effect = finish_after_midnight
+
+    for expected in (before, after):
+        summary = home._build_token_usage_summary("viewer")
+        for scope in [summary, *summary["scopes"]]:
+            for variant in scope["variants"].values():
+                chart = variant["chart_series"]
+                day = expected.date().isoformat()
+                assert [row["date"] for row in chart["today"]] == [f"{day} {h:02}:00" for h in range(24)]
+                assert [row["date"] for row in chart["month"]] == [
+                    expected.replace(day=n).date().isoformat() for n in range(1, expected.day + 1)]
+                assert [row["date"] for row in chart["year"]] == [
+                    f"{expected.year}-{n:02}" for n in range(1, expected.month + 1)]
+                assert variant["bucket_groups"]["resident"][0]["bucket"] == f"{day}T00:00:00+08:00"
+
 
 
 def test_observed_empty_account_scope_has_complete_zero_buckets_not_a_missing_projection(observed):

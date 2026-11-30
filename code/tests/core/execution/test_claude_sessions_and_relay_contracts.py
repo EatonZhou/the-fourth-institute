@@ -213,13 +213,12 @@ def test_resume_checks_current_rpc_identity_without_creating_replacement(isolate
     assert service.status(request.execution_id, actor=request.actor) == before
 
 
-def test_usage_current_calendar_windows_ledger_boundaries(monkeypatch):
+def test_usage_current_calendar_windows_ledger_boundaries():
     """用量的今日、本周、本月、本年窗口按日历边界汇总分派与其他 token"""
-    monkeypatch.setattr(monitor, "_date_today", lambda: date(2026, 9, 19))
     resident = {"daily_assigned": {"2026-08-31": 1000, "2026-09-01": 40, "2026-09-14": 10,
                 "2026-09-17": 100, "2026-09-18": 100, "2026-09-19": 30, "2026-09-20": 9999},
                 "daily_others": {"2026-09-18": 5, "2026-09-19": 7}}
-    windows = monitor._make_token_windows(resident)
+    windows = monitor._make_token_windows(resident, today=date(2026, 9, 19))
     assert {key: value["total_tokens"] for key, value in windows.items()} == {
         "today": 37, "week": 252, "month": 292, "year": 1292}
     assert windows["today"] == {"total_tokens": 37, "assigned_tokens": 30, "other_tokens": 7}
