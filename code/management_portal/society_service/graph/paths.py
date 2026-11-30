@@ -51,11 +51,14 @@ def begin_resident_output(lineage_id: str, resident_id: str, message_id: str, *,
     from ..resident.conversation_stream import get_repository
     execution = get_agent_data_store().execution(cause["id"])
     business_ref = get_repository().message_business_ref(resident_id, message_id)
+    inherited = trigger_context_for_resident_input(lineage_id, resident_id, message_id)
+    event_payload = {"message_id": message_id, "execution_id": cause["id"], "cause": cause,
+                     **({"input_business_ref": business_ref} if business_ref else {}),
+                     **inherited}
     event = lineage_primitives.make_event(
         "resident.work_finished", subject_resident_id=resident_id, occurred_at=execution["finished_at"],
         identity=OperationIdentity.for_actor(actor or execution["actor_ref"]).to_dict(),
-        payload={"message_id": message_id, "execution_id": cause["id"], "cause": cause,
-                 **({"input_business_ref": business_ref} if business_ref else {})},
+        payload=event_payload,
         correlation="packet:" + cause["id"],
     )
     identity = begin_event(lineage_id, resident_id, event.to_dict(), cause_kind="execution", cause_id=cause["id"])
@@ -92,9 +95,60 @@ def resident_terminal_event(lineage_id: str, event, resident_id: str, message_id
     if not execution:
         raise ValueError("Resident completion requires its terminal Agent Execution")
     cause = {"kind": "execution", "id": execution["execution_id"]}
+    inherited = trigger_context_for_resident_input(lineage_id, resident_id, message_id)
     return lineage_primitives.normalize_event({**event.to_dict(), "payload": {
         **event.payload, "execution_id": execution["execution_id"], "cause": cause,
+        **inherited,
     }})
+
+
+def trigger_context_for_resident_input(
+    lineage_id: str, resident_id: str, message_id: str,
+) -> dict[str, Any]:
+    """Carry trigger-origin counters through the Event caused by a delivered input."""
+    with data_store().database.transaction() as connection:
+        row = connection.execute(
+            "SELECT p.input_json FROM trigger_path_steps s "
+            "JOIN trigger_paths p USING(trigger_path_id) "
+            "WHERE p.lineage_id=%s AND s.kind='resident' AND s.node_id=%s "
+            "AND s.input_message_id=%s ORDER BY s.created_at DESC LIMIT 1",
+            (lineage_id, resident_id, message_id),
+        ).fetchone()
+    if not row:
+        return {}
+    raw = located_record(row["input_json"])
+    payload = raw.get("payload") if isinstance(raw.get("payload"), dict) else {}
+    origin = str(payload.get("trigger_origin_id") or "")
+    counts = payload.get("trigger_traversals")
+    result: dict[str, Any] = {}
+    if origin:
+        result["trigger_origin_id"] = origin
+    if isinstance(counts, dict) and counts:
+        result["trigger_traversals"] = deepcopy(counts)
+    return result
+
+
+def persist_trigger_context(lineage_id: str, event: Any) -> None:
+    """Persist runtime-only counters on the root Event so later Resident outputs inherit them."""
+    payload = dict(getattr(event, "payload", {}) or {})
+    counts = payload.get("trigger_traversals")
+    if not isinstance(counts, dict) or not counts:
+        return
+    path_id = str(payload.get("trigger_path_id") or "")
+    if not path_id:
+        return
+    root_payload = {
+        "trigger_origin_id": str(payload.get("trigger_origin_id") or path_id),
+        "trigger_traversals": counts,
+    }
+    with data_store().database.transaction() as connection:
+        connection.execute(
+            "UPDATE trigger_paths SET input_json=jsonb_set(" 
+            "jsonb_set(input_json, '{payload,trigger_origin_id}', %s::jsonb, true), "
+            "'{payload,trigger_traversals}', %s::jsonb, true), revision=revision+1 "
+            "WHERE trigger_path_id=%s",
+            (json.dumps(root_payload["trigger_origin_id"]), json.dumps(counts), path_id),
+        )
 
 
 def agent_executions_table() -> str:

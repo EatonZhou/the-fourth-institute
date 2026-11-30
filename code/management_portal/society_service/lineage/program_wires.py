@@ -10,13 +10,16 @@ from management_common.limit_contract import normalize_optional_limit
 from .. import blackboard_storage; from . import primitives as lineage_primitives
 from .program_arguments import normalize_invoke_profiles
 from .program_fields import _boolean, _client_key, _reject_unknown_fields
-from .program_vocabulary import DEFAULT_EVENT_QUEUE_LIMIT, DEFAULT_EVENT_UNAVAILABLE_POLICY, EVENT_UNAVAILABLE_POLICIES, LOOP_INPUT_PORTS, LOOP_OUTPUT_PORTS, MAX_EVENT_EXPIRES_AFTER_SECONDS, MAX_EVENT_QUEUE_LIMIT, MAX_TITLE_CHARS, PACKET_OPERATOR_KINDS, PROGRAM_WIRE_KINDS, _HANDOFF_ID_RE, _RESIDENT_ID_RE, _WIRE_ID_RE, authoring_component_config
+from .program_vocabulary import DEFAULT_EVENT_QUEUE_LIMIT, DEFAULT_EVENT_UNAVAILABLE_POLICY, EVENT_UNAVAILABLE_POLICIES, LOOP_INPUT_PORTS, LOOP_OUTPUT_PORTS, MAX_EVENT_EXPIRES_AFTER_SECONDS, MAX_EVENT_QUEUE_LIMIT, MAX_TITLE_CHARS, PACKET_OPERATOR_KINDS, PROGRAM_WIRE_KINDS, _CLIENT_KEY_RE, _HANDOFF_ID_RE, _RESIDENT_ID_RE, _WIRE_ID_RE, authoring_component_config
 from .values import _integer, _text
 
 
 _INVOKE_TARGET_KINDS = {"effect", "seed", "loop", *PACKET_OPERATOR_KINDS}
 _ROUTE_CONFIG_FIELDS = frozenset({
     "invoke_profiles",
+    "valve",
+    "all_arrived",
+    "max_traversals",
     "include_envelope",
     "unavailable_policy",
     "queue_limit",
@@ -47,7 +50,17 @@ class _WireEnds(NamedTuple):
 
 
 def _route_ports(ends: _WireEnds, source_port: str, target_port: str) -> tuple[str, str]:
-    if ends.source_resident or ends.source_kind in {"event_source", "filter", "reducer"}:
+    if ends.source_resident:
+        source_port = source_port or "output"
+        if source_port != "output" and not source_port.startswith("output:"):
+            raise ValueError("Resident Route 出口只能是 output 或 output:<Packet key>")
+        if source_port.startswith("output:") and not _CLIENT_KEY_RE.fullmatch(source_port[7:]):
+            raise ValueError("Resident Route 的 Packet key 无效")
+    elif ends.source_kind == "event_source":
+        source_port = source_port or "output"
+        if source_port != "output":
+            raise ValueError("Event Source Route 必须来自 output 出口")
+    elif ends.source_kind in {"filter", "reducer"}:
         source_port = source_port or "output"
         if source_port != "output":
             raise ValueError("Route 必须来自 output 出口")
@@ -133,6 +146,26 @@ def _route_delivery_config(config: dict[str, Any], ends: _WireEnds) -> dict[str,
     result: dict[str, Any] = {}
     if config.get("include_envelope") is not None:
         result["include_envelope"] = _boolean(config["include_envelope"], False)
+    if "valve" in config:
+        valve = config.get("valve")
+        if not isinstance(valve, dict):
+            raise ValueError("Route 阀门必须是对象")
+        if len(valve.get("conditions") or []) > 16:
+            raise ValueError("Route 阀门最多包含 16 条规则")
+        normalized_valve = lineage_primitives.normalize_packet_filter(valve)
+        if normalized_valve.get("order_by") != "input" or normalized_valve.get("limit") is not None:
+            raise ValueError("Route 阀门只支持 all/any 规则，不支持排序或数量截断")
+        result["valve"] = {
+            "mode": normalized_valve["mode"],
+            "conditions": normalized_valve["conditions"],
+        }
+    if "all_arrived" in config:
+        result["all_arrived"] = _boolean(config["all_arrived"], False)
+    if config.get("max_traversals") is not None:
+        maximum_traversals = _integer(config.get("max_traversals"), 0)
+        if maximum_traversals < 1 or maximum_traversals > 1000:
+            raise ValueError("Route 次数上限必须为 1 至 1000")
+        result["max_traversals"] = maximum_traversals
     profiles = normalize_invoke_profiles(config.get("invoke_profiles"))
     if profiles:
         result["invoke_profiles"] = profiles

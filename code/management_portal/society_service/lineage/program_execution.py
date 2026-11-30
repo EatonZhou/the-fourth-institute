@@ -5,7 +5,7 @@ import json
 import logging
 from collections.abc import Iterable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
@@ -1063,6 +1063,23 @@ def dispatch_program_packets(
         packet_wires,
         packets_by_source_port,
     ):
+        route_event = (
+            lineage_program_packet_routing.advance_trigger_traversal(
+                dispatch.event, batch.wire_id, batch.config.get("max_traversals"),
+            )
+            if batch.packets else dispatch.event
+        )
+        if route_event is None:
+            deliveries.append({
+                "wire_id": batch.wire_id,
+                "status": "dropped",
+                "reason": "max_traversals_reached",
+                "target_id": batch.target_id,
+            })
+            continue
+        if route_event is not dispatch.event:
+            dispatch = replace(dispatch, event=route_event)
+            trigger_paths.persist_trigger_context(dispatch.lineage_id, route_event)
         if batch.target_kind == "operator":
             operator_results.append(dispatch.to_operator(batch))
             continue

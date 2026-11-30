@@ -399,6 +399,7 @@ def normalize_event_payload(raw: object) -> dict[str, Any]:
         "route_path",
         "trigger_path_id",
         "trigger_step_id",
+        "trigger_origin_id",
         "author_id",
         "member_resident_id",
         "member_message_id",
@@ -468,6 +469,19 @@ def normalize_event_payload(raw: object) -> dict[str, Any]:
             continue
         if math.isfinite(value) and 0 <= value <= 100_000:
             result[key] = round(value, 1)
+    traversals = item.get("trigger_traversals")
+    if isinstance(traversals, dict):
+        normalized_traversals = {}
+        for route_id, count in list(traversals.items())[:256]:
+            route_key = _text(route_id, 110)
+            try:
+                count_value = int(count)
+            except (TypeError, ValueError):
+                continue
+            if route_key and 0 <= count_value <= 1000:
+                normalized_traversals[route_key] = count_value
+        if normalized_traversals:
+            result["trigger_traversals"] = normalized_traversals
     for key in ("previous_matched", "matched"):
         if isinstance(item.get(key), bool):
             result[key] = bool(item[key])

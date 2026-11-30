@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Iterator
 
-from . import primitives as lineage_primitives, program_arguments as lineage_program_arguments, program_vocabulary as lineage_program_vocabulary
+from . import operators as lineage_operators, primitives as lineage_primitives, program_arguments as lineage_program_arguments, program_vocabulary as lineage_program_vocabulary
 from .values import _clone_json, _text
 
 
@@ -146,6 +146,44 @@ def packet_envelopes(
     return envelopes
 
 
+def packets_through_valve(
+    packets: list[dict[str, Any]], valve: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Apply the bounded all/any condition set authored on a Route."""
+    if not isinstance(valve, dict):
+        return packets
+    return lineage_operators.rule_filter_result({"selection": valve}, packets)
+
+
+def packets_for_output_port(packets, source_port: object):
+    """Resolve output:<Packet key> using the key selected by its producer."""
+    port = _text(source_port, 160)
+    if not port.startswith("output:"):
+        return list(packets)
+    key = port[len("output:"):]
+    return [
+        packet for packet in packets
+        if isinstance(packet, (dict, lineage_primitives.Packet))
+        and str((packet.to_dict() if isinstance(packet, lineage_primitives.Packet) else packet).get("key") or "") == key
+    ]
+
+
+def advance_trigger_traversal(event, wire_id: str, maximum: int | None):
+    """Carry route counts with the triggering Event; return None at the cap."""
+    if maximum is None:
+        return event
+    payload = dict(event.payload)
+    counts = dict(payload.get("trigger_traversals") or {})
+    key = str(wire_id)
+    used = max(0, int(counts.get(key) or 0))
+    if used >= maximum:
+        return None
+    counts[key] = used + 1
+    payload["trigger_traversals"] = counts
+    payload.setdefault("trigger_origin_id", str(payload.get("trigger_origin_id") or event.id))
+    return lineage_primitives.normalize_event({**event.to_dict(), "payload": payload})
+
+
 def iter_packet_batches(
     lineage: dict[str, Any],
     plan: dict[str, Any],
@@ -186,7 +224,9 @@ def iter_packet_batches(
             if packets_by_source_port is not None
             else packets
         )
+        wire_packets = packets_for_output_port(wire_packets, wire.get("source_port"))
         selected = packet_envelopes(wire, event, source_node_id, wire_packets)
+        selected = packets_through_valve(selected, config.get("valve"))
         component = components.get(target_id)
         component_kind = str((component or {}).get("kind") or "")
         target_kind = (
