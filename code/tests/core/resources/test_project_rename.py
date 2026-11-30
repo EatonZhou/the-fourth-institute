@@ -64,10 +64,9 @@ def test_only_owner_declared_json_fields_are_project_references():
     doc = {"project_ids": ["ACLink", "ACLinkCoKernel"], "title": "ACLink",
            "memberships": {"ACLink": "admin"}, "config": {"project_id": "ACLink"},
            "binding_id": "portal-chat:sample_admin:project:project:ACLink"}
-    for collection in ("article", "repo"):
-        after = _registry_reference(collection, 'any', doc, CHANGE)
-        assert after == {**doc, "project_ids": ["ACLinkNext", "ACLinkCoKernel"]}
-    for collection in ("ssh", "tool", "unknown"):
+    after = _registry_reference("article", "any", doc, CHANGE)
+    assert after == {**doc, "project_ids": ["ACLinkNext", "ACLinkCoKernel"]}
+    for collection in ("repo", "ssh", "tool", "unknown"):
         assert _registry_reference(collection, 'any', doc, CHANGE) == doc
 
 
@@ -284,14 +283,22 @@ def test_an_existing_target_directory_blocks_the_rename(world):
         project_rename.rename_project("Old", "New", "alice", execution_control=_Residents())
 
 
-def test_a_project_id_that_is_also_a_status_keeps_the_status(world):
-    """Project ID 与状态/正文同名时，仅身份与已声明引用改名。"""
-    write_projects({"schema_version": 1, "status_vocab": ["Old"], "tag_vocab": [], "projects": [
-        {"id": "Old", "path": str(world["old_root"]), "status": "Old", "description": "Old",
-         "directory": {"owner_id": "Old"}}]})
+@pytest.mark.parametrize("dry_run", [True, False])
+@pytest.mark.parametrize("status_vocab,tag_vocab", [
+    (["Old"], []),
+    ([], [{"id": "archive", "folder": "Old", "description": "archive"}]),
+])
+def test_a_project_id_that_is_also_a_status_cannot_be_renamed_by_id(world, dry_run, status_vocab, tag_vocab):
+    """与 Project 状态或知识标签同名的 ID 不能按 ID 改名。
+
+    :importance: P2
+    """
+    write_projects({"schema_version": 1, "status_vocab": status_vocab, "tag_vocab": tag_vocab, "projects": [
+        {"id": "Old", "path": str(world["old_root"]), "directory": {"owner_id": "Old"}}]})
     project_registry.reset_cache_for_tests()
-    project_rename.rename_project("Old", "New", "alice", execution_control=_Residents())
-    value = project_registry.load()
-    assert value['status_vocab'] == ['Old']
-    assert value['projects'][0]['id'] == 'New'
-    assert value['projects'][0]['status'] == value['projects'][0]['description'] == 'Old'
+    before = project_registry.load()
+    with pytest.raises(RenameBlocked, match="同时是 Project 状态或知识标签"):
+        project_rename.rename_project("Old", "New", "alice", dry_run=dry_run, execution_control=_Residents())
+    assert project_registry.load() == before
+    assert world["old_root"].is_dir()
+    assert not world["new_root"].exists()

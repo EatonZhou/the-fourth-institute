@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 55
+  number: 56
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-30T04:31:33Z"
+  updated_at: "2026-11-30T12:08:59Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -140,7 +140,7 @@ Project 的资源操作由 ResourceService 执行（decision_898b8911a2ff 的“
 - 参数：`project_id`、`new_project_id`（规则与 `CreateProject` 的项目 ID 相同）、`dry_run`（可选；只检查并报告将要修改的内容，不做修改）。
 - 结果：新旧项目 ID 与目录、暂停接单的 Resident、各表改写的行数（含权限树路径）、改写的文件与链接、执行环境状态，其他功能共享库中改用新 ID 的对象（`relations`，按功能键分组，例如 `paper` 是论文 ID；`dry_run` 时是将要改的对象），以及提到旧目录的服务脚本（`external_references`，Portal 不修改，需人工检查）。`dry_run` 另外返回正在执行的 Resident 与阻止改名的挂载和服务。
 - 默认模板要求对该 Project 有 admin。新 ID 已被其他 Project 使用、目标目录已存在、旧 ID 同时是 Project 状态或知识标签时拒绝。只改 ID 而目录已经是 `<新 ID>/` 时不移动目录。
-- 执行顺序：项目 Lineage 中的 Resident 和工作区在项目目录中的 Resident 先暂停接单；其中有 Resident 正在执行时拒绝，接单恢复原状。然后移动目录，在一个数据库事务中改写全部 Portal 数据：值为旧 ID 的字段与 JSON 键（登记、权限树节点与表项、Lineage、Resident、资源索引等）、`project:<ID>` 形式的键段、旧目录下的路径，以及权限树中含旧 ID 的元素路径（decision_b820faf42218）。事务失败时目录移回原处。最后改写目录内提到旧路径的文本文件、`summary.md` 与 `agent_port/boot.md` 标题中的项目 ID、`#project("<ID>")` 标记，更新 git worktree 的双向链接、Lineage 目录入口等指向旧目录的符号链接（入口按 `plan_4d1990717dc0` 第六步取消后，这一项不再需要），以及按工作目录保存的执行环境状态（Codex 信任目录、Claude Code 项目文件夹、Kimi 会话目录），然后恢复接单。
+- 执行顺序：项目 Lineage 中的 Resident 和工作区在项目目录中的 Resident 先暂停接单；其中有 Resident 正在执行时拒绝，接单恢复原状。然后移动目录，按 decision_4648f7fa3295 中各属主声明的范围更新项目身份、当前项目关联、登记路径和权限树中的 Project 节点（decision_b820faf42218）。同名的用户名、正文、历史记录及无项目语义的字段保留原值。事务失败时目录移回原处。最后改写目录内提到旧路径的文本文件、`summary.md` 与 `agent_port/boot.md` 标题中的项目 ID、`#project("<ID>")` 标记，更新 git worktree 的双向链接、Lineage 目录入口等指向旧目录的符号链接（入口按 `plan_4d1990717dc0` 第六步取消后，这一项不再需要），以及按工作目录保存的执行环境状态（Codex 信任目录、Claude Code 项目文件夹、Kimi 会话目录），然后恢复接单。
 - 历史记录保留原文：对话事件、聊天消息、执行记录、审计与指令记录不改写。旧路径前后紧接其他路径字符时视为别的路径，不改写。
 - Portal 之外的挂载点位于项目目录中，或 systemd 服务配置使用该目录时拒绝改名：这些需要先由管理员迁移。
 - 移动后修改文件出错时不回滚，错误列在结果的 `files.errors` 中。

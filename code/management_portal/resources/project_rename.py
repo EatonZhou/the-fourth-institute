@@ -135,6 +135,11 @@ def plan(project_id: str, new_project_id: str, *, projects_root: Path | None = N
     old_id = str(record["id"]).strip()
     if any(str(item.get("id") or "").strip() == new_id for item in projects if item is not record):
         raise RenameBlocked(f"Project ID 已存在：{new_id}", new_project_id=new_id)
+    if old_id != new_id and (
+        old_id in document["status_vocab"]
+        or any(old_id in (tag.get("id"), tag.get("folder")) for tag in document["tag_vocab"] if isinstance(tag, dict))
+    ):
+        raise RenameBlocked(f"Project ID {old_id} 同时是 Project 状态或知识标签，不能按 ID 改名", project_id=old_id)
     old_root = project_registry.runtime_path(record.get("path"))
     if old_root is None:
         raise RenameBlocked(f"Project 登记缺少路径：{old_id}")

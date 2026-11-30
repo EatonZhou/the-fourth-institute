@@ -9,7 +9,7 @@ import pytest
 from management_portal.hatg import routing
 from management_portal.hatg.catalog import instruction_catalog
 from management_portal.hatg.contracts import InstructionContext
-from management_portal.hatg.declarations import DISCOVERY_GROUPS
+from management_portal.hatg.declarations import DISCOVERY_GROUPS, decision_elements
 from management_common.isa_tool_metadata import instruction_tool_description
 
 CONTEXT = InstructionContext(caller="resident_aaaaaaaaaaaa", entry="harness")
@@ -22,7 +22,7 @@ D066_NEW_INSTRUCTIONS = {
     "UpdateInstalledTemplate", "InstallStoreTemplateAsNew", "ForwardMessagesToResident",
     "ForwardMessagesToChatroom", "UpdateResidentSummaryConsolidation", "UpdateFacadeSummary",
     "UpdateUserStatus", "UpdateUserCategory", "SetChatroomMuted", "SetPermissionSystemEnabled",
-    "CancelResidentRequest", "ListMessageAttempts", "SetPostUnread", "ConfirmComponentScript",
+    "CancelResidentRequest", "ListMessageAttempts", "ConfirmComponentScript",
     "CancelComponentScriptDraft", "ConfirmTemplateScript", "CancelTemplateScriptDraft",
     "CheckInstructionPermission", "CreateUploadFromFile", "ReadScriptRunArtifact",
     "SetResourceTypeEnabled", "SetUserNavigationFavorite", "GetTemplateStoreItem",
@@ -141,22 +141,48 @@ def test_retired_translation_has_no_declaration_handler_or_callable_alias(name):
         assert result.status == "failed" and result.error["code"] == "instruction.unknown"
 
 
-def test_retired_plan_instructions_are_unknown_and_absent_from_discovery():
+def assertion_for_notice_board_tool(discovered, name, *, decision_slot, permission):
+    from management_portal.permission_system.scheme import repository
+    from management_portal.resources import tool_gateway
+
+    assert name not in discovered
+    capability = instruction_catalog(scope="tool")[name]
+    assert capability.tool == "notice_board"
+    tools = {item["tool_key"]: item for item in tool_gateway.list_tools(CONTEXT.caller)["tools"]}
+    assert name in {item["name"] for item in tools["builtin:notice_board"]["capabilities"]}
+    [(element, slot)] = decision_elements(name, capability.decides)
+    assert element == name and slot.to_dict() == decision_slot
+    default = repository.installed(repository.builtin_documents()["default"])
+    assert default["instructions"][element] == permission
+    for instruction, arguments in ((name, {}), ("GetInstructionSchema", {"instruction": name})):
+        result = routing.execute({"instruction": instruction, "arguments": arguments}, CONTEXT)
+        assert result.status == "failed" and result.error["code"] == "instruction.unknown", result
+        assert "builtin:notice_board" in result.error["message"]
+
+
+def test_retired_plan_instructions_are_unknown_and_absent_from_discovery(registered_portal_tools):
     """三份收缩计划删除的指令不能通过目录、schema 或旧名调用发现。"""
     discovered = names(listing(group="all"))
     assert not RETIRED_PLAN_INSTRUCTIONS & discovered
-    assert "UpdatePostMarks" in discovered
+    assertion_for_notice_board_tool(
+        discovered, "UpdatePostMarks", decision_slot={"fixed": "fixed"},
+        permission={"a": "@admin", "r": "@shared"},
+    )
     for name in sorted(RETIRED_PLAN_INSTRUCTIONS):
         for instruction, arguments in ((name, {}), ("GetInstructionSchema", {"instruction": name})):
             result = routing.execute({"instruction": instruction, "arguments": arguments}, CONTEXT)
             assert result.status == "failed" and result.error["code"] == "instruction.unknown", name
 
 
-def test_d066_catalog_discovery_and_retired_calls():
+def test_d066_catalog_discovery_and_retired_calls(registered_portal_tools):
     """新机制可发现，退役指令不能从目录、定向 schema 或调用入口找回。"""
     listed = listing(group="all")
     discovered = names(listed)
     assert D066_NEW_INSTRUCTIONS <= discovered
+    assertion_for_notice_board_tool(
+        discovered, "SetPostUnread", decision_slot={"argument": "post_id", "types": ["notice"]},
+        permission={"a": "@viewer"},
+    )
     assert not D066_RETIRED_INSTRUCTIONS & discovered
     assert discovered.isdisjoint({
         "BindTelepusContactForUser", "UnbindTelepusContactForUser",
