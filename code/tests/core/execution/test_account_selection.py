@@ -297,7 +297,7 @@ def test_backend_priority_drives_first_choice_and_recovery(monkeypatch):
     assert fallback_account(samples, "codex", "one", [], priority=order, model="model") == fuller
     fuller["quota_reserve"]["remaining"] = 0
     fuller["quota_reserve"]["used_up"] = True
-    assert fallback_account(samples, "codex", "one", [], priority=order, model="model") == fuller
+    assert fallback_account(samples, "codex", "one", [], priority=order, model="model") == claude
     assert fallback_account(samples, "codex", "one", ["two"], priority=order, model="model") == claude
     order.reverse()
     assert defaults.configuration(record, {})["backend_route_id"] == "one"

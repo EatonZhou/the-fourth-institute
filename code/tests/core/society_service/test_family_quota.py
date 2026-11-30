@@ -54,16 +54,16 @@ def test_family_switching_stays_among_subscriptions_unless_a_kind_is_allowed():
     assert pick([source, api]) == "codex_api"
 
 
-def test_peer_selection_accepts_unknown_and_zero_quota_with_free_capacity():
+def test_emergency_target_when_all_same_model_peers_are_depleted_stale_or_busy():
     """换号使用配置兼容性、空位及已尝试账号记录。"""
     candidates = [_account("one", 4), _account("two", 0), _account("three", 50, fresh=False),
                   _account("four", 45), _account("claude_one", 80, provider="claude")]
-    # Give the high-quota peer no slots; the unknown peer is next in ID order.
+    # The only peer with usable quota has no free slots.
     candidates[3].update(max_concurrency=1, active_count=1)
     pick = lambda tried: accounts_policy.fallback_account(
         candidates, "codex", "one", tried, priority=["claude:subscription_login"])["account_id"]
-    assert pick([]) == "codex_three"
-    assert pick(["codex_three"]) == "codex_two"
+    assert pick([]) == "claude_claude_one"
+    assert pick(["codex_three"]) == "claude_claude_one"
     assert pick(["codex_three", "codex_two"]) == "claude_claude_one"
 
 

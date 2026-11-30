@@ -260,7 +260,7 @@ def test_scheduler_quota_wait_is_not_recovered_as_a_failed_round(team, monkeypat
 def test_fallback_selection_ignores_stale_quota_and_respects_tried_accounts():
     accounts = [_account("codex", "one", 0), _account("codex", "two", 0, fresh=False),
                 _account("claude", "claude_one", 50)]
-    assert recovery.fallback_account(accounts, "codex", "one", []) == accounts[1]
+    assert recovery.fallback_account(accounts, "codex", "one", []) == {}
     assert recovery.fallback_account(accounts, "codex", "one", ["codex_two"]) == {}
     assert recovery.fallback_account(accounts, "codex", "one", ["codex_two"],
                                      priority=["claude:subscription_login"]) == accounts[2]

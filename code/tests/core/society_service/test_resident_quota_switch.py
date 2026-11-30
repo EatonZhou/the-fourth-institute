@@ -90,12 +90,12 @@ def test_different_model_or_unconfirmed_support_yields_to_user_order(switching):
 
 
 @pytest.mark.parametrize("remaining,active,winner", [
-    ([21, 99], [0, 1], "peer0"), ([20, 21], [0, 1], "peer0"),
-    ([19, 20], [0, 1], "peer0"), ([0, 0], [0, 0], "peer0"),
-    ([80, 4], [2, 0], "peer1"), ([20, 0], [2, 0], "peer1"), ([90, 99], [2, 2], None),
+    ([21, 99], [0, 1], "peer0"), ([20, 21], [0, 1], "peer1"),
+    ([19, 20], [0, 1], "peer1"), ([0, 0], [0, 0], None),
+    ([80, 4], [2, 0], "peer1"), ([20, 0], [2, 0], None), ([90, 99], [2, 2], None),
 ])
 def test_quota_and_free_capacity(remaining, active, winner):
-    """有空位的兼容账号可以接手，额度读数不参与排序。"""
+    """有空位且额度高于 20% 时按负载选，否则选剩余额度最高的正值。"""
     accounts = [_account("source", 0)]
     for index, (quota_left, busy) in enumerate(zip(remaining, active)):
         peer = _account(f"peer{index}", quota_left)

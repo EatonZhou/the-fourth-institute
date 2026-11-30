@@ -51,6 +51,29 @@ def _migration_model(source, configured):
     return configured or (catalog.get("default_model", "") if catalog.get("fresh") is True else "")
 
 
+def _recovery_candidate(accounts: list[dict]) -> dict[str, Any]:
+    """Rank compatible failover routes using only the monitor's cached readings."""
+    from management_portal.execution.accounts.selection import account_load
+
+    ranked = []
+    for account in accounts:
+        quota = account.get("quota_reserve") or {}
+        remaining = reserve_remaining(account)
+        if quota.get("fresh") and (quota.get("used_up") or remaining == 0):
+            continue
+        if remaining is None:
+            if account.get("kind") == "subscription_login":
+                continue
+            # Explicit API and service routes may have no percentage meter.
+            rank = (2, account_load(account))
+        elif remaining > 20:
+            rank = (0, account_load(account), -remaining)
+        else:
+            rank = (1, -remaining, account_load(account))
+        ranked.append((rank, account))
+    return min(ranked, key=lambda item: item[0])[1] if ranked else {}
+
+
 def fallback_account(accounts: list[dict[str, Any]], provider: str, route: str,
                      tried: list[str], *, priority: list[str] | None = None,
                      same_type: bool = True, model: str = "", effort: str = "") -> dict[str, Any]:
@@ -61,14 +84,17 @@ def fallback_account(accounts: list[dict[str, Any]], provider: str, route: str,
         return {}
     excluded = [*tried, source["account_id"]]
     model = _migration_model(source, model)
-    own = same_model_candidates(accounts, source, model=model, effort=effort, excluded=excluded)
+    own = _recovery_candidate(same_model_candidates(accounts, source, model=model, effort=effort, excluded=excluded))
     if own:
-        return own[0] if same_type else {}
+        return own if same_type else {}
     eligible = [a for a in accounts if account_available(a) and account_load(a) < 1
                 and (a.get("selection_catalog") or {}).get("fresh")]
-    ordered = priority_candidates(eligible, priority or [], source=source, model=model, effort=effort,
-                                  excluded=excluded)
-    return ordered[0] if ordered else {}
+    for kind in priority or []:
+        ordered = priority_candidates(eligible, [kind], source=source, model=model, effort=effort, excluded=excluded)
+        target = _recovery_candidate(ordered)
+        if target:
+            return target
+    return {}
 
 
 

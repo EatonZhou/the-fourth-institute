@@ -34,7 +34,7 @@ def test_priority_same_kind_and_unavailable_accounts():
     assert pick([])==same
     assert pick(['claude_two'])==kimi
     kimi['quota_reserve']['windows'][0]['remaining_percent']=0
-    assert pick(['claude_two'])==kimi
+    assert pick(['claude_two'])==codex
     assert pick(['claude_two', 'kimi_one'])==codex
 
 
@@ -53,6 +53,8 @@ def test_family_custom_order_appends_subscriptions_without_new_billing_kinds():
     priority = ['missing:subscription_login', 'claude:subscription_login']
     def pick():
         return fallback_account(accounts, 'codex', 'source', [], priority=priority)
+    assert pick() == {}
+    claude['quota_reserve']['remaining'] = claude['quota_reserve']['windows'][0]['remaining_percent'] = 10
     assert pick() == claude
     claude['enabled'] = False
     assert priority == ['missing:subscription_login', 'claude:subscription_login']
