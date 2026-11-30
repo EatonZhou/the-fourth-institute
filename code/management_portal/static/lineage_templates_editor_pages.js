@@ -43,7 +43,7 @@ export const LineageTemplatesEditorPages = (() => {
       if(viewPicker){
         const selected=bodyPage.closest('form').querySelector(`[data-workshop-view-menu] [data-choice="${mode}"]`);
         selected.parentElement.querySelectorAll('[data-choice]').forEach(item=>item.setAttribute('aria-checked',String(item===selected)));
-        viewPicker.querySelector('[data-workshop-view-label]').textContent=selected.textContent;
+        viewPicker.querySelector('[data-workshop-view-label]').textContent=t('视图');
       }
       bodyPage.closest('form').querySelectorAll('[data-structure-view]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.structureView === mode)));
       const content = bodyPage.querySelector('[data-structure-content]');

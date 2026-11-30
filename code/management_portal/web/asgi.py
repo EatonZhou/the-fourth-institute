@@ -575,7 +575,9 @@ async def instruction_execute(request: Request):
                     cursor = value[-1].get("cursor") if value and isinstance(value[-1], dict) else None
                     yield _sse("batch", {"items": value}, event_id=str(cursor or ""))
                 elif kind == "error":
-                    yield _sse("error", value)
+                    from .localization import localize_error, request_locale
+
+                    yield _sse("error", localize_error(value, request_locale(request.headers)))
                     return
                 else:
                     yield _sse("end", {})

@@ -42,13 +42,17 @@ def test_public_login_language_assets_are_served_without_authentication(isolated
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            for name in ('portal_text.js', 'portal_i18n.js', 'portal_translations.js'):
+            manifest = json.loads((http_static_files.ROOT / 'static/portal_translation_manifest.json').read_text())
+            names = ['portal_text.js', 'portal_i18n.js', 'portal_translations.js',
+                     'portal_translation_manifest.js', 'portal_translation_loader.js']
+            names.extend(url.removeprefix('/static/') for url in manifest['catalogs']['public'].values())
+            for name in names:
                 url = f'http://127.0.0.1:{server.server_address[1]}/static/{name}'
                 with urllib.request.urlopen(url) as response:
                     assert response.status == 200
                     assert response.geturl() == url, 'public language assets must not redirect to login'
                     assert 'javascript' in response.headers['Content-Type']
-                    expected = (Path(serve_management_portal.__file__).parent / 'static' / name).read_bytes()
+                    expected = (http_static_files.ROOT / 'static' / name).read_bytes()
                     assert response.read() == expected
         finally:
             server.shutdown()

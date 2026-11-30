@@ -1,4 +1,4 @@
-// Reviewable source migration and catalog inventory.
+// Read-only catalog inventory.
 const fs = require("fs");
 const path = require("path");
 const babelParser = require("@babel/parser");
@@ -8,7 +8,10 @@ const babelParse = (source, filename) => babelParser.parse(source, {
   plugins: ["jsx", "typescript", "decorators-legacy"],
 });
 const root = path.resolve(__dirname, "..");
-const apply = process.argv.includes("--apply");
+if (process.argv.slice(2).some(option => option !== "--progress" && !option.startsWith("--output="))) {
+  console.error("Usage: node portal_i18n_sources.cjs [--progress] [--output=report.json]");
+  process.exit(2);
+}
 const records = new Set(["Language", "Follow browser", "Unable to save setting."]);
 const htmlSources = [];
 const changes = [];
@@ -48,8 +51,8 @@ function isPresentation(p) {
 }
 function processJs(source, filename) {
   // Markdown markup and prose belong to the supplied document.
-  if (filename.endsWith("/markdown.js")) return { source, count: 0 };
-  const edits = [];
+  if (filename.endsWith("/markdown.js")) return 0;
+  let count = 0;
   let ast;
   try { ast = babelParse(source, filename.endsWith(".html") ? filename + ".js" : filename, true); }
   catch (error) { throw new Error(`${filename}: ${error.message}`); }
@@ -73,10 +76,10 @@ function processJs(source, filename) {
       if (svgGeometry(skeleton)) return;
       if (/<[A-Za-z][^>]*>/.test(skeleton)) {
         htmlSources.push(skeleton);
-        edits.push({ start: p.node.start, end: p.node.start, text: "window.PortalI18n.html" });
+        count++;
       } else if (human(skeleton) && isPresentation(p)) {
         records.add(skeleton.trim());
-        edits.push({ start: p.node.start, end: p.node.start, text: "window.PortalI18n.text" });
+        count++;
       }
     },
     StringLiteral(p) {
@@ -84,33 +87,35 @@ function processJs(source, filename) {
       if (svgGeometry(value)) return;
       if (/<[A-Za-z][^>]*>/.test(value) && !excluded(p)) {
         htmlSources.push(value);
-        edits.push({ start: p.node.start, end: p.node.end, text: `window.PortalI18n.markup(${source.slice(p.node.start, p.node.end)})` });
+        count++;
         return;
       }
       if (!value.trim() || !human(value) || !isPresentation(p)) return;
       if (/^[.#/]|^data-|^[a-z][a-z0-9_-]*$|\n.*(?:function|const|var)\b/.test(value)) return;
       records.add(value.trim());
-      edits.push({ start: p.node.start, end: p.node.end, text: `window.PortalI18n.t(${source.slice(p.node.start, p.node.end)})` });
+      count++;
     },
   });
-  edits.sort((a, b) => b.start - a.start);
-  for (const edit of edits) source = source.slice(0, edit.start) + edit.text + source.slice(edit.end);
-  return { source, count: edits.length };
+  return count;
 }
 for (const filename of files) {
   if (process.argv.includes("--progress")) console.error(path.relative(root, filename));
   const source = fs.readFileSync(filename, "utf8");
-  let output, count = 0;
-  if (/\.m?js$/.test(filename)) ({ source: output, count } = processJs(source, filename));
+  let count = 0;
+  if (/\.m?js$/.test(filename)) count = processJs(source, filename);
   else {
-    output = source.replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi, (whole, open, js, close) => {
-      if (/\bsrc=|application\/(?:json|ld\+json)/i.test(open) || !js.trim()) return whole;
-      const result = processJs(js, filename); count += result.count;
-      return open + result.source + close;
-    });
-    htmlSources.push(output.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ""));
+    for (const [, open, js] of source.matchAll(/(<script\b[^>]*>)([\s\S]*?)<\/script>/gi)) {
+      if (!/\bsrc=|application\/(?:json|ld\+json)/i.test(open) && js.trim()) count += processJs(js, filename);
+    }
+    htmlSources.push(source.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ""));
   }
-  if (count) { changes.push({ file: path.relative(root, filename), count }); if (apply) fs.writeFileSync(filename, output); }
+  if (count) changes.push({ file: path.relative(root, filename), count });
 }
-fs.writeFileSync(process.argv.find(arg => arg.startsWith("--output="))?.slice(9) || "/tmp/portal-i18n-sources.json", JSON.stringify({ records: [...records].sort(), htmlSources, changes }));
-console.log(JSON.stringify({ files: files.length, changed: changes.length, calls: changes.reduce((sum, item) => sum + item.count, 0), messages: records.size, htmlTemplates: htmlSources.length }));
+const report = { records: [...records].sort(), htmlSources, changes };
+const output = process.argv.find(arg => arg.startsWith("--output="))?.slice(9);
+if (output) {
+  if (!output.endsWith(".json")) throw new Error("Inventory reports require a .json output path");
+  fs.writeFileSync(output, JSON.stringify(report), { flag: "wx" });
+} else {
+  console.log(JSON.stringify(report));
+}

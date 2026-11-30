@@ -4,7 +4,8 @@
 
   const KEY = window.PortalCompatibility.identifier("language");
   const COOKIE = "portal_language";
-  const catalog = window.__PORTAL_TRANSLATIONS__ || {};
+  const preloadedCatalog = Boolean(window.__PORTAL_TRANSLATIONS__);
+  const catalog = window.__PORTAL_TRANSLATIONS__ ||= {};
   const htmlCache = new WeakMap();
   const markupTemplates = new Map();
   const staticNodes = [];
@@ -13,6 +14,11 @@
   const registeredStatic = new WeakSet();
   let messagePatterns;
   let fragmentCatalog;
+  let switchGeneration = 0;
+  window.addEventListener("portal:translation-catalog", () => {
+    messagePatterns = undefined;
+    fragmentCatalog = undefined;
+  });
   const normalize = window.PortalText.normalize;
   let preference = normalize(window.__PORTAL_LANGUAGE__ || readPreference());
 
@@ -45,8 +51,15 @@
     const source = strings.reduce((result, part, index) => result + (index ? `{p${index - 1}}` : "") + part, "");
     return t(source, Object.fromEntries(values.map((value, index) => ["p" + index, value])));
   }
-  function message(source) {
+  function message(source, { response, code } = {}) {
     const value = String(source ?? "");
+    // Structured same-origin errors belong to the server, including unknown
+    // codes and SSE events. Only local/unstructured/foreign messages use the
+    // legacy text matcher below. Never select an error meaning from its text.
+    if (response && typeof code === "string" && code) {
+      const url = response.url || response.responseURL;
+      if (url && new URL(url, window.location.href).origin === window.location.origin) return value;
+    }
     if (preference === "original") return value;
     if (catalog[value]) return t(value);
     if (!messagePatterns) {
@@ -215,6 +228,14 @@
     for (const [element, source] of staticTexts) if (element.isConnected) element.textContent = t(source);
   }
   function apply(mode) {
+    if (window.PortalTranslationLoader && !window.PortalTranslationLoader.ready(mode)) {
+      const generation = ++switchGeneration;
+      window.PortalTranslationLoader.ensure(mode).then(() => {
+        if (generation === switchGeneration) apply(mode);
+      }).catch(error => console.warn("Portal translation unavailable; displaying original text.", error));
+      return locale();
+    }
+    ++switchGeneration;
     preference = normalize(mode);
     document.documentElement.lang = locale();
     document.documentElement.dataset.portalLanguagePreference = preference;
@@ -234,9 +255,16 @@
   }
   async function set(mode, { reload = true } = {}) {
     const next = normalize(mode);
+    if (!window.PortalTranslationLoader && !preloadedCatalog && next !== "original") {
+      throw new Error("Unable to load translation catalog");
+    }
+    const generation = ++switchGeneration;
+    await window.PortalTranslationLoader?.ensure(next);
+    if (generation !== switchGeneration) return;
     if (window.PortalIdentity?.peek?.()?.username) {
       await window.PortalIdentity.savePreferences({ appearance: { language: next } }, { immediate: true });
     }
+    if (generation !== switchGeneration) return;
     window.PortalI18n.apply(next);
     if (reload) location.reload();
   }

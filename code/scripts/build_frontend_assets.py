@@ -14,6 +14,8 @@ import sys
 import tempfile
 
 from build_portal_translations import OUTPUT, build
+from build_portal_classic_scripts import generated_files
+from portal_translation_bundles import outputs as translation_outputs, prune
 
 CODE = Path(__file__).resolve().parents[1]
 COPY_MAP = Path(__file__).with_name("frontend_asset_copies.json")
@@ -36,7 +38,7 @@ def emit(path: Path, data: bytes, *, check: bool) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def run(*, check: bool, with_paper: bool) -> None:
+def run(*, check: bool, with_paper: bool) -> list[str]:
     outputs = {}
     for item in json.loads(COPY_MAP.read_text(encoding="utf-8")):
         output = CODE / item["output"]
@@ -47,8 +49,12 @@ def run(*, check: bool, with_paper: bool) -> None:
             raise ValueError(f"Vendored asset checksum mismatch: {item['source']}")
         outputs[output] = data
     outputs[OUTPUT] = build().encode("utf-8")
+    outputs.update(translation_outputs(CODE))
+    outputs.update({path: content.encode("utf-8") for path, content in generated_files().items()})
     for path, data in outputs.items():
         emit(path, data, check=check)
+    prune(CODE, outputs, check=check)
+    return sorted(path.relative_to(CODE).as_posix() for path in outputs)
 
 
 if __name__ == "__main__":
@@ -57,6 +63,7 @@ if __name__ == "__main__":
     parser.add_argument("--without-paper", action="store_true", help="Allow a staged distribution without the Paper feature")
     args = parser.parse_args()
     try:
-        run(check=args.check, with_paper=not args.without_paper)
+        outputs = run(check=args.check, with_paper=not args.without_paper)
+        print("TFI_FRONTEND_OUTPUTS=" + json.dumps(outputs))
     except (OSError, ValueError) as error:
         sys.exit(str(error))

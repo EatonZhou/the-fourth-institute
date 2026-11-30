@@ -39,6 +39,7 @@ export default (function () {
   async function loadModule(entry) {
     const declaration = document.getElementById("portalLazyModuleGraphs");
     const files = declaration ? JSON.parse(declaration.textContent)[entry] : null;
+    await window.PortalTranslationLoader?.ensureSources(files || [entry]);
     // Resolve network failures before import(). Browsers retain failed module
     // imports for the life of the document, including failures in descendants.
     if (files) await Promise.all(files.map(prepareModule));

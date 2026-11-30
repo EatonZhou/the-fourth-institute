@@ -3,6 +3,7 @@ const loads = new Map();
 async function importFeature(source) {
   const map = document.getElementById("portalLazyModuleGraphs");
   const graph = map && JSON.parse(map.textContent)[source];
+  await window.PortalTranslationLoader?.ensureSources(graph || [source]);
   // A failed native import stays failed for the life of this page. Check its
   // versioned URLs first so a failed download can be retried on the next open.
   if (graph) {

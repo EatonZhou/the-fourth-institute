@@ -22,11 +22,13 @@ def prepared_snapshot(repo, reference, code_directory='code'):
             source.extractall(root, filter='data')
         code = root / code_directory
         before = {p.relative_to(code) for p in code.rglob('*') if p.is_file()}
-        prepare(code)
-        # A4's outputs are absent from Git. Only newly materialized files are
-        # promoted; no tracked source or unrelated working edit is copied back.
-        generated = sorted(p.relative_to(code) for p in code.rglob('*')
-                           if p.is_file() and p.relative_to(code) not in before)
+        declared = prepare(code)
+        # Classic bridges can still be tracked. Promote the build owner's
+        # declared outputs, plus newly materialized files from older snapshots.
+        # All bytes come from this Git snapshot, never the dirty working tree.
+        generated = sorted(set(declared) | {
+            p.relative_to(code) for p in code.rglob('*')
+            if p.is_file() and p.relative_to(code) not in before})
         yield code, generated
 
 

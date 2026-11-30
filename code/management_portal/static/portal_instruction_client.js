@@ -9,10 +9,10 @@
   const SCHEMA = "tfi.hatg-instruction.v2";
   const ENDPOINT = "/api/instructions/execute";
 
-  function instructionError(body, status) {
+  function instructionError(body, status, response) {
     const error = body && typeof body.error === "object" && body.error ? body.error : {};
     const message = error.message || (typeof body?.error === "string" ? body.error : "") || `指令执行失败（HTTP ${status}）`;
-    return Object.assign(new Error(window.PortalI18n.message(message)), {
+    return Object.assign(new Error(window.PortalI18n.message(message, { response, code: error.code || body?.code })), {
       code: String(error.code || body?.code || "instruction.failed"),
       details: error.details || body?.details || {},
       status,
@@ -152,7 +152,7 @@
       if (response.ok && body?.status === "committed") {
         return body.result ?? {};
       }
-      const error = instructionError(body, response.status);
+      const error = instructionError(body, response.status, response);
       const delay = SAME_KEY_RETRY_DELAYS_MS[attempt];
       if (!call.idempotency_key || !SAME_KEY_RETRY.has(error.code) || delay === undefined || options.signal?.aborted) throw error;
       await waitForRetry(delay, options.signal);
@@ -204,7 +204,7 @@
           if (!response.ok || !response.body) {
             let body = null;
             try { body = await response.json(); } catch (_error) { body = null; }
-            throw instructionError(body, response.status);
+            throw instructionError(body, response.status, response);
           }
           delay = 500;
           const reader = response.body.getReader();
@@ -221,7 +221,7 @@
                 if (last && last.cursor !== undefined && last.cursor !== null) cursor = last.cursor;
                 if (items.length || options.includeEmptyBatches) onBatch(items);
               } else if (name === "end") finished = true;
-              else if (name === "error") failure = instructionError({ error: data }, 200);
+              else if (name === "error") failure = instructionError({ error: data }, 200, response);
             });
           }
           if (failure) throw failure;
@@ -287,7 +287,7 @@
         if (xhr.status < 200 || xhr.status >= 300) {
           let payload = {};
           try { payload = JSON.parse(xhr.responseText || "{}"); } catch (_error) { payload = {}; }
-          reject(instructionError(payload, xhr.status));
+          reject(instructionError(payload, xhr.status, xhr));
           return;
         }
         resolve();

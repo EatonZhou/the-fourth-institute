@@ -97,3 +97,6 @@ def test_english_page_translates_dynamic_ui_without_touching_user_text():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_localization_audit_and_inventory_preserve_authored_sources():
+    script = Path(__file__).resolve().parents[1] / "javascript/i18n_readonly_tools.cjs"
+    subprocess.run(["node", "--test", str(script)], check=True, timeout=60)

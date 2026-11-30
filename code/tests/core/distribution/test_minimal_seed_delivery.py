@@ -99,6 +99,14 @@ def test_real_engineering_package_and_integrity(tmp_path):
         assert not any('/agents/' in n or n.endswith('.pdf') for n in zipped.namelist() if n.startswith('data/'))
         assert 'code/management_portal/distribution/seed_site.py' in zipped.namelist()
         assert 'code/management_portal/static/minimal_installation.js' in zipped.namelist()
+        # A Git-only source tree must ship materialized assets before inventory,
+        # rather than relying on a Web process to repair the installed bundle.
+        copies = json.loads(zipped.read('code/scripts/frontend_asset_copies.json'))
+        assert all('code/' + item['output'] in zipped.namelist() for item in copies)
+        from management_portal.web.script_groups import classic_source
+        for name in ('portal_resident_service',):
+            native = zipped.read(f'code/management_portal/static/{name}.mjs').decode()
+            assert zipped.read(f'code/management_portal/static/{name}.js').decode() == classic_source(native)
     target = bundle / 'data/projects/AI员工/summary.md'
     original = target.read_bytes()
     try:

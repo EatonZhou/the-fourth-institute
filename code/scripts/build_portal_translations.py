@@ -40,12 +40,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    rendered = build()
-    if args.check:
-        if OUTPUT.read_text(encoding="utf-8") != rendered:
-            raise SystemExit("Browser catalog is stale; run scripts/build_portal_translations.py")
-    else:
-        OUTPUT.write_text(rendered, encoding="utf-8")
+    legacy = build()
+    from portal_translation_bundles import outputs, prune
+    from build_frontend_assets import emit
+    generated = {OUTPUT: legacy.encode(), **outputs(ROOT)}
+    for path, content in generated.items():
+        emit(path, content, check=args.check)
+    prune(ROOT, generated, check=args.check)
     print("Portal translation catalog valid")
 
 

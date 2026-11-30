@@ -4,7 +4,6 @@ from __future__ import annotations
 from management_common.feature_contributions import contributions
 
 import json
-import re
 from functools import lru_cache
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
@@ -79,35 +78,56 @@ def catalog() -> dict[str, dict[str, str]]:
     return merge_catalogs(catalog_paths())[0]
 
 
-@lru_cache(maxsize=1)
-def message_patterns():
-    patterns = []
-    for source in catalog():
-        if not re.search(r"\{p\d+\}", source):
-            continue
-        parts = re.split(r"(\{p\d+\})", source)
-        fields = [part[1:-1] for part in parts if re.fullmatch(r"\{p\d+\}", part)]
-        if len(set(fields)) != len(fields):
-            continue
-        pattern = "".join(f"(?P<{part[1:-1]}>.*?)" if re.fullmatch(r"\{p\d+\}", part) else re.escape(part) for part in parts)
-        literal_length = sum(len(part) for part in parts if not re.fullmatch(r"\{p\d+\}", part))
-        if literal_length >= 8:
-            patterns.append((literal_length, source, re.compile(pattern, re.DOTALL)))
-    return sorted(patterns, key=lambda item: item[0], reverse=True)
+# Stable vocabularies: hatg.contracts.ERROR_STATUS and web.http_errors.
+# These codes identify categories, not arbitrary domain diagnostics. Translate
+# their category while retaining the diagnostic verbatim; never parse it to
+# recover parameters. This is the only translator for same-origin envelopes.
+ERROR_LABELS = {
+    "instruction.unknown": ("未知指令", "Unknown instruction"),
+    "instruction.invalid_arguments": ("指令参数无效", "Invalid instruction arguments"),
+    "instruction.forbidden": ("无权执行指令", "Instruction forbidden"),
+    "instruction.not_found": ("指令对象不存在", "Instruction object not found"),
+    "instruction.version_conflict": ("指令版本冲突", "Instruction version conflict"),
+    "instruction.idempotency_conflict": ("指令幂等键冲突", "Instruction idempotency conflict"),
+    "instruction.in_progress": ("指令仍在执行", "Instruction in progress"),
+    "instruction.conflict": ("指令冲突", "Instruction conflict"),
+    "instruction.owner_unavailable": ("指令服务暂不可用", "Instruction service unavailable"),
+    "instruction.projection_pending": ("指令已提交，投影尚待确认", "Instruction committed; projection pending"),
+    "instruction.failed": ("指令失败", "Instruction failed"),
+    "operation.invalid": ("请求无效", "Invalid request"),
+    "operation.unauthenticated": ("需要身份认证", "Authentication required"),
+    "operation.forbidden": ("无访问权限", "Access forbidden"),
+    "operation.not_found": ("请求对象不存在", "Requested object not found"),
+    "operation.method_not_allowed": ("请求方法不允许", "Method not allowed"),
+    "operation.conflict": ("请求冲突", "Request conflict"),
+    "operation.too_large": ("请求过大", "Request too large"),
+    "operation.unprocessable": ("请求无法处理", "Unprocessable request"),
+    "operation.rate_limited": ("请求过于频繁", "Rate limited"),
+    "operation.failed": ("请求失败", "Request failed"),
+    "operation.bad_gateway": ("上游响应异常", "Bad gateway"),
+    "operation.unavailable": ("服务暂不可用", "Service unavailable"),
+    "operation.timeout": ("请求超时", "Request timed out"),
+    "permission.denied": ("无访问权限", "Permission denied"),
+    "resource.unavailable": ("资源服务暂不可用", "Resource service unavailable"),
+    "resource_service_unavailable": ("资源服务暂不可用", "Resource service unavailable"),
+    "git_checkout_required": ("目录不是 Git 检出", "Directory is not a Git checkout"),
+}
 
 
-def translate_message(message: str, locale: str) -> str:
-    if locale == "original":
+def error_message(message: str, code: object, details: object, locale: str) -> str:
+    label = ERROR_LABELS.get(code) if isinstance(code, str) else None
+    if locale not in {"zh-CN", "en"} or label is None:
         return message
-    entry = catalog().get(message)
-    if entry:
-        return entry.get(locale, message)
-    for _length, source, pattern in message_patterns():
-        match = pattern.fullmatch(message)
-        if match:
-            translated = catalog()[source].get(locale, source)
-            return re.sub(r"\{(p\d+)\}", lambda field: match.groupdict().get(field[1], field[0]), translated)
-    return message
+    heading = label[0 if locale == "zh-CN" else 1]
+    # These fields are supplied by socket_rpc and resources.errors respectively.
+    field = {"instruction.owner_unavailable": "owner", "git_checkout_required": "path"}.get(code)
+    value = details.get(field) if field and isinstance(details, dict) else None
+    if isinstance(value, str) and value:
+        heading += f" ({value})"
+    # Direct concatenation: placeholder-like text in body or parameters is data.
+    if not message or message == heading:
+        return heading
+    return heading + (f"：{message}" if locale == "zh-CN" else f": {message}")
 
 
 def localize_error(payload: object, locale: str) -> object:
@@ -118,7 +138,7 @@ def localize_error(payload: object, locale: str) -> object:
         result["error"] = localize_error(result["error"], locale)
     for name in ("error", "message"):
         if isinstance(result.get(name), str):
-            result[name] = translate_message(result[name], locale)
+            result[name] = error_message(result[name], result.get("code"), result.get("details"), locale)
     return result
 
 

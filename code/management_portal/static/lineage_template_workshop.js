@@ -130,7 +130,7 @@ export const LineageTemplateWorkshop = (() => {
           <button type="button" class="portalButton is-compact" data-workshop-info>${esc(t('模板信息'))}</button>
           <button type="button" class="portalButton is-icon" data-workshop-store data-portal-icon="archive" aria-label="${esc(t('模板商店'))}" title="${esc(t('模板商店'))}"></button>
           ${source.kind === 'structure' ? `<button type="button" class="portalButton is-compact" data-workshop-view aria-haspopup="menu" aria-expanded="false" aria-label="${esc(t('视图'))}">
-            <span data-workshop-view-label>${esc(t('图'))}</span><span data-portal-icon="chevron-down" aria-hidden="true"></span></button>
+            <span data-workshop-view-label>${esc(t('视图'))}</span><span data-portal-icon="chevron-down" aria-hidden="true"></span></button>
             <div class="workshopChoiceMenu" popover role="menu" aria-label="${esc(t('视图'))}" data-workshop-view-menu>
               ${[['graph','图'],['list','列表'],['json','JSON']].map(([key,label])=>`<button type="button" class="portalButton is-quiet is-compact" role="menuitemradio" tabindex="-1" data-choice="${key}" aria-checked="${key==='graph'}">${esc(t(label))}</button>`).join('')}
             </div>` : ''}

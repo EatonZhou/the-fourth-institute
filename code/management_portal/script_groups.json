@@ -2,7 +2,6 @@
   "portal-foundation": [
     "/static/portal_state.js",
     "/static/portal_text.js",
-    "/static/portal_translations.js",
     "/static/portal_i18n.js",
     "/static/portal_theme.js"
   ],

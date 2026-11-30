@@ -3,7 +3,6 @@ import "./portal_overlay.js";
 import "./portal_api.js";
 import "./portal_identity.js";
 import "./portal_text.js";
-import "./portal_translations.js";
 import "./portal_i18n.js";
 import "./portal_ui_primitives.js";
 import "./portal_theme.js";

@@ -52,29 +52,21 @@ def test_explicit_language_wins_over_cookie_and_browser_without_changing_account
     assert user_preferences._normalize_portal_user_preferences({"appearance": {"language": "<script>"}})["appearance"]["language"] == "auto"
 
 
-def test_http_error_localization_changes_only_display_fields_and_preserves_placeholders(monkeypatch):
+def test_http_error_localization_changes_only_display_fields_and_preserves_placeholders():
     """HTTP 错误本地化只翻译显示字段并保留占位符，错误码和详情不变"""
-    monkeypatch.setattr(localization, "catalog", lambda: {
-        "Access denied": {"zh-CN": "无访问权限", "en": "Access denied"},
-        "Resource {p0} is unavailable": {"zh-CN": "资源 {p0} 暂不可用", "en": "Resource {p0} is unavailable"},
-    })
-    localization.message_patterns.cache_clear()
     original = {"error": "Resource {p1}</script> is unavailable", "message": "Access denied", "code": "resource.unavailable", "details": {"title": "Access denied"}, "retryable": True, "commit_state": "committed"}
     result = localization.localize_error(original, "zh-CN")
-    assert result["error"] == "资源 {p1}</script> 暂不可用"
-    assert result["message"] == "无访问权限"
+    assert result["error"] == "资源服务暂不可用：Resource {p1}</script> is unavailable"
+    assert result["message"] == "资源服务暂不可用：Access denied"
     assert {key: result[key] for key in ("code", "details", "retryable", "commit_state")} == {key: original[key] for key in ("code", "details", "retryable", "commit_state")}
     assert original["message"] == "Access denied"
     nested = localization.localize_error({"error": {"message": "Access denied", "code": "instruction.forbidden", "details": {"message": "Access denied"}}}, "zh-CN")
-    assert nested["error"]["message"] == "无访问权限"
+    assert nested["error"]["message"] == "无权执行指令：Access denied"
     assert nested["error"]["details"]["message"] == "Access denied"
-    localization.message_patterns.cache_clear()
 
 
-def test_asgi_localizes_chunked_errors_and_leaves_successful_resource_content_untouched(monkeypatch):
+def test_asgi_localizes_chunked_errors_and_leaves_successful_resource_content_untouched():
     """ASGI 中间件翻译分块返回的错误响应并修正长度，成功响应内容保持原样"""
-    monkeypatch.setattr(localization, "catalog", lambda: {"Access denied": {"zh-CN": "无访问权限", "en": "Access denied"}})
-    localization.message_patterns.cache_clear()
     async def exercise(status):
         events = []
         async def application(scope, receive, send):
@@ -90,14 +82,13 @@ def test_asgi_localizes_chunked_errors_and_leaves_successful_resource_content_un
         return events
     failure = asyncio.run(exercise(403))
     body = json.loads(failure[1]["body"])
-    assert body["error"] == "无访问权限"
+    assert body["error"] == "无访问权限：Access denied"
     assert body["details"]["message"] == "Access denied"
     assert dict(failure[0]["headers"])[b"content-length"] == str(len(failure[1]["body"])).encode()
     assert dict(failure[0]["headers"])[b"vary"].startswith(b"Origin,")
     success = asyncio.run(exercise(200))
     assert len(success) == 3
     assert json.loads(b"".join(event.get("body", b"") for event in success))["error"] == "Access denied"
-    localization.message_patterns.cache_clear()
 
 
 def test_feature_catalogs_join_the_core_catalog_only_when_present(monkeypatch, tmp_path):
@@ -136,7 +127,7 @@ def test_original_mode_preserves_mixed_copy_preferences_and_http_bytes():
     preferences = user_preferences._merge_portal_user_preferences({"appearance": {"motion": "reduced"}}, {"appearance": {"language": "original"}})
     assert preferences["appearance"] == {"motion": "reduced", "language": "original"}
     for message in ("Access denied", "无访问权限", "Resource {p1} is unavailable"):
-        assert localization.translate_message(message, "original") == message
+        assert localization.error_message(message, "operation.forbidden", {}, "original") == message
     original = [
         {"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"application/json")]},
         {"type": "http.response.body", "body": b'{"error": "Access denied"}', "more_body": False},

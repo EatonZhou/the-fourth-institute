@@ -81,6 +81,13 @@ def source(tmp_path):
         'OUTPUT=ROOT/"static/translations.js"\n'
         'def build(): return (ROOT/"translations.txt").read_text()\n')
     (root / 'translations.txt').write_text('translation source')
+    (root / 'scripts/portal_translation_bundles.py').write_text(
+        'def outputs(root): return {root/"static/language.js": b"language slice"}\n'
+        'def prune(root, expected, *, check): pass\n')
+    (root / 'scripts/build_portal_classic_scripts.py').write_text(
+        'from pathlib import Path\nROOT=Path(__file__).resolve().parents[1]\n'
+        'def generated_files(): return {ROOT/"static/classic.js": (ROOT/"module.txt").read_text()}\n')
+    (root / 'module.txt').write_text('window.fixturePage = "current module";')
     (root / 'vendor.js').write_bytes(b'vendored input')
     (root / 'scripts/frontend_asset_copies.json').write_text(json.dumps([
         {'source': 'vendor.js', 'output': 'static/generated.js', 'sha256': hashlib.sha256(b'vendored input').hexdigest()},
@@ -105,6 +112,28 @@ def test_real_generator_honors_feature_slice_and_propagates_vendor_failure(sourc
         prepare(source)
 
 
+@pytest.mark.parametrize('with_paper', [False, True])
+def test_tracked_classic_bridge_is_rebuilt_and_promoted(source, tmp_path, with_paper):
+    from scripts.portal_frontend_assets import prepared_snapshot, install_generated
+    # A real selected source checkout, with a stale bridge still tracked.
+    copies = source/'scripts/frontend_asset_copies.json'
+    copies.write_text(json.dumps([json.loads(copies.read_text())[0]]))
+    (source/'config/distribution.json').write_text(json.dumps({'features':['paper'] if with_paper else []}))
+    (source/'static').mkdir(exist_ok=True)
+    (source/'static/classic.js').write_text('window.fixturePage = "stale bridge";')
+    workflow.dev.git(source, 'add', '.')
+    workflow.dev.git(source, 'add', '-f', 'static/classic.js')
+    workflow.dev.git(source, '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'tracked stale bridge')
+    destination = tmp_path/'deployment'
+    with prepared_snapshot(source, 'HEAD', code_directory='.') as snapshot:
+        code, generated = snapshot
+        assert (code/'static/classic.js').read_text() == 'window.fixturePage = "current module";'
+        assert Path('static/classic.js') in generated
+        install_generated(snapshot, destination)
+    assert (destination/'static/classic.js').read_text() == 'window.fixturePage = "current module";'
+    assert (source/'static/classic.js').read_text() == 'window.fixturePage = "stale bridge";'
+
+
 def test_export_inventory_and_installer_include_generated_bytes(source, tmp_path, monkeypatch):
     from tests.support.instance_test_support import select_instance
     select_instance(monkeypatch, tmp_path / 'instance')
@@ -117,6 +146,7 @@ def test_export_inventory_and_installer_include_generated_bytes(source, tmp_path
     rows = {r['path']:r for r in result['inventory']}
     assert rows['code/static/generated.js']['sha256'] == hashlib.sha256(b'vendored input').hexdigest()
     assert rows['code/static/translations.js']['size'] == len(b'translation source')
+    assert rows['code/static/language.js']['size'] == len(b'language slice')
     validate_engineering(destination/'manifest.json')
     assert not (source/'static/generated.js').exists()
     (source/'vendor.js').write_text('corrupt')

@@ -24,7 +24,10 @@
   }
 
   function errorMessage(response, payload) {
-    return window.PortalI18n.message(payload?.error || payload?.message || `HTTP ${response.status}`);
+    const detail = payload?.error;
+    const message = (typeof detail === "string" ? detail : detail?.message)
+      || payload?.message || `HTTP ${response.status}`;
+    return window.PortalI18n.message(message, { response, code: payload?.code || detail?.code });
   }
 
   function bodyOptions(body, headers) {
@@ -205,7 +208,7 @@
     }
     if (!response.ok) {
       const error = new Error(errorMessage(response, payload));
-      error.code = String(payload?.code || "");
+      error.code = String(payload?.code || payload?.error?.code || "");
       error.data = payload && typeof payload === "object" ? payload : {};
       error.status = response.status;
       throw error;

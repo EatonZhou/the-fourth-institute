@@ -8,6 +8,7 @@ import gzip
 import hashlib
 from html import escape, unescape
 import json
+from functools import lru_cache
 import mimetypes
 import re
 import threading
@@ -58,6 +59,11 @@ _MODULE_LOADERS = tuple(
 )
 
 
+@lru_cache(maxsize=2)
+def _translation_asset_scopes(payload: bytes) -> dict[str, str]:
+    return json.loads(payload)['assets']
+
+
 def _version_static_asset_urls(data: bytes) -> bytes:
     # Resolve dependencies from the same bytes retained for versioned requests.
     native_assets: dict[str, Path] = {}
@@ -92,6 +98,13 @@ def _version_static_asset_urls(data: bytes) -> bytes:
         head = re.search(rb"<head\b[^>]*>", document, re.IGNORECASE)
         if head is None:
             return document
+        insertion = head.end()
+        # _serve_bytes supplies the actor's preference before any consumers.
+        # Keep it ahead of the parser-blocking dictionary bootstrap as well.
+        language_bootstrap = re.match(rb'\s*<script>window\.__PORTAL_LANGUAGE__="(?:original|auto|zh-CN|en)";</script>', document[insertion:])
+        if language_bootstrap:
+            insertion += language_bootstrap.end()
+        initial_paths = set(assets)
         roots = {
             match[1].decode()
             for tag in _SCRIPT_TAG_RE.finditer(document)
@@ -158,8 +171,28 @@ def _version_static_asset_urls(data: bytes) -> bytes:
             walk(path, files)
             if files:
                 modules[path] = files
+        needed = initial_paths | set().union(*(modules.get(path, set()) for path in roots))
+        manifest_path = ROOT / 'static/portal_translation_manifest.json'
+        translation_tags = b''
+        try:
+            manifest_bytes, _, _ = _cached_static_payload(manifest_path, gzip_variant=False)
+        except FileNotFoundError:
+            pass
+        else:
+            asset_scopes = _translation_asset_scopes(manifest_bytes)
+            public = bool(needed & {'/static/portal_public_login.mjs', '/static/portal_user_guide.mjs'})
+            # join is still a classic public document.
+            public = public or b'data-portal-public-language' in document
+            scopes = {'public' if public else 'core'}
+            scopes.update(asset_scopes[path] for path in needed if path in asset_scopes)
+            translation_tags = (
+                b'<script src="/static/portal_translation_manifest.js"></script>'
+                b'<script src="/static/portal_translation_loader.js"></script>'
+                + ('<script>window.PortalTranslationLoader?.bootstrap('+json.dumps({'scopes': sorted(scopes)})+');</script>').encode()
+            )
+            translation_tags = _STATIC_HTML_REFERENCE_RE.sub(replace, translation_tags)
         if not modules:
-            return document
+            return document[:insertion] + translation_tags + document[insertion:]
         versions = {path: entry[1] for path, entry in sorted(assets.items())}
         dependencies = set().union(*modules.values())
         imports = {path: path + "?" + urlencode({"portal_v": versions[path]}) for path in sorted(dependencies)}
@@ -172,7 +205,7 @@ def _version_static_asset_urls(data: bytes) -> bytes:
         tags = script("importmap", {"imports": imports})
         tags += script("application/json", versions, ' id="portalStaticAssetVersions"')
         tags += script("application/json", graphs, ' id="portalLazyModuleGraphs"')
-        return document[:head.end()] + tags + document[head.end():]
+        return document[:insertion] + tags + translation_tags + document[insertion:]
 
     document = with_module_versions(_STATIC_HTML_REFERENCE_RE.sub(replace, data))
     if retained:
@@ -318,7 +351,7 @@ def _serve_static_file(
     )
 
 
-_PUBLIC_STATIC_PREFIXES = ("/static/assets/", "/static/vendor/")
+_PUBLIC_STATIC_PREFIXES = ("/static/assets/", "/static/vendor/", "/static/translations/")
 
 _APPLICATION_JS = {
     "portal_projections.js", "projection_host.js", "projection_sdk.js",
@@ -326,6 +359,8 @@ _APPLICATION_JS = {
 }
 
 _PUBLIC_STATIC_PATHS = (
+    '/static/portal_translation_manifest.js',
+    '/static/portal_translation_loader.js',
     '/static/hatg_mailbox_panel.js',
     '/static/template_workshop_surface.js',
     '/static/hatg_graph_model.js',
