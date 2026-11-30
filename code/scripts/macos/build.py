@@ -183,20 +183,7 @@ def update_smoke(argv, destination, instance_root):
     A distinct receipt simulates an older compatible package; the update only
     replaces code and restarts, so the database row must survive unchanged.
     """
-    probe = '''
-import os, pathlib, sys
-platform, root = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-sys.path.insert(0, str(platform / "code"))
-from management_common.instance_manifest import load
-from management_portal.service_runtime import clean_environment
-import psycopg
-with psycopg.connect(clean_environment(load(root))["PORTAL_DATABASE_URL"]) as db:
-    if sys.argv[3] == "create":
-        db.execute("CREATE TABLE public.tfi_desktop_update_probe (value text)")
-        db.execute("INSERT INTO public.tfi_desktop_update_probe VALUES ('local data survives')")
-    else:
-        assert db.execute("SELECT value FROM public.tfi_desktop_update_probe").fetchall() == [("local data survives",)]
-'''
+    probe = '\nimport os, pathlib, sys\nplatform, root = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])\nsys.path.insert(0, str(platform / "code"))\nfrom management_common.instance.manifest import load\nfrom management_portal.service_runtime import clean_environment\nimport psycopg\nwith psycopg.connect(clean_environment(load(root))["PORTAL_DATABASE_URL"]) as db:\n    if sys.argv[3] == "create":\n        db.execute("CREATE TABLE public.tfi_desktop_update_probe (value text)")\n        db.execute("INSERT INTO public.tfi_desktop_update_probe VALUES (\'local data survives\')")\n    else:\n        assert db.execute("SELECT value FROM public.tfi_desktop_update_probe").fetchall() == [("local data survives",)]\n'
     python = destination / "dependencies/python/bin/python3"
     command([python, "-c", probe, destination, instance_root, "create"])
     marker = destination / "macos-package.json"
@@ -274,44 +261,7 @@ assert cbor2.loads(cbor2.dumps({'offline': True})) == {'offline': True}
     # Check GUI and native imports, not merely package metadata.
     command([python, "-c", "import tkinter,ssl,psycopg,cryptography,psutil; r=tkinter.Tk(); r.update(); r.destroy()"], env=env)
     # Exercise the real Darwin ACL API before starting any services.
-    command([python, "-c", """
-from pathlib import Path
-import os, pwd, socket, socketserver, subprocess, tempfile
-from management_common.file_permissions import atomic_write_private_bytes, read_private_bytes, PrivateFileError
-from management_common.service_endpoint import LocalServiceSocketMixin, service_endpoint
-with tempfile.TemporaryDirectory() as tmp:
-    key = Path(tmp).resolve() / 'private/key'
-    atomic_write_private_bytes(key, b'fixture')
-    assert read_private_bytes(key) == b'fixture'
-    owner = pwd.getpwuid(os.geteuid()).pw_name
-    subprocess.run(['/bin/chmod', '+a', f'user:{owner} allow read,write', str(key)], check=True)
-    assert read_private_bytes(key) == b'fixture'
-    # Deny-only entries (including Finder's delete protection) cannot expose data.
-    subprocess.run(['/bin/chmod', '+a', 'group:everyone deny execute', str(key)], check=True)
-    assert read_private_bytes(key) == b'fixture'
-    subprocess.run(['/bin/chmod', '+a', 'everyone allow read', str(key)], check=True)
-    try:
-        read_private_bytes(key)
-    except PrivateFileError:
-        pass
-    else:
-        raise AssertionError('An extended ACL grant was accepted')
-    assert key.read_bytes() == b'fixture'
-    class Server(LocalServiceSocketMixin, socketserver.ThreadingUnixStreamServer):
-        def __init__(self, path):
-            self.endpoint = service_endpoint(path)
-            super().__init__(str(path), socketserver.StreamRequestHandler)
-    with Server(Path(tmp).resolve() / 'rpc.sock') as server:
-        server.socket.setblocking(False)
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-            client.connect(server.server_address)
-            accepted, _ = server.get_request()
-            with accepted:
-                assert os.get_blocking(accepted.fileno())
-                assert not os.get_blocking(server.socket.fileno())
-                client.sendall(b'fixture')
-                assert accepted.recv(7) == b'fixture'
-"""], cwd=payload / "code", env=env)
+    command([python, "-c", "\nfrom pathlib import Path\nimport os, pwd, socket, socketserver, subprocess, tempfile\nfrom management_common.file.permissions import atomic_write_private_bytes, read_private_bytes, PrivateFileError\nfrom management_common.service.endpoint import LocalServiceSocketMixin, service_endpoint\nwith tempfile.TemporaryDirectory() as tmp:\n    key = Path(tmp).resolve() / 'private/key'\n    atomic_write_private_bytes(key, b'fixture')\n    assert read_private_bytes(key) == b'fixture'\n    owner = pwd.getpwuid(os.geteuid()).pw_name\n    subprocess.run(['/bin/chmod', '+a', f'user:{owner} allow read,write', str(key)], check=True)\n    assert read_private_bytes(key) == b'fixture'\n    # Deny-only entries (including Finder's delete protection) cannot expose data.\n    subprocess.run(['/bin/chmod', '+a', 'group:everyone deny execute', str(key)], check=True)\n    assert read_private_bytes(key) == b'fixture'\n    subprocess.run(['/bin/chmod', '+a', 'everyone allow read', str(key)], check=True)\n    try:\n        read_private_bytes(key)\n    except PrivateFileError:\n        pass\n    else:\n        raise AssertionError('An extended ACL grant was accepted')\n    assert key.read_bytes() == b'fixture'\n    class Server(LocalServiceSocketMixin, socketserver.ThreadingUnixStreamServer):\n        def __init__(self, path):\n            self.endpoint = service_endpoint(path)\n            super().__init__(str(path), socketserver.StreamRequestHandler)\n    with Server(Path(tmp).resolve() / 'rpc.sock') as server:\n        server.socket.setblocking(False)\n        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:\n            client.connect(server.server_address)\n            accepted, _ = server.get_request()\n            with accepted:\n                assert os.get_blocking(accepted.fileno())\n                assert not os.get_blocking(server.socket.fileno())\n                client.sendall(b'fixture')\n                assert accepted.recv(7) == b'fixture'\n"], cwd=payload / "code", env=env)
     command([python, payload / "code/scripts/bootstrap_portal", "doctor", "core", "--tools-only",
              "--venv", python.parent.parent, "--json"], env=env)
     bundled = bundle_native_dependencies(repo, payload, cache, target="macos/" + arch)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import hashlib
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 import hmac
 import json
 import os

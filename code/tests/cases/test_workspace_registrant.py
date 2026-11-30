@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 from management_portal.permission_system import personal_ama
 from management_portal.permission_system.facts import Instance, fact_from_record
 from management_portal.resources.service import ResourceService

@@ -1,5 +1,5 @@
 from __future__ import annotations
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 import re
 from contextlib import contextmanager
@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 
-from management_common.principal import actor_principal
-from management_common.instance_locations import current_instance
+from management_common.principal.principal_core import actor_principal
+from management_common.instance.locations import current_instance
 from management_portal.portal_access_control import get_portal_access_store
 from management_portal import project_registry
 
@@ -247,7 +247,7 @@ class _ProjectCreation(Creation):
     def prepare(self, artifacts):
         from .. import project_deletion_effects as effects
         from ..directory_registrations import is_deleted
-        from management_common.resource_lifecycle import LifecycleStore
+        from management_common.resource.lifecycle import LifecycleStore
         with effects.exclusive(self.resource_id):
             self._retire_previous = None
             if is_deleted(self.resource_id):

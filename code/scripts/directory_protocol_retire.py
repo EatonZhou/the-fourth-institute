@@ -16,14 +16,14 @@ def program_roots(instance):
 
 
 def program_dependency(path, instance):
-    from management_common.instance_manifest import overlaps
+    from management_common.instance.manifest import overlaps
     return any(overlaps(path, root) for root in program_roots(instance))
 
 
 def external_owned_directories(connection, instance):
-    from management_common.instance_manifest import AREAS
-    from management_common.portal_database import _database_schema
-    from management_common.instance_locations import located_path
+    from management_common.instance.manifest import AREAS
+    from management_common.portal.database import _database_schema
+    from management_common.instance.locations import located_path
     from management_common.json_columns import json_value
     from management_portal.resources.directory_registrations import COLLECTIONS, locations
     boundaries = [instance.root, *(instance.area(area) for area in AREAS)]
@@ -33,7 +33,7 @@ def external_owned_directories(connection, instance):
         if program_dependency(absolute, instance):
             return
         if not any(absolute.is_relative_to(root) for root in boundaries):
-            from management_common.directory_paths import validate_removal
+            from management_common.directory.paths import validate_removal
             validate_removal(absolute)
             found[str(absolute)] = owner
     workspace = '"' + _database_schema('workspace') + '".workspaces'
@@ -54,11 +54,11 @@ def external_owned_directories(connection, instance):
 
 
 def cleanup_external_owned():
-    from management_common.instance_manifest import current_instance, AREAS
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
-    from management_common.directory_paths import cleanup_path
-    from management_common.directory_retention import enqueue_directory_cleanup
-    from management_common.directory_move_store import DirectoryMoveStore, cancel_owner_moves
+    from management_common.instance.manifest import current_instance, AREAS
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
+    from management_common.directory.paths import cleanup_path
+    from management_common.directory.retention import enqueue_directory_cleanup
+    from management_common.directory.move_store import DirectoryMoveStore, cancel_owner_moves
     from management_portal.resources.creation import finish_instance_creations
     from management_common.owned_path_deletion import OwnedPathDeletionStore
     claim_errors = OwnedPathDeletionStore().recover()

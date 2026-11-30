@@ -9,8 +9,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 
-from management_common.execution_association import current_execution_id
-from management_common.portal_database import portal_database
+from management_common.execution.association import current_execution_id
+from management_common.portal.database import portal_database
 from management_portal.execution.service import get_execution_service
 
 

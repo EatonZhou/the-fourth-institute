@@ -5,10 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from management_common.resource_identity import (
-    ResourceTypeRegistry,
-    get_resource_type_registry,
-)
+from management_common.resource.identity import ResourceTypeRegistry, get_resource_type_registry
 
 from .access import ResourceAccessPolicy
 from .address import AddressParser, ResourceAddress, ResolverRegistry
@@ -491,7 +488,7 @@ class ResourceService:
         """The Workspace registered at ``path``, registering it when new; ``registrant`` is the actor who asked (BindWorkspace)."""
         from .workspace_store import get_workspace_store
         def allocate():
-            from management_common.resource_lifecycle import current_lifecycle
+            from management_common.resource.lifecycle import current_lifecycle
             from .lifecycle_associations import project_root_owner
             owner = project_root_owner(path) if current_lifecycle() else ''
             return self.new_id('workspace', lifecycle_owner=owner) if owner else self.new_id('workspace')

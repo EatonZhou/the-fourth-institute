@@ -17,7 +17,7 @@ from types import ModuleType
 
 import pytest
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal.test_framework.records import RunCoordinator, RunRecords, now_iso
 from management_portal.test_framework.runner_adapters import AdapterResult
 from management_portal.test_framework.tau_campaign import TauCampaignExecutor

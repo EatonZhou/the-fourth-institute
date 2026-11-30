@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from management_common import host_instances
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common import instance_services
 from scripts import tfi_release_install as installer
 from scripts import tfi_release_native_dependencies as native

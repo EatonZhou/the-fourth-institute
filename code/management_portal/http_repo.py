@@ -59,7 +59,7 @@ class RepoHttp:
                 path = str((qs.get('path') or [''])[0])
                 compiler = str((qs.get('compiler') or [''])[0])
                 if action == 'latex-pdf':
-                    from management_common.file_retention import cache_file
+                    from management_common.file.retention import cache_file
                     pdf = repo_workspace_latex.repo_latex_pdf(repo_id, path, compiler=compiler)
                     with cache_file(pdf.parent, group='article', owner_id=repo_id):
                         return http_files._serve_media_file(request, pdf, 'application/pdf')

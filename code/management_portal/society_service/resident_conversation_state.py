@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from management_common.async_questions import visible_message_input_ids
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 from management_common.location_records import located_record
 
 from management_portal.execution.agent_data_store import AgentDataStore

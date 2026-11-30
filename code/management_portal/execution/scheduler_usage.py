@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUS_SQL
-from management_common.database_time import decode_times, instant, iso_time
+from management_common.database.time import decode_times, instant, iso_time
 
 from .contracts import TOKEN_USAGE_KEYS, execution_timestamp, positive_int
 from .scheduler_changes import SchedulerChanges

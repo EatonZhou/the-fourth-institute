@@ -61,7 +61,7 @@ def submitted_execution_id(job: Mapping[str, object]) -> str:
 
 
 def request_actor(job: Mapping[str, object]) -> str:
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
 
     actor = str(job.get("actor") or "").strip()
     if not actor:

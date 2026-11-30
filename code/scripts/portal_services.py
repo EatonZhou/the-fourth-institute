@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 sys.dont_write_bytecode = True
-from management_common.instance_manifest import load
-from management_common.file_lock import lock_stream
-from management_common.service_components import RESTART_COMPONENTS
+from management_common.instance.manifest import load
+from management_common.file.lock import lock_stream
+from management_common.service.components import RESTART_COMPONENTS
 UNSUPPORTED = 'Standalone TFI: use install_tfi_release status/cleanup; source Dev/Release control is unsupported'
 
 @contextmanager

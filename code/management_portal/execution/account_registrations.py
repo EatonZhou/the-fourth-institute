@@ -4,7 +4,7 @@ Scheduler settings and login observations have their own owners. Registration
 contains only identity, initial capacity and non-secret Provider configuration.
 """
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 import re
@@ -124,7 +124,7 @@ def _validate(data):
     if kind == "subscription_login" and "account_dir" not in config:
         raise invalid("订阅账号必须指定 config.account_dir")
     if "account_dir" in config:
-        from management_common.provider_account_paths import canonical_directory
+        from management_common.provider.account_paths import canonical_directory
         try:
             canonical_directory(config["account_dir"])
         except ValueError as exc:
@@ -147,7 +147,7 @@ def new_registration(data):
     _validate_concurrency(data["max_concurrency"])
     config = data.get('config', {})
     if data.get('kind') == 'subscription_login' and isinstance(config, dict) and config.get('account_dir') in (None, ''):
-        from management_common.provider_account_paths import default_account_directory
+        from management_common.provider.account_paths import default_account_directory
         try:
             directory = default_account_directory(data.get('provider'), data.get('account_id'))
         except ValueError as exc:
@@ -159,7 +159,7 @@ def new_registration(data):
 def create_registration(data, actor, *, require_existing=False):
     if require_existing:
         # Validate before defaults and again at the actual filesystem boundary.
-        from management_common.provider_account_paths import canonical_directory
+        from management_common.provider.account_paths import canonical_directory
         config = data.get("config")
         value = config.get("account_dir") if isinstance(config, dict) else None
         try:
@@ -182,7 +182,7 @@ def create_registration(data, actor, *, require_existing=False):
             if c.execute("SELECT 1 FROM registrations WHERE account_id=%s", (data["account_id"],)).fetchone():
                 return None
             _check_relationships(c, data)
-            from management_common.provider_account_paths import prepare_registration_directory
+            from management_common.provider.account_paths import prepare_registration_directory
             try:
                 created = (prepare_registration_directory(data, require_existing=True) if require_existing
                            else prepare_registration_directory(data))
@@ -220,7 +220,7 @@ def update_registration(account_id, changes, expected_version, actor):
         if row["kind"] == "subscription_login":
             if not row["config"].get("account_dir"):
                 raise invalid("订阅登记必须保留 config.account_dir")
-            from management_common.provider_account_paths import registered_home, prepare_registration_directory
+            from management_common.provider.account_paths import registered_home, prepare_registration_directory
             if not registered_home(row).is_dir():
                 raise invalid("账号目录不存在")
             try:

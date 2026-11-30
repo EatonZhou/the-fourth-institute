@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_common.lifetime_execution_lease import execution_lease
 from management_portal.resources.creation import Creation, get_resource_creation
 from management_portal.society_service.creation_intents import CreationIntent
@@ -93,7 +93,7 @@ def test_committed_creation_refused(world, tmp_path):
 @pytest.mark.parametrize('writer', ['active', 'unknown', 'missing'])
 def test_writer_evidence_is_not_fabricated(world, tmp_path, writer):
     creation = allocate(tmp_path)
-    from management_common.process_observation import process_identity
+    from management_common.process.observation import process_identity
     receipt = {'ended': False, 'process': process_identity()} if writer == 'active' else {}
     row = get_resource_creation(RESOURCE)
     if writer == 'missing':
@@ -176,7 +176,7 @@ def test_normal_synchronous_legacy_completion(world, tmp_path):
     'active_writer', 'malformed_writer', 'active_instruction', 'intent_key', 'creation_exclusion', 'other_kind'])
 def test_legacy_completion_refuses_unproven_paths(world, tmp_path, failure):
     from contextlib import nullcontext
-    from management_common.process_observation import process_identity
+    from management_common.process.observation import process_identity
     kernel, original, creation, intent = legacy_allocation(tmp_path)
     if failure in {'interrupted', 'unknown', 'timeout', 'owner_unavailable', 'executing'}:
         error = dict(kernel.store.get(original)['error'])
@@ -250,7 +250,7 @@ def test_legacy_completion_preserves_foreign_inode_and_retries(world, tmp_path):
 
 def test_legacy_proof_cannot_override_surviving_native_child(world, tmp_path):
     import subprocess
-    from management_common.process_runtime import spawn_process
+    from management_common.process.runtime import spawn_process
     _, original, creation, _ = legacy_allocation(tmp_path)
     with execution_lease(creation.key, namespace=creation.db.schema, blocking=False) as acquired:
         assert acquired
@@ -283,7 +283,7 @@ def test_foreign_inode_retained_and_pending_cleanup_retries(world, tmp_path):
 
 def test_surviving_native_child_defers_cleanup(world, tmp_path):
     import subprocess
-    from management_common.process_runtime import spawn_process
+    from management_common.process.runtime import spawn_process
     creation = allocate(tmp_path)
     with execution_lease(creation.key, namespace=creation.db.schema, blocking=False) as held:
         assert held

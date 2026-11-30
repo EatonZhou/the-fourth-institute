@@ -1,6 +1,9 @@
 """Capacity observations and the real read-only Web ISA authorization route.
 
 :importance: P2
+
+
+:module: operations.runtime
 """
 from __future__ import annotations
 
@@ -170,7 +173,7 @@ def test_real_postgresql_snapshot_closes_its_handle(monkeypatch):
     """在真实 PostgreSQL 上读取连接容量后关闭数据库句柄"""
     # conftest selects a separate disposable PostgreSQL server. This verifies
     # the actual pg_stat_activity / PG16 settings query, never the Portal DB.
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
 
     handles = []
 

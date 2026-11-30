@@ -4,8 +4,8 @@
 """
 import pytest
 
-from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
+from management_common.resource.identity import get_resource_type_registry
 from management_portal import isa_client
 from management_portal.hatg.contracts import InstructionError
 from management_portal.test_framework import run_cleanup, tau_fixtures

@@ -5,11 +5,12 @@ import hashlib
 from pathlib import Path
 from typing import Any
 
-from management_common.site_config import portal_project_ids
+from management_common.site.config import portal_project_ids
 from management_portal.resource_index_adapters import _PathsAdapter
 from management_portal.resource_index_records import _timestamp_iso, resource_record
 from management_portal.test_framework.catalog import ROOT
 from management_portal.test_framework.catalog_source import catalog_paths
+from management_common.test_source_paths import case_data_root, tests_root
 
 # Snapshot the loaded projection; later disk edits take effect after reload.
 PROJECTION_CODE_FINGERPRINT = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
@@ -21,8 +22,8 @@ class TestCatalogAdapter(_PathsAdapter):
 
     def __init__(self) -> None:
         # The catalog is built from the test sources (catalog_source).
-        self.cases_root = ROOT / "tests" / "cases"
-        self.roots = (self.cases_root,)
+        self.cases_root = case_data_root(ROOT)
+        self.roots = (tests_root(ROOT),)
 
     def source_paths(self) -> list[Path]:
         return catalog_paths(ROOT)
@@ -37,7 +38,7 @@ class TestCatalogAdapter(_PathsAdapter):
 
         def source_of(item: dict[str, Any]) -> Path:
             implementations = item["implementations"]
-            return self.cases_root.parents[1] / implementations[0]["source"] if implementations else self.cases_root
+            return ROOT / implementations[0]["source"] if implementations else self.cases_root
 
         for case in cases:
             item = case.public()

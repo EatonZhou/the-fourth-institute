@@ -7,8 +7,8 @@ import tempfile
 import threading
 
 from management_common.terminal_status import canonical_status_spelling
-from management_common.file_permissions import atomic_write_private_bytes
-from management_common.provider_turn_artifacts import ToolEditArtifacts
+from management_common.file.permissions import atomic_write_private_bytes
+from management_common.provider.turn_artifacts import ToolEditArtifacts
 from management_portal import antigravity_accounts as accounts
 from management_portal.antigravity_client import AcpError, AcpTransportError, ToolServer
 from management_portal.antigravity_runtime import supported_version

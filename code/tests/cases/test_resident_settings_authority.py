@@ -20,7 +20,7 @@ from management_portal.society_service import (
 from management_portal.society_service.resident_settings_contract import (
     runtime_settings_from_parts, split_runtime_settings, stage_runtime_settings,
 )
-from management_common.postgres_database import PostgresDatabase
+from management_common.postgres.database import PostgresDatabase
 from management_portal.society_service import resident_storage
 from management_portal.society_service import resident_catalog, resident_workspace_domain
 from tests.cases.resident_execution_test_support import resident_record  # noqa: F401 - shared registered Resident fixture

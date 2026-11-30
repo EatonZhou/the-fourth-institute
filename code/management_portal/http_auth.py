@@ -55,7 +55,7 @@ def _get_agent_api_auth(handler: SimpleHTTPRequestHandler, *, scope: str = "") -
         return {"type": "user", "id": username} if username and web_accounts._portal_user_allowed(username) else None
     agent = agent_token_auth.authenticate_bearer_token(token, scope=scope)
     if agent:
-        from management_common.principal import actor_principal
+        from management_common.principal.principal_core import actor_principal
 
         caller = str(agent["agent_id"])
         if actor_principal(caller).kind == "user" and not web_accounts._portal_user_allowed(caller):
@@ -100,7 +100,7 @@ def _principal_route(method, path, handler, group, **options):
                 return
             return http_responses._serve_http_error(request, 401, "Authentication required")
         request._portal_authenticated_actor = actor
-        from management_common.resource_lifecycle import lifecycle_scope
+        from management_common.resource.lifecycle import lifecycle_scope
         try:
             with lifecycle_scope(request.headers.get("X-Portal-Resource-Lifecycle", ""), actor=actor):
                 return handler(request, parsed, actor, *route_arguments)

@@ -13,7 +13,7 @@ import shutil
 import sys
 import threading
 
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_portal import conversation_read_state, presentation_store
 from management_portal.authentication_attempts import AuthenticationAttempts
 from management_portal.portal_access_control import (
@@ -179,7 +179,7 @@ def _verify_session_token(token: str) -> str | None:
 
 
 def _portal_user_allowed(username: str) -> bool:
-    from management_common.principal import validate_user_id
+    from management_common.principal.principal_core import validate_user_id
 
     try:
         actor = validate_user_id(username)

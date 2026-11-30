@@ -18,7 +18,7 @@ SOURCE_ROOT = Path(__file__).resolve().parents[1]
 if str(SOURCE_ROOT) not in sys.path:
     sys.path.insert(0, str(SOURCE_ROOT))
 sys.dont_write_bytecode = True
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 from management_common import code_environment
 from management_common.code_environment import provider_entry
 
@@ -27,7 +27,7 @@ DAEMONS = {"portal-claude-code.service": "claude-code", "portal-kimi-code.servic
 
 def _instance():
     """The selected instance, which must run this code."""
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     instance = load()
     if SOURCE_ROOT.resolve() not in {Path(row['code_root']) for row in instance.deployments.values()}:
         raise ValueError('Provider service code is not registered in this instance')
@@ -49,7 +49,7 @@ def _definition_path(instance, component: str) -> Path:
 
 def installation_service_name(unit: str) -> str:
     """Resolve a logical service through the selected instance's inventory."""
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from management_common.instance_services import unit_name
     return unit_name(load(), unit.removeprefix('portal-').removesuffix('.service'))
 
@@ -133,7 +133,7 @@ def antigravity_account_service(account_id: str, *, action: str) -> dict[str, An
 
 def _account_service(kind: str, account_id: str, *, action: str) -> dict[str, Any]:
     """Control only an account host registered in this instance's inventory."""
-    from management_common.provider_account_paths import validate_identity
+    from management_common.provider.account_paths import validate_identity
     from management_common import instance_services
     component = kind + '@' + validate_identity(account_id)
     if action not in {'start', 'stop', 'remove'}:
@@ -253,7 +253,7 @@ def _codex_component(account_id: str) -> str:
 
 
 def _codex_unit(account_id: str) -> str:
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from management_common.instance_services import unit_name
     return unit_name(load(), _codex_component(account_id))
 
@@ -339,8 +339,8 @@ def remove_codex_instance(account_id: str) -> None:
 
 
 def codex_instance_state(account_id: str) -> dict[str, Any]:
-    from management_common.instance_manifest import load
-    from management_common.provider_account_paths import validate_identity
+    from management_common.instance.manifest import load
+    from management_common.provider.account_paths import validate_identity
     instance = load()
     component = 'codex-app-server@' + validate_identity(account_id)
     if component not in instance.document['services']['components']:

@@ -24,7 +24,7 @@ def directory_execution_users(path, *other_paths, lineage_ids=()):
     This is not a host-process scanner: unknown external processes are outside
     Portal's execution contract and must be stopped by their host owner.
     """
-    from management_common.directory_paths import contains
+    from management_common.directory.paths import contains
     from .script_runs import store as script_store
     paths = (path, *other_paths)
     catalog = resident_catalog.get_catalog()
@@ -218,7 +218,7 @@ def append_conversation_message(
     message: dict[str, Any],
 ) -> dict[str, Any]:
     """Persist one complete message through the conversation stream authority."""
-    from management_common.principal import message_origin
+    from management_common.principal.principal_core import message_origin
 
     message = copy.deepcopy(message)
     if message.get("role") == "agent":

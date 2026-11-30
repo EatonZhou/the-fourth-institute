@@ -62,7 +62,7 @@ def personal_space(username: str) -> str:
 
 def principal_id(value: Any) -> str:
     """The User or Resident ``value`` names, or "" (import scripts and services are not creators)."""
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
 
     text = _text(value)
     if not text:

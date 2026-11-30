@@ -27,7 +27,7 @@ def _http_error_preview(error: urllib.error.HTTPError) -> str:
 
 
 def load_bot_token() -> str:
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     path = load().directory('secrets') / 'telepus_telegram_bot.key'
     try:
         return path.read_text(encoding='utf-8').strip()

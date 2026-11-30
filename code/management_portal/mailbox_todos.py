@@ -1,6 +1,6 @@
 """User-owned Todo resources; the existing table is the sole storage owner."""
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 import hashlib
 import json
@@ -11,8 +11,8 @@ from functools import lru_cache
 from zoneinfo import ZoneInfo
 from management_common.clock import utc_now_iso_auto as _now
 from management_common.domain_database import DomainDatabase
-from management_common.database_time import iso_time
-from management_common.principal import actor_principal, validate_user_id
+from management_common.database.time import iso_time
+from management_common.principal.principal_core import actor_principal, validate_user_id
 from management_portal.resources.errors import ResourceVersionConflict
 
 RESOURCE_TYPE = "mailbox_todo"

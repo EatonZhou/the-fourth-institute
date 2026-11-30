@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal import resources, web_isa
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.watchboards import telepus

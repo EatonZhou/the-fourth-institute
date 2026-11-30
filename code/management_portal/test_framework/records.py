@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from management_common.clock import utc_now_iso_auto as now_iso
-from management_common.directory_retention import enqueue_directory_cleanup
+from management_common.directory.retention import enqueue_directory_cleanup
 from management_portal.execution.activity_redaction import redact_sensitive_text
 from management_portal.business_tasks import process_identity, process_is_alive
 from management_portal.shared_state import atomic_replace_json, exclusive_file_lock
@@ -305,7 +305,7 @@ class RunRecords:
                     raise ValueError(f"TAU 团队清理正在执行，不能删除报告：{run_id}")
             deleted = [dict(records[run_id]) for run_id in normalized]
             deleting = set(normalized)
-            from management_common.directory_cleanup_store import get_directory_cleanup_store
+            from management_common.directory.cleanup_store import get_directory_cleanup_store
             queue = get_directory_cleanup_store()
             with queue.database.transaction() as connection:
                 for run_id in normalized:
@@ -407,7 +407,7 @@ class RunRecords:
         Cleanup intent is durable before removing the index entry. A failed file
         deletion keeps its queue reservation, independently of the Run index.
         """
-        from management_common.directory_cleanup_store import get_directory_cleanup_store
+        from management_common.directory.cleanup_store import get_directory_cleanup_store
         now = now or datetime.now(timezone.utc)
         cutoff = now - timedelta(days=7)
         queue = get_directory_cleanup_store()
@@ -692,7 +692,7 @@ class RunCoordinator:
 
     def remove_orphan_artifacts(self) -> list[str]:
         """Remove evidence whose record is gone; active runs are always retained."""
-        from management_common.directory_cleanup_store import get_directory_cleanup_store
+        from management_common.directory.cleanup_store import get_directory_cleanup_store
         queue = get_directory_cleanup_store()
         removed = []
         with self.records._locked(), queue.database.transaction() as connection:
@@ -756,7 +756,7 @@ class RunCoordinator:
     def delete_reports(self, run_ids: list[str], actor: str) -> dict[str, Any]:
         if not actor:
             raise PermissionError("需要已认证用户")
-        from management_common.directory_cleanup_store import get_directory_cleanup_store
+        from management_common.directory.cleanup_store import get_directory_cleanup_store
         deleted = self.records.delete_many(run_ids, run_root=self.run_root)
         outcomes = get_directory_cleanup_store().run_pending()
         artifact_warnings = [f"运行产物清理失败：{row['owner_id']}（{row['last_error']}）"

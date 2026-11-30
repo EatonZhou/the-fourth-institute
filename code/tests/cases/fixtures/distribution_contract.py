@@ -32,7 +32,7 @@ def populate(dsn):
     import psycopg
     from psycopg.types.json import Jsonb
     from management_portal.distribution.features import SYSTEM
-    from management_common.directory_dependencies import prepare_write
+    from management_common.directory.dependencies import prepare_write
     with psycopg.connect(dsn) as c:
         # Use the current writer contract; guards retain dirty projections until
         # the installer certifies both Resource and Society directory sources.

@@ -11,7 +11,7 @@ from tests.cases.directory_fixture_support import install_directory_owners
 
 
 def test_project_name_can_be_recreated_after_directory_cleanup(tmp_path, monkeypatch):
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     from management_portal import portal_features, project_registry
     from management_portal.resources.directory_registrations import is_deleted
     from management_portal.resources.providers import project
@@ -70,7 +70,7 @@ def test_project_name_can_be_recreated_after_directory_cleanup(tmp_path, monkeyp
 @pytest.fixture
 def project_cycle(tmp_path, monkeypatch):
     from types import SimpleNamespace
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     from management_portal import portal_features, project_registry
     from management_portal.resources import project_deletion_effects as effects
     from management_portal.resources.providers import project
@@ -190,7 +190,7 @@ def test_normal_creation_cannot_reuse_project_tombstone(project_cycle):
 
 
 def test_old_scope_cannot_claim_replacement_and_provenance_survives(project_cycle):
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     c = project_cycle
     store = LifecycleStore()
     old = store.open('old', actor='alice', run_id='old', case_id='case')
@@ -215,7 +215,7 @@ def test_old_scope_cannot_claim_replacement_and_provenance_survives(project_cycl
 
 
 def test_same_open_scope_keeps_ownership_of_recreated_project(project_cycle):
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     c = project_cycle
     store = LifecycleStore()
     scope = store.open('same', actor='alice', run_id='same', case_id='case')
@@ -260,7 +260,7 @@ def test_running_old_effects_finish_before_new_creation(project_cycle, monkeypat
 
 
 def test_legacy_project_without_creation_journal_can_be_recreated(project_cycle):
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.resources.creation import get_resource_creation
     c = project_cycle
     c.create()

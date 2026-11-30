@@ -8,7 +8,7 @@ from uuid import uuid4
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 
 class RegistrationEvidenceMissing(KeyError):
@@ -130,7 +130,7 @@ class ResourceRegistrationStore:
 
     @staticmethod
     def _validate(row, fingerprint):
-        from management_common.resource_lifecycle import current_lifecycle
+        from management_common.resource.lifecycle import current_lifecycle
         if row['fingerprint'] != fingerprint:
             raise ValueError('Registration operation ID was already used with different arguments')
         if row['deleted']:
@@ -149,7 +149,7 @@ class ResourceRegistrationStore:
     ) -> tuple[str, bool]:
         fingerprint = self._fingerprint(resource_type, payload, actor=actor)
         operation_id = hashlib.sha256((actor + '\0' + (operation_id or uuid4().hex)).encode()).hexdigest()
-        from management_common.resource_lifecycle import current_lifecycle
+        from management_common.resource.lifecycle import current_lifecycle
         with self._database.connect() as connection:
             connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || %s,0))',
                                (':resource-registration:' + operation_id,))
@@ -177,7 +177,7 @@ class ResourceRegistrationStore:
         Directory creators already enlist this allocation in their owner
         transaction. The conflict-safe insertion here does not transfer it.
         """
-        from management_common.resource_lifecycle import LifecycleStore
+        from management_common.resource.lifecycle import LifecycleStore
         lifecycle = LifecycleStore()
         table = f'"{self._database.schema}".resource_registration_operations'
         with nullcontext(connection) if connection is not None else self._database.connect() as conn:

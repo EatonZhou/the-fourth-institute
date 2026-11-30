@@ -2,7 +2,7 @@
 import os
 
 from management_common.code_environment import provider_entry
-from management_common.instance_manifest import current_instance
+from management_common.instance.manifest import current_instance
 
 MARKER = "PORTAL_SESSION_CONTROLS"
 ENTRIES = {

@@ -11,8 +11,8 @@ from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.location_records import located_record
-from management_common.portal_database import _database_schema
-from management_common.postgres_database import PostgresConnection
+from management_common.portal.database import _database_schema
+from management_common.postgres.database import PostgresConnection
 
 from .submission_identity import SubmissionIdentity
 

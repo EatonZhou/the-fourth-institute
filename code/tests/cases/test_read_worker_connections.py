@@ -10,7 +10,7 @@ from threading import Event
 
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 
 def test_projection_and_service_pool_lifetimes_do_not_alias(monkeypatch):

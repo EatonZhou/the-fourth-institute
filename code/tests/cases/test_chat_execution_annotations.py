@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 from psycopg import OperationalError
 
-from management_common.postgres_database import PostgresConnection
+from management_common.postgres.database import PostgresConnection
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.society_service.resident_conversation_records import (
     immutable_message_fields,

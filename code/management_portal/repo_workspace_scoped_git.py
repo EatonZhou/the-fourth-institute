@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any, Iterable
 
-from management_common.site_config import read_site_config
+from management_common.site.config import read_site_config
 from management_common.text_values import stripped_text
 from management_portal.repo_workspace_checkout import (
     RepoWorkspaceConflict, _repo_lock, _safe_relative_path, _target,

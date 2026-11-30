@@ -25,7 +25,7 @@ class ResidentContextWorker:
     def __init__(self, context: ResidentContext | None = None, *, holder: str = "") -> None:
         self._context = context
         if not holder:
-            from management_common.instance_manifest import load
+            from management_common.instance.manifest import load
             holder = f"{load().name}:{socket.gethostname()}:{os.getpid()}"
         self.holder = holder
         self._stop = threading.Event()

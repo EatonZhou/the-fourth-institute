@@ -646,7 +646,7 @@ def _known(scheme, store: Store, tree: str, node: str, connection) -> bool:
     if store.paths(tree, [node], connection):
         return True
     if tree == "P":
-        from management_common.principal import actor_principal
+        from management_common.principal.principal_core import actor_principal
 
         try:
             return actor_principal(node).kind in {"user", "resident"}

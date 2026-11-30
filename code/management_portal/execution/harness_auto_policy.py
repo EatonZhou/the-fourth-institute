@@ -11,11 +11,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
-from management_common.database import DatabaseError
+from management_common.database.database_core import DatabaseError
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
-from management_common.portal_database import portal_database
-from management_common.database_time import instant
+from management_common.portal.database import portal_database
+from management_common.database.time import instant
 
 from .harness import capabilities_of, controlled_policy_overrides
 from .harness_auto_selection import PlanInputs, select_features

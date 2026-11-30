@@ -14,8 +14,8 @@ import pytest
 
 pytestmark = pytest.mark.usefixtures('directory_owners')
 
-from management_common.directory_move_store import DirectoryMoveStore
-from management_common.operation_errors import OperationError
+from management_common.directory.move_store import DirectoryMoveStore
+from management_common.operation.errors import OperationError
 from tests.cases.workspace_unregistration_test_support import workspace
 from tests.cases.workspace_rename_test_support import workspace as resource_workspace, WID
 
@@ -84,7 +84,7 @@ def test_fixed_operation_retry_reports_original_state_without_mutation(workspace
         if phase == 'completed':
             mover.finish(operation, dependencies=lambda *_: None)
         elif phase == 'cancelled':
-            from management_common.directory_move_store import cancel_owner_moves
+            from management_common.directory.move_store import cancel_owner_moves
             mover.database.write(lambda c: cancel_owner_moves(c, 'owner'))
     with pytest.raises(OperationError) as error:
         prepare(DirectoryMoveStore(), workspace.root, target, operation_id=operation)
@@ -234,7 +234,7 @@ def test_operation_id_cannot_be_reused_for_different_arguments(workspace, argume
 
 @pytest.mark.usefixtures("directory_owners")
 def test_deleted_owner_still_cleans_old_copy_after_dependency_failure(workspace, monkeypatch):
-    from management_common.directory_move_store import cancel_owner_moves
+    from management_common.directory.move_store import cancel_owner_moves
     from management_portal.directory_move_owner import relocate_nested
     cross_device(monkeypatch, workspace.root)
     mover = DirectoryMoveStore()
@@ -256,7 +256,7 @@ def test_invalid_filename_rejected_before_file_effects(workspace, target):
 
 
 def test_case_only_move_rejection_preserves_source_on_insensitive_filesystem(workspace, monkeypatch):
-    from management_common import directory_paths
+    from management_common.directory import paths as directory_paths
     monkeypatch.setattr(directory_paths, '_directory_case_sensitive', lambda _: False)
     target = workspace.root.with_name(workspace.root.name.upper())
     (workspace.root / 'keep').write_text('source')
@@ -295,7 +295,7 @@ def test_recovery_preserves_unowned_staging_entry(workspace, monkeypatch):
     with pytest.raises(FileExistsError):
         prepare(mover, workspace.root, target, operation_id='stage-race')
     outcome, = DirectoryMoveStore().recover(dependencies=lambda *_: None)
-    from management_common.directory_paths import cleanup_path
+    from management_common.directory.paths import cleanup_path
     stage = cleanup_path(outcome['staging'])
     assert outcome['phase'] == 'aborted' and 'ownership' in outcome['last_error']
     assert (stage / 'host-file').read_text() == 'host'

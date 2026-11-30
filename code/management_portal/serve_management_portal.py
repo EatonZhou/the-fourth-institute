@@ -498,7 +498,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         try:
-            from management_common.resource_lifecycle import lifecycle_scope
+            from management_common.resource.lifecycle import lifecycle_scope
 
             with lifecycle_scope(self.headers.get("X-Portal-Resource-Lifecycle", ""),
                                  actor=http_auth._get_session_username(self) or ""):

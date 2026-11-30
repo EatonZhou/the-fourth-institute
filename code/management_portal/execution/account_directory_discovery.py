@@ -15,7 +15,7 @@ from pathlib import Path
 import stat
 import string
 
-from management_common.provider_account_paths import canonical_directory
+from management_common.provider.account_paths import canonical_directory
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
 
 

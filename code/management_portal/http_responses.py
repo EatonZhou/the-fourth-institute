@@ -8,7 +8,7 @@ import json
 from http.server import SimpleHTTPRequestHandler
 from urllib.parse import unquote
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal.http_errors import (
     exception_http_error,
     instruction_error_payload as _hatg_instruction_error_payload,

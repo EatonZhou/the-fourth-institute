@@ -257,23 +257,7 @@ def test_pytest_process_removes_its_database_temp_root_contracts(tmp_path, subte
         assert rejected.returncode != 0
         assert 'points at the Portal database server' in rejected.stderr
         assert not list(temp_root.glob('tfi-portal-pytest-*'))
-        bootstrap = '''
-import json, os, sys
-from pathlib import Path
-import pytest
-class CheckIsolatedSite:
-    def pytest_sessionstart(self, session):
-        from management_common.instance_manifest import load
-        from management_portal.test_framework.compatibility import test_actor
-        instance = load()
-        assert instance.root != Path(os.environ['TEST_DEPLOYMENT_ROOT'])
-        assert instance.root.name.startswith('tfi-portal-pytest-')
-        assert instance.site_settings() == {}
-        assert set(instance.document['dependencies']['postgres']) == {'bin', 'lib', 'share'}
-        assert Path(instance.document['dependencies']['postgres']['bin']).is_dir()
-        assert test_actor() == 'test-actor'
-sys.exit(pytest.main(['-q', 'tests/cases/test_permission_engine.py::test_default_scheme_places_objects_by_owner'], plugins=[CheckIsolatedSite()]))
-'''
+        bootstrap = "\nimport json, os, sys\nfrom pathlib import Path\nimport pytest\nclass CheckIsolatedSite:\n    def pytest_sessionstart(self, session):\n        from management_common.instance.manifest import load\n        from management_portal.test_framework.compatibility import test_actor\n        instance = load()\n        assert instance.root != Path(os.environ['TEST_DEPLOYMENT_ROOT'])\n        assert instance.root.name.startswith('tfi-portal-pytest-')\n        assert instance.site_settings() == {}\n        assert set(instance.document['dependencies']['postgres']) == {'bin', 'lib', 'share'}\n        assert Path(instance.document['dependencies']['postgres']['bin']).is_dir()\n        assert test_actor() == 'test-actor'\nsys.exit(pytest.main(['-q', 'tests/cases/test_permission_engine.py::test_default_scheme_places_objects_by_owner'], plugins=[CheckIsolatedSite()]))\n"
         completed = subprocess.run([sys.executable, '-c', bootstrap], cwd=ROOT,
                                    env={**environment, 'TEST_DEPLOYMENT_ROOT': str(deployment)},
                                    text=True, capture_output=True, check=False)
@@ -1206,7 +1190,7 @@ def test_executor_unit_gets_the_service_environment_only_for_a_campaign(tmp_path
     # Secrets never reach a command line; the unit reads the database URL itself.
     assert "fixture-database-secret" not in " ".join(campaign + local)
     assert "fixture-token-secret" not in " ".join(campaign + local)
-    from management_common.postgres_configuration import postgres_env_file
+    from management_common.postgres.configuration import postgres_env_file
     assert f"--property=EnvironmentFile={postgres_env_file()}" in campaign
     assert {
         "--setenv=PORTAL_PROCESS_COMPONENT=",
@@ -1965,7 +1949,7 @@ def test_agent_use_adapter_invokes_resident_and_preserves_reviewable_result(
         from management_portal.resident_handoff import run_resident_turn
         inspect.signature(run_resident_turn).bind(**kwargs)
         captured.update(kwargs)
-        from management_common.instance_locations import current_instance
+        from management_common.instance.locations import current_instance
         assert kwargs['cwd'] == str(current_instance().code_root())
         context = json.loads((run_dir / 'run-context.json').read_text())
         assert Path(context['fixture_dir']).is_relative_to(current_instance().area('features'))

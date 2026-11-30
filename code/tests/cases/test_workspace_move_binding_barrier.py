@@ -8,8 +8,8 @@ This regression remains red until the binding owner supplies that guarantee.
 import pytest
 import psycopg
 
-from management_common.directory_dependencies import prepare_write
-from management_common.directory_move_store import DirectoryMoveStore
+from management_common.directory.dependencies import prepare_write
+from management_common.directory.move_store import DirectoryMoveStore
 from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.society_service.state_store import get_lineage_data_store
 from management_portal.society_service import workspace_dependencies

@@ -12,13 +12,13 @@ from typing import Iterable
 
 from management_common.text_values import stripped_text
 from management_common.clock import utc_now_offset_micros as now
-from management_common.portal_database import portal_database, _database_schema, portal_database_url
-from management_common.resource_identity import get_resource_type_registry
-from management_common.database_time import decode_times
-from management_common.instance_locations import located_path, stored_location
-from management_common.instance_manifest import AREAS
-from management_common.directory_cleanup_store import get_directory_cleanup_store
-from management_common.directory_paths import location_key
+from management_common.portal.database import portal_database, _database_schema, portal_database_url
+from management_common.resource.identity import get_resource_type_registry
+from management_common.database.time import decode_times
+from management_common.instance.locations import located_path, stored_location
+from management_common.instance.manifest import AREAS
+from management_common.directory.cleanup_store import get_directory_cleanup_store
+from management_common.directory.paths import location_key
 
 from .errors import ResourceVersionConflict
 
@@ -71,7 +71,7 @@ def registrant_fields(actor: object) -> tuple[str, str]:
 
 
 def refresh_directory_dependency(connection, workspace_id):
-    from management_common import directory_dependencies as deps
+    from management_common.directory import dependencies as deps
     if not deps.installed(connection):
         return
     table = '"' + _database_schema('workspace') + '".workspaces'
@@ -143,7 +143,7 @@ class WorkspaceStore:
         )""")
         connection.execute(f"CREATE UNIQUE INDEX workspaces_live_path_idx "
                            f"ON {self.table}(path) WHERE deleted_at IS NULL")
-        from management_common.directory_dependencies import guard_new_table
+        from management_common.directory.dependencies import guard_new_table
         guard_new_table(connection, table=self.table, kind='workspace', key='workspace_id',
                         watched=['path', 'owner_id', 'deleted_at'], condition='NEW.deleted_at IS NULL')
         self._initialize_registrants(connection)
@@ -197,7 +197,7 @@ class WorkspaceStore:
                 if observed['path'] == path:
                     return workspace_id
             self.cleanup.lock(conn)
-            from management_common.directory_dependencies import prepare_write
+            from management_common.directory.dependencies import prepare_write
             prepare_write(conn)
             # The partial path index arbitrates concurrent registration, while
             # the row lock prevents a stale save from reviving a deletion.
@@ -227,7 +227,7 @@ class WorkspaceStore:
     def _insert(self, connection, workspace_id, absolute, stored, *, title="", owner_id=None,
                 operation_id=None, child_of_operation=False, registrant=""):
         """Insert after the caller's locked identity and location decision."""
-        from management_common.directory_dependencies import prepare_write
+        from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
         self.cleanup.assert_available(absolute, connection=connection, operation_id=operation_id)
         timestamp = now()
@@ -288,7 +288,7 @@ class WorkspaceStore:
         if not owner_id:
             raise ValueError('Workspace directory owner is required')
         self.cleanup.lock(connection)
-        from management_common.directory_dependencies import prepare_write
+        from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
         self.require_owner(workspace_id, expected_version=expected_version,
             expected_owner=expected_owner, expected_path=expected_path, connection=connection)
@@ -395,7 +395,7 @@ class WorkspaceStore:
         return self.database.write(write)
 
     def mark_deleted(self, workspace_id, *, deleted_at, deleted_by, connection):
-        from management_common.directory_dependencies import prepare_write
+        from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
         connection.execute(f"UPDATE {self.table} SET deleted_at=%s,deleted_by=%s,"
                            "updated_at=GREATEST(%s::timestamptz, updated_at + interval '1 microsecond') "

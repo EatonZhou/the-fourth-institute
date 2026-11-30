@@ -6,9 +6,9 @@ shared content hashes. Losing the last protected reference starts seven days.
 import json
 from datetime import timedelta
 
-from management_common.directory_retention import RetentionStore, utc_now
-from management_common.directory_paths import cleanup_location, cleanup_path
-from management_common.portal_database import _database_schema
+from management_common.directory.retention import RetentionStore, utc_now
+from management_common.directory.paths import cleanup_location, cleanup_path
+from management_common.portal.database import _database_schema
 
 
 def reconcile(connection, *, now=None, deleted_hashes=()):

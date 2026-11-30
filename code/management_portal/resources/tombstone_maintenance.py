@@ -14,8 +14,8 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from management_common.portal_database import portal_database
-from management_common.file_permissions import set_created_file_permissions
+from management_common.portal.database import portal_database
+from management_common.file.permissions import set_created_file_permissions
 from . import registry_store
 from .collaboration_registry import CollaborationDescriptorStore
 from .domain_projection_evidence import SOURCE_COLLECTION, EVIDENCE_COLLECTION

@@ -23,7 +23,7 @@ NODE_HELPER = Path(__file__).resolve().parents[2] / 'management_common/local_ipc
 
 def test_tcp_directory_creation_with_windows_acl_policy(tmp_path, monkeypatch):
     """Model inherited Windows grants at the filesystem boundary, with real TCP."""
-    from management_common import local_ipc as ipc, file_permissions as private
+    from management_common import local_ipc as ipc; from management_common.file import permissions as private
     endpoint = tmp_path / 'ipc' / 'resource.json'
     sid = 'S-1-5-21-1-2-3-1001'
     owner_only = [(0, 0, 0x1F01FF, sid)]

@@ -40,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     change.add_argument("--reason")
     args = parser.parse_args(argv)
 
-    from management_common.postgres_configuration import host_database_url
+    from management_common.postgres.configuration import host_database_url
     from management_portal.society_service import application_target_configuration as configuration
 
     host_database_url()

@@ -1,7 +1,7 @@
 """Stable Knowledge identity lock shared by edits, deletion and relocation."""
 from contextlib import contextmanager
 
-from management_common.instance_manifest import current_instance
+from management_common.instance.manifest import current_instance
 from .locking import resource_mutation_lock
 
 

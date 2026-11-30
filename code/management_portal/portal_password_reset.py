@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import quote, urlparse
 
 from .identity_store import IdentityState
-from management_common.site_config import site_name
+from management_common.site.config import site_name
 from .portal_session_auth import authentication_setting
 
 LOGGER = logging.getLogger(__name__)

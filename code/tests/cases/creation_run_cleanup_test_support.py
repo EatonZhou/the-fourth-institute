@@ -1,6 +1,6 @@
 """Shared test fixtures for creation run cleanup."""
 
-from management_common.resource_lifecycle import LifecycleStore
+from management_common.resource.lifecycle import LifecycleStore
 from management_portal.resources.creation import Creation
 
 

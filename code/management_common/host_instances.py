@@ -8,8 +8,8 @@ from pathlib import Path
 import sys
 import tempfile
 
-from .file_lock import lock_stream, try_lock_descriptor, try_named_lock
-from .instance_manifest import AREAS, InstanceManifest, absolute_path, load, overlaps
+from .file.lock import lock_stream, try_lock_descriptor, try_named_lock
+from .instance.manifest import AREAS, InstanceManifest, absolute_path, load, overlaps
 
 
 def user_home() -> Path:
@@ -44,7 +44,7 @@ def operation_lock(root: Path, name: str):
 
 
 def default_root(name: str) -> Path:
-    from .instance_manifest import _NAME
+    from .instance.manifest import _NAME
     if not isinstance(name, str) or not _NAME.fullmatch(name):
         raise ValueError("Invalid instance name")
     home = user_home()
@@ -62,7 +62,7 @@ def default_root(name: str) -> Path:
 
 
 def read_registry() -> dict[str, str]:
-    from .instance_manifest import _NAME
+    from .instance.manifest import _NAME
     source = registry_path()
     if source.is_symlink():
         raise ValueError("Instance registry cannot be a symbolic link")
@@ -159,7 +159,7 @@ def _write(source: Path, registry: dict[str, str]) -> None:
 
 
 def register(instance: InstanceManifest) -> None:
-    from .instance_manifest import validate
+    from .instance.manifest import validate
     instance = validate(instance.root, instance.document)
     with _locked_registry() as source:
         registry = read_registry()
@@ -197,7 +197,7 @@ def relocate_registration(previous: InstanceManifest, updated: InstanceManifest)
 def replace_manifest(instance: InstanceManifest, *, expected: dict) -> None:
     """Commit an edited manifest while holding the host's allocation lock."""
     from .configuration_files import atomic_json
-    from .instance_manifest import validate
+    from .instance.manifest import validate
     instance = validate(instance.root, instance.document)
     descriptor = os.open(instance.root / '.configuration.lock', os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     with os.fdopen(descriptor, 'r+b') as stream, lock_stream(stream), _locked_registry():
@@ -220,7 +220,7 @@ def add_service_component(root: Path, component: str, *, program: dict | None = 
     """
     from copy import deepcopy
     from .configuration_files import atomic_json
-    from .instance_manifest import validate
+    from .instance.manifest import validate
     if listener is not None and listener_bind is not None:
         raise ValueError('Choose an explicit listener or an allocated listener bind')
     root = Path(root)

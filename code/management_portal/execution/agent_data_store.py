@@ -11,7 +11,7 @@ from typing import Any
 
 from management_common.json_columns import json_text
 from management_common.clock import utc_now_iso_millis as utc_now
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 
 

@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from management_common.site_config import read_site_config
+from management_common.site.config import read_site_config
 from management_common.text_values import stripped_text
 from management_portal import resource_identity_backend
 from management_portal.repo_workspace_checkout import RepoWorkspaceConflict, _checkout, _repo_lock

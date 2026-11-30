@@ -294,8 +294,8 @@ def _relay_message(facade_id: str, message_id: str, member_id: str, actor: str,
     # facade link/receipt commit. Revalidate the exact original identity before
     # closing the link; current quota or preferences cannot unaccept a copy.
 
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
     envelope = {"role": "user", "message_id": delivered_id, "content_parts": message["content_parts"]}
     with operation_identity_scope(OperationIdentity.for_actor(str(message["author_id"]), initiated_by=actor)):
         candidate = resident_domain_port.preflight_resident_input(
@@ -308,8 +308,8 @@ def _relay_message(facade_id: str, message_id: str, member_id: str, actor: str,
     family_continuation.decide(facade, message, continue_previous)
     # The platform validates the original delegation before restoring its
     # sender. Review messages, separately, speak as the facade.
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
 
     pending_notices = []
 

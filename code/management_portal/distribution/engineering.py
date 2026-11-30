@@ -259,7 +259,7 @@ def generate(*, source_root, destination, snapshot, resolved, database_sql, sour
                 if not declaration.name.startswith("_") and declaration.stem not in resolved["resource_types"]:
                     declaration.unlink()
         if (resource_types / '_registry.json').is_file():
-            from management_common.resource_identity import ResourceTypeRegistry
+            from management_common.resource.identity import ResourceTypeRegistry
             ResourceTypeRegistry(resource_types).declarations
         from .permissions import adapt_builtin_schemes
         permission_validation = adapt_builtin_schemes(code)

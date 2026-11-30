@@ -31,8 +31,8 @@ def test_handoff_copy_owner_is_frozen_and_retry_cannot_transfer(tmp_path):
 
 @pytest.mark.usefixtures('directory_owners')
 def test_lineage_copy_retirement_preserves_independent_nested_workspace(lineage_store, tmp_path):
-    from management_common import directory_dependencies as deps
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory import dependencies as deps
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     from management_portal.resources.workspace_store import get_workspace_store
     from management_portal.society_service import lineage_handoffs, lineage_lifecycle, lineage_resident_workspaces
     from tests.cases.handoff_directory_creation_test_support import draft

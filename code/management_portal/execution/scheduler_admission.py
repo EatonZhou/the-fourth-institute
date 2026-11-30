@@ -5,7 +5,7 @@ import time
 from collections import defaultdict, deque
 from typing import Any
 
-from management_common.database_time import epoch_seconds, instant
+from management_common.database.time import epoch_seconds, instant
 
 from .contracts import execution_timestamp
 from .scheduler_capacity import (

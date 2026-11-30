@@ -5,8 +5,8 @@
 """
 import pytest
 
-from management_common.directory_cleanup_store import get_directory_cleanup_store
-from management_common.instance_manifest import current_instance
+from management_common.directory.cleanup_store import get_directory_cleanup_store
+from management_common.instance.manifest import current_instance
 from management_portal.society_service.resident_workspace_deletion import delete_workspaces, remove_deleted_folder
 from tests.cases.workspace_unregistration_test_support import workspace
 from tests.cases.workspace_rename_test_support import workspace as resource_workspace
@@ -147,7 +147,7 @@ def test_project_queue_failure_rolls_back_children_without_publishing_tombstones
         'directory': {'owner_id': 'project_test'}}]})
     published = []
     monkeypatch.setattr(ResidentResourceProjectionWorker, 'confirm_tombstone', lambda self, rid: published.append(rid))
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
     enqueue = DirectoryCleanupStore.enqueue
     def fail_project(self, path, **kwargs):
         if kwargs['owner_id'] == 'project_test':

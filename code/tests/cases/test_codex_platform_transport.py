@@ -1,4 +1,7 @@
-"""Native-service lifecycle and Codex's authenticated WebSocket wire contract."""
+"""Native-service lifecycle and Codex's authenticated WebSocket wire contract.
+
+:module: platform.core
+"""
 import json
 from pathlib import Path
 import sys
@@ -7,7 +10,7 @@ import time
 
 import pytest
 
-from management_common.file_permissions import atomic_write_private_bytes
+from management_common.file.permissions import atomic_write_private_bytes
 from management_portal import codex_app_server_host as host
 
 
@@ -122,7 +125,7 @@ def test_normal_stop_removes_owned_endpoint(tmp_path, fake_codex):
 
 @pytest.mark.parametrize("saved", [None, {}, {"HTTPS_PROXY": "http://127.0.0.1:8888"}])
 def test_native_host_ignores_application_proxies_at_startup(tmp_path, fake_codex, monkeypatch, saved):
-    from management_common import portal_network
+    from management_common.portal import network as portal_network
     monkeypatch.setenv("HTTPS_PROXY", "http://stale.invalid:1")
     inherited = {"HTTPS_PROXY": "http://127.0.0.1:9999"}
     monkeypatch.setattr(portal_network, "saved_proxy_environment", lambda: saved)

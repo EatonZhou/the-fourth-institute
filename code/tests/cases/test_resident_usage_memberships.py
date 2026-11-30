@@ -9,7 +9,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from management_common.postgres_database import PostgresConnection
+from management_common.postgres.database import PostgresConnection
 from management_portal.society_service import business_fact_views as facts, lineage_data_residents, resource_client
 from tests.cases.database_test_support import guard_queries
 from tests.cases.canonical_resource_facts_test_support import canonical, R, L

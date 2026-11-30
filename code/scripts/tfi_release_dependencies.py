@@ -11,10 +11,10 @@ from pathlib import Path
 import sys
 
 from management_common.code_environment import dependencies_directory, environment_directory
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 from management_common.installation_progress import relay_log_progress, report
 from management_common.native_output import run_utf8_capture
-from management_common.process_runtime import run_process
+from management_common.process.runtime import run_process
 from management_common.release_dependencies import STARTUP_PROFILES
 
 

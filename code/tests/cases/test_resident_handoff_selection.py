@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from management_common.resident_handoff_cards import cards, projection, selection_id, selection_part, prompt_context
-from management_common.principal import message_origin
+from management_common.principal.principal_core import message_origin
 from management_common.async_questions import visible_message_input_ids
 from management_portal.society_service import (
     resident_handoff_selection, resident_conversation_stream, resident_protocol,

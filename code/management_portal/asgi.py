@@ -491,7 +491,7 @@ async def instruction_execute(request: Request):
     try:
         payload = await request.json()
         call = InstructionCall.from_payload(payload)
-        from management_common.principal import actor_principal
+        from management_common.principal.principal_core import actor_principal
         execution_id = _execution_id(request, entry) if actor_principal(caller).kind == "resident" else ""
         context = InstructionContext(
             caller=caller, entry=entry, execution_id=execution_id,

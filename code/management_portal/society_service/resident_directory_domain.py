@@ -25,8 +25,8 @@ from .resident_access import (
     resident_visible_to_actor as _resident_visible_to_actor,
 )
 from management_common.actor_identity import canonical_actor_id
-from management_common.database_time import instant
-from management_portal.execution.accounts import shared_account_configuration
+from management_common.database.time import instant
+from management_portal.execution.accounts import DefaultAccountUnavailable, shared_account_configuration
 from management_portal.portal_access_control import is_active_user_or_resident
 from pathlib import Path
 from typing import Any, Iterable, Mapping
@@ -123,10 +123,15 @@ def _engaged_conversation_records(
                 )
                 if record.get(key) not in (None, "", [], {})
             })
-            summaries[-1]["account_id"] = resident_backend.account_id(
-                record,
-                binding=bindings.get(resident_backend.execution_binding_id(record), {}),
-            )
+            try:
+                account_id = resident_backend.account_id(
+                    record,
+                    binding=bindings.get(resident_backend.execution_binding_id(record), {}),
+                )
+            except DefaultAccountUnavailable:
+                # Existing conversations remain visible before an account is selected.
+                account_id = "other"
+            summaries[-1]["account_id"] = account_id
     return summaries
 
 

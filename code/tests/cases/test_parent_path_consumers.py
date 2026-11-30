@@ -1,4 +1,7 @@
-"""站点目录不扩大预览边界，项目目录和投影绑定随安装配置解析。"""
+"""站点目录不扩大预览边界，项目目录和投影绑定随安装配置解析。
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import ast
@@ -27,7 +30,7 @@ def test_preview_presentation_roots_are_instance_areas(tmp_path, monkeypatch):
 
 
 def test_catalog_projects_follow_the_projects_area(tmp_path, monkeypatch):
-    from management_common import portal_paths
+    from management_common.portal import paths as portal_paths
     monkeypatch.setattr(portal_paths, 'path', lambda key: tmp_path / key)
     relative = 'management_portal/test_framework/tools/sync_catalog.py'
     assert load(relative, 'tfi_catalog_default').PROJECTS_ROOT == tmp_path / 'projects'

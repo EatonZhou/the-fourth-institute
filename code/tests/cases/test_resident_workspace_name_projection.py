@@ -9,7 +9,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal import permission_system
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.hatg.kernel import InstructionKernel

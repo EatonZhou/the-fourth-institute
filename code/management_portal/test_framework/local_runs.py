@@ -22,7 +22,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Protocol
 
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 from management_portal.test_framework import slots
 from management_portal.test_framework.catalog import ROOT, planned_source_changed
 from management_portal.test_framework.catalog_source import parse_source
@@ -284,7 +284,7 @@ class PytestGroup:
             self.finish(items, ctx, group_dir, returncode, stop_reason)
         holes = self.isolation_holes(scratch, group_dir)
         if scratch and not holes:
-            from management_common.file_retention import remove_generated
+            from management_common.file.retention import remove_generated
             remove_generated(scratch[0][1].parent, owner_id=ctx.run_dir.name)
         if holes:
             return {
@@ -378,7 +378,7 @@ class PytestGroup:
         environment.setdefault("PATH", os.defpath)
         # Reuse installed executables, never the deployed database or its DSN.
         # The fixture creates a separate cluster and socket for every session.
-        from management_common.postgres_configuration import postgres_settings
+        from management_common.postgres.configuration import postgres_settings
 
         postgres = postgres_settings()
         if (Path(postgres["bin"]) / "initdb").is_file():
@@ -567,7 +567,7 @@ class ContainerPytest:
                                      if re.fullmatch(r'testrun_[0-9a-f]{16}', p.name)), self.directory.name)
         self.closed = False
         try:
-            from management_common.file_permissions import ensure_private_directory
+            from management_common.file.permissions import ensure_private_directory
             ensure_private_directory(self.directory)
             source, config = self.directory / "source", self.directory / "docker"
             source.mkdir(); config.mkdir()
@@ -581,7 +581,7 @@ class ContainerPytest:
             entries = args_file.read_text(encoding="utf-8").splitlines()
             paths.update(entry.split("::", 1)[0] for entry in entries)
             protected = [p.resolve() for p in protected]
-            from management_common.instance_manifest import instance_secrets_root
+            from management_common.instance.manifest import instance_secrets_root
             from management_portal.execution.account_registrations import registrations
             protected += [instance_secrets_root().resolve(), *(Path(row["config"]["account_dir"]).resolve()
                 for row in registrations() if row["kind"] == "subscription_login")]
@@ -625,7 +625,7 @@ class ContainerPytest:
             self.command = [sys.executable, '-m', __name__, '--container-worker', str(plan_file)]
         except BaseException:
             if self.directory.exists():
-                from management_common.file_retention import remove_generated
+                from management_common.file.retention import remove_generated
                 remove_generated(self.directory, owner_id=self.directory_owner)
             raise
 
@@ -655,7 +655,7 @@ class ContainerPytest:
             self.closed = True
         finally:
             if self.closed:
-                from management_common.file_retention import remove_generated
+                from management_common.file.retention import remove_generated
                 remove_generated(self.directory, owner_id=self.directory_owner)
 
 

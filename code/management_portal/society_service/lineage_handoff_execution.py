@@ -7,7 +7,7 @@ from uuid import uuid4
 from contextvars import ContextVar
 from contextlib import contextmanager
 
-from management_common.process_observation import process_identity, process_is_alive
+from management_common.process.observation import process_identity, process_is_alive
 from .errors import LineageConflictError
 
 from .lineage_values import _text

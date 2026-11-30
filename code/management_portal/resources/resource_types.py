@@ -7,8 +7,8 @@ from importlib.util import find_spec
 from typing import Any, Iterable
 
 from management_common.distribution_features import included_features
-from management_common.portal_database import portal_database
-from management_common.resource_identity import get_resource_type_registry
+from management_common.portal.database import portal_database
+from management_common.resource.identity import get_resource_type_registry
 from .errors import ResourceOperationError
 
 

@@ -1,4 +1,7 @@
-"""Recovery needs owner end evidence independently of a PostgreSQL lease."""
+"""Recovery needs owner end evidence independently of a PostgreSQL lease.
+
+:module: platform.core
+"""
 import json
 import os
 from pathlib import Path
@@ -7,8 +10,8 @@ import sys
 
 import pytest
 
-from management_common import file_retention as files
-from management_common.directory_retention import RetentionStore
+from management_common.file import retention as files
+from management_common.directory.retention import RetentionStore
 from management_common.owned_path_deletion import OwnedPathDeletionStore
 
 
@@ -23,20 +26,7 @@ def terminate_lease(store, operation, key_function):
 
 
 def test_pg_lease_loss_does_not_end_live_writer(tmp_path):
-    program = """
-from management_common.file_retention import temporary_directory
-from pathlib import Path
-import sys, os
-with temporary_directory(prefix='writer-', dir=sys.argv[1]) as name:
-    path = Path(name)
-    with (path / 'payload').open('w') as handle:
-        handle.write('before'); handle.flush()
-        print(name, flush=True)
-        sys.stdin.readline()
-        handle.write('after'); handle.flush(); os.fsync(handle.fileno())
-        print('WRITER_STILL_WRITES', flush=True)
-        sys.stdin.readline()
-"""
+    program = "\nfrom management_common.file.retention import temporary_directory\nfrom pathlib import Path\nimport sys, os\nwith temporary_directory(prefix='writer-', dir=sys.argv[1]) as name:\n    path = Path(name)\n    with (path / 'payload').open('w') as handle:\n        handle.write('before'); handle.flush()\n        print(name, flush=True)\n        sys.stdin.readline()\n        handle.write('after'); handle.flush(); os.fsync(handle.fileno())\n        print('WRITER_STILL_WRITES', flush=True)\n        sys.stdin.readline()\n"
     child = subprocess.Popen([sys.executable, '-c', program, str(tmp_path)],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
@@ -139,7 +129,7 @@ with owner._control() as (control, store, row):
 
 @pytest.mark.parametrize('fail_body', [False, True])
 def test_ended_receipt_precedes_busy_cleanup_and_same_process_retries(tmp_path, monkeypatch, fail_body):
-    from management_common.process_observation import process_is_alive
+    from management_common.process.observation import process_is_alive
     def busy(*args):
         raise PermissionError('busy after durable claim INSERT')
     with monkeypatch.context() as patch:
@@ -206,7 +196,7 @@ def test_unknown_owner_after_lease_loss_retains_allocation(tmp_path, unknown):
 @pytest.mark.skipif(sys.platform != 'linux', reason='Linux /proc access observations')
 @pytest.mark.parametrize('unavailable', ['boot_missing', 'stat_hidden', 'stat_denied', 'namespace_denied'])
 def test_process_observation_missing_access_is_not_death(monkeypatch, unavailable):
-    from management_common import process_observation as observation
+    from management_common.process import observation as observation
     from management_portal import business_tasks
     owner = observation.process_identity()
     assert business_tasks.process_identity is observation.process_identity
@@ -258,6 +248,6 @@ def test_claim_recovery_obeys_all_overlaps_without_starving_other_claims(tmp_pat
 @pytest.mark.skipif(sys.platform != 'linux', reason='Linux persisted identity compatibility')
 @pytest.mark.parametrize('ticks,alive', [('-1', False), ('not-a-tick', True), ('', True)])
 def test_process_observation_preserves_reuse_and_unknown_identity(ticks, alive):
-    from management_common.process_observation import process_identity, process_is_alive
+    from management_common.process.observation import process_identity, process_is_alive
     owner = process_identity()
     assert process_is_alive({**owner, 'start_ticks': ticks}) is alive

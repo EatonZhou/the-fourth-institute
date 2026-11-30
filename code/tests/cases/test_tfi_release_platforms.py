@@ -13,7 +13,7 @@ import subprocess
 import pytest
 
 from management_common.code_environment import runtime_python
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from scripts import tfi_release_install as install
 from management_common import tfi_release_platform_linux as linux
 from management_common import tfi_release_platform_macos as macos

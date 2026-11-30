@@ -186,7 +186,7 @@ def test_question_set_stays_open_until_it_is_answered(resident_record):
     """问题集在用户和其他 Resident 继续发消息后仍保持可答，直到被回答"""
     # 10-12 sample_admin: a set stays answerable until answered, also after he
     # sends other messages; Residents' reports and relayed messages alike.
-    from management_common.principal import message_origin
+    from management_common.principal.principal_core import message_origin
 
     resident_id = resident_record["resident_id"]
     repository = resident_conversation_stream.get_repository()

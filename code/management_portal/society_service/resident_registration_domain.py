@@ -1,7 +1,7 @@
 """Resident domain responsibilities: registration."""
 from __future__ import annotations
 
-from management_common.principal import is_user_or_resident
+from management_common.principal.principal_core import is_user_or_resident
 
 from . import (
     identity_contract,
@@ -184,7 +184,7 @@ def _prepare_registration_record(payload, actor_id, lineage_node, project_princi
 
 
 def _cleanup_failed_registration(intent, actor, error):
-    from management_common.operation_errors import OperationError, failure_payload
+    from management_common.operation.errors import OperationError, failure_payload
     from .resident_creation_recovery import cancel_failed_registration, terminal_failure
 
     failure = failure_payload(error)
@@ -577,7 +577,7 @@ def _commit_registration(
                 with creation.registration(connection):
                     intent.complete(connection)
                     if creation.scope_id:
-                        from management_common.resource_lifecycle import current_lifecycle
+                        from management_common.resource.lifecycle import current_lifecycle
                         identities = [record['owned_workspace_id']]
                         if joins_canonical_lineage:
                             identities.append(lineage_id)

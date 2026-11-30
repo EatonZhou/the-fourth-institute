@@ -1,11 +1,14 @@
-"""Host account registration and independent daemons sharing credentials."""
+"""Host account registration and independent daemons sharing credentials.
+
+:module: platform.core
+"""
 from pathlib import Path
 import subprocess
 import sys
 
 import pytest
 
-from management_common import provider_account_paths as paths
+from management_common.provider import account_paths as paths
 from management_portal.execution import account_hosting as hosting, account_registrations as store
 from management_portal.hatg.contracts import InstructionError
 
@@ -97,7 +100,7 @@ def test_paths_require_canonical_absolute_non_symlink_directory(tmp_path):
 
 
 def test_unsafe_existing_directory_does_not_leave_a_registration(tmp_path, monkeypatch):
-    from management_common.file_permissions import PrivateFileError
+    from management_common.file.permissions import PrivateFileError
     directory = tmp_path / 'unsafe-existing'
     directory.mkdir()
     marker = directory / 'provider-file'
@@ -114,7 +117,7 @@ def test_unsafe_existing_directory_does_not_leave_a_registration(tmp_path, monke
 
 
 def test_unsafe_directory_update_preserves_registration(tmp_path, monkeypatch):
-    from management_common.file_permissions import PrivateFileError
+    from management_common.file.permissions import PrivateFileError
     original, unsafe = tmp_path / 'original-account', tmp_path / 'unsafe-update'
     unsafe.mkdir()
     row = store.create_registration({'account_id': 'codex_acl_update', 'provider': 'codex',

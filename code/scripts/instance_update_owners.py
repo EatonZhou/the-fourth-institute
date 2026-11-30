@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 def execute(phase, plans):
     from management_portal.portal_features import contributions
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from management_portal.society_service.instance_update import update as society_update
     instance = load()
     owners = [('society', society_update), *contributions('instance.update')]
@@ -20,7 +20,7 @@ def execute(phase, plans):
         'optional_tools': 'user_managed_checked_on_use',
         'postgres_major': 'explicit_cluster_migration_only',
     }
-    from management_common.service_components import MODULES
+    from management_common.service.components import MODULES
     from management_common.instance_service_definitions import components
     import importlib.util
     result['service_inventory'] = []

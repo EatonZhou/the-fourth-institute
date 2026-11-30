@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 from management_portal.test_framework.catalog_source import DECLARATIVE_TAU_SOURCES, JS_TEST_RE, build_catalog, javascript_title
 from management_portal.test_framework.models import ASPECTS, IMPORTANCE, CatalogError, Implementation, TestCase, clean_list, design_point_ref
 from management_common.test_source_paths import case_data_root

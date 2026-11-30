@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 from unittest import mock
 
-from management_common.instance_manifest import AREAS, InstanceManifest, SCHEMA, load, validate
+from management_common.instance.manifest import AREAS, InstanceManifest, SCHEMA, load, validate
 
 CODE_ROOT = Path(__file__).resolve().parents[2]
 

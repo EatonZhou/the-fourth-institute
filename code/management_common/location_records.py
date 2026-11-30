@@ -32,7 +32,7 @@ def transform(value, locate, key=''):
 def stored_record(value):
     if not os.environ.get('PORTAL_INSTANCE_ROOT'):
         return value
-    from .instance_locations import current_instance
+    from .instance.locations import current_instance
     def locate(text):
         if '\n' in text or '\0' in text:
             return text
@@ -41,7 +41,7 @@ def stored_record(value):
             return text
         path = path.resolve()
         instance = current_instance()
-        from .instance_manifest import AREAS
+        from .instance.manifest import AREAS
         for area in AREAS:
             root = instance.area(area)
             if path.is_relative_to(root):
@@ -52,5 +52,5 @@ def stored_record(value):
 
 
 def located_record(value):
-    from .instance_locations import located_path
+    from .instance.locations import located_path
     return transform(value, located_path)

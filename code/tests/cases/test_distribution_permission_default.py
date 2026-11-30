@@ -12,7 +12,7 @@ from psycopg.rows import dict_row
 
 from management_portal.distribution.features import catalog, normalize_snapshot, resolve_features, selection_snapshot
 from management_portal.distribution.initialization import initialize, _TargetDatabase
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from tests.cases.instance_test_support import write_instance
 from management_portal.execution.service_settings import ExecutionSettings
 from management_portal.distribution.store import ReleaseStore

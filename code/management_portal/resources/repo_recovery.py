@@ -151,7 +151,7 @@ def restore_registration(service, resource_id: str, payload: dict, *, actor: str
     from management_portal.resource_auto_registration import IGNORE_COLLECTION
 
     from .directory_registrations import directory_writer
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     with directory_writer(repos.REPO_COLLECTION, RECOVERIES, IGNORE_COLLECTION) as writer:
         for checkout in group:
             get_directory_cleanup_store().assert_available(checkout['path'], connection=writer.connection)

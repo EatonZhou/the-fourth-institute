@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 import copy
 import json
 import os
@@ -6,8 +9,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from management_common import host_instances, instance_manifest, instance_locations, portal_paths
-from management_common.instance_manifest import AREAS, SCHEMA, load, validate
+from management_common import host_instances; from management_common.instance import manifest as instance_manifest, locations as instance_locations; from management_common.portal import paths as portal_paths
+from management_common.instance.manifest import AREAS, SCHEMA, load, validate
 
 
 class InstanceManifestTests(unittest.TestCase):

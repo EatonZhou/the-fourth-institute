@@ -5,8 +5,8 @@ from pathlib import Path
 import shutil
 import tomllib
 
-from management_common.file_permissions import atomic_write_private_bytes
-from management_common.provider_account_paths import registered_home
+from management_common.file.permissions import atomic_write_private_bytes
+from management_common.provider.account_paths import registered_home
 from . import account_registrations, account_selection
 
 

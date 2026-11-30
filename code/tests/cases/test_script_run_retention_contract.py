@@ -1,6 +1,9 @@
 """脚本历史与产物独立到期，租约协调器按分钟有界维护。
 
 :design: decision_8b510cbd9c58
+
+
+:module: platform.core
 """
 from datetime import timedelta
 from threading import Event, Thread
@@ -8,7 +11,7 @@ from threading import Event, Thread
 import pytest
 
 from management_portal.society_service.script_runs import runtime, store, worker
-from management_common.directory_cleanup_store import get_directory_cleanup_store
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 
 
 def add(identifier, end, *, status='succeeded', notified=True):
@@ -71,7 +74,7 @@ def test_background_files_expire_at_seven_days_without_removing_history(tmp_path
 
 def test_record_delete_rolls_back_when_cleanup_intent_fails(tmp_path, monkeypatch):
     """目录清理意图不能持久化时，业务历史删除必须回滚。"""
-    from management_common import directory_retention
+    from management_common.directory import retention as directory_retention
     monkeypatch.setattr(runtime,'RUN_ROOT',tmp_path)
     with store.domain().read() as c:
         now=c.execute('SELECT CURRENT_TIMESTAMP').fetchone()[0]

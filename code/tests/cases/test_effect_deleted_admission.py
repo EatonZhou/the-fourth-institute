@@ -1,4 +1,7 @@
-"""A claimed graph snapshot cannot restart an Effect after graph deletion."""
+"""A claimed graph snapshot cannot restart an Effect after graph deletion.
+
+:module: platform.core
+"""
 from concurrent.futures import ThreadPoolExecutor
 import threading
 
@@ -7,7 +10,7 @@ import pytest
 from management_portal.society_service import lineage_effect_script_journal as journal
 from management_portal.society_service import lineage_primitives, lineage_program_effect_execution as execution
 from management_portal.society_service.state_store import get_lineage_data_store
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 
 EFFECT = 'effect_aaaaaaaaaaaa'
 LID = 'lineage_0ebdac863fc8'

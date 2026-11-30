@@ -841,7 +841,7 @@ def test_explicit_migration_keeps_its_target_across_discovery(monkeypatch, tmp_p
 
 def test_claude_account_migration_waits_and_routes_only_after_health(monkeypatch, tmp_path):
     from contextlib import nullcontext
-    from management_common import instance_manifest
+    from management_common.instance import manifest as instance_manifest
     from management_portal import claude_code_client as clients
     from management_common import portal_service_units
     _isolated(monkeypatch, tmp_path)

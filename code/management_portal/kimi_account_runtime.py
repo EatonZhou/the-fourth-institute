@@ -13,11 +13,11 @@ import shutil
 import time
 from urllib.parse import urlencode
 
-from management_common.file_lock import lock_stream
-from management_common.file_permissions import atomic_write_private_bytes, ensure_private_directory
-from management_common.provider_account_paths import account_runtime, runtime_root
-from management_common.provider_account_paths import registered_home
-from management_common.process_runtime import terminate_process_tree
+from management_common.file.lock import lock_stream
+from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory
+from management_common.provider.account_paths import account_runtime, runtime_root
+from management_common.provider.account_paths import registered_home
+from management_common.process.runtime import terminate_process_tree
 from management_portal import kimi_code_server, kimi_portal_tools, model_api_store
 from management_portal.execution.account_registrations import registrations
 

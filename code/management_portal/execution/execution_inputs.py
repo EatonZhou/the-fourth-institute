@@ -5,7 +5,7 @@ from typing import Any, Iterable, Mapping
 from datetime import timedelta
 import re
 from management_common.terminal_status import TERMINAL_STATUSES
-from management_common.database_time import decode_times, iso_time, instant
+from management_common.database.time import decode_times, iso_time, instant
 
 COLUMNS = ("execution_id", "message_id", "role", "accepted_at")
 DDL = """

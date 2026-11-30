@@ -485,7 +485,7 @@ def test_opencode_stops_one_subagent_by_aborting_its_child_session_while_the_tur
     :module: execution.providers
     :importance: P1
     """
-    from management_common.provider_subagent_runs import STOPPING_METHOD
+    from management_common.provider.subagent_runs import STOPPING_METHOD
 
     backend = OpenCodeBackend()
     session = opencode_client.session_for_turn("turn-watch")

@@ -355,6 +355,6 @@ def test_clearing_a_resident_marks_its_trace(future_creation_store, monkeypatch)
     with store.database.read() as connection:
         operation = connection.execute("SELECT kind,created_at,data_json FROM agent_operations WHERE operation_id=%s", (next(iter(positions)),)).fetchone()
     assert operation["kind"] == "context_reset"
-    from management_common.database_time import instant
+    from management_common.database.time import instant
     assert operation["created_at"] == instant(cleared["context_reset_at"])
     assert shown

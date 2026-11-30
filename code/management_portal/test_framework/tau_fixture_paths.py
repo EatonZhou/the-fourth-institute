@@ -7,13 +7,13 @@ import tempfile
 from pathlib import Path
 
 from management_portal.shared_state import atomic_replace_json
-from management_common.file_permissions import assert_private_directory
-from management_common.directory_paths import remove_path
+from management_common.file.permissions import assert_private_directory
+from management_common.directory.paths import remove_path
 
 
 def fixture_root(root: Path) -> Path:
     """Registrable content belongs to an area; evidence stays in runtime."""
-    from management_common.instance_locations import current_instance
+    from management_common.instance.locations import current_instance
     return current_instance().area('features') / 'test-framework/fixtures' / _name(root)
 
 
@@ -57,7 +57,7 @@ def prepare_content(root: Path) -> Path:
 
 
 def _bases() -> list[Path]:
-    from management_common.instance_locations import current_instance
+    from management_common.instance.locations import current_instance
     # Service TMPDIR may be the instance's runtime/tmp, which is deliberately
     # not registrable content. Keep legacy bases for validating old receipts.
     return list(dict.fromkeys(Path(p).resolve() for p in (
@@ -101,7 +101,7 @@ def inspect(root: Path) -> tuple[Path, dict] | None:
 
 
 def prepare(root: Path) -> Path:
-    from management_common.instance_locations import current_instance
+    from management_common.instance.locations import current_instance
     root = root.resolve()
     existing = inspect(root)
     if existing is not None:

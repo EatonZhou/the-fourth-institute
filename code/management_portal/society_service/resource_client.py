@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from management_portal.resources import get_resource_service
-from management_common.instance_locations import current_instance
+from management_common.instance.locations import current_instance
 from management_common.text_values import stripped_text, unique_texts
 
 from . import identity_contract

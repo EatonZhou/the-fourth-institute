@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
-from management_common.portal_paths import path as portal_path
-from management_common import file_permissions
+from management_common.portal.paths import path as portal_path
+from management_common.file import permissions as file_permissions
 from management_common.clock import utc_now_iso
 
 

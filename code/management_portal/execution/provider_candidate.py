@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-from management_common.process_runtime import run_process
+from management_common.process.runtime import run_process
 from . import provider_probe_account
 from .provider_preparation import PreparationError, phase
 

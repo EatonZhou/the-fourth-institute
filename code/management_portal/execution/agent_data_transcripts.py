@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 
 from .agent_data_chat import ChatReads
 from .agent_data_contexts import attach_provider_turns, session_transcript_ids

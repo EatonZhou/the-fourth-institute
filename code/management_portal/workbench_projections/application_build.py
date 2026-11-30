@@ -18,8 +18,8 @@ the HTTP/store owner performs that authorization, not this byte-storage module.
 """
 from __future__ import annotations
 from management_common.canonical_json import canonical_json
-from management_common.portal_paths import path as portal_path
-from management_common.file_durability import sync_directory
+from management_common.portal.paths import path as portal_path
+from management_common.file.durability import sync_directory
 from management_common.secure_paths import open_target
 
 import base64
@@ -41,8 +41,8 @@ import uuid
 from urllib.parse import urlsplit
 
 from management_portal.resources import get_resource_service
-from management_common import process_runtime
-from management_common.site_config import read_site_config
+from management_common.process import runtime as process_runtime
+from management_common.site.config import read_site_config
 from .content import ContentTemplateError
 from .page import validate_application
 from .store import ProjectionError
@@ -915,8 +915,8 @@ def _store(index: dict, contents: dict[str, bytes]) -> str:
 
 
 def _store_files(index, contents, digest, root):
-    from management_common.directory_retention import RetentionStore
-    from management_common.file_retention import temporary_directory
+    from management_common.directory.retention import RetentionStore
+    from management_common.file.retention import temporary_directory
     from .application_retention import register_build
     root.mkdir(parents=True, exist_ok=True)
     # The allocation commits before the build transaction. Keep the existing
@@ -967,7 +967,7 @@ def build_application(application: dict, actor: str) -> dict:
     for path in application["entries"].values():
         _path(path)
     try:
-        from management_common.file_retention import temporary_directory
+        from management_common.file.retention import temporary_directory
         with temporary_directory(prefix="portal-projection-build-") as temporary:
             project = Path(temporary) / "source"
             project.mkdir()

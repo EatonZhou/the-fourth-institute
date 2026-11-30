@@ -24,9 +24,9 @@ import sys
 import threading
 import time
 
-from management_common.file_permissions import atomic_write_private_bytes, ensure_private_directory, read_private_bytes
+from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory, read_private_bytes
 from management_common.local_ipc import rendezvous_path
-from management_common.process_runtime import install_shutdown_handlers, restore_shutdown_handlers, spawn_process, terminate_process_tree
+from management_common.process.runtime import install_shutdown_handlers, restore_shutdown_handlers, spawn_process, terminate_process_tree
 from .provider_websocket import WebSocketTransport
 
 _SCHEMA = "portal.codex-websocket.v1"
@@ -115,7 +115,7 @@ def run_host(path, binary, account_home, stop_event, *, platform=None, startup_t
     env.update(extra_env or {})
     from .resident_shell_environment import resident_path
     env["PATH"] = resident_path(env.get("PATH"))
-    from management_common.portal_network import host_routed_environment
+    from management_common.portal.network import host_routed_environment
     process = spawn_process(command, cwd=str(account_home), env=host_routed_environment(env), stdin=subprocess.DEVNULL,
                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     addresses = queue.Queue(maxsize=1)

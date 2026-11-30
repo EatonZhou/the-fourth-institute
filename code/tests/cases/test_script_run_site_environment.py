@@ -31,15 +31,7 @@ def launch_case(tmp_path, monkeypatch):
     monkeypatch.setattr(runtime, 'PRIVATE_ROOT', instance / 'runtime/script_run_leases')
     monkeypatch.setattr(service, '_issue_token', lambda *args: 'fixture-lease')
     payload = tmp_path / 'probe.py'
-    payload.write_text("""import json, os
-from pathlib import Path
-from management_common.instance_manifest import load
-from management_portal.society_service.script_runs import runtime
-out = {'paths': {'root': str(load().root), 'runtime': str(load().directory('runtime'))},
-       'private_root': str(runtime.PRIVATE_ROOT),
-       'secret_keys': [k for k in ('PORTAL_DATABASE_URL', 'PORTAL_AGENT_TOKEN', 'OPENAI_API_KEY') if k in os.environ]}
-Path(os.environ['PORTAL_SCRIPT_OUTPUT']).write_text(json.dumps(out))
-""")
+    payload.write_text("import json, os\nfrom pathlib import Path\nfrom management_common.instance.manifest import load\nfrom management_portal.society_service.script_runs import runtime\nout = {'paths': {'root': str(load().root), 'runtime': str(load().directory('runtime'))},\n       'private_root': str(runtime.PRIVATE_ROOT),\n       'secret_keys': [k for k in ('PORTAL_DATABASE_URL', 'PORTAL_AGENT_TOKEN', 'OPENAI_API_KEY') if k in os.environ]}\nPath(os.environ['PORTAL_SCRIPT_OUTPUT']).write_text(json.dumps(out))\n")
     record = {'script_run_id': 'script_run_environment_fixture', 'unit': 'portal-script-fixture',
               'arguments': {}, 'caller_id': 'resident_fixture', 'lineage_id': 'lineage_fixture',
               'trigger_path_id': '', 'effect_id': ''}

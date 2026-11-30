@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from management_common.async_questions import QUESTION_SET_CLOSED, question_set
-from management_common.database_time import iso_time, instant
+from management_common.database.time import iso_time, instant
 
 from management_portal.execution.agent_data_store import AgentDataStore, utc_now
 

@@ -17,11 +17,9 @@ import uuid
 from contextlib import contextmanager
 from hashlib import sha256
 
-from management_common import process_runtime
-from management_common.process_observation import process_identity, process_is_alive
-from management_common.file_permissions import (
-    atomic_write_private_bytes, ensure_private_directory, read_private_bytes,
-)
+from management_common.process import runtime as process_runtime
+from management_common.process.observation import process_identity, process_is_alive
+from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory, read_private_bytes
 from .store import ProjectionError
 
 
@@ -37,7 +35,7 @@ _PURPOSE = 'application-container-control-v1:'
 
 
 def _store():
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     return RetentionStore()
 
 
@@ -66,7 +64,7 @@ def _forget(store, row):
 
 
 def _release(store, row):
-    from management_common.directory_paths import cleanup_path
+    from management_common.directory.paths import cleanup_path
     metadata = _metadata(row)
     if metadata['identity'] is None or not metadata['cleanup_complete']:
         raise RuntimeError('Control cleanup requires confirmed ownership and container cleanup')
@@ -80,7 +78,7 @@ def _release(store, row):
 @contextmanager
 def _control():
     from management_common import secure_paths as fs
-    from management_common.directory_paths import cleanup_location, lexical_path
+    from management_common.directory.paths import cleanup_location, lexical_path
     store = _store()
     current = store.database._current_connection()
     if current is not None and current.in_transaction:
@@ -214,7 +212,7 @@ def worker(control: Path) -> int:
 
 
 def _row(store, control):
-    from management_common.directory_paths import cleanup_location
+    from management_common.directory.paths import cleanup_location
     with store.database.read() as conn:
         row = conn.execute(f'SELECT * FROM {store.queue.reservations} WHERE location=%s '
                            'AND starts_with(purpose,%s)', (cleanup_location(control), _PURPOSE)).fetchone()
@@ -246,7 +244,7 @@ def _confirmed(store, row, control):
 
 def recover_completed_controls():
     """Require parent end/death, a free lease, and confirmed container cleanup."""
-    from management_common.directory_paths import cleanup_path
+    from management_common.directory.paths import cleanup_path
     store = _store()
     report = {'active': [], 'cleanup': [], 'errors': []}
     with store.database.read() as conn:
@@ -281,7 +279,7 @@ def _parent_active(row):
 def recover(control: Path) -> None:
     """Explicit daemon cleanup, even in the original caller after run has failed."""
     from . import application_build as build
-    from management_common.file_retention import temporary_directory
+    from management_common.file.retention import temporary_directory
     store = _store()
     row = _row(store, control)
     if row is None:

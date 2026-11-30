@@ -13,8 +13,8 @@ from typing import Any
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
-from management_common import process_runtime
-from management_common.resource_lifecycle import LifecycleStore, current_lifecycle
+from management_common.process import runtime as process_runtime
+from management_common.resource.lifecycle import LifecycleStore, current_lifecycle
 from . import article_registry
 
 

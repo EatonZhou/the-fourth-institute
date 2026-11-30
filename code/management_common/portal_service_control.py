@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from management_common.site_config import read_site_config
+from management_common.site.config import read_site_config
 from management_common.native_output import run_native_capture
 
 

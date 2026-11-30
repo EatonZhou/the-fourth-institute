@@ -1261,7 +1261,7 @@ def test_a_message_the_family_sent_is_a_round_of_the_member_that_wrote_it(facade
     :design: decision_2fe6fd5367fb, decision_44cf587c1721
     """
 
-    from management_common.principal import message_origin
+    from management_common.principal.principal_core import message_origin
     from management_portal.execution.agent_data_store import utc_now
     from management_portal.society_service import resident_lineage, resident_protocol
     from management_portal.society_service.state_store import get_lineage_data_store

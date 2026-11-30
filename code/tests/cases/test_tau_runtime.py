@@ -716,7 +716,7 @@ def test_tau_preparation_reconciles_after_dependency_recovers_without_restarting
 def test_tau_resume_observes_closed_scope_without_recreating_fixtures(configured, tmp_path, monkeypatch, scope_state):
     """结果落盘前重启可读取原输入，已关闭资源边界不重开，也不复活已清理目录。"""
     import json
-    from management_common.resource_lifecycle import LifecycleStore
+    from management_common.resource.lifecycle import LifecycleStore
     from management_portal.test_framework import runner_adapters
     from tests.cases.support_test_framework_test_support import _verified_dev_target
 
@@ -755,7 +755,7 @@ def test_tau_resume_observes_closed_scope_without_recreating_fixtures(configured
 @pytest.mark.parametrize('field', ['actor', 'run_id', 'case_id'])
 def test_tau_resume_rejects_a_lifecycle_owned_by_another_operation(tmp_path, field):
     """只读接续也不接受同路径下归属其他操作的资源生命周期。"""
-    from management_common.resource_lifecycle import LifecycleStore
+    from management_common.resource.lifecycle import LifecycleStore
     from management_portal.test_framework import runner_adapters
 
     owner = {'actor': runner_adapters.TAU_ACTOR, 'run_id': 'testrun_0123456789abcdef',

@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 from management_portal.shared_state import atomic_replace_json
 from .config import execution_state_root
 

@@ -6,8 +6,8 @@ import re
 import secrets
 import time
 
-from management_common.principal import validate_user_id
-from management_common.database_time import instant
+from management_common.principal.principal_core import validate_user_id
+from management_common.database.time import instant
 from .portal_access_control import PortalAccessStore, PortalCredentialStore
 from .identity_store import IdentityState
 

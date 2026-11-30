@@ -1,8 +1,11 @@
-"""Program recovery stops retrying work that a deleted Resident can never finish."""
+"""Program recovery stops retrying work that a deleted Resident can never finish.
+
+:module: resident.identity
+"""
 from contextlib import nullcontext
 from types import SimpleNamespace
 
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 from management_portal.society_service import (
     lineage_program_resident_inputs, lineage_program_terminal_reconciliation as reconciliation,
     lineage_recovery_policy, resident_catalog, trigger_paths,

@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import threading
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 
 STEP_COLUMNS = {"event": "event_source_id", "effect": "effect_id",

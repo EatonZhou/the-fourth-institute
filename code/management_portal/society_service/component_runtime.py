@@ -7,7 +7,7 @@ the paused window, and an observing source re-establishes its baseline.
 """
 from __future__ import annotations
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_common.clock import utc_now_iso
 from management_portal.execution.service_settings import ExecutionSettings
 from management_portal.hatg.contracts import InstructionError

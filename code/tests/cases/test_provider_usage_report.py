@@ -1,3 +1,6 @@
+"""
+:module: workflow.repository
+"""
 import json
 from types import SimpleNamespace
 
@@ -80,7 +83,7 @@ def test_publish_rejects_wrong_resource_identity():
 
 
 def test_source_area_references_use_unified_deployment_projection(tmp_path, monkeypatch):
-    from management_common import portal_paths
+    from management_common.portal import paths as portal_paths
     p = tmp_path / 'input.jsonl'
     p.write_text(json.dumps({'request_id': 'r', 'occurred_at': START, 'model': 'm', 'usage': {'total_tokens': 9}}))
     calls = []

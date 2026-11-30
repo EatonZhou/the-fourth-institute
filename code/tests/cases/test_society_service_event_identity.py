@@ -1,7 +1,10 @@
-"""Application Events retain their service identity without lending it out."""
+"""Application Events retain their service identity without lending it out.
+
+:module: platform.core
+"""
 import pytest
 
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 from management_portal.society_service import lineage_instruction_context as contexts
 from management_portal.society_service import lineage_primitives as primitives
 from management_portal.hatg.kernel import _portal_system_call

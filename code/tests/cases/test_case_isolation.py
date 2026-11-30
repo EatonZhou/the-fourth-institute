@@ -13,7 +13,7 @@ from pathlib import Path
 from management_portal.execution.transport import ExecutionServiceClient
 from management_portal.hatg.routing import routing_mode
 from management_portal.hatg.socket_rpc import owner_socket
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_portal.society_service import resident_hatg_credentials
 from management_portal.resources.config import resource_service_mode
 

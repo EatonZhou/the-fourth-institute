@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-23'
 version:
-  number: 102
+  number: 104
   created_at: "2026-08-23"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-23T18:42:47Z"
+  updated_at: "2026-11-30T04:24:32Z"
   updated_by:
     user: ""
-    agent: "resident_62dbdb2288fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -23,7 +23,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_session_transcript_from_trace.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_subagent_trace.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_live_trace_ingress.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/provider_subagent_runs.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/provider/subagent_runs.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/codex_subagent_cards.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_interrupted_turn_continues.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_recovered_turn_item_identity.py
@@ -254,7 +254,7 @@ Segment 的时间字段为 `started_at`、`finished_at`，不再保存独立的 
 
 新 Execution 不为计时启动代理，不改变模型 base URL、认证、代理环境、TLS、压缩、重试或 HTTP/WebSocket 路由，也不解析模型正文补取关联 ID。旧绑定会话所需的代理兼容代码不证明新请求启用了计时。全局开关只控制可选时间副本的持久化；关闭、读取设置失败或缺少关联都不改变业务执行，不丢弃输出或重跑请求。历史缺失值继续为空。
 
-格式标签的读取按实际兼容性处理，规则见 decision_86aed2f0e8c7。描述性标签不作为服务启动门槛；确实承担身份、协议类型、内容摘要或并发控制的字段继续由对应 owner 核验。
+格式标签的读取按实际兼容性处理，规则见 decision_86aed2f0e8c7。描述性标签不作为服务启动条件；确实承担身份、协议类型、内容摘要或并发控制的字段继续由对应 owner 核验。
 
 
 ### Codex 原生有效上下文与账号切换

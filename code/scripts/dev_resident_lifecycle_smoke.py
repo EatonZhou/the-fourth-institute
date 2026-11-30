@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from management_common.json_columns import json_value
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 
 ACTIVE_INPUT_STATES = {"queued", "running"}

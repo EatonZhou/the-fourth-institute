@@ -1,9 +1,9 @@
 """Portal System's mechanical directory maintenance, invoked by RunScript."""
 from pathlib import Path
 
-from management_common.directory_retention import RetentionStore
-from management_common.file_retention import CACHE_CAPACITIES
-from management_common.instance_manifest import instance_runtime_root
+from management_common.directory.retention import RetentionStore
+from management_common.file.retention import CACHE_CAPACITIES
+from management_common.instance.manifest import instance_runtime_root
 
 
 def workflow_operations(script_path):
@@ -31,11 +31,11 @@ def workflow_operations(script_path):
 def run(*, now=None, test_roots=None):
     from management_portal.test_framework.records import RunRecords, RunCoordinator
     from management_portal.society_service.script_runs import store as scripts
-    from management_common.resource_lifecycle import LifecycleStore
+    from management_common.resource.lifecycle import LifecycleStore
     from management_portal.test_framework.run_cleanup import finish_closing_scopes
     retention = RetentionStore()
     report = {'tests': [], 'scripts': [], 'errors': []}
-    from management_common.file_retention import recover_temporary_directories
+    from management_common.file.retention import recover_temporary_directories
     try:
         report['temporary_directories'] = recover_temporary_directories()
         report['errors'].extend(report['temporary_directories']['errors'])
@@ -105,8 +105,8 @@ def run(*, now=None, test_roots=None):
             report['scripts'].append(identifier)
         except Exception as error:
             report['errors'].append(f'{identifier}: {error}')
-    from management_common.upload_retention import reconcile_missing
-    from management_common.portal_paths import path as portal_path
+    from management_common.upload.retention import reconcile_missing
+    from management_common.portal.paths import path as portal_path
     try:
         report['uploads'] = reconcile_missing(portal_path('uploads'))
         report['errors'].extend(report['uploads']['errors'])

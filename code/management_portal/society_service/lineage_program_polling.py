@@ -5,7 +5,7 @@ from . import business_fact_views
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from management_common.service_shutdown import shutdown_requested
+from management_common.service.shutdown import shutdown_requested
 
 from . import lineage_instruction_context, lineage_program_resident_inputs, lineage_program_runtime
 from .domain_ports import resource_port
@@ -67,7 +67,7 @@ def _recover_pending_events(
     ports: ProgramPollingPorts,
     failure: Callable[[str, Exception], None],
 ) -> tuple[int, int, int]:
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
     from . import lineage_primitives, lineage_recovery_policy
 
     checked = emitted = retry_after = 0

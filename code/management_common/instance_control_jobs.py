@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from management_common.process_runtime import process_alive
+from management_common.process.runtime import process_alive
 
 
 def read_json(path):

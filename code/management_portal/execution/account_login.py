@@ -1,6 +1,6 @@
 """Subscription login sessions; Provider CLIs exclusively own credentials."""
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 from contextlib import contextmanager
@@ -21,11 +21,11 @@ import time
 from urllib.parse import urlsplit
 
 from management_common.clock import utc_now as now
-from management_common.instance_manifest import instance_runtime_root
-from management_common.file_lock import try_lock_descriptor
+from management_common.instance.manifest import instance_runtime_root
+from management_common.file.lock import try_lock_descriptor
 from management_common.local_ipc import LocalListener, connect_local
-from management_common.process_runtime import run_process, spawn_process, terminate_process_tree
-from management_common.portal_database import portal_database
+from management_common.process.runtime import run_process, spawn_process, terminate_process_tree
+from management_common.portal.database import portal_database
 from management_portal.hatg.contracts import InstructionError, invalid
 from .account_hosting import account_home, ensure_account_home, start_codex_instance, validate_account_id
 from .provider_account_operations import account_operation, login_profile, unsupported, validate_fields
@@ -234,8 +234,8 @@ def provider_binary(provider):
     profile = _login_profile(provider)
     if not profile.runtime_binary_hook:
         raise ValueError("Provider does not support subscription login")
-    from management_common.site_config import read_site_config
-    from management_common.portal_paths import resolve_directory
+    from management_common.site.config import read_site_config
+    from management_common.portal.paths import resolve_directory
     configured = read_site_config().get("deployment", {}).get("providers", {}).get(f"{provider}_binary")
     # A Provider without a PATH lookup logs in with the program its own
     # runtime runs; that link already reuses one found on PATH.

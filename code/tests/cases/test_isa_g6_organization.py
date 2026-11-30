@@ -49,7 +49,7 @@ def test_project_deletion_prepares_all_lineages_before_unregistering(monkeypatch
     assert error.value.details["deleted_resident_ids"] == []
     assert prepared == [first, second]
     assert deleted == [] and root.exists()
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     from management_portal.resources.registry_store import get_registry_store
     assert get_directory_cleanup_store().status(owner_id="Example") == []
     assert get_registry_store().get('project_deletions', 'Example') is None

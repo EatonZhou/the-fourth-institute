@@ -2,6 +2,9 @@
 
 Run with unittest: bypasses the repository pytest database fixture intentionally.
 Windows/macOS cases simulate contracts; they are not native platform certification.
+
+
+:module: platform.core
 """
 import json
 import io
@@ -14,7 +17,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, Mock
 
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 from management_portal import business_tasks
 from management_portal.test_framework import local_runs, runner_adapters
 from management_portal.workbench_projections import application_build

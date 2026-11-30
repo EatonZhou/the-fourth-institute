@@ -33,7 +33,7 @@ def _configure_portal() -> None:
     DEFAULT_PORTAL_ROOT = _source_root()
     sys.path.insert(0, str(DEFAULT_PORTAL_ROOT))
     from management_common.product_environment import read_product_env
-    from management_common.portal_paths import path as portal_path
+    from management_common.portal.paths import path as portal_path
     from management_common.code_environment import runtime_python
 
     PORTAL_PYTHON = runtime_python(DEFAULT_PORTAL_ROOT)

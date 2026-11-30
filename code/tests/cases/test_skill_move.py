@@ -156,7 +156,7 @@ def test_waiting_skill_writer_resolves_location_under_identity_lock(relocation, 
         assert new_primary.read_text() == "edited"
         assert results[0][1]["project_ids"] == ["Destination"]
     else:
-        from management_common.directory_cleanup_store import get_directory_cleanup_store
+        from management_common.directory.cleanup_store import get_directory_cleanup_store
         get_directory_cleanup_store().run_pending()
         assert not new_primary.exists()
     assert not root.exists()
@@ -219,7 +219,7 @@ def test_skill_scan_cannot_claim_prepared_target_or_retired_source(relocation, m
 
 def test_registered_directory_knowledge_delete_cleans_files(relocation, monkeypatch):
     from knowledge_board_lan import knowledge_backend
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     from management_portal.resources.workspace_store import get_workspace_store
     get_workspace_store()
     primary, payload, *_ = relocation

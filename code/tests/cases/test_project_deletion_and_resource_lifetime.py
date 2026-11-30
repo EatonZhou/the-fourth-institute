@@ -43,7 +43,7 @@ def test_project_deletion_rejects_registered_symlink_without_touching_neighbor(m
 
 def test_project_deletion_rejects_instance_area_root_before_side_effects(monkeypatch, tmp_path):
     """Project 路径指向实例实际区域根目录时，删除在任何改动前被拒绝。"""
-    from management_common.instance_manifest import current_instance
+    from management_common.instance.manifest import current_instance
     project_root, registry, archive, deleted = _configure_project(
         monkeypatch, tmp_path, lineages=(["lineage_aaaaaaaaaaaa"], []),
     )
@@ -64,8 +64,8 @@ def test_project_deletion_rejects_instance_area_root_before_side_effects(monkeyp
 @pytest.mark.parametrize('internal', [False, True])
 def test_project_deletion_cleans_owned_directory_inside_and_outside_areas(monkeypatch, tmp_path, internal):
     """注销项目后清理其明确登记的自有目录，区域内外均保留相邻内容。"""
-    from management_common.instance_manifest import current_instance
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.instance.manifest import current_instance
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     _, registry, _, _ = _configure_project(monkeypatch, tmp_path)
     root = (current_instance().area('projects') if internal else tmp_path) / 'target'
     root.mkdir(parents=True)

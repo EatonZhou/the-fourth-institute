@@ -16,8 +16,8 @@ from management_portal.paper_records import _normalize_list, _now, _slugify
 from management_portal.paper_registration import register_paper
 from management_portal.paper_search import resource_index_papers
 from management_portal.paper_store import PAPER_STORE_ROOT, _load_json, _write_json
-from management_common.file_retention import cache_file
-from management_common.directory_cleanup_store import DirectoryPendingCleanup
+from management_common.file.retention import cache_file
+from management_common.directory.cleanup_store import DirectoryPendingCleanup
 
 
 def _read_cache(path, default):

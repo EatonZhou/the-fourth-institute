@@ -3,10 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 from management_common.service_rpc import ExchangeError, exchange, json_value
-from management_common.operation_errors import OperationError
-from management_common.service_socket import SERVICE_RESTART_WAIT_SECONDS
+from management_common.operation.errors import OperationError
+from management_common.service.socket import SERVICE_RESTART_WAIT_SECONDS
 
 from .address import AddressParser, ResourceAddress
 from .config import resource_rpc_signing_key_file, resource_service_socket
@@ -101,13 +101,13 @@ class ResourceServiceClient:
     ) -> Any:
         method_name = str(method or "")
         clean_params = json_value(params or {})
-        from management_common.resource_lifecycle import current_lifecycle
+        from management_common.resource.lifecycle import current_lifecycle
 
         internal_projection = method_name in DOMAIN_PROJECTION_METHODS
         if not internal_projection and method_name in RPC_ACTOR_METHODS and clean_params.get("actor") and current_lifecycle():
             clean_params["_resource_lifecycle_id"] = current_lifecycle()
         if method_name == "resource.update":
-            from management_common.execution_association import current_execution_id
+            from management_common.execution.association import current_execution_id
 
             if current_execution_id():
                 clean_params["_execution_id"] = current_execution_id()
@@ -389,8 +389,8 @@ class ResourceServiceClient:
         preferred_id: str = "",
         registrant: str = "",
     ) -> str:
-        from management_common.operation_identity import current_operation_identity
-        from management_common.resource_lifecycle import current_lifecycle
+        from management_common.operation.identity import current_operation_identity
+        from management_common.resource.lifecycle import current_lifecycle
         identity = current_operation_identity()
         if current_lifecycle() and identity is None:
             raise PermissionError("Workspace allocation lifecycle requires the operation's authenticated actor")

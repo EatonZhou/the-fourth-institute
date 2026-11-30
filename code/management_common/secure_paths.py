@@ -270,7 +270,7 @@ def rmdir_child(directory, name):
 @contextmanager
 def private_child(directory, name, *, create=False):
     """Exclusive private operation directory; existing entries are never adopted."""
-    from .file_permissions import _WindowsSecurity, assert_private_posix_acl
+    from .file.permissions import _WindowsSecurity, assert_private_posix_acl
     _part(name)
     with ExitStack() as stack:
         if os.name == 'nt':
@@ -375,7 +375,7 @@ def prepare_child_permissions(directory: int, temporary: str, target: str, mode:
     _part(temporary)
     _part(target)
     if os.name == "nt":
-        from management_common.file_permissions import prepare_atomic_permissions
+        from management_common.file.permissions import prepare_atomic_permissions
         parent = directory_path(directory)
         # GetFinalPathNameByHandleW emits an extended DOS path. The ACL owner
         # accepts ordinary drive/UNC paths, whose ancestors we still hold.
@@ -409,7 +409,7 @@ def lock_directory(directory: int):
         finally:
             fcntl.flock(directory, fcntl.LOCK_UN)
     else:
-        from management_common.file_lock import lock_stream
+        from management_common.file.lock import lock_stream
         # Fixed name under a pinned directory; never removed on unlock.
         fd = open_child(directory, ".portal-write.lock", os.O_RDWR | os.O_CREAT, 0o600)
         with os.fdopen(fd, "r+b") as stream, lock_stream(stream):

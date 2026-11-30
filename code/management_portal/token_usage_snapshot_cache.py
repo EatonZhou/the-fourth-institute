@@ -20,7 +20,7 @@ def _path(source: Path, key: str) -> Path:
 
 
 def _load(path: Path) -> tuple[str, dict]:
-    from management_common.file_retention import cache_file
+    from management_common.file.retention import cache_file
     with cache_file(path, group='usage'):
         return _load_file(path)
 
@@ -77,8 +77,8 @@ def write(source: Path, key: str, entry: dict) -> None:
         # failure. Scheduling metadata must not prevent that state from saving.
         if previous_key and _rank(previous_key, previous)[:2] > _rank(key, entry)[:2]:
             return
-        from management_common.file_retention import cache_file
-        from management_common.directory_cleanup_store import DirectoryPendingCleanup
+        from management_common.file.retention import cache_file
+        from management_common.directory.cleanup_store import DirectoryPendingCleanup
         try:
             with cache_file(path, group='usage'):
                 atomic_replace_json(path, document, indent=None, sort_keys=False)

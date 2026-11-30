@@ -9,8 +9,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from management_common.directory_retention import RetentionStore
-from management_common.upload_retention import created
+from management_common.directory.retention import RetentionStore
+from management_common.upload.retention import created
 from management_portal.resources import isa
 from tests.cases.resident_conversation_deleted_contract_test_support import active_repository
 from tests.cases.resident_execution_test_support import resident_record, input_delivery
@@ -30,7 +30,7 @@ def upload(tmp_path, monkeypatch):
 
 def test_delete_user_releases_owned_upload_in_identity_transaction(upload):
     from management_portal.portal_access_control import PortalAccessStore
-    from management_common.upload_retention import consumed
+    from management_common.upload.retention import consumed
     users = PortalAccessStore()
     users.upsert_user('upload-owner', actor='sample_admin')
     _identifier, directory = upload
@@ -43,7 +43,7 @@ def test_delete_user_releases_owned_upload_in_identity_transaction(upload):
 
 
 def test_consumption_cannot_silently_accept_an_unmigrated_upload(tmp_path):
-    from management_common.upload_retention import consumed
+    from management_common.upload.retention import consumed
     directory = tmp_path / 'unmigrated'
     directory.mkdir()
     with pytest.raises(ValueError, match='migration'):

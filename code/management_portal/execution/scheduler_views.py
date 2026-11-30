@@ -5,7 +5,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from management_common.database_time import epoch_seconds, iso_time
+from management_common.database.time import epoch_seconds, iso_time
 
 from .contracts import TERMINAL_STATUSES, ExecutionSnapshot
 from .scheduler_admission import Admission

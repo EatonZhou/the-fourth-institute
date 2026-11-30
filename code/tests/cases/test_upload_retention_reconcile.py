@@ -13,8 +13,8 @@ import shutil
 
 import pytest
 
-from management_common import upload_retention as uploads
-from management_common.directory_retention import RetentionStore
+from management_common.upload import retention as uploads
+from management_common.directory.retention import RetentionStore
 
 
 def upload(root, name, *, ready=True, payload=True):
@@ -210,8 +210,8 @@ def test_reserved_upload_is_not_retired_during_move(tmp_path):
 
 
 def test_instance_upload_area_and_cleanup_failure_preserve_transaction(monkeypatch):
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
-    from management_common.portal_paths import path
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
+    from management_common.portal.paths import path
     root = path('uploads')  # The isolated test instance, stored as uploads:<id>.
     directory = upload(root, 'rollback', payload=False)
     enqueue = DirectoryCleanupStore.enqueue
@@ -230,7 +230,7 @@ def test_instance_upload_area_and_cleanup_failure_preserve_transaction(monkeypat
 
 
 def test_directory_maintenance_converges_direct_deletion(tmp_path, monkeypatch):
-    from management_common import portal_paths
+    from management_common.portal import paths as portal_paths
     from management_portal.directory_maintenance import run
     root = tmp_path / 'uploads'
     directory = upload(root, 'maintenance', payload=False)

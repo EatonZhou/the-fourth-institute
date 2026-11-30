@@ -13,7 +13,7 @@ import sys
 
 import pytest
 
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 
 
 CODE = Path(__file__).resolve().parents[2]

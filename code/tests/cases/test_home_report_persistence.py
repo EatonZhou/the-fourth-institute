@@ -277,7 +277,7 @@ def test_formal_resource_registration_reopen_and_directory_cleanup(workspace,rep
     assert store.response(identifier,'alice',2)['revision']==2
     assert store.origin('alice',KEY)['revision']==1
     workspace.call('UnregisterResource',{'resource_id':identifier}).raise_for_error()
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     queue=get_directory_cleanup_store()
     assert queue.status(owner_id=identifier)
     queue.run_pending()
@@ -396,7 +396,7 @@ def test_project_report_warns_when_references_cannot_be_read(failure):
 
 def test_creation_keeps_user_initiator_and_syncs_permissions_in_own_transaction(explanations,monkeypatch):
     store=explanations.store
-    from management_common.execution_association import execution_scope
+    from management_common.execution.association import execution_scope
     from management_portal.society_service import resident_work_origin
     from management_portal import permission_system
     resident='resident_000000000001'
@@ -450,7 +450,7 @@ def test_nested_directory_cleanup_retries_after_unregister_and_stale_delete_is_s
     assert store.record(RID)['revision']==2
     deleted=store.delete(RID,'alice',2)
     assert not workspaces.rows([wid])
-    from management_common import directory_cleanup_store
+    from management_common.directory import cleanup_store as directory_cleanup_store
     queue=directory_cleanup_store.get_directory_cleanup_store()
     cleanup_id=deleted['directory_cleanup']['cleanup_ids'][0]
     def failed(path): raise OSError('controlled filesystem failure')

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 
-from management_common.principal import validate_user_id
+from management_common.principal.principal_core import validate_user_id
 from management_portal.resident_handoff import deliver_resident_message, cancel_resident_invocation
 from management_portal.portal_access_control import get_portal_access_store
 from management_portal.semantic_search_surfaces import canonical_surface, search_binding

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-09'
 version:
-  number: 55
+  number: 56
   created_at: "2026-09-09"
   created_by:
     user: ""
     agent: "resident_72f9ac2db8f0"
-  updated_at: "2026-11-26T14:31:31Z"
+  updated_at: "2026-11-30T04:24:33Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -162,7 +162,7 @@ links:
 - **生成和反向整理的结果只形成草稿。** 生成结果只取可编辑的定义，以任务开始时的 `base_revision` 为基础；模型给出的版本或发布字段不写入。发生冲突时保留生成的内容供合并。用户预览后显式发布。
 - **发布只选定一个已保存的版本。** 发布请求只包含 `expected_revision` 和 `published_revision`，两者必须相同，不能与内容修改一起提交，也不产生新的修订版本；发布前完整检查绑定。在线页面的源码、名称和团队绑定取自发布的版本，编辑草稿不影响在线页面；访问授权和导航位置则立即生效。
 - **删除工作台只删除页面本身。** 页面、它的版本和用户偏好被删除；绑定的 Lineage 和 Resident 不删除、不停止，已经接受的任务也不撤销。没有成员的 Lineage 仍可以通过卡片或链接打开 HATG；导航中的占位键 `lineage:<ID>` 不能用作 Resident 身份或对话目标。
-- **工作台数据保存在 PostgreSQL 的 `workbenches` schema 中。** 工作台领域负责页面定义、发布指针、源码版本、生成记录和用户状态的表结构、查询和事务，不写其他领域的表；数据库连接使用公共入口 `management_common.portal_database.portal_database`（decision_86aed2f0e8c7），事务回滚不会撤销其他服务的动作。用户状态按页面和账号分开保存，每份最多 64 KB，修改它不产生新的修订版本。
+- **工作台数据保存在 PostgreSQL 的 `workbenches` schema 中。** 工作台领域负责页面定义、发布指针、源码版本、生成记录和用户状态的表结构、查询和事务，不写其他领域的表；数据库连接使用公共入口 `management_common.portal.database.portal_database`（decision_86aed2f0e8c7），事务回滚不会撤销其他服务的动作。用户状态按页面和账号分开保存，每份最多 64 KB，修改它不产生新的修订版本。
 - **生成任务保存当前工作流回执。** `workbenches.generations` 用 `event_id`、`trigger_path_id` 和 `message_id` 关联触发事件、Trigger Path 与设计师输入；设计师的实际执行统一由 `agent.executions` 记录。生成表不保留旧 `run_id` 或 `invocation_id` 字段。相同生成请求重试读取原任务和已接受输入，不重复触发；取得工作流回执后必须能够完整持久化，刷新后仍能观察同一任务。历史关联按原事件身份转换为对应 Trigger Path，不能把旧 Run ID 直接当作新路径 ID。
 
 ## 内置应用包工作台

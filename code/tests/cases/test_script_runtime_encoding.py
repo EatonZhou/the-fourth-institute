@@ -1,9 +1,12 @@
+"""
+:module: operations.runtime
+"""
 import subprocess
 import json
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 import pytest
-from management_common.directory_links import create_directory_link, remove_directory_link
+from management_common.directory.links import create_directory_link, remove_directory_link
 from management_portal.society_service.script_runs import runtime
 from management_portal.society_service.script_runs import runner
 from management_portal.society_service.script_runs import service

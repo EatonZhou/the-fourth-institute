@@ -11,7 +11,7 @@ import uuid
 
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal import resource_index_backend as index
 from management_portal import resource_index_store
 from management_portal.resources import registry_store as registry

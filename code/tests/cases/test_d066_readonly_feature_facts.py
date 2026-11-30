@@ -6,7 +6,7 @@
 import pytest
 
 from management_common.domain_database import DomainDatabase
-from management_common.postgres_database import PostgresDatabase
+from management_common.postgres.database import PostgresDatabase
 from management_portal import chatroom_backend, chatroom_store, home_report_store
 from management_portal import notice_board_backend, notice_store, research_map_store
 from management_portal.resources import deliverables, registry_store
@@ -84,7 +84,7 @@ def test_feature_facts_use_current_committed_authorship(installed_facts, monkeyp
 @pytest.mark.parametrize("kind", ["direction", "notice", "chatroom"])
 def test_feature_missing_owner_tables_fail_without_installing(kind, monkeypatch):
     import psycopg
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
 
     db = portal_database(schema="missing_feature_owner")
     # Existing schema, deliberately missing feature tables. Preview must fail

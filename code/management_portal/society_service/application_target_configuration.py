@@ -10,9 +10,9 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import re
-from management_common.database_time import iso_time
-from management_common.operation_errors import OperationError
-from management_common.portal_database import portal_database
+from management_common.database.time import iso_time
+from management_common.operation.errors import OperationError
+from management_common.portal.database import portal_database
 from management_portal.application_targets import CONFIGURATION_COLUMNS, supports_admission_pause, target_field
 
 class ConfigurationConflict(OperationError):

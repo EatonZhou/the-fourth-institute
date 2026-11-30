@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 import secrets
 
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 
 
 def new_id(resource_type: str, existing_ids: Iterable[str] = ()) -> str:

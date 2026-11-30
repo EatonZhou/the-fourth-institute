@@ -3,7 +3,7 @@ from management_common.runtime_configuration import configuration
 
 from pathlib import Path
 
-from management_common.instance_manifest import load, instance_runtime_root
+from management_common.instance.manifest import load, instance_runtime_root
 
 
 def instance_name() -> str:
@@ -16,5 +16,5 @@ def execution_service_socket() -> Path:
 
 def execution_state_root() -> Path:
     # Activity and Harness artifacts are retained application data.
-    from management_common.portal_paths import path
+    from management_common.portal.paths import path
     return path('features') / 'execution'

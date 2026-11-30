@@ -10,8 +10,8 @@ from pathlib import Path
 from management_portal.hatg.contracts import InstructionError
 from management_portal.shared_state import atomic_replace_json
 from management_portal.test_framework.tau_residents import TAU_ACTOR
-from management_common.directory_paths import remove_path
-from management_common.resource_identity import get_resource_type_registry
+from management_common.directory.paths import remove_path
+from management_common.resource.identity import get_resource_type_registry
 
 
 def _resource_type(resource_id: str) -> str:
@@ -31,7 +31,7 @@ def resource_release_order(resource_id: str) -> int:
 
 def _release_resource(resource_id: str, key: str) -> None:
     """Resume an ambiguous release; replace only a definitively failed request."""
-    from management_common.instance_manifest import instance_runtime_root
+    from management_common.instance.manifest import instance_runtime_root
     directory = instance_runtime_root() / 'test-resource-cleanup'
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / (hashlib.sha256(key.encode()).hexdigest() + '.json')
@@ -102,7 +102,7 @@ def _denied_confirmation(error, resource_id, instruction, *, result=None, failur
 
 def _closed_test_project_is_absent(resource_id, key):
     """Settle an allocated test name with no live or pending owner, without deleting it."""
-    from management_common.resource_lifecycle import LifecycleStore
+    from management_common.resource.lifecycle import LifecycleStore
     from management_portal import wall_backend
     from management_portal.resources.project_deletion_effects import registration_release_complete
 
@@ -228,7 +228,7 @@ def cleanup(run_dir: Path, *, timeout: float = 30) -> dict:
     from management_portal import portal_features
 
     root = run_dir.resolve()
-    from management_common.resource_lifecycle import LifecycleStore
+    from management_common.resource.lifecycle import LifecycleStore
 
     lifecycle = LifecycleStore()
     scope_id = hashlib.sha256(str(root).encode()).hexdigest()

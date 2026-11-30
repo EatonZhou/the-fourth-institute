@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping
 from typing import Any
-from management_common.database_time import decode_times
+from management_common.database.time import decode_times
 
 from . import blackboard_storage, edge_storage
 from .lineage_definition_contract import EDGE_FAMILIES, PROGRAM_SCHEMA
@@ -124,7 +124,7 @@ def _reconcile(connection: Any, table: str, owner_column: str, owner: str, key_c
 
 def _put_nodes(connection: Any, nodes: list[dict]) -> None:
     if nodes:
-        from management_common.directory_dependencies import prepare_write
+        from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
         upsert_many(connection, 'lineage_nodes', ('node_id',), nodes)
 
@@ -331,7 +331,7 @@ def delete_missing(connection: Any, lineage_id: str, current: set[str], desired:
 def transfer(connection: Any, source: str, target: str, object_ids: list[str]) -> None:
     """Transfer identities before reconciling either graph, inside the move transaction."""
     if object_ids:
-        from management_common.directory_dependencies import prepare_write
+        from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
     connection.execute('UPDATE function_blocks SET lineage_id=%s WHERE lineage_id=%s AND function_block_id=ANY(%s)', (target,source,object_ids))
     blackboard_storage.transfer(connection, source, target, object_ids)

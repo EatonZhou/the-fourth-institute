@@ -21,13 +21,10 @@ from uuid import uuid4
 
 import yaml
 
-from management_common.directory_cleanup_store import get_directory_cleanup_store
-from management_common.directory_paths import (
-    assert_missing_location, cleanup_location, cleanup_path,
-    lexical_path, rename_directory_no_replace, remove_path,
-)
-from management_common.instance_manifest import current_instance
-from management_common.instance_locations import located_path, stored_location
+from management_common.directory.cleanup_store import get_directory_cleanup_store
+from management_common.directory.paths import assert_missing_location, cleanup_location, cleanup_path, lexical_path, rename_directory_no_replace, remove_path
+from management_common.instance.manifest import current_instance
+from management_common.instance.locations import located_path, stored_location
 from management_portal import permission_system
 from .directory_registrations import directory_writer, is_deleted, locations
 from .errors import ResourceVersionConflict
@@ -199,7 +196,7 @@ def _assert_no_nested_owners(plan, connection):
     Their own move protocols also own bindings, retention and active writers;
     a Knowledge move must not silently relocate those domains' files.
     """
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     rid = plan["resource_id"]
     paths = [cleanup_path(entry["source"]) for entry in _owned(plan)]
     forms = sorted({value for path in paths for value in (str(path), stored_location(path))})
@@ -659,7 +656,7 @@ def _continue_move(journal, project_batch):
 
 def rename_knowledge(resource_id, payload, *, actor, project_batch):
     """Rename a Markdown primary in place, keeping its root and companions."""
-    from management_common.knowledge_resource_types import MARKDOWN_REGISTERABLE_RESOURCE_TYPES
+    from management_common.knowledge.resource_types import MARKDOWN_REGISTERABLE_RESOURCE_TYPES
     from knowledge_board_lan import knowledge_backend as kb
     from knowledge_board_lan.knowledge_source import _is_index_file, _yaml_front_matter, knowledge_metadata_id
     from knowledge_board_lan.knowledge_versions import stamp_knowledge_version

@@ -10,7 +10,7 @@ from typing import Any
 import re
 
 from management_common.projection_receipts import project_committed
-from management_common.site_config import read_site_config
+from management_common.site.config import read_site_config
 from management_portal.execution.service_settings import ExecutionSettings
 
 from . import invariant_locks, lineage_program_runtime

@@ -11,7 +11,7 @@ import uuid
 import psycopg
 import pytest
 
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_portal.telepus.router_store import RouterStore
 
 ACTOR = "alice"

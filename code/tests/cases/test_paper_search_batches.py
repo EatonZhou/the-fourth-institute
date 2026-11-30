@@ -381,7 +381,7 @@ def test_snapshot_atomic_failure_does_not_leave_partial_input(paper_jobs, monkey
     """检索快照写入失败时不留下部分输入"""
     jobs = paper_jobs
     job = jobs.create(ACTOR)
-    from management_common.postgres_database import PostgresConnection
+    from management_common.postgres.database import PostgresConnection
     execute = PostgresConnection.execute
     def fail_snapshot(connection, statement, parameters=None):
         if str(statement).startswith('INSERT INTO run_inputs'):

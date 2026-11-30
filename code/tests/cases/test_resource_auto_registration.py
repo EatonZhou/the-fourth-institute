@@ -1,3 +1,6 @@
+"""
+:module: resource.service
+"""
 from __future__ import annotations
 
 import shutil
@@ -105,7 +108,7 @@ def test_existing_projects_are_reconciled_without_treating_articles_as_repos(
     # Directory ownership applies to scanned and explicitly registered resources.
     # Correcting this old classification unregisters its owned root first; the
     # same path cannot become an Article before the queued cleanup completes.
-    from management_common.directory_cleanup_store import get_directory_cleanup_store, DirectoryPendingCleanup
+    from management_common.directory.cleanup_store import get_directory_cleanup_store, DirectoryPendingCleanup
     cleanup = get_directory_cleanup_store()
     pending = cleanup.pending_at(article)
     assert pending
@@ -199,7 +202,7 @@ def test_suppression_ends_when_its_directory_is_removed(tmp_path: Path) -> None:
 
     kept = registrar.reconcile()
     assert kept["registered"] == [] and kept["pruned_suppressions"] == []
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     get_directory_cleanup_store().run_pending()
     assert not article.exists()
     pruned = registrar.reconcile()
@@ -244,7 +247,7 @@ def test_unavailable_repo_cleanup_reserves_path_until_files_are_removed(
     assert restored["registered"] == []
     assert not restored["resource_errors"], restored["resource_errors"]
     # A new Git marker does not cancel the old resource's durable cleanup.
-    from management_common.directory_cleanup_store import get_directory_cleanup_store, DirectoryPendingCleanup
+    from management_common.directory.cleanup_store import get_directory_cleanup_store, DirectoryPendingCleanup
     cleanup = get_directory_cleanup_store()
     assert cleanup.pending_at(checkout)
     with pytest.raises(DirectoryPendingCleanup):

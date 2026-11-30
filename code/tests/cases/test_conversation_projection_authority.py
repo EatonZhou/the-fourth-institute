@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from management_common.json_columns import json_value
-from management_common.postgres_database import PostgresConnection
+from management_common.postgres.database import PostgresConnection
 from management_portal.society_service import resident_conversation_event_relay
 from management_portal.society_service.resident_conversation_stream import (
     ResidentConversationRepository,

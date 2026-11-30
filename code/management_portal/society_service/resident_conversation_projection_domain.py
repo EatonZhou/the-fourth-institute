@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from management_common.text_values import compact_text as _compact_match_text
-from management_common.principal import is_user_or_resident
+from management_common.principal.principal_core import is_user_or_resident
 
 from . import resident_backend, resident_conversation_stream, resident_domain_common
 from .domain_ports import execution_port

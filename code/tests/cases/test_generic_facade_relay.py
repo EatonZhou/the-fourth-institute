@@ -6,7 +6,7 @@ from copy import deepcopy
 
 import pytest
 
-from management_common.principal import message_origin
+from management_common.principal.principal_core import message_origin
 from management_portal.execution.transport import ExecutionResponseUnknown
 from management_portal.society_service import (
     facade_members, family_facade, family_routing_context, family_storage, lineage_message_events, outward_messages,

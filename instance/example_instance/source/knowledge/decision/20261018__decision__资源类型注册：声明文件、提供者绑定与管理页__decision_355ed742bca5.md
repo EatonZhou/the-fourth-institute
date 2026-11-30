@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-18'
 version:
-  number: 20
+  number: 22
   created_at: "2026-10-18T14:45:00Z"
   created_by:
     user: "ET"
     agent: "resident_667111522609"
-  updated_at: "2026-11-26T14:31:30Z"
+  updated_at: "2026-11-30T04:24:25Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -18,7 +18,7 @@ metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/resource_identity.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/resource/identity.py
   - /opt/tfi/the-fourth-institute-dev/code/config/resource-types/device.json
   - /opt/tfi/the-fourth-institute-dev/code/config/resource-types/_registry.json
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/resource_types.py
@@ -38,7 +38,6 @@ links:
   supersedes: []
   derived_from: []
 ---
-
 # 资源类型注册：声明文件、提供者绑定与管理页
 
 Portal 的每个资源都有 `<类型>_<码>` 形式的统一 ID（decision_4a9ba5dfada6）。类型由仓库中的声明文件定义，声明把类型元数据与 `management_portal/resources/providers/` 下的提供者绑定。管理员可以在 Portal 里查看类型、可用状态和实例数量，并决定启用哪些；公开版本未包含提供者功能时，相应类型显示为“未安装”。本 Design 说明类型声明、提供者绑定、启停状态与 Portal 管理的“资源类型”分栏。
@@ -117,7 +116,7 @@ ID 语法、地址解析和打开地址仍由 decision_4a9ba5dfada6 规定；资
 
 资源导航按已启用、已安装类型的目录配置生成；独立的 Backup 入口保留。刷新导航时保持页面附加控件的交互状态。
 
-### 指令权威与职责边界
+### 指令权威与职责范围
 
 本页通过 `ListResourceTypes`、`GetResourceType` 读取声明与状态，通过 `SetResourceTypeEnabled` 更新启停状态。三条指令由 ResourceService 执行；正式参数、返回结构、`expected_version` 信封与冲突回执统一由资源指令规范 decision_ad3e21094f14 定义，并由 `GetInstructionSchema` 提供当前机器契约。本文保留声明、安装/启停政策和管理页行为，不再维护第二份 ISA 参数表。
 

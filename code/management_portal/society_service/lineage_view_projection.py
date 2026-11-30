@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from management_common.terminal_status import TERMINAL_STATUSES
-from management_common.principal import is_user_or_resident
+from management_common.principal.principal_core import is_user_or_resident
 
 import json
 from typing import Any, Callable

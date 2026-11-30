@@ -58,7 +58,7 @@ def test_shared_parent_does_not_make_sibling_resident_or_script_a_move_user(user
 
 @pytest.mark.parametrize('failure', ['', 'copy', 'registration', 'dependencies'])
 def test_copy_runs_only_after_all_users_stop_and_intake_restores(users, monkeypatch, failure):
-    from management_common.directory_move_store import DirectoryMoveStore
+    from management_common.directory.move_store import DirectoryMoveStore
     from management_portal.directory_move_owner import relocate_nested
     cross_device(monkeypatch, users.source)
     target = users.source.with_name('moved')
@@ -152,7 +152,7 @@ def test_project_preview_uses_same_directory_users(users):
 
 
 def test_active_preparation_without_submission_blocks_copy(users, monkeypatch):
-    from management_common.directory_move_store import DirectoryMoveStore
+    from management_common.directory.move_store import DirectoryMoveStore
     record = users.records[1]
     work = resident_execution_work.read(record)
     work.pop('submitted_at')
@@ -169,7 +169,7 @@ def test_active_preparation_without_submission_blocks_copy(users, monkeypatch):
 
 
 def test_unconfirmed_script_termination_blocks_copy(users, monkeypatch):
-    from management_common.directory_move_store import DirectoryMoveStore
+    from management_common.directory.move_store import DirectoryMoveStore
     monkeypatch.setattr(scripts, '_stop_run', lambda *_: False)
     cross_device(monkeypatch, users.source)
     monkeypatch.setattr(shutil, 'copytree', lambda *a, **kw: pytest.fail('live script copied'))

@@ -5,9 +5,9 @@ from management_common.runtime_configuration import configuration
 from pathlib import Path
 from typing import Any
 
-from .operation_errors import OperationError
+from .operation.errors import OperationError
 from .service_rpc import ExchangeError, exchange
-from .service_socket import SERVICE_RESTART_WAIT_SECONDS
+from .service.socket import SERVICE_RESTART_WAIT_SECONDS
 
 
 def society_service_socket() -> Path:

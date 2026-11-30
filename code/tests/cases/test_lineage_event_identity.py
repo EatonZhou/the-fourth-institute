@@ -5,7 +5,7 @@
 """
 import pytest
 
-from management_common.principal import OperationIdentity, Principal
+from management_common.principal.principal_core import OperationIdentity, Principal
 from management_portal.society_service import lineage_primitives, lineage_recovery_policy
 
 

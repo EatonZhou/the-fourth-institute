@@ -223,8 +223,8 @@ def dispatch(facade_id: str, trigger: str, actor: str, *, facts: dict | None = N
 
 def deliver(facade, target, trigger, facts, actor, *, business_ref, message_id=""):
     from management_common.location_records import located_record
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
     from . import invariant_locks, resident_conversation_stream
     from . import resident_execution_work, resident_intake_domain
     from . import resident_message_contract

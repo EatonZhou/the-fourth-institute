@@ -1,4 +1,7 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: platform.core
+"""
 import threading
 from unittest import mock
 
@@ -9,8 +12,8 @@ from management_portal import business_tasks
 
 def test_business_tasks_preserve_each_authenticated_identity_through_failure():
     """后台工作与错误回调保持原操作身份，独立请求不串用身份。"""
-    from management_common.operation_identity import current_operation_identity, operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import current_operation_identity, operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
 
     identities = [OperationIdentity.for_actor('resident_0123456789ab', initiated_by='alice'),
                   OperationIdentity.for_actor('resident_abcdef012345', initiated_by='bob')]

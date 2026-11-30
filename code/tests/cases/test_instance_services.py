@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common import instance_services as services
 from management_common.instance_service_definitions import render
 from tests.cases.instance_test_support import write_instance
@@ -268,7 +268,7 @@ def test_macos_loaded_job_must_come_from_the_instance_plist(instance, monkeypatc
 
 def test_declared_inventory_preserves_accounts_aliases_external_programs():
     from types import SimpleNamespace
-    from management_common import service_components as catalog
+    from management_common.service import components as catalog
     from management_common.instance_service_definitions import components, dependencies, missing_launchers
     names = [*catalog.CORE_COMPONENTS, 'dev-web', 'gateway', 'claude', 'kimi',
              'kimi-account@one', 'codex-app-server@two', 'external-job']

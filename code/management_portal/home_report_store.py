@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import copy
 from management_common.clock import utc_now_offset_auto as now
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 import hashlib
 import json
 import re
@@ -18,7 +18,7 @@ from zipfile import ZipFile, BadZipFile
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_portal.home_report import build_report, reauthorize
 from management_portal.home_report_quality import bind, quality, correction
 from management_portal.resources.errors import ResourceVersionConflict
@@ -89,7 +89,7 @@ class ReportStore:
     def writer(self, identifier, *, creating=False):
         """Short directory/registry transaction; no long media work in this lock."""
         from management_portal.resources.directory_registrations import directory_writer, is_deleted
-        from management_common.directory_cleanup_store import get_directory_cleanup_store
+        from management_common.directory.cleanup_store import get_directory_cleanup_store
         with directory_writer(COLLECTION, ORIGINS, EXPLANATIONS) as writer:
             if is_deleted(identifier, connection=writer.connection):
                 raise FileNotFoundError('汇报已删除')
@@ -309,7 +309,7 @@ class ReportStore:
             record = {"resource_id": identifier, "resource_type": "report", "title": snapshot["title"],
                       **permission_system.creation_fields(actor), "created_at": now(), "updated_at": now(), "revision": 1,
                       "revisions": {"1": stored}}
-            from management_common.instance_locations import stored_location
+            from management_common.instance.locations import stored_location
             record['directories'] = [{'path':stored_location(self.directory(identifier)), 'owner_id':identifier}]
             record['directory'] = {'owner_id':identifier}
             if imported:

@@ -1,6 +1,6 @@
 """Read instance-owned private environment files without shell evaluation."""
 import shlex
-from .instance_manifest import InstanceManifest
+from .instance.manifest import InstanceManifest
 
 
 def secret_environment(instance: InstanceManifest, name: str) -> dict[str, str]:

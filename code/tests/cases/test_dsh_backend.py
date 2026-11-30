@@ -271,7 +271,7 @@ def test_live_dsh_postgres_result_recovery_and_followup(tmp_path):
     import json
     import psycopg
     from psycopg import sql
-    from management_common.postgres_database import PostgresDatabase
+    from management_common.postgres.database import PostgresDatabase
     from management_portal.execution import agent_data_store
     from management_portal.execution.agent_data_projection import AgentDataProjector
     from management_portal.execution.session_manager import SessionManager

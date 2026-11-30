@@ -1,6 +1,9 @@
 """Areas: the data directory page, moving an area, and how registered directories are stored.
 
 :design: decision_d88306d0bd17
+
+
+:module: platform.core
 """
 from __future__ import annotations
 
@@ -8,8 +11,8 @@ import json
 
 import pytest
 
-from management_common import host_instances, instance_areas, instance_locations
-from management_common.instance_manifest import AREAS, FIXED_DIRECTORIES, load
+from management_common import host_instances; from management_common.instance import areas as instance_areas, locations as instance_locations
+from management_common.instance.manifest import AREAS, FIXED_DIRECTORIES, load
 from tests.cases.instance_test_support import select_instance, write_instance
 
 
@@ -119,7 +122,7 @@ def test_registered_directories_store_area_references_and_reject_other_instances
 def test_windows_host_locations_share_the_area_projection_path_contract(monkeypatch, path, expected):
     """Windows host paths remain canonical when materialized for Resident bindings."""
     from pathlib import PureWindowsPath
-    from management_common import instance_manifest
+    from management_common.instance import manifest as instance_manifest
     instance = instance_manifest.InstanceManifest(PureWindowsPath("C:/TFI/instance"), {})
     monkeypatch.setattr(instance_manifest, "absolute_path", PureWindowsPath)
     monkeypatch.setattr(instance_locations, "Path", PureWindowsPath)

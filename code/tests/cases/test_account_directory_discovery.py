@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import json
 import pytest
 
-from management_common import host_instances, provider_account_paths as paths
+from management_common import host_instances; from management_common.provider import account_paths as paths
 from management_portal.execution import account_directory_discovery as discovery
 from management_portal.execution import account_registrations as store, isa
 from management_portal.hatg.contracts import InstructionError

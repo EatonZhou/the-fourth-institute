@@ -6,7 +6,7 @@
 import psycopg
 import pytest
 
-from management_common.directory_dependencies import prepare_write
+from management_common.directory.dependencies import prepare_write
 from management_portal.society_service import workspace_dependencies as deps
 from tests.cases.isa_test_support import isolated_instruction_store  # noqa: F401
 from tests.cases.resident_registration_resource_ack_test_support import registration  # noqa: F401

@@ -1,6 +1,6 @@
 from __future__ import annotations
 from management_common.canonical_json import canonical_json
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 import copy
 import hashlib
@@ -13,7 +13,7 @@ from typing import Any, Iterator, Mapping
 
 from .shared_state import exclusive_file_lock
 from .presentation_store import database
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 from management_common.clock import utc_now_iso
 
 

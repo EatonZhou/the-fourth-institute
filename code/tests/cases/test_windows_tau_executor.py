@@ -2,6 +2,9 @@
 
 Run with unittest on Windows. Uses disposable RunRecords, actual Windows Jobs
 and (when installed) the dedicated TAU Chromium; no account, key or model call.
+
+
+:module: platform.core
 """
 import json
 import os
@@ -14,7 +17,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 from management_portal.business_tasks import process_is_alive
 from management_portal.test_framework import native_executor as native
 from management_portal.test_framework.records import RunRecords
@@ -101,7 +104,7 @@ class NativeExecutor(unittest.TestCase):
                 if process_is_alive(identity): psutil.Process(identity['pid']).kill()
             except psutil.NoSuchProcess: pass
         until(lambda: all(not process_is_alive(i) for i in self.processes))
-        from management_common.file_lock import try_lock_descriptor, unlock_descriptor
+        from management_common.file.lock import try_lock_descriptor, unlock_descriptor
         def unlocked():
             with (native.run_directory(self.root,self.run_id)/'executor.lock').open('a+b') as stream:
                 if not try_lock_descriptor(stream.fileno()): return False

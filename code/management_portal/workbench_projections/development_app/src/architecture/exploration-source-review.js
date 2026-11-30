@@ -1172,23 +1172,23 @@ export default {
     },
     "resources.evidence.db-factory": {
       "status": "current",
-      "address": "repo_2ef1aca76139/file/code/management_common/portal_database.py"
+      "address": "repo_2ef1aca76139/file/code/management_common/portal/database.py"
     },
     "infra.evidence.release-facts": {
       "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_common/portal_release_events.py"
+      "address": "repo_711b6ab6d5c8/file/code/management_common/portal/release_events.py"
     },
     "resources.evidence.db-pool": {
       "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_common/postgres_database.py"
+      "address": "repo_711b6ab6d5c8/file/code/management_common/postgres/database.py"
     },
     "resources.evidence.db-tx": {
       "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_common/postgres_database.py"
+      "address": "repo_711b6ab6d5c8/file/code/management_common/postgres/database.py"
     },
     "ev.lineage.operation-envelope": {
       "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_common/principal.py"
+      "address": "repo_711b6ab6d5c8/file/code/management_common/principal/principal_core.py"
     },
     "infra.evidence.rpc-sign": {
       "status": "historical_anchor_unverified",

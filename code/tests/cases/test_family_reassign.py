@@ -293,8 +293,8 @@ def test_reassignment_ownership_is_nonblocking_across_processes(tmp_path):
 
 @pytest.mark.parametrize("wrong_business", [True, False])
 def test_same_id_from_another_business_or_origin_is_not_an_acceptance_receipt(family, monkeypatch, wrong_business):
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
     from management_portal.society_service import outward_messages
     root = family["ask"]("same text and author do not prove the same handoff")
     deliver = outward_messages.deliver_to_resident
@@ -315,8 +315,8 @@ def test_same_id_from_another_business_or_origin_is_not_an_acceptance_receipt(fa
 
 def test_intake_preflight_is_read_only_and_shares_capability_checks(family, monkeypatch):
     from types import SimpleNamespace
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
     from management_portal.society_service import resident_execution_work, resident_intake_domain as intake
     root = family["ask"]("read-only preflight")
     record = _find_resident(family["right"])
@@ -394,8 +394,8 @@ def test_queued_holder_completing_during_withdrawal_does_not_authorize_a_new_cop
 
 def test_facade_only_author_can_reassign_to_private_member_without_direct_visibility(family, monkeypatch):
     from tests.cases.permission_test_support import enable, Fact
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
     from management_portal.society_service import resident_intake_domain as intake, resident_queue_control_domain
     root = family["ask"]("only the facade is visible to the original author")
     outsider = _register("not a member")

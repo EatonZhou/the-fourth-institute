@@ -10,13 +10,13 @@ import json
 import time
 from management_common.clock import utc_now_iso_millis as now
 from management_common.terminal_status import TERMINAL_STATUS_SQL
-from management_common.database_time import decode_times, iso_time
+from management_common.database.time import decode_times, iso_time
 from management_common.location_records import located_record
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping
 
-from management_common.portal_database import _database_schema
+from management_common.portal.database import _database_schema
 from . import trigger_path_storage as storage
 from .domain_ports import failure_notification_port
 from management_portal.execution import input_continuations
@@ -46,7 +46,7 @@ def begin_resident_output(lineage_id: str, resident_id: str, message_id: str, *,
     """An emitted packet begins fresh graph propagation after a Resident leaf."""
     from . import lineage_primitives
     cause = execution_cause(resident_id, message_id)
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
     from management_portal.execution.agent_data_store import get_agent_data_store
     from .resident_conversation_stream import get_repository
     execution = get_agent_data_store().execution(cause["id"])

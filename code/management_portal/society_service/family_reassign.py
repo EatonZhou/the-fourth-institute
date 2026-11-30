@@ -98,8 +98,8 @@ def _update(facade, message_id, intent):
 
 
 def _reassign_owned(facade, message, member_id, actor, reason):
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
     from . import outward_messages, resident_protocol, resident_record_domain, resident_intake_admission, resident_intake_domain, resident_queue_control_domain
 
     facade_id, message_id = facade["resident_id"], message["message_id"]
@@ -293,8 +293,8 @@ def withdraw_reassignment(facade_id, message_id, actor):
 
 
 def _withdraw(facade, message_id, intent):
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
     from . import resident_queue_control_domain
     if intent:
         intent["status"] = "withdrawn"

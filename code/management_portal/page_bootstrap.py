@@ -24,7 +24,7 @@ class _SiteAttributes(HTMLParser):
 
 def _public_paths() -> dict[str, str]:
     """Project only the native file-preview roots from deployment owners."""
-    from management_common.instance_manifest import AREAS, load
+    from management_common.instance.manifest import AREAS, load
     instance = load()
     return {**{area: instance.area(area).as_posix() for area in AREAS},
             "test_results_root": (instance.directory("cache") / "test-results").as_posix()}
@@ -42,7 +42,7 @@ def inject_site_name(data: bytes) -> bytes:
     head = re.search(rb"<head\b[^>]*>", data, re.IGNORECASE)
     if head is None:
         return data
-    from management_common.site_config import site_name, browser_storage_namespace
+    from management_common.site.config import site_name, browser_storage_namespace
 
     name = site_name()
 

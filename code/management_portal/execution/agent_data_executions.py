@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES, TERMINAL_STATUS_SQL
-from management_common.database_time import instant, iso_time
+from management_common.database.time import instant, iso_time
 from management_common.json_columns import json_value
 from management_common.location_records import located_record
 

@@ -1,4 +1,7 @@
-""":importance: P2"""
+""":importance: P2
+
+:module: lineage.service
+"""
 from __future__ import annotations
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 from management_portal.society_service import resident_backend
@@ -195,7 +198,7 @@ def test_lineage_page_delete_uses_resident_aggregate_delete(
     assert folder.exists(), "Filesystem cleanup follows the identity commit"
     for operation_id in resident_domain.ready_resident_lifecycle_operations():
         assert resident_domain.resume_resident_lifecycle_operation(operation_id)
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     get_directory_cleanup_store().run_pending()
     assert not folder.exists()
     assert "recoverable_path" not in result
@@ -369,7 +372,7 @@ def test_lineage_cleanup_failure_preserves_deleted_identity_and_retryable_files(
     result = lineage_lifecycle.delete_lineage(LINEAGE_ID, "sample_admin")
     operation_id, = resident_domain.ready_resident_lifecycle_operations()
     assert resident_domain.resume_resident_lifecycle_operation(operation_id)
-    from management_common import directory_cleanup_store
+    from management_common.directory import cleanup_store as directory_cleanup_store
     cleanup = directory_cleanup_store.get_directory_cleanup_store()
     with monkeypatch.context() as failure:
         failure.setattr(directory_cleanup_store, "remove_path",
@@ -411,7 +414,7 @@ def test_lineage_cleanup_removes_results_an_agent_sealed_read_only(
     lineage_lifecycle.delete_lineage(LINEAGE_ID, "sample_admin")
     operation_id, = resident_domain.ready_resident_lifecycle_operations()
     assert resident_domain.resume_resident_lifecycle_operation(operation_id)
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     get_directory_cleanup_store().run_pending()
     assert not folder.exists()
     assert resident_record_domain.lifecycle_operations().health() == {"pending": 0, "failed": 0, "last_error": ""}

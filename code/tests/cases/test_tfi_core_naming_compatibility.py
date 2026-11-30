@@ -1,4 +1,7 @@
-"""Security readers preserve identity attribution and authority guards."""
+"""Security readers preserve identity attribution and authority guards.
+
+:module: platform.core
+"""
 import copy
 import hashlib
 import hmac
@@ -8,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common import principal, resource_turn_artifacts, rpc_auth
+from management_common.principal import principal_core as principal; from management_common.resource import turn_artifacts as resource_turn_artifacts; from management_common import rpc_auth
 from management_portal.hatg.contracts import InstructionCall, InstructionError
 from management_portal.portal_access_control import PortalAccessStore
 from management_portal.portal_passkeys import PortalPasskeyStore

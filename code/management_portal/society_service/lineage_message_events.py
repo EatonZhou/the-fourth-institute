@@ -133,7 +133,7 @@ def message_received_sources(plan: Mapping[str, Any]) -> dict[str, dict[str, Any
 
 
 def _sender_identity(actor_id: str, author_id: str) -> dict[str, Any] | None:
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
 
     if not author_id:
         return None

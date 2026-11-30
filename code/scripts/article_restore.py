@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import re
 
-from management_common.principal import is_user_or_resident
+from management_common.principal.principal_core import is_user_or_resident
 from management_portal.resources import article_restore_commit, article_restore_preview
 from scripts.portal_operations import script_context
 
@@ -34,7 +34,7 @@ def _output(result):
 
 
 def main() -> int:
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.hatg.store import ExecutionStore
     from management_portal.resources import get_resource_service
 

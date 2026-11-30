@@ -5,7 +5,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from typing import Any
 
-from management_common.process_observation import process_identity, process_is_alive
+from management_common.process.observation import process_identity, process_is_alive
 
 _LOCK = threading.RLock()
 _ACTIVE: set[str] = set()
@@ -24,8 +24,8 @@ def start(
     clean_id = str(task_id or "").strip()
     if not clean_id:
         raise ValueError("Portal business task id required")
-    from management_common.resource_lifecycle import current_lifecycle, LifecycleStore, lifecycle_scope
-    from management_common.operation_identity import current_operation_identity, operation_identity_scope
+    from management_common.resource.lifecycle import current_lifecycle, LifecycleStore, lifecycle_scope
+    from management_common.operation.identity import current_operation_identity, operation_identity_scope
     lifecycle_id = current_lifecycle()
     lifecycle = LifecycleStore().scope(lifecycle_id) if lifecycle_id else None
     identity = current_operation_identity()

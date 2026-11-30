@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 from management_portal.society_service import lineage_domain, lineage_instruction_context, lineage_program_edits
 from management_portal.society_service import lineage_execution_authority as authority
 from management_portal.society_service import (

@@ -12,7 +12,7 @@ import time
 from dataclasses import replace
 from typing import Any, Callable
 
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_portal import kimi_portal_tools
 from management_portal.kimi_code_client import KimiCodeDetached, shared_client as shared_kimi_client
 from management_portal.kimi_live_events import KimiSessionNotFound

@@ -10,10 +10,7 @@ if TYPE_CHECKING:
     from ..service import ResourceService
 
 
-from management_common.knowledge_resource_types import (
-    MUTABLE_RESOURCE_TYPES,
-    MARKDOWN_REGISTERABLE_RESOURCE_TYPES,
-)
+from management_common.knowledge.resource_types import MUTABLE_RESOURCE_TYPES, MARKDOWN_REGISTERABLE_RESOURCE_TYPES
 
 
 def install_resolver(service: "ResourceService", *, resource_types=None) -> None:

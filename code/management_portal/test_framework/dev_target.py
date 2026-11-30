@@ -150,7 +150,7 @@ def expected_build_id(deployment: PortalDeployment, source_root: Path) -> str:
 
 def _static_successor_build(source_root: Path) -> str:
     """A no-activate static publication does not change a process's build ID."""
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     try:
         instance=load()
         code=instance.code_root('dev').resolve()

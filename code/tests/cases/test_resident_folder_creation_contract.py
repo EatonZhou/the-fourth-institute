@@ -1608,10 +1608,10 @@ def test_deleted_resident_cleanup_failure_retries_without_resurrecting_identity(
     operations = resident_record_domain.lifecycle_operations()
     operation_id, = operations.ready()
     assert resident_domain.resume_resident_lifecycle_operation(operation_id)
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     queue = get_directory_cleanup_store()
     with monkeypatch.context() as failure:
-        from management_common import directory_cleanup_store
+        from management_common.directory import cleanup_store as directory_cleanup_store
         failure.setattr(directory_cleanup_store, "remove_path",
                         lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("remove failed")))
         assert all(item['status'] == 'retry' for item in queue.run_pending())

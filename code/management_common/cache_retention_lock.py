@@ -2,9 +2,9 @@
 from contextlib import contextmanager
 from hashlib import sha256
 
-from .directory_paths import FIXED_ARTIFACT_SCOPES, cleanup_location, lexical_path
+from .directory.paths import FIXED_ARTIFACT_SCOPES, cleanup_location, lexical_path
 from .lifetime_execution_lease import execution_lease
-from .portal_database import portal_database
+from .portal.database import portal_database
 
 
 @contextmanager

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from management_common.resource_turn_artifacts import content_part, segment_id
+from management_common.resource.turn_artifacts import content_part, segment_id
 from management_portal.resources import get_resource_service
 
 

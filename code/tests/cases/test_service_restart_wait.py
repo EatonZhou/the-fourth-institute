@@ -5,6 +5,9 @@ ExecutionService refused a connection during a publication's restart.
 
 :importance: P1
 :design: decision_96a887d83e8a
+
+
+:module: platform.core
 """
 from __future__ import annotations
 
@@ -17,8 +20,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common import service_socket
-from management_common.service_socket import connect_service
+from management_common.service import socket as service_socket
+from management_common.service.socket import connect_service
 from management_portal.execution.scheduler import SchedulerClient
 from management_portal.execution.transport import ExecutionServiceClient, ExecutionServiceUnavailable
 from management_portal.hatg import socket_rpc

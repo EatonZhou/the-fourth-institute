@@ -9,7 +9,7 @@ from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 
 from management_common.canonical_json import canonical_json_digest
-from management_common.file_permissions import atomic_write_private_bytes, ensure_private_directory
+from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory
 from scripts.provider_usage_native import record_path
 from scripts.provider_usage_resets import official_announcement, announcement_evidence, DISCOVERY_SOURCE
 from scripts.provider_usage_announcement_sources import source_list

@@ -14,7 +14,7 @@ sys.dont_write_bytecode = True
 
 from management_common import host_instances
 from management_common.configuration_files import atomic_json
-from management_common.instance_manifest import absolute_path, load, validate, overlaps
+from management_common.instance.manifest import absolute_path, load, validate, overlaps
 from management_common.secret_environment import secret_environment
 from management_common import instance_services
 
@@ -65,7 +65,7 @@ def migrate_references(old_root, new_root):
     # owner as ordinary moves, including Git's forward and reverse pointers.
     # Any failure leaves the installer's durable relocation record incomplete.
     from management_common.workspace_venv_relocation import reconcile_moved_workspaces
-    from management_common.instance_manifest import AREAS, current_instance
+    from management_common.instance.manifest import AREAS, current_instance
     instance = current_instance()
     moved = Path(new_root)
     python_paths = sum(reconcile_moved_workspaces(Path(old_root) / root.relative_to(moved), root)

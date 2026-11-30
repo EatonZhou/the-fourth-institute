@@ -7,7 +7,7 @@ from collections.abc import Mapping
 
 
 def migrate_move_safety_schema(connection, schema):
-    from management_common.directory_move_store import initialize_move_schema
+    from management_common.directory.move_store import initialize_move_schema
     table = f'"{schema}".moves'
     if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None:
         initialize_move_schema(connection, schema)

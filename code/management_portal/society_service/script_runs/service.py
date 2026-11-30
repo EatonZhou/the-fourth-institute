@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 from management_common.clock import utc_now_offset_auto as now
-from management_common.principal import is_user_or_resident
-from management_common.instance_manifest import load
-from management_common import process_runtime
+from management_common.principal.principal_core import is_user_or_resident
+from management_common.instance.manifest import load
+from management_common.process import runtime as process_runtime
 from management_common.secure_paths import open_target, relative_parts
 from management_common.product_environment import read_product_env
 
@@ -195,7 +195,7 @@ def start(arguments, caller, *, idempotency_key='', trigger_path_id=''):
 
 
 def _start(arguments, caller, *, idempotency_key='', trigger_path_id=''):
-    from management_common.resource_lifecycle import current_lifecycle, LifecycleStore, record_allocation
+    from management_common.resource.lifecycle import current_lifecycle, LifecycleStore, record_allocation
     args = arguments
     activation = deepcopy(ACTIVATION.get())
     lineage_id = owning_lineage(arguments, caller)

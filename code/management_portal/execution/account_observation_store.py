@@ -9,8 +9,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import math
 
-from management_common.portal_database import portal_database
-from management_common.database_time import instant, iso_time
+from management_common.portal.database import portal_database
+from management_common.database.time import instant, iso_time
 from management_common.json_columns import json_text, json_value
 
 

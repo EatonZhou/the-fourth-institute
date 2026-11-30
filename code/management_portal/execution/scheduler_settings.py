@@ -6,7 +6,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from management_common.database_time import instant
+from management_common.database.time import instant
 
 from .account_quota import normalize_quota_override, quota_state, validate_threshold
 from .contracts import BINDING_RE, execution_timestamp

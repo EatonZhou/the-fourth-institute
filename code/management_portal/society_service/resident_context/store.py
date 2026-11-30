@@ -18,8 +18,8 @@ from typing import Any, Iterable
 
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
-from management_common.portal_database import portal_database
-from management_common.database_time import instant, iso_time, decode_times
+from management_common.portal.database import portal_database
+from management_common.database.time import instant, iso_time, decode_times
 
 from .evidence import check_budget, fingerprint, project_summary_metadata, summary_text, utc_now
 

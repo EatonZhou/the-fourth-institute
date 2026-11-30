@@ -34,7 +34,7 @@ def schema_name(value: str | None = None) -> str:
 
 def database_url() -> str:
     # Tests run against the isolated server the Portal test suite selects.
-    from management_common.portal_database import portal_database_url
+    from management_common.portal.database import portal_database_url
     return portal_database_url()
 
 

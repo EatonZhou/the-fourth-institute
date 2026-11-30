@@ -1,13 +1,13 @@
 """Finish the run's allocation scopes through normal product deletion owners."""
 
-from management_common.resource_lifecycle import LifecycleStore
-from management_common.directory_retention import enqueue_directory_cleanup
+from management_common.resource.lifecycle import LifecycleStore
+from management_common.directory.retention import enqueue_directory_cleanup
 from management_portal.hatg.contracts import InstructionError
 
 
 def delete_script_run(identifier):
     from management_portal.society_service.script_runs import store, service, runtime
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     record = store.get(identifier)
     if record is None:
         return
@@ -40,7 +40,7 @@ def finish_closing_scopes(run_id):
 
 def _finish_run(store, run_id, *, finalize_run=True):
     from .tau_fixtures import _release_resource, resource_release_order
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     from management_portal.resources.creation import finish_scope_creations
 
     released, errors, completed_scopes = [], [], []

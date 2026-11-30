@@ -1,7 +1,10 @@
+"""
+:module: platform.core
+"""
 import json
 from types import SimpleNamespace
 
-from management_common import postgres_database, memory_observation
+from management_common.postgres import database as postgres_database; from management_common import memory_observation
 from management_portal.society_service import memory_profile, lineage_read_cache
 
 

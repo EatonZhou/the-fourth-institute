@@ -15,7 +15,7 @@ from management_portal.shared_state import exclusive_file_lock
 
 from .common import canonical_record
 from ..directory_registrations import directory_writer, register_owned, unregister_owned, is_deleted
-from management_common.directory_cleanup_store import get_directory_cleanup_store
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 
 if TYPE_CHECKING:
     from ..service import ResourceService
@@ -248,7 +248,7 @@ def register_experiment(
             previous = get_registry_store().get('knowledge', resource_id)
             if previous is None:
                 raise KeyError(resource_id)
-            from management_common.instance_locations import located_path
+            from management_common.instance.locations import located_path
             path = Path(located_path(previous['directories'][0]['path'])) / 'experiment.md'
             metadata, body = _split_document(path.read_text(encoding='utf-8'))
             return _record(project_id, path, metadata, body, created=False)

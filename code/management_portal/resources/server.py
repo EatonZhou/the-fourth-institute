@@ -8,9 +8,9 @@ import os
 import socket
 import socketserver
 from management_common import loaded_modules
-from management_common.instance_manifest import load as load_instance
-from management_common.service_shutdown import DrainingStreamServer, serve_until_stopped, stop_workers
-from management_common.service_endpoint import LocalServiceSocketMixin, service_endpoint
+from management_common.instance.manifest import load as load_instance
+from management_common.service.shutdown import DrainingStreamServer, serve_until_stopped, stop_workers
+from management_common.service.endpoint import LocalServiceSocketMixin, service_endpoint
 import sys
 import threading
 import time
@@ -78,8 +78,8 @@ class _ResourceRequestHandler(socketserver.StreamRequestHandler):
             if method == INSTRUCTION_METHOD:
                 self._serve_instruction(params, request_id, actor if request.get("auth") else None)
                 return
-            from management_common.execution_association import execution_scope
-            from management_common.resource_lifecycle import lifecycle_scope
+            from management_common.execution.association import execution_scope
+            from management_common.resource.lifecycle import lifecycle_scope
 
             execution_id = params.pop("_execution_id", "")
             if execution_id and not request.get("auth"):

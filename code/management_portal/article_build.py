@@ -72,7 +72,7 @@ class _ArticleBuild(latex_build.LatexBuild):
         }
 
     def _compile(self, timeout_seconds):
-        from management_common.file_retention import cache_file
+        from management_common.file.retention import cache_file
         with cache_file(self.cache_root, group='article', owner_id=self.build_id), cache_file(self.output, group='article', owner_id=self.build_id):
             return self._compile_owned_cache(timeout_seconds)
 

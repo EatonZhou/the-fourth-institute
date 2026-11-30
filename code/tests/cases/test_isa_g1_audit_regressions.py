@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal.hatg.catalog import declaration
 from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError, normalize_error
 from management_portal.hatg.kernel import Invocation

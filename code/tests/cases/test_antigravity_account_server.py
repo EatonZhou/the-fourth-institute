@@ -274,7 +274,7 @@ def test_disconnected_stuck_prompt_drains_without_interrupting_sibling(tmp_path,
 
 def test_supervised_account_uses_private_socket_without_tcp_listener(tmp_path, monkeypatch):
     from management_common import host_instances
-    from management_common.service_components import is_builtin
+    from management_common.service.components import is_builtin
     from management_portal import service_runtime
     from management_portal.antigravity_account_host import socket_path
     from management_common.instance_service_definitions import dependencies

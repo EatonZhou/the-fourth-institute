@@ -50,7 +50,7 @@ def set_status(target, resource_id, status):
 def commit_domain_status(resource_id, deleted_at):
     # Deliberately leave descriptor/index publication behind, but obey the
     # owner's cleanup-before-Resident-row lock order during lifecycle writes.
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
     from management_portal.society_service.state_store import get_lineage_data_store
     kind = resource_id.split('_', 1)[0]
     assert kind in {'resident', 'lineage'}
@@ -178,7 +178,7 @@ def test_resident_tombstone_fixture_obeys_concurrent_directory_fence(query_owner
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
     import psycopg
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
     from management_portal.society_service.state_store import get_lineage_data_store
 
     rid = 'resident_030318500099'

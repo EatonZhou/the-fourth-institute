@@ -258,7 +258,7 @@ def _host(argv, cols, rows):
 
 class WindowsTerminal:
     def __init__(self, argv, *, cwd, cols, rows, env):
-        from management_common.process_runtime import spawn_process
+        from management_common.process.runtime import spawn_process
         self._queue = queue.Queue(maxsize=128)
         self._ready = threading.Event()
         self._finished = threading.Event()
@@ -281,7 +281,7 @@ class WindowsTerminal:
             self._reader = threading.Thread(target=self._read_frames, daemon=True)
             self._reader.start()
         except BaseException:
-            from management_common.process_runtime import terminate_process_tree
+            from management_common.process.runtime import terminate_process_tree
             self._closing.set()
             try:
                 terminate_process_tree(self.process, timeout=4.5, force=True)
@@ -384,7 +384,7 @@ class WindowsTerminal:
     def close(self):
         if self._closed:
             return
-        from management_common.process_runtime import terminate_process_tree
+        from management_common.process.runtime import terminate_process_tree
         self._closing.set()
         try:
             if self.process.poll() is None:

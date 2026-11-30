@@ -1,5 +1,5 @@
 from __future__ import annotations
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_common.clock import utc_now_iso
 
 import copy

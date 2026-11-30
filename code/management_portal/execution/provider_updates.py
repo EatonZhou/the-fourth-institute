@@ -17,7 +17,7 @@ import json
 import logging
 import os
 import hashlib
-from management_common.directory_links import create_windows_junction as _windows_junction
+from management_common.directory.links import create_windows_junction as _windows_junction
 from pathlib import Path
 import re
 import shlex
@@ -32,10 +32,10 @@ from urllib.request import urlopen
 import psycopg
 from packaging.version import Version
 
-from management_common.portal_database import portal_database
-from management_common.file_lock import lock_stream, try_lock_descriptor
-from management_common.process_runtime import run_process
-from management_common.portal_paths import path as portal_path
+from management_common.portal.database import portal_database
+from management_common.file.lock import lock_stream, try_lock_descriptor
+from management_common.process.runtime import run_process
+from management_common.portal.paths import path as portal_path
 from management_common.code_environment import provider_entry, provider_directory
 from .provider_preparation import phase, diagnosed, PreparationError
 from .provider_activation import RECONCILE_SECONDS, activation_window, notify_pending_updates, publish_activation_ready, wait_for_execution_idle
@@ -70,7 +70,7 @@ def run_command(*command: str, timeout: int = 1800, env: dict[str, str] | None =
 
 def _service_control():
     if sys.platform in {"win32", "darwin"}:
-        from management_common.instance_manifest import load
+        from management_common.instance.manifest import load
         from management_common.instance_services import controller
         return controller(load())
     from management_common.portal_service_control import ServiceControl
@@ -314,7 +314,7 @@ class CodexRuntime(ProviderRuntime):
     def _write_launcher(root: Path, entry: Path) -> Path:
         """Use the Node version selected by the backend code's dependency catalog."""
         from management_common.code_environment import native_binary
-        from management_common.instance_manifest import load
+        from management_common.instance.manifest import load
         node = str(native_binary(load().code_root(), 'node'))
         launcher = root / "portal-codex"
         content = f'#!/bin/sh\nexec {shlex.quote(node)} {shlex.quote(str(entry.resolve()))} "$@"\n'
@@ -1243,7 +1243,7 @@ def _finish_pending(provider, path, apply=None, *, error=None, roll=None):
 
 def _claude_route(account_id):
     from .account_registrations import registration
-    from management_common.provider_account_paths import validate_identity
+    from management_common.provider.account_paths import validate_identity
     row = registration(validate_identity(account_id))
     if not row or row["provider"] != "claude" or row["kind"] != "subscription_login":
         raise ValueError("Expected a registered Claude subscription account")
@@ -1252,7 +1252,7 @@ def _claude_route(account_id):
 
 def register_migrations(versions, claude_accounts, *, review=()):
     """Prepare selected packages and submit durable work to the ordinary idle watcher."""
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from management_portal.claude_code_client import account_socket
     installed = runtimes()
     targets = {}
@@ -1310,7 +1310,7 @@ def register_migrations(versions, claude_accounts, *, review=()):
 
 
 def _activate_account_migration(key, account_id, deadline):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from management_portal.claude_code_client import ClaudeCodeClient, ClaudeCodeUnavailable, account_socket
     from management_common.portal_service_units import claude_account_service
 

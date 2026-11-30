@@ -141,14 +141,14 @@ def build_message(
         "created_at": str(created_at or resident_domain_common.now_iso()),
     }
     if role == "system":
-        from management_common.principal import message_origin
+        from management_common.principal.principal_core import message_origin
 
         item["author_id"] = "portal"
         item["origin"] = message_origin(
             "portal", initiated_by=author if str(author or "").casefold() != "portal" else "",
         )
     elif str(author or "").strip():
-        from management_common.principal import message_origin
+        from management_common.principal.principal_core import message_origin
 
         item["author_id"] = str(author).strip()
         item["origin"] = message_origin(author)
@@ -180,8 +180,8 @@ def resident_user_message(
         actor,
         message_id=message_id,
     )
-    from management_common.operation_identity import current_operation_identity
-    from management_common.principal import message_origin, message_quote
+    from management_common.operation.identity import current_operation_identity
+    from management_common.principal.principal_core import message_origin, message_quote
 
     identity = current_operation_identity()
     if identity is not None:

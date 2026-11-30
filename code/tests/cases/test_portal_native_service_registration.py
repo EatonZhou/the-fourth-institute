@@ -9,7 +9,7 @@ import pytest
 
 
 def test_installer_commands_have_finite_timeout_and_owned_tree(monkeypatch, tmp_path):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from scripts import tfi_release_install as installer
     from tests.cases.instance_test_support import write_instance
 

@@ -13,9 +13,9 @@ import threading
 
 import pytest
 
-from management_common.execution_association import execution_scope
-from management_common.resource_turn_artifacts import content_part
-from management_common.provider_turn_artifacts import review_target
+from management_common.execution.association import execution_scope
+from management_common.resource.turn_artifacts import content_part
+from management_common.provider.turn_artifacts import review_target
 from management_portal.resources import content_changes
 from management_portal.resources.content_changes import ContentChangeStore, capture_content_changes, record_text_change
 from management_portal.resources.service import ResourceService
@@ -232,7 +232,7 @@ def test_resident_cli_and_isa_kernel_carry_the_execution(receipt_store, monkeypa
     Resident 命令行客户端把当前执行标识放进请求头；ISA 内核在一次指令内让资源写入看到该执行标识，下一次没有执行标识的指令看不到它，指令结束后上下文清空。
     """
     from scripts import resident_hatg_instruction as cli
-    from management_common.execution_association import current_execution_id
+    from management_common.execution.association import current_execution_id
     from management_portal.hatg import routing
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.resources import isa as resource_isa

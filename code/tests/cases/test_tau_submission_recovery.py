@@ -355,7 +355,7 @@ def test_campaign_finishes_malformed_report_and_reports_unstarted_cancellation(t
 
 def test_pre_submission_lifecycle_rejection_does_not_create_unknown_input(tmp_path, config, monkeypatch):
     """投递前资源归属检查拒绝时不发送输入，也不进入未知回执循环"""
-    from management_common.resource_lifecycle import LifecycleStore
+    from management_common.resource.lifecycle import LifecycleStore
 
     def reject(_self, _scope, _actor):
         raise ValueError("Resident still belongs to an unfinished resource lifecycle")

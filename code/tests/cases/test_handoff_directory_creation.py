@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from management_common.directory_cleanup_store import get_directory_cleanup_store
-from management_common.portal_database import portal_database
+from management_common.directory.cleanup_store import get_directory_cleanup_store
+from management_common.portal.database import portal_database
 from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.society_service import lineage_handoff_backend as backend
 from management_portal.society_service import lineage_handoffs, lineage_lifecycle, lineage_state
@@ -31,7 +31,7 @@ def finish_binding_projections():
 def cleanup_evidence():
     """Expose the real frozen cleanup scope when a filesystem assertion fails."""
     import json
-    from management_common.directory_dependencies import schema
+    from management_common.directory.dependencies import schema
     queue = get_directory_cleanup_store()
     with queue.database.read() as connection:
         evidence = {
@@ -150,7 +150,7 @@ def test_lineage_deletion_removes_copy(lineage_store, tmp_path, method):
 
 
 def test_partial_copy_is_rebuilt_on_retry(tmp_path, monkeypatch):
-    from management_common.directory_paths import cleanup_path
+    from management_common.directory.paths import cleanup_path
     item = copy_item(tmp_path)
     original = backend.shutil.copytree
     def fail(source, stage, **kwargs):
@@ -170,7 +170,7 @@ def test_partial_copy_is_rebuilt_on_retry(tmp_path, monkeypatch):
 
 
 def test_retry_never_removes_foreign_stage(tmp_path, monkeypatch):
-    from management_common.directory_paths import cleanup_path
+    from management_common.directory.paths import cleanup_path
     item = copy_item(tmp_path)
     with monkeypatch.context() as patch:
         patch.setattr(backend.shutil, 'copytree',
@@ -215,7 +215,7 @@ def test_binding_failure_cleans_identity_and_retries_new_attempt(lineage_store, 
 
 
 def test_draft_resolves_moved_source_by_identity(lineage_store, tmp_path):
-    from management_common.directory_move_store import DirectoryMoveStore
+    from management_common.directory.move_store import DirectoryMoveStore
     from management_portal.directory_move_owner import relocate_nested, repair_git_worktrees
     lid, handoff, target, source = draft(lineage_store, tmp_path)
     old = Path(source['path'])
@@ -249,7 +249,7 @@ def test_git_copy_recovers_and_repairs_worktree_links(tmp_path, monkeypatch, bou
     from management_portal.resources import creation
     from management_portal.resources.workspace_store import WorkspaceStore
     from management_portal.society_service.state_store import LineageDataStore
-    from management_common.directory_move_store import DirectoryMoveStore
+    from management_common.directory.move_store import DirectoryMoveStore
     from management_portal.directory_move_owner import relocate_nested, repair_git_worktrees
     item = copy_item(tmp_path)
     repo = Path(item['source']['path'])
@@ -404,7 +404,7 @@ def test_failed_cleanup_is_durable_blocks_reuse_and_recovers(lineage_store, tmp_
 
 @pytest.mark.parametrize('location', ['stage', 'target'])
 def test_failed_cleanup_never_removes_foreign_directory(lineage_store, tmp_path, monkeypatch, location):
-    from management_common.directory_paths import cleanup_path
+    from management_common.directory.paths import cleanup_path
     from management_portal.resources.creation import finish_deleted_creations
     from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
     lid, handoff, target, source = draft(lineage_store, tmp_path)

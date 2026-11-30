@@ -1,7 +1,7 @@
 """The rows of the templates domain: its database, content identity and published snapshots."""
 
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 from management_common.canonical_json import canonical_json_digest
@@ -9,7 +9,7 @@ from functools import lru_cache
 
 from management_common.domain_database import DomainDatabase
 from management_common.relational_rows import read_rows as sql_rows, sync_rows
-from management_common.database_time import encode_times, decode_times
+from management_common.database.time import encode_times, decode_times
 
 
 def read_rows(connection, table):

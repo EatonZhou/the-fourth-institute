@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 from management_common.backoff import delay_at
 from management_common.clock import utc_now_offset_seconds as _now_iso
-from management_common.service_shutdown import stopping_with
+from management_common.service.shutdown import stopping_with
 from .lineage_automation_identity import AutomationConfigurationError
 
 

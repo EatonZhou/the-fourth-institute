@@ -267,7 +267,7 @@ def test_paired_requests_use_existing_native_control_job_adapter(tmp_path, monke
 
 def test_linux_control_job_keeps_instance_and_detached_lifetime(tmp_path, monkeypatch):
     from management_common import tfi_release_platform_linux as linux
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from tests.cases.instance_test_support import write_instance
     instance = load(write_instance(tmp_path))
     calls = []

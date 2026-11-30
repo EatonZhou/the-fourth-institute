@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
 from management_common.clock import utc_now_iso
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 from management_common.projection_receipts import project_committed
 from management_portal.shared_state import atomic_replace_text as _write_text
 

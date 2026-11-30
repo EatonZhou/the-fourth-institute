@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUS_SQL
-from management_common.database_time import iso_time
-from management_common.principal import OperationIdentity, actor_principal
+from management_common.database.time import iso_time
+from management_common.principal.principal_core import OperationIdentity, actor_principal
 
 from .contracts import TERMINAL_STATUSES, ExecutionRequest, execution_timestamp
 from .scheduler_capacity import SchedulerCapacity

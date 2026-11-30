@@ -1,7 +1,10 @@
-"""Stable instance identity is projected, never build identity or secrets."""
+"""Stable instance identity is projected, never build identity or secrets.
+
+:module: platform.core
+"""
 import shutil
 
-from management_common import site_config
+from management_common.site import config as site_config
 from management_portal.page_bootstrap import inject_site_name
 from tests.cases.instance_test_support import select_instance, write_instance
 

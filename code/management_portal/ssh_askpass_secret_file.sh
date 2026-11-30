@@ -7,7 +7,7 @@ from pathlib import Path
 try:
     sys.path.insert(0, str(Path(sys.argv[1]).resolve().parents[1]))
     from management_common.product_environment import read_product_env
-    from management_common.file_permissions import read_private_bytes
+    from management_common.file.permissions import read_private_bytes
 
     filename = read_product_env("PORTAL_SSH_PASSWORD_FILE")
     if not filename:

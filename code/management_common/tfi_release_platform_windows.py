@@ -18,7 +18,7 @@ from management_common.code_environment import runtime_python
 
 
 def service_controller(instance=None):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from management_common.instance_services import definition_directory
     from management_common.tfi_windows_user_services import WindowsServiceControl
     return WindowsServiceControl(definition_directory(instance or load()))

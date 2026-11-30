@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 RESIDENT_ID_RE = re.compile(r"^resident_[0-9a-f]{12}$")
 ATTACHMENT_MAX_BYTES = int(os.getenv("TELEPUS_ATTACHMENT_MAX_BYTES", "20971520"))

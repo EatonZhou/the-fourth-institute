@@ -9,7 +9,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Callable, ContextManager, Iterator
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 
 _GUARDS: ContextVar[tuple] = ContextVar('resident_intake_guards', default=())
 

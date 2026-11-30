@@ -12,7 +12,7 @@ def test_normal_create_and_full_fork_do_not_call_migration_or_catalog_scan(resid
     from tests.cases.fork_context_test_support import record_session_turn
     from management_portal.resources.directory_identity_lifecycle import initialize_installed_dependencies
     from management_portal.resources.registry_store import get_registry_store
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     get_registry_store()._ensure()
     RetentionStore()
     with resident_catalog.get_catalog().state_store.database.transaction() as c:

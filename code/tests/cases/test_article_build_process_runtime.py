@@ -1,4 +1,7 @@
-"""Article build lifecycle using disposable Python children, never real TeX."""
+"""Article build lifecycle using disposable Python children, never real TeX.
+
+:module: operations.runtime
+"""
 from __future__ import annotations
 
 import os
@@ -11,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 from management_portal import article_build
 
 

@@ -22,8 +22,8 @@ import threading
 import time
 import tracemalloc
 
-from management_common.file_permissions import atomic_write_private_bytes, create_private_file, ensure_private_directory
-from management_common.instance_manifest import instance_runtime_root
+from management_common.file.permissions import atomic_write_private_bytes, create_private_file, ensure_private_directory
+from management_common.instance.manifest import instance_runtime_root
 
 _LOG = logging.getLogger(__name__)
 _running = threading.Lock()
@@ -64,7 +64,7 @@ def thread_summary() -> dict:
 def holdings_summary() -> dict:
     owners = {}
     for label, module_name, method in [
-        ('database_pools', 'management_common.postgres_database', 'pool_diagnostics'),
+        ('database_pools', 'management_common.postgres.database', 'pool_diagnostics'),
         ('lineage_read_cache', 'management_portal.society_service.lineage_state', 'read_cache_diagnostics'),
         ('compiled_plans', 'management_portal.society_service.lineage_program_compilation', 'plan_cache_diagnostics')]:
         module = sys.modules.get(module_name)

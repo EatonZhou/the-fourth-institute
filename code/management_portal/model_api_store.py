@@ -4,7 +4,7 @@ Registration order is presentation only. Routes select an API by ID, and never
 fall back to a different registration when the bound API is disabled.
 """
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from functools import lru_cache
 from psycopg.types.json import Jsonb

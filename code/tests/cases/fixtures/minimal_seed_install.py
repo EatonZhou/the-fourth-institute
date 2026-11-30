@@ -23,7 +23,7 @@ def main():
     bind_configuration(RuntimeConfiguration(database_url=dsn, database_namespace='',
         local_services=frozenset({'society', 'resource'}), isa_routing='local',
         notifications_enabled=False, watch_filesystem=False))
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from management_common.instance_seed import SQL
     from management_portal.distribution.seed_initialization import initialize
     from scripts.tfi_release_install import copy_area_content, directory_replacements
@@ -38,7 +38,7 @@ def main():
     import atexit
     def cleanup():
         from management_portal.resources import get_resource_service
-        from management_common.postgres_database import close_all_database_pools
+        from management_common.postgres.database import close_all_database_pools
         get_resource_service()._index().adapter_layer.stop(timeout=30)
         close_all_database_pools()
     atexit.register(cleanup)
@@ -50,7 +50,7 @@ def main():
     projects = project_registry.projects()
     assert {p['id'] for p in projects} == {p['id'] for p in manifest['minimal_seed']['projects']}
     assert all(p['directory'] == {'owner_id': p['id']} for p in projects)
-    from management_common.postgres_database import _portal_row_factory
+    from management_common.postgres.database import _portal_row_factory
     with psycopg.connect(dsn, row_factory=_portal_row_factory) as connection:
         connection.execute('SET search_path TO lineage')
         for table in ['residents','lineages','conversation_events','event_source_progress']:

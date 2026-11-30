@@ -20,7 +20,7 @@ Conversation event that causes it; table names carry their schema for
 connections bound to another one.
 """
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 from datetime import datetime
@@ -28,7 +28,7 @@ from functools import lru_cache
 from typing import Any, Iterable
 
 from management_common.actor_identity import canonical_actor_id
-from management_common.database_time import instant, iso_time
+from management_common.database.time import instant, iso_time
 from management_common.domain_database import DomainDatabase
 
 

@@ -307,7 +307,7 @@ def test_completed_bytes_can_be_recovered_after_metadata_write_interruption(monk
 
 @pytest.mark.parametrize('layout', ['named-v1', 'fixed', 'original'])
 def test_consumption_uses_the_current_payload_path_and_ignores_internal_records(layout):
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     from management_portal.resources.upload_consumption import consume_file
     identifier = create('conversation_attachment', b'data', media_type='text/plain')
     resource_isa.complete_upload(identifier, b'data', actor='alice')
@@ -388,7 +388,7 @@ def test_attachments_are_readable_by_authenticated_users(permissions):
 @pytest.mark.parametrize("caller", ["alice", "bob", "admin", "resident_111111111111"])
 def test_browser_upload_removal_has_no_creator_restriction(permissions, caller, monkeypatch):
     """权限系统开启时，User 和 Resident 均可删除他人已被引用的上传。"""
-    from management_common.upload_retention import consumed
+    from management_common.upload.retention import consumed
     import asyncio
     from starlette.requests import Request
 
@@ -629,7 +629,7 @@ def test_code_generations_of_one_instance_share_configured_upload_store(monkeypa
     :module: platform.core
     :importance: P1
     """
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     roots = set()
     for deployment in ("dev", "release"):
         configure_runtime(web_deployment=deployment)

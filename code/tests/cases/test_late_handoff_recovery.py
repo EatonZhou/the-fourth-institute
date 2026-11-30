@@ -6,7 +6,7 @@ from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 from management_portal.society_service import (
     lineage_program_resident_inputs, lineage_program_terminal_reconciliation as reconciliation,
     trigger_paths,

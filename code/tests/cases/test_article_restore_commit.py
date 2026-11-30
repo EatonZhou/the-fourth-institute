@@ -41,8 +41,8 @@ def test_missing_old_ledgers_partial_restore_atomic_and_idempotent(world):
     assert audit['registration_ledger']['retention_reason'] == 'unknown'
     assert audit['hatg_receipt']['retention_reason'] == 'unknown'
     assert apply(world) == result
-    from management_common.directory_retention import RetentionStore
-    from management_common.directory_paths import cleanup_location
+    from management_common.directory.retention import RetentionStore
+    from management_common.directory.paths import cleanup_location
     retention = RetentionStore()
     with retention.database.read() as conn:
         row = conn.execute(f'SELECT owner_id,eligible_at FROM {retention.table} WHERE location=%s',
@@ -83,7 +83,7 @@ def test_restoration_announces_supported_creation_once(world, monkeypatch):
 def test_conflicts_do_not_clear_tombstone_or_publish(world, fault):
     if fault in {'cache_only', 'pending'}:
         with world.queue.database.transaction() as conn:
-            from management_common.directory_dependencies import prepare_write
+            from management_common.directory.dependencies import prepare_write
             world.queue.lock(conn)
             prepare_write(conn)
             if fault == 'cache_only':

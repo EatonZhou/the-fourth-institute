@@ -1,7 +1,7 @@
 """Paged graph observations join execution and effect owners without copying facts."""
 from __future__ import annotations
 
-from management_common.database_time import decode_times
+from management_common.database.time import decode_times
 from management_common.location_records import located_record
 from typing import Any
 from . import trigger_paths

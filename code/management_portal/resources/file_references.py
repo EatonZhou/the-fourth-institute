@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from pathlib import PureWindowsPath
 from urllib.parse import unquote
 
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 from management_common.secure_paths import relative_parts
 
 FILE_REFERENCE_KEYS = {"workspace_id": "workspace", "repo_id": "repo", "article_id": "article"}

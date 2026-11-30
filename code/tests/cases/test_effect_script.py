@@ -15,7 +15,7 @@ import pytest
 from types import SimpleNamespace
 
 from management_portal.hatg.catalog import instruction_catalog
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 from management_portal.society_service import (
     lineage_effect_script as script_module,
     lineage_effect_script_journal as journal,

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 
-from management_common.principal import actor_principal, is_user_or_resident
+from management_common.principal.principal_core import actor_principal, is_user_or_resident
 
 from typing import Any, Mapping
 
@@ -157,7 +157,7 @@ def path_resource(path: str, *, shared_roots=()) -> tuple[str, str, str] | None:
     """
     from pathlib import Path
 
-    from management_common.instance_locations import located_path, stored_lookup_forms
+    from management_common.instance.locations import located_path, stored_lookup_forms
     from management_portal.resources.workspace_store import get_workspace_store
 
     from .state_store import get_lineage_data_store

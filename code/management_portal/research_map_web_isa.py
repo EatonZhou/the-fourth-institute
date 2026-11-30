@@ -89,7 +89,7 @@ def get_research_map(inv: Invocation) -> dict[str, Any]:
 
 
 def apply_research_map_changes(inv: Invocation) -> dict[str, Any]:
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
 
     project_id = inv.argument("project_id")
     project = _project(project_id, inv.caller)

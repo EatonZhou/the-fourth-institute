@@ -44,7 +44,7 @@ def test_reopen_settings_while_backup_holds_read_lock():
 
 def test_upgrade_legacy_settings_preserves_existing_policy():
     """升级旧执行设置时保留已有开关策略"""
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
 
     database = portal_database(schema='legacy_execution_settings')
     try:

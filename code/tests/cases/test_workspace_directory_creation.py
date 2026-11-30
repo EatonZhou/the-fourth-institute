@@ -39,7 +39,7 @@ def test_create_and_retry_preserve_identity_and_owner(creator, tmp_path):
 
 @pytest.mark.parametrize('entrypoint', [create, register], ids=['create', 'register'])
 def test_creation_records_committed_allocation_once_in_original_scope(creator, tmp_path, entrypoint):
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     lifecycle = LifecycleStore()
     first_scope = lifecycle.open('first', actor='alice', run_id='run-first', case_id='workspace')
     other_scope = lifecycle.open('other', actor='alice', run_id='run-other', case_id='workspace')
@@ -58,7 +58,7 @@ def test_creation_records_committed_allocation_once_in_original_scope(creator, t
 
 
 def test_completed_unscoped_creation_is_not_claimed_by_retry_scope(creator, tmp_path):
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     path = tmp_path / 'preexisting'
     row = create(creator, path)
     lifecycle = LifecycleStore()
@@ -69,7 +69,7 @@ def test_completed_unscoped_creation_is_not_claimed_by_retry_scope(creator, tmp_
 
 
 def test_failed_creation_does_not_record_allocation_before_commit(creator, tmp_path, monkeypatch):
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     lifecycle = LifecycleStore()
     scope = lifecycle.open('failed', actor='alice', run_id='failed-run', case_id='workspace')
     original = creator.workspaces.rows
@@ -116,8 +116,8 @@ def test_register_requires_existing_directory_and_preserves_contents(creator, tm
 
 @pytest.mark.parametrize('committed', [False, True], ids=['uncommitted', 'committed'])
 def test_registration_abort_only_cleans_committed_ownership(creator, tmp_path, monkeypatch, committed):
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
-    from management_common.portal_database import portal_database
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
+    from management_common.portal.database import portal_database
 
     root = tmp_path / 'existing'
     root.mkdir()
@@ -162,7 +162,7 @@ def test_failure_after_files_before_registration_retries_same_object(creator, tm
     with pytest.raises(RuntimeError, match='interrupted'):
         create(creator, path)
     assert path.is_dir()
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     with portal_database(schema='directory_lifecycle').read() as connection:
         operation = connection.execute('SELECT resource_id FROM resource_creations').fetchone()
     assert creator.workspaces.rows([operation['resource_id']]) == {}
@@ -212,7 +212,7 @@ def test_unfinished_creation_reserves_path_for_every_registration(creator, tmp_p
 
 
 def test_workspace_creation_has_no_marker_or_separate_ledger(creator, tmp_path):
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     row = create(creator, tmp_path / 'owned')
     assert creator.workspaces.rows([row['workspace_id']])
     assert {entry.name for entry in (tmp_path / "owned").iterdir()} == {"README.md", "HDD"}
@@ -241,7 +241,7 @@ def test_official_workspace_directory_entries(resource_workspace, instruction):
     }).raise_for_error()['workspace_id'] == wid
     resource_workspace.call('UnregisterResource', {'resource_id': wid}).raise_for_error()
     assert not resource_workspace.store.rows([wid])
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     get_directory_cleanup_store().run_pending()
     assert not root.exists()
 

@@ -17,7 +17,7 @@ from management_portal import codex_app_server_host as host
 @pytest.mark.skipif(os.name == "nt", reason="POSIX executable")
 @pytest.mark.parametrize("long_path", [False, True])
 def test_real_codex_start_initialize_catalog_and_cleanup(tmp_path, monkeypatch, installed_provider_paths, long_path):
-    from management_common import portal_network
+    from management_common.portal import network as portal_network
     from management_portal import codex_app_server_client as client_module
     binary = installed_provider_paths["codex_binary"]
     if not binary or not Path(binary).is_file():

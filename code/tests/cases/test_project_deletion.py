@@ -28,7 +28,7 @@ def test_a_project_with_content_is_deleted_with_its_lineages_residents_and_files
         monkeypatch, tmp_path, lineages=(ordinary, principal),
     )
     result = project_domain.delete_project("Example", "alice")
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     assert project_root.exists()
     get_directory_cleanup_store().run_pending()
     # Ordinary Lineages first, the Project-level Lineage last.
@@ -56,7 +56,7 @@ def test_unknown_projects_and_anonymous_callers_are_refused(monkeypatch, tmp_pat
 
 def test_created_project_deletion_cascades_external_bindings_before_file_cleanup(monkeypatch, tmp_path, future_creation_store):
     """A surviving reader cannot retain an owner's deleted directory or registration."""
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     from management_portal.resources.workspace_store import get_workspace_store
     from management_portal.society_service import resident_catalog
     root, _, _, _ = _configure_project(monkeypatch, tmp_path)

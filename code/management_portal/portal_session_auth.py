@@ -12,8 +12,8 @@ import threading
 import time
 from pathlib import Path
 
-from management_common.portal_paths import path as portal_path
-from management_common.site_config import read_site_config
+from management_common.portal.paths import path as portal_path
+from management_common.site.config import read_site_config
 
 from .portal_access_control import PortalAccessStore, PortalCredentialStore, get_portal_access_store
 LOGGER = logging.getLogger(__name__)

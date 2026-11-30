@@ -1,9 +1,12 @@
+"""
+:module: platform.core
+"""
 import json
 from datetime import timedelta
 
 import pytest
 
-from management_common.directory_retention import RetentionStore, utc_now
+from management_common.directory.retention import RetentionStore, utc_now
 from management_portal.resources import download_grants as grants
 from management_portal.hatg.contracts import InstructionError
 

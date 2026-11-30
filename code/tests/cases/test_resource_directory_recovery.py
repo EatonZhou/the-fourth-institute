@@ -1,3 +1,6 @@
+"""
+:module: resource.service
+"""
 from pathlib import Path
 
 import pytest
@@ -30,8 +33,8 @@ def test_projection_failure_survives_owner_restart(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('nested', [False, True])
 def test_unregister_releases_retention_in_same_transaction(tmp_path, nested):
-    from management_common.directory_retention import RetentionStore
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.retention import RetentionStore
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     root, upload = tmp_path / 'resource', tmp_path / 'upload'
     root.mkdir()
     upload.write_text('object data')
@@ -64,7 +67,7 @@ def test_paper_manifest_creation_does_not_take_existing_directory(tmp_path, monk
     occupied.mkdir(parents=True)
     (occupied / 'keep').write_text('external content')
     if case_variant:
-        from management_common import directory_paths
+        from management_common.directory import paths as directory_paths
         monkeypatch.setattr(directory_paths, '_directory_case_sensitive', lambda _: False)
     with pytest.raises(FileExistsError):
         PaperStore(tmp_path / 'papers').write_manifest({'id': 'paper_111111111111', 'title': 'Test'}, root)
@@ -122,7 +125,7 @@ def test_creation_respects_casefold_and_cleanup_occupancy(tmp_path, monkeypatch,
     from management_portal.resources.providers import experiment
     from management_portal.resources import ResourceService
     from knowledge_board_lan import knowledge_backend as kb
-    from management_common.directory_cleanup_store import get_directory_cleanup_store, DirectoryPendingCleanup
+    from management_common.directory.cleanup_store import get_directory_cleanup_store, DirectoryPendingCleanup
     from datetime import date
     if kind == 'paper':
         store = PaperStore(tmp_path / 'papers')
@@ -139,7 +142,7 @@ def test_creation_respects_casefold_and_cleanup_occupancy(tmp_path, monkeypatch,
         path = tmp_path / 'knowledge_base' / 'experiment' / 'original__experiment_111111111111'
         create = lambda: experiment.register_experiment(ResourceService(), {'project_id': 'project', 'title': 'Original'}, resource_id='experiment_111111111111')
     if occupancy == 'casefold':
-        from management_common import directory_paths
+        from management_common.directory import paths as directory_paths
         monkeypatch.setattr(directory_paths, '_directory_case_sensitive', lambda _: False)
         occupied = path.with_name(path.name.upper())
         occupied.mkdir(parents=True)
@@ -167,10 +170,10 @@ def test_projection_request_rolls_back_with_formal_unregistration(tmp_path):
 
 
 def test_repo_initialization_checks_pending_before_git_writes(tmp_path, monkeypatch):
-    from management_common import directory_paths
+    from management_common.directory import paths as directory_paths
     monkeypatch.setattr(directory_paths, '_directory_case_sensitive', lambda _: False)
     from management_portal.resource_identity_backend import initialize_git_checkout
-    from management_common.directory_cleanup_store import get_directory_cleanup_store, DirectoryPendingCleanup
+    from management_common.directory.cleanup_store import get_directory_cleanup_store, DirectoryPendingCleanup
     root = tmp_path / 'checkout'
     root.mkdir()
     queue = get_directory_cleanup_store()

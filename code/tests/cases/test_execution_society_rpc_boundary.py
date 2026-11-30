@@ -16,9 +16,9 @@ import pytest
 
 from management_common.rpc_auth import RpcAuthenticator
 from management_common import service_rpc
-from management_common.operation_errors import OperationError
-from management_common.service_endpoint import LocalServiceSocketMixin, service_endpoint
-from management_common.service_shutdown import DrainingStreamServer
+from management_common.operation.errors import OperationError
+from management_common.service.endpoint import LocalServiceSocketMixin, service_endpoint
+from management_common.service.shutdown import DrainingStreamServer
 from management_portal.execution import provider_updates
 from management_portal.execution.service_rpc import execution_input_diagnostics
 from management_portal.society_service import resident_input_diagnostics

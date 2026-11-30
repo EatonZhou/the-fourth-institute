@@ -4,7 +4,7 @@ Bindings use the graph's existing client_key. Event/Effect runtime and Event
 definitions remain the sole authority for switches and schedules.
 """
 from __future__ import annotations
-from management_common.site_config import read_site_config
+from management_common.site.config import read_site_config
 import re
 
 from collections.abc import Callable

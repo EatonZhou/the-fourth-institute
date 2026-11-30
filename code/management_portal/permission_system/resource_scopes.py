@@ -7,7 +7,7 @@ field can override the saved User, and nothing is cached across requests.
 from dataclasses import replace
 import re
 from collections.abc import Mapping
-from management_common.principal import actor_principal, validate_user_id
+from management_common.principal.principal_core import actor_principal, validate_user_id
 from .requests import Request, RecordNotFound
 from .scheme.compiler import Slot
 

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.postgres_database import PostgresConnection
+from management_common.postgres.database import PostgresConnection
 from management_portal.hatg.contracts import InstructionError
 from management_portal.society_service import resident_catalog, resident_held_infos
 from management_portal.society_service.isa import residents

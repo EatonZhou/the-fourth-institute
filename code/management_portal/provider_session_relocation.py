@@ -168,7 +168,7 @@ def _merge_folder(source: Path, target: Path, apply: bool, result: dict) -> None
 
 
 def _registered_homes(provider: str, kinds: Iterable[str] | None = None) -> list[Path]:
-    from management_common.provider_account_paths import registered_home
+    from management_common.provider.account_paths import registered_home
     from management_portal.execution.account_registrations import registrations
 
     homes = set()
@@ -183,13 +183,13 @@ def _registered_homes(provider: str, kinds: Iterable[str] | None = None) -> list
 
 
 def kimi_home() -> Path:
-    from management_common.portal_paths import path as portal_path
+    from management_common.portal.paths import path as portal_path
 
     return portal_path("provider-state") / "kimi-code"
 
 
 def _claude_homes() -> list[Path]:
-    from management_common.portal_paths import path as portal_path
+    from management_common.portal.paths import path as portal_path
     homes = set(_registered_homes('claude', kinds=('subscription_login',)))
     # API-backed Claude sessions have instance-owned configuration directories.
     homes.update(portal_path('provider-state').glob('agent-config/*/claude/config'))
@@ -220,7 +220,7 @@ def dsh_project_key(cwd: str) -> str:
 
 
 def _relocate_dsh(prefix: _Prefix, apply: bool, result: dict) -> None:
-    from management_common.portal_paths import path as portal_path
+    from management_common.portal.paths import path as portal_path
     state = filesystem_path(portal_path('provider-state') / 'dsh')
     for sessions in sorted(state.glob('dsh-*/sessions')):
         for project in sorted(sessions.iterdir()):
@@ -273,7 +273,7 @@ def _relocate_dsh(prefix: _Prefix, apply: bool, result: dict) -> None:
 
 def _relocate_opencode(prefix: _Prefix, apply: bool, result: dict) -> None:
     """Keep native session identity/history while moving its directory metadata."""
-    from management_common.portal_paths import path as portal_path
+    from management_common.portal.paths import path as portal_path
     state = portal_path('provider-state') / 'opencode'
     for folder in sorted(state.glob('opencode-*')):
         if folder.is_symlink() or not folder.is_dir():

@@ -171,7 +171,7 @@ def test_concurrent_prepare_has_global_winner(parties, monkeypatch):
 
 
 def test_formal_instruction_releases_under_actor_and_can_read_facts_from_shared_transaction(parties, monkeypatch):
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.permission_system import inline
     from management_portal.society_service import outward_messages
     from tests.cases.isa_test_support import run

@@ -1,12 +1,15 @@
-"""Directory locations follow the filesystem, including absent reservations."""
+"""Directory locations follow the filesystem, including absent reservations.
+
+:module: platform.core
+"""
 import os
 from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
 
-from management_common import directory_paths as paths
-from management_common.directory_cleanup_store import get_directory_cleanup_store
+from management_common.directory import paths as paths
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_portal.resources import directory_registrations as registrations
 from management_portal.resources.registry_store import get_registry_store
 

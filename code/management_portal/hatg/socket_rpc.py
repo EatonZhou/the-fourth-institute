@@ -18,7 +18,7 @@ import math
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from management_common.service_socket import connect_service
+from management_common.service.socket import connect_service
 
 from .contracts import InstructionCall, InstructionContext, InstructionError, InstructionResult, failed_result
 

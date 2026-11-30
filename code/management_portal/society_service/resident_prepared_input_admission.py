@@ -11,7 +11,7 @@ from typing import Any
 
 from management_common.actor_identity import canonical_actor_id
 from management_common.async_questions import ANSWER_PART, answered_set, approved_credentials, question_set
-from management_common.principal import Principal, actor_principal
+from management_common.principal.principal_core import Principal, actor_principal
 from management_portal.permission_system import inline
 
 from . import invariant_locks, resident_message_contract

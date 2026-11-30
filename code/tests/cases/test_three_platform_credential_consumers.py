@@ -13,8 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common import file_permissions as private
-from management_common import portal_network as network
+from management_common.file import permissions as private
+from management_common.portal import network as network
 from management_portal import git_credential_portal as helper
 from management_portal import git_ssh_askpass_portal as askpass
 from scripts import portal_user as cli

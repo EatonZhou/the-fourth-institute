@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import sqlite3
 from collections import deque
-from management_common import portal_paths
+from management_common.portal import paths as portal_paths
 
 
 def record_path(reference):

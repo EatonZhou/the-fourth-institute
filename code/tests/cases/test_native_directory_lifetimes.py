@@ -16,9 +16,9 @@ import time
 import sys
 import pytest
 
-from management_common.portal_database import portal_database
-from management_common.process_observation import process_is_alive
-from management_common.process_runtime import process_alive, process_tree_alive, terminate_process_tree
+from management_common.portal.database import portal_database
+from management_common.process.observation import process_is_alive
+from management_common.process.runtime import process_alive, process_tree_alive, terminate_process_tree
 from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
 from management_portal.society_service import lineage_handoffs, lineage_handoff_preparation
 from tests.cases.handoff_directory_creation_test_support import draft
@@ -226,37 +226,17 @@ def native_writer(tmp_path):
 @pytest.mark.parametrize('kind', ['cache', 'temporary', 'lifecycle'])
 @pytest.mark.parametrize('close_and_fork', [False, True])
 def test_native_context_survives_parent_death(tmp_path, native_writer, kind, close_and_fork):
-    from management_common.directory_retention import RetentionStore
-    from management_common.file_retention import cache_file, recover_temporary_directories
+    from management_common.directory.retention import RetentionStore
+    from management_common.file.retention import cache_file, recover_temporary_directories
     from management_common.cache_retention_lock import cache_lease
-    from management_common.resource_lifecycle import LifecycleStore
-    from management_common.instance_manifest import instance_runtime_root
+    from management_common.resource.lifecycle import LifecycleStore
+    from management_common.instance.manifest import instance_runtime_root
     path = tmp_path/'artifact'
     beats = tmp_path/'beats'
     ready = tmp_path/'ready'
     lifecycle = LifecycleStore()
     scope = lifecycle.open(str(tmp_path), actor='native-test', run_id='native-run', case_id=kind)
-    script = '''
-import os, sys, time
-from pathlib import Path
-from management_common.file_retention import cache_file, temporary_directory
-from management_common.resource_lifecycle import lifecycle_scope
-from management_common.directory_retention import RetentionStore
-from management_common.process_runtime import spawn_process
-kind, target, ready, beats, native, mode, scope = sys.argv[1:]
-context = (cache_file(Path(target), group='article') if kind == 'cache' else
-           temporary_directory(prefix='native-', dir=Path(target).parent) if kind == 'temporary' else
-           lifecycle_scope(scope, actor='native-test'))
-with context as temporary:
-    path = Path(temporary) if kind == 'temporary' else Path(target)
-    path.mkdir(exist_ok=True)
-    if kind == 'lifecycle':
-        RetentionStore().declare(path, category='background', owner_id='native-test')
-    child = spawn_process([native, str(path), beats, mode])
-    Path(ready).write_text(str(path))
-    # spawn_process's caller is deliberately killed before tree cleanup.
-    while True: time.sleep(.05)
-'''
+    script = "\nimport os, sys, time\nfrom pathlib import Path\nfrom management_common.file.retention import cache_file, temporary_directory\nfrom management_common.resource.lifecycle import lifecycle_scope\nfrom management_common.directory.retention import RetentionStore\nfrom management_common.process.runtime import spawn_process\nkind, target, ready, beats, native, mode, scope = sys.argv[1:]\ncontext = (cache_file(Path(target), group='article') if kind == 'cache' else\n           temporary_directory(prefix='native-', dir=Path(target).parent) if kind == 'temporary' else\n           lifecycle_scope(scope, actor='native-test'))\nwith context as temporary:\n    path = Path(temporary) if kind == 'temporary' else Path(target)\n    path.mkdir(exist_ok=True)\n    if kind == 'lifecycle':\n        RetentionStore().declare(path, category='background', owner_id='native-test')\n    child = spawn_process([native, str(path), beats, mode])\n    Path(ready).write_text(str(path))\n    # spawn_process's caller is deliberately killed before tree cleanup.\n    while True: time.sleep(.05)\n"
     libc=ctypes.CDLL(None, use_errno=True)
     previous=ctypes.c_int()
     assert libc.prctl(37,ctypes.byref(previous),0,0,0)==0
@@ -336,7 +316,7 @@ with context as temporary:
 
 @pytest.mark.parametrize('outcome', ['normal', 'timeout', 'spawn-failure', 'registration-failure'])
 def test_native_exit_reclaims_holders(tmp_path, monkeypatch, outcome):
-    from management_common import process_runtime as runtime, _process_posix as posix
+    from management_common.process import runtime as runtime; from management_common import _process_posix as posix
     from management_common.lifetime_execution_lease import execution_lease, _registry
     identity, namespace = 'exit', 'native-exit'
     shard, _ = _registry(namespace, identity)
@@ -364,7 +344,7 @@ def test_native_exit_reclaims_holders(tmp_path, monkeypatch, outcome):
 
 def test_normal_context_exit_keeps_native_holder(tmp_path, native_writer):
     from management_common.lifetime_execution_lease import execution_lease, _registry
-    from management_common import process_runtime as runtime
+    from management_common.process import runtime as runtime
     identity, namespace = 'native-after-context', 'normal-parent'
     shard, _ = _registry(namespace, identity)
     with execution_lease(identity, namespace=namespace):
@@ -386,7 +366,8 @@ def test_owner_dies_at_launch_gate_never_runs_command(tmp_path, native_writer, r
     script = '''
 import sys,time
 from pathlib import Path
-from management_common import _process_posix as posix, process_runtime as runtime
+from management_common import _process_posix as posix
+from management_common.process import runtime
 from management_common.lifetime_execution_lease import execution_lease
 ready, native, path, beats, registered = sys.argv[1:]
 def before_registration(pid):
@@ -437,7 +418,7 @@ with execution_lease('gate', namespace='native-gap'):
 def test_copied_context_launch_is_pinned_across_thread_exit(tmp_path, native_writer):
     from contextvars import copy_context
     from threading import Thread, Event
-    from management_common import process_runtime as runtime
+    from management_common.process import runtime as runtime
     from management_common.lifetime_execution_lease import execution_lease, _registry
     ready, release = Event(), Event()
     children, errors = [], []
@@ -485,7 +466,7 @@ def test_forked_context_cannot_release_parent_lease():
 
 @pytest.mark.parametrize('observation', ['live', 'unknown', 'ended', 'foreign-session'])
 def test_windows_job_receipt_controls_unlocked_holder(monkeypatch, observation):
-    from management_common import _process_windows as windows, process_runtime as runtime
+    from management_common import _process_windows as windows; from management_common.process import runtime as runtime
     from management_common.lifetime_execution_lease import execution_lease, inherit_execution_leases, _registry
     from tests.cases.process_runtime_test_support import FakeJob
     monkeypatch.setattr(windows, '_session_id', lambda: 4)
@@ -546,7 +527,7 @@ def test_posix_hidden_group_is_unknown_not_ended(monkeypatch):
 
 def test_windows_receipt_precedes_suspended_launch(monkeypatch):
     from types import SimpleNamespace
-    from management_common import process_runtime as runtime, _process_windows as windows
+    from management_common.process import runtime as runtime; from management_common import _process_windows as windows
     from management_common.lifetime_execution_lease import execution_lease, _registry
     from tests.cases.process_runtime_test_support import FakeJob
     monkeypatch.setattr(runtime, 'sys', SimpleNamespace(platform='win32'))
@@ -584,7 +565,7 @@ def test_windows_receipt_precedes_suspended_launch(monkeypatch):
 
 def test_receipt_io_obeys_mandatory_lock_handle_contract(monkeypatch):
     """Emulate mandatory byte-lock I/O: another handle cannot write byte zero."""
-    from management_common import file_lock, process_runtime as runtime
+    from management_common.file import lock as file_lock; from management_common.process import runtime as runtime
     from management_common.lifetime_execution_lease import execution_lease, inherit_execution_leases
     locked = {}
     original_lock, original_open = file_lock.try_lock_descriptor, Path.open
@@ -623,7 +604,7 @@ def test_receipt_io_obeys_mandatory_lock_handle_contract(monkeypatch):
 @pytest.mark.parametrize('uncertain', [False, True])
 def test_failed_windows_launch_reclaims_only_confirmed_rollback(monkeypatch, uncertain):
     from types import SimpleNamespace
-    from management_common import process_runtime as runtime
+    from management_common.process import runtime as runtime
     from management_common.lifetime_execution_lease import execution_lease, _registry
     monkeypatch.setattr(runtime, 'sys', SimpleNamespace(platform='win32'))
     def spawn(*args, **kwargs):

@@ -12,7 +12,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 import pytest
 
-from management_common.postgres_database import PostgresDatabase
+from management_common.postgres.database import PostgresDatabase
 from management_common.runtime_configuration import configuration, using_configuration
 from management_portal.hatg.contracts import InstructionCall
 from management_portal.hatg.store import ExecutionStore
@@ -126,7 +126,7 @@ def test_native_jsonb_receipts_keep_location_codec(database, runtime):
 
 def test_publisher_explicit_install_keeps_event_identity(server_dsn, runtime):
     """:module: operations.deployment"""
-    from management_common import portal_release_events as events
+    from management_common.portal import release_events as events
     config = replace(configuration(), database_url=server_dsn, database_namespace="publisher_" + uuid4().hex[:8])
     with using_configuration(config):
         with pytest.raises(psycopg.errors.UndefinedTable):

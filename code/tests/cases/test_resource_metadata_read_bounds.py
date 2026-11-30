@@ -1,12 +1,15 @@
-"""Resource type and actor metadata reads stay bounded."""
+"""Resource type and actor metadata reads stay bounded.
+
+:module: resource.service
+"""
 from __future__ import annotations
 
 import json
 import os
 import time
 
-from management_common import resource_identity
-from management_common.resource_identity import ResourceTypeRegistry
+from management_common.resource import identity as resource_identity
+from management_common.resource.identity import ResourceTypeRegistry
 from management_portal.portal_access_control import get_portal_access_store
 
 

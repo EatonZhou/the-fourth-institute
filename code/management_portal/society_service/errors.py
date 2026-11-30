@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal.resources.errors import ResourceOperationError
 
 

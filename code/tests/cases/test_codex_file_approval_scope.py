@@ -1,9 +1,12 @@
-"""File approval scope comes from the original item on the owning connection."""
+"""File approval scope comes from the original item on the owning connection.
+
+:module: platform.core
+"""
 from copy import deepcopy
 
 import pytest
 
-from management_common.provider_user_input import content_part
+from management_common.provider.user_input import content_part
 from management_portal.codex_app_server_client import CodexAppServerClient
 from management_portal.codex_app_server_protocol import GoalWaiter, TurnWaiter
 

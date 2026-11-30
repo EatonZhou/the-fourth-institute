@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 from management_common import _process_windows as windows
 from management_portal.execution import account_login as login
 from management_portal.society_service.script_runs import service, worker, runtime, store, events, runner

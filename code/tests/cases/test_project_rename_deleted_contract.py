@@ -4,7 +4,7 @@
 """
 import pytest
 
-from management_common.directory_cleanup_store import DirectoryCleanupStore
+from management_common.directory.cleanup_store import DirectoryCleanupStore
 
 from management_portal import project_rename
 from management_portal.society_service import resource_client
@@ -34,7 +34,7 @@ def identities(world, monkeypatch):
         workspaces.ensure(wid, str(world["old_root"] / suffix))
     with store.database.transaction() as connection:
         DirectoryCleanupStore(create=False).lock(connection)
-        from management_common.directory_dependencies import prepare_write, replace
+        from management_common.directory.dependencies import prepare_write, replace
         from management_portal.society_service.directory_owner import (
             record_lineage_directory, record_resident_directory,
         )

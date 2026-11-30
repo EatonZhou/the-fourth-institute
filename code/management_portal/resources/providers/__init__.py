@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import TYPE_CHECKING
 
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 
 if TYPE_CHECKING:
     from ..service import ResourceService

@@ -1,4 +1,7 @@
-"""Resource file access keeps its scope on native and alternate path platforms."""
+"""Resource file access keeps its scope on native and alternate path platforms.
+
+:module: resource.service
+"""
 from __future__ import annotations
 
 import os
@@ -18,7 +21,7 @@ from management_portal import project_rename, repo_workspace_checkout, repo_work
 from management_portal.resources.providers import folder_files
 from management_portal.workbench_projections import host_directories
 from management_common import secure_paths
-from management_common import file_lock, file_permissions
+from management_common.file import lock as file_lock, permissions as file_permissions
 from knowledge_board_lan import knowledge_backend
 
 

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-07-14'
 version:
-  number: 65
+  number: 66
   created_at: "2026-07-14"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T06:06:57Z"
+  updated_at: "2026-11-30T04:24:29Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -29,12 +29,12 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_shutdown.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_source_layout.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/instance_config.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal_paths.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/paths.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/instance_paths.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/loaded_modules.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal_network.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/file_lock.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/service_socket.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/network.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/file/lock.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/service/socket.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/__init__.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_registry.py

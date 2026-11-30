@@ -143,7 +143,7 @@ def test_project_domain_port_exposes_only_project_selection_validation():
 
 def test_structured_errors_survive_rpc_and_map_to_the_isa_vocabulary():
     """结构化错误经 RPC 往返不变并映射到 ISA 错误码，格式非法时报 contract.invalid_error"""
-    from management_common.operation_errors import OperationError, failure_payload
+    from management_common.operation.errors import OperationError, failure_payload
     from management_common.projection_receipts import CommittedProjectionError
     from management_portal.hatg.contracts import ERROR_STATUS, InstructionError, normalize_error
     from management_portal.society_service.errors import LineageConflictError, SocietyServiceBusy

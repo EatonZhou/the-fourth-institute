@@ -14,8 +14,8 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Mapping
 
-from .instance_manifest import instance_runtime_root
-from .file_permissions import create_private_file, ensure_private_directory, read_private_bytes
+from .instance.manifest import instance_runtime_root
+from .file.permissions import create_private_file, ensure_private_directory, read_private_bytes
 
 # Readers authenticate the received tag; new requests use the current namespace.
 RPC_AUTH_SCHEMA = "tfi.resource-rpc-auth.v1"

@@ -6,9 +6,9 @@ artifact; retries never prune unrelated worktrees or branches.
 """
 from pathlib import Path
 import subprocess
-from management_common.process_runtime import run_process
+from management_common.process.runtime import run_process
 
-from management_common.directory_paths import cleanup_location, cleanup_path
+from management_common.directory.paths import cleanup_location, cleanup_path
 
 
 def _git(repo, *args, input=None, missing_ok=False, timeout=1800):

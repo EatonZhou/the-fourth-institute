@@ -27,7 +27,7 @@ COMPONENT = "codex-app-server@one"
 @pytest.fixture
 def account(tmp_path, monkeypatch):
     from management_common import code_environment
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from tests.cases.provider_service_test_support import provider_instance, real_provider_links
     links = real_provider_links()
     root, runtimes = provider_instance(monkeypatch, tmp_path, components=(COMPONENT,))
@@ -45,7 +45,7 @@ def account(tmp_path, monkeypatch):
     home = tmp_path / "account"
     home.mkdir()
     from management_portal.execution import account_registrations
-    from management_common.portal_database import portal_database_url
+    from management_common.portal.database import portal_database_url
     account_registrations.create_registration({"account_id": "one", "provider": "codex", "route_id": "clean_launch",
         "kind": "subscription_login", "config": {"account_dir": str(home)}}, "test")
     # The child is a real clean service process, reading only this fixture DB.

@@ -54,7 +54,7 @@ def domain_creator(request, tmp_path, monkeypatch):
 @pytest.mark.parametrize('interruption', ['before_publish', 'after_publish', 'before_commit'])
 def test_domain_creation_recovers_same_identity_with_real_rollback(domain_creator, monkeypatch, interruption):
     from management_portal.resources import creation
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     create, exists, resource_id = domain_creator
     lifecycle = LifecycleStore()
     scope = lifecycle.open('original', actor='alice', run_id='original', case_id='create')
@@ -99,7 +99,7 @@ def test_creation_never_takes_existing_target(tmp_path, monkeypatch, kind):
     path = tmp_path / 'target'
     occupied = path.with_name('TARGET') if kind == 'casefold' else path
     if kind == 'casefold':
-        from management_common import directory_paths
+        from management_common.directory import paths as directory_paths
         monkeypatch.setattr(directory_paths, '_directory_case_sensitive', lambda _: False)
     if kind in {'directory', 'casefold'}:
         occupied.mkdir()
@@ -151,7 +151,7 @@ def test_completed_retry_cannot_resurrect_missing_owner(domain_creator):
 def test_unknown_staging_inode_is_never_taken_and_remains_reserved(tmp_path, monkeypatch):
     from management_portal.resources import creation
     from management_portal.resources.directory_registrations import directory_writer, register_owned
-    from management_common.directory_paths import cleanup_path
+    from management_common.directory.paths import cleanup_path
     def attempt():
         operation = creation.Creation('decision_abc012345678', actor='alice', payload={}, operation_id='staging-crash')
         with operation.prepare([(tmp_path / 'target', 'file')]):
@@ -277,7 +277,7 @@ def test_failed_initializer_retries_with_fresh_staging_and_cleans_only_owned_sta
 
 def test_workspace_rollback_after_allocation_retains_original_run(tmp_path, monkeypatch):
     from management_portal.resources import workspace_creation_store as workspace
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     lifecycle = LifecycleStore()
     first = lifecycle.open('first', actor='alice', run_id='first', case_id='workspace')
     second = lifecycle.open('second', actor='alice', run_id='second', case_id='workspace')
@@ -310,7 +310,7 @@ def test_workspace_rollback_after_allocation_retains_original_run(tmp_path, monk
 def test_generated_identity_only_allocates_when_owner_commits(experiment_service, tmp_path, monkeypatch, kind):
     from management_portal.resources import creation
     from management_portal.paper_store import PaperStore
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     lifecycle = LifecycleStore()
     actor = 'resident_aaaaaaaaaaaa'
     scope = lifecycle.open('scope', actor=actor, run_id='run', case_id='generated')

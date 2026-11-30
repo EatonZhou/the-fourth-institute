@@ -22,8 +22,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, ContextManager, Iterator, Mapping
 
 from management_common.clock import utc_now_iso_millis as now_iso
-from management_common.operation_identity import operation_identity_scope
-from management_common.principal import OperationIdentity
+from management_common.operation.identity import operation_identity_scope
+from management_common.principal.principal_core import OperationIdentity
 from management_common.projection_receipts import CommittedProjectionError, collect_projection_failures
 
 from . import slow_call_profile
@@ -251,8 +251,8 @@ class InstructionKernel:
     @staticmethod
     @contextmanager
     def _identity_scope(context: InstructionContext) -> Iterator[None]:
-        from management_common.execution_association import execution_scope
-        from management_common.resource_lifecycle import lifecycle_scope
+        from management_common.execution.association import execution_scope
+        from management_common.resource.lifecycle import lifecycle_scope
 
         try:
             identity_scope: ContextManager[Any] = operation_identity_scope(OperationIdentity.for_actor(context.caller))
@@ -748,7 +748,7 @@ def _portal_system_call(context: InstructionContext) -> bool:
     Notice Board classification) also use the system entry; they name that
     actor as caller and go through the policy like any other entry.
     """
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
 
     # An explicit application Event keeps Portal's authenticated service
     # principal when entering its Effect. The Lineage entry retains recovery

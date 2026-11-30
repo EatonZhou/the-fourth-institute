@@ -10,16 +10,16 @@ import os
 import pytest
 
 from management_common import secure_paths as fs
-from management_common.directory_paths import remove_path
+from management_common.directory.paths import remove_path
 from management_common.owned_path_deletion import OwnedPathDeletionStore, initialize_owned_deletion_schema
-from management_common.resource_lifecycle import lifecycle_scope
+from management_common.resource.lifecycle import lifecycle_scope
 from management_portal.test_framework.run_cleanup import finish_run
 from tests.cases.creation_run_cleanup_test_support import open_scope, attempt
 
 
 @pytest.fixture(autouse=True)
 def installed_deletion_owner():
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
     DirectoryCleanupStore().install()
     OwnedPathDeletionStore().install()
 
@@ -157,7 +157,7 @@ def test_unknown_claim_restore_conflict_is_retained_and_recoverable(tmp_path, mo
 
 @pytest.mark.empty_execution_registrations
 def test_claim_journal_survives_callers_transaction_rollback(tmp_path, monkeypatch):
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     target = tmp_path / 'artifact'
     target.write_text('owned')
     expected = identity(target)
@@ -207,7 +207,7 @@ def test_offline_owner_ddl_is_idempotent():
 def test_creation_file_replacement_at_claim_boundary_is_preserved(tmp_path, monkeypatch):
     # R2's real Creation -> finish_run reproduction, keeping all foreign-data
     # assertions. The old unlink(public-name) boundary is now atomic claim.
-    from management_common.resource_lifecycle import LifecycleStore
+    from management_common.resource.lifecycle import LifecycleStore
     from management_portal.resources.creation import Creation
     lifecycle = LifecycleStore()
     scope = lifecycle.open('file-create', actor='alice', run_id='file-run', case_id='file')
@@ -300,22 +300,7 @@ def test_abrupt_child_exit_after_native_claim_is_recovered(tmp_path, kind):
     outside.write_text('outside')
     make(target, kind, outside)
     expected = identity(target)
-    child = '''
-import os, sys
-from pathlib import Path
-from management_common import host_instances
-from management_common import secure_paths as fs
-from management_common.directory_paths import remove_path
-# Match the parent's isolated host-registry fixture, including when pytest's
-# temporary directory is physically beneath a deployed instance's runtime.
-host_instances.user_home = lambda: Path(sys.argv[4])
-rename = fs.rename_child_no_replace
-def crash(*args):
-    rename(*args)
-    os._exit(73)
-fs.rename_child_no_replace = crash
-remove_path(Path(sys.argv[1]), identity=[int(sys.argv[2]), int(sys.argv[3])])
-'''
+    child = "\nimport os, sys\nfrom pathlib import Path\nfrom management_common import host_instances\nfrom management_common import secure_paths as fs\nfrom management_common.directory.paths import remove_path\n# Match the parent's isolated host-registry fixture, including when pytest's\n# temporary directory is physically beneath a deployed instance's runtime.\nhost_instances.user_home = lambda: Path(sys.argv[4])\nrename = fs.rename_child_no_replace\ndef crash(*args):\n    rename(*args)\n    os._exit(73)\nfs.rename_child_no_replace = crash\nremove_path(Path(sys.argv[1]), identity=[int(sys.argv[2]), int(sys.argv[3])])\n"
     result = subprocess.run([sys.executable, '-c', child, str(target), *map(str, expected),
                              str(host_instances.user_home())],
                             capture_output=True, text=True, timeout=30)

@@ -1,7 +1,7 @@
 """Explicit installation-owned test identity."""
 from __future__ import annotations
 
-from management_common.site_config import read_site_config
+from management_common.site.config import read_site_config
 
 
 def test_identity() -> tuple[str, str | None]:

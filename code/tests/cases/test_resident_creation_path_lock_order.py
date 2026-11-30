@@ -3,7 +3,7 @@
 :module: resident.identity
 """
 import threading
-from management_common.directory_cleanup_store import get_directory_cleanup_store
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from tests.cases.resident_creation_test_support import (
     future_creation_store, _new_session_payload, resident_domain, resident_catalog,
     lineage_resident_nodes,

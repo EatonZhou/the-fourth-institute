@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping
 
 from management_common.location_records import located_record
-from management_common.portal_database import _database_schema
+from management_common.portal.database import _database_schema
 
 
 def _prefix() -> str:

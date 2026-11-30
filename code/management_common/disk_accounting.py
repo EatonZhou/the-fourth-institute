@@ -105,7 +105,7 @@ def _inspect_link(path, workspace, roots, hdd_rows, errors):
         if path.parent == hdd:
             for name, address, row in hdd_rows:
                 if address.startswith("hdd_") and ":" in address:
-                    from .instance_manifest import current_instance
+                    from .instance.manifest import current_instance
                     try:
                         declared = current_instance().resolve(address)
                     except (ValueError, OSError) as exc:
@@ -183,6 +183,6 @@ def shared_usage(roots):
 
 
 def instance_shared_usage():
-    from management_common.instance_manifest import load, AREAS
+    from management_common.instance.manifest import load, AREAS
     instance = load()
     return shared_usage([instance.area(area) for area in AREAS])

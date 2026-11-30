@@ -8,7 +8,7 @@ from pathlib import Path
 import copy
 import secrets
 import pytest
-from management_common.postgres_database import PostgresDatabase
+from management_common.postgres.database import PostgresDatabase
 from management_portal.society_service import resident_catalog, resident_record_domain, resource_client
 from management_portal.society_service import resident_workspace_storage as storage
 from management_portal.resources.workspace_store import get_workspace_store

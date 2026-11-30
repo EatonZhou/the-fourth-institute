@@ -11,8 +11,8 @@ import re
 from urllib.parse import urlencode
 import urllib.request
 
-from management_common.file_lock import lock_stream
-from management_common.file_retention import cache_file, cache_operation
+from management_common.file.lock import lock_stream
+from management_common.file.retention import cache_file, cache_operation
 from management_portal.paper_records import _now, _slugify
 from management_portal.paper_resident import (
     _clean_summary_paragraph, _parse_json_object_from_text, _resident_reply,
@@ -68,7 +68,7 @@ def _write_ccf_enrichment_state(
 
 def _read_ccf_enrichment(paper: dict) -> dict | None:
     path = _ccf_enrichment_cache_path(paper)
-    from management_common.directory_cleanup_store import DirectoryPendingCleanup
+    from management_common.directory.cleanup_store import DirectoryPendingCleanup
     try:
         with cache_file(path, group='paper_ccf'):
             data = _load_json(path, {})
@@ -440,7 +440,7 @@ def _run_ccf_web_enrichment_job(cache_path: Path, paper: dict, actor: str = "") 
 
 
 def _run_ccf_enrichment_request(request_path: Path) -> None:
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     request_path = Path(request_path).resolve(strict=False)
     if CCF_ENRICHMENT_CACHE_ROOT.resolve(strict=False) not in request_path.parents:
         raise ValueError('CCF enrichment request is outside its work root')
@@ -490,7 +490,7 @@ def _start_ccf_enrichment_task(
     from management_portal import business_tasks
 
     import secrets
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     task_id = f"paper-ccf:{_ccf_paper_identity(paper)[:160]}"
     request_path = cache_path.with_suffix('.request-' + secrets.token_hex(8) + '.json')
     retention = RetentionStore()
@@ -520,8 +520,8 @@ def cleanup_interrupted_requests():
     Missing receipts and unobservable/remote processes are never assumed dead.
     """
     from management_portal import business_tasks
-    from management_common.directory_retention import RetentionStore
-    from management_common.directory_paths import cleanup_path
+    from management_common.directory.retention import RetentionStore
+    from management_common.directory.paths import cleanup_path
     retention = RetentionStore()
     root = CCF_ENRICHMENT_CACHE_ROOT.resolve(strict=False)
     report = {'queued': [], 'unresolved': []}

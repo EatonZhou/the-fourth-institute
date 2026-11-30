@@ -259,7 +259,7 @@ class NoticeBoardBackend:
         )
         clean_category = self._clean_category(category)
         created_at = _now_iso()
-        from management_common.resource_identity import get_resource_type_registry
+        from management_common.resource.identity import get_resource_type_registry
 
         post = {
             "post_id": get_resource_type_registry().new_id("notice"),

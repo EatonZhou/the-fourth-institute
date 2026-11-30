@@ -15,7 +15,7 @@ import pytest
 
 from management_common import _process_windows as windows
 from management_common import _windows_command as command
-from management_common import process_runtime as runtime
+from management_common.process import runtime as runtime
 
 
 ENV = {"SystemRoot": r"C:\Windows", "PATH": "selected-path", "COMSPEC": r"C:\untrusted\cmd.exe"}

@@ -40,7 +40,7 @@ def put(connection: Any, lineage_id: str, value: dict) -> None:
     )}
     directory_changed = existing is None or str(existing['project_id'] or '') != str(value.get('project_id') or '')
     if directory_changed:
-        from management_common.directory_dependencies import prepare_write
+        from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
     upsert(connection, "lineages", {"lineage_id": lineage_id}, typed_values(value, FIELDS))
     if directory_changed:

@@ -7,7 +7,7 @@ import shutil
 from unittest.mock import patch
 from pathlib import Path
 
-from management_common.directory_paths import rename_directory_no_replace, remove_path
+from management_common.directory.paths import rename_directory_no_replace, remove_path
 from management_common.filesystem_paths import filesystem_path
 from management_portal.resources.creation import _identity, _assert_identity, _sync
 from management_portal.resources.indexed_content import read_resolved_resource_content

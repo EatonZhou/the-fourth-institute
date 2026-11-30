@@ -228,7 +228,7 @@ def test_script_events_filter_outcome_keep_run_and_identity(monkeypatch, caller,
 
     :design-point:"""
     record={'script_run_id':'script_run_one','status':'failed','lineage_id':'lineage_aaaaaaaaaaaa','effect_id':'effect_b','trigger_path_id':'run_original','caller_id':'sample_admin','outputs':{'n':1},'path':'/a.py','duration_seconds':2,'finished_at':service.now(),'trigger_type':'time.reached'}
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
     record.update(caller_id=caller, identity=OperationIdentity.for_actor(caller, initiated_by=initiated_by).to_dict())
     sources={key:{'event_type':'script.finished','outcome':outcome,'subject_effect_ids':['effect_a','effect_b']} for key,outcome in [('any','any'),('ok','succeeded'),('bad','failed')]}
     monkeypatch.setattr(lineage_aggregate,'read_lineage_state',lambda _: {'program': {'components': [
@@ -375,7 +375,7 @@ def test_coordinator_lease_lost_and_retention(work,monkeypatch,timeout,status):
     # The coordinator's initial sweep already ran; its next minute is not due.
     assert store.get(row['script_run_id']) is not None
     store.delete_expired(row['script_run_id'], holder=one.holder)
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     get_directory_cleanup_store().run_pending()
     assert store.get(row['script_run_id']) is None and not (work/row['script_run_id']).exists()
 

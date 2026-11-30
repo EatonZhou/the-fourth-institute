@@ -51,7 +51,7 @@ def test_dynamic_invalid_message_fails_before_delivery_and_remains_failed_on_rep
 
     :design-point:
     """
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
     from management_portal.portal_access_control import get_portal_access_store
     get_portal_access_store().upsert_user('CASE-A', actor='portal', status='active')
     from management_portal.hatg import routing

@@ -334,7 +334,7 @@ def test_nested_owners_require_own_migration(relocation, child):
         from management_portal.resources.workspace_store import get_workspace_store
         get_workspace_store().ensure("workspace_0123456789ab", str(nested), owner_id="fixture")
     elif child == "retention":
-        from management_common.directory_retention import RetentionStore
+        from management_common.directory.retention import RetentionStore
         RetentionStore().declare(nested, category="object_data", owner_id="fixture")
     with pytest.raises(ValueError, match="independent"):
         invoke(payload)
@@ -347,7 +347,7 @@ def test_nested_owners_require_own_migration(relocation, child):
 def test_jsonb_registry_storage_preserves_move_and_nested_owner_checks(relocation, nested_owner, column_type):
     source, payload, _create, _permissions, sync = relocation
     registry = get_registry_store()
-    from management_common import directory_dependencies as deps
+    from management_common.directory import dependencies as deps
     from management_portal.resources.registry_directory_records import GUARD_CONDITION
     from tests.cases.registry_history_support import retained_registry_column
     # A full shard retains the real installed guard and its cached JSONB plan.

@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.resident_hatg_instruction import DEFAULT_PORTAL_URL, _resident_id, _token
-from management_common.portal_agent_http import urlopen
+from management_common.portal.agent_http import urlopen
 
 
 def main():

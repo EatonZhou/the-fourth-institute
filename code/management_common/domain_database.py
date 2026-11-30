@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from .portal_database import portal_database
+from .portal.database import portal_database
 
 
 class DomainDatabase:

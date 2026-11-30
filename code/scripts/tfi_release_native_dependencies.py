@@ -16,7 +16,7 @@ import zipfile
 
 from management_common.code_environment import dependencies_directory, native_directory
 from management_common.distribution_targets import identify_host
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 from management_common.installation_progress import report
 from management_common.native_output import run_native_capture
 from management_common.native_download import (
@@ -76,7 +76,7 @@ def unpack(archive, destination, *, zipped=False):
         # Python's elevated mkdtemp parent can grant only Administrators. PG's
         # restricted-token child disables that group, so its DLLs need a grant
         # to the actual user SID. This new extraction root supplies that ACL.
-        from management_common.file_permissions import ensure_private_directory
+        from management_common.file.permissions import ensure_private_directory
         ensure_private_directory(destination)
     else:
         destination.mkdir()

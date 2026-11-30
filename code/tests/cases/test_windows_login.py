@@ -11,7 +11,7 @@ import json
 import pytest
 from starlette.datastructures import State
 
-from management_common.instance_manifest import AREAS, load
+from management_common.instance.manifest import AREAS, load
 from management_portal import asgi, page_bootstrap
 from tests.cases.instance_test_support import select_instance
 

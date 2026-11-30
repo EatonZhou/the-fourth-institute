@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 
 from management_portal.society_service import (
     lineage_domain,

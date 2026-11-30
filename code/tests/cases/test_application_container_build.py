@@ -2,6 +2,9 @@
 
 Linux native stream tests exercise only disposable local Python children.
 Platform parameter cases simulate callers, not native Windows/macOS acceptance.
+
+
+:module: platform.core
 """
 import json
 import os
@@ -13,7 +16,7 @@ import unittest
 from unittest.mock import patch
 
 from management_portal.workbench_projections import application_build as build
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 
 IMAGE = 'sha256:' + 'a' * 64
 

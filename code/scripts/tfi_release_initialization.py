@@ -21,8 +21,8 @@ def verify_frozen():
 
 def initialize(engineering):
     import psycopg
-    from management_common.instance_manifest import load
-    from management_common.portal_release_events import install as install_publication_storage
+    from management_common.instance.manifest import load
+    from management_common.portal.release_events import install as install_publication_storage
     from management_portal.distribution.initialization import initialize as apply_defaults
     instance = load()
     manifest = json.loads(Path(engineering).read_text(encoding='utf-8'))
@@ -44,8 +44,8 @@ def initialize(engineering):
 
 def initialize_imported_lineages():
     """Complete imported definitions in the new, offline installation."""
-    from management_common.instance_locations import stored_location
-    from management_common.portal_database import portal_database
+    from management_common.instance.locations import stored_location
+    from management_common.portal.database import portal_database
     from management_portal.resources.workspace_store import get_workspace_store
     from management_portal.society_service.identity_contract import creation_candidate_id
     from management_portal.society_service.lineage_state import initialize_lineage_folder
@@ -79,7 +79,7 @@ def initialize_imported_lineages():
 
 def initialize_directory_dependencies(connection):
     """Installer's imported or empty database, before application services start."""
-    from management_common.postgres_database import PostgresConnection, _portal_row_factory
+    from management_common.postgres.database import PostgresConnection, _portal_row_factory
     from management_portal.resources.directory_identity_lifecycle import initialize_installed_dependencies
     connection.row_factory = _portal_row_factory
     return initialize_installed_dependencies(PostgresConnection(connection))
@@ -88,7 +88,7 @@ def initialize_directory_dependencies(connection):
 def restore_lineage_events(engineering):
     """Explicit offline repair, bound to this installation's original seed."""
     import psycopg
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from management_portal.distribution.initialization import restore_lineage_events as restore
     instance = load()
     document = json.loads(Path(engineering).read_text(encoding='utf-8'))
@@ -109,7 +109,7 @@ if __name__ == '__main__':
     if command == ['verify-frozen'] and len(sys.argv) == 2:
         result = verify_frozen()
     elif command == ['initialize-seed'] and len(sys.argv) == 3:
-        from management_common.instance_manifest import load
+        from management_common.instance.manifest import load
         from management_portal.distribution.seed_initialization import initialize as initialize_seed
         result = initialize_seed(json.loads(Path(sys.argv[2]).read_text(encoding='utf-8')), load())
     elif command == ['initialize'] and len(sys.argv) == 3:

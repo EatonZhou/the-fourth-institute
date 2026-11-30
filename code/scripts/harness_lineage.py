@@ -29,7 +29,7 @@ TIMING_SWITCH = "system:request-timing:enabled"
 
 
 def read_site_config() -> dict:
-    from management_common.site_config import read_site_config as read
+    from management_common.site.config import read_site_config as read
 
     return read()
 
@@ -45,7 +45,7 @@ def _deployment_path(key: str) -> Path:
     value = _configuration().get(key)
     if value is None or value == "":
         raise ValueError(f"deployment.system_workflow.{key} is not configured")
-    from management_common.portal_paths import resolve_directory
+    from management_common.portal.paths import resolve_directory
 
     return resolve_directory(value)
 
@@ -102,7 +102,7 @@ def release_rules_current() -> bool:
 
 @contextmanager
 def locked(path: Path):
-    from management_common.file_lock import lock_stream
+    from management_common.file.lock import lock_stream
 
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as stream, lock_stream(stream):

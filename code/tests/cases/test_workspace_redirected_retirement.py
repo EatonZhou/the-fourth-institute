@@ -14,7 +14,7 @@ from management_common.runtime_configuration import configuration
 from pathlib import Path
 import pytest
 
-from management_common import directory_dependencies as deps
+from management_common.directory import dependencies as deps
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.cases.workspace_rename_test_support import WID
 from tests.cases.resident_creation_test_support import (
@@ -133,7 +133,7 @@ def test_bound_workspace_is_not_retired(future_creation_store, workspace):
 
 
 def test_owner_artifact_cannot_be_silently_released(workspace):
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     retention = RetentionStore()
     artifact = workspace.root / 'artifact'
     artifact.mkdir()

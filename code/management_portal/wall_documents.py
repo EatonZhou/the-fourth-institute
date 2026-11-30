@@ -15,7 +15,7 @@ import yaml
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
-from management_common.knowledge_metadata import document_metaness
+from management_common.knowledge.metadata import document_metaness
 
 from .resources import get_resource_service
 from .shared_state import atomic_replace_text

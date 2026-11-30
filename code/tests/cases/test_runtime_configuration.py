@@ -13,7 +13,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common.runtime_configuration import (
     RuntimeConfiguration, bind_configuration, configuration, configure_process,
     launch_environment, using_configuration,
@@ -97,14 +97,14 @@ class RuntimeConfigurationTests(unittest.TestCase):
 
     def test_read_worker_pool_policy_is_explicit(self):
         configure_process(component='society', society_read_worker=True)
-        from management_common.postgres_database import PostgresDatabase
+        from management_common.postgres.database import PostgresDatabase
         db = PostgresDatabase('postgresql://fake@localhost/test', schema='example', max_size=100)
         self.assertTrue(db._shared_schemas)
         self.assertEqual(db._max_size, 2)
         self.assertEqual(db._max_idle, 30)
 
     def test_database_secret_owner_and_explicit_test_connection(self):
-        from management_common.portal_database import portal_database_url, _database_schema
+        from management_common.portal.database import portal_database_url, _database_schema
         (self.root / 'secrets').mkdir()
         (self.root / 'secrets/postgres.env').write_text('PORTAL_DATABASE_URL=postgresql://fixture@localhost/fixture\n')
         # The secret owner uses the selected manifest, never a foreign inherited DSN.
@@ -125,7 +125,7 @@ class RuntimeConfigurationTests(unittest.TestCase):
 
     def test_clean_launch_identity_and_real_secret_loading(self):
         from management_portal.service_runtime import clean_environment
-        from management_common import portal_network
+        from management_common.portal import network as portal_network
         (self.root / 'secrets').mkdir()
         (self.root / 'secrets/postgres.env').write_text('PORTAL_DATABASE_URL=postgresql://fixture@localhost/fixture\n')
         with patch('management_portal.service_runtime.code_environment.native_binary', return_value=Path('/fixture/node')), patch.object(portal_network, 'host_routed_environment', side_effect=lambda env: env), patch.dict(os.environ, {'PORTAL_RESOURCE_SERVICE_MODE': 'local', 'PORTAL_ISA_ROUTING': 'local', 'PORTAL_DATABASE_URL': 'foreign'}):

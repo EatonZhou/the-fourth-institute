@@ -95,7 +95,7 @@ def lineage(monkeypatch):
     registered_uploads = set()
     def read_upload(upload_id):
         metadata = dict(uploads[upload_id])
-        from management_common.directory_retention import RetentionStore
+        from management_common.directory.retention import RetentionStore
         if upload_id not in registered_uploads:
             RetentionStore().declare(resource_isa._upload_dir(upload_id), category='unused_upload', owner_id=upload_id)
             registered_uploads.add(upload_id)

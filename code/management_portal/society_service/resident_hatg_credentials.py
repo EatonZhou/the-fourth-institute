@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 from management_portal import agent_token_auth
 from management_portal.shared_state import atomic_replace_text

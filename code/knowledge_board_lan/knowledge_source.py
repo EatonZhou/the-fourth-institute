@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""Knowledge source parsing for the Resource Index adapter.
-
-Reads the Project knowledge bases on disk: the tag vocabulary and Project list,
-front matter and the version block, which files form an entry, and the item
-record the index projects from them. The Resource Index fingerprints this
-file's source, so a change here re-projects unchanged entries.
-
-Dependencies:
-  - management_portal.project_registry — Projects and the knowledge tag vocabulary
-  - management_common.site_registry — for project-path rewriting
-"""
+"Knowledge source parsing for the Resource Index adapter.\n\nReads the Project knowledge bases on disk: the tag vocabulary and Project list,\nfront matter and the version block, which files form an entry, and the item\nrecord the index projects from them. The Resource Index fingerprints this\nfile's source, so a change here re-projects unchanged entries.\n\nDependencies:\n  - management_portal.project_registry — Projects and the knowledge tag vocabulary\n  - management_common.site.registry — for project-path rewriting\n"
 from __future__ import annotations
 
 import hashlib
@@ -26,7 +16,7 @@ import yaml
 
 from management_common.filesystem_paths import filesystem_path, logical_path
 
-from management_common.knowledge_metadata import document_metaness
+from management_common.knowledge.metadata import document_metaness
 from management_common.path_containment import path_is_within
 from management_common.scan_cancellation import check_scan_cancelled
 
@@ -327,7 +317,7 @@ def _choose_primary_file(root: Path, markdown_files: list[Path]) -> Path | None:
     # Do not let a companion's lexical position or README name steal identity.
     from management_portal.resources.registry_store import get_registry_store
     from management_portal.resources.directory_registrations import locations
-    from management_common.instance_locations import located_path
+    from management_common.instance.locations import located_path
     checked = set()
     for path in markdown_files:
         identity = knowledge_metadata_id(_yaml_front_matter(_read_file_text(str(path))))
@@ -852,7 +842,7 @@ def scan_index_source(active_only: bool = False) -> dict:
                 continue
             for entry_root, primary_path, entry_files, files_truncated in _index_entry_specs(root):
                 check_scan_cancelled()
-                from management_common.directory_cleanup_store import get_directory_cleanup_store
+                from management_common.directory.cleanup_store import get_directory_cleanup_store
                 if get_directory_cleanup_store().pending_at(primary_path):
                     continue
                 try:

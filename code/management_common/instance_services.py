@@ -17,7 +17,7 @@ import sys
 import subprocess
 import time
 
-from management_common.instance_manifest import load, service_configuration_errors
+from management_common.instance.manifest import load, service_configuration_errors
 from management_common import host_instances
 from management_common.instance_service_definitions import components, render
 

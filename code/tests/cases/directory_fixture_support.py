@@ -3,7 +3,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from management_common import directory_dependencies as dependencies
+from management_common.directory import dependencies as dependencies
 
 
 @pytest.fixture
@@ -14,7 +14,7 @@ def directory_owners(isolate_portal_databases):
 
 def install_directory_owners():
     """Use again only when a subtest explicitly creates a new isolated database."""
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     from management_portal.resources.registry_store import RegistryStore
     from management_portal.resources.directory_identity_lifecycle import initialize_installed_dependencies
     from management_portal.society_service.state_store import get_lineage_data_store

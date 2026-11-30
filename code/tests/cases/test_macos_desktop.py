@@ -118,7 +118,7 @@ class MacDesktop(unittest.TestCase):
 
     def test_macos_database_uses_portable_locale_with_utf8_encoding(self):
         from tests.cases.instance_test_support import write_instance
-        from management_common.instance_manifest import load
+        from management_common.instance.manifest import load
         with tempfile.TemporaryDirectory() as tmp:
             instance = load(write_instance(Path(tmp) / "instance"))
             with patch.object(installer, "windows", return_value=False), \

@@ -61,7 +61,7 @@ def runtime_config(account, key, *, base_url=None):
 
 def write_config(account, target):
     """The native host owns its configuration and any transient wire adapter."""
-    from management_common.file_permissions import atomic_write_private_bytes
+    from management_common.file.permissions import atomic_write_private_bytes
     from . import kimi_portal_tools
     if account['kind'] == 'subscription_login':
         kimi_portal_tools.install(target)

@@ -5,7 +5,7 @@ import time
 from dataclasses import replace
 from typing import Any
 
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 
 from .contracts import turn_control_kind, ExecutionInputControl, ExecutionTurnSettingsControl, execution_timestamp
 from .scheduler_changes import SHARED_SCHEDULER_POLL_SECONDS, SchedulerChanges

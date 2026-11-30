@@ -156,7 +156,7 @@ def _validate_recovery_infos(
     record: Mapping[str, Any], entry: Mapping[str, Any], job: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
     """Validate all carried infos before reopening anything, under the retry locks/transaction."""
-    from management_common.database_time import instant
+    from management_common.database.time import instant
     from management_portal.execution.execution_inputs import latest
 
     infos = entry.get("infos") or []

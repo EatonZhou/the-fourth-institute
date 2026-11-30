@@ -10,7 +10,7 @@ from management_portal import opencode_provider_catalog as catalog
 from management_portal import opencode_sdk_build
 from management_portal.execution import provider_updates as updates
 from management_portal.execution.provider_updates import ProviderRuntime
-from management_common.process_runtime import run_process
+from management_common.process.runtime import run_process
 
 
 def agent_models(binary: Path, service: str, env: dict[str, str] | None = None, *, free: bool = False) -> list[dict]:

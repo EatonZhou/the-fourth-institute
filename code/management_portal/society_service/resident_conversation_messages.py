@@ -478,7 +478,7 @@ class ConversationMessages:
     ) -> dict[str, Any]:
         """The steps of one subagent run of the Resident, from the run's own trace (its key ``trace_ref``)."""
 
-        from management_common.provider_subagent_runs import trace_steps
+        from management_common.provider.subagent_runs import trace_steps
 
         key = str(trace_ref or "").strip()
         if not key:

@@ -4,7 +4,7 @@
 """
 import pytest
 
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 from management_portal.execution import execution_inputs
 from management_portal.execution.agent_data_store import get_agent_data_store
 from management_portal.society_service import lineage_primitives, trigger_paths

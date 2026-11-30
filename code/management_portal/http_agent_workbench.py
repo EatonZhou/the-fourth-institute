@@ -368,7 +368,7 @@ class AgentWorkbenchHttp:
         return self.respond(request, 200, result)
 
     def post_residents_watchboard_application(self, request, payload, actor):
-        from management_common.operation_errors import OperationError
+        from management_common.operation.errors import OperationError
 
         try:
             result = self.watchboard_applications().action(str(payload.get('resident_id') or ''), actor, str(payload.get('application_id') or ''), str(payload.get('operation') or ''), payload.get('args', {}))

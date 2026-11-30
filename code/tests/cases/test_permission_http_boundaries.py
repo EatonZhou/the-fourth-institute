@@ -142,7 +142,7 @@ def test_user_routes_keep_actor_and_response_contract(monkeypatch):
 
 def test_stale_execution_receipt_does_not_replace_resource_authorization(checkpoint_entries, monkeypatch):
     """过期执行回执不阻止资源修改且变更记录标记身份不匹配"""
-    from management_common.execution_association import execution_scope
+    from management_common.execution.association import execution_scope
     from management_portal.resources import content_changes
     from management_portal.resources.service import ResourceService
 

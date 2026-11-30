@@ -109,12 +109,12 @@ def native_binary(code: Path, package: str) -> Path:
 
 
 def provider_directory(instance=None) -> Path:
-    from .instance_manifest import load
+    from .instance.manifest import load
     return (instance or load()).code_root().parent / 'dependencies/providers'
 
 
 def account_provider_link(instance, component: str) -> Path:
-    from .provider_account_paths import validate_identity
+    from .provider.account_paths import validate_identity
     kind, _, account = component.partition("@")
     if kind not in {"codex-app-server", "claude-account"}:
         raise ValueError("Expected an account service")

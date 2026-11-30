@@ -5,8 +5,8 @@ from threading import Lock, Thread
 import time
 
 from management_common.configuration_files import atomic_json
-from management_common.file_lock import try_lock_descriptor, unlock_descriptor
-from management_common.instance_manifest import AREAS, current_instance
+from management_common.file.lock import try_lock_descriptor, unlock_descriptor
+from management_common.instance.manifest import AREAS, current_instance
 from management_common.disk_accounting import shared_usage
 
 REFRESH_SECONDS = 3600

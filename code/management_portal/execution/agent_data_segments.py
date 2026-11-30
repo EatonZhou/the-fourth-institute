@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from management_common.database_time import instant, iso_time
+from management_common.database.time import instant, iso_time
 from management_common.json_columns import json_value
 from management_common.location_records import located_record
 

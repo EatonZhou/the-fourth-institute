@@ -123,7 +123,7 @@ def test_capabilities_do_not_install_or_expose_action_providers():
 
 @pytest.fixture
 def named_service(monkeypatch):
-    from management_common.resource_identity import get_resource_type_registry
+    from management_common.resource.identity import get_resource_type_registry
     registry = get_resource_type_registry()
     service = ResourceService(type_registry=Mock())
     monkeypatch.setattr(service, '_existing_identity', lambda rid, kind='', **kw: registry.parse(rid))

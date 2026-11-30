@@ -19,7 +19,7 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from management_common.provider_subagent_runs import PROGRESS_METHOD, SubagentRuns
+from management_common.provider.subagent_runs import PROGRESS_METHOD, SubagentRuns
 
 ENDS = {"completed": "completed", "interrupted": "stopped"}
 # A child turn that ends so ends its run: an interrupt from outside the parent

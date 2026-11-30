@@ -8,7 +8,7 @@ from contextvars import ContextVar
 import hashlib
 import re
 
-from management_common.principal import is_user_or_resident
+from management_common.principal.principal_core import is_user_or_resident
 from management_portal import permission_system
 from .registry_store import get_registry_store
 

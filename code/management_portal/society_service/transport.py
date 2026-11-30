@@ -3,9 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_common.service_rpc import json_value
-from management_common.service_socket import SERVICE_RESTART_WAIT_SECONDS
+from management_common.service.socket import SERVICE_RESTART_WAIT_SECONDS
 from management_common.society_rpc_client import request_society, society_service_socket
 
 from .contracts import DOMAIN_METHODS
@@ -64,7 +64,7 @@ class SocietyServiceClient:
 
     @staticmethod
     def _raise_remote_error(raw: object) -> None:
-        from management_common.operation_errors import remote_failure
+        from management_common.operation.errors import remote_failure
 
         SocietyServiceClient._raise_domain_error(remote_failure(raw))
 
@@ -115,7 +115,7 @@ class SocietyServiceClient:
         raise error
 
     def call(self, domain: str, method: str, *args: Any, **kwargs: Any) -> Any:
-        from management_common.resource_lifecycle import current_lifecycle
+        from management_common.resource.lifecycle import current_lifecycle
         from .creation_intents import operation_identity
         if domain not in DOMAIN_METHODS or method not in DOMAIN_METHODS[domain]:
             raise ValueError(f"unsupported SocietyService call: {domain}.{method}")

@@ -271,7 +271,7 @@ def spawn_process(*args, tree_id=None, kill_on_owner_exit=True, **kwargs):
                 finally:
                     job.close()
         except BaseException as cleanup_error:
-            from .process_runtime import ProcessCleanupError
+            from .process.runtime import ProcessCleanupError
             raise ProcessCleanupError('Windows process creation rollback is unconfirmed') from cleanup_error
         raise
 

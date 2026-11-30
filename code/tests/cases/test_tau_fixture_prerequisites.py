@@ -68,7 +68,7 @@ def test_workspace_loan_recheck_requires_explicit_boolean_decision(tmp_path):
 
 def test_negative_access_fixture_uses_existing_protected_route(permissions, monkeypatch):
     from management_portal.http_admin import AdminHttp
-    from management_common import portal_network
+    from management_common.portal import network as portal_network
     from management_portal.permission_system.categories import accounts
     permissions.users('test-actor')
     responses = []
@@ -160,8 +160,8 @@ def test_committed_permission_with_lost_reply_must_recover_receipt(permissions, 
 
 
 def test_workspace_fixture_prepares_owned_allocation_before_background_reuse(tmp_path, monkeypatch):
-    from management_common.resource_identity import get_resource_type_registry
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.identity import get_resource_type_registry
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     from management_portal.resources.workspace_store import get_workspace_store
     from management_portal.test_framework import tau_fixture_paths, tau_workspace_fixture
     content = tau_fixture_paths.prepare_content(tmp_path)
@@ -192,7 +192,7 @@ def test_workspace_fixture_prepares_owned_allocation_before_background_reuse(tmp
 
 def test_workspace_fixture_uses_real_bind_workspace_receipt(lineage, tmp_path):
     from management_portal.test_framework import tau_fixture_paths, tau_workspace_fixture
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     from tests.cases.isa_test_support import ACTOR
     from management_portal import isa_client
     rid = resident(lineage, 'Fixture directory owner')

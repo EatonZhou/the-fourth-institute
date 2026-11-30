@@ -273,7 +273,7 @@ def test_native_dsh_custom_messages_api(model_server, installed_provider_paths, 
 
 def test_kimi_key_rotation_does_not_interrupt_busy_session_or_block_stop(gateway, tmp_path, monkeypatch):
     from management_portal import kimi_account_runtime as runtime
-    from management_common.file_permissions import ensure_private_directory
+    from management_common.file.permissions import ensure_private_directory
     row = _account("gateway-kimi", "kimi")
     target = runtime.home(row)
     ensure_private_directory(target)

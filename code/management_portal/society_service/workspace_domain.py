@@ -1,5 +1,5 @@
 from __future__ import annotations
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_common.clock import utc_now_iso
 from management_common.filesystem_paths import filesystem_path, logical_path
 
@@ -354,7 +354,7 @@ def get_workspace_link_file(
     allow_outside_roots: bool = False,
 ) -> dict[str, Any]:
     del allow_outside_roots
-    from management_common.instance_manifest import current_instance
+    from management_common.instance.manifest import current_instance
     from management_common.secure_paths import open_target
     import os
 

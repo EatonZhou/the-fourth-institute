@@ -4,12 +4,12 @@ Chronology uses created_at with a stable ID tie-breaker. JSON is reserved for
 named generated results, usage, process ownership and input receipts.
 """
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from contextlib import ExitStack, contextmanager
 from functools import lru_cache
 from psycopg.types.json import Jsonb
-from management_common.database_time import epoch_seconds, instant
+from management_common.database.time import epoch_seconds, instant
 from management_common.domain_database import DomainDatabase
 from management_common.location_records import located_record, stored_record
 

@@ -246,7 +246,7 @@ def test_scheduler_first_install_after_execution_settings_preserves_settings():
 
 @pytest.mark.parametrize("state", ["core_missing", "meta_only", "workers_only"])
 def test_scheduler_missing_core_fails_only_on_actual_access(state):
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.execution.scheduler import Scheduler
 
     if state == "core_missing":

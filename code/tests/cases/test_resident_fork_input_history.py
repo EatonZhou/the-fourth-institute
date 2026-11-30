@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.principal import message_origin
+from management_common.principal.principal_core import message_origin
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.society_service import resident_input_history, resident_protocol
 from management_portal.society_service.resident_conversation_stream import ResidentConversationRepository

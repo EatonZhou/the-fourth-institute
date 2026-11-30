@@ -14,7 +14,7 @@ from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.hatg.kernel import Invocation
 from management_portal.resources import isa
 from management_portal.resources.address import AddressParser
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 
 
 def parse_address(address):

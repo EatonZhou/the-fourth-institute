@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from contextlib import AbstractContextManager
 from typing import Any
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from . import trigger_path_storage, family_storage, resident_storage, program_work_storage, domain_work_storage, relation_work_storage, resident_execution_storage
 from . import resident_delivery_storage, resident_prepared_input_storage
 from . import blackboard_storage, workspace_dependencies

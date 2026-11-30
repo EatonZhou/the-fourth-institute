@@ -14,13 +14,13 @@ from pathlib import Path
 import shutil
 from typing import Any
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal.execution import get_execution_service
 
 
 SCHEMA = "tfi.runtime-capacity.v1"
 def disk_paths():
-    from management_common.instance_manifest import load, AREAS
+    from management_common.instance.manifest import load, AREAS
     instance = load()
     return (str(instance.root), *(str(instance.area(area)) for area in AREAS))
 

@@ -111,7 +111,7 @@ def test_creation_failure_retains_request_without_inventing_identity(state):
     :design-point:
     """
     from types import SimpleNamespace
-    from management_common.operation_errors import OperationError
+    from management_common.operation.errors import OperationError
     from management_portal import resident_creation
 
     saved = {}
@@ -145,7 +145,7 @@ def test_wall_pending_preparation_preserves_receipt_without_delivery(wall_projec
     """
     from management_portal import wall_backend as wall, resident_recommendation_backend
     from management_portal.workbench_projections import native
-    from management_common.operation_errors import OperationError
+    from management_common.operation.errors import OperationError
 
     monkeypatch.setattr(resident_recommendation_backend, "recommend_residents", lambda **_: {"recommendations": []})
     creation = {"lineage_id": "lineage_111111111111", "request_id": "invocation-create:fixture"}
@@ -173,7 +173,7 @@ def test_wall_http_preserves_remote_committed_projection_receipt(monkeypatch):
     """
     import urllib.request
     import urllib.error
-    from management_common.operation_errors import OperationError
+    from management_common.operation.errors import OperationError
     from management_portal import http_wall, serve_management_portal as portal, wall_backend
     from management_portal import http_auth
     from tests.cases.resource_portal_routes_test_support import _server

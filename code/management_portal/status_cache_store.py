@@ -1,9 +1,9 @@
 """Shared status cache storage and version retention (not usage history)."""
 from __future__ import annotations
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
-from management_common.file_lock import lock_stream
-from management_common.directory_cleanup_store import DirectoryPendingCleanup
+from management_common.file.lock import lock_stream
+from management_common.directory.cleanup_store import DirectoryPendingCleanup
 import json
 import re
 from contextlib import contextmanager
@@ -35,7 +35,7 @@ def locked(path: Path):
 
 
 def read(path: Path) -> dict:
-    from management_common.file_retention import cache_file
+    from management_common.file.retention import cache_file
     try:
         with cache_file(path, group='status'):
             entries = json.loads(path.read_text(encoding="utf-8"))
@@ -47,7 +47,7 @@ def read(path: Path) -> dict:
 
 
 def write(path: Path, entries: dict) -> None:
-    from management_common.file_retention import cache_file
+    from management_common.file.retention import cache_file
     try:
         with cache_file(path, group='status'):
             atomic_replace_json(path, current_entries(entries), indent=None, sort_keys=False)

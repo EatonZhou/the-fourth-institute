@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from management_common.postgres_database import PostgresDatabase
-from management_common.service_socket import retry_delays
+from management_common.postgres.database import PostgresDatabase
+from management_common.service.socket import retry_delays
 from management_portal.codex_app_server_client import CodexAppServerClient
 from management_portal.execution.scheduler import SchedulerClient
 from management_portal.execution.resident_configuration import normalize_backend_options

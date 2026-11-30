@@ -1,7 +1,7 @@
 """Shared test fixtures for handoff location owner."""
 
 from pathlib import Path
-from management_common.directory_move_store import DirectoryMoveStore
+from management_common.directory.move_store import DirectoryMoveStore
 from management_portal.society_service import directory_relocation
 from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.society_service import lineage_handoffs

@@ -1,6 +1,6 @@
 from __future__ import annotations
 from management_common.canonical_json import canonical_json_digest
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 from collections.abc import Iterable
 import re
@@ -69,7 +69,7 @@ def _additional_skill_paths(skills: Iterable[object], *, skill_root: str, actor:
 
 def instance_location_lines() -> list[str]:
     """Where this instance's areas are, so documents can use area references."""
-    from management_common.instance_manifest import AREAS, load
+    from management_common.instance.manifest import AREAS, load
 
     instance = load()
     code_root = CORE_SKILLS_ROOT.parent

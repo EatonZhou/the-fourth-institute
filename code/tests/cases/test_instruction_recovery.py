@@ -11,7 +11,7 @@ import uuid
 
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_common.projection_receipts import project_committed
 from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError
 from management_portal.hatg.kernel import InstructionKernel
@@ -348,7 +348,7 @@ def test_fresh_interrupted_cursor_does_not_starve_behind_live_execution(owner, m
 
 @pytest.mark.parametrize('transport', [False, True])
 def test_windows_long_name_failure_remains_recoverable(owner, monkeypatch, transport):
-    from management_common.operation_errors import failure_payload, remote_failure
+    from management_common.operation.errors import failure_payload, remote_failure
     from management_portal.hatg.contracts import normalize_error
     error = FileNotFoundError('Windows filename too long')
     error.winerror = 206

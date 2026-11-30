@@ -21,7 +21,7 @@ from management_portal.society_service.transport import SocietyServiceClient
 def test_authenticator_startup_and_requests_do_not_open_database_pools(tmp_path, monkeypatch):
     """RPC 签名校验的启动和请求都不连接数据库，签名密钥只由接收方生成"""
     import psycopg
-    from management_common.postgres_database import PostgresDatabase
+    from management_common.postgres.database import PostgresDatabase
 
     def unexpected(*args, **kwargs):
         raise AssertionError("RPC authentication must not open a database")
@@ -94,8 +94,8 @@ def test_domain_clients_send_signed_requests_to_a_verifying_socket(tmp_path, cli
             observed.append((request["method"], actor))
             self.wfile.write(json.dumps({"id": request["id"], "ok": True, "result": {"ok": True}}).encode() + b"\n")
 
-    from management_common.service_endpoint import LocalServiceSocketMixin, service_endpoint
-    from management_common.service_shutdown import DrainingStreamServer
+    from management_common.service.endpoint import LocalServiceSocketMixin, service_endpoint
+    from management_common.service.shutdown import DrainingStreamServer
 
     class Receiver(LocalServiceSocketMixin, DrainingStreamServer):
         def __init__(self):
@@ -133,9 +133,9 @@ def receiving_socket(request, tmp_path, monkeypatch):
     from management_portal.execution.service import _ExecutionRequestHandler
     from management_portal.web_instruction_server import _Handler
     handlers = {'lineage': _LineageRequestHandler, 'execution': _ExecutionRequestHandler, 'web': _Handler}
-    from management_common.service_endpoint import LocalServiceSocketMixin, service_endpoint
-    from management_common.service_shutdown import DrainingStreamServer
-    from management_common.service_socket import connect_service
+    from management_common.service.endpoint import LocalServiceSocketMixin, service_endpoint
+    from management_common.service.shutdown import DrainingStreamServer
+    from management_common.service.socket import connect_service
     owner, long_path = request.param
     path = tmp_path / ('试用资料' * 12) / 'owner.sock' if long_path else tmp_path / 'owner.sock'
     class Receiver(LocalServiceSocketMixin, DrainingStreamServer):

@@ -108,7 +108,7 @@ def serve(root, port):
             access_log=False, timeout_graceful_shutdown=5)).run()
     finally:
         resource._index().adapter_layer.stop(timeout=10)
-        from management_common.postgres_database import close_all_database_pools
+        from management_common.postgres.database import close_all_database_pools
         close_all_database_pools()
 
 
@@ -237,7 +237,7 @@ def exercise(root, include_examples, *, browser_only=False):
     configure(root, dsn)
     from tests.cases.instance_test_support import write_instance
     from management_common import instance_seed
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from scripts.tfi_seed_selection import plan
     from scripts.tfi_release_install import copy_area_content, directory_replacements
     from management_portal.distribution.seed_initialization import initialize
@@ -272,7 +272,7 @@ def exercise(root, include_examples, *, browser_only=False):
     assert verify_frozen()['passed']
     assert initialize_features(engineering)['work_dispatched'] is False
     from management_portal.resources import get_resource_service
-    from management_common.postgres_database import close_all_database_pools
+    from management_common.postgres.database import close_all_database_pools
     import atexit
     def close_owners():
         get_resource_service()._index().adapter_layer.stop(timeout=10)

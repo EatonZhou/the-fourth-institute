@@ -40,7 +40,7 @@ def may_inherit_portal_database(request: Any) -> bool:
     )
 
 
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 
 
 def portal_database_environment(enabled: bool) -> dict[str, str]:
@@ -119,7 +119,7 @@ STALE_FILE_SECONDS = 30 * 24 * 3600
 
 
 def shared_workspace_environment_dir() -> Path:
-    from management_common import portal_paths
+    from management_common.portal import paths as portal_paths
     return portal_paths.path("runtime") / "workspace-env"
 
 
@@ -142,7 +142,7 @@ def write_shared_workspace_environment(value: Mapping[str, str] | None, *, sessi
     """
     import shlex
     import time
-    from management_common.file_permissions import atomic_write_private_bytes
+    from management_common.file.permissions import atomic_write_private_bytes
 
     raw = dict(value or {})
     if not (read_product_env("PORTAL_RESIDENT_ID", "", environ=raw) and read_product_env("PORTAL_LINEAGE_ID", "", environ=raw)):

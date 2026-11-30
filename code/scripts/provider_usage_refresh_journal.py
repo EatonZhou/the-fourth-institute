@@ -6,7 +6,7 @@ import json
 import sqlite3
 
 from management_common.canonical_json import canonical_json_digest
-from management_common.file_permissions import ensure_private_directory
+from management_common.file.permissions import ensure_private_directory
 from scripts.provider_usage_paths import REFRESH_CACHE
 from scripts.provider_usage_incremental import stamp, anchors
 from scripts.provider_usage_native import record_path, expand_sources
@@ -19,8 +19,8 @@ def digest(value):
 
 
 def home_pages(provider, account, after_id, replay_from):
-    from management_common.portal_database import portal_database
-    from management_common.database_time import iso_time
+    from management_common.portal.database import portal_database
+    from management_common.database.time import iso_time
     from management_common.json_columns import json_value
     database = portal_database(schema='execution_account_observations')
     try:

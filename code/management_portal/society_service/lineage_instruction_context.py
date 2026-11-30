@@ -6,8 +6,8 @@ from contextvars import ContextVar
 from dataclasses import replace
 from typing import Iterator
 
-from management_common.operation_identity import operation_identity_scope
-from management_common.principal import OperationIdentity
+from management_common.operation.identity import operation_identity_scope
+from management_common.principal.principal_core import OperationIdentity
 from management_portal.hatg.contracts import InstructionContext
 from management_portal.portal_access_control import get_portal_access_store
 from . import lineage_primitives

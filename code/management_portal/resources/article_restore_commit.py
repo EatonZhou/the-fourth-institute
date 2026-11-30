@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from management_common.clock import utc_now_iso
-from management_common.directory_retention import RetentionStore
+from management_common.directory.retention import RetentionStore
 from management_portal import permission_system
 
 from . import article_restore_decision as decision

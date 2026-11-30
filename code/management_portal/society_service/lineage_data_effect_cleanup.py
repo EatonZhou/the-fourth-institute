@@ -5,7 +5,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any
 
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 from management_common.location_records import located_record
 from .lineage_data_columns import json_column
 

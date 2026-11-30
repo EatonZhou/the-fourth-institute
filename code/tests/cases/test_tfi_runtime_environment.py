@@ -110,7 +110,7 @@ def test_codex_turn_mirrors_context_and_drops_both_stale_execution_ids(monkeypat
 @pytest.mark.parametrize('platform', ['linux', 'darwin'])
 def test_script_run_persists_the_instance_url_without_starting_a_process(monkeypatch, tmp_path, values, platform):
     """脚本运行的启动配置使用所选实例的内部入口，环境中的 PORTAL_URL 与旧名被忽略；平台启动与凭据签发使用隔离替身。"""
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     expected = load().internal_web_origin()
     for key in ('PORTAL_URL', 'ARCHIVE_PORTAL_URL'):
         monkeypatch.delenv(key, raising=False)

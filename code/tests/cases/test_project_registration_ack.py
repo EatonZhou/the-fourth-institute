@@ -115,7 +115,7 @@ def test_project_creation_replays_only_principal_initialization_after_failure(pr
     from management_portal.society_service import lineage_domain
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.hatg.kernel import InstructionKernel
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
 
     service, _, _, _ = project_registration
     attempts = []

@@ -1,10 +1,10 @@
 """Posts, replies, moderation and individual read receipts."""
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from functools import lru_cache
 from management_common.domain_database import DomainDatabase
 from management_common.relational_rows import read_rows as sql_rows, sync_rows as sql_sync
-from management_common.database_time import encode_times, decode_times
+from management_common.database.time import encode_times, decode_times
 
 TIME_FIELDS = {
     'posts': ('created_at', 'updated_at', 'edited_at', 'pinned_at'),

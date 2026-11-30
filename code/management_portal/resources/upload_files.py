@@ -12,7 +12,7 @@ import stat
 from contextlib import contextmanager
 
 from management_common import secure_paths
-from management_common.upload_layout import payload_parent
+from management_common.upload.layout import payload_parent
 from management_portal.file_access_policy import authorize, file_reference
 from management_portal.office_preview import supports_pdf_preview
 
@@ -24,7 +24,7 @@ def _regular(info):
 
 @contextmanager
 def _target(address, *, actor, content=False):
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     from .isa import upload_root
 
     reference = authorize(address, actor=actor)
@@ -104,7 +104,7 @@ def read_content_range(address, *, actor, start, end):
 
 
 def remove_upload(upload_id: str) -> dict:
-    from management_common.upload_retention import deleted
+    from management_common.upload.retention import deleted
     from management_portal.hatg.contracts import InstructionError
     from .isa import _upload_dir, read_upload
 

@@ -12,7 +12,7 @@ import secrets
 from types import SimpleNamespace
 
 import pytest
-from management_common.postgres_database import PostgresDatabase
+from management_common.postgres.database import PostgresDatabase
 from management_portal.execution.scheduler_queue import ExecutionQueue
 
 

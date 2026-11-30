@@ -8,7 +8,7 @@ from pathlib import Path
 import secrets
 import time
 
-from management_common.principal import is_user_or_resident
+from management_common.principal.principal_core import is_user_or_resident
 from management_portal import paper_state_store, paper_job_ownership
 from management_portal.paper_records import _now
 from management_portal.paper_resident import _extract_json_object, _resident_reply

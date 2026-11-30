@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from management_common.clock import utc_now_iso_auto as _now_iso
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 
 from management_portal.test_framework.compatibility import test_actor
 

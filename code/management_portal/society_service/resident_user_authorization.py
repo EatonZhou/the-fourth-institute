@@ -9,9 +9,9 @@ import hashlib
 import json
 from collections.abc import Mapping
 
-from management_common.portal_database import _database_schema
+from management_common.portal.database import _database_schema
 from management_common.location_records import located_record
-from management_common.principal import actor_principal, validate_message_origin
+from management_common.principal.principal_core import actor_principal, validate_message_origin
 from management_portal import permission_system
 from management_portal.permission_system import inline
 

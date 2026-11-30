@@ -10,7 +10,7 @@ from functools import partial
 from typing import Any, Callable
 
 from management_common.terminal_status import TERMINAL_STATUSES
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 from management_portal.hatg.contracts import InstructionError
 from management_portal.society_service import SocietyServiceUnavailable
 from management_portal.resources.errors import ResourceServiceUnavailable
@@ -484,7 +484,7 @@ class _TauCaseRun:
 
     def _open_lifecycle(self) -> None:
         import hashlib
-        from management_common.resource_lifecycle import LifecycleStore
+        from management_common.resource.lifecycle import LifecycleStore
 
         store = LifecycleStore()
         if self.resume_handle:
@@ -517,7 +517,7 @@ class _TauCaseRun:
         )
 
     def handle_assigned(self, handle: dict[str, str], *, before_submit: bool = False) -> None:
-        from management_common.resource_lifecycle import LifecycleStore
+        from management_common.resource.lifecycle import LifecycleStore
 
         if before_submit:
             # Resident handoff runs this callback before TriggerEvent or
@@ -699,7 +699,7 @@ class _TauCaseRun:
         )
 
     def _invoke(self) -> dict[str, Any]:
-        from management_common.instance_locations import current_instance
+        from management_common.instance.locations import current_instance
         adapter, planned = self.adapter, self.planned
         current_assignment = adapter.assignments.assignment(self.module)
         if self.required_account and current_assignment.get("backend_route_id") != self.required_account:

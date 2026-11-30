@@ -5,7 +5,7 @@ from pathlib import Path
 from management_portal import article_registry
 from management_portal.resource_index_records import resource_record
 from management_common.text_values import stripped_text
-from management_common.instance_locations import located_path
+from management_common.instance.locations import located_path
 
 # Snapshot the loaded projection; later disk edits take effect after reload.
 PROJECTION_CODE_FINGERPRINT = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()

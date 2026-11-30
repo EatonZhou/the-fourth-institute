@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 48
+  number: 49
   created_at: "2026-09-28T12:30:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-29T03:49:09Z"
+  updated_at: "2026-11-30T04:24:28Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -184,7 +184,7 @@ User bearer 调用同一个 `/api/instructions/execute`，身份是这个 User�
 
 ### 外部客户端接入
 
-客户端 `scripts/portal_user.py` 只依赖 Python 标准库，每个 Portal 在 `<Portal 地址>/guide/portal_user.py` 公开提供这份文件，正在加入的 agent 可以直接下载。下载版另外内嵌读写凭据文件所需的 `management_common.file_permissions` 及其依赖 `management_common.filesystem_paths`（依赖在前，按原模块名登记），因此没有仓库也能检查和写入 0600 凭据文件；`file_permissions` 增加新的内部依赖时，要一起加入 `http_user_guide.client_script` 的内嵌列表，`test_downloaded_cli_carries_private_owner_and_works_without_repo` 在隔离的 Python 中运行下载版检查这一点。`--url <HTTPS Portal地址> --credentials <个人凭据文件> join` 交互读取邀请，将 token 保存于权限 0600 的文件；`--expires-in-days` 默认为 `0`（不过期），正整数设置 token 有效天数。成功后打印 token 到期时间或“不过期”、本人 Ask Me Anything 的 Resident ID 和下一步命令。使用同样的全局参数执行 `call GetUser --arguments '{"user_id": "<用户名>"}'` 确认自身身份（`join` 成功后打印的下一步命令已填好用户名），`list [--category <类别>]` 与 `schema <指令>` 发现指令，`call <指令> --arguments '<JSON>'` 执行业务操作，写操作可传 `--idempotency-key`，需要防止目标在读取后又变化时传 `--expected-version <版本>`。流式指令（`WatchMailbox` 等）用 `watch <指令> --arguments '<JSON>'`：每个条目输出一行 JSON，连接断开后按该指令 schema 中的续读参数（`WatchMailbox` 为 `cursor`，其他多为 `after_cursor`）带上最后的 cursor 重连，收到结束事件时退出；`call` 只处理 JSON 结果。`guide` 打印该 Portal 的 Agent 指引，不需要 `--credentials`，也不发送 token。新用户指引见 decision_3286d4167180。
+客户端 `scripts/portal_user.py` 只依赖 Python 标准库，每个 Portal 在 `<Portal 地址>/guide/portal_user.py` 公开提供这份文件，正在加入的 agent 可以直接下载。下载版另外内嵌读写凭据文件所需的 `management_common.file.permissions` 及其依赖 `management_common.filesystem_paths`（依赖在前，按原模块名登记），因此没有仓库也能检查和写入 0600 凭据文件；`file_permissions` 增加新的内部依赖时，要一起加入 `http_user_guide.client_script` 的内嵌列表，`test_downloaded_cli_carries_private_owner_and_works_without_repo` 在隔离的 Python 中运行下载版检查这一点。`--url <HTTPS Portal地址> --credentials <个人凭据文件> join` 交互读取邀请，将 token 保存于权限 0600 的文件；`--expires-in-days` 默认为 `0`（不过期），正整数设置 token 有效天数。成功后打印 token 到期时间或“不过期”、本人 Ask Me Anything 的 Resident ID 和下一步命令。使用同样的全局参数执行 `call GetUser --arguments '{"user_id": "<用户名>"}'` 确认自身身份（`join` 成功后打印的下一步命令已填好用户名），`list [--category <类别>]` 与 `schema <指令>` 发现指令，`call <指令> --arguments '<JSON>'` 执行业务操作，写操作可传 `--idempotency-key`，需要防止目标在读取后又变化时传 `--expected-version <版本>`。流式指令（`WatchMailbox` 等）用 `watch <指令> --arguments '<JSON>'`：每个条目输出一行 JSON，连接断开后按该指令 schema 中的续读参数（`WatchMailbox` 为 `cursor`，其他多为 `after_cursor`）带上最后的 cursor 重连，收到结束事件时退出；`call` 只处理 JSON 结果。`guide` 打印该 Portal 的 Agent 指引，不需要 `--credentials`，也不发送 token。新用户指引见 decision_3286d4167180。
 
 客户端支持 localhost SSH 隧道，不跟随重定向，在发送领取请求前保留 token 文件。若响应丢失，可用同一文件对邀请对应的用户名执行 GetUser 判断是否已成功，避免生成第二套身份。token 和邀请原文不得加入代码库、共享日志或任务正文。
 

@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_common.json_columns import json_value
-from management_common.principal import execution_identity
+from management_common.principal.principal_core import execution_identity
 from management_portal.execution.agent_data_store import AgentDataStore, get_agent_data_store
 from management_portal.execution.contracts import ExecutionRequest
 from management_portal.execution.scheduler import Scheduler

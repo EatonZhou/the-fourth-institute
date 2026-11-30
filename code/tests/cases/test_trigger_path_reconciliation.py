@@ -168,8 +168,8 @@ def test_event_redelivery_preserves_original_timestamp_text(occurred_at):
 
     SQL time formatting must not change an accepted Event on retry."""
     from copy import deepcopy
-    from management_common.database_time import instant, iso_time
-    from management_common.principal import OperationIdentity
+    from management_common.database.time import instant, iso_time
+    from management_common.principal.principal_core import OperationIdentity
 
     canonical_projection(RESIDENT, lineage_id=LINEAGE)
     event = {"id": "event-retry", "type": "script.finished", "occurred_at": occurred_at,
@@ -199,7 +199,7 @@ def test_event_redelivery_preserves_original_timestamp_text(occurred_at):
 def test_observation_retry_uses_accepted_fact_and_never_repeats_terminal_work(monkeypatch):
     """观察事件恢复使用已接收事实与原身份；已终结路径不重跑业务。"""
     from contextlib import nullcontext
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
     from management_portal.society_service import lineage_event_reconciliation as observations
     from management_portal.society_service import lineage_instruction_context, lineage_primitives
 

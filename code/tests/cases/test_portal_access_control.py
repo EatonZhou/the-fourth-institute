@@ -1,4 +1,7 @@
-""":importance: P1"""
+""":importance: P1
+
+:module: security.identity-access
+"""
 from __future__ import annotations
 
 
@@ -137,7 +140,7 @@ def test_access_audit_is_appended_to_its_table_and_read_newest_first() -> None:
 
     PortalAccessStore.audit 把每个账号与登录事件追加为 PostgreSQL portal_identity.access_audit 的一行（不再写 access_audit.jsonl），recent_audit 按时间和写入顺序从新到旧返回，并按 limit 截断。
     """
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
 
     store = PortalAccessStore()
     store.audit("CASE-A", "password_changed", target="CASE-A")
@@ -160,7 +163,7 @@ def test_access_audit_stores_absolute_times_and_orders_them_by_instant() -> None
 
     :importance: P2
     """
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal import access_audit_store
 
     with access_audit_store.database().transaction() as connection:

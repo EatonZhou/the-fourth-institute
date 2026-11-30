@@ -9,9 +9,9 @@ from contextlib import AsyncExitStack, suppress
 from pathlib import Path
 import subprocess
 
-from management_common.process_runtime import spawn_process, terminate_process_tree
+from management_common.process.runtime import spawn_process, terminate_process_tree
 from management_common.local_ipc import start_local_server
-from management_common.portal_network import host_routed_environment
+from management_common.portal.network import host_routed_environment
 
 # Includes base64 encoding of the maximum multi-image prompt.
 FRAME_LIMIT = 80 * 1024 * 1024
@@ -362,7 +362,7 @@ class AccountServer:
 
 
 def account_configuration(account_id, portal_only=False):
-    from management_common.provider_account_paths import registered_home
+    from management_common.provider.account_paths import registered_home
     from management_portal import antigravity_accounts as accounts
     from management_portal.antigravity_runtime import command, credential_environment
     from management_portal.execution.antigravity_cli import PORTAL_AGENT, write_portal_agent
@@ -385,7 +385,7 @@ def account_configuration(account_id, portal_only=False):
 
 
 async def serve(account_id):
-    from management_common.process_runtime import install_shutdown_handlers, restore_shutdown_handlers
+    from management_common.process.runtime import install_shutdown_handlers, restore_shutdown_handlers
     from management_portal.antigravity_account_host import socket_path
 
     loop = asyncio.get_running_loop()

@@ -17,7 +17,7 @@ ResolveEffectActivation.
 """
 import logging
 
-from management_common.database_time import instant, iso_time
+from management_common.database.time import instant, iso_time
 from management_common.location_records import located_record
 from management_common.message_identity import derived_message_identity
 from management_portal import permission_system
@@ -30,7 +30,7 @@ LOGGER = logging.getLogger(__name__)
 
 def creating_user(lineage_id: str) -> list[str]:
     """The User who created the Lineage, from its registered descriptor ([] when a Resident or nobody did)."""
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
     from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
 
     try:

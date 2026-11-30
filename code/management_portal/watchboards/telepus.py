@@ -32,7 +32,7 @@ def matches(context) -> bool:
 def _signed_in_user(actor: str) -> bool:
     """Every User manages their own contact here, a fixed-role rule (decision_b820faf42218 §4);
     Administrative contact tools remain separately authorized."""
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
 
     return actor_principal(actor).kind == "user"
 
@@ -75,7 +75,7 @@ def act(context, operation: str, arguments: dict) -> dict:
     allowed = {"id_token", "previous_id_token"} if operation == "save" else {"id_token"}
     if operation not in {"save", "delete"} or set(arguments) - allowed:
         raise ValueError("Unsupported Telepus contact operation")
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
 
     user = actor_principal(context.actor)
     if user.kind != "user":
@@ -102,7 +102,7 @@ def _contact_token(id_token: str) -> str:
 
 def bind_contact(username: str, id_token: str, previous_id_token: str = "") -> dict:
     """Save an admitted binding; old binding expectations prevent stale edits."""
-    from management_common.operation_errors import OperationError
+    from management_common.operation.errors import OperationError
 
     portal_actor = _contact_user(username)
     token = _contact_token(id_token)
@@ -128,7 +128,7 @@ def bind_contact(username: str, id_token: str, previous_id_token: str = "") -> d
 
 def unbind_contact(username: str, id_token: str) -> dict:
     """Remove only the expected user's binding, including a disabled account's."""
-    from management_common.operation_errors import OperationError
+    from management_common.operation.errors import OperationError
 
     portal_actor = _contact_user(username, require_active=False)
     token = _contact_token(id_token)

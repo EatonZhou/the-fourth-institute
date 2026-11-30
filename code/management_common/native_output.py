@@ -4,7 +4,7 @@ from __future__ import annotations
 import locale
 import subprocess
 
-from management_common.process_runtime import run_process
+from management_common.process.runtime import run_process
 
 
 def decode_native_output(output):

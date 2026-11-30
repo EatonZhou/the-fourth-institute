@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlencode
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal import portal_features, script_groups
 from management_portal.http_errors import instruction_error_payload
 from management_portal.http_routes import RouteDefinition

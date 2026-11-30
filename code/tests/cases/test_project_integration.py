@@ -88,7 +88,7 @@ def test_workspace_document_failure_retries_existing_outbox(future_creation_stor
 
 def test_workspace_document_skips_pending_cleanup(future_creation_store):
     from management_portal.society_service import resident_record_domain
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     child, _ = project_with_child()
     folder = resident_record_domain.resident_folder_path(child)
     target = folder / 'workspaces.md'

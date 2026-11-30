@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from management_common.principal import MAX_QUOTE_TEXT, message_quote
+from management_common.principal.principal_core import MAX_QUOTE_TEXT, message_quote
 from management_portal.execution.message_projection import quote_block
 
 from . import family_facade, resident_access, resident_conversation_stream

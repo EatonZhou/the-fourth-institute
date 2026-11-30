@@ -52,7 +52,7 @@ def answer_text(agent_id: str, message: Mapping[str, Any]) -> str:
 
 
 def canonical_chat_message(message: Mapping[str, Any]) -> dict[str, Any]:
-    from management_common.principal import message_attribution, message_quote, message_recipients
+    from management_common.principal.principal_core import message_attribution, message_quote, message_recipients
 
     message_id = str(message.get("message_id") or "").strip()
     if not message_id:

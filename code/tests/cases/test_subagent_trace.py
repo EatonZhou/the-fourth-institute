@@ -115,7 +115,7 @@ def test_the_card_is_an_artifact_of_the_trace_shown_in_the_chat(tmp_path: Path, 
     :module: resident.conversation
     :design: decision_b1ab45c4b3ec
     """
-    from management_common.provider_subagent_runs import run_item
+    from management_common.provider.subagent_runs import run_item
     from management_portal.execution import event_projection
     from management_portal.society_service import resident_execution_work
 
@@ -563,7 +563,7 @@ def test_a_running_subagent_card_leaves_no_record_in_the_trace() -> None:
 
     :design: decision_b1ab45c4b3ec
     """
-    from management_common.provider_subagent_runs import SubagentRuns, content_part
+    from management_common.provider.subagent_runs import SubagentRuns, content_part
 
     store, projector, request, _session = _turn()
     runs = SubagentRuns()

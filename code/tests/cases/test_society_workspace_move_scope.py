@@ -17,7 +17,7 @@ from threading import Event
 import psycopg
 import pytest
 
-from management_common.directory_dependencies import prepare_write
+from management_common.directory.dependencies import prepare_write
 from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.society_service import state_store
 from management_portal.society_service import workspace_dependencies as deps
@@ -184,8 +184,8 @@ def test_change_of_destination_resident_or_workspace_deletion_cannot_remove_scop
 
 
 def test_restarted_directory_owner_keeps_scope_until_dependencies_finish(setup, tmp_path):
-    from management_common.directory_move_store import DirectoryMoveStore
-    from management_common.operation_errors import OperationError
+    from management_common.directory.move_store import DirectoryMoveStore
+    from management_common.operation.errors import OperationError
     from management_portal.directory_move_owner import relocate_nested
 
     db, rid = setup
@@ -211,7 +211,7 @@ def test_restarted_directory_owner_keeps_scope_until_dependencies_finish(setup, 
 
 
 def test_failed_rollback_retains_scope_until_original_directory_is_restored(setup, tmp_path):
-    from management_common.directory_move_store import DirectoryMoveStore
+    from management_common.directory.move_store import DirectoryMoveStore
 
     db, rid = setup
     source, target = tmp_path / 'moving', tmp_path / 'target'

@@ -4,7 +4,7 @@ from management_common.canonical_json import canonical_json_digest
 from copy import deepcopy
 from typing import Any
 
-from management_common.principal import actor_principal
+from management_common.principal.principal_core import actor_principal
 from management_portal.hatg.contracts import InstructionError
 
 from .lineage_effect_script import MAX_SCRIPT_CHARS

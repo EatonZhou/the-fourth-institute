@@ -8,8 +8,8 @@ from pathlib import Path
 import secrets
 
 from . import rpc_auth
-from .operation_errors import OperationError, remote_failure
-from .service_socket import connect_service
+from .operation.errors import OperationError, remote_failure
+from .service.socket import connect_service
 
 
 class ExchangeError(OperationError):

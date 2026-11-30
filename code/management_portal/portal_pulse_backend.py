@@ -1,7 +1,7 @@
 from __future__ import annotations
-from management_common.instance_manifest import AREAS
-from management_common.portal_paths import path as portal_path
-from management_common.site_config import read_site_config
+from management_common.instance.manifest import AREAS
+from management_common.portal.paths import path as portal_path
+from management_common.site.config import read_site_config
 from management_common.clock import utc_now_iso
 
 import hashlib

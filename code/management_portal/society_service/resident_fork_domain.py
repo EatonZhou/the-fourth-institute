@@ -195,7 +195,7 @@ def _persist_derived_resident(
                 resident_record_domain.save_resident_record(resident_payload)
                 intent.complete(connection)
                 if creation.lifecycle:
-                    from management_common.resource_lifecycle import current_lifecycle
+                    from management_common.resource.lifecycle import current_lifecycle
                     connection.execute(f'INSERT INTO "{creation.lifecycle.db.schema}".allocations(resource_id,scope_id) '
                                        'VALUES (%s,%s) ON CONFLICT DO NOTHING',
                                        (resident_payload['owned_workspace_id'], current_lifecycle()))

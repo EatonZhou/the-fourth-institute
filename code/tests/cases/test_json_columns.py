@@ -17,7 +17,7 @@ import uuid
 import pytest
 
 from management_common.json_columns import json_text, json_value
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal.execution import (
     agent_data_store, harness_auto_policy, harness_effectiveness, harness_evolution, harness_evolution_evaluation,
     scheduler as scheduler_module,
@@ -92,7 +92,7 @@ def lineage_schema():
 def guarded_lineage_database():
     """Use the installed directory guards, regardless of prior shard cases."""
     from psycopg.errors import RaiseException
-    from management_common import directory_dependencies as deps
+    from management_common.directory import dependencies as deps
     from management_portal.resources.directory_identity_lifecycle import initialize_installed_dependencies
 
     database = lineage_schema()
@@ -118,8 +118,8 @@ def guarded_lineage_database():
 
 
 def _prepare_lineage_identity(connection):
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
-    from management_common import directory_dependencies as deps
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
+    from management_common.directory import dependencies as deps
     from management_portal.society_service.directory_owner import record_lineage_directory
 
     DirectoryCleanupStore().lock(connection)
@@ -129,8 +129,8 @@ def _prepare_lineage_identity(connection):
 
 
 def _prepare_retired_identity(connection):
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
-    from management_common import directory_dependencies as deps
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
+    from management_common.directory import dependencies as deps
 
     DirectoryCleanupStore().lock(connection)
     deps.prepare_write(connection)
@@ -141,7 +141,7 @@ def _prepare_retired_identity(connection):
 
 @pytest.mark.parametrize("kind", ["lineage", "retired-resident"])
 def test_historical_identity_fixture_rolls_back_with_directory_projection(guarded_lineage_database, kind):
-    from management_common import directory_dependencies as deps
+    from management_common.directory import dependencies as deps
     database = guarded_lineage_database
     table, key, identity, prepare = (
         ("lineages", "lineage_id", LINEAGE, _prepare_lineage_identity) if kind == "lineage"

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from management_common.principal import actor_principal
+from management_common.principal.principal_core import actor_principal
 from management_portal.avatar_store import MAX_IMAGE_BYTES, MAX_JSON_BYTES, SPRITE_RARITIES, AvatarSubjects, sprite
 
 __all__ = ["MAX_IMAGE_BYTES", "MAX_JSON_BYTES", "SPRITE_RARITIES", "UserAvatarSubjects", "get_user_avatar", "sprite", "user_avatar_store"]

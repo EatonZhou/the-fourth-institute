@@ -12,7 +12,7 @@ from threading import Event
 
 import pytest
 
-from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
 from management_portal.resources import creation as module
 from management_portal.resources.creation import Creation
 from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
@@ -269,8 +269,8 @@ def test_society_intent_files_are_closed_by_creation_owner(future_creation_store
             patch.setattr(lineage_state, '_persist_lineage_state', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('commit interrupted')))
             with pytest.raises(RuntimeError, match='interrupted'):
                 lineage_lifecycle.create_lineage({'title': 'Pending'}, 'sample_admin', operation_id='society-pending')
-    from management_common.portal_database import portal_database
-    from management_common.directory_paths import cleanup_path
+    from management_common.portal.database import portal_database
+    from management_common.directory.paths import cleanup_path
     db = portal_database(schema='directory_lifecycle')
     with db.read() as conn:
         creation = conn.execute('SELECT * FROM resource_creations WHERE scope_id=%s', (scope,)).fetchone()

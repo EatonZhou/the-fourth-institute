@@ -14,7 +14,7 @@ import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 
-from management_common.file_permissions import prepare_atomic_permissions
+from management_common.file.permissions import prepare_atomic_permissions
 
 ASM = 'urn:schemas-microsoft-com:asm.v1'
 APP = 'urn:schemas-microsoft-com:asm.v3'

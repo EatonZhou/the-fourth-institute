@@ -10,9 +10,9 @@ import sys
 import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 from management_common.local_ipc import LocalListener, connect_local
-from management_common.process_runtime import spawn_process, terminate_process_tree
+from management_common.process.runtime import spawn_process, terminate_process_tree
 
 
 def lease(config):

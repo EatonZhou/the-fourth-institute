@@ -14,13 +14,13 @@ import uuid
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from management_common.instance_manifest import load, validate
+from management_common.instance.manifest import load, validate
 from management_common.code_environment import runtime_python
 from management_common.paired_services import (
     configured_root, status, restart_components, request_restart,
 )
 
-from management_common.service_components import SHARED
+from management_common.service.components import SHARED
 from management_common import instance_services
 
 
@@ -134,7 +134,7 @@ def request_activation(root, paths, commit, *, parent_commit=""):
 
 
 def apply_request(root, request):
-    from management_common.file_lock import lock_stream
+    from management_common.file.lock import lock_stream
     from scripts import publication_receipts
     with (root / "runtime/development-activation.lock").open("a+") as stream, lock_stream(stream):
         payload = read(request)
@@ -175,7 +175,7 @@ def install_release_storage(root):
     """Prepare the publisher's schema before activation or event consumers."""
     from dataclasses import replace
     from management_common.runtime_configuration import configuration, using_configuration
-    from management_common.portal_release_events import install
+    from management_common.portal.release_events import install
     with using_configuration(replace(configuration(), instance=load(root))):
         install()
 
@@ -185,7 +185,7 @@ def record_release(root, payload, commit):
     from dataclasses import replace
     from management_common.runtime_configuration import configuration, using_configuration
     try:
-        from management_common.portal_release_events import record
+        from management_common.portal.release_events import record
         # The database owner resolves credentials for this target instance.
         with using_configuration(replace(configuration(), instance=load(root))):
             sequence = record({"status": "completed", "ok": True, "commit": commit, "active_commit": commit,
@@ -247,7 +247,7 @@ def restart(root, deployment, components=None, *, force_worker_restart=True):
 
 def activate(root, paths, commit, *, initial=False):
     from management_common import loaded_modules
-    from management_common.service_components import FUNCTIONAL_MODULES
+    from management_common.service.components import FUNCTIONAL_MODULES
     manifest = load(root)
     managed = (*SHARED, *(c for c in FUNCTIONAL_MODULES if c in manifest.document['services']['components']))
     components = (list((*managed, "web", "dev-web", "gateway")) if initial

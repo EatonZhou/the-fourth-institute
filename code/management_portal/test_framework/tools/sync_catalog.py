@@ -18,6 +18,7 @@ renamed or moved test needs no registration.  This tool reports
 
 The last two are reported only and do not change the exit status.
 
+--pin-derived records all current pytest Case IDs without changing existing pins.
 --apply writes the moved entrypoints into case_ids.json and drops the entries
 and Live definitions of removed tests.  --export writes the whole catalog as
 one tfi.test-catalog.v2 document, for example as evidence of what
@@ -35,9 +36,9 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_portal.test_framework.catalog import CatalogRepository, atomic_catalog_write, catalog_write_lock
-from management_portal.test_framework.catalog_source import (build_catalog, case_ids_path, effective_case_ids, live_cases_path,
+from management_portal.test_framework.catalog_source import (build_catalog, case_ids_path, derived_case_id, effective_case_ids, live_cases_path,
                                             read_case_ids)
 
 PROJECTS_ROOT = portal_path('projects')
@@ -119,6 +120,26 @@ def apply(result: dict[str, Any], root: Path = ROOT) -> None:
             atomic_catalog_write(live_cases_path(root), live)
 
 
+def pin_derived(root: Path = ROOT) -> int:
+    """Materialize current pytest identities without pruning historical entries."""
+    path = case_ids_path(root)
+    with catalog_write_lock(path):
+        catalog = build_catalog(root)
+        if catalog.errors:
+            raise ValueError("Cannot freeze Case IDs while catalog errors remain")
+        pins = read_case_ids(root)
+        updated = dict(pins)
+        for case in catalog.cases:
+            for implementation in case.get("implementations", ()):
+                entry = implementation["entrypoint"]
+                if entry in catalog.discovered and case["id"] == derived_case_id(entry):
+                    updated.setdefault(entry, case["id"])
+        added = len(updated) - len(pins)
+        if added:
+            atomic_catalog_write(path, {"schema": "tfi.test-case-ids.v1", "ids": dict(sorted(updated.items()))})
+        return added
+
+
 def export(path: Path, root: Path = ROOT) -> int:
     cases, _errors = CatalogRepository(root=root, verify_sources=False).projection()
     path.write_text(json.dumps({"schema": "tfi.test-catalog.v2", "cases": [case.public() for case in cases]},
@@ -140,6 +161,13 @@ def main(argv: list[str]) -> int:
         print(f"untitled {entry}")
     for case_id, ref in sorted(result["stale_points"].items()):
         print(f"stale design point {case_id}: {ref}")
+    if result["errors"]:
+        return 1
+    if "--pin-derived" in argv:
+        if "--apply" in argv:
+            print("--pin-derived and --apply must be run separately", file=sys.stderr)
+            return 2
+        print(f"pinned {pin_derived()} pytest entrypoints")
     if "--apply" in argv and (result["moved_ids"] or result["orphan_ids"] or result["orphan_live"]):
         apply(result)
     if "--export" in argv:
@@ -147,7 +175,7 @@ def main(argv: list[str]) -> int:
         print(f"exported {export(target)} cases to {target}")
     print(" ".join(f"{key}={len(result[key])}" for key in (
         "errors", "moved_ids", "orphan_ids", "orphan_live", "untitled", "stale_points", "unchecked_points")))
-    return 1 if result["errors"] else 0
+    return 0
 
 
 if __name__ == "__main__":

@@ -16,10 +16,10 @@ import urllib.request
 
 from management_portal.shared_state import atomic_replace_json
 from management_common.local_ipc import LocalListener
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 
 from . import runtime
-from management_common.directory_links import is_directory_link
+from management_common.directory.links import is_directory_link
 
 MAX_LOG = 10 * 1024 * 1024
 MAX_JSON = 65536

@@ -15,7 +15,7 @@ import tarfile
 import tempfile
 import urllib.request
 
-from management_common.process_runtime import run_process
+from management_common.process.runtime import run_process
 from management_common.native_output import run_native_capture
 from management_common.tex_tool_paths import tinytex_root, tinytex_bin_dirs, tool_home, texlab_bin, TEX_VERSION
 

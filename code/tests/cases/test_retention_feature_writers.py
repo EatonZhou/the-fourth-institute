@@ -5,12 +5,12 @@
 from types import SimpleNamespace
 import json
 
-from management_common.directory_retention import RetentionStore
+from management_common.directory.retention import RetentionStore
 from tests.cases.retention_consumers_test_support import artifact
 
 
 def test_run_finish_removes_background_artifact_owned_by_this_run(tmp_path):
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     from management_portal.test_framework.run_cleanup import finish_run
     run_id = 'testrun_0123456789abcdef'
     scope = LifecycleStore().open(str(tmp_path), actor='alice', run_id=run_id, case_id='retention')

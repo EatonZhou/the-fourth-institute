@@ -10,7 +10,7 @@ public ``CreateResident`` instruction.
 """
 from copy import deepcopy
 import secrets
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 
 
 def create(*, actor, lineage_id, arguments, load, save, service=None):

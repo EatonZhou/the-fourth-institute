@@ -131,7 +131,7 @@ def sync_collaboration_resources(
         try:
             service._index().project_updated(resource_type, {"resource_id": resource_id})
         except Exception as exc:
-            from management_common.operation_errors import failure_payload
+            from management_common.operation.errors import failure_payload
             from .errors import ResourceOperationError
             raise ResourceOperationError(
                 "resource.mutation_post_commit_failed", str(exc), 500,

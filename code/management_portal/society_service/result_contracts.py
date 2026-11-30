@@ -5,7 +5,7 @@ remain extensible. Identity syntax is owned by identity_contract, not this layer
 """
 from __future__ import annotations
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 
 from copy import deepcopy
 from functools import lru_cache

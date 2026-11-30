@@ -31,7 +31,7 @@ def test_identity_retirement_preserves_independent_and_borrowed_roots(tmp_path):
     )
     from management_portal.resources.workspace_store import get_workspace_store
     from management_portal.resources.registry_store import get_registry_store
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     store, registry = get_workspace_store(), get_registry_store()
     registry._ensure()
     root = tmp_path / 'owner'
@@ -65,7 +65,7 @@ def test_identity_retirement_preserves_independent_and_borrowed_roots(tmp_path):
 
 
 def test_missing_migration_stale_source_and_root_fail_closed(tmp_path):
-    from management_common import directory_dependencies as deps
+    from management_common.directory import dependencies as deps
     from management_portal.resources.directory_identity_lifecycle import retire_identity_directory
     store, rid, root = setup_owner(tmp_path)
     wid = 'workspace_000000009001'
@@ -83,7 +83,7 @@ def test_missing_migration_stale_source_and_root_fail_closed(tmp_path):
 def test_transfer_and_resource_registration_refresh_and_rollback(tmp_path):
     from management_portal.resources.directory_identity_lifecycle import retire_identity_directory
     from management_portal.resources.registry_store import get_registry_store
-    from management_common import directory_dependencies as deps
+    from management_common.directory import dependencies as deps
     store, rid, root = setup_owner(tmp_path)
     wid = 'workspace_000000009001'
     store.ensure(wid, str(root / 'own'), owner_id=rid)
@@ -110,7 +110,7 @@ def test_transfer_and_resource_registration_refresh_and_rollback(tmp_path):
 
 def test_cleanup_retry_uses_frozen_cuts_and_no_follow(tmp_path, monkeypatch):
     from management_portal.resources.directory_identity_lifecycle import retire_identity_directory
-    from management_common import directory_cleanup_store as cleanup
+    from management_common.directory import cleanup_store as cleanup
     from management_portal.resources.registry_store import get_registry_store
     store, rid, root = setup_owner(tmp_path)
     paper = root / 'paper'
@@ -138,7 +138,7 @@ def test_cleanup_retry_uses_frozen_cuts_and_no_follow(tmp_path, monkeypatch):
 
 
 def test_fresh_install_and_writer_fence(tmp_path):
-    from management_common import directory_dependencies as deps
+    from management_common.directory import dependencies as deps
     from management_portal.resources.directory_identity_lifecycle import record_identity_directory
     store, rid, root = setup_owner(tmp_path)
     with store.database.transaction() as connection:
@@ -177,9 +177,9 @@ def test_identity_lock_blocks_registration_but_not_unrelated_fk(tmp_path):
 
 
 def test_indexed_work_does_not_visit_unrelated_objects_or_reservations(tmp_path, monkeypatch, record_property):
-    from management_common import directory_dependencies as deps
-    from management_common.directory_paths import DirectoryComparison
-    from management_common.postgres_database import PostgresConnection
+    from management_common.directory import dependencies as deps
+    from management_common.directory.paths import DirectoryComparison
+    from management_common.postgres.database import PostgresConnection
     from management_portal.resources.directory_identity_lifecycle import retire_identity_directory
     store, rid, root = setup_owner(tmp_path)
     with store.database.transaction() as connection:
@@ -220,8 +220,8 @@ def test_indexed_work_does_not_visit_unrelated_objects_or_reservations(tmp_path,
 
 
 def test_retention_type_policy_and_committed_move_cancellation(tmp_path, monkeypatch):
-    from management_common.directory_retention import RetentionStore
-    from management_common.directory_move_store import DirectoryMoveStore, cancel_owner_moves
+    from management_common.directory.retention import RetentionStore
+    from management_common.directory.move_store import DirectoryMoveStore, cancel_owner_moves
     from management_portal.resources.directory_identity_lifecycle import retire_identity_directory
     from management_portal.resources import directory_registrations
     store, rid, root = setup_owner(tmp_path)
@@ -255,7 +255,7 @@ def test_retention_type_policy_and_committed_move_cancellation(tmp_path, monkeyp
 
 
 def test_source_guard_noop_upsert_and_real_change(tmp_path):
-    from management_common import directory_dependencies as deps
+    from management_common.directory import dependencies as deps
     store, rid, root = setup_owner(tmp_path)
     table = deps.schema() + '.test_owner'
     with store.database.transaction() as connection:
@@ -270,8 +270,8 @@ def test_source_guard_noop_upsert_and_real_change(tmp_path):
 
 
 def test_installer_initializes_empty_owners_in_its_transaction(tmp_path):
-    from management_common.portal_database import portal_database
-    from management_common import directory_dependencies as deps
+    from management_common.portal.database import portal_database
+    from management_common.directory import dependencies as deps
     from management_portal.resources.directory_identity_lifecycle import record_identity_directory, retire_identity_directory
     from scripts.tfi_release_initialization import initialize_directory_dependencies
     # Same owner initialization invoked by the official installer, with no

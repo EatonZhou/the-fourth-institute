@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import secrets
 import time
-from management_common.database_time import instant, epoch_seconds
+from management_common.database.time import instant, epoch_seconds
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
 from contextlib import contextmanager

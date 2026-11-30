@@ -131,7 +131,7 @@ def test_personal_todos_drag_placement_and_indent_are_atomic_and_user_scoped(tod
 
 @pytest.fixture
 def todo_isa(todo_users, monkeypatch):
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.hatg.kernel import InstructionKernel
     from management_portal.resources import isa
@@ -593,7 +593,7 @@ def test_mailbox_mute_instruction_validates_scope_and_notifies_other_browsers(mo
         read_state.alert(["CASE-A"], key, "one")
         from management_portal.hatg.contracts import InstructionCall, InstructionContext
         from management_portal.hatg.kernel import InstructionKernel
-        from management_common.portal_database import portal_database
+        from management_common.portal.database import portal_database
         kernel = InstructionKernel(web_isa.binding(), store=installed_instruction_store(portal_database(schema="mute_isa_test")), authorize=lambda *args: None)
         call = InstructionCall.from_payload({"instruction": "UpdateMailboxItem", "arguments": {"key": key, "muted": True}, "idempotency_key": "mute-test"})
         context = InstructionContext(caller="CASE-A", entry="web")

@@ -11,7 +11,7 @@ import json
 import time
 
 from management_common.postgres_notifications import listen, notifications, run_subscription
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 
 def admitting_providers(connection, providers):

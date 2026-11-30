@@ -1,7 +1,7 @@
 """Portal 管理中的 Lineage 功能开关，直接映射到组件运行状态。"""
 from __future__ import annotations
 
-from management_common.site_config import read_site_config
+from management_common.site.config import read_site_config
 from management_portal.society_service import component_runtime
 
 SCHEMA = "tfi.portal-feature-binding.v1"

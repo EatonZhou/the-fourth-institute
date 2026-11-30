@@ -1,5 +1,8 @@
+"""
+:module: operations.deployment
+"""
 import pytest
-from management_common import site_config
+from management_common.site import config as site_config
 from management_portal.execution import account_login
 from management_portal.hatg.contracts import InstructionError
 

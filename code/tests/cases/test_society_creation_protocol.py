@@ -49,7 +49,7 @@ def test_member_creation_refuses_existing_user_directory(future_creation_store, 
 def test_terminal_member_cas_failure_cancels_creation(future_creation_store, monkeypatch, member):
     from management_portal.hatg.contracts import InstructionError
     from management_portal.resources.creation import get_resource_creation
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.resources.workspace_store import get_workspace_store
     parent = resident_domain.register_resident(_new_session_payload('Parent'), 'sample_admin')
     attempted = []
@@ -144,7 +144,7 @@ def test_plain_business_failure_cancels_published_directory(future_creation_stor
             resident_domain.register_resident(payload, 'sample_admin')
     row = get_resource_creation(identity)
     assert row['aborted'] and row['cleanup_complete']
-    from management_common.directory_paths import cleanup_path
+    from management_common.directory.paths import cleanup_path
     assert all(not cleanup_path(a['path']).exists() for a in row['artifacts'])
 
 
@@ -228,7 +228,7 @@ def test_terminal_failure_after_intent_completion_uses_rollback_snapshot(future_
 @pytest.mark.parametrize('member', [False, True])
 def test_resident_recovers_published_files_after_transaction_failure(future_creation_store, monkeypatch, member):
     from management_portal.society_service import resident_catalog, state_store, lineage_aggregate
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     parent = resident_domain.register_resident(_new_session_payload('Parent'), 'sample_admin') if member else None
     payload = _new_session_payload('Recover original Resident')
     scope_store = LifecycleStore()
@@ -272,7 +272,7 @@ def test_resident_recovers_published_files_after_transaction_failure(future_crea
 
 
 def test_unfinished_creation_cannot_change_scope(future_creation_store, monkeypatch):
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     store = LifecycleStore()
     first = store.open('one', actor='sample_admin', run_id='run-one', case_id='case')
     second = store.open('two', actor='sample_admin', run_id='run-two', case_id='case')
@@ -307,7 +307,7 @@ def test_rpc_envelope_preserves_creation_identity_scope_and_real_signatures(futu
     import contextvars
     import json
     from types import SimpleNamespace
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     from management_portal.society_service.server import SocietyServiceServer, _bind_domain_call
     from management_portal.society_service.transport import SocietyServiceClient
     server = SocietyServiceServer.__new__(SocietyServiceServer)

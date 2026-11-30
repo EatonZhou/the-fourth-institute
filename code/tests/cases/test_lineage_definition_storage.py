@@ -150,5 +150,5 @@ def test_deleting_workspace_owner_deletes_nested_bindings_and_keeps_external_wor
         }
     assert state.resident_record(member)['intake_open'] is True
     assert state.resident_execution_record(member) == execution_before
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     assert get_directory_cleanup_store().status(owner_id=owner)

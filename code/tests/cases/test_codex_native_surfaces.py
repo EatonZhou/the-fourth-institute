@@ -12,9 +12,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_common.provider_interactions import APPROVAL_METHODS, MCP_METHOD
-from management_common.provider_turn_artifacts import TurnArtifacts, content_part, review_target
-from management_common.provider_user_input import validate_response
+from management_common.provider.interactions import APPROVAL_METHODS, MCP_METHOD
+from management_common.provider.turn_artifacts import TurnArtifacts, content_part, review_target
+from management_common.provider.user_input import validate_response
 from management_portal import codex_capabilities
 from management_portal.execution.agent_data_projection import AgentDataProjector
 from management_portal.execution.provider_activity_events import _compact_provider_activity_event
@@ -94,7 +94,7 @@ def test_native_terminal_outcome_survives_request_query(
     tmp_path, resident_record, monkeypatch, method, action, delivery,
 ):
     """原生拒绝、取消和过期经过正式回答与查询仍保持区别，不重发已完成请求。"""
-    from management_common.provider_user_input import content_part as input_part
+    from management_common.provider.user_input import content_part as input_part
     from management_portal.society_service import execution_client, resident_access
 
     resident_id = resident_record["resident_id"]

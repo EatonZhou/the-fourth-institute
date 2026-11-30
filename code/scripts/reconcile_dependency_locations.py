@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from management_common.directory_retention import migrate_fixed_artifacts
+from management_common.directory.retention import migrate_fixed_artifacts
 from management_portal.article_registry import reconcile_legacy_project_roots, reconcile_moved_article_root
 
 

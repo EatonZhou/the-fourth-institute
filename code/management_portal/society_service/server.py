@@ -4,7 +4,7 @@ from management_common.runtime_configuration import configuration, configure_pro
 from importlib import import_module
 
 from management_common.clock import utc_now_offset_seconds as _now_iso
-from management_common.operation_errors import failure_payload
+from management_common.operation.errors import failure_payload
 
 import argparse
 import concurrent.futures
@@ -16,9 +16,9 @@ import secrets
 import socket
 import socketserver
 from management_common import loaded_modules
-from management_common.instance_manifest import load as load_instance
-from management_common.service_shutdown import DrainingStreamServer, serve_until_stopped, stop_workers
-from management_common.service_endpoint import LocalServiceSocketMixin, service_endpoint
+from management_common.instance.manifest import load as load_instance
+from management_common.service.shutdown import DrainingStreamServer, serve_until_stopped, stop_workers
+from management_common.service.endpoint import LocalServiceSocketMixin, service_endpoint
 import threading
 import time
 from concurrent.futures.process import BrokenProcessPool
@@ -794,9 +794,9 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                 self._finish_changes(changes)
 
     def _domain_call(self, params: dict[str, Any]) -> Any:
-        from management_common.operation_identity import operation_identity_scope
-        from management_common.principal import OperationIdentity
-        from management_common.resource_lifecycle import lifecycle_scope
+        from management_common.operation.identity import operation_identity_scope
+        from management_common.principal.principal_core import OperationIdentity
+        from management_common.resource.lifecycle import lifecycle_scope
         from management_portal.resources.creation import creation_operation
         domain = str(params.get("domain") or "")
         method = str(params.get("name") or "")

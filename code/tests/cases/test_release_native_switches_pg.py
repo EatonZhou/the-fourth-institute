@@ -20,7 +20,7 @@ from unittest.mock import patch
 import psycopg
 from psycopg.rows import dict_row
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_portal.distribution.initialization import initialize, _TargetDatabase
 from tests.cases.instance_test_support import write_instance
 

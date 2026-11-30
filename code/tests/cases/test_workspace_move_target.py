@@ -11,7 +11,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal import directory_move_owner as owner
 
 WID = 'workspace_123456789abc'

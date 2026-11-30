@@ -14,8 +14,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from management_common import secure_paths
-from management_common.file_lock import lock_stream
-from management_common.portal_paths import path as portal_path
+from management_common.file.lock import lock_stream
+from management_common.portal.paths import path as portal_path
 from management_portal.home_explanation_quality import policy
 from management_portal.quality_review_transfer import TransferStore, selection
 

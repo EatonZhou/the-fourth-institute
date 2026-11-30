@@ -1,4 +1,7 @@
-"""The Resident CLI reads only canonical PORTAL_* names and keeps explicit identity and file checks."""
+"""The Resident CLI reads only canonical PORTAL_* names and keeps explicit identity and file checks.
+
+:module: platform.core
+"""
 import importlib.util
 import json
 import os
@@ -22,7 +25,7 @@ def modules(monkeypatch):
         spec.loader.exec_module(module)
         return module
 
-    context = load('management_common/execution_context_file.py', 'tfi_context_under_test')
+    context = load('management_common/execution/context_file.py', 'tfi_context_under_test')
     cli = load('scripts/resident_hatg_instruction.py', 'tfi_cli_under_test')
     monkeypatch.setattr(cli, 'execution_context', context.execution_context)
     monkeypatch.setattr(cli, '_token', lambda _: 'test-only-token')
@@ -85,7 +88,7 @@ def test_context_validation_and_conflicting_paths_are_not_weakened(modules, monk
 
 
 def test_cli_endpoint_ignores_deleted_environment(modules, monkeypatch):
-    from management_common import instance_manifest
+    from management_common.instance import manifest as instance_manifest
     _, cli, load = modules
     monkeypatch.setenv('ARCHIVE_PORTAL_URL', 'https://legacy.invalid/')
     assert load('scripts/resident_hatg_instruction.py', 'old_endpoint').DEFAULT_PORTAL_URL == (

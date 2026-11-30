@@ -74,7 +74,7 @@ def complete_mutation(
     index_timeout: float,
     change_recording: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    from management_common.operation_errors import failure_payload
+    from management_common.operation.errors import failure_payload
     from .errors import ResourceOperationError
 
     resource_id = expected_id
@@ -279,7 +279,7 @@ def existing_identity(
 
 
 def require_mutation_actor(actor: str) -> None:
-    from management_common.principal import is_user_or_resident
+    from management_common.principal.principal_core import is_user_or_resident
 
     if not is_user_or_resident(str(actor or "").strip()):
         raise PermissionError("Resource mutation requires an authenticated User or Resident")
@@ -328,7 +328,7 @@ def update(
 
 
 def execution_content_changes(service: "ResourceService", execution_id: str, *, actor: str) -> list[dict[str, Any]]:
-    from management_common.principal import is_user_or_resident
+    from management_common.principal.principal_core import is_user_or_resident
     from .content_changes import ContentChangeStore
 
     if not execution_id or not is_user_or_resident(actor):

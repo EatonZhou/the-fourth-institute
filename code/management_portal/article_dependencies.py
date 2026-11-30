@@ -8,8 +8,8 @@ import re
 import subprocess
 import tempfile
 
-from management_common.file_lock import try_lock_descriptor, unlock_descriptor
-from management_common.process_runtime import run_process
+from management_common.file.lock import try_lock_descriptor, unlock_descriptor
+from management_common.process.runtime import run_process
 from management_portal import article_build_profile, article_build_results, article_toolchain
 
 _FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*\.(?:cls|sty|bst|tfm)")

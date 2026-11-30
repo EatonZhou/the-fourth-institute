@@ -12,14 +12,14 @@ from pathlib import Path
 import pytest
 
 from management_common.filesystem_paths import filesystem_path
-from management_common import instance_areas
+from management_common.instance import areas as instance_areas
 from management_portal import provider_session_relocation as relocation
 from management_portal.execution.native_session_compaction import dsh_session_path
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='Native Windows long-path semantics')
 def test_long_dsh_transcript_is_found_relocated_and_copied(tmp_path, monkeypatch):
-    from management_common import portal_paths
+    from management_common.portal import paths as portal_paths
     root = tmp_path / ('nested-' * 15) / ('provider-' * 8)
     state = root / 'dsh'
     session_id = 'dsh-123abc'

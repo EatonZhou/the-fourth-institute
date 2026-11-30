@@ -369,7 +369,7 @@ def write_repo_file(
         )
         try:
             with os.fdopen(fd, "wb") as stream:
-                from management_common.file_permissions import prepare_atomic_permissions
+                from management_common.file.permissions import prepare_atomic_permissions
                 prepare_atomic_permissions(Path(temporary), target, mode if mode is not None else 0o600)
                 stream.write(encoded)
                 stream.flush()

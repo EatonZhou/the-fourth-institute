@@ -1,5 +1,5 @@
 from __future__ import annotations
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 from pathlib import Path
 from contextlib import ExitStack
@@ -7,8 +7,8 @@ from typing import Any
 from uuid import uuid4
 
 
-from management_common.instance_locations import located_path
-from management_common.directory_paths import validate_removal
+from management_common.instance.locations import located_path
+from management_common.directory.paths import validate_removal
 from management_common.clock import utc_now_iso
 from management_portal import project_registry, project_rename
 
@@ -257,7 +257,7 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
             member_ids = [record['resident_id'] for lineage_id in [*ordinary, *principals]
                           for record in resident_catalog.get_catalog().for_lineage(lineage_id)]
             connection = preparation.enter_context(store.database.transaction())
-            from management_common.directory_cleanup_store import get_directory_cleanup_store
+            from management_common.directory.cleanup_store import get_directory_cleanup_store
             get_directory_cleanup_store().lock(connection)
             with registry.writer(
                 project_registry.COLLECTION, 'project_deletions', connection=connection,
@@ -269,7 +269,7 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
                     raise ValueError('Project membership changed during deletion; retry')
                 from .directory_owner import directory_metadata
                 directory_metadata(project_record.get('directory'), registry_id)
-                from management_common.directory_move_store import cancel_owner_moves
+                from management_common.directory.move_store import cancel_owner_moves
                 cancel_owner_moves(connection, registry_id)
                 workbench_ids = sorted({resource_id for delete in project_deletion_owners
                                         for resource_id in delete(registry_id, connection=connection, actor=actor_id)})
@@ -317,7 +317,7 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
                      "deleted_resident_ids": []},
             commit_state="not_committed",
         ) from exc
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     return {**entry, "project_id": registry_id, 'directory_cleanup': get_directory_cleanup_store().status(owner_id=registry_id)}
 
 
@@ -334,7 +334,7 @@ def _finish_deleted_project(project_id: str, actor_id: str) -> dict[str, Any] | 
     if entry is None or str(entry.get("deleted_by") or "") != actor_id:
         return None
     registry_id = str(entry.get("project_id") or target)
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     return {**entry, "project_id": registry_id,
             'directory_cleanup': get_directory_cleanup_store().status(owner_id=registry_id)}
 

@@ -16,8 +16,8 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Mapping
 
-from management_common.portal_paths import path as portal_path
-from management_common.provider_turn_artifacts import ToolEditArtifacts
+from management_common.portal.paths import path as portal_path
+from management_common.provider.turn_artifacts import ToolEditArtifacts
 from management_portal.native_agent_transport import NativeAgentDetached, NativeAgentUnavailable
 from management_portal.resident_shell_environment import may_inherit_portal_database
 

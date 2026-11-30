@@ -1,13 +1,13 @@
 """Article compiler settings and latest build result, separate from registration."""
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 import json
 from functools import lru_cache
 
 from management_common.domain_database import DomainDatabase
-from management_common.database_time import instant, iso_time
+from management_common.database.time import instant, iso_time
 
 
 SETTINGS_SCHEMA = 'tfi.article-build-settings.v3'

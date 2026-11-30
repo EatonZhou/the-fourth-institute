@@ -4,10 +4,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from management_common.database_time import epoch_seconds, iso_time
+from management_common.database.time import epoch_seconds, iso_time
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 
 from .provider_catalog import AGENT_PROVIDERS
 

@@ -18,7 +18,7 @@ import pytest
 
 pytestmark = pytest.mark.usefixtures("registered_execution_defaults")
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 from management_portal.agent_prompt_context import (
     portal_system_instructions,

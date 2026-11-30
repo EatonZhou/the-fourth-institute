@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common import principal
+from management_common.principal import principal_core as principal
 from management_portal.hatg.contracts import InstructionCall, InstructionResult, InstructionError
 from management_portal import service_invocation_contract as contract
 from management_portal.portal_passkeys import PortalPasskeyStore

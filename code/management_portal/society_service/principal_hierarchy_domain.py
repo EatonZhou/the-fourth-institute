@@ -6,7 +6,7 @@ assistant is a Family set up on their personal Ask Me Anything.
 """
 from __future__ import annotations
 
-from management_common.principal import is_user_or_resident
+from management_common.principal.principal_core import is_user_or_resident
 
 import hashlib
 from typing import Any
@@ -32,7 +32,7 @@ def ensure_project(project_id: str, actor: str) -> dict[str, Any]:
         project = next((row for row in resource_client._query_all("project", actor=actor) if row["resource_id"] == project_id), None)
         if project is None:
             raise KeyError("Project not found")
-        from management_common.instance_locations import current_instance
+        from management_common.instance.locations import current_instance
         project_path = current_instance().resolve(str((project.get("attributes") or {}).get("path") or ""))
         record, graph = resident_registration_domain.register_resident_and_lineage({
             "project_id": project_id,
@@ -53,7 +53,7 @@ def ensure_personal_ama(username: str, actor: str) -> dict[str, Any]:
     creates it: Portal calls this in the User's name when it creates the
     account, and an administrator's backfill does the same.
     """
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
     from management_portal.shared_state import exclusive_file_lock
     from . import resident_domain_common, resident_registration_domain, resident_catalog
 
@@ -85,7 +85,7 @@ def delete_personal_ama(username: str, actor: str) -> dict[str, Any]:
     gone it would stay unreachable.  Only an account that is already deleted
     loses it; Portal deletes it in its own name, past the owner-only rule.
     """
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
     from management_portal.portal_access_control import get_portal_access_store
     from management_portal.shared_state import exclusive_file_lock
     from . import lineage_lifecycle
@@ -239,7 +239,7 @@ def _name_personal_entry(lineage_id: str, resident_id: str, username: str, actor
 
 def ensure_personal_assistant(username: str, ama_id: str, actor: str) -> dict[str, Any]:
     """Resume one user's Family setup without touching their AMA session or history."""
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
     from management_portal.shared_state import exclusive_file_lock
     from . import lineage_state, lineage_graph_edits, resident_catalog, lineage_graph_state
     from .templates import create_family

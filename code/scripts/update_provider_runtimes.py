@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from management_portal.execution.provider_updates import (
     register_migrations, run_update_pass,
 )
-from management_common.instance_manifest import instance_runtime_root
+from management_common.instance.manifest import instance_runtime_root
 from scripts.provider_model_catalog_sync import run as sync_model_catalogs
 from management_portal.execution.provider_activation_jobs import (
     _watch_pending, _start_job,

@@ -202,7 +202,7 @@ def test_inline_media_positions_survive_delivery_and_provider_capture(resident_r
     attachment.parent.mkdir()
     attachment.write_bytes(VALID_PNG_BYTES if media_type == "image" else b"file-content")
     from management_portal.resources import isa as upload_isa
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     monkeypatch.setattr(upload_isa, 'upload_root', lambda: tmp_path)
     RetentionStore().declare(attachment.parent, category='unused_upload', owner_id=upload_id)
     monkeypatch.setattr(resident_media_domain, "resident_input_media", lambda *a, **kw: [{

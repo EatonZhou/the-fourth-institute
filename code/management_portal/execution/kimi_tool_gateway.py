@@ -12,7 +12,7 @@ that made the call.
 """
 from __future__ import annotations
 
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 from management_common.local_ipc import LocalListener
 import json
 import logging

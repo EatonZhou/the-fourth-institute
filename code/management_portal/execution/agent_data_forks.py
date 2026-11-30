@@ -5,7 +5,7 @@ from management_common.canonical_json import canonical_json_digest
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 from management_common.location_records import located_record
 
 from .agent_data_chat import CHAT_COUNT_SQL, ChatReads, chat_floor, chat_rows

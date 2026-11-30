@@ -4,8 +4,8 @@ from contextvars import ContextVar
 import hashlib
 import json
 
-from management_common.directory_cleanup_store import get_directory_cleanup_store
-from management_common.resource_lifecycle import current_lifecycle
+from management_common.directory.cleanup_store import get_directory_cleanup_store
+from management_common.resource.lifecycle import current_lifecycle
 from management_portal.resources.creation import creation_operation_id
 
 _DIRECTORY_CREATION = ContextVar('society_directory_creation', default='')
@@ -16,7 +16,7 @@ WORKSPACE_INTENT_KINDS = (
 
 
 def pending_resident_workspace_intents(connection):
-    from management_common.portal_database import _database_schema
+    from management_common.portal.database import _database_schema
 
     table = f'"{_database_schema("directory_lifecycle")}".society_creation_intents'
     if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None:
@@ -67,7 +67,7 @@ def operation_identity(explicit=''):
 
 class CreationIntent:
     def __init__(self, kind, actor, request, operation_id=''):
-        from management_common.portal_database import portal_database
+        from management_common.portal.database import portal_database
         self.db = portal_database(schema='directory_lifecycle')
         self.table = f'"{self.db.schema}".society_creation_intents'
         invocation_operation = operation_identity()
@@ -143,7 +143,7 @@ class CreationIntent:
 @contextmanager
 def resident_creation_intent(resource_id):
     """Lock the frozen allocation with the same key used by creation/recovery."""
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     db = portal_database(schema='directory_lifecycle')
     with db.read() as conn:
         if conn.execute("SELECT to_regclass('society_creation_intents')").fetchone()[0] is None:

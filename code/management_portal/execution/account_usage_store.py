@@ -4,8 +4,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import date
 
-from management_common.portal_database import portal_database
-from management_common.database_time import instant, epoch_seconds
+from management_common.portal.database import portal_database
+from management_common.database.time import instant, epoch_seconds
 
 
 class AccountUsageStore:

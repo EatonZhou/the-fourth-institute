@@ -9,8 +9,8 @@ from contextlib import contextmanager
 from copy import deepcopy
 import json
 
-from management_common.operation_identity import current_operation_identity, operation_identity_scope
-from management_common.principal import OperationIdentity, authenticated_principal
+from management_common.operation.identity import current_operation_identity, operation_identity_scope
+from management_common.principal.principal_core import OperationIdentity, authenticated_principal
 
 from . import paper_projection
 
@@ -122,8 +122,8 @@ def run(job_id: str, *, backend) -> None:
         return
     require_job_input(job)
     work_dir = backend.PAPER_COLLECTOR_WORK_ROOT / job_id
-    from management_common.directory_retention import RetentionStore
-    from management_common.database_time import instant
+    from management_common.directory.retention import RetentionStore
+    from management_common.database.time import instant
     retention = RetentionStore()
     retention.declare(work_dir, category='background', owner_id=job_id,
                       created_at=instant(job['created_at']))

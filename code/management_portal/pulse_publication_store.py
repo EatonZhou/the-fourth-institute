@@ -4,7 +4,7 @@ The Portal-Pulse Resident's summaries and index stay files in its Lineage
 Folder; only the publications Portal records live here.
 """
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 from functools import lru_cache
@@ -12,7 +12,7 @@ from functools import lru_cache
 from psycopg.types.json import Jsonb
 
 from management_common.domain_database import DomainDatabase
-from management_common.database_time import encode_times, decode_times
+from management_common.database.time import encode_times, decode_times
 
 
 DDL = """

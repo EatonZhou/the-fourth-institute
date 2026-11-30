@@ -173,8 +173,8 @@ def _request_source(target, message_id: str) -> tuple[str, dict[str, Any] | None
 
 
 def respond_resident_user_input(resident_id: str, actor: str, payload: dict[str, Any]) -> dict[str, Any]:
-    from management_common.provider_user_input import validate_response
-    from management_common.provider_interactions import INTERACTIVE_TOOL_NAMES
+    from management_common.provider.user_input import validate_response
+    from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES
     from . import execution_client
 
     target = _target(resident_id, actor)
@@ -222,7 +222,7 @@ REQUEST_SCAN_MESSAGES = 80
 
 
 def _request_items(resident_id: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    from management_common.provider_interactions import INTERACTIVE_TOOL_NAMES
+    from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES
 
     items = []
     for message in messages:

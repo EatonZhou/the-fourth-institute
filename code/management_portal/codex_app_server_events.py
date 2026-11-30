@@ -33,7 +33,7 @@ from .codex_app_server_protocol import (
 )
 
 if TYPE_CHECKING:
-    from management_common.provider_turn_artifacts import TurnArtifacts
+    from management_common.provider.turn_artifacts import TurnArtifacts
 
     from .codex_app_server_rpc import CodexRpcConnection
     from .codex_app_server_subagents import CodexSubagentRouter

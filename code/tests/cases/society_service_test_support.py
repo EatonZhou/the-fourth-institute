@@ -492,7 +492,7 @@ def install_resource_boundary(monkeypatch, *, synthetic_residents=True) -> dict[
 
     def workspace_id_for_path(path, *, preferred_id: str = "", registrant: str = ""):
         from management_portal.resources.workspace_store import get_workspace_store
-        from management_common.resource_identity import get_resource_type_registry
+        from management_common.resource.identity import get_resource_type_registry
         return get_workspace_store().for_path(str(path), preferred_id=preferred_id,
             new_id=lambda: get_resource_type_registry().new_id('workspace'))
 

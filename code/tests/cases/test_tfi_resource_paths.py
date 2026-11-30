@@ -23,7 +23,7 @@ def put(path,data):
 def stamp(path):return (path.read_bytes(),path.stat().st_mtime_ns)
 
 def test_network_settings_belong_to_the_instance_secrets(isolated):
-    from management_common import portal_network as n
+    from management_common.portal import network as n
     _,instance=isolated
     assert n.config_path()==instance.root/'secrets/network.env'
     assert n.saved_proxy_environment() is None
@@ -32,7 +32,7 @@ def test_network_settings_belong_to_the_instance_secrets(isolated):
     assert stamp(saved)==before
 
 def test_allowed_networks_follow_the_listening_address_and_site_settings(tmp_path,monkeypatch):
-    from management_common import portal_network as n
+    from management_common.portal import network as n
     root=select_instance(monkeypatch,tmp_path/'local').root
     assert n.allowed_networks()==list(n.LOOPBACK_NETWORKS)
     remote=select_instance(monkeypatch,tmp_path/'remote',bind='0.0.0.0',
@@ -41,7 +41,7 @@ def test_allowed_networks_follow_the_listening_address_and_site_settings(tmp_pat
     assert root!=remote
 
 def test_provider_egress_file_precedes_inherited_proxy_and_is_never_written(isolated,monkeypatch):
-    from management_common import portal_network as n
+    from management_common.portal import network as n
     _,instance=isolated
     monkeypatch.setenv('HTTPS_PROXY','http://inherited.invalid:8080')
     assert n.inherited_proxy_environment()['HTTPS_PROXY']=='http://inherited.invalid:8080'
@@ -51,7 +51,7 @@ def test_provider_egress_file_precedes_inherited_proxy_and_is_never_written(isol
     assert stamp(egress)==before
 
 def test_invalid_network_file_is_rejected_without_rewriting_it(isolated):
-    from management_common import portal_network as n
+    from management_common.portal import network as n
     _,instance=isolated
     bad=put(n.config_path(),'not-an-environment-file\n');before=stamp(bad)
     with pytest.raises(ValueError):n.saved_proxy_environment()
@@ -87,7 +87,7 @@ def test_ssh_selected_existing_key_preserves_bytes(isolated,monkeypatch):
 
 
 def test_disabled_instance_proxy_clears_stale_parent_and_saved_values(tmp_path, monkeypatch):
-    from management_common import portal_network
+    from management_common.portal import network as portal_network
     from management_portal.resident_shell_environment import resident_process_environment
     from management_portal.service_runtime import clean_environment
 

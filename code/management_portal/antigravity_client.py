@@ -15,8 +15,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from management_common.portal_network import host_routed_environment
-from management_common.process_runtime import spawn_process, terminate_process_tree
+from management_common.portal.network import host_routed_environment
+from management_common.process.runtime import spawn_process, terminate_process_tree
 
 
 class AcpError(RuntimeError):

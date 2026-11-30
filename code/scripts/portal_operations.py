@@ -8,9 +8,9 @@ import re
 from typing import Any
 
 from management_common.configuration_files import atomic_json
-from management_common.instance_manifest import load
-from management_common.principal import actor_principal
-from management_common.site_config import read_site_config
+from management_common.instance.manifest import load
+from management_common.principal.principal_core import actor_principal
+from management_common.site.config import read_site_config
 from management_common.portal_operations import (
     OPERATIONS, LINEAGE_ID, lineage_id, script_path, run_arguments,
 )

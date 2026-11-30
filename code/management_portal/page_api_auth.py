@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from management_common.principal import authenticated_principal
+from management_common.principal.principal_core import authenticated_principal
 
 def authorize(auth: Mapping[str, Any]) -> str:
     """The caller's principal ID; a Resident must still be active in its Lineage."""

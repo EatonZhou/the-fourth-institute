@@ -1,6 +1,6 @@
 """Validate task Skills in the instance's shared root or the code-owned core set."""
 from __future__ import annotations
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 import re
 from pathlib import Path

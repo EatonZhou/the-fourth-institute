@@ -12,7 +12,7 @@ import pytest
 @pytest.fixture
 def windows_locations(tmp_path, monkeypatch):
     from tests.cases.instance_test_support import select_instance
-    from management_common import location_records, instance_locations, directory_paths
+    from management_common import location_records; from management_common.instance import locations as instance_locations; from management_common.directory import paths as directory_paths
     select_instance(monkeypatch, tmp_path / 'instance')
 
     class NativePath(PureWindowsPath):

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 32
+  number: 33
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T20:44:51Z"
+  updated_at: "2026-11-30T04:24:30Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: true
@@ -24,9 +24,9 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/socket_rpc.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/transport.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/rpc_auth.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/service_socket.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/service/socket.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/service_rpc.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/service_endpoint.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/service/endpoint.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_service_endpoint.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/rpc_auth.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_internal_socket_auth.py
@@ -78,7 +78,7 @@ Portal 由几个运行在同一台主机上的进程组成：浏览器应用层 
 | 指令接口 | 四个服务共用的 `instruction.execute` 方法的客户端和服务端 |
 | 请求认证 | 为各服务请求签名，统一验证签名和 nonce；资源方法集合由资源服务声明 |
 
-各服务的逻辑路径位于实例目录下：`<实例根目录>/<实例名>/resource-service.sock`、`society-service.sock`、`execution-service.sock` 和 `web-service.sock`，可以分别用环境变量 `PORTAL_RESOURCE_SERVICE_SOCKET`、`PORTAL_SOCIETY_SERVICE_SOCKET`、`PORTAL_EXECUTION_SERVICE_SOCKET`、`PORTAL_WEB_SERVICE_SOCKET` 改到别处。Linux 和 macOS 把逻辑路径作为 Unix socket 地址；Windows 由系统分配 `127.0.0.1` 临时 TCP 端口，通过当前用户私有目录的端点描述文件发现。完整安装路径和服务名构成端点身份，不使用固定 Dev/Release 端口，也不要求安装目录只能叫 dev 或 release。`management_common/service_endpoint.py` 负责逻辑端点，`management_common/local_ipc.py` 负责监听、私有描述文件和应用字节之前的双向随机挑战 HMAC 认证；业务层 RPC 签名和权限检查继续保留。未知 Windows 服务名直接报错，防止误用其他本地端点。
+各服务的逻辑路径位于实例目录下：`<实例根目录>/<实例名>/resource-service.sock`、`society-service.sock`、`execution-service.sock` 和 `web-service.sock`，可以分别用环境变量 `PORTAL_RESOURCE_SERVICE_SOCKET`、`PORTAL_SOCIETY_SERVICE_SOCKET`、`PORTAL_EXECUTION_SERVICE_SOCKET`、`PORTAL_WEB_SERVICE_SOCKET` 改到别处。Linux 和 macOS 把逻辑路径作为 Unix socket 地址；Windows 由系统分配 `127.0.0.1` 临时 TCP 端口，通过当前用户私有目录的端点描述文件发现。完整安装路径和服务名构成端点身份，不使用固定 Dev/Release 端口，也不要求安装目录只能叫 dev 或 release。`management_common/service/endpoint.py` 负责逻辑端点，`management_common/local_ipc.py` 负责监听、私有描述文件和应用字节之前的双向随机挑战 HMAC 认证；业务层 RPC 签名和权限检查继续保留。未知 Windows 服务名直接报错，防止误用其他本地端点。
 
 ## 设计点
 
@@ -137,7 +137,7 @@ Portal Web 因此在后台服务重启期间让页面请求等待，不再立即
 ResourceService、SocietyService、ExecutionService 与 Portal Web 的 socket 请求都必须带签名，包括健康检查、Worker 控制、领域调用、指令流与恢复确认。客户端在连接建立后，按实际目标端点选择密钥并签名；连接等待不会消耗签名的有效期。
 
 - 客户端把入口确认的调用者放进签名块 `auth`。签名内容包括请求实际携带的 `schema` 字符串（新请求写入 `tfi.resource-rpc-auth.v1`，验证使用收到的原值）、方法名、调用者、签发时间、nonce 和完整参数的 SHA-256 摘要；没有人或 Resident 调用者的内部控制请求使用空调用者。
-- 服务启动时从 socket 旁的 `resource-rpc-signing.key` 读取密钥，缺失时生成权限为 `0600` 的随机密钥。`PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE` 可指定密钥路径。密钥至少 32 字节。Unix 上要求密钥文件权限不允许同组或其他用户读写；Windows 同样把密钥放在服务 socket 逻辑路径旁，各部署运行时的密钥互相独立。通过 `management_common/file_permissions.py` 在文件创建时设置并在读取时验证当前用户 NTFS ACL、文件所有者与非重解析点路径。Windows 的 `stat` 权限位不能表示 ACL，不能用 Unix 的 `0600` 检查代替 ACL 验证；自定义密钥路径也执行相同检查，不能仅信任部署约定。
+- 服务启动时从 socket 旁的 `resource-rpc-signing.key` 读取密钥，缺失时生成权限为 `0600` 的随机密钥。`PORTAL_RESOURCE_RPC_SIGNING_KEY_FILE` 可指定密钥路径。密钥至少 32 字节。Unix 上要求密钥文件权限不允许同组或其他用户读写；Windows 同样把密钥放在服务 socket 逻辑路径旁，各部署运行时的密钥互相独立。通过 `management_common/file/permissions.py` 在文件创建时设置并在读取时验证当前用户 NTFS ACL、文件所有者与非重解析点路径。Windows 的 `stat` 权限位不能表示 ACL，不能用 Unix 的 `0600` 检查代替 ACL 验证；自定义密钥路径也执行相同检查，不能仅信任部署约定。
 - 服务端先验证签名，随后才分派请求。签发时间与当前时间相差不超过 30 秒；nonce 非空、不超过 128 字符，且服务端近期未见过；参数摘要与签名必须匹配。过期、篡改和重放请求均在领域执行前拒绝。
 - `instruction.execute` 的签名调用者必须与 `context.caller` 一致；`_authorization` 中的主体也必须属于同一调用者。Lineage 领域请求遵守同样的主体绑定规则。ResourceService 带调用者的方法从签名取得 actor，拒绝参数再声明 actor；ExecutionService 保留的 actor 参数必须与签名一致。
 - 签名只确认受信内部进程传递的身份和参数。业务权限由权限系统判断，Worker 领取令牌和租约继续用于调度一致性。签名不会让调用者自动取得管理权限。

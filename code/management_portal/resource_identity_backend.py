@@ -1,9 +1,9 @@
 from __future__ import annotations
 from pathlib import Path
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 PORTAL_ROOT = Path(__file__).resolve().parents[1]
 from management_common.clock import utc_now_iso
-from management_common.instance_locations import is_area_reference, located_path
+from management_common.instance.locations import is_area_reference, located_path
 from management_common.text_values import stripped_text, unique_texts
 
 import functools
@@ -285,7 +285,7 @@ def discover_git_checkouts(
                 dirnames.remove(".git")
             if not marker.exists():
                 continue
-            from management_common.directory_cleanup_store import get_directory_cleanup_store
+            from management_common.directory.cleanup_store import get_directory_cleanup_store
             if get_directory_cleanup_store().pending_at(current):
                 continue
             try:
@@ -711,7 +711,7 @@ def register_exported_tree(
 
 def initialize_git_checkout(path: str | Path) -> Path:
     from .resources.directory_registrations import directory_writer
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     checkout = Path(path).expanduser().resolve(strict=False)
     with directory_writer(REPO_COLLECTION) as writer:
         get_directory_cleanup_store().assert_available(checkout, connection=writer.connection)

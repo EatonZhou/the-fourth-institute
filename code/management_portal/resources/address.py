@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Iterator
 from urllib.parse import unquote
 
-from management_common.resource_identity import ParsedResourceId, ResourceTypeRegistry
+from management_common.resource.identity import ParsedResourceId, ResourceTypeRegistry
 
 
 ResolveHandler = Callable[..., dict[str, Any]]

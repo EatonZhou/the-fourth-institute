@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from management_common import host_instances
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common import instance_services
 from management_common import instance_control_jobs
 from scripts import tfi_instance_manager as manager

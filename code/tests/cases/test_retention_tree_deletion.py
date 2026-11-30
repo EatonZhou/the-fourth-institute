@@ -7,8 +7,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from management_common.directory_paths import cleanup_location
-from management_common.directory_retention import RetentionStore
+from management_common.directory.paths import cleanup_location
+from management_common.directory.retention import RetentionStore
 from management_portal.resources.directory_registrations import unregister_tree
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.resources.workspace_store import get_workspace_store
@@ -18,7 +18,7 @@ WID = 'workspace_111111111111'
 
 
 def test_completed_cleanup_replay_keeps_new_artifact_registration(tmp_path):
-    from management_common.directory_retention import enqueue_directory_cleanup
+    from management_common.directory.retention import enqueue_directory_cleanup
 
     root = tmp_path / 'reused'
     root.mkdir()
@@ -182,8 +182,8 @@ def test_retention_outer_and_queue_roll_back_together(tmp_path):
 
 
 def test_cleanup_enqueue_failure_rolls_back_nested_invalidation(tmp_path, monkeypatch):
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
-    from management_common.directory_retention import enqueue_directory_cleanup
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
+    from management_common.directory.retention import enqueue_directory_cleanup
     store = RetentionStore()
     root = tmp_path / 'outer'
     declare_children(store, root)
@@ -228,7 +228,7 @@ def test_release_batch_does_not_reenqueue_invalidated_child(tmp_path):
 
 
 def test_remove_generated_invalidates_nested_artifact(tmp_path):
-    from management_common.file_retention import remove_generated
+    from management_common.file.retention import remove_generated
     store = RetentionStore()
     root = tmp_path / 'generated'
     declare_children(store, root)

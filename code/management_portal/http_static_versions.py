@@ -13,7 +13,7 @@ import re
 import tempfile
 import time
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 
 
 RETENTION_SECONDS = 3600

@@ -7,7 +7,7 @@ import re
 from urllib.request import urlopen
 from zoneinfo import ZoneInfo
 
-from management_common.file_permissions import atomic_write_private_bytes, ensure_private_directory
+from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory
 from scripts.provider_usage_announcement_sources import source_list
 from scripts.provider_usage_native import record_path
 

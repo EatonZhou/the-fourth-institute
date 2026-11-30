@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Any
 
-from management_common.operation_errors import OperationError, failure_payload
+from management_common.operation.errors import OperationError, failure_payload
 
 
 class ResourceOperationError(OperationError, ValueError):

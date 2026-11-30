@@ -101,7 +101,7 @@ def _rollback_spawn(process):
     try:
         terminate_process_tree(process, force=True)
     except BaseException as error:
-        from .process_runtime import ProcessCleanupError
+        from .process.runtime import ProcessCleanupError
         raise ProcessCleanupError('POSIX process creation rollback is unconfirmed') from error
 
 

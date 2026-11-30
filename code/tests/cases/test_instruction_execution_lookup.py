@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal.hatg import routing, socket_rpc
 from management_portal.hatg.catalog import declaration
 from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError

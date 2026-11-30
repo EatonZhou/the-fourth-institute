@@ -28,9 +28,9 @@ def delete_folder(connection, *, table, identity, folder, actor, deleted_at=None
     if row is None:
         raise KeyError(identity)
     directory_metadata(located_record(row['directory_json']), identity)
-    from management_common.directory_dependencies import prepare_write
+    from management_common.directory.dependencies import prepare_write
     prepare_write(connection)
-    from management_common.directory_move_store import cancel_owner_moves
+    from management_common.directory.move_store import cancel_owner_moves
     cancel_owner_moves(connection, identity)
     from management_portal.resources.directory_identity_lifecycle import retire_identity_directory
     from .lineage_data_columns import now_iso_millis
@@ -75,8 +75,8 @@ def migrate_identity_directories(connection):
     Society identity or schema selector.
     """
     from .lineage_storage import lineage_folder_for_project
-    from management_common.directory_dependencies import install_writer_fence
-    from management_common.portal_database import _database_schema
+    from management_common.directory.dependencies import install_writer_fence
+    from management_common.portal.database import _database_schema
     from management_portal.resources.directory_identity_lifecycle import record_identity_directory
     schema = '"' + _database_schema('lineage') + '"'
     watched = {

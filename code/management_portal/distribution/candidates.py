@@ -27,7 +27,7 @@ def directories(arguments):
 
 def _json_times(value):
     if isinstance(value, datetime):
-        from management_common.database_time import iso_time
+        from management_common.database.time import iso_time
         return iso_time(value)
     if isinstance(value, date):
         return value.isoformat()

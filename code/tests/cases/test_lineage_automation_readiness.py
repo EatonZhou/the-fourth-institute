@@ -99,8 +99,8 @@ def test_trusted_derived_and_manual_sources_do_not_acquire_automation_identity(m
 
 @pytest.mark.parametrize("leader", ["", "portal", "sample_admin", "resident_aaaaaaaaaaaa"])
 def test_unusable_leader_projection_does_not_borrow_reader_or_owner(monkeypatch, leader):
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
     from management_portal.society_service.lineage_program_runtime_projection import event_source_runtime_view
     monkeypatch.setattr(lineage_program_runtime, "read_runtime", lambda _: {})
     with operation_identity_scope(OperationIdentity.for_actor("sample_admin")):

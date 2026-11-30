@@ -21,8 +21,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
 from management_common.backoff import next_delay
-from management_common.file_lock import try_lock_descriptor, unlock_descriptor
-from management_common.portal_paths import path as portal_path
+from management_common.file.lock import try_lock_descriptor, unlock_descriptor
+from management_common.portal.paths import path as portal_path
 
 from .codex_app_server_mcp import CodexMcpConfig
 from .codex_app_server_protocol import (

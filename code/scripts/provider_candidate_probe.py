@@ -17,7 +17,7 @@ CODE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(CODE))
 
 from provider_probe_model import loopback_model, stalled_request
-from management_common.process_runtime import spawn_process, terminate_process_tree
+from management_common.process.runtime import spawn_process, terminate_process_tree
 
 
 def check(condition, name):

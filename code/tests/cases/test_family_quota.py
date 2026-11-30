@@ -297,7 +297,7 @@ def test_blocked_steward_recovery_notifies_only_the_failed_inputs_human(quota_fa
     """steward 恢复受阻仅通知失败输入的人类发起者
 
     :module: platform.core"""
-    from management_common.principal import message_origin
+    from management_common.principal.principal_core import message_origin
     from management_portal.society_service import resident_work_recovery
 
     f = quota_family

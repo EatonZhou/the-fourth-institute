@@ -215,7 +215,7 @@ def test_response_validation_failure_retains_successful_http_observation(configu
 
 def test_worker_persists_failed_transport(configured, monkeypatch, control_plane, tmp_path, local_only):
     """Worker 把读取响应体超时的传输观测随失败结果持久保存"""
-    from management_common.service_endpoint import service_endpoint
+    from management_common.service.endpoint import service_endpoint
     from management_common.local_ipc import rendezvous_path
     endpoint = service_endpoint(control_plane.service.client.socket_path)
     assert endpoint.logical_path.is_relative_to(tmp_path)

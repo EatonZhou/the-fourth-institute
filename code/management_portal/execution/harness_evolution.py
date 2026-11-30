@@ -29,11 +29,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
-from management_common.database import DatabaseError
+from management_common.database.database_core import DatabaseError
 from management_common.location_records import located_record
 from management_common.json_columns import json_text
-from management_common.portal_database import portal_database
-from management_common.database_time import instant, epoch_seconds
+from management_common.portal.database import portal_database
+from management_common.database.time import instant, epoch_seconds
 
 from .harness_policy_table import validate_overrides
 

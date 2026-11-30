@@ -1,3 +1,6 @@
+"""
+:module: security.device-credentials
+"""
 from pathlib import Path
 from types import SimpleNamespace
 import importlib.util
@@ -5,7 +8,7 @@ import subprocess
 
 import pytest
 
-from management_common.instance_manifest import absolute_path
+from management_common.instance.manifest import absolute_path
 
 from management_portal import agent_status_backend as status
 
@@ -108,3 +111,14 @@ def test_disk_triage_reports_registered_hdd_link_into_workspace_below_size_thres
     assert not error and result['severity'] == 'warning'
     assert result['items'] == [] and result['link_violation_count'] == 1
     assert result['link_violations'][0]['reason'] == 'hdd_workspace_target'
+
+
+def test_drive_transfer_rows_keep_only_reported_progress(monkeypatch):
+    from management_portal import google_cloud_devices as drive
+
+    monkeypatch.setattr(drive, "_executable", lambda key: "gateway")
+    monkeypatch.setattr(drive.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(
+        stdout=b'{"transfers":[{"name":"part","direction":"upload","size":-1,"bytes":0,"speed":0},'
+               b'{"name":"other","percentage":42}]}'))
+    assert drive.active_drive_transfers() == [
+        {"name": "part", "bytes": 0, "speed": 0}, {"name": "other", "percentage": 42}]

@@ -214,7 +214,7 @@ def reconcile_legacy_project_roots(old_projects: Path, project_renames: dict[str
     updating its directory dependencies in the same transaction.
     """
     import os
-    from management_common.instance_manifest import current_instance
+    from management_common.instance.manifest import current_instance
 
     if not old_projects.is_absolute() or old_projects.exists() or old_projects.is_symlink():
         raise ValueError('Expected the missing former projects area')
@@ -250,7 +250,7 @@ def reconcile_legacy_project_roots(old_projects: Path, project_renames: dict[str
 
 def reconcile_moved_article_root(article_id: str, source: Path, target: Path, *, apply: bool) -> dict[str, Any]:
     """Correct a moved manuscript registration after verifying its identity on disk."""
-    from management_common.instance_manifest import current_instance
+    from management_common.instance.manifest import current_instance
     if not source.is_absolute() or not target.is_absolute() or source == target:
         raise ValueError('Article correction requires two distinct absolute roots')
     try:

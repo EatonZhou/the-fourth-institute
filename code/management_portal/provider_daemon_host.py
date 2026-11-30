@@ -9,9 +9,7 @@ import threading
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from management_common.process_runtime import (
-    spawn_process, terminate_process_tree, install_shutdown_handlers, restore_shutdown_handlers,
-)
+from management_common.process.runtime import spawn_process, terminate_process_tree, install_shutdown_handlers, restore_shutdown_handlers
 
 
 def run(command, *, env=None, cwd=None):

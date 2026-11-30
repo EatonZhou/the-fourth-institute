@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from management_common.database_time import instant
+from management_common.database.time import instant
 
 from .contracts import execution_timestamp
 from .scheduler_changes import SchedulerChanges

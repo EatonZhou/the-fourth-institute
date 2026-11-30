@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 from __future__ import annotations
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 import json
 import os
@@ -8,9 +8,9 @@ import sys
 import tomllib
 from pathlib import Path
 
-from management_common.postgres_database import close_all_database_pools
-from management_common.process_runtime import run_process
-from management_common.site_config import read_site_config
+from management_common.postgres.database import close_all_database_pools
+from management_common.process.runtime import run_process
+from management_common.site.config import read_site_config
 from management_common.code_environment import provider_entry
 from management_portal import kimi_portal_tools, kimi_windows_runtime
 from management_portal.ai_provider_registry import AIProviderRegistry
@@ -167,7 +167,7 @@ def main(argv=None) -> int:
         if not args.binary or args.port is None:
             parser.error('Account mode requires its binary and port')
         return account_main(args.account_id, Path(args.binary), args.port, supervised=args.supervised)
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     instance = load()
     component = 'kimi-code' if 'kimi-code' in instance.document['services']['components'] else 'kimi'
     listener = instance.listener(component)
@@ -192,7 +192,7 @@ def main(argv=None) -> int:
     # The server read its registration from the Portal database; Kimi Code
     # and the shells it starts get neither its connection nor its address.
     close_all_database_pools()
-    from management_common.portal_network import host_routed_environment
+    from management_common.portal.network import host_routed_environment
     env = host_routed_environment(os.environ)
     for key in (
         "PORTAL_DATABASE_URL",

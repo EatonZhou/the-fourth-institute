@@ -10,7 +10,7 @@ import struct
 import sys
 import termios
 
-from management_common.process_runtime import spawn_process, terminate_process_tree
+from management_common.process.runtime import spawn_process, terminate_process_tree
 
 
 class PosixTerminal:

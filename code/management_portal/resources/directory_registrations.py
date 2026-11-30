@@ -6,11 +6,11 @@ path index; callers enlist mutations in the object owner's transaction.
 from pathlib import Path
 from contextlib import contextmanager
 
-from management_common.directory_cleanup_store import get_directory_cleanup_store
-from management_common.directory_paths import validate_removal
-from management_common.directory_retention import enqueue_directory_cleanup
-from management_common.instance_locations import located_path
-from management_common.instance_locations import stored_location
+from management_common.directory.cleanup_store import get_directory_cleanup_store
+from management_common.directory.paths import validate_removal
+from management_common.directory.retention import enqueue_directory_cleanup
+from management_common.instance.locations import located_path
+from management_common.instance.locations import stored_location
 
 from .registry_store import get_registry_store, registered_paths
 from .registry_directory_records import COLLECTIONS, locations, refresh_directory_dependency
@@ -31,7 +31,7 @@ def request_projection_release(resource_id, *, actor, connection):
 
 def assert_empty_location(path, *, connection):
     """Creation checks filesystem occupancy and durable cleanup reservations."""
-    from management_common.directory_paths import assert_missing_location, lexical_path, validate_filename
+    from management_common.directory.paths import assert_missing_location, lexical_path, validate_filename
     path = lexical_path(path)
     validate_filename(path)
     get_directory_cleanup_store().assert_available(path, connection=connection)
@@ -65,7 +65,7 @@ def excluded_from_scan(resource_id, path):
 
 def unregister_identity(resource_id, *, connection, actor='', preserved_paths=()):
     """Identity tombstones contain no paths and prevent disk rediscovery."""
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     RetentionStore().release_owner(resource_id, connection=connection,
                                                        preserved_paths=preserved_paths)
     _unregister_identity_metadata(resource_id, connection=connection, actor=actor)
@@ -77,7 +77,7 @@ def _unregister_identity_metadata(resource_id, *, connection, actor='', release_
     connection.execute(f'INSERT INTO "{registry.database.schema}".deleted_identities(resource_id) VALUES (%s) ON CONFLICT DO NOTHING',
                        (resource_id,))
     from .config import resource_database_schema
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     table = f'"{portal_database(schema=resource_database_schema()).schema}".resource_registration_operations'
     if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0]:
         connection.execute(f'UPDATE {table} SET deleted=TRUE WHERE resource_id=%s', (resource_id,))
@@ -195,8 +195,8 @@ def retire_workspace_registration(row, *, connection, actor, pending_dependency=
     original parent is later restored. Keep that decision in the retirement log.
     """
     import json
-    from management_common import directory_dependencies as deps
-    from management_common.directory_paths import cleanup_location, cleanup_path, lexical_path, DirectoryComparison
+    from management_common.directory import dependencies as deps
+    from management_common.directory.paths import cleanup_location, cleanup_path, lexical_path, DirectoryComparison
     from .creation import creation_dependency_record, CreationDependencyUnknown
     from .workspace_store import get_workspace_store, now
 
@@ -289,8 +289,8 @@ def unregister_tree(roots=(), *, connection, actor, workspace_ids=(), owner_ids=
     Workspace identity owns its deletion; Society's binding constraint reacts
     in the same database transaction without an upward Python dependency.
     """
-    from management_common.directory_paths import DirectoryComparison, lexical_path, deletion_roots
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.paths import DirectoryComparison, lexical_path, deletion_roots
+    from management_common.directory.retention import RetentionStore
     from .workspace_store import get_workspace_store, now
     queue = get_directory_cleanup_store()
     queue.lock(connection)

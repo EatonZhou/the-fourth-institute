@@ -17,8 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.service_shutdown import stop_workers
-from management_common.service_socket import connect_service
+from management_common.service.shutdown import stop_workers
+from management_common.service.socket import connect_service
 from management_portal.society_service.server import LineageReadProcessPool
 
 
@@ -27,7 +27,7 @@ def test_shutdown_drains_accepted_reply_but_bounds_unfinished_work(finishes):
     """停止时保留已接纳请求的回执通道；空闲读立即唤醒，超时请求按界限断开。"""
     import socketserver
     from concurrent.futures import ThreadPoolExecutor
-    from management_common.service_shutdown import DrainingStreamServer
+    from management_common.service.shutdown import DrainingStreamServer
 
     entered = threading.Event()
     accepted = threading.Event()
@@ -91,41 +91,7 @@ def test_owner_sigterm_closes_subscription_and_listener(tmp_path, owner):
 
     Exercise each real main(), with a lightweight owner and a waiting stream."""
     socket_path = tmp_path / "owner.sock"
-    script = r'''
-import os, socketserver, sys, threading
-from management_common.runtime_configuration import RuntimeConfiguration, bind_configuration
-bind_configuration(RuntimeConfiguration(database_url=os.environ["PORTAL_POSTGRES_TEST_DSN"],
-                                        database_namespace=sys.argv[3], resource_schema="resources"))
-from types import SimpleNamespace
-from management_common.service_shutdown import DrainingStreamServer, wait_for_shutdown
-from management_common.service_endpoint import LocalServiceSocketMixin, service_endpoint
-from management_portal.society_service import server as lineage
-from management_portal.resources import server as resource
-reported = threading.Event()
-class Handler(socketserver.StreamRequestHandler):
-    def handle(self):
-        self.wfile.write(b"watching\n"); self.wfile.flush()
-        assert wait_for_shutdown(120)
-        print("stream_cancelled", flush=True)
-        reported.set()
-class Owner(LocalServiceSocketMixin, DrainingStreamServer):
-    def __init__(self, path, **kwargs):
-        self.endpoint = service_endpoint(path)
-        self.address_family = self.endpoint.family
-        super().__init__(self.endpoint.address, Handler)
-    def serve_forever(self):
-        print("ready", flush=True)
-        super().serve_forever(poll_interval=.01)
-    def server_close(self):
-        # The woken stream reports before the process exits and ends its daemon thread.
-        reported.wait(2)
-        super().server_close()
-module = lineage if sys.argv[1] == "lineage" else resource
-module.parser = lambda: SimpleNamespace(parse_args=lambda: SimpleNamespace(socket=sys.argv[2], housekeeping_seconds=300, read_workers=0))
-module.SocietyServiceServer = module.ResourceServiceServer = Owner
-module.get_lineage_data_store = module.get_resident_conversation_stream = lambda: None
-module.main()
-'''
+    script = '\nimport os, socketserver, sys, threading\nfrom management_common.runtime_configuration import RuntimeConfiguration, bind_configuration\nbind_configuration(RuntimeConfiguration(database_url=os.environ["PORTAL_POSTGRES_TEST_DSN"],\n                                        database_namespace=sys.argv[3], resource_schema="resources"))\nfrom types import SimpleNamespace\nfrom management_common.service.shutdown import DrainingStreamServer, wait_for_shutdown\nfrom management_common.service.endpoint import LocalServiceSocketMixin, service_endpoint\nfrom management_portal.society_service import server as lineage\nfrom management_portal.resources import server as resource\nreported = threading.Event()\nclass Handler(socketserver.StreamRequestHandler):\n    def handle(self):\n        self.wfile.write(b"watching\\n"); self.wfile.flush()\n        assert wait_for_shutdown(120)\n        print("stream_cancelled", flush=True)\n        reported.set()\nclass Owner(LocalServiceSocketMixin, DrainingStreamServer):\n    def __init__(self, path, **kwargs):\n        self.endpoint = service_endpoint(path)\n        self.address_family = self.endpoint.family\n        super().__init__(self.endpoint.address, Handler)\n    def serve_forever(self):\n        print("ready", flush=True)\n        super().serve_forever(poll_interval=.01)\n    def server_close(self):\n        # The woken stream reports before the process exits and ends its daemon thread.\n        reported.wait(2)\n        super().server_close()\nmodule = lineage if sys.argv[1] == "lineage" else resource\nmodule.parser = lambda: SimpleNamespace(parse_args=lambda: SimpleNamespace(socket=sys.argv[2], housekeeping_seconds=300, read_workers=0))\nmodule.SocietyServiceServer = module.ResourceServiceServer = Owner\nmodule.get_lineage_data_store = module.get_resident_conversation_stream = lambda: None\nmodule.main()\n'
     process = subprocess.Popen([sys.executable, "-u", "-c", script, owner, str(socket_path), configuration().database_namespace],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
@@ -154,35 +120,7 @@ def test_shutdown_deadline_includes_executor_exit_and_preserves_durable_work(tmp
     with psycopg.connect(configuration().database_url, autocommit=True) as connection:
         connection.execute("CREATE TABLE shutdown_recovery_probe (id int PRIMARY KEY, state text)")
         connection.execute("INSERT INTO shutdown_recovery_probe VALUES (1, 'pending')")
-    script = r'''
-import os, socketserver, sys, threading
-import psycopg
-from management_common.service_shutdown import DrainingStreamServer, serve_until_stopped
-from management_common.service_endpoint import LocalServiceSocketMixin, service_endpoint
-from management_portal.society_service.coordinator import LineageCoordinator
-gate = threading.Event()
-def work():
-    with psycopg.connect(configuration().database_url) as connection:
-        connection.execute("UPDATE shutdown_recovery_probe SET state='uncommitted' WHERE id=1")
-        print("working", flush=True)
-        gate.wait(120)
-    return {}
-coordinator = LineageCoordinator(resume_residents=work, resume_resident=lambda _: {}, reconcile_all=lambda: {}, reconcile_lineage=lambda _: {})
-class Owner(LocalServiceSocketMixin, DrainingStreamServer):
-    def __init__(self, path, handler):
-        self.endpoint = service_endpoint(path)
-        self.address_family = self.endpoint.family
-        super().__init__(self.endpoint.address, handler)
-    def serve_forever(self):
-        coordinator.start()
-        super().serve_forever(poll_interval=.01)
-    def server_close(self):
-        coordinator.stop(timeout=.05)
-        assert not coordinator._submit(("resident", "new"), lambda: None)
-        print("cleanup_returned", flush=True)
-        super().server_close()
-serve_until_stopped(Owner(sys.argv[1], socketserver.StreamRequestHandler))
-'''
+    script = '\nimport os, socketserver, sys, threading\nimport psycopg\nfrom management_common.service.shutdown import DrainingStreamServer, serve_until_stopped\nfrom management_common.service.endpoint import LocalServiceSocketMixin, service_endpoint\nfrom management_portal.society_service.coordinator import LineageCoordinator\ngate = threading.Event()\ndef work():\n    with psycopg.connect(configuration().database_url) as connection:\n        connection.execute("UPDATE shutdown_recovery_probe SET state=\'uncommitted\' WHERE id=1")\n        print("working", flush=True)\n        gate.wait(120)\n    return {}\ncoordinator = LineageCoordinator(resume_residents=work, resume_resident=lambda _: {}, reconcile_all=lambda: {}, reconcile_lineage=lambda _: {})\nclass Owner(LocalServiceSocketMixin, DrainingStreamServer):\n    def __init__(self, path, handler):\n        self.endpoint = service_endpoint(path)\n        self.address_family = self.endpoint.family\n        super().__init__(self.endpoint.address, handler)\n    def serve_forever(self):\n        coordinator.start()\n        super().serve_forever(poll_interval=.01)\n    def server_close(self):\n        coordinator.stop(timeout=.05)\n        assert not coordinator._submit(("resident", "new"), lambda: None)\n        print("cleanup_returned", flush=True)\n        super().server_close()\nserve_until_stopped(Owner(sys.argv[1], socketserver.StreamRequestHandler))\n'
     process = subprocess.Popen([sys.executable, "-u", "-c", script, str(tmp_path / "deadline.sock")],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
@@ -389,7 +327,7 @@ def test_running_workers_keep_their_lease_until_they_exit(monkeypatch):
 @pytest.mark.parametrize("name", ["conversation", "definition", "runs"])
 def test_watch_instructions_wake_when_the_owner_stops(monkeypatch, name):
     """所属服务停止时监听指令立即唤醒结束"""
-    from management_common import service_shutdown
+    from management_common.service import shutdown as service_shutdown
     from management_portal.society_service.isa import conversation, definition, runs
     from management_portal.society_service import state_store
 
@@ -438,7 +376,7 @@ def test_coordinator_stop_does_not_wait_for_work_it_cancelled_before_it_ran():
     协调器停止时取消尚未开始的排队工作，并立即从待完成列表移除；停止在 1 秒内返回，之后可以重新启动，不会因为被取消的 future 永远不标记为已通知而等满超时。
     """
     from concurrent.futures import ThreadPoolExecutor
-    from management_common.service_shutdown import wait_for_shutdown
+    from management_common.service.shutdown import wait_for_shutdown
     from management_portal.society_service.coordinator import LineageCoordinator
 
     coordinator = LineageCoordinator(
@@ -474,7 +412,7 @@ def test_full_reconcile_stops_between_lineages_when_the_coordinator_stops(monkey
 
     monkeypatch.setattr(polling.business_fact_views, "canonical_view", lambda value, **_: value)
     monkeypatch.setattr(polling, "_compiled_program", lambda _lineage: {})
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
     event = {"id": "shutdown-recovery", "type": "manual.triggered", "occurred_at": "2026-10-12T00:00:00Z",
              "identity": OperationIdentity.for_actor("resident_111111111111").to_dict()}
     monkeypatch.setattr(polling, "lineage_program_runtime", SimpleNamespace(read_runtime=lambda _id: {}))
@@ -537,7 +475,7 @@ def test_lineage_repair_pass_stops_between_invocations_and_resumes_on_the_next_p
     """
     from contextlib import nullcontext
     from unittest.mock import Mock
-    from management_common.service_shutdown import stopping_with
+    from management_common.service.shutdown import stopping_with
     from management_portal.society_service import lineage_program_resident_inputs
     from management_portal.society_service import lineage_program_terminal_reconciliation as terminal
     from management_portal.society_service import resident_conversation_stream
@@ -550,7 +488,7 @@ def test_lineage_repair_pass_stops_between_invocations_and_resumes_on_the_next_p
     residents = ("resident_111111111111", "resident_222222222222")
     from management_portal.society_service import trigger_paths
     for index, resident_id in enumerate(residents):
-        from management_common.principal import OperationIdentity
+        from management_common.principal.principal_core import OperationIdentity
         event = {"id": f"event-stop-{index}", "type": "manual.triggered", "occurred_at": "2026-10-12T00:00:00Z", "payload": {},
                  "identity": OperationIdentity.for_actor(resident_id).to_dict()}
         path = trigger_paths.begin_event(LINEAGE_ID, "event-start", event, cause_kind="external", cause_id=event["id"])

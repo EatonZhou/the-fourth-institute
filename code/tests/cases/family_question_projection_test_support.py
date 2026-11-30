@@ -2,7 +2,7 @@
 
 from unittest.mock import Mock
 import pytest
-from management_common.provider_user_input import content_part
+from management_common.provider.user_input import content_part
 from management_portal.society_service import execution_client, family_facade, resident_access, resident_conversation_stream, resident_input_queue_domain
 from tests.cases.family_facade_test_support import facade, MEMBER, _register_test_member  # noqa: F401
 from tests.cases.codex_user_input_test_support import request_params

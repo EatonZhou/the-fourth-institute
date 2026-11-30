@@ -14,9 +14,9 @@ from urllib.parse import quote
 
 from PIL import Image
 
-from management_common.directory_paths import cleanup_path, contains
-from management_common.directory_retention import RetentionStore
-from management_common.portal_database import portal_database
+from management_common.directory.paths import cleanup_path, contains
+from management_common.directory.retention import RetentionStore
+from management_common.portal.database import portal_database
 from management_portal.paper_figure_extraction import (
     _crop_figure_above_caption, _extract_embedded_pdf_images, _extract_figure_caption_blocks,
     _figure_number_sort_key, _figure_pixel_digest, _prepare_figure_caption_blocks, _render_pdf_page_png,
@@ -266,7 +266,7 @@ def _read_figure_extraction_metadata(path: Path, *, missing_ok: bool = False) ->
 @contextmanager
 def _figure_writer_lease(paper_id: str, *, blocking: bool = True):
     """The existing extraction file lock survives a lost database connection."""
-    from management_common.file_lock import lock_stream, try_lock_descriptor, unlock_descriptor
+    from management_common.file.lock import lock_stream, try_lock_descriptor, unlock_descriptor
     database = portal_database(schema="directory_retention")
     identity = database.schema + ":paper-figures:" + paper_id
     key = int.from_bytes(sha256(identity.encode()).digest()[:8], "big", signed=True)
@@ -334,9 +334,9 @@ def _prepare_figure_commit(store: RetentionStore, paper: dict, generation: Path,
     """Persist possible commit and replacement intents before touching metadata."""
     root = _paper_root(paper)
     extracted = (_figures_dir(paper) / "extracted").resolve()
-    from management_common.directory_dependencies import prepare_write
-    from management_common.directory_paths import cleanup_location
-    from management_common.directory_retention import refresh_artifact
+    from management_common.directory.dependencies import prepare_write
+    from management_common.directory.paths import cleanup_location
+    from management_common.directory.retention import refresh_artifact
     with store.database.transaction() as connection:
         store.queue.lock(connection)
         # runtime_tmp proves metadata publication has not been attempted. Once

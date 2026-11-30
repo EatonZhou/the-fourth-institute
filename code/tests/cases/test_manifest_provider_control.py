@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from management_common import host_instances
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_portal.execution import account_hosting
 from management_common import portal_service_units as units, instance_services
 from management_common import tfi_release_platform_linux as linux

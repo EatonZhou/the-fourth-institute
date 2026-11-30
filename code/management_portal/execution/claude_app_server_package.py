@@ -20,12 +20,58 @@ MODULES = {
     "management_portal/execution": ("account_registrations", "account_hosting", "model_api_protocols", "provider_failures"),
     "management_portal/hatg": ("contracts",),
     "management_common": (
-        "clock", "canonical_json", "backoff", "runtime_configuration",
-        "process_runtime", "_process_posix", "_process_windows", "_windows_command", "lifetime_execution_lease",
-        "provider_subagent_runs", "domain_database", "portal_database", "postgres_database",
-        "instance_manifest", "service_components", "secret_environment", "configuration_files", "distribution_targets", "code_environment", "release_dependencies", "loaded_modules", "host_instances", "portal_paths", "provider_account_paths", "operation_errors",
-        "file_permissions", "filesystem_paths", "secure_paths", "product_environment", "account_concurrency",
-        "site_config", "portal_network", "file_lock", "local_ipc",
+        "clock",
+        "canonical_json",
+        "backoff",
+        "runtime_configuration",
+        "_process_posix",
+        "_process_windows",
+        "_windows_command",
+        "lifetime_execution_lease",
+        "domain_database",
+        "secret_environment",
+        "configuration_files",
+        "distribution_targets",
+        "code_environment",
+        "release_dependencies",
+        "loaded_modules",
+        "host_instances",
+        "filesystem_paths",
+        "secure_paths",
+        "product_environment",
+        "account_concurrency",
+        "local_ipc",
+    ),
+    "management_common/process": (
+        "runtime",
+    ),
+    "management_common/provider": (
+        "subagent_runs",
+        "account_paths",
+    ),
+    "management_common/portal": (
+        "database",
+        "paths",
+        "network",
+    ),
+    "management_common/postgres": (
+        "database",
+    ),
+    "management_common/instance": (
+        "manifest",
+    ),
+    "management_common/service": (
+        "components",
+    ),
+    "management_common/operation": (
+        "errors",
+    ),
+    "management_common/file": (
+        "permissions",
+        "lock",
+    ),
+    "management_common/site": (
+        "config",
     ),
 }
 

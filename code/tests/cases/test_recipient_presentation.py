@@ -1,10 +1,13 @@
-"""Deployment labels leave Principal validation and historical messages intact."""
+"""Deployment labels leave Principal validation and historical messages intact.
+
+:module: platform.core
+"""
 import copy
 import json
 from pathlib import Path
 import subprocess
 
-from management_common import principal_presentation
+from management_common.principal import presentation as principal_presentation
 from management_portal.resources.portal import portal_route_script
 
 from management_portal.society_service import resident_conversation_records
@@ -44,7 +47,7 @@ def test_without_deployment_labels_does_not_rename_source_users(monkeypatch):
 
 
 def test_sender_and_recipient_share_labels_without_account_lookup(monkeypatch):
-    from management_common.principal import message_origin
+    from management_common.principal.principal_core import message_origin
     monkeypatch.setattr(principal_presentation, '_labels', lambda: {
         'user': {'tfi-exported-user': 'TFI portal'}})
     messages = []

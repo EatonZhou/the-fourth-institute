@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.file_lock import try_lock_descriptor, unlock_descriptor
+from management_common.file.lock import try_lock_descriptor, unlock_descriptor
 from management_portal.society_service import invariant_locks as locks
 from scripts import harness_lineage
 

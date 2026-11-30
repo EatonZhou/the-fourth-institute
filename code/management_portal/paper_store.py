@@ -17,10 +17,10 @@ from urllib.parse import urlparse
 import urllib.request
 
 from management_common.backoff import linear_delay
-from management_common.instance_manifest import AREAS
+from management_common.instance.manifest import AREAS
 from management_common import secure_paths
-from management_common.instance_locations import current_instance
-from management_common.portal_paths import path as portal_path
+from management_common.instance.locations import current_instance
+from management_common.portal.paths import path as portal_path
 from management_common.scan_cancellation import check_scan_cancelled, walk_paths
 from management_portal import paper_state_store
 from management_portal.notifications import publish_local_projection_change
@@ -174,7 +174,7 @@ class PaperStore:
         for year in self.items_root.iterdir():
             check_scan_cancelled()
             if year.is_dir():
-                from management_common.directory_cleanup_store import get_directory_cleanup_store
+                from management_common.directory.cleanup_store import get_directory_cleanup_store
                 from .resources.directory_registrations import is_deleted
                 for path in walk_paths(year):
                     if path.name != 'manifest.json' or get_directory_cleanup_store().pending_at(path):
@@ -198,7 +198,7 @@ class PaperStore:
 
     def manifest_for_paper_id(self, paper_id: str, *, allow_scan: bool = True, registered_only: bool = False) -> tuple[Path, dict] | None:
         from .resources.directory_registrations import is_deleted
-        from management_common.directory_cleanup_store import get_directory_cleanup_store
+        from management_common.directory.cleanup_store import get_directory_cleanup_store
         if is_deleted(paper_id):
             return None
         try:
@@ -206,7 +206,7 @@ class PaperStore:
         except ValueError:
             return None
         from .resources.registry_store import get_registry_store
-        from management_common.instance_locations import located_path
+        from management_common.instance.locations import located_path
         registration = get_registry_store().get('paper', target)
         if registration is not None:
             path = Path(located_path(registration['directories'][0]['path'])) / 'manifest.json'
@@ -239,7 +239,7 @@ class PaperStore:
 
     def paper_dir_from_manifest(self, manifest: dict, manifest_path: Path | None = None) -> Path:
         from .resources.registry_store import get_registry_store
-        from management_common.instance_locations import located_path
+        from management_common.instance.locations import located_path
         registration = get_registry_store().get('paper', str(manifest.get('paper_id') or ''))
         if registration is not None:
             return Path(located_path(registration['directories'][0]['path']))
@@ -462,7 +462,7 @@ class PaperStore:
                         previous = get_registry_store().get('paper', paper['id'])
                         if previous is None:
                             raise KeyError(paper['id'])
-                        from management_common.instance_locations import located_path
+                        from management_common.instance.locations import located_path
                         manifest_path = Path(located_path(previous['directories'][0]['path'])) / 'manifest.json'
                     else:
                         def initialize(index, stage):
@@ -594,7 +594,7 @@ class PaperStore:
         paper_dir = self.paper_dir_for_new(paper)
         from .resources.directory_registrations import register_owned, directory_writer
         from .resources.registry_store import get_registry_store
-        from management_common.instance_locations import located_path
+        from management_common.instance.locations import located_path
         creation = Creation(paper['id'], actor=actor, payload=payload, operation_id=operation_id)
         with creation.prepare([(paper_dir, 'directory')]):
             if creation.completed:
@@ -781,7 +781,7 @@ class PaperStore:
                     if os.name != "nt":
                         os.fchmod(stream.fileno(), mode)
                         if mode & 0o077 == 0:
-                            from management_common.file_permissions import assert_private_posix_acl
+                            from management_common.file.permissions import assert_private_posix_acl
                             assert_private_posix_acl(stream.fileno())
                     json.dump(job, stream, ensure_ascii=False, indent=2, sort_keys=False)
                     stream.write("\n")
@@ -1080,7 +1080,7 @@ def _local_pdf_for_paper(paper: dict) -> Path:
         if not name.lower().endswith(".pdf"):
             name += ".pdf"
         path = cache_dir / name
-        from management_common.file_retention import cache_file
+        from management_common.file.retention import cache_file
         with cache_file(path, group='paper_pdf'):
             if not path.is_file() or path.stat().st_size < 20_000:
                 req = urllib.request.Request(pdf_path, headers={"User-Agent": "TFIPortalPaperDeepRead/0.1"})

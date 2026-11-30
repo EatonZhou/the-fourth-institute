@@ -1,6 +1,6 @@
 """Install Society storage before any workers or listeners start."""
-from management_common import portal_release_events, provider_validation_timeouts
-from management_common.portal_database import portal_database
+from management_common.portal import release_events as portal_release_events; from management_common.provider import validation_timeouts as provider_validation_timeouts
+from management_common.portal.database import portal_database
 
 from .creation_intents import initialize_society_creation_schema
 from .resident_context.store import ResidentContextStore

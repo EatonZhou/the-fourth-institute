@@ -273,7 +273,7 @@ def test_engineering_real_content_no_history_or_auth(tmp_path):
     assert (target / "data/projects/example/codes/repo_111111111111/hello.py").read_text() == "print('selected code')\n"
     assert not list(target.rglob(".git")) and not list(target.rglob(".env"))
     assert any(item["path"] == "code/nested/manifest.json" for item in manifest["inventory"])
-    from management_common.resource_identity import ResourceTypeRegistry
+    from management_common.resource.identity import ResourceTypeRegistry
     exported = ResourceTypeRegistry(target / 'code/config/resource-types').declarations
     original = ResourceTypeRegistry(registry).declarations
     assert exported == original

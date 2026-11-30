@@ -12,7 +12,7 @@ from psycopg import sql
 from psycopg.conninfo import make_conninfo
 import pytest
 
-from management_common.postgres_database import PostgresDatabase
+from management_common.postgres.database import PostgresDatabase
 from management_portal.permission_system.engine import Engine
 from management_portal.permission_system.engine.model import Entry
 from management_portal.permission_system.engine.store import Store, ReadOnlyStore, EntryConflict, _table_ddl, _DDL

@@ -1,10 +1,13 @@
-"""Identity deletion releases scratch data, retaining independent resources."""
+"""Identity deletion releases scratch data, retaining independent resources.
+
+:module: resource.service
+"""
 from pathlib import Path
 
 import pytest
 
-from management_common.directory_cleanup_store import get_directory_cleanup_store
-from management_common.directory_retention import RetentionStore
+from management_common.directory.cleanup_store import get_directory_cleanup_store
+from management_common.directory.retention import RetentionStore
 from management_portal.resources import directory_registrations as directories
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.resources.workspace_store import get_workspace_store
@@ -59,7 +62,7 @@ def test_identity_preserves_article_and_project_cascade_still_deletes(tmp_path, 
 
 
 def test_preserving_cleanup_refuses_redirected_ancestor(tmp_path):
-    from management_common.directory_paths import deletion_roots
+    from management_common.directory.paths import deletion_roots
     outside = tmp_path / 'outside'
     outside.mkdir()
     root = tmp_path / 'identity'
@@ -71,7 +74,7 @@ def test_preserving_cleanup_refuses_redirected_ancestor(tmp_path):
 
 
 def test_preserving_cleanup_handles_missing_root_and_equal_resource_root(tmp_path):
-    from management_common.directory_paths import deletion_roots
+    from management_common.directory.paths import deletion_roots
     root = tmp_path / 'identity'
     assert deletion_roots(root, [root / 'article']) == []
     root.mkdir()

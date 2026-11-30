@@ -108,7 +108,7 @@ def execute(
     """
 
     from dataclasses import replace
-    from management_common.resource_lifecycle import current_lifecycle
+    from management_common.resource.lifecycle import current_lifecycle
 
     if current_lifecycle() and not context.resource_lifecycle_id:
         context = replace(context, resource_lifecycle_id=current_lifecycle())

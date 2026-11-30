@@ -90,7 +90,7 @@ def test_retirement_rejects_changed_ownership_before_mutation(tmp_path, monkeypa
 
 def test_retirement_reuses_path_evidence_only_within_one_closure(tmp_path, monkeypatch, record_property):
     import json
-    from management_common import directory_paths
+    from management_common.directory import paths as directory_paths
     from management_portal.resources import directory_registrations as registrations
 
     store = get_workspace_store()

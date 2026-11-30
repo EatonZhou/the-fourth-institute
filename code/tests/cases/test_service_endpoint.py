@@ -1,4 +1,7 @@
-"""Portal internal RPC keeps owner identity while changing local transport."""
+"""Portal internal RPC keeps owner identity while changing local transport.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import socket
@@ -8,9 +11,9 @@ import threading
 
 import pytest
 
-from management_common.service_endpoint import LocalServiceSocketMixin, ServiceEndpoint, service_endpoint
-from management_common.service_socket import connect_service
-from management_common.service_shutdown import DrainingStreamServer
+from management_common.service.endpoint import LocalServiceSocketMixin, ServiceEndpoint, service_endpoint
+from management_common.service.socket import connect_service
+from management_common.service.shutdown import DrainingStreamServer
 from management_common.rpc_auth import load_rpc_signing_key, rpc_signing_key_file
 
 
@@ -83,7 +86,7 @@ def test_macos_long_endpoint_roundtrip_restart_and_private_rendezvous(tmp_path):
     current = Owner()
     old.server_close()  # A previous generation must not unlink its successor.
     from management_common.local_ipc import rendezvous_path
-    from management_common.file_permissions import assert_private_file
+    from management_common.file.permissions import assert_private_file
     record = rendezvous_path(path)
     assert record.exists()
     assert_private_file(record)

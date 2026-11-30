@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-07-29'
 version:
-  number: 196
+  number: 198
   created_at: "2026-07-29"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T06:41:13Z"
+  updated_at: "2026-11-30T04:24:53Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -63,7 +63,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_generic_primitives.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_lineage_handoff_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/script_runs/events.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal_release_events.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/release_events.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_release_events.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_development_runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_release_events.py
@@ -979,7 +979,7 @@ flowchart LR
 
 **一条 Event 连线上的一次投递只有一个结算责任方。** 当场投递、积压重放与租约到期后的恢复共用 `lineage_event_delivery.deliver_and_settle`；屏障准备失败使用同一 `settle_delivery`。调用者负责选择与认领，唯一结算方解释投递事实、安排重试或等待处置。`lineage_program_wire_queue` 负责在 `lineage_program_runtime` 提供的短事务内按 dispatch token 比较并保存，不另定失败策略。队列拥有认领与结算的状态转换，通用运行存储拥有对象规范化、事务和持久化边界；拆分职责不产生第二份待投递状态。
 
-| 投递状态或条件 | 保存的事实与处理 | 责任边界 |
+| 投递状态或条件 | 保存的事实与处理 | 责任范围 |
 | --- | --- | --- |
 | 等待 | `pending_event_deliveries` 保留原 Event、身份、连线、cursor；同线 FIFO | `lineage_event_claims` 暂存，`lineage_program_wire_queue.claim_pending_event` 原子认领 |
 | 已认领 | dispatch token、开始时间、attempt_count；未失效的 lease 不重入，旧 token 不能结算新认领 | 同一 claim/finish 存储边界；当场与恢复都调用共同投递结算 |

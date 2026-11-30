@@ -37,7 +37,7 @@ def test_http_retry_after_process_exit_recovers_same_paper(tmp_path, failure, up
     root = tmp_path / 'papers'
     payload = {'title': 'Restartable public paper'}
     if uploaded_pdf:
-        from management_common.directory_retention import RetentionStore
+        from management_common.directory.retention import RetentionStore
         retention = RetentionStore()
         upload_id = 'paper-upload-0123456789ab'
         draft = root / '_incoming' / 'registration-drafts' / upload_id
@@ -64,7 +64,7 @@ def test_http_retry_after_process_exit_recovers_same_paper(tmp_path, failure, up
     assert intents()[0]['completed']
     assert request(root, payload, 'public-create')['paper']['id'] == intent['resource_id']
     if uploaded_pdf:
-        from management_common.directory_paths import cleanup_location
+        from management_common.directory.paths import cleanup_location
         assert (manifest.parent / 'paper.pdf').read_bytes() == (draft / 'paper.pdf').read_bytes()
         with retention.database.read() as conn:
             ownership = conn.execute(f'SELECT owner_id, category FROM {retention.table} WHERE location=%s',

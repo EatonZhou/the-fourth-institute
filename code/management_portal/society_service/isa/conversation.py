@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import time
-from management_common.service_shutdown import wait_for_shutdown
+from management_common.service.shutdown import wait_for_shutdown
 from typing import Any, Iterator
 
 from management_portal.hatg.contracts import InstructionError, invalid, not_found

@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 from management_common.message_identity import derived_message_identity
 from .config import execution_state_root
 from .harness_activity_card import harness_activity_card

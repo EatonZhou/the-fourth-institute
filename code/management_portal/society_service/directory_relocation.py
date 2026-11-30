@@ -4,7 +4,7 @@ Registration callbacks participate in the move journal's transaction. Execution
 users belong to Resident lifecycle; native Git/Provider mechanics belong to the
 resource owner. Recovery uses the same admission check as normal completion.
 """
-from management_common.directory_move_store import DirectoryMoveStore
+from management_common.directory.move_store import DirectoryMoveStore
 from management_portal import directory_move_owner
 from . import directory_execution_admission, handoff_location_storage
 from .resident_lifecycle_domain import require_idle_directory
@@ -61,7 +61,7 @@ def rewrite_project_database(change, rewriter, *, apply):
     database = get_lineage_data_store().database
     with (database.transaction() if apply else database.snapshot()) as connection:
         if apply:
-            from management_common.directory_dependencies import prepare_write
+            from management_common.directory.dependencies import prepare_write
             prepare_write(connection)
         result = rewrite_database(change, rewriter, apply=apply,
             preserve_tables=handoff_location_storage.location_tables())

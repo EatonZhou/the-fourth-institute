@@ -69,7 +69,7 @@ def test_only_the_installed_resource_component_runs_the_index_locally(monkeypatc
     实例服务的启动命令中，只有 resource 组件以 local 模式运行 ResourceService，其余进程都是它的客户端。
     """
     from management_portal import service_runtime as instance_runtime
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from tests.cases.instance_test_support import write_instance
 
     instance = load(write_instance(tmp_path / "instance"))

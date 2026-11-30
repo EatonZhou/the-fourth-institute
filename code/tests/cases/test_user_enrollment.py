@@ -247,7 +247,7 @@ def test_user_bearer_is_not_a_resident(enrollment, monkeypatch):
     :design: decision_6eac174d85bf"""
     from management_portal import asgi, serve_management_portal as portal, page_api_auth
     from management_portal import http_auth, http_request_body, http_responses, web_accounts
-    from management_common.principal import authenticated_principal
+    from management_common.principal.principal_core import authenticated_principal
 
     secret, _ = invitation(enrollment)
     token = "dbu_" + secrets.token_urlsafe(32)

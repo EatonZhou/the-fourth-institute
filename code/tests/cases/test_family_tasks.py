@@ -278,8 +278,8 @@ def test_maintenance_dispatch_accepts_real_input_with_identity_only_admission(co
 
 def test_summary_repeated_notification_preserves_first_initiator(configured_family, monkeypatch):
     """重复投递同一维护消息保留第一次受理的完整信封。"""
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
     _, block = configured_family
     family = block['family']
     mid = 'msg_129c6e13c6668503136c9927dee976a3'

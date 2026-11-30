@@ -8,7 +8,7 @@ import hashlib
 
 import pytest
 
-from management_common.principal import message_origin
+from management_common.principal.principal_core import message_origin
 from management_portal import conversation_read_state as reads
 from management_portal import conversation_receipt_store as receipts
 from management_portal.society_service import (

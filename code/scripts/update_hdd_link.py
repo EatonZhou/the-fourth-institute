@@ -6,7 +6,7 @@ import sys
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common.secure_paths import relative_parts
 
 

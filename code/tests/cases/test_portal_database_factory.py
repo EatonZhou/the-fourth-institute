@@ -8,12 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from management_common.portal_database import (
-    _database_schema,
-    portal_database,
-    portal_database_url,
-)
-from management_common.postgres_database import PostgresDatabase
+from management_common.portal.database import _database_schema, portal_database, portal_database_url
+from management_common.postgres.database import PostgresDatabase
 
 
 def test_portal_database_url_is_required(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
@@ -141,7 +137,7 @@ def test_read_worker_reuses_one_bounded_pool_across_domains(monkeypatch):
 
 def test_shared_read_pool_preserves_transactions_and_schema_isolation(monkeypatch):
     """共享连接池保持 schema 与事务隔离"""
-    from management_common.postgres_database import atomic_transaction
+    from management_common.postgres.database import atomic_transaction
 
     configure_runtime(society_read_worker=str('1').lower() not in {'0', 'false', 'no', 'off', ''})
     a, b = [portal_database(schema=f"shared_schema_{name}") for name in ("a", "b")]

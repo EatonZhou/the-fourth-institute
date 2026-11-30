@@ -61,7 +61,7 @@ def files(tmp_path, monkeypatch, permissions):
 
 @pytest.mark.parametrize("actor", ["alice", "bob", RESIDENT])
 def test_real_par_all_active_callers_and_all_address_forms(files, actor):
-    from management_common.instance_manifest import current_instance
+    from management_common.instance.manifest import current_instance
 
     url = "/api/uploads/" + HANDLE
     for address in [files.reference, url, "https://portal.example:443" + url,
@@ -90,7 +90,7 @@ def test_upload_preview_url_is_supplied_by_file_owner(files, name):
 
 
 def test_explicit_deployment_origin_alias_is_readable_but_other_sites_are_not(files, monkeypatch):
-    from management_common import site_config
+    from management_common.site import config as site_config
 
     monkeypatch.setattr(site_config, "read_site_config", lambda: {
         "deployment": {"auth": {"public_origin_aliases": ["https://192.0.2.25"]}}})
@@ -104,7 +104,7 @@ def test_explicit_deployment_origin_alias_is_readable_but_other_sites_are_not(fi
 @pytest.mark.parametrize("aliases", ["https://example.org", [None], ["https://example.org/path"],
                                      ["https://example.org?x=1"], ["https://example.org#x"]])
 def test_invalid_deployment_origin_aliases_fail_closed(files, monkeypatch, aliases):
-    from management_common import site_config
+    from management_common.site import config as site_config
 
     monkeypatch.setattr(site_config, "read_site_config", lambda: {
         "deployment": {"auth": {"public_origin_aliases": aliases}}})
@@ -113,7 +113,7 @@ def test_invalid_deployment_origin_aliases_fail_closed(files, monkeypatch, alias
 
 
 def test_public_origin_configuration_and_environment_override(files, monkeypatch):
-    from management_common import site_config
+    from management_common.site import config as site_config
 
     monkeypatch.setattr(site_config, "read_site_config", lambda: {
         "deployment": {"auth": {"public_origin": "https://configured.example"}}})
@@ -131,7 +131,7 @@ def test_public_origin_configuration_and_environment_override(files, monkeypatch
 
 @pytest.mark.parametrize("public_origin", [None, 42, []])
 def test_invalid_configured_public_origin_fails_closed(files, monkeypatch, public_origin):
-    from management_common import site_config
+    from management_common.site import config as site_config
 
     monkeypatch.setattr(site_config, "read_site_config", lambda: {
         "deployment": {"auth": {"public_origin": public_origin}}})
@@ -288,7 +288,7 @@ def test_unavailable_or_unsafe_uploads(files, tmp_path, state):
     elif state == "absent":
         (files.directory / "report.txt").unlink()
     elif state == "pending_cleanup":
-        from management_common.upload_retention import created, deleted
+        from management_common.upload.retention import created, deleted
         created(files.directory, upload_id=HANDLE, created_at="2026-11-04T00:00:00Z")
         deleted(files.directory)
     elif state == "bad_name":

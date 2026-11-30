@@ -17,8 +17,7 @@ def test_standalone_package_resolves_installed_paths_without_source_tree(tmp_pat
     build_package(Path(__file__).resolve().parents[2], package)
     result = subprocess.run(
         [sys.executable, '-I', '-B', '-c',
-         'import sys; sys.path.insert(0, sys.argv[1]); '
-         'from management_common.portal_paths import path; print(path("runtime"))', str(package)],
+         'import sys; sys.path.insert(0, sys.argv[1]); from management_common.portal.paths import path; print(path("runtime"))', str(package)],
         cwd=tmp_path, env={**os.environ, 'PORTAL_INSTANCE_ROOT': str(instance)},
         text=True, capture_output=True, timeout=20)
     assert result.returncode == 0, result.stderr

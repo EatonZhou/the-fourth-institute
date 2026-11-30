@@ -15,7 +15,7 @@ from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL
 from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
-from management_common.database_time import instant, decode_times
+from management_common.database.time import instant, decode_times
 
 
 STEP_TERMINAL = TERMINAL | {"skipped"}

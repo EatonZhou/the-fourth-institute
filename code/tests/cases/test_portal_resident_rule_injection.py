@@ -22,7 +22,7 @@ def test_shared_skill_directory_cannot_replace_core_rules(tmp_path):
 
 def test_system_rules_list_this_instance_area_locations():
     """系统规则列出本实例各区域的实际位置和区域写法的解析命令"""
-    from management_common.instance_manifest import AREAS, load
+    from management_common.instance.manifest import AREAS, load
 
     instance = load()
     content = portal_system_instructions("general").parts[0].content

@@ -10,8 +10,8 @@ from fnmatch import fnmatchcase
 from urllib.parse import quote
 
 from management_common.terminal_status import TERMINAL_STATUSES, canonical_status_spelling
-from management_common.provider_user_input import REQUEST_ITEM, RESULT_ITEM, validate_response
-from management_common.provider_subagent_runs import PROGRESS_METHOD, SubagentRuns
+from management_common.provider.user_input import REQUEST_ITEM, RESULT_ITEM, validate_response
+from management_common.provider.subagent_runs import PROGRESS_METHOD, SubagentRuns
 
 from .kimi_code_client import (KimiCodeClient, KimiCodeDetached, KimiCodeObservationLost,
                                KimiCodeTurnFailed, KimiCodeTurnResult, KimiCodeUnavailable,

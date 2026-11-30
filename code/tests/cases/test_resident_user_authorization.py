@@ -13,7 +13,7 @@ import json
 
 import pytest
 
-from management_common.principal import message_origin
+from management_common.principal.principal_core import message_origin
 from management_portal import permission_system
 from management_portal.execution import execution_inputs
 from management_portal.execution.agent_data_store import get_agent_data_store

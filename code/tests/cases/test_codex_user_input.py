@@ -15,7 +15,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_common.provider_user_input import content_part
+from management_common.provider.user_input import content_part
 from management_portal.execution.agent_data_projection import AgentDataProjector
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.execution.activity_redaction import redact_sensitive_mapping

@@ -18,7 +18,7 @@ from management_portal.test_framework.catalog import ROOT
 from management_portal.test_framework.dev_target import VerifiedDevTarget, resolve_unique_dev
 
 
-from management_common.site_config import read_site_config
+from management_common.site.config import read_site_config
 from management_portal.test_framework.paths import state_root
 from management_portal.test_framework.compatibility import test_actor
 
@@ -32,7 +32,7 @@ def executor_runtime_issue() -> str:
     if platform.system() == "Windows":
         try:
             import psutil  # noqa: F401 -- native durable process identities
-            from management_common import process_runtime  # noqa: F401
+            from management_common.process import runtime as process_runtime  # noqa: F401
         except ImportError:
             return "TAU 缺少 Windows 进程管理依赖；请运行 bootstrap_portal install tau。"
         return ""

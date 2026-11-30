@@ -3,7 +3,7 @@ from __future__ import annotations
 from management_common.canonical_json import canonical_json
 from pathlib import Path
 from management_common.backoff import delay_at
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 
 import copy
@@ -29,9 +29,9 @@ from .wall_documents import (
     index_file, frontmatter, point_markdown, public_point, read_source, read_resource_source_with_version, replace_point, write_source, metadata_comment, source_version,
     document_markdown, remove_index_reference, update_frontmatter, has_point_annotations,
 )
-from management_common.knowledge_metadata import validate_metaness
-from management_common.site_config import portal_project_ids
-from management_common.operation_errors import OperationError, failure_payload
+from management_common.knowledge.metadata import validate_metaness
+from management_common.site.config import portal_project_ids
+from management_common.operation.errors import OperationError, failure_payload
 
 LOG = logging.getLogger(__name__)
 PORTAL_ROOT = Path(os.getenv("WALL_PORTAL_ROOT", str(SOURCE_ROOT)))
@@ -140,7 +140,7 @@ def register(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     def put(data):
         if item["id"] in data["projects"]:
             return data["projects"][item["id"]]
-        from management_common.resource_lifecycle import record_allocation
+        from management_common.resource.lifecycle import record_allocation
         record_allocation(item['id'])
         data["projects"][item["id"]] = item
         return item
@@ -1231,7 +1231,7 @@ def release_test_fixtures(root: Path, manifest: dict[str, Any], actor: str, *, t
     for found in projects_found:
         try:
             scope = manifest.get('_resource_lifecycle_id')
-            from management_common.resource_lifecycle import LifecycleStore
+            from management_common.resource.lifecycle import LifecycleStore
             if not scope or not LifecycleStore().owns(scope, found['id']):
                 raise ValueError('WALL 工程缺少本轮创建归属，不能仅凭目录注销')
             key = found['id']

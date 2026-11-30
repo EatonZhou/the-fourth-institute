@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_portal import business_tasks
 from management_portal.home_report import digest, reauthorize
 from management_portal.media_tools import capabilities, stamp

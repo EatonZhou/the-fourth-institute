@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
-from management_common.database_time import instant, iso_time
+from management_common.database.time import instant, iso_time
 from . import graph_storage, lineage_state_domains, relation_work_storage
 
 

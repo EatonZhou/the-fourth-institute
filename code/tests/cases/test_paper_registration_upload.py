@@ -1,3 +1,6 @@
+"""
+:module: workflow.paper
+"""
 from __future__ import annotations
 
 import json
@@ -173,7 +176,7 @@ def test_register_consumes_uploaded_pdf_and_draft_metadata(tmp_path, subtests, i
             upload_id = "paper-upload-fedcba654321"
             draft_dir = store.root / "_incoming" / "registration-drafts" / upload_id
             draft_dir.mkdir(parents=True)
-            from management_common.directory_retention import RetentionStore
+            from management_common.directory.retention import RetentionStore
             retention = RetentionStore()
             retention.declare(draft_dir, category='unused_upload', owner_id=upload_id)
             (draft_dir / "paper.pdf").write_bytes(b"%PDF-1.7\nfixture paper")
@@ -220,7 +223,7 @@ def test_register_consumes_uploaded_pdf_and_draft_metadata(tmp_path, subtests, i
             assert paper["abstract"] == ("A paper uploaded directly." if author_value == "omitted" else "")
             assert paper["tags"] == (["architecture"] if author_value == "omitted" else [])
             assert paper["has_pdf"] is True
-            from management_common.directory_paths import cleanup_location
+            from management_common.directory.paths import cleanup_location
             with retention.database.read() as connection:
                 ownership = connection.execute(f'SELECT owner_id,category FROM {retention.table} WHERE location=%s',
                                                (cleanup_location(draft_dir),)).fetchone()

@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal import project_registry, project_rename, provider_session_relocation
 from management_portal.hatg import catalog
 from management_portal.project_rename import ProjectRename, RenameBlocked, Rewriter

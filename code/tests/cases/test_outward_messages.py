@@ -696,8 +696,8 @@ def test_only_a_familys_message_out_has_its_facade_send_a_members_uploads(delive
     :design: decision_44cf587c1721
     """
 
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
     from management_portal.society_service import resident_protocol
 
     monkeypatch.setattr("management_portal.resources.isa.upload_root", lambda: tmp_path / "uploads")

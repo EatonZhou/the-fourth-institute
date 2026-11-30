@@ -84,7 +84,7 @@ def test_effect_failure_keeps_committed_identity_and_retries_durably(deletion, m
 
 def test_failed_registration_rolls_back_nested_resources_and_receipt(deletion, monkeypatch):
     root, inv = deletion
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     from management_portal import project_registry
     from management_portal.resources.directory_registrations import is_deleted
     from management_portal.hatg.contracts import InstructionError
@@ -94,7 +94,7 @@ def test_failed_registration_rolls_back_nested_resources_and_receipt(deletion, m
         writer.put('repo', rid, {'id': rid, 'checkouts': [{'path': str(root / 'repo'), 'owner_id': rid}]})
     def fail(*args, **kwargs):
         raise OSError('queue unavailable')
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
     monkeypatch.setattr(DirectoryCleanupStore, 'enqueue', fail)
     with pytest.raises(InstructionError) as error:
         isa.delete_project(inv)

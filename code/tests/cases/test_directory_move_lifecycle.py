@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.directory_move_store import DirectoryMoveStore
+from management_common.directory.move_store import DirectoryMoveStore
 from management_portal.directory_move_owner import relocate_nested, repair_git_worktrees
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.cases.workspace_unregistration_test_support import workspace

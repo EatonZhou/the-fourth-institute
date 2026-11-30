@@ -69,7 +69,7 @@ def native(request, tmp_path, monkeypatch):
 
 
 def test_native_codex_lifecycle_uses_registered_service(native):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     units = native.units
     state = units.start_codex_instance("sample")
     instance = load(native.root)
@@ -101,7 +101,7 @@ def test_native_codex_lifecycle_uses_registered_service(native):
 
 
 def test_native_start_failure_rolls_back_new_registration(native, monkeypatch):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
 
     def fail(*names):
         raise RuntimeError("mock launch failed")

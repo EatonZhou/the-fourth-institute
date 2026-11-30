@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from typing import Any, Callable
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 
 from . import lineage_program_wire_queue
 from .domain_ports import failure_notification_port

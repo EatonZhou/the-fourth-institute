@@ -18,7 +18,7 @@ from tests.cases.permission_test_support import permissions, Fact
 @pytest.fixture(params=["workspace", "repo", "article"])
 def par_files(request, tmp_path, monkeypatch, permissions):
     """Real owners, access policy, PAR scheme and Kernel; no authorization doubles."""
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal import article_registry, resource_identity_backend
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.hatg.kernel import InstructionKernel
@@ -302,7 +302,7 @@ def test_formal_instruction_authorization_uses_object_identity(files, resource_i
 
 def test_kernel_executes_structured_read_with_normal_permission_slot(files, resource_isa):
     isa = resource_isa
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.hatg.kernel import InstructionKernel
 

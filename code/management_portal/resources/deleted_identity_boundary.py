@@ -1,5 +1,5 @@
 """Reject reuse of deleted resource identities at canonical write boundaries."""
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 
 def reject_deleted(connection, schema, resource_ids):

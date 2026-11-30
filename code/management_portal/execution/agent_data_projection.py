@@ -5,7 +5,7 @@ import threading
 from dataclasses import replace
 from typing import Any, Mapping
 
-from management_common.provider_subagent_runs import PROGRESS_METHOD as SUBAGENT_PROGRESS_METHOD
+from management_common.provider.subagent_runs import PROGRESS_METHOD as SUBAGENT_PROGRESS_METHOD
 
 from .agent_data_input_capture import InputCapture
 from .agent_data_output_capture import OutputCapture, event_created_at, event_turn_id, json_safe

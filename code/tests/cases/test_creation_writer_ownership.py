@@ -8,7 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 import pytest
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
 from management_portal.society_service import lineage_handoffs, lineage_handoff_execution, lineage_handoff_preparation
@@ -352,7 +352,7 @@ def test_unknown_preparing_handoff_cannot_execute_or_edit(lineage_store, tmp_pat
 
 
 # Closure regressions exercise real completed registration and runtime transactions.
-from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
 from management_portal.resources.creation import finish_deleted_creations, finish_scope_creations, finish_instance_creations
 from management_portal.resources.directory_registrations import unregister_identity
 
@@ -483,7 +483,7 @@ def test_completed_unknown_writer_cannot_clean_remaining_effects(tmp_path, monke
         stage = tmp_path / 'unknown-stage'
         stage.mkdir()
         (stage/'payload').write_text('unproven')
-        from management_common.directory_paths import cleanup_location
+        from management_common.directory.paths import cleanup_location
         row = read_row()
         row['artifacts'][0]['unproven_stages'] = [
             {'path': cleanup_location(stage), 'operation_id': KEY + ':unproven'}]

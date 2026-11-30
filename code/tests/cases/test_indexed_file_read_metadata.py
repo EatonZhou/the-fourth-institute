@@ -1,11 +1,14 @@
-"""Repo/Article ReadResource describes the same file whose bytes it returns."""
+"""Repo/Article ReadResource describes the same file whose bytes it returns.
+
+:module: platform.data
+"""
 from types import SimpleNamespace
 
 import pytest
 
 from management_portal.resources import indexed_content, isa
 from management_portal.resources.address import AddressParser
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 
 
 @pytest.mark.parametrize('name,kind', [('README.md', 'markdown'), ('main.tex', 'text')])

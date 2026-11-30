@@ -104,7 +104,7 @@ def resource_type(resource_id: str) -> str:
     match = _UNIFIED_ID.fullmatch(resource_id)
     if match:
         return match.group(1)
-    from management_common.resource_identity import get_resource_type_registry
+    from management_common.resource.identity import get_resource_type_registry
 
     try:
         return get_resource_type_registry().parse(resource_id).resource_type

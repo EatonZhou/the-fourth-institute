@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.instance_assets import reconcile
-from management_common.instance_manifest import load, validate
+from management_common.instance.assets import reconcile
+from management_common.instance.manifest import load, validate
 from scripts import instance_update as update
 from tests.cases.instance_test_support import write_instance
 

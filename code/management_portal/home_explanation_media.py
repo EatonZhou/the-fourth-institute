@@ -10,7 +10,7 @@ from __future__ import annotations
 from management_common.canonical_json import canonical_json_digest
 from contextlib import contextmanager
 from collections import OrderedDict
-from management_common.file_lock import lock_descriptor, try_lock_descriptor, unlock_descriptor
+from management_common.file.lock import lock_descriptor, try_lock_descriptor, unlock_descriptor
 import hashlib
 import json
 import logging
@@ -25,7 +25,7 @@ from urllib.parse import urlencode
 import uuid
 
 from management_common import secure_paths
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_portal.home_explanation_plan import validate
 from management_portal.home_explanation_render import render
 from management_portal import home_explanation_review as review

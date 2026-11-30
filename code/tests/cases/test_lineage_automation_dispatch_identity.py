@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.operation_identity import current_operation_identity, operation_identity_scope
-from management_common.principal import OperationIdentity, Principal
+from management_common.operation.identity import current_operation_identity, operation_identity_scope
+from management_common.principal.principal_core import OperationIdentity, Principal
 from management_portal.society_service import (
     lineage_automation_identity as automation,
     lineage_instruction_context as contexts,

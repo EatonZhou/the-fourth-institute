@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common import instance_services, tfi_windows_user_services as services
 from tests.cases.instance_test_support import write_instance
 

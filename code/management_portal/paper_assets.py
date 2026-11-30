@@ -8,8 +8,8 @@ import secrets
 import time
 from typing import Any
 
-from management_common.file_lock import lock_stream
-from management_common.process_observation import process_identity, process_is_alive
+from management_common.file.lock import lock_stream
+from management_common.process.observation import process_identity, process_is_alive
 from management_portal.paper_figures import extract_figures
 from management_portal.paper_records import _now
 from management_portal.paper_refs import extract_refs

@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from scripts import tfi_release_install as installer
 from tests.cases.instance_test_support import write_instance
 
@@ -78,7 +78,7 @@ def test_directory_initialization_from_raw_empty_database(monkeypatch, rollback)
     import os
     import uuid
     import psycopg
-    from management_common.portal_database import portal_database_url, _database_schema
+    from management_common.portal.database import portal_database_url, _database_schema
     from scripts.tfi_release_initialization import initialize_directory_dependencies
 
     from management_common.runtime_configuration import configuration

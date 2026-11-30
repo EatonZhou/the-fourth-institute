@@ -4,6 +4,9 @@ TFI_PATH_BOOTSTRAP_SOURCE may point at an isolated page_bootstrap.py candidate.
 TFI_PATH_CONSUMER_ROOT may point at the previously frozen native-path candidate.
 The paths come from the selected instance's manifest. No host configuration,
 database, network, browser, or model is used.
+
+
+:module: platform.core
 """
 import importlib.util
 import json
@@ -17,8 +20,8 @@ import pytest
 
 REPO = Path(os.environ.get('TFI_TEST_REPO', Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(REPO))
-from management_common import instance_manifest, site_config
-from management_common.instance_manifest import AREAS
+from management_common.instance import manifest as instance_manifest; from management_common.site import config as site_config
+from management_common.instance.manifest import AREAS
 from tests.cases.instance_test_support import select_instance, write_instance
 
 DOCUMENT = b'''<!doctype html><html><head><meta charset="utf-8">

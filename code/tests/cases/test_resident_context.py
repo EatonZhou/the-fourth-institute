@@ -31,7 +31,7 @@ import psycopg
 import pytest
 from psycopg import sql
 
-from management_common.portal_database import portal_database, portal_database_url
+from management_common.portal.database import portal_database, portal_database_url
 from management_portal.society_service.contracts import operation_contract
 from management_portal.society_service.resident_context import domain as discovery_domain
 from management_portal.society_service.resident_context.evidence import (

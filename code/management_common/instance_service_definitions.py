@@ -5,8 +5,8 @@ import importlib
 from pathlib import Path
 
 
-from management_common.instance_manifest import InstanceManifest
-from management_common.service_components import ORDER, component_dependencies, is_builtin
+from management_common.instance.manifest import InstanceManifest
+from management_common.service.components import ORDER, component_dependencies, is_builtin
 
 def components(instance: InstanceManifest) -> tuple[str, ...]:
     registered = instance.document['services']['components']

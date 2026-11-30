@@ -1,6 +1,9 @@
 """Graph edits can finish during preparation, but cannot race accepted input.
 
 :importance: P1
+
+
+:module: lineage.service
 """
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -9,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal.society_service import lineage_execution_authority as locks
 from management_portal.society_service import lineage_program_execution as owner
 from management_portal.society_service import lineage_primitives, resident_intake_admission as intake

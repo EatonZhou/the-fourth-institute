@@ -18,7 +18,7 @@ def link_inputs(resident_id: str, execution: Mapping[str, Any], *, connection: A
         if message and message != main_message:
             messages[message] = "member"
     at = str(execution.get("enqueued_at") or execution.get("started_at") or "")
-    from management_common.portal_database import _database_schema
+    from management_common.portal.database import _database_schema
     execution_inputs.attach_in(connection, identity, [{"message_id":message,"role":role,"accepted_at":at}
                                                      for message,role in messages.items()],
                                prefix='"' + _database_schema("agent") + '".')

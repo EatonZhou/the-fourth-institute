@@ -110,7 +110,7 @@ def test_publish_advances_release_and_records_one_healthy_publication(tmp_path, 
     import shutil
     import threading
 
-    from management_common import code_environment, portal_release_events
+    from management_common import code_environment; from management_common.portal import release_events as portal_release_events
     from management_portal import service_runtime
     from scripts import tfi_dev, tfi_development_runtime
     from tests.cases.instance_test_support import select_instance

@@ -1,8 +1,8 @@
 """Unregister Workspaces and bindings atomically with durable file cleanup."""
-from management_common.directory_cleanup_store import get_directory_cleanup_store
-from management_common.directory_paths import lexical_path, validate_removal
-from management_common.directory_retention import enqueue_directory_cleanup
-from management_common.instance_locations import located_path
+from management_common.directory.cleanup_store import get_directory_cleanup_store
+from management_common.directory.paths import lexical_path, validate_removal
+from management_common.directory.retention import enqueue_directory_cleanup
+from management_common.instance.locations import located_path
 from management_portal.resources.workspace_store import get_workspace_store, now
 
 

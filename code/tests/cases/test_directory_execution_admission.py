@@ -12,7 +12,7 @@ import shutil
 
 import pytest
 
-from management_common.directory_move_store import DirectoryMoveStore
+from management_common.directory.move_store import DirectoryMoveStore
 from management_portal.execution.contracts import ExecutionRequest
 from management_portal.execution.scheduler import Scheduler
 from management_portal.execution.service import ExecutionService

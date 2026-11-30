@@ -10,7 +10,7 @@ import subprocess
 
 import pytest
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_portal.service_runtime import component_command
 from tests.cases.instance_test_support import write_instance
 

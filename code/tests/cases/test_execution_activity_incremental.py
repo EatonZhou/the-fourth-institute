@@ -175,7 +175,7 @@ def test_activity_pruning_reaches_expired_files_beyond_old_batch_limit(activity_
 
 
 def _subagent(method: str, status: str, steps: int, *, end_id: str = "live", at: int = 0) -> dict:
-    from management_common.provider_subagent_runs import run_item
+    from management_common.provider.subagent_runs import run_item
 
     run = {"tool_use_id": "toolu_a", "description": "Survey", "status": status, "end_id": end_id,
            "items": [{"kind": "tool", "tool_name": "Bash", "input": {"command": f"step {n}"}} for n in range(steps)]}

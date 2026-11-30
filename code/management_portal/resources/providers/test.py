@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from management_common.test_source_paths import case_data_root
+
 import json
 from typing import TYPE_CHECKING, Any
 
-from management_common.site_config import portal_project_ids
+from management_common.site.config import portal_project_ids
 from management_portal.test_framework.catalog import ROOT, CatalogRepository
 
 from .common import canonical_record, canonical_resolution
@@ -62,7 +64,7 @@ def resolve_test_address(address: str, **_context: Any) -> dict[str, Any]:
             "content_kind": "json",
             "filename": f"{resource_id}.json",
             # The code that declares the case: its first test source or its JSON file.
-            "resolved_path": str(ROOT / case.implementations[0].source) if case.implementations else str(ROOT / "tests" / "cases"),
+            "resolved_path": str(ROOT / case.implementations[0].source) if case.implementations else str(case_data_root(ROOT)),
             "portal_url": portal_url_for_address(resource_id),
             "exists": True,
         }

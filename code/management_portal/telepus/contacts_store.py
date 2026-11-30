@@ -7,7 +7,7 @@ the table lives in the bridge's schema (``telepus``); the Portal Web side
 never touches the bridge's other tables.
 """
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 from functools import lru_cache

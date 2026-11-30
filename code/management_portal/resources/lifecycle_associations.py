@@ -1,8 +1,8 @@
 """Resource-owned proof for correcting a lazy persistent-root association."""
 from pathlib import Path
 
-from management_common.directory_paths import location_key
-from management_common.resource_lifecycle import LifecycleStore
+from management_common.directory.paths import location_key
+from management_common.resource.lifecycle import LifecycleStore
 from management_portal import project_registry
 from .registry_store import get_registry_store
 from .workspace_store import get_workspace_store

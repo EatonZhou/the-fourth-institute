@@ -15,7 +15,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 
 from management_portal.society_service import coordinator
 from management_portal.society_service import lineage_definition_merge as merge

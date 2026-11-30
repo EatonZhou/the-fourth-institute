@@ -4,8 +4,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 
 from management_common.async_questions import answered_set
-from management_common.operation_identity import operation_identity_scope
-from management_common.principal import OperationIdentity
+from management_common.operation.identity import operation_identity_scope
+from management_common.principal.principal_core import OperationIdentity
 from management_common.resident_handoff_cards import selected_card
 from management_portal.hatg.contracts import InstructionError
 

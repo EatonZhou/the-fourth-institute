@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal.execution import harness_isa_tool
 from management_portal.execution.harness import tool_call_scope
 from management_portal.hatg import kernel as kernel_module

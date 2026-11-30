@@ -15,7 +15,7 @@ from unittest.mock import Mock
 import pytest
 
 from knowledge_board_lan import knowledge_backend as backend, knowledge_source, knowledge_versions
-from management_common.execution_association import execution_scope
+from management_common.execution.association import execution_scope
 from management_portal.resources.content_changes import ContentChangeStore
 from management_portal.resources.errors import ResourceVersionConflict
 from management_portal.resources.providers import knowledge

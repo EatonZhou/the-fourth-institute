@@ -21,7 +21,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from management_common.portal_database import _database_schema, portal_database_url
+from management_common.portal.database import _database_schema, portal_database_url
 from management_portal.resources.config import resource_database_schema
 from .sanitize import scrub
 
@@ -207,7 +207,7 @@ class DatabaseSnapshot:
         return list(self._source_identity_names)
 
     def installation_site_config(self):
-        from management_common.site_config import read_site_config
+        from management_common.site.config import read_site_config
         from .native_switches import minimal_site_config
         return minimal_site_config(read_site_config())
 
@@ -395,7 +395,7 @@ class DatabaseSnapshot:
 
     def dump(self, selected, *, mappings=(), frozen_history=()):
         """Schema and content use the same read-only exported PostgreSQL snapshot."""
-        from management_common.postgres_configuration import postgres_settings
+        from management_common.postgres.configuration import postgres_settings
         settings = postgres_settings()
         binary = shutil.which("pg_dump")
         if not binary:

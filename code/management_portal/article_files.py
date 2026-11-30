@@ -223,7 +223,7 @@ def write_article_file(
         fd, temporary_name = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
         try:
             with os.fdopen(fd, "wb") as stream:
-                from management_common.file_permissions import prepare_atomic_permissions
+                from management_common.file.permissions import prepare_atomic_permissions
                 prepare_atomic_permissions(Path(temporary_name), target, mode)
                 stream.write(encoded)
                 stream.flush()

@@ -1,6 +1,6 @@
 """Search fields owned by the search domain; results and options have bounded containers."""
 from psycopg.types.json import Jsonb
-from management_common.database_time import instant, epoch_seconds
+from management_common.database.time import instant, epoch_seconds
 
 TEXT = ("surface", "created_by", "status", "search_kind", "execution_contract", "query",
         "step", "error", "notes", "query_interpretation", "message_id", "project")

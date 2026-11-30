@@ -6,7 +6,7 @@ from copy import deepcopy
 
 import pytest
 
-from management_common.principal import message_origin, validate_message_origin
+from management_common.principal.principal_core import message_origin, validate_message_origin
 from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError
 from management_portal.society_service import resident_input_queue_domain, resident_message_contract, resident_prompt_domain
 from management_portal.telepus.portal_client import PortalClient

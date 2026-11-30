@@ -9,13 +9,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common import directory_paths as paths
-from management_common import directory_retention as retention
-from management_common.instance_manifest import AREAS
+from management_common.directory import paths as paths
+from management_common.directory import retention as retention
+from management_common.instance.manifest import AREAS
 
 
 def seed(store, connection, locations):
-    from management_common.directory_dependencies import prepare_write
+    from management_common.directory.dependencies import prepare_write
     prepare_write(connection)
     connection.execute(
         f"INSERT INTO {store.table} (location,owner_id,category,created_at,last_access,bytes) "

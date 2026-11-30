@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 
 from management_common.async_questions import question_answer_id, question_message_parts
-from management_common.principal import mailbox_origin, message_origin
+from management_common.principal.principal_core import mailbox_origin, message_origin
 from management_portal import permission_system
 from management_portal.society_service import (
     family_facade, resident_access, resident_conversation_records, resident_conversation_stream,
@@ -23,7 +23,7 @@ CARD = '检查继续。\n```portal-question\n{"title":"选择测试范围？","o
 
 
 def test_question_batch_keeps_holder_identity_and_answer_slots(resident_record, allowed, monkeypatch):
-    from management_common.postgres_database import PostgresConnection
+    from management_common.postgres.database import PostgresConnection
     _register_test_member(resident_record, 'synthetic worker')
     repo = resident_conversation_stream.get_repository()
     holders = [resident_record['resident_id'], MEMBER]
@@ -61,7 +61,7 @@ def test_batch_question_states_preserve_answer_close_and_missing(resident_record
 
 
 def test_pending_batches_queries_and_rechecks_permissions_next_call(resident_record, allowed, monkeypatch):
-    from management_common.postgres_database import PostgresConnection
+    from management_common.postgres.database import PostgresConnection
     resident = resident_record['resident_id']
     repo = resident_conversation_stream.get_repository()
     for _ in range(50):

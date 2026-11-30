@@ -16,8 +16,8 @@ from typing import Any
 
 from .transport import ExecutionServiceClient
 
-from management_common.instance_manifest import load
-from management_common import loaded_modules, process_runtime
+from management_common.instance.manifest import load
+from management_common import loaded_modules; from management_common.process import runtime as process_runtime
 from management_portal.shared_state import atomic_replace_json
 
 
@@ -67,7 +67,7 @@ class ExecutionWorkerManager:
         self.rpc_source_paths = (
             self.source_root / "management_portal/execution/transport.py",
             self.source_root / "management_common/rpc_auth.py",
-            self.source_root / "management_common/instance_manifest.py",
+            self.source_root / 'management_common/instance/manifest.py',
             self.source_root / "scripts/tfi_release_install.py",
         )
         self.loaded_rpc_source_digests = {

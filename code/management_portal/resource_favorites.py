@@ -1,5 +1,5 @@
 """Personal resource bookmarks backed by the presentation store, never grants."""
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 from management_portal import presentation_store
 from management_portal.resources.address import AddressParser
 

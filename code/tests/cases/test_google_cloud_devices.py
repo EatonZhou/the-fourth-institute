@@ -8,7 +8,7 @@ import pytest
 @pytest.fixture(autouse=True)
 def manifest_programs(monkeypatch):
     instance = SimpleNamespace(document={"dependencies": {"colab_cli": "/opt/colab", "rclone": "/opt/rclone", "drive_archive": "/opt/archive"}}, resolve=Path, site_settings=lambda: {})
-    monkeypatch.setattr("management_common.instance_manifest.load", lambda: instance)
+    monkeypatch.setattr('management_common.instance.manifest.load', lambda: instance)
 
 
 from management_portal import google_cloud_devices

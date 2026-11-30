@@ -28,7 +28,7 @@ CATALOG = Path(__file__).resolve().parents[2] / 'config/release-native-dependenc
 class WindowsManifestTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'nt', 'Native Windows ACL inheritance')
     def test_extracted_tools_grant_actual_user_not_only_elevated_default_owner(self):
-        from management_common.file_permissions import _WindowsSecurity, assert_private_file
+        from management_common.file.permissions import _WindowsSecurity, assert_private_file
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory) / 'tools.zip'
             with zipfile.ZipFile(archive, 'w') as out:

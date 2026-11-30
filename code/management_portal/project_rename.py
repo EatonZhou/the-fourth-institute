@@ -5,7 +5,7 @@ cleanup, then reconciles Provider cwd and Git worktrees. Cross-filesystem copies
 first terminate affected executions. User-authored text is not a path registry.
 """
 from __future__ import annotations
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 import hashlib
 import fnmatch
@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from management_common.portal_database import _database_schema, portal_database
+from management_common.portal.database import _database_schema, portal_database
 from management_portal import permission_system, project_registry
 
 LOGGER = logging.getLogger(__name__)
@@ -290,7 +290,7 @@ def rewrite_database(change: ProjectRename, rewriter: Rewriter, *, apply: bool, 
     database = portal_database(schema="lineage")
     with (database.transaction() if apply else database.snapshot()) as connection:
         if apply:
-            from management_common.directory_dependencies import prepare_write
+            from management_common.directory.dependencies import prepare_write
             prepare_write(connection)
             connection.execute("SET LOCAL lock_timeout = '60s'")
         schemas = _portal_schemas(connection)
@@ -361,7 +361,7 @@ def rewrite_database(change: ProjectRename, rewriter: Rewriter, *, apply: bool, 
                         refresh_directory_dependency(connection, values['collection'], values['document_id'],
                                                      json.loads(values['document_json']))
                     elif (name, table) == ('directory_retention', 'artifacts'):
-                        from management_common.directory_retention import refresh_artifact
+                        from management_common.directory.retention import refresh_artifact
                         refresh_artifact(connection, values['location'])
                 if name == "resource_registry" and table == "registry_documents":
                     registry_rows.setdefault(schema, {}).setdefault(values["collection"], set()).add(values["document_id"])
@@ -381,7 +381,7 @@ def rewrite_database(change: ProjectRename, rewriter: Rewriter, *, apply: bool, 
             from management_portal.directory_move_owner import relocate_nested
             relocate_nested(connection, change.old_root, change.new_root)
         if change.moves and change.renames_id and apply:
-            from management_common.instance_locations import stored_location
+            from management_common.instance.locations import stored_location
             from management_portal.resources.registry_store import get_registry_store
             with get_registry_store().writer(project_registry.COLLECTION, connection=connection) as writer:
                 document = writer.get(project_registry.COLLECTION, project_registry.DOCUMENT_ID)
@@ -596,7 +596,7 @@ def rename_project(
         if blockers:
             raise RenameBlocked("Project 目录被 Portal 之外的挂载或服务使用，先迁移它们再改名", blockers=blockers)
         with control.move_scope(resident_ids) as terminate:
-            from management_common.directory_move_store import DirectoryMoveStore
+            from management_common.directory.move_store import DirectoryMoveStore
             record = project_registry.project(project_id)
             directory = (record or {}).get('directory')
             if record is None or record.get('id') != change.old_id or directory != {'owner_id': change.old_id}:

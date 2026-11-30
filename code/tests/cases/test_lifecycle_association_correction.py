@@ -8,8 +8,8 @@ from threading import Event, Thread
 
 import pytest
 
-from management_common.resource_identity import get_resource_type_registry
-from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope, record_allocation
+from management_common.resource.identity import get_resource_type_registry
+from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope, record_allocation
 from management_portal import project_registry
 from management_portal.resources import lifecycle_associations
 from management_portal.resources.registry_store import get_registry_store

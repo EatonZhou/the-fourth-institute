@@ -6,7 +6,7 @@ import logging
 import traceback
 from typing import Any, cast
 
-from management_common.operation_errors import OperationError, failure_payload
+from management_common.operation.errors import OperationError, failure_payload
 
 
 _STATUS_CODES = {
@@ -74,7 +74,7 @@ def exception_http_error(error: Exception) -> tuple[int, dict[str, Any]]:
 def instruction_error_payload(error: object) -> dict:
     """JSON body for an operation or instruction failure: message plus its stable code and details."""
 
-    from management_common.operation_errors import failure_payload
+    from management_common.operation.errors import failure_payload
 
     failure = failure_payload(error)
     return {"error": failure.pop("message"), **failure}

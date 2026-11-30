@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from management_common.clock import utc_now_iso_millis as execution_timestamp
 from management_common.terminal_status import TERMINAL_STATUSES
-from management_common.principal import OperationIdentity, actor_principal, execution_identity
+from management_common.principal.principal_core import OperationIdentity, actor_principal, execution_identity
 
 
 EXECUTION_ID_RE = re.compile(r"^execution-[0-9a-f]{24}$")
@@ -566,7 +566,7 @@ class ExecutionInputControl:
                 if not str(item.get("url") or "").strip():
                     raise ValueError("execution input control image url is empty")
             elif item_type == "user_input_response":
-                from management_common.provider_user_input import validate_response
+                from management_common.provider.user_input import validate_response
 
                 if len(self.input) != 1 or not self.expected_turn_id:
                     raise ValueError("user input response must target exactly one active turn")

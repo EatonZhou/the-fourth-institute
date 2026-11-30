@@ -1,12 +1,15 @@
 """Figure commit promotion maintains directory dependencies in the same TX.
 
 :design: decision_4aa13bc21e8e
+
+
+:module: workflow.paper
 """
 import pytest
 
-from management_common import directory_dependencies as deps
-from management_common.directory_paths import cleanup_location
-from management_common.directory_retention import RetentionStore
+from management_common.directory import dependencies as deps
+from management_common.directory.paths import cleanup_location
+from management_common.directory.retention import RetentionStore
 from management_portal import paper_figures
 from management_portal.resources.directory_identity_lifecycle import migrate_dependencies
 from management_portal.resources.registry_store import get_registry_store
@@ -57,7 +60,7 @@ def test_figure_commit_promotion_keeps_dependency_index_ready(tmp_path, with_out
 def test_figure_commit_refresh_failure_rolls_back_promotion(tmp_path, monkeypatch):
     store, paper, generation = prepared_generation(tmp_path)
     before = snapshot(store, generation)
-    from management_common import directory_retention
+    from management_common.directory import retention as directory_retention
     refresh = directory_retention.refresh_artifact
 
     def fail_after_refresh(*args, **kwargs):

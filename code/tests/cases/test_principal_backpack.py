@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 from management_portal.principal_backpack import PrincipalBackpack
 
 

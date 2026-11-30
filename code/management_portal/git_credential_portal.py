@@ -11,7 +11,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from management_common.product_environment import read_product_env
-from management_common import file_permissions
+from management_common.file import permissions as file_permissions
 
 
 def _request() -> dict[str, str]:

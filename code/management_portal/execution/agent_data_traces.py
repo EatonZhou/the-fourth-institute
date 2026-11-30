@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from management_common.database_time import decode_times, iso_time
+from management_common.database.time import decode_times, iso_time
 
 from .agent_data_segments import existing_segment_ids, read_segments
 from .agent_data_store import in_batches, new_identifier, utc_now

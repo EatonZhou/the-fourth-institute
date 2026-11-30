@@ -122,7 +122,7 @@ def test_experiment_unregister_queues_owned_directory(
     service, project_root = experiment_service
     created = service.register("experiment", {"project_id": "OSForAgent", "title": "Deletion path"}, actor="resident_aaaaaaaaaaaa")
     result = experiment.unregister_experiment(created["resource_id"])
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     assert result['cleanup_ids']
     assert list(project_root.glob('knowledge_base/experiment/*/experiment.md'))
     assert not list(experiment._documents())
@@ -237,7 +237,7 @@ def test_experiment_registration_is_idempotent_and_updatable(
         resource_type="experiment",
     )
     assert deleted["deleted"] is True
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     assert deleted['cleanup_ids']
     assert documents[0].exists()
     get_directory_cleanup_store().run_pending()

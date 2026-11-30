@@ -6,7 +6,7 @@ Native SDK names and permission switches never belong in that envelope.
 
 from management_portal.execution.account_selection_contract import QUOTA_SETTINGS
 from dataclasses import replace
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from pathlib import Path
 import hashlib
 import os

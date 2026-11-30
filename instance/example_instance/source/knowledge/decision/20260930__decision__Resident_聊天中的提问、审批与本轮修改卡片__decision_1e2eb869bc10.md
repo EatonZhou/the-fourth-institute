@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 32
+  number: 34
   created_at: "2026-09-30T11:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-26T16:30:33Z"
+  updated_at: "2026-11-30T04:24:24Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -20,7 +20,7 @@ links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/codex_app_server_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/provider_turn_artifacts.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/provider/turn_artifacts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_execution_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/event_projection.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/codex_turn_run.py
@@ -118,7 +118,7 @@ Resident 工作时，除了用文字回复，还会遇到需要用户参与或�
 - **卡片标题按实际内容显示：“本轮计划”、“本轮修改”或“本轮计划与修改”。** 计划、说明和 Diff 都为空时不生成卡片。最后一份 Diff 为空时，它覆盖之前的 Diff。卡片只展示 Codex 提供的 Diff；Resident 通过 shell 或脚本写的文件可能不在其中。
 - **Claude、Kimi、DSH 没有原生的计划和 Diff 通知，它们的“本轮修改”由这一轮成功的文件工具调用生成。** 这些工具是 Claude Code 的 Edit/Write、Kimi Code 的 Edit/Write 和 DSH 的 edit/write。Portal 在一轮中记下这些调用的参数，在这一轮的 `turn/completed` 之前生成同样的 `native_turn` 内容，标记 `diff_source=tool_calls`，因此卡片、文件选择器、Preview 和审查都与 Codex 相同。Diff 按文件分块，同一文件的多次调用按调用顺序排列，相对路径按这一轮的工作目录展开。Edit 只提供被替换的片段，hunk 的行号从片段第一行起算，标注“Edit（行号从被替换片段起算）”；Write 只提供写入的内容，hunk 只列出写入的全文，标注“写入全文（写入前的内容未记录）”或“追加到文件末尾”。失败的调用、通过 shell 或脚本写的文件、子 agent 的修改都不在其中；这一轮中途由另一个 Worker 接手时，只包含接手后看到的调用。这一轮没有成功的文件工具调用时不生成卡片。
 - **Diff 默认折叠，展开后用只读代码查看器显示。** 删除行用红色文字和底色，新增行用绿色，同时保留 `-`、`+` 符号；文件头和 hunk 标记单独区分，深浅主题都可读。短 Diff 按内容定高，长 Diff 在限定高度内滚动。
-- **多文件 Diff 上方有文件选择器，默认“全部修改”。** 文件边界和名称从保存的 Diff 中解析，支持带引号或转义的中文和空格路径、重命名、删除和二进制文件；无法识别边界时只显示完整 Diff。选择单个文件只切换显示内容，折叠再展开保留选择。
+- **多文件 Diff 上方有文件选择器，默认“全部修改”。** 文件范围和名称从保存的 Diff 中解析，支持带引号或转义的中文和空格路径、重命名、删除和二进制文件；无法识别边界时只显示完整 Diff。选择单个文件只切换显示内容，折叠再展开保留选择。
 - **“在 Preview 中打开当前文件”打开的是文件现在的内容。** 选中单个文件时可用；重命名的文件打开新路径，已删除的文件不可用。文件不存在或无权读取时，Preview 显示错误。
 - **“审查这些修改”把审查排进 Resident 的正常队列，所有 Provider 都可以审查。** 执行时核对来源 Segment 属于这个 Resident，然后审查保存的完整 Diff，范围不随文件选择器缩小。Codex 用 `review/start` 审查；Claude、Kimi、DSH 没有原生审查模式，Portal 把同一份审查说明和完整 Diff 附在这条审查消息之后，作为普通一轮交给 Resident。由工具调用生成的 Diff，审查说明会写明它的行号从被替换片段起算、Write 只有写入后的内容。审查说明会提醒：共享工作目录可能已被他人改动，不能把他人的改动算作这一轮。Diff 超过展示上限时标记为截断，并禁用审查。这条审查消息只带被审查的那一轮（`turn_review` 分段），聊天中以发起人的名义显示为“请审查这一轮的修改”；Portal 给 agent 的说明文字不作为正文显示。
 

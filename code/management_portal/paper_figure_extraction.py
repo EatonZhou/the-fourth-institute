@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageDraw
 
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 from management_portal.paper_pdf import _poppler_command
 from management_portal.paper_records import _now
 

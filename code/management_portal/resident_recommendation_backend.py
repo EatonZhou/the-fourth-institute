@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from management_common.instance_locations import current_instance
+from management_common.instance.locations import current_instance
 
 from .resident_discovery_client import ResidentDiscoveryClient, ResidentDiscoveryUnavailable
 from .society_service import get_society_service, resident_media_domain

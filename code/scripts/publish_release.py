@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import subprocess
 import sys
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from scripts.portal_operations import script_context
 
 

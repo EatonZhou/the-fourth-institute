@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-15'
 version:
-  number: 36
+  number: 38
   created_at: "2026-10-15"
   created_by:
     user: "weihao"
     agent: "resident_e8b66d1ae69d"
-  updated_at: "2026-11-28T19:28:30Z"
+  updated_at: "2026-11-30T04:24:22Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 7
 metaness: 3
 ai_generated: false
@@ -222,7 +222,7 @@ Design 文档本身不是模块，也不是协议，它描述某个模块或协�
 站点配置 `deployment.development_projection` 登记本站 Portal 自身开发的位置，代码不写死某个站点的仓库或 Project：
 
 - `repo_id` 与 `code_directory` 指出 Portal 代码所在的登记仓库及仓库内目录。`development_projection.portal_source()` 据此把代码相对路径换成 `(repo_id, 仓库内目录)`，开发投影与研究工作台（`research_apps/definition.py`）的应用定义都经它生成。
-- `project_ids` 是 Portal 开发所属的 Project，由 `management_common.site_config.portal_project_ids()` 读取。开发投影工作台、Portal 自身 Test 资源记录与索引的 `project_ids`、WALL 内置 Portal 工程的 `project_id`（取第一项）都使用它；未登记时为空，没有隐含的默认 Project。
+- `project_ids` 是 Portal 开发所属的 Project，由 `management_common.site.config.portal_project_ids()` 读取。开发投影工作台、Portal 自身 Test 资源记录与索引的 `project_ids`、WALL 内置 Portal 工程的 `project_id`（取第一项）都使用它；未登记时为空，没有隐含的默认 Project。
 
 ### 架构检查的本站开关与发行映射
 
@@ -252,7 +252,7 @@ Portal 管理中的架构检查开关控制本站配置的 RunScript Effect。�
 | 总门面 | 接收对话和反馈，按 Family 路由规则交给各局部 Family 或直属成员；steward 在职责缺口出现时新增成员 |
 | 汇报成员（直属） | 按时整理阶段汇报 |
 | 开发团队（局部 Family） | 架构成员：设计和维护模块地图，处理核对偏离，向用户讲解架构与协议；演化成员：提出和维护演化方向；Portal 开发成员：承接 Portal 功能开发与缺陷修复。模块地图、演化图的起草事件与架构核对流程在这个 Family 内 |
-| 测试团队（局部 Family） | 测试成员：测试目录、选测、发布门禁、失败分类，统一调度回归和 TAU；回归执行成员：执行回归基线、复现失败、维护测试基础设施；TAU 模块执行成员：每个功能模块一名，按 TAU 协议从真实入口完成本模块用户任务（decision_c953eab654cd）。回归基线流程和各 TAU 模块验收流程在这个 Family 内 |
+| 测试团队（局部 Family） | 测试成员：测试目录、选测、发布检查、失败分类，统一调度回归和 TAU；回归执行成员：执行回归基线、复现失败、维护测试基础设施；TAU 模块执行成员：每个功能模块一名，按 TAU 协议从真实入口完成本模块用户任务（decision_c953eab654cd）。回归基线流程和各 TAU 模块验收流程在这个 Family 内 |
 | 投影前端团队（局部 Family） | 负责人、交互设计、宿主与 SDK 平台（含投影应用包）、各功能区可视化工程和体验验收；负责投影协议宿主能力和本工作台三个功能区的设计、实现与维护 |
 
 团队的角色、成员自足（`resident.md` 与具名工作项）、并行派生、标准事件和创建原则遵循通用模板 decision_78134209e5c9。

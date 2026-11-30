@@ -1,5 +1,8 @@
-"""Exported actor identifiers obey native Principal syntax; labels stay labels."""
-from management_common.principal import Principal, message_origin, validate_message_origin
+"""Exported actor identifiers obey native Principal syntax; labels stay labels.
+
+:module: platform.core
+"""
+from management_common.principal.principal_core import Principal, message_origin, validate_message_origin
 from management_portal.distribution.sanitize import ANONYMOUS_LABEL, ANONYMOUS_USER_ID, scrub
 
 
@@ -45,7 +48,7 @@ def test_legacy_export_repair_is_structural_and_idempotent():
 
 
 def test_collapsed_human_recipient_set_remains_native_valid_without_dropping_messages():
-    from management_common.principal import message_recipients
+    from management_common.principal.principal_core import message_recipients
     recipients = [{'kind': 'user', 'id': 'human-one'}, {'kind': 'resident', 'id': 'resident_111111111111'},
                   {'kind': 'user', 'id': 'human-two'}]
     messages = [{'message_id': str(i), 'recipients': recipients, 'content_parts': [{'type': 'text', 'text': 'human-one human-two'}]} for i in range(2)]

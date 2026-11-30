@@ -171,7 +171,7 @@ def absent_services_fail_at_once(isolate_portal_databases, request, monkeypatch)
     del isolate_portal_databases  # set up first, so it is torn down after monkeypatch
     if request.node.get_closest_marker("service_restart_wait"):
         return
-    from management_common import service_socket, service_rpc
+    from management_common.service import socket as service_socket; from management_common import service_rpc
     from management_portal.hatg import socket_rpc
 
     original = service_socket.connect_service

@@ -145,7 +145,7 @@ def test_incomplete_registered_instance_is_retired_before_creating_again(tmp_pat
 def test_area_copy_reports_progress_and_maps_only_the_code_root(tmp_path, capsys):
     _, manifest = archive(tmp_path)
     bundle = launcher.unpack_engineering(tmp_path).parent
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     instance = load(write_instance(tmp_path / 'instance'))
     code = tmp_path / '代码 目录/code'
     installer.copy_area_content(manifest, bundle, instance, installer.directory_replacements(manifest, code))

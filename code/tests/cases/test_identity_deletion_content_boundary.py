@@ -5,8 +5,8 @@ Registry and retention owners remain real; no live instance is used.
 
 :module: platform.core
 """
-from management_common.directory_cleanup_store import get_directory_cleanup_store
-from management_common.directory_retention import RetentionStore
+from management_common.directory.cleanup_store import get_directory_cleanup_store
+from management_common.directory.retention import RetentionStore
 from management_portal.portal_access_control import PortalAccessStore
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.society_service import resident_catalog, resident_workspace_deletion

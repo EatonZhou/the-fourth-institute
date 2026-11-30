@@ -4,7 +4,7 @@
 """
 import pytest
 
-from management_common import directory_dependencies as deps
+from management_common.directory import dependencies as deps
 from management_portal.resources import directory_registrations
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.society_service import resident_workspace_domain

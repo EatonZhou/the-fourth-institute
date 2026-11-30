@@ -167,7 +167,7 @@ def test_instance_job_is_stopped_only_when_it_selects_the_same_instance(output, 
 
 
 def test_registered_units_include_the_instance_job(tmp_path, monkeypatch):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from tests.cases.instance_test_support import write_instance
     root = write_instance(tmp_path / "instance")
     seen = {}

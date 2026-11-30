@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_common.latex.diagnostics import parse_latex_diagnostics
 from management_portal import article_build_store
 from management_portal.resources import get_resource_service
@@ -46,8 +46,8 @@ def compiled_article_pdf(
     path = article_build_pdf_path(article_id, build_root=build_root)
     if not path.is_file():
         raise FileNotFoundError(article_id)
-    from management_common.file_retention import cache_file
-    from management_common.directory_cleanup_store import DirectoryPendingCleanup
+    from management_common.file.retention import cache_file
+    from management_common.directory.cleanup_store import DirectoryPendingCleanup
     try:
         with cache_file(path, group='article', owner_id=article_id):
             return path

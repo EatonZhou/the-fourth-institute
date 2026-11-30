@@ -1,8 +1,8 @@
 from __future__ import annotations
 from management_common.product_environment import read_product_env
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
-from management_common.file_lock import try_lock_descriptor
+from management_common.file.lock import try_lock_descriptor
 import logging
 import threading
 import time

@@ -1,6 +1,6 @@
 from __future__ import annotations
 from management_common.clock import utc_now as _default_clock
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 
 
 import json
@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal.backup_lineage import (
     BACKUP_OPERATIONS, VERIFICATION_OPERATIONS, BackupLineage, lineage_id, restore_guide,
 )

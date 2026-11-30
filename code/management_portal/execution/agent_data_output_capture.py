@@ -261,12 +261,12 @@ class OutputCapture:
         created_at: str,
     ) -> None:
         """Record a native user input, turn artifacts or subagent run card, once."""
-        from management_common.provider_user_input import content_part
+        from management_common.provider.user_input import content_part
 
         if item.get("type") == "turnArtifacts":
-            from management_common.provider_turn_artifacts import content_part
+            from management_common.provider.turn_artifacts import content_part
         if item.get("type") == "subagentRun":
-            from management_common.provider_subagent_runs import content_part
+            from management_common.provider.subagent_runs import content_part
 
         part = content_part(dict(item), execution_id)
         segment_id = part["segment_id"]

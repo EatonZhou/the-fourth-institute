@@ -22,7 +22,7 @@ def test_program_roots_come_from_all_manifest_deployments():
 
 @pytest.mark.parametrize('relative',['code','dependencies/sdk'])
 def test_retirement_preserves_program_dependency_and_old_pending_cleanup(workspace,monkeypatch,relative):
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     program=workspace.root.with_name('installed-program')
     target=program/relative
     target.mkdir(parents=True)

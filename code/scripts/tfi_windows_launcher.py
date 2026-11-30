@@ -45,7 +45,7 @@ def platform_instances(platform):
     An unreadable registration fails closed: it could belong to this platform.
     """
     from management_common import host_instances
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     code = (Path(platform) / "code").resolve()
     result = []
     for root in host_instances.read_registry().values():
@@ -245,7 +245,7 @@ def invitation_url(text):
 @contextmanager
 def launcher_lock(platform, *, system="windows"):
     """One desktop owner; uninstall must wait until that owner closes."""
-    from management_common.file_lock import try_lock_descriptor, unlock_descriptor
+    from management_common.file.lock import try_lock_descriptor, unlock_descriptor
     path = platform / ".build" / system / "launcher.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as stream:

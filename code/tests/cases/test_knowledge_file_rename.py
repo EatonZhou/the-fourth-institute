@@ -11,7 +11,7 @@ import pytest
 from knowledge_board_lan import knowledge_source as source
 from management_portal.resources import knowledge_move as move
 from management_portal.resources.directory_registrations import directory_writer, locations
-from management_common.instance_locations import stored_location
+from management_common.instance.locations import stored_location
 from management_portal.resources.errors import ResourceVersionConflict
 from tests.cases.knowledge_file_create_test_support import file_service  # noqa: F401
 from tests.cases.knowledge_move_action_test_support import move_service, ACTOR  # noqa: F401

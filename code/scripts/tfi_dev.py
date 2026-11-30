@@ -14,7 +14,7 @@ import sys
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 
 REMOTE = "origin"
 CODE_DIRECTORY = "code"
@@ -52,7 +52,7 @@ def branch(root, expected):
 @contextmanager
 def lock(root):
     # Both worktrees share this lock; never silently retry a concurrent publisher.
-    from management_common.file_lock import try_lock_descriptor, unlock_descriptor
+    from management_common.file.lock import try_lock_descriptor, unlock_descriptor
 
     common = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     path = common / "tfi-development.lock"

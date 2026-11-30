@@ -15,7 +15,7 @@ import re
 
 import pytest
 
-from management_common.directory_cleanup_store import DirectoryCleanupStore
+from management_common.directory.cleanup_store import DirectoryCleanupStore
 from management_portal import permission_system
 from management_portal.resources import article_restore_preview as preview
 from management_portal.resources.registration import ResourceRegistrationStore
@@ -31,7 +31,7 @@ def run(world, **changes):
 
 
 def test_missing_ledger_keeps_tool_facts_without_any_business_write(world, monkeypatch):
-    from management_common.postgres_database import PostgresConnection
+    from management_common.postgres.database import PostgresConnection
     original = PostgresConnection.execute
     observed = []
     def only_read(self, query, *a, **kw):
@@ -218,7 +218,7 @@ def test_target_symlink_occupancy_and_late_permission_revocation(world):
 
 
 def test_owner_missing_tables_do_not_initialize_or_report_clear(tmp_path):
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.resources.registry_store import RegistryStore
     registry = RegistryStore()
     registry.database = portal_database(schema='absent_preview_registry')
@@ -243,7 +243,7 @@ def test_owner_partial_schema_and_pending_cleanup_do_not_imply_restorable(world)
     assert not observation['cleanup_terminal'] and not observation['clear']
     assert observation['overlapping_pending'] == 1
     # Existing schema missing one required table stays untouched by observation.
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     queue = DirectoryCleanupStore(create=False)
     queue.database = portal_database(schema='preview_partial_cleanup')
     queue.table = f'"{queue.database.schema}".cleanup'

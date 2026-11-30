@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from management_common.agent_data_schema import AGENT_DATA_SCHEMA
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 
 RUNTIME_STATUS_SCHEMA = "tfi.portal-runtime-status.v1"

@@ -11,7 +11,7 @@ from urllib.request import Request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import resident_hatg_instruction as isa
-from management_common.portal_agent_http import urlopen
+from management_common.portal.agent_http import urlopen
 
 
 def request_report(endpoint, resident_id, body):

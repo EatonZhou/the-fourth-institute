@@ -5,8 +5,8 @@ import logging
 import shutil
 import time
 import uuid
-from management_common.file_lock import lock_descriptor, try_lock_descriptor
-from management_common.portal_paths import path as portal_path
+from management_common.file.lock import lock_descriptor, try_lock_descriptor
+from management_common.portal.paths import path as portal_path
 
 from management_portal import business_tasks
 from management_portal.home_report import digest, reauthorize
@@ -189,7 +189,7 @@ class PersistentMedia:
                     temporary_root=portal_path('runtime')/'tmp'/'home-report'
                     temporary_root.mkdir(parents=True,exist_ok=True,mode=0o700)
                     stage = temporary_root / ('render-'+uuid.uuid4().hex)
-                    from management_common.directory_retention import RetentionStore
+                    from management_common.directory.retention import RetentionStore
                     retention=RetentionStore()
                     # The OS lease proves the prior process has stopped. Release
                     # its registered temporary trees through the shared queue.

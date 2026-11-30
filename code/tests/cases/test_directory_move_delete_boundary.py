@@ -11,8 +11,8 @@ from tests.cases.directory_move_safety_test_support import cross_device
 
 @pytest.mark.parametrize("entry", ["stage", "target"])
 def test_move_recovery_preserves_replacement_at_delete_boundary(workspace, monkeypatch, entry):
-    from management_common import directory_move_store as module
-    from management_common.directory_paths import cleanup_path
+    from management_common.directory import move_store as module
+    from management_common.directory.paths import cleanup_path
     cross_device(monkeypatch, workspace.root)
     mover = module.DirectoryMoveStore()
     target = workspace.root.with_name("move-target")

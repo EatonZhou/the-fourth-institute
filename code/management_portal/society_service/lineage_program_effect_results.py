@@ -6,7 +6,7 @@ from copy import deepcopy
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUS_SQL
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 from management_common.location_records import located_record
 from .lineage_program_runtime import _iso_now, _item_id
 from .state_store import get_lineage_data_store

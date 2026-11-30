@@ -8,8 +8,8 @@ import time
 
 import pytest
 
-from management_common import process_runtime
-from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+from management_common.process import runtime as process_runtime
+from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
 from management_portal import article_texlab_backend as texlab
 from tests.cases.three_platform_local_tools_test_support import LSP_STUB
 

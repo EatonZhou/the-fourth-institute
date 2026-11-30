@@ -7,8 +7,8 @@ from pathlib import Path
 from copy import deepcopy
 import json
 
-from management_common.portal_database import _database_schema
-from management_common.instance_locations import located_path, stored_location
+from management_common.portal.database import _database_schema
+from management_common.instance.locations import located_path, stored_location
 from management_common.location_records import transform
 from management_common.json_columns import json_text
 from management_common.location_records import located_record

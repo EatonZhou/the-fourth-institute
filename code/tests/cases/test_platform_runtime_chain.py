@@ -1,4 +1,7 @@
-"""Native process ownership and production RunScript clients, without business IO."""
+"""Native process ownership and production RunScript clients, without business IO.
+
+:module: operations.runtime
+"""
 import json
 from pathlib import Path
 import shutil
@@ -10,7 +13,7 @@ import time
 import pytest
 
 from management_common.local_ipc import LocalListener
-from management_common.process_runtime import process_alive, run_process, spawn_process, terminate_process_tree
+from management_common.process.runtime import process_alive, run_process, spawn_process, terminate_process_tree
 from management_portal.society_service.script_runs import runtime
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,7 +27,7 @@ def test_daemon_host_reaps_descendant_after_leader_exit_or_shutdown(tmp_path, st
                       "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)'])\n"
                       f"pathlib.Path({str(marker)!r}).write_text(str(child.pid))\n" +
                       ("time.sleep(60)\n" if stop_host else ""))
-    process = spawn_process([sys.executable, "-I", str(ROOT / 'management_common/process_host.py'),
+    process = spawn_process([sys.executable, "-I", str(ROOT / 'management_common/process/host.py'),
                              sys.executable, str(daemon)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     child_pid = None
     try:

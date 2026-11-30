@@ -46,7 +46,7 @@ def test_windows_activation_uses_the_instance_service_controller(isolated, monke
 
 
 def test_windows_provider_services_are_instance_scoped(windows):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     instance = load(windows.root)
     for component in ("claude-code", "kimi-code"):
         unit = "portal-" + component + ".service"
@@ -144,7 +144,7 @@ def test_engineering_package_includes_dsh_wrapper_and_common_transport(tmp_path)
 
 
 def test_windows_claude_cold_start_defines_native_service_without_restart(windows, monkeypatch):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from tests.cases.provider_service_test_support import installed_claude_sdk
     installed_claude_sdk(monkeypatch)
     document = json.loads((windows.root / "instance.json").read_text())
@@ -171,7 +171,7 @@ def test_windows_claude_cold_start_defines_native_service_without_restart(window
 
 def test_windows_claude_command_uses_instance_sdk(isolated, monkeypatch):
     from management_portal import service_runtime as instance_runtime
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     sdk = isolated.runtimes / "claude-agent-sdk-current"
     (sdk / "Scripts").mkdir(parents=True)
     (sdk / "Scripts/python.exe").touch()

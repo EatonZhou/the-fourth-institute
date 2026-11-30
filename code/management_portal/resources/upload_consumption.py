@@ -3,7 +3,7 @@ from collections.abc import Mapping
 
 
 def consume_message(message, *, owner_id, connection):
-    from management_common.upload_retention import consumed
+    from management_common.upload.retention import consumed
     from management_portal.resources.isa import _upload_dir
     if message.get('role') != 'user':
         return
@@ -19,7 +19,7 @@ def consume_file(path, *, owner_id, connection):
     from pathlib import Path
     from management_portal.resources.isa import upload_root, _upload_dir, read_upload
     from management_portal.hatg.contracts import InstructionError
-    from management_common.upload_retention import consumed
+    from management_common.upload.retention import consumed
     path = Path(path).absolute()
     try:
         relative = path.relative_to(upload_root().absolute())

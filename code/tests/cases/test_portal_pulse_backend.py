@@ -1,4 +1,7 @@
-from management_common.portal_database import portal_database
+"""
+:module: platform.core
+"""
+from management_common.portal.database import portal_database
 from management_portal import portal_pulse_backend as pulse
 import json
 
@@ -33,7 +36,7 @@ def test_publications_are_rows_of_the_pulse_publications_table(tmp_path, monkeyp
     publication = result["publication"]
     assert publication["evidence_paths"] == [evidence_path]
     with portal_database(schema="portal_pulse").read() as connection:
-        from management_common.database_time import decode_times
+        from management_common.database.time import decode_times
         rows = list(connection.execute("SELECT * FROM publications"))
         assert rows[0]['published_at'].tzinfo is not None
         assert [decode_times(row, ('published_at',)) for row in rows] == [publication]

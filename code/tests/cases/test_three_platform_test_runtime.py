@@ -3,6 +3,9 @@
 Uses disposable native children and a fake Docker daemon/Playwright server;
 never starts a browser, Portal request, TAU Campaign or database fixture.
 Run via unittest. Windows contracts are simulated, not native certification.
+
+
+:module: operations.runtime
 """
 import io
 import json
@@ -18,7 +21,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
+from management_common.file.permissions import ensure_private_directory
 from management_portal.test_framework import local_runs as local, tau_browser_owner as owner, runner_adapters
 from management_portal.workbench_projections import application_build as build
 
@@ -199,7 +203,7 @@ class GuardianLifecycle(unittest.TestCase):
                 plan_file=work/'plan.json';plan_file.write_text(json.dumps(plan))
                 worker=[sys.executable,'-m',local.__name__,'--container-worker',str(plan_file)]
                 if abrupt:
-                    script='from management_common import process_runtime as p; import subprocess,time; child=p.spawn_process('+repr(worker)+',stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,kill_on_owner_exit=False); print(child.pid,flush=True); time.sleep(60)'
+                    script='from management_common.process import runtime as p; import subprocess,time; child=p.spawn_process('+repr(worker)+',stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,kill_on_owner_exit=False); print(child.pid,flush=True); time.sleep(60)'
                     process=process_runtime.spawn_process([sys.executable,'-c',script],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
                     guardian=int(process.stdout.readline())
                 else:
@@ -247,6 +251,33 @@ class BrowserOwnership(unittest.TestCase):
                 lease['evidence_dir']='/foreign';(directory/owner.LEASE).write_text(json.dumps(lease))
                 with self.assertRaisesRegex(RuntimeError,'ownership mismatch'): owner.stop_tree(directory,lease['token'])
                 stop.assert_not_called()
+
+    def test_dead_owner_cleanup_uses_the_instance_profile_across_temp_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            evidence = root / 'evidence'
+            evidence.mkdir()
+            lease = self.lease(evidence)
+            lease.update(owner={'pid': 123, 'created_at': 1}, profile_layout=owner.INSTANCE_PROFILE)
+            with patch.object(owner, 'instance_runtime_root', return_value=root / 'runtime'):
+                with patch.object(tempfile, 'gettempdir', return_value=str(root / 'launcher-tmp')):
+                    profile = owner._profile_path(evidence, lease['token'], lease['profile_layout'])
+                    ensure_private_directory(profile.parent)
+                    ensure_private_directory(profile)
+                    (profile / 'browser-state').touch()
+                unrelated = root / 'another-profile'
+                unrelated.mkdir()
+                with patch.object(tempfile, 'gettempdir', return_value=str(root / 'scheduler-tmp')), \
+                     patch.object(owner, '_same', return_value=False), patch.object(owner, 'stop_tree') as stop:
+                    (evidence / owner.LEASE).write_text(json.dumps({**lease, 'profile_root': str(unrelated)}))
+                    with self.assertRaisesRegex(RuntimeError, 'profile ownership mismatch'):
+                        owner.stop_browser(evidence)
+                    self.assertTrue(unrelated.is_dir())
+                    self.assertTrue(profile.is_dir())
+                    (evidence / owner.LEASE).write_text(json.dumps({**lease, 'profile_root': str(profile)}))
+                    self.assertEqual(owner.stop_browser(evidence)['state'], 'closed')
+                    stop.assert_called_with(evidence, lease['token'])
+                self.assertFalse(profile.exists())
 
 
 PLAYWRIGHT_STUB = r'''

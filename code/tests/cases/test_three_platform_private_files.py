@@ -27,7 +27,7 @@ class PrivateFilesTests(unittest.TestCase):
             self.capability().ensure_private_directory(self.root)
 
     def capability(self):
-        return importlib.import_module("management_common.file_permissions")
+        return importlib.import_module('management_common.file.permissions')
 
     def test_windows_abi_types_reused_without_caching_effective_identity(self):
         private = self.capability()

@@ -9,7 +9,7 @@ choices.
 """
 from __future__ import annotations
 
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 
 from ..categories import CATEGORIES as USER_CATEGORIES
 

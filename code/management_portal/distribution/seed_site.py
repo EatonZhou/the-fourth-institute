@@ -9,7 +9,7 @@ import re
 def entry(actor, *, packaging=False):
     if not actor:
         raise PermissionError('Login required')
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     if not re.fullmatch(r'minimal-[0-9a-f]{24}', str(load().document.get('seed_version', ''))):
         return None
     from management_portal.workbench_projections.store import Store

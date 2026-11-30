@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import argparse
 import json
-from management_common.instance_manifest import load, validate
+from management_common.instance.manifest import load, validate
 from management_common.instance_service_definitions import render, missing_launchers
 
 if __name__ == '__main__':

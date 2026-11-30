@@ -5,7 +5,7 @@ import hashlib
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from management_common.database_time import instant, iso_time
+from management_common.database.time import instant, iso_time
 
 from .agent_data_contexts import mark_context_received, read_session_context_ids
 from .agent_data_store import (

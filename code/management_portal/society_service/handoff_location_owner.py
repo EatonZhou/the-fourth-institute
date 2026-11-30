@@ -21,7 +21,7 @@ def relocate_registered_copy(lineage_id, handoff_id, item_id, actor, *, workspac
     A committed move with unfinished native dependencies remains a committed,
     pending result rather than reporting that no mutation occurred.
     """
-    from management_common.directory_move_store import DirectoryMoveStore
+    from management_common.directory.move_store import DirectoryMoveStore
     store = get_workspace_store()
     row = store.rows([workspace_id])[workspace_id]
     try:

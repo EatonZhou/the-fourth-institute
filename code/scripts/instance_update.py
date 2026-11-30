@@ -15,7 +15,7 @@ import time
 import uuid
 
 from management_common.configuration_files import atomic_json
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common import instance_services as services
 
 

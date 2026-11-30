@@ -6,8 +6,8 @@ from pathlib import Path
 import secrets
 import threading
 from contextlib import contextmanager
-from management_common.file_lock import lock_descriptor, try_lock_descriptor
-from management_common.instance_locations import stored_location, located_path
+from management_common.file.lock import lock_descriptor, try_lock_descriptor
+from management_common.instance.locations import stored_location, located_path
 
 from management_common.domain_database import DomainDatabase
 from management_portal.paper_reader_annotations import AnnotationStore, Conflict

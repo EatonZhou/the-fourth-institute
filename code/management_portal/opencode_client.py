@@ -7,10 +7,10 @@ bridge when the session has none and speaks the native agent protocol to it.
 """
 from __future__ import annotations
 from management_common.canonical_json import canonical_json, canonical_json_digest
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
-from management_common.file_lock import lock_stream
-from management_common.process_runtime import spawn_process, terminate_process_tree
+from management_common.file.lock import lock_stream
+from management_common.process.runtime import spawn_process, terminate_process_tree
 import hashlib
 import json
 import os
@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from management_common.provider_subagent_runs import PROGRESS_METHOD, STOPPING_METHOD, SubagentRuns
+from management_common.provider.subagent_runs import PROGRESS_METHOD, STOPPING_METHOD, SubagentRuns
 from management_portal.native_agent_transport import NativeAgentClient, NativeAgentError, NativeAgentUnavailable
 from management_portal import opencode_provider_catalog
 from management_portal.resident_shell_environment import (
@@ -301,7 +301,7 @@ class OpenCodeClient:
         return SimpleNamespace(**result)
 
     def fork_session(self, *, source_session_id, fork_key, cwd, provider_profile, message_id="", **options):
-        from management_common.file_permissions import atomic_write_private_bytes
+        from management_common.file.permissions import atomic_write_private_bytes
         if not fork_key:
             raise ValueError("Missing fork execution identity")
         target = session_for_turn("fork:" + fork_key)

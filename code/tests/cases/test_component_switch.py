@@ -6,7 +6,7 @@ import pytest
 
 from management_portal.hatg import routing
 from management_common.json_columns import json_value
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.society_service import (
     component_runtime, lineage_domain, lineage_reads, lineage_resident_controls,

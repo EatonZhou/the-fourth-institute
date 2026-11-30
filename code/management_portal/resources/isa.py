@@ -23,8 +23,8 @@ from typing import Any, Iterator
 
 from management_common.clock import utc_now as _now
 from management_common import secure_paths
-from management_common.upload_layout import new_payload_metadata, payload_parts, payload_parent
-from management_common.file_lock import lock_stream
+from management_common.upload.layout import new_payload_metadata, payload_parts, payload_parent
+from management_common.file.lock import lock_stream
 
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
 from management_portal.hatg.declarations import cursor_offset, offset_cursor
@@ -352,7 +352,7 @@ def register_resource(inv: Invocation) -> dict[str, Any]:
 
 
 def update_resource(inv: Invocation) -> dict[str, Any]:
-    from management_common.resource_identity import get_resource_type_registry
+    from management_common.resource.identity import get_resource_type_registry
     from .providers.knowledge import MUTABLE_RESOURCE_TYPES
 
     changes = dict(inv.argument("changes") or {})
@@ -444,7 +444,7 @@ def upload_root() -> Path:
     image uploaded through Release while Dev restarted was 404 on Dev.
     """
 
-    from management_common.portal_paths import path as portal_path
+    from management_common.portal.paths import path as portal_path
 
     return portal_path("uploads")
 
@@ -457,7 +457,7 @@ def _upload_dir(upload_id: str) -> Path:
 
 def read_upload(upload_id: str) -> dict[str, Any]:
     directory = _upload_dir(upload_id)
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     if get_directory_cleanup_store().pending_at(directory):
         raise not_found(f"上传已注销：{upload_id}")
     try:
@@ -681,7 +681,7 @@ def _upload_metadata(inv: Invocation) -> dict[str, Any]:
 
 
 def create_upload_from_file(inv: Invocation) -> dict[str, Any]:
-    from management_common.upload_retention import created
+    from management_common.upload.retention import created
 
     meta = _upload_metadata(inv)
     upload_id, purpose = meta["upload_id"], meta["purpose"]
@@ -699,7 +699,7 @@ def create_upload_from_file(inv: Invocation) -> dict[str, Any]:
 
 
 def create_upload(inv: Invocation) -> dict[str, Any]:
-    from management_common.upload_retention import created
+    from management_common.upload.retention import created
 
     meta = _upload_metadata(inv)
     upload_id, purpose = meta["upload_id"], meta["purpose"]
@@ -726,7 +726,7 @@ def publish_generated_file(*, owner_id: str, actor: str, file_name: str, media_t
     """
     import hashlib
     from management_common.configuration_files import atomic_json
-    from management_common.upload_retention import created, consumed
+    from management_common.upload.retention import created, consumed
     if not actor or not owner_id or not data or len(data) > MAX_UPLOAD_BYTES:
         raise ValueError("Invalid generated file")
     file_fields = _new_upload_file(file_name)
@@ -1258,6 +1258,6 @@ def build_kernel() -> InstructionKernel:
 
 
 def _execution_database():
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
 
     return portal_database(schema="resource_instructions")

@@ -26,7 +26,7 @@ from management_common import instance_services
 from management_common import host_instances
 from management_common.configuration_files import atomic_json
 from management_common.code_environment import runtime_python
-from management_common.process_runtime import process_alive
+from management_common.process.runtime import process_alive
 from management_common.instance_control_jobs import (
     read_json, supervisor_environment, command, control_path, job_alive, operation,
 )
@@ -83,7 +83,7 @@ def access_urls(instance):
 
 
 def inspect_instance(name, current=""):
-    from management_common.instance_manifest import service_configuration_errors
+    from management_common.instance.manifest import service_configuration_errors
     root, state = state_for(name)
     services = instance_services.status(state)
     errors = service_configuration_errors(state)
@@ -127,7 +127,7 @@ def control_lock(root):
 
 
 def launch(root, record):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     instance = load(root)
     args = [str(runtime_python(instance.code_root())), str(Path(__file__).resolve()), "_run",
             "--name", instance.name, "--operation-id", record["id"]]
@@ -184,7 +184,7 @@ def execute(name, identifier):
         if record['action'] == 'update-code':
             # Independent native job survives stopping the AMA/provider that
             # requested it. Use the same updater under the same instance lock.
-            from management_common.instance_manifest import load
+            from management_common.instance.manifest import load
             from scripts.tfi_release_install import update_code
             with control_lock(root):
                 receipt = update_code(load(root), offline=record.get('offline', False))

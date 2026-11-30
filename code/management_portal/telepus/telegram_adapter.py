@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from .router_core import RouterCore
 from .telegram_client import TelegramClient
 from .telegram_format import markdown_to_telegram_html, split_telegram_text

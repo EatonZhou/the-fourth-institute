@@ -11,9 +11,9 @@ from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures('directory_owners')
 
-from management_common.directory_move_store import DirectoryMoveStore
-from management_common.directory_paths import cleanup_location, cleanup_path
-from management_common.directory_retention import RetentionStore
+from management_common.directory.move_store import DirectoryMoveStore
+from management_common.directory.paths import cleanup_location, cleanup_path
+from management_common.directory.retention import RetentionStore
 from management_portal.directory_move_owner import relocate_nested
 from tests.cases.directory_move_safety_test_support import cross_device
 from tests.cases.workspace_unregistration_test_support import workspace
@@ -64,7 +64,7 @@ def test_move_crash_between_stage_mkdir_and_marker_recovers(workspace, monkeypat
 
 
 def test_unproven_stage_aborts_preserving_files_and_binding_scope(workspace, monkeypatch):
-    from management_common import directory_move_store as module
+    from management_common.directory import move_store as module
     cross_device(monkeypatch, workspace.root)
     mover = DirectoryMoveStore()
     target = workspace.root.with_name('copy-target')

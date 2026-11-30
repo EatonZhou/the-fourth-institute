@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
 
-from management_common.principal import is_user_or_resident, validate_user_id
+from management_common.principal.principal_core import is_user_or_resident, validate_user_id
 from management_common.text_values import stripped_text
 from management_portal.permission_system.categories import CATEGORIES as USER_CATEGORIES, DEFAULT as USER_CATEGORY_DEFAULT
 
@@ -354,7 +354,7 @@ class PortalAccessStore:
         # Build the process-wide cleanup store before the transaction opens: its
         # first construction creates the directory schema on its own connection,
         # which would wait forever on this transaction's uncommitted CREATE SCHEMA.
-        from management_common.directory_cleanup_store import get_directory_cleanup_store
+        from management_common.directory.cleanup_store import get_directory_cleanup_store
         get_directory_cleanup_store()
         with self._writing() as connection:
             payload = self._read_uncached()
@@ -379,7 +379,7 @@ class PortalAccessStore:
             payload["users"][clean_username] = current
             self._write(payload)
             permission_system.sync_user(clean_username, deleted=True, connection=connection)
-            from management_common.directory_retention import RetentionStore
+            from management_common.directory.retention import RetentionStore
             from management_portal.resources.registry_store import registered_paths
             retention = RetentionStore()
             retention.queue.lock(connection)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 
 def settings_file() -> Path:

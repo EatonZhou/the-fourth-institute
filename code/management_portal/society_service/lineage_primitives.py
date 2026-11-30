@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
 
 from management_common.clock import utc_now_iso as now_iso
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 
 from . import lineage_primitive_definitions
 from .lineage_values import _text

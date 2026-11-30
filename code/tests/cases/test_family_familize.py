@@ -698,8 +698,8 @@ def test_the_steward_hears_its_notes_from_the_facade_and_stays_out_of_the_owners
     :design: decision_44cf587c1721
     """
 
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
     from management_portal.society_service import resident_conversation_stream
     from tests.cases.isa_test_support import ACTOR
 

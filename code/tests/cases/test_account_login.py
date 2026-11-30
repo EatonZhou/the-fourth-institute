@@ -40,7 +40,7 @@ def test_antigravity_wrapper_imports_in_filtered_login_environment(tmp_path, mon
 @pytest.mark.parametrize("configured", [True, False])
 def test_windows_codex_login_uses_npm_command_in_runtime_directory(tmp_path, monkeypatch, configured):
     from management_portal.execution import provider_updates as updates
-    from management_common import site_config
+    from management_common.site import config as site_config
     entry = tmp_path / "codex.cmd"
     entry.write_text("@echo off")
     entry.chmod(0o700)
@@ -110,7 +110,7 @@ def test_login_environment_excludes_other_credentials_and_ignores_instance_proxy
     :design: decision_7956d7cb4bde
     :importance: P1
     """
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-other-account")
     monkeypatch.setenv("CODEX_HOME", "/other/account")
     monkeypatch.setenv("HTTPS_PROXY", "http://inherited.invalid")

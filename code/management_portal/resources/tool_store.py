@@ -4,7 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 from datetime import datetime, timezone
 
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 from .registry_store import get_registry_store
 from .errors import ResourceOperationError, ResourceVersionConflict
 
@@ -151,7 +151,7 @@ def register_tool(fields, *, resource_id, actor):
                   "version": 1, "created_at": now, "updated_at": now}
         writer.put(COLLECTION, resource_id, record)
         _audit(writer, record, actor=actor, operation="register")
-        from management_common.resource_lifecycle import record_allocation
+        from management_common.resource.lifecycle import record_allocation
         record_allocation(resource_id)
     return record
 

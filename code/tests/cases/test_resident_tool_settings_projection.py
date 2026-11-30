@@ -77,7 +77,7 @@ def test_isa_reads_actual_target_and_omits_schema(monkeypatch, target):
 
 
 def test_projection_batches_tool_reads_and_refreshes_missing_refs(monkeypatch):
-    from management_common.postgres_database import PostgresConnection
+    from management_common.postgres.database import PostgresConnection
     from management_portal.resources.registry_store import get_registry_store
     from management_portal.execution.resident_tool_settings_projection import validate_selected_tools
 

@@ -1,8 +1,11 @@
-"""Pending-question repair must only attribute inputs to authenticated Users."""
+"""Pending-question repair must only attribute inputs to authenticated Users.
+
+:module: platform.core
+"""
 
 from types import SimpleNamespace
 
-from management_common.principal import mailbox_origin, message_origin
+from management_common.principal.principal_core import mailbox_origin, message_origin
 from management_portal.society_service import user_pending_questions as questions
 
 

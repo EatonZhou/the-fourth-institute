@@ -5,7 +5,7 @@ shared Workbench editor. Neither operation moves or creates a Resident.
 """
 from copy import deepcopy
 
-from management_common.principal import actor_principal
+from management_common.principal.principal_core import actor_principal
 from . import isa_client
 from .portal_ui_state import get_portal_ui_state_store
 from .workbench_projections.personal_bindings import declarations, personal_scope

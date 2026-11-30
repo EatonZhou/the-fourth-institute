@@ -4,8 +4,8 @@ import re
 from datetime import datetime
 
 from management_common.configuration_files import atomic_json
-from management_common.directory_links import is_directory_link
-from management_common.directory_retention import RetentionStore
+from management_common.directory.links import is_directory_link
+from management_common.directory.retention import RetentionStore
 from management_portal.hatg.contracts import not_found
 
 TOKEN = re.compile(r'[A-Za-z0-9_-]{32}')
@@ -41,7 +41,7 @@ def write(root, token, record):
 
 def read(root, token, caller, now):
     path = _path(root, token)
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     if get_directory_cleanup_store().pending_at(path):
         raise not_found('下载地址不存在或已经失效')
     try:
@@ -60,7 +60,7 @@ def reconcile(root):
     extend it. This is also safe after a writer stops before publishing its file.
     """
     folder = root / 'downloads'
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     queue = get_directory_cleanup_store()
     report = {'registered': 0, 'errors': []}
     if is_directory_link(folder):

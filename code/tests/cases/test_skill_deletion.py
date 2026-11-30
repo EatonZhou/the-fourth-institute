@@ -1,10 +1,13 @@
+"""
+:module: execution.providers
+"""
 from unittest import mock
 
 import pytest
 
 from knowledge_board_lan import knowledge_backend
 from skill_board_lan import skill_backend
-from management_common.directory_cleanup_store import get_directory_cleanup_store
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_portal.resources.directory_registrations import register_owned
 from management_portal.resources.registry_store import get_registry_store
 

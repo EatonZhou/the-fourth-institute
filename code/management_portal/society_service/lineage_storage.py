@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from typing import Iterable
 
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 
 LINEAGE_ID_RE = re.compile(r"^lineage_[0-9a-f]{12}$")

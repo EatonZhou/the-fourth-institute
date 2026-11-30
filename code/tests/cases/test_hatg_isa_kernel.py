@@ -300,7 +300,7 @@ def test_streaming_instructions_only_run_through_the_stream_entry(monkeypatch):
 ])
 def test_owner_error_codes_outside_the_vocabulary_are_mapped_and_kept_as_reason(code, status, expected):
     """owner 返回的非标准错误码映射到 ISA 错误码，原错误码保留在 reason"""
-    from management_common.operation_errors import OperationError
+    from management_common.operation.errors import OperationError
     from management_portal.hatg.contracts import ERROR_STATUS, InstructionError, normalize_error
 
     for raised in (OperationError("owner failure", code=code, http_status=status),
@@ -513,7 +513,7 @@ def test_society_tool_runs_on_its_owner_through_signed_socket(monkeypatch, tmp_p
     import threading
     from types import SimpleNamespace
     from management_common.rpc_auth import RpcAuthenticator
-    from management_common.service_endpoint import LocalServiceSocketMixin, service_endpoint
+    from management_common.service.endpoint import LocalServiceSocketMixin, service_endpoint
     from management_portal import portal_features, tools
     from management_portal.resources.providers.tool import ensure_portal_tools
     from management_portal.hatg import catalog, socket_rpc

@@ -40,7 +40,7 @@ def test_prepare_api_needs_no_program():
 
 @pytest.mark.parametrize("provider", ["codex", "claude"])
 def test_login_reuses_path_or_prepared_runtime(monkeypatch, tmp_path, provider):
-    from management_common import site_config
+    from management_common.site import config as site_config
     from management_portal.execution import account_login
     monkeypatch.setattr(site_config, "read_site_config", lambda: {})
     runtime = updates.CodexRuntime if provider == "codex" else updates.ClaudeRuntime
@@ -71,7 +71,7 @@ def test_a_broken_codex_on_path_is_left_alone_while_portal_prepares_its_own(monk
 
     之后后台和登录都使用 Portal 准备的 Codex。
     """
-    from management_common import site_config
+    from management_common.site import config as site_config
     from management_portal import business_tasks
     from management_portal.execution import account_login, provider_candidate
     monkeypatch.setattr(site_config, "read_site_config", lambda: {})

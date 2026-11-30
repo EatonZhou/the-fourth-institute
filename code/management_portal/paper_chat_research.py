@@ -146,7 +146,7 @@ def provision_slot(*, actor, slot_id):
     from . import resident_handoff
     from .portal_ui_state import get_portal_ui_state_store
     from .personal_ama import NAMESPACE, KEY
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
     value = get_slot(actor=actor, slot_id=slot_id)
     if value.get('resident_id'):
         return value

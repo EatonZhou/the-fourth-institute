@@ -14,11 +14,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
-from management_common.file_permissions import atomic_write_private_bytes
+from management_common.file.permissions import atomic_write_private_bytes
 from management_portal.antigravity_client import AcpClient, AcpError, AuthenticationRequired
 from management_portal.antigravity_runtime import command
 from management_portal.execution.account_hosting import account_home
-from management_common.provider_account_paths import account_runtime
+from management_common.provider.account_paths import account_runtime
 
 
 def account_for_route(route):

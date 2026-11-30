@@ -44,7 +44,7 @@ class PortalSessionHttp:
 
     def me(self, request, _parsed, _actor):
         from management_portal import permission_system, portal_features
-        from management_common.principal import actor_principal
+        from management_common.principal.principal_core import actor_principal
 
         actor = self.session_actor(request) or ""
         principal = actor_principal(actor)

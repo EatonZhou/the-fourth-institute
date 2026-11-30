@@ -60,7 +60,7 @@ def test_registered_member_wrapper_uses_the_v30_publisher(monkeypatch):
 def cold_registry_with_directory_guards():
     """Retained guarded owner tables can precede registry startup/upgrade."""
     from tests.cases.directory_fixture_support import install_directory_owners
-    from management_common import directory_dependencies
+    from management_common.directory import dependencies as directory_dependencies
     from management_portal.resources.registry_store import get_registry_store, reset_registry_store_for_tests
 
     state = install_directory_owners()

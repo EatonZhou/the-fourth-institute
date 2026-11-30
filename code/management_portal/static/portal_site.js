@@ -1,6 +1,6 @@
 (function (site) {
   "use strict";
-  // Public data supplied per response by management_common.site_config.
+  // Public data supplied per response by management_common.site.config.
   // The browser does not own a second default or a persisted configuration.
   site = Object.freeze({
     site_name: site.site_name,

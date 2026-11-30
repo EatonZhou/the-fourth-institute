@@ -1,6 +1,6 @@
 """Durable release inputs and runs. IDs here are local operation identities."""
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 from management_common.canonical_json import canonical_json, canonical_json_digest

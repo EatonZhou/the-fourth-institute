@@ -6,7 +6,7 @@ import secrets
 
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal import application_targets as targets
 
 

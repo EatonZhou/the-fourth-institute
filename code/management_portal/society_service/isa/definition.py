@@ -5,7 +5,7 @@ import copy
 import secrets
 import time
 from .. import effect_script_authoring
-from management_common.service_shutdown import wait_for_shutdown
+from management_common.service.shutdown import wait_for_shutdown
 from typing import Any, Iterator, Mapping
 
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
@@ -362,7 +362,7 @@ def lineage_changes_permission_arguments(arguments: Mapping[str, Any]) -> dict[s
 
 def describe_lineage_change_permissions(arguments: Mapping[str, Any], *, actor: str) -> dict[str, Any]:
     """Derive checks from the validated request without loading graph state."""
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
 
     # The authenticated Resource invocation controls access to the inspection.
     # All identifiers returned here come from that request, including refs;

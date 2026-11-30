@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 from contextlib import contextmanager
 
 from management_portal.home_explanation_media import Media, MAX_BUNDLE, pointer

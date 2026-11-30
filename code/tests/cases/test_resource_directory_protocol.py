@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from management_common.directory_cleanup_store import get_directory_cleanup_store
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_portal import resource_identity_backend as repos
 from management_portal.resources.registry_store import get_registry_store
 from tests.cases.resource_identity_backend_test_support import _make_repo
@@ -158,7 +158,7 @@ def test_file_ownership_preserves_unregistered_sibling_content(tmp_path):
 
 
 def test_file_owner_cleanup_failure_does_not_restore_registration(tmp_path, monkeypatch):
-    from management_common import directory_cleanup_store as cleanup
+    from management_common.directory import cleanup_store as cleanup
     from management_portal.resources.directory_registrations import register_owned, unregister_owned, is_deleted
     root = tmp_path / 'package'
     root.mkdir()

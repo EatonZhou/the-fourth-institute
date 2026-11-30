@@ -16,7 +16,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping
 
-from management_common.database_time import decode_times, instant, iso_time
+from management_common.database.time import decode_times, instant, iso_time
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
 

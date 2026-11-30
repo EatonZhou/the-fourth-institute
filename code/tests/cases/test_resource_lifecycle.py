@@ -10,8 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.resource_identity import get_resource_type_registry
-from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope, current_lifecycle
+from management_common.resource.identity import get_resource_type_registry
+from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope, current_lifecycle
 from management_portal.hatg.contracts import InstructionContext
 from management_portal.hatg.kernel import InstructionKernel
 from management_portal.test_framework import tau_fixtures
@@ -157,8 +157,8 @@ def test_signed_resource_rpc_carries_scope_across_request_threads(tmp_path, monk
     """签名的 ResourceService RPC 把生命周期范围带到服务端线程，描述符投影不继承该范围"""
     from contextlib import contextmanager
     from threading import Thread
-    from management_common import resource_lifecycle
-    from management_common.portal_database import portal_database
+    from management_common.resource import lifecycle as resource_lifecycle
+    from management_common.portal.database import portal_database
     from management_portal.resources.server import ResourceServiceServer
     from management_portal.resources.transport import ResourceServiceClient
     from tests.cases.resource_service_process_test_support import FakePublisher, FakeResourceService

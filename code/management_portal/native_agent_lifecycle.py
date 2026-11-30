@@ -10,7 +10,7 @@ import importlib
 import json
 import re
 
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 PROVIDERS = ('dsh', 'opencode')
 

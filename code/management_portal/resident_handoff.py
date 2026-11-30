@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL_INPUT_STATES
-from management_common.principal import actor_principal
+from management_common.principal.principal_core import actor_principal
 from management_portal.execution.provider_catalog import provider_name
 
 from .hatg.contracts import InstructionError

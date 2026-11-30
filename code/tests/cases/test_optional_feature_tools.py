@@ -50,7 +50,7 @@ def test_feature_capabilities_leave_instruction_discovery_and_keep_permissions(r
 
 
 def test_feature_tool_calls_keep_owner_replay_cas_and_script_results(monkeypatch, registered_portal_tools):
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal import notice_board_backend, notice_board_web_isa, research_map_web_isa
 
     board = notice_board_backend.NoticeBoardBackend()

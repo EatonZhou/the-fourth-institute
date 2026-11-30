@@ -37,8 +37,8 @@ from typing import Any
 
 from management_common.actor_identity import canonical_actor_id
 from management_common.async_questions import decode_question_content, question_set
-from management_common.principal import Principal, actor_principal, message_attribution, message_recipients
-from management_common.provider_interactions import INTERACTIVE_TOOL_NAMES
+from management_common.principal.principal_core import Principal, actor_principal, message_attribution, message_recipients
+from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES
 
 
 LOGGER = logging.getLogger(__name__)

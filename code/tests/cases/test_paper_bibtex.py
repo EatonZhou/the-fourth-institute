@@ -1,4 +1,7 @@
-"""Deterministic BibTeX from complete manifests; isolated registered selection."""
+"""Deterministic BibTeX from complete manifests; isolated registered selection.
+
+:module: workflow.paper
+"""
 import copy
 import json
 from unittest import mock
@@ -69,7 +72,7 @@ def test_registered_selection_and_favorites_are_read_only_and_isolated(tmp_path,
         roots[paper_id] = str(root)
         (root / "manifest.json").write_text(json.dumps(manifest(paper_id)), encoding="utf-8")
     monkeypatch.setattr(paper_bibtex, "PAPER_STORE", store)
-    monkeypatch.setattr("management_common.instance_locations.located_path", lambda path: path)
+    monkeypatch.setattr('management_common.instance.locations.located_path', lambda path: path)
     monkeypatch.setattr("management_portal.resources.directory_registrations.is_deleted", lambda value: False)
     monkeypatch.setattr(paper_bibtex.ResourceAccessPolicy, "readable_ids",
                         lambda self, ids, actor: set(ids) - ({TWO} if actor == "alice" else set()))
@@ -77,7 +80,7 @@ def test_registered_selection_and_favorites_are_read_only_and_isolated(tmp_path,
     presentation_store.set_favorite("bob", "paper", TWO, True)
     before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
     with mock.patch("management_portal.resources.registry_store.get_registry_store") as registry, \
-         mock.patch("management_common.directory_cleanup_store.get_directory_cleanup_store") as cleanup, \
+         mock.patch('management_common.directory.cleanup_store.get_directory_cleanup_store') as cleanup, \
          mock.patch.object(store, "manifest_map", side_effect=AssertionError("legacy mapping")), \
          mock.patch.object(store, "manifest_paths", side_effect=AssertionError("scan")), \
          mock.patch.object(store, "write_manifest", side_effect=AssertionError("write")):

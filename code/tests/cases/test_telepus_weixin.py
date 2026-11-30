@@ -29,7 +29,7 @@ def service_runtime(monkeypatch):
     from types import SimpleNamespace
     runtime = SimpleNamespace(ready=True, calls=0)
     def ensure(_self):
-        from management_common.operation_errors import OperationError
+        from management_common.operation.errors import OperationError
         runtime.calls += 1
         if not runtime.ready:
             raise OperationError('service failed', code='telepus.service_control_failed', http_status=503)
@@ -79,7 +79,7 @@ def test_existing_binding_starts_services_without_rebinding(bridge, service_runt
 
 
 def test_service_failure_before_qr_preserves_existing_binding(bridge, service_runtime):
-    from management_common.operation_errors import OperationError
+    from management_common.operation.errors import OperationError
     adapter, server, _, binding = bridge
     previous = adapter.store.account(ACTOR)
     service_runtime.ready = False

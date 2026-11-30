@@ -9,19 +9,19 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from management_common.filesystem_paths import filesystem_path, logical_path
-from management_common.file_lock import lock_stream
-from management_common.file_durability import sync_directory
+from management_common.file.lock import lock_stream
+from management_common.file.durability import sync_directory
 
 
 def _prepare_permissions(descriptor: int, temporary: Path, target: Path, mode: int) -> None:
     if os.name == "nt":
-        from management_common.file_permissions import prepare_atomic_permissions
+        from management_common.file.permissions import prepare_atomic_permissions
 
         prepare_atomic_permissions(temporary, target, mode)
     else:
         os.fchmod(descriptor, mode)
         if mode & 0o077 == 0:
-            from management_common.file_permissions import assert_private_posix_acl
+            from management_common.file.permissions import assert_private_posix_acl
 
             assert_private_posix_acl(descriptor)
 
@@ -133,7 +133,7 @@ def atomic_create_json(
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             if os.name == "nt":
-                from management_common.file_permissions import set_created_file_permissions
+                from management_common.file.permissions import set_created_file_permissions
 
                 set_created_file_permissions(target, int(mode))
             else:

@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 
 
 def _has_pdf_header(data: bytes) -> bool:
@@ -50,8 +50,8 @@ def _pdf_document_properties(pdf_path: Path) -> dict[str, str]:
 def _extract_pdf_text_file(pdf_path: Path, *, cache_path: Path | None = None,
                            owner_id=None, raw=False) -> str:
     from contextlib import nullcontext
-    from management_common.file_retention import cache_file
-    from management_common.directory_cleanup_store import DirectoryPendingCleanup
+    from management_common.file.retention import cache_file
+    from management_common.directory.cleanup_store import DirectoryPendingCleanup
     try:
         with cache_file(cache_path, group='paper_text', owner_id=owner_id) if cache_path else nullcontext():
             return _extract_pdf_text(pdf_path, cache_path=cache_path, raw=raw)

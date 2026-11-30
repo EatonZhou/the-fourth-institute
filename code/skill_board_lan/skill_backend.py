@@ -12,7 +12,7 @@ from urllib.parse import unquote
 
 import yaml
 from management_common.scan_cancellation import check_scan_cancelled, walk_paths
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_common.text_values import strip_quotes
 
 from management_portal import project_registry
@@ -434,7 +434,7 @@ def scan_index_source(active_only: bool = False) -> dict[str, Any]:
         source_label: str,
     ) -> None:
         check_scan_cancelled()
-        from management_common.directory_cleanup_store import get_directory_cleanup_store
+        from management_common.directory.cleanup_store import get_directory_cleanup_store
         if get_directory_cleanup_store().pending_at(root):
             return
         try:

@@ -1,10 +1,13 @@
-"""Artifact storage uses shared pinned reads, not POSIX-only descriptor paths."""
+"""Artifact storage uses shared pinned reads, not POSIX-only descriptor paths.
+
+:module: platform.core
+"""
 import os
 from types import SimpleNamespace
 
 import pytest
 
-from management_common import file_durability
+from management_common.file import durability as file_durability
 from management_portal.workbench_projections import application_build as build
 
 

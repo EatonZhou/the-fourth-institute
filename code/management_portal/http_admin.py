@@ -4,7 +4,7 @@ import sys
 import logging
 from urllib.parse import parse_qs
 from pathlib import Path
-from management_common import portal_network
+from management_common.portal import network as portal_network
 from management_portal.http_routes import RouteDefinition
 
 
@@ -44,7 +44,7 @@ class AdminHttp:
         try:
             self._require_admin(request)
             from management_common.instance_control_jobs import command
-            from management_common.instance_manifest import load
+            from management_common.instance.manifest import load
             current = str(load().root)
             return self.respond(request, 200, command("list", current=current))
         except PermissionError as exc:
@@ -156,8 +156,8 @@ class AdminHttp:
         """The data directory page: instance root, area and fixed locations with free space."""
         try:
             self._require_admin(request)
-            from management_common.instance_areas import area_report
-            from management_common.instance_manifest import load
+            from management_common.instance.areas import area_report
+            from management_common.instance.manifest import load
             return self.respond(request, 200, area_report(load(), measure=False))
         except PermissionError as exc:
             return self.respond(request, 403, {'error': str(exc)})
@@ -168,8 +168,8 @@ class AdminHttp:
         """One directory's size; measuring a large area takes a while."""
         try:
             self._require_admin(request)
-            from management_common import instance_areas
-            from management_common.instance_manifest import AREAS, FIXED_DIRECTORIES, load
+            from management_common.instance import areas as instance_areas
+            from management_common.instance.manifest import AREAS, FIXED_DIRECTORIES, load
             name = parse_qs(parsed.query).get('name', [''])[0]
             instance = load()
             if name in AREAS:
@@ -194,7 +194,7 @@ class AdminHttp:
             if (not isinstance(payload, dict) or set(payload) != {'area', 'target'}
                     or not all(isinstance(payload[key], str) for key in payload)):
                 raise ValueError('Only an area and its new absolute location are accepted')
-            from management_common.instance_manifest import load
+            from management_common.instance.manifest import load
             return self.respond(request, 202, _move_area_command(load().name, payload['area'], payload['target']))
         except PermissionError as exc:
             return self.respond(request, 403, {'error': str(exc)})
@@ -207,7 +207,7 @@ class AdminHttp:
         """The instance's current or last control operation, an area move included."""
         try:
             self._require_admin(request)
-            from management_common.instance_manifest import load
+            from management_common.instance.manifest import load
             from management_common.instance_control_jobs import operation
             return self.respond(request, 200, {'operation': operation(load().root)})
         except PermissionError as exc:

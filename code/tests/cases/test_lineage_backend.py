@@ -174,7 +174,7 @@ def test_owner_cannot_move_lineage_back_to_no_project(
         },
         "sample_admin",
     )
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     project_folder = load().area('projects') / "project_robotcompany" / "agents" / lineage_id
 
     assert moved["project_id"] == "project_robotcompany"
@@ -207,7 +207,7 @@ def test_create_lineage_in_project_binds_canonical_entry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """在 Project 中创建的 Lineage，目录就在该 Project 的 agents/ 下，没有入口链接"""
-    from management_common.portal_paths import path as portal_path
+    from management_common.portal.paths import path as portal_path
     project_root = portal_path("projects") / "project_robotcompany"
     project_root.mkdir(parents=True)
     monkeypatch.setattr(
@@ -548,7 +548,7 @@ def test_lineage_lifecycle_revision_and_recoverable_delete(
     result = lineage_lifecycle.delete_lineage(created["lineage_id"], "sample_admin")
     # Deletion removes the Lineage folder; nothing stays in the deleted root.
     assert "recoverable_path" not in result
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     assert get_directory_cleanup_store().status(owner_id=created['lineage_id'])
     assert lineage_reads.list_lineages("sample_admin")["lineages"] == []
     assert synced[-1]["lineage_id"] == created["lineage_id"]
@@ -563,7 +563,7 @@ def test_empty_lineage_delete_commits_identity_when_cleanup_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """空 Lineage 原位清理失败时目录保留，删除意图可重试且不移动存活路径"""
-    from management_common import directory_cleanup_store
+    from management_common.directory import cleanup_store as directory_cleanup_store
 
     created = lineage_lifecycle.create_lineage(
         {"title": "Cleanup failure", "nodes": [], "edges": []},

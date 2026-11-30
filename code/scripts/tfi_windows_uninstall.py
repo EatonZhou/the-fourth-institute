@@ -36,7 +36,7 @@ _PROVIDER_ALIASES = frozenset({
 def _managed_alias(path: Path, providers: Path | None) -> bool:
     if providers is None or not path.is_relative_to(providers):
         return False
-    from management_common.directory_links import is_directory_link
+    from management_common.directory.links import is_directory_link
     if not is_directory_link(path):
         return False
     target = path.resolve(strict=True)
@@ -125,7 +125,7 @@ def remove_instances(platform: Path) -> list[str]:
     # and instance data for diagnosis/retry instead of stranding a deep tree.
     # Revalidate after stopping writers, then unlink approved aliases themselves.
     # Never recursively delete through a junction or relax instance-tree checks.
-    from management_common.directory_links import remove_directory_link
+    from management_common.directory.links import remove_directory_link
     for alias in validate_platform_caches(platform):
         remove_directory_link(alias)
     _remove_prepared_cache(platform)

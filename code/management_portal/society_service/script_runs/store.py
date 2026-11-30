@@ -1,5 +1,5 @@
 """Script admission, execution results and worker lease owned by script_runs."""
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from contextlib import contextmanager
 from copy import deepcopy
@@ -7,7 +7,7 @@ from functools import lru_cache
 
 from management_common.domain_database import DomainDatabase
 from psycopg.types.json import Jsonb
-from management_common.database_time import encode_times, decode_times
+from management_common.database.time import encode_times, decode_times
 from management_common.location_records import located_record, stored_record
 
 LEASE_SECONDS = 30
@@ -91,7 +91,7 @@ def _values(row):
 
 def admit(record):
     """Serialize only competing admissions; no historical records are loaded."""
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     from . import runtime
     queue = get_directory_cleanup_store()
     admission, exclusive = record.get('admission'), record.get('exclusive_key')
@@ -166,7 +166,7 @@ def expired(limit=100):
 
 def expired_artifacts(limit=100):
     """Background files expire independently of delivery and retained history."""
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     queue = get_directory_cleanup_store()
     with domain().read() as c:
         return [row['script_run_id'] for row in c.execute(
@@ -179,8 +179,8 @@ def expired_artifacts(limit=100):
 
 def expire_artifacts(identifier):
     """Durably reserve file cleanup; the structured delivery record stays live."""
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
-    from management_common.directory_retention import enqueue_directory_cleanup
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
+    from management_common.directory.retention import enqueue_directory_cleanup
     from . import runtime
     queue = get_directory_cleanup_store()
     with domain().transaction() as c:
@@ -200,8 +200,8 @@ def delete_expired(identifier, *, holder):
     Lock the lease until commit: takeover cannot pass a still-committing delete.
     The fallback cleanup intent is in the same transaction as removing history.
     """
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
-    from management_common.directory_retention import enqueue_directory_cleanup
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
+    from management_common.directory.retention import enqueue_directory_cleanup
     from . import runtime
     queue = get_directory_cleanup_store()
     with domain().transaction() as c:

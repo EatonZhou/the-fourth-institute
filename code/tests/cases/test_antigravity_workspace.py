@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from management_common import host_instances
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_portal import antigravity_accounts as accounts
 from management_portal.execution.antigravity_backend import AntigravityOptions
 from management_portal.execution.antigravity_cli_backend import AntigravityCliBackend as AntigravityBackend
@@ -95,7 +95,7 @@ def test_full_access_roots_cover_every_area_but_provider_state(agent, turn, monk
     :module: execution.providers
     :design: decision_8b2fa224616b
     """
-    from management_common.instance_manifest import AREAS, current_instance
+    from management_common.instance.manifest import AREAS, current_instance
     from management_portal.execution.antigravity_workspace import additional_directories
 
     call, *_ = turn

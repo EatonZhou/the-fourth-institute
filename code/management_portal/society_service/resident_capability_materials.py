@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from management_common.skill_paths import normalize_additional_skills
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 
 def _identity(ref: str) -> str:

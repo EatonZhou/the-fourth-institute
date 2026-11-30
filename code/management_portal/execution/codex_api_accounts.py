@@ -16,8 +16,8 @@ import re
 import tomllib
 from typing import Any
 
-from management_common.file_permissions import atomic_write_private_bytes
-from management_common.process_runtime import run_process
+from management_common.file.permissions import atomic_write_private_bytes
+from management_common.process.runtime import run_process
 from management_portal.ai_provider_registry import AIProviderRegistry, shared_ai_provider_registry
 from management_portal.hatg.contracts import InstructionError
 

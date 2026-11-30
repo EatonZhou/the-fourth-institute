@@ -31,7 +31,7 @@ def test_workspace_cleanup_uses_unconditional_domain_deletion(monkeypatch):
 
 def test_content_fixture_is_in_area_and_cleanup_reaches_wall_owner(tmp_path, monkeypatch):
     """WALL 夹具落在 features 区域，先注销产品再删文件，证据仍在 runtime"""
-    from management_common.instance_locations import current_instance
+    from management_common.instance.locations import current_instance
     from management_portal.test_framework import tau_fixture_paths
     from management_portal import portal_features
     root = tmp_path / 'run'; root.mkdir()
@@ -71,7 +71,7 @@ def test_content_fixture_replacement_is_refused_before_product_cleanup(tmp_path,
 @pytest.mark.parametrize('allocated', [False, True])
 def test_workspace_cleanup_requires_allocation_not_only_directory(tmp_path, monkeypatch, directory_missing, allocated):
     """位置不能证明归属；只有本轮分配对象可注销，未知登记阻止删除目录。"""
-    from management_common.resource_identity import get_resource_type_registry
+    from management_common.resource.identity import get_resource_type_registry
     from management_portal.resources.workspace_store import get_workspace_store, now
     from management_portal.test_framework import tau_fixture_paths
     from management_portal import portal_features
@@ -222,9 +222,9 @@ def test_upload_handles_use_file_cleanup_and_preserve_failed_cleanup(tmp_path, m
 
 def test_run_cleanup_removes_allocated_upload_without_instruction(monkeypatch):
     from datetime import datetime, timezone
-    from management_common.portal_paths import path
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
-    from management_common.upload_retention import created
+    from management_common.portal.paths import path
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.upload.retention import created
     from management_portal import isa_client
     from management_portal.test_framework.run_cleanup import finish_run
 
@@ -555,7 +555,7 @@ def test_wall_project_path_does_not_replace_creation_provenance(tmp_path, monkey
 
 
 def test_wall_registration_records_case_scope_and_retries_do_not_adopt_existing(wall_project, tmp_path):
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     root = tmp_path / 'owned-wall'; root.mkdir()
     (root / 'SPEC.md').write_text('# Isolated project')
     store = LifecycleStore()
@@ -570,7 +570,7 @@ def test_wall_registration_records_case_scope_and_retries_do_not_adopt_existing(
 
 
 def test_fixture_owner_stops_background_before_sealing(tmp_path, monkeypatch):
-    from management_common.resource_lifecycle import LifecycleStore
+    from management_common.resource.lifecycle import LifecycleStore
     from management_portal import portal_features
     sample = tmp_path / 'fixtures'; sample.mkdir()
     phases = []

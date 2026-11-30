@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from management_common.directory_cleanup_store import get_directory_cleanup_store
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_portal.execution.agent_data_store import get_agent_data_store
 from management_portal.society_service import (
     lineage_graph_edits,

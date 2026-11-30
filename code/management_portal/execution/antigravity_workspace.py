@@ -9,7 +9,7 @@ kept rather than dropped.
 from pathlib import Path
 
 from management_common.host_instances import registered_reference
-from management_common.instance_manifest import AREAS, current_instance
+from management_common.instance.manifest import AREAS, current_instance
 
 
 def _resident_scope(request):

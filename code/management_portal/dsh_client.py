@@ -1,13 +1,13 @@
 """DSH process lifecycle at the Provider boundary. No Portal database access."""
 from __future__ import annotations
 from management_common.canonical_json import canonical_json_digest
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_common.code_environment import provider_entry
 from management_portal.execution.provider_session_features import MARKER as SESSION_CONTROLS
 
-from management_common.file_lock import lock_stream
-from management_common.file_permissions import atomic_write_private_bytes, read_private_bytes
-from management_common.process_runtime import spawn_process, terminate_process_tree
+from management_common.file.lock import lock_stream
+from management_common.file.permissions import atomic_write_private_bytes, read_private_bytes
+from management_common.process.runtime import spawn_process, terminate_process_tree
 import hashlib
 import json
 import os
@@ -24,7 +24,7 @@ import yaml
 from management_portal.native_agent_transport import NativeAgentClient, NativeAgentError, NativeAgentUnavailable
 from management_portal import dsh_provider_catalog
 from management_portal.dsh_subagent_cards import DshSubagentCards
-from management_common.provider_subagent_runs import STOPPING_METHOD
+from management_common.provider.subagent_runs import STOPPING_METHOD
 from management_portal.resident_shell_environment import resident_identity_fingerprint, resident_process_environment
 from management_portal.ai_provider_registry import shared_ai_provider_registry
 
@@ -315,7 +315,7 @@ class DshClient:
             log_path = root / "runtime.log"
             with log_path.open("ab") as log:
                 os.chmod(log_path, 0o600)
-                host = Path(__file__).resolve().parents[1] / "management_common/process_host.py"
+                host = (Path(__file__).resolve().parents[1] / 'management_common/process/host.py')
                 process = spawn_process([sys.executable, "-I", str(host), "node", str(launcher), "--profile", "portal-resident"],
                     cwd=params["cwd"], env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, kill_on_owner_exit=False)
             environment_marker.write_text(expected)

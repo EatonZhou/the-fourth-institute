@@ -5,7 +5,7 @@ into Lineage or change Provider transport lifecycles.
 """
 from contextlib import contextmanager
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 
 WORKFLOW_SETTING_FIELDS = {

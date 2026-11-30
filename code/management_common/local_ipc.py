@@ -21,8 +21,8 @@ import sys
 # The Node helper invokes this exact file with an explicit Python interpreter.
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from management_common.file_permissions import atomic_write_private_bytes, ensure_private_directory, read_private_bytes
-from management_common.instance_manifest import load as load_instance
+from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory, read_private_bytes
+from management_common.instance.manifest import load as load_instance
 
 _SCHEMA = "portal.local-ipc.v1"
 _HANDSHAKE_TIMEOUT = 15.0

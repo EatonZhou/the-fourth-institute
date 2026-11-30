@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from scripts import tfi_windows_launcher as launcher
 from scripts import portal_setup
 from scripts import tfi_release_install as installer

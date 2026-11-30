@@ -12,7 +12,7 @@ from .harness import HarnessTool, current_tool_call_id, stable_json_result
 
 def rpc(method, params, *, caller):
     from management_common.rpc_auth import request_auth
-    from management_common.service_socket import connect_service
+    from management_common.service.socket import connect_service
     from management_portal.hatg.socket_rpc import web_service_socket, _decode
     path = web_service_socket()
     request_id = secrets.token_hex(12)

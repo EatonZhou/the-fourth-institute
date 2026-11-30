@@ -1,4 +1,7 @@
-"""Owned TAU directories use native ownership checks on every platform."""
+"""Owned TAU directories use native ownership checks on every platform.
+
+:module: platform.core
+"""
 from pathlib import Path
 import os
 import stat
@@ -11,8 +14,8 @@ from management_portal.test_framework import tau_fixture_paths as fixtures
 
 class NativeFixtureOwnership(unittest.TestCase):
     def test_standalone_can_be_registered_when_temp_is_instance_runtime(self):
-        from management_common import instance_locations
-        from management_common.instance_manifest import InstanceManifest
+        from management_common.instance import locations as instance_locations
+        from management_common.instance.manifest import InstanceManifest
         with tempfile.TemporaryDirectory() as temporary:
             instance = InstanceManifest(Path(temporary).resolve() / 'instance', {})
             runtime = instance.directory('runtime') / 'tmp'
@@ -44,8 +47,8 @@ class NativeFixtureOwnership(unittest.TestCase):
                 self.assertTrue((content / 'keep').exists())
 
     def test_standalone_reuse_and_owned_cleanup(self):
-        from management_common import instance_locations
-        from management_common.instance_manifest import InstanceManifest
+        from management_common.instance import locations as instance_locations
+        from management_common.instance.manifest import InstanceManifest
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary).resolve()
             root = base / 'evidence'

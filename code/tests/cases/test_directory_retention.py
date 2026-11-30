@@ -11,7 +11,7 @@ from threading import Event
 
 import pytest
 
-from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope, record_allocation
+from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope, record_allocation
 from management_portal import business_tasks
 from management_portal.test_framework.records import RunRecords
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
@@ -70,8 +70,8 @@ def test_completed_records_survive_count_limit(tmp_path):
 
 
 def test_expiry_queues_in_same_transaction_and_retries(tmp_path, monkeypatch):
-    from management_common.directory_retention import RetentionStore
-    from management_common import directory_cleanup_store as cleanup
+    from management_common.directory.retention import RetentionStore
+    from management_common.directory import cleanup_store as cleanup
     now = datetime.now(timezone.utc)
     store = RetentionStore()
     path = tmp_path / 'job-output'
@@ -99,7 +99,7 @@ def test_expiry_queues_in_same_transaction_and_retries(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('category,days', [('runtime_tmp', 0), ('test_evidence', 7), ('background', 7), ('provider_session', 30)])
 def test_category_expiry_requires_confirmed_end(tmp_path, category, days):
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     store = RetentionStore()
     now = datetime.now(timezone.utc)
     path = tmp_path / category
@@ -114,7 +114,7 @@ def test_category_expiry_requires_confirmed_end(tmp_path, category, days):
 
 
 def test_upload_use_and_object_delete(tmp_path):
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     store = RetentionStore()
     now = datetime.now(timezone.utc)
     for name in ('unused', 'used'):
@@ -134,8 +134,8 @@ def test_upload_use_and_object_delete(tmp_path):
 @pytest.mark.parametrize('release', ['expiry', 'owner', 'capacity'])
 @pytest.mark.empty_execution_registrations
 def test_explicit_retention_install_preserves_rows_and_cleanup(tmp_path, release):
-    from management_common.directory_retention import RetentionStore
-    from management_common.directory_cleanup_store import install_directory_storage
+    from management_common.directory.retention import RetentionStore
+    from management_common.directory.cleanup_store import install_directory_storage
     install_directory_storage()
     store = RetentionStore()
     now = datetime.now(timezone.utc)
@@ -172,7 +172,7 @@ def test_explicit_retention_install_preserves_rows_and_cleanup(tmp_path, release
 
 
 def test_cache_capacity_uses_last_access_not_age(tmp_path):
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     store = RetentionStore()
     now = datetime.now(timezone.utc)
     for number in range(3):
@@ -187,7 +187,7 @@ def test_cache_capacity_uses_last_access_not_age(tmp_path):
 
 
 def test_test_evidence_expires_from_finished_time_and_retry_survives_index(tmp_path, monkeypatch):
-    from management_common import directory_cleanup_store as cleanup
+    from management_common.directory import cleanup_store as cleanup
     now = datetime.now(timezone.utc)
     records = RunRecords(tmp_path / 'runs.json')
     old = records.create({}, 'alice')['run_id']
@@ -222,7 +222,7 @@ def test_script_outputs_expire_after_seven_days():
 
 def test_unnotified_script_keeps_delivery_record_but_not_expired_files(tmp_path, monkeypatch):
     from management_portal.society_service.script_runs import store, runtime
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     monkeypatch.setattr(runtime, 'RUN_ROOT', tmp_path)
     directory = tmp_path / 'script_run_delivery'
     directory.mkdir()
@@ -238,7 +238,7 @@ def test_unnotified_script_keeps_delivery_record_but_not_expired_files(tmp_path,
 def test_workbench_current_previous_replaced_deadline_and_shared_protection(tmp_path, monkeypatch):
     from management_portal.workbench_projections import application_build as builder
     from management_portal.workbench_projections.store import Store
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     from tests.cases.projection_application_store_test_support import definition
     import hashlib
     monkeypatch.setattr(builder, '_artifact_root', lambda: tmp_path / 'builds')
@@ -312,7 +312,7 @@ def test_maintenance_uses_existing_time_effect_runscript():
 def test_test_report_index_survives_cleanup_transaction_failure(tmp_path, monkeypatch, operation):
     from contextlib import contextmanager
     from management_portal.test_framework.records import RunRecords
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     records = RunRecords(tmp_path / 'runs.json')
     run_id = records.create({}, 'alice')['run_id']
     records.update(run_id, {'status': 'passed', 'finished_at': '2020-01-01T00:00:00Z'})
@@ -334,8 +334,8 @@ def test_test_report_index_survives_cleanup_transaction_failure(tmp_path, monkey
 
 
 def test_provider_release_reopen_and_host_account_protection(tmp_path, monkeypatch):
-    from management_common.portal_paths import path as portal_path
-    from management_common.directory_retention import RetentionStore
+    from management_common.portal.paths import path as portal_path
+    from management_common.directory.retention import RetentionStore
     from management_portal.execution.session_retention import released, reopened
     root = portal_path('provider-state') / 'dsh' / 'dsh_test-session'
     root.mkdir(parents=True)
@@ -365,8 +365,8 @@ def test_provider_release_reopen_and_host_account_protection(tmp_path, monkeypat
 
 
 def test_runtime_temporary_directory_is_owned_and_cleanup_retry_is_durable(monkeypatch):
-    from management_common.file_retention import temporary_directory, recover_temporary_directories
-    from management_common import directory_cleanup_store as cleanup
+    from management_common.file.retention import temporary_directory, recover_temporary_directories
+    from management_common.directory import cleanup_store as cleanup
     from management_common.owned_path_deletion import OwnedPathDeletionStore
     from pathlib import Path
     queue = cleanup.get_directory_cleanup_store()
@@ -385,7 +385,7 @@ def test_runtime_temporary_directory_is_owned_and_cleanup_retry_is_durable(monke
 
 def test_effect_recovery_is_immediate_and_output_seven_days(tmp_path):
     from management_portal.society_service.effect_artifacts import ArtifactStore
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     artifacts = ArtifactStore(tmp_path / 'effects')
     recovery = artifacts.put('lineage_a', 'activation', {'resume': True}, purpose='recovery')
     output = artifacts.put('lineage_a', 'activation', {'answer': True}, purpose='output')
@@ -447,8 +447,8 @@ def test_script_rpc_carries_scope_without_a_database_connection(monkeypatch):
 
 
 def test_upload_writer_hooks_capture_run_and_transfer_directory_ownership(tmp_path):
-    from management_common import upload_retention
-    from management_common.directory_retention import RetentionStore
+    from management_common.upload import retention as upload_retention
+    from management_common.directory.retention import RetentionStore
     scope_store = LifecycleStore()
     scope = scope_store.open(str(tmp_path), actor='alice', run_id='testrun_0123456789abcdef', case_id='case')
     directory = tmp_path / 'upload'
@@ -466,8 +466,8 @@ def test_upload_writer_hooks_capture_run_and_transfer_directory_ownership(tmp_pa
 
 def test_mechanical_maintenance_reports_pending_failure_and_retries(tmp_path, monkeypatch):
     from management_portal.directory_maintenance import run
-    from management_common.directory_retention import RetentionStore
-    from management_common import directory_cleanup_store as cleanup
+    from management_common.directory.retention import RetentionStore
+    from management_common.directory import cleanup_store as cleanup
     now = datetime.now(timezone.utc)
     path = tmp_path / 'background'
     path.mkdir()
@@ -489,7 +489,7 @@ def test_mechanical_maintenance_reports_pending_failure_and_retries(tmp_path, mo
 def test_mechanical_maintenance_keeps_normal_waiting_work_without_failure(tmp_path, waiting):
     """A bounded pass is successful with unattempted work; it must stay queued."""
     from management_portal.directory_maintenance import run
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     retention = RetentionStore()
     count = 101 if waiting == 'batch_limit' else 1
     for number in range(count):
@@ -526,7 +526,7 @@ def test_mechanical_maintenance_distinguishes_projection_backlog_and_failure(mon
 
 def test_cache_eviction_reservation_is_a_cache_miss_and_blocks_recreation(tmp_path):
     from management_portal import status_cache_store
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     path = tmp_path / 'cache.json'
     status_cache_store.write(path, {'disk_status:1': {'payload': 'first'}})
     retention = RetentionStore()
@@ -540,8 +540,8 @@ def test_cache_eviction_reservation_is_a_cache_miss_and_blocks_recreation(tmp_pa
 
 def test_active_cache_builder_is_not_evicted_and_does_not_block_other_cleanup(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
-    from management_common.file_retention import cache_file
-    from management_common.directory_retention import RetentionStore
+    from management_common.file.retention import cache_file
+    from management_common.directory.retention import RetentionStore
     active, idle = tmp_path / 'active', tmp_path / 'idle'
     for path in (active, idle):
         with cache_file(path, group='article'):
@@ -568,10 +568,10 @@ def test_active_cache_builder_is_not_evicted_and_does_not_block_other_cleanup(tm
 
 
 def test_fixed_artifact_uses_relative_scope_for_declaration_and_index(isolated_portal_case):
-    from management_common import directory_dependencies as deps
-    from management_common.directory_retention import RetentionStore
-    from management_common.instance_manifest import current_instance
-    from management_common.portal_database import portal_database
+    from management_common.directory import dependencies as deps
+    from management_common.directory.retention import RetentionStore
+    from management_common.instance.manifest import current_instance
+    from management_common.portal.database import portal_database
 
     with isolated_portal_case():
         path = current_instance().directory('cache') / 'test-render' / 'draft.pdf'

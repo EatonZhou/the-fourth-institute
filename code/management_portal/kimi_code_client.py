@@ -22,7 +22,7 @@ from .native_agent_transport import NativeAgentDetached, NativeAgentUnavailable
 
 
 def default_base_url() -> str:
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     instance = load()
     component = 'kimi-code' if 'kimi-code' in instance.document['services']['components'] else 'kimi'
     return instance.service_origin(component) + '/api/v1'

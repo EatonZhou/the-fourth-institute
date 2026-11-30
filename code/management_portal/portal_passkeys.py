@@ -23,7 +23,7 @@ from webauthn.helpers.structs import (
 )
 
 from management_portal.identity_store import IdentityState
-from management_common.site_config import site_name
+from management_common.site.config import site_name
 
 
 SCHEMA = "tfi.portal-passkeys.v1"

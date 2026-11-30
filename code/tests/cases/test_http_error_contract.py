@@ -1,6 +1,9 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal.http_errors import exception_http_error, normalize_json_error
 
 

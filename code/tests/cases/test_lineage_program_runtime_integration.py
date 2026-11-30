@@ -316,7 +316,7 @@ def test_start_requeues_completed_turns_whose_output_a_stop_dropped(
     # A work-finished observer is not proof that the independent Output ran.
     cause = trigger_paths.execution_cause(PRODUCER_A, "job_old_family")
     from management_portal.society_service import lineage_primitives
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
     observed = lineage_primitives.make_event("resident.work_finished", subject_resident_id=PRODUCER_A,
         occurred_at=finished[(PRODUCER_A, "job_old_family")], correlation="observer-only",
         payload={"execution_id": cause["id"]}, identity=OperationIdentity.for_actor(ACTOR).to_dict())

@@ -236,7 +236,7 @@ def test_recovery_compaction_settings_come_from_the_saved_initial_plan():
     """恢复的 turn 没有压缩记录时，从保存的初始计划 checkpoint 取压缩设置
 
     :module: execution.harness"""
-    from management_common.postgres_database import PostgresRow
+    from management_common.postgres.database import PostgresRow
 
     checkpoint = {"harness_plan": {"features": {"early_context_compaction": {
         "enabled": True, "policy_threshold_percent": 65, "max_context_tokens": 200000,

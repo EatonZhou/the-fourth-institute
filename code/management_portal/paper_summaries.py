@@ -8,7 +8,7 @@ import hashlib
 import secrets
 import time
 
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 from management_portal.paper_records import _now
 from management_portal.paper_resident import _clean_summary_paragraph, _resident_reply
 from management_portal.paper_store import (

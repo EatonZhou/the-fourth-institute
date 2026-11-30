@@ -263,7 +263,7 @@ def _iso_wake(moment: datetime) -> str:
 
 def _dispatch_observation(lineage_id, item, actor, dispatch):
     """Recovery uses the accepted fact; live observations are only candidates."""
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
     from . import lineage_instruction_context
 
     event = item["event"]

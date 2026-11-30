@@ -108,7 +108,7 @@ def test_host_account_upgrade_and_unregister_preserve_files(tmp_path, existing):
 
 
 def test_session_cleanup_excludes_host_account_inside_instance_area():
-    from management_common.instance_manifest import current_instance
+    from management_common.instance.manifest import current_instance
     from management_portal.execution import session_retention, account_registrations as store
     root = current_instance().area('provider-state') / 'dsh'
     host = root / 'host-session'
@@ -230,7 +230,7 @@ def test_role_blocks_account_deletion(tmp_path, monkeypatch):
 
 def test_delete_checks_real_session_bindings_and_scheduler_work(tmp_path):
     """删除检查 Provider 会话绑定和 Scheduler 中尚未结束的执行。"""
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.execution import isa
     from management_portal.execution.agent_data_store import AgentDataStore
     from management_portal.execution.scheduler import Scheduler
@@ -343,7 +343,7 @@ def test_model_api_secret_is_private_file_only(tmp_path, monkeypatch):
     """一次性密钥只进入权限 600 的文件，登记和返回值只保留路径。"""
     from management_portal.execution import isa, account_hosting, codex_api_accounts, provider_updates
     from management_portal.execution.schema import install_execution_schema
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal import model_api_store
     from tests.cases.instance_test_support import select_instance
     secrets = select_instance(monkeypatch, tmp_path / "instance").directory("secrets")

@@ -1,3 +1,6 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
 import copy
@@ -170,7 +173,7 @@ def test_authenticated_users_manage_only_their_own_telepus_contact(application, 
 
     管理自己的联系人是固定角色规则，与能否运行 Watchboard 命令（TriggerEvent）无关：没有运行权限的 User 也能管理自己的联系人。
     """
-    from management_common.operation_errors import OperationError
+    from management_common.operation.errors import OperationError
 
     application.payload["watchboard"]["view_manifest"] = {"payload": {"layout": "telepus-channels"}}
     monkeypatch.setattr(telepus, "get_portal_access_store", lambda: SimpleNamespace(user=lambda name: {"username": name, "configured": True, "status": "active"}))
@@ -218,7 +221,7 @@ def test_telepus_contacts_are_the_rows_the_telegram_router_reads(monkeypatch):
     :module: security.identity-access
     :importance: P1
     """
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.society_service.lineage_locations import lineage_folder
 
     # The router authorizes each message from telegram_contacts in its own

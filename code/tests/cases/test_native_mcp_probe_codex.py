@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from management_common import portal_network
+from management_common.portal import network as portal_network
 from management_portal import codex_app_server_host as host
 from management_portal.codex_app_server_client import CodexAppServerClient
 from tests.cases.mcp_fixture_support import connection, native_http_server, http_server

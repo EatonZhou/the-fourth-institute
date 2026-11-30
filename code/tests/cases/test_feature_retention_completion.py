@@ -13,16 +13,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.database_time import instant
-from management_common.directory_retention import RetentionStore
-from management_common.resource_lifecycle import LifecycleStore, current_lifecycle, lifecycle_scope
+from management_common.database.time import instant
+from management_common.directory.retention import RetentionStore
+from management_common.resource.lifecycle import LifecycleStore, current_lifecycle, lifecycle_scope
 from management_portal import business_tasks, paper_collection_jobs as jobs, paper_state_store
 from tests.cases.retention_consumers_test_support import artifact
 
 
 def test_deep_read_real_thread_holds_test_lease_and_tracks_files(tmp_path, monkeypatch):
     from management_portal import paper_reading_jobs as reading
-    from management_common.resource_identity import get_resource_type_registry
+    from management_common.resource.identity import get_resource_type_registry
     from management_portal.test_framework.run_cleanup import finish_run
     store = LifecycleStore()
     run_id = 'testrun_feature_reading'
@@ -71,7 +71,7 @@ def test_deep_read_real_thread_holds_test_lease_and_tracks_files(tmp_path, monke
 def test_presentation_occupied_work_is_durable_and_retryable(tmp_path, monkeypatch, conversion_fails):
     import os
     from management_portal import office_preview as preview
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
     monkeypatch.setattr(preview, 'instance_runtime_root', lambda: tmp_path)
     monkeypatch.setattr(preview, 'libreoffice', lambda: 'fixture-soffice')
     work = []
@@ -106,7 +106,7 @@ def test_presentation_occupied_work_is_durable_and_retryable(tmp_path, monkeypat
         assert list(tmp_path.rglob('document.pptx'))
     # Reopen the durable queue and invoke its allocation owner, as maintenance
     # does. Reserved cleanup retains its inode claim until that owner retries.
-    from management_common.file_retention import recover_temporary_directories
+    from management_common.file.retention import recover_temporary_directories
     queue = DirectoryCleanupStore()
     with queue.database.transaction() as connection:
         connection.execute(f'UPDATE {queue.table} SET available_at=clock_timestamp()')

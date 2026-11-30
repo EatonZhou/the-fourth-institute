@@ -46,8 +46,8 @@ from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES as FINISHED_EXECUTION_STATUSES
 from management_common.location_records import located_record
-from management_common.portal_database import _database_schema, portal_database
-from management_common.database_time import instant, decode_times
+from management_common.portal.database import _database_schema, portal_database
+from management_common.database.time import instant, decode_times
 
 from .harness_effectiveness import MANUAL_PLAN_VARIANT, HarnessEffectivenessStore
 from .harness_evolution_offline import OFFLINE_TUNABLES, TurnCalls, estimate_step, load_turn_calls

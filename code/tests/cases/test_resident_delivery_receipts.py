@@ -49,7 +49,7 @@ def test_formal_delivery_receipt_is_available_before_outer_unlock(delivery_resid
 
 def test_deliver_message_effect_uses_the_formal_receipt_under_the_outer_lock_and_replays_once(delivery_resident):
     """DeliverMessage Effect 在外层 Lineage 锁内拿到正式回执的消息 ID，重放只投递一次"""
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
     resident_id = delivery_resident["resident_id"]
     lineage_id = delivery_resident["lineage_id"]
     primitives = lineage_domain.lineage_primitives

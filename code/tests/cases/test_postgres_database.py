@@ -1,12 +1,11 @@
+"""
+:module: platform.data
+"""
 from __future__ import annotations
 
 from unittest.mock import Mock
 
-from management_common.postgres_database import (
-    PostgresConnection,
-    PostgresRow,
-    _display_dsn,
-)
+from management_common.postgres.database import PostgresConnection, PostgresRow, _display_dsn
 
 
 def test_connection_forwards_native_postgresql_statements_unchanged() -> None:

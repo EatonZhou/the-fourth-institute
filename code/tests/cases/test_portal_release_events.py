@@ -3,7 +3,7 @@
 """
 import pytest
 
-from management_common import portal_release_events as facts
+from management_common.portal import release_events as facts
 from management_portal.society_service import lineage_domain, lineage_release_events as events
 from management_portal.society_service import (
     lineage_program, lineage_program_compilation, lineage_program_contracts as contracts,
@@ -135,7 +135,7 @@ def test_publication_policy_changes_fence_delivery_without_resetting_progress():
 
 @pytest.fixture
 def validation_lineage(primitive_store, monkeypatch):
-    from management_common import provider_validation_timeouts as timeouts
+    from management_common.provider import validation_timeouts as timeouts
     support.install_registered_lineage_members(monkeypatch)
     current = support.create_lineage_with_resident_members({
         'title': 'provider acceptance', 'nodes': [_worker(WORK_A)],
@@ -150,7 +150,7 @@ def test_validation_deadline_survives_worker_loss_and_late_completion(validation
     import subprocess
     import sys
 
-    from management_common import provider_validation_timeouts as timeouts
+    from management_common.provider import validation_timeouts as timeouts
     from management_portal.society_service import changes
 
     lineage = validation_lineage
@@ -171,15 +171,7 @@ def test_validation_deadline_survives_worker_loss_and_late_completion(validation
     timeouts.finish_validation(attempts['finished'])
 
     # Pause a separate worker after it records its stage, and let a second one exit abruptly.
-    worker = """
-import os, signal, sys
-from management_common.provider_validation_timeouts import set_validation_stage
-set_validation_stage(sys.argv[1], 'candidate')
-print('ready', flush=True)
-if sys.argv[2] == 'paused':
-    os.kill(os.getpid(), signal.SIGSTOP)
-os._exit(17)
-"""
+    worker = "\nimport os, signal, sys\nfrom management_common.provider.validation_timeouts import set_validation_stage\nset_validation_stage(sys.argv[1], 'candidate')\nprint('ready', flush=True)\nif sys.argv[2] == 'paused':\n    os.kill(os.getpid(), signal.SIGSTOP)\nos._exit(17)\n"
     paused = subprocess.Popen([sys.executable, '-c', worker, attempts['paused'], 'paused'],
                               stdout=subprocess.PIPE, text=True)
     try:

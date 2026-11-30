@@ -16,7 +16,7 @@ import tempfile
 import shutil
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from management_common.file_permissions import atomic_write_private_bytes, ensure_private_directory
+from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory
 from scripts.provider_usage_native import record_path
 from scripts.provider_weekly_usage import moment, report_account
 

@@ -16,7 +16,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_common import portal_paths
+from management_common.portal import paths as portal_paths
 from management_portal.execution import account_setup as setup, provider_updates as updates
 from management_portal.hatg.contracts import InstructionError
 from management_common import portal_service_units as units

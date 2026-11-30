@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, MutableMapping
 from typing import Any
 
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 from .read_snapshot import request_cached
 from . import (
     blackboard_storage, definition_collections, duty_storage, family_storage, graph_storage, lineage_data_runtime, lineage_metadata_storage,

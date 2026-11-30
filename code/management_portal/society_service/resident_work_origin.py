@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from management_common.principal import validate_message_origin
+from management_common.principal.principal_core import validate_message_origin
 
 
 def _current_input(resident_id: str) -> tuple[Mapping[str, Any], Mapping[str, Any] | None] | None:
@@ -75,8 +75,8 @@ def execution_initiator(resident_id: str, execution_id: str) -> str:
 
 def notification_recipients(initiator: str) -> list[str]:
     """Follow work provenance, falling back only to a Resident's human creator."""
-    from management_common.principal import actor_principal
-    from management_common.operation_identity import current_operation_identity
+    from management_common.principal.principal_core import actor_principal
+    from management_common.operation.identity import current_operation_identity
     from . import resident_catalog
     if not initiator:
         return []

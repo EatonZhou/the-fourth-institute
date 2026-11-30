@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from management_common.backoff import next_delay
-from management_common.provider_turn_artifacts import TurnArtifacts
+from management_common.provider.turn_artifacts import TurnArtifacts
 
 from .codex_app_server_compaction import CodexCompactionRunner
 from .codex_app_server_events import CodexActiveWork, CodexEventRouter

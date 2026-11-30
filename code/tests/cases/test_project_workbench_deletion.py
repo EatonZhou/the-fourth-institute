@@ -52,7 +52,7 @@ def test_current_membership_selects_owner_not_old_published_version(monkeypatch,
 @pytest.mark.parametrize('failure', ['entrypoint', 'directory'])
 def test_rejected_project_delete_rolls_back_workbench_and_identity(monkeypatch, tmp_path, failure):
     from management_portal import project_registry
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
     from management_portal.hatg.contracts import InstructionError
     root, store = setup_project(monkeypatch, tmp_path)
     if failure == 'entrypoint':

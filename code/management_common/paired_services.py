@@ -6,9 +6,9 @@ import urllib.request
 import uuid
 from management_common import instance_services
 from management_common.code_environment import runtime_python
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common.instance_control_jobs import supervisor_environment
-from management_common.service_components import SHARED, RESTART_TARGETS, DEFAULT_RESTART_COMPONENTS
+from management_common.service.components import SHARED, RESTART_TARGETS, DEFAULT_RESTART_COMPONENTS
 
 
 def configured_root():

@@ -737,7 +737,7 @@ def test_a_resident_creating_for_a_users_input_creates_for_that_user(off, monkey
     不区分资源类型；没有所属执行时只写 Resident，没有操作者（导入）时两者都不写。开启生成实例与开启时增量同步一样从记录读取，
     实习用户因“Project 创建人”得到 admin。
     """
-    from management_common.execution_association import execution_scope
+    from management_common.execution.association import execution_scope
     from management_portal.society_service import resident_work_origin
     from management_portal.permission_system.facts import fact_from_record
 

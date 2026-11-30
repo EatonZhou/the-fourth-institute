@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 from management_common.account_concurrency import MAX_ACCOUNT_CONCURRENCY, MIN_ACCOUNT_CONCURRENCY
 from management_common import society_rpc_client
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 
 from . import provider_default_efforts
 from .activity_redaction import redact_sensitive_mapping

@@ -5,8 +5,8 @@ import subprocess
 import time
 from typing import Any
 
-from management_common.operation_errors import OperationError
-from management_common.instance_manifest import load
+from management_common.operation.errors import OperationError
+from management_common.instance.manifest import load
 from management_common import instance_services
 
 

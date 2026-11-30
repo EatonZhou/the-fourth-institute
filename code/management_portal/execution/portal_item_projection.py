@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from management_common import provider_subagent_runs, provider_turn_artifacts, provider_user_input
+from management_common.provider import subagent_runs as provider_subagent_runs, turn_artifacts as provider_turn_artifacts, user_input as provider_user_input
 
 from .runtime_details import EventContext, RuntimeDetails, mapping
 

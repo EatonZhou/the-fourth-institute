@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 52
+  number: 54
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-04T19:14:23Z"
+  updated_at: "2026-11-30T04:24:30Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -22,8 +22,8 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_database_factory.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/domain_database.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal_database.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/postgres_database.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/database.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/postgres/database.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/agent_data_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/scheduler.py
@@ -123,7 +123,7 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 
 ### 连接由公共访问层统一管理
 
-领域通过 `management_common.portal_database.portal_database(schema=...)` 取得绑定统一连接地址和自身 schema 的 `PostgresDatabase` 对象（`management_common/postgres_database.py`），不在存储类、页面适配器或脚本中另建连接池。公共访问层负责：
+领域通过 `management_common.portal.database.portal_database(schema=...)` 取得绑定统一连接地址和自身 schema 的 `PostgresDatabase` 对象（`management_common/postgres/database.py`），不在存储类、页面适配器或脚本中另建连接池。公共访问层负责：
 
 - 管理有界的连接池：池按进程和 schema 共享，按需建立连接，容量由 `PORTAL_POSTGRES_DOMAIN_POOL_SIZE` 决定（默认 8）。该值是每个池的上限，不会预先创建全部连接；不同进程和 schema 的潜在连接数会叠加。`PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS` 是空闲回收检查的周期（默认 1 秒），驱动每周期最多缩减一个连接，不能将它解释为所有空闲连接的最长保留时间；
 - Lineage 只读子进程启动时只绑定领域接口，第一次实际查询才初始化存储。同一进程、同一数据库地址下的各 schema 共用一个有界物理连接池，最小容量为 0、最大容量为 2；领域显式参数不能放大这个上限。查询结束后归还连接供后续请求复用，默认空闲回收周期为 30 秒，可由 `PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS` 覆盖。借出的逻辑连接在事务内设置自身 schema；独立事务保持各自提交、回滚和快照边界，复用物理连接不合并领域事务。普通服务进程仍按进程与 schema 管理连接池，默认空闲回收周期为 1 秒；
@@ -134,7 +134,7 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 
 领域存储自己负责 schema、表结构、SQL、数据约束和业务事务的范围；它们可以封装公共访问层并指定池大小、隔离级别和行映射，但不直接创建数据库驱动连接，也不复制提交、回滚和归还逻辑。复用公共访问层不授予跨领域写表的权限。
 
-直接创建连接的例外是几类专用连接：ExecutionService 调度器和 SocietyService 对话事件转发用于 `LISTEN` 变化通知的长连接（它们必须是独立的自动提交连接，不能从连接池借用）；Effect 激活处置为持有会话级 advisory lock 打开的自动提交连接；分发（distribution）挑选数据时读取一致快照的只读连接；以及安装器与迁移脚本自己的连接。宿主机脚本用 `management_common.postgres_configuration.host_database_url()` 取得站点数据库地址：未设置 `PORTAL_DATABASE_URL` 时从 `portal-postgres.env` 读取。测试 `tests/cases/test_portal_database_factory.py` 检查各领域都通过公共入口取得数据库对象；新增领域存储须满足同一约束。
+直接创建连接的例外是几类专用连接：ExecutionService 调度器和 SocietyService 对话事件转发用于 `LISTEN` 变化通知的长连接（它们必须是独立的自动提交连接，不能从连接池借用）；Effect 激活处置为持有会话级 advisory lock 打开的自动提交连接；分发（distribution）挑选数据时读取一致快照的只读连接；以及安装器与迁移脚本自己的连接。宿主机脚本用 `management_common.postgres.configuration.host_database_url()` 取得站点数据库地址：未设置 `PORTAL_DATABASE_URL` 时从 `portal-postgres.env` 读取。测试 `tests/cases/test_portal_database_factory.py` 检查各领域都通过公共入口取得数据库对象；新增领域存储须满足同一约束。
 
 ### 按业务身份存储状态
 
@@ -159,7 +159,7 @@ Paper 的 `reviews`、`notes`、`review_jobs`、`deep_read_jobs`、`exp_jobs`、
 
 Chatroom 按房间、成员、阅读状态和投递分别保存；子表通过外键关联 rooms。事务按当前房间、用户或投递的职责范围读取和更新，保留消息及其预览、提醒的跨 schema 原子提交，不加载和重写全部聊天室。成员没有顺序字段。
 
-SQL 中表示绝对时刻的字段统一使用 TIMESTAMPTZ；没有时间使用 NULL，Unix epoch 0 保留为有效时刻，只有业务明确规定的历史缺省零值在迁移时转为空。接口通过领域边界转换为既有 UTC ISO 字符串或明确单位的数值；秒和毫秒显式区分。Effect 运行摘要读取 Trigger Path 步骤的完成时间时，同样在摘要接口转换为 UTC ISO 字符串，使含运行摘要的完整 Lineage 可直接序列化。日期、时长、序号和计数保持各自类型，不作为绝对时间转换。SQL 微秒精度不承诺保存浮点数中的亚微秒尾数。
+SQL 中表示绝对时刻的字段统一使用 TIMESTAMPTZ；没有时间使用 NULL，Unix epoch 0 保留为有效时刻，只有业务明确规定的历史缺省零值在迁移时转为空。接口通过领域范围转换为既有 UTC ISO 字符串或明确单位的数值；秒和毫秒显式区分。Effect 运行摘要读取 Trigger Path 步骤的完成时间时，同样在摘要接口转换为 UTC ISO 字符串，使含运行摘要的完整 Lineage 可直接序列化。日期、时长、序号和计数保持各自类型，不作为绝对时间转换。SQL 微秒精度不承诺保存浮点数中的亚微秒尾数。
 
 Harness observations 继续使用视图读取观测和质量评价，不复制一份可独立修改的组合结果。首次部署可以由负责者创建所需对象；现存数据库不以全库表、列、索引集合相等为初始化前提，不在普通业务请求中反复 ALTER 历史结构。需要转换数据的操作由负责者提供明确迁移。
 
@@ -267,4 +267,4 @@ Resident 的删除状态由 `lineage.residents.deleted_at` 保存（decision_0f5
 
 ### 格式标签与实际兼容性
 
-当前生产者输出完整的 `tfi.*` 格式名与版本。各篇接口示例应使用其生产者当前输出的结构名；这不要求改写已有记录。`management_common/format_tags.py` 的 `schema_matches(actual, expected)` 保留精确比较语义，供确实需要区分协议解释方式的调用方使用；它不是所有读取入口的前置门槛。只消费相同实际字段的配置、登记、执行输入和诊断记录，不因格式标签缺失或不同拒绝。涉及签名验证、身份解析或不同协议形状的分派仍由其所有者按真实语义核验，不因本规则放宽。任何路径都不为通过检查而改写输入、指纹或幂等身份。DSH 原生桥接协议使用 `tfi.native-agent.v1`（decision_276105b5d67b）。持久恢复记录、历史签名和外部 Provider 协议继续由各自所有者校验。
+当前生产者输出完整的 `tfi.*` 格式名与版本。各篇接口示例应使用其生产者当前输出的结构名；这不要求改写已有记录。`management_common/format_tags.py` 的 `schema_matches(actual, expected)` 保留精确比较语义，供确实需要区分协议解释方式的调用方使用；它不是所有读取入口的前置条件。只消费相同实际字段的配置、登记、执行输入和诊断记录，不因格式标签缺失或不同拒绝。涉及签名验证、身份解析或不同协议形状的分派仍由其所有者按真实语义核验，不因本规则放宽。任何路径都不为通过检查而改写输入、指纹或幂等身份。DSH 原生桥接协议使用 `tfi.native-agent.v1`（decision_276105b5d67b）。持久恢复记录、历史签名和外部 Provider 协议继续由各自所有者校验。

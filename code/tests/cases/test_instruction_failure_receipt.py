@@ -9,7 +9,7 @@ from copy import deepcopy
 
 import pytest
 
-from management_common.operation_errors import failure_payload
+from management_common.operation.errors import failure_payload
 from management_portal.hatg import routing
 from management_portal.hatg.contracts import InstructionContext, InstructionError, InstructionResult
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 import threading
 
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 from .shutdown_diagnostics import ShutdownTrace
 
 

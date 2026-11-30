@@ -2,7 +2,7 @@
 import hashlib
 from pathlib import Path
 
-from management_common.directory_paths import cleanup_location, cleanup_path, validate_filename
+from management_common.directory.paths import cleanup_location, cleanup_path, validate_filename
 
 from .creation import Creation
 from .workspace_store import get_workspace_store

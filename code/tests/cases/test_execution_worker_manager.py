@@ -157,7 +157,7 @@ def test_worker_rollout_waits_for_new_worker_before_draining_old_contracts(monke
             manager._reload_worker()
             assert manager._stopping.is_set() and manager._restart_requested
             assert rollouts == []
-            parser = source / 'management_common/instance_manifest.py'
+            parser = source / 'management_common/instance/manifest.py'
             parser.parent.mkdir(parents=True, exist_ok=True)
             parser.write_text('old manifest reader', encoding='utf-8')
             manager = ExecutionWorkerManager()

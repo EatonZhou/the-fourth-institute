@@ -105,7 +105,7 @@ def test_read_worker_startup_does_not_open_database_pools(monkeypatch):
     """读进程池 worker 启动时不打开数据库连接"""
     import os
     import psycopg
-    from management_common.postgres_database import PostgresDatabase
+    from management_common.postgres.database import PostgresDatabase
 
     connect = psycopg.connect
 
@@ -747,8 +747,8 @@ def test_domain_conflict_preserves_its_payload(lineage_process, monkeypatch, mod
 
 def test_domain_write_keeps_actor_for_workspace_allocation(lineage_process, monkeypatch, tmp_path):
     """业务创建经真实 Society RPC 保留操作身份，Workspace 仍归原用例。"""
-    from management_common.operation_identity import current_operation_identity
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope, current_lifecycle
+    from management_common.operation.identity import current_operation_identity
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope, current_lifecycle
     from management_portal.resources.transport import ResourceServiceClient
 
     client, _publisher = lineage_process

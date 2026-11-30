@@ -1,13 +1,16 @@
 """
 :importance: P1
 :design: decision_71aa039e3211
+
+
+:module: platform.core
 """
 from concurrent.futures import ThreadPoolExecutor
 import secrets
 
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal.society_service import trigger_path_storage as paths
 
 

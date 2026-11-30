@@ -14,7 +14,7 @@ import threading
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
 if str(SOURCE_ROOT) not in sys.path:
     sys.path.insert(0, str(SOURCE_ROOT))
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 
 def run_service(root, component):
     from management_portal.service_runtime import component_command, prepare_runtime, working_directory
@@ -97,7 +97,7 @@ def run_command_service(name, command, *, cwd, log, environment=None):
         report(2, wait_hint=30000)  # START_PENDING
         child = None
         try:
-            from management_common.process_runtime import spawn_process, terminate_process_tree
+            from management_common.process.runtime import spawn_process, terminate_process_tree
             log.parent.mkdir(parents=True, exist_ok=True)
             with log.open("ab") as output:
                 child = spawn_process(command, cwd=cwd, env=environment,

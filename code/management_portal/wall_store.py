@@ -1,11 +1,11 @@
 """WALL projects, work items and reading state have separate domain tables."""
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from functools import lru_cache
 from psycopg.types.json import Jsonb
 from management_common.domain_database import DomainDatabase
 from management_common.relational_rows import identifier, read_rows, sync_rows
-from management_common.database_time import encode_times, decode_times
+from management_common.database.time import encode_times, decode_times
 from management_common.location_records import located_record, stored_record
 
 TIME_FIELDS = {'wall_jobs': ('created_at', 'completed_at', 'updated_at'),

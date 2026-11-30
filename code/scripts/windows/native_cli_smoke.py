@@ -92,7 +92,7 @@ class ModelFixture:
 
 
 def agent_branches(provider, python, binary, root, code, evidence):
-    from management_common.process_runtime import run_process
+    from management_common.process.runtime import run_process
     work = root / f'{provider}-branches'
     command = [str(python), str(Path(__file__).with_name('native_agent_branches.py')),
                '--provider', provider, '--code', str(code.resolve()), '--work', str(work)]
@@ -160,7 +160,7 @@ def opencode_probe(binary, root, version):
 
 
 def kimi_probe(binary, root):
-    from management_common.process_runtime import spawn_process, terminate_process_tree
+    from management_common.process.runtime import spawn_process, terminate_process_tree
     from management_portal.kimi_code_client import KimiCodeClient
     from management_portal.kimi_code_server import _write_runtime_config, DEFAULT_CONFIG_TEMPLATE
     fixture = ModelFixture()
@@ -215,7 +215,7 @@ def disposable_instance(root, code):
 
     Its state stays under the work directory, which the runner deletes.
     """
-    from management_common.instance_manifest import SCHEMA, validate
+    from management_common.instance.manifest import SCHEMA, validate
     root = root.resolve()
     document = {
         'schema': SCHEMA, 'instance_id': 'native-cli-' + os.urandom(6).hex(), 'name': 'native-cli',
@@ -238,7 +238,7 @@ def installed_code(args):
     """Own a separate program install; the desktop smoke uninstalls its copies."""
     if args.code:
         code = args.code.resolve()
-        if not (code / 'management_common/instance_manifest.py').is_file():
+        if not (code / 'management_common/instance/manifest.py').is_file():
             raise FileNotFoundError(f'CLI smoke code is not installed: {code}')
         yield code
         return
@@ -250,7 +250,7 @@ def installed_code(args):
     subprocess.run(command, executable=str(exe), check=True, timeout=300)
     try:
         code = platform / 'code'
-        if not (code / 'management_common/instance_manifest.py').is_file():
+        if not (code / 'management_common/instance/manifest.py').is_file():
             raise FileNotFoundError(f'CLI smoke code is not installed: {code}')
         yield code
     finally:

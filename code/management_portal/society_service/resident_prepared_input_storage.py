@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from management_common.portal_database import _database_schema
+from management_common.portal.database import _database_schema
 
 
 @dataclass(frozen=True)

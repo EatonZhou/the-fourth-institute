@@ -233,7 +233,7 @@ def check_compatible(resident_id: str, members: list[Mapping[str, Any]]) -> None
 
 
 def group_message(group_id: str, members: list[Mapping[str, Any]], organizer: str, timestamp: str) -> dict[str, Any]:
-    from management_common.principal import mailbox_origin
+    from management_common.principal.principal_core import mailbox_origin
 
     return {
         "message_id": group_id,

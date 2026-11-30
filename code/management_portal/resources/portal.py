@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from functools import cache
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 
 # Knowledge entries open in the shared knowledge page; Experiment has its own page.
 KNOWLEDGE_ENTRY_TYPES = frozenset(

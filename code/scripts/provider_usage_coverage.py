@@ -113,8 +113,8 @@ def markdown(result):
 
 
 def write_coverage(result, output_root='features:provider_usage'):
-    from management_common.file_permissions import atomic_write_private_bytes, ensure_private_directory
-    from management_common.instance_manifest import current_instance
+    from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory
+    from management_common.instance.manifest import current_instance
     root = record_path(output_root)
     ensure_private_directory(root)
     stem = 'coverage-' + moment(result['generated_at']).strftime('%Y%m%dT%H%M%SZ')

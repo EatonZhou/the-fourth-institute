@@ -8,10 +8,10 @@ import json
 from pathlib import Path
 from psycopg import Error as DatabaseError
 
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 from management_common.json_columns import json_value
-from management_common.portal_database import portal_database, _database_schema
-from management_common.portal_paths import path as portal_path
+from management_common.portal.database import portal_database, _database_schema
+from management_common.portal.paths import path as portal_path
 from management_portal.execution.scheduler_usage import normalize_token_usage
 from scripts.provider_usage_native import record_path
 from scripts.provider_usage_provenance import recover_native_sessions, recover_prompt_sessions, runtime_config_dirs
@@ -154,7 +154,7 @@ def local_manifest(accounts, since, until, evidence_reader=existing_evidence, ca
         registration = a.get('registration') or {}
         root = registration.get('config', {}).get('account_dir')
         if registration.get('kind') == 'api_profile' and a['provider'] in ('codex', 'kimi'):
-            from management_common.provider_account_paths import registered_home
+            from management_common.provider.account_paths import registered_home
             root = registered_home(registration)
         if not root:
             continue

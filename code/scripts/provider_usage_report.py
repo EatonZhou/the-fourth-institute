@@ -5,11 +5,11 @@ import json
 import uuid
 import re
 
-from management_common.file_lock import lock_stream
+from management_common.file.lock import lock_stream
 from scripts.provider_usage_paths import DAILY_REPORTS
 
-from management_common.file_permissions import atomic_write_private_bytes, ensure_private_directory
-from management_common.instance_manifest import current_instance
+from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory
+from management_common.instance.manifest import current_instance
 from scripts.provider_usage_native import record_path
 
 

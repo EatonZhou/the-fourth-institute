@@ -1,7 +1,7 @@
 """Generate a commit-pinned Portal application definition; installation uses HATG."""
 import re
 
-from management_common.site_config import portal_project_ids, read_site_config
+from management_common.site.config import portal_project_ids, read_site_config
 
 
 REGIONS = (

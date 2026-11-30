@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from management_common.file_lock import try_lock_descriptor
+from management_common.file.lock import try_lock_descriptor
 from management_portal.test_framework.paths import slot_root
 
 CAPACITY = {

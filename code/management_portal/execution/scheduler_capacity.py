@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from management_common.database_time import epoch_seconds, instant, iso_time
+from management_common.database.time import epoch_seconds, instant, iso_time
 
 from .contracts import execution_timestamp
 from .scheduler_rows import json_object

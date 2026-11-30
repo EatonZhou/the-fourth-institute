@@ -358,7 +358,7 @@ def execute_handoff(
 @contextmanager
 def _handoff_lease(lineage_id, handoff_id, actor=None):
     import psycopg
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     handoff_id = _text(handoff_id, 80).lower()
     key = int.from_bytes(hashlib.sha256(f'handoff:{lineage_id}:{handoff_id}'.encode()).digest()[:8],
                          'big', signed=True)

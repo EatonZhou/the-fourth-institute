@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from management_portal.resident_avatar import get_avatar
-from management_common.principal import actor_principal
+from management_common.principal.principal_core import actor_principal
 
 
 class PrincipalBackpack:
@@ -26,7 +26,7 @@ class PrincipalBackpack:
         return {"id": record["resource_id"], "kind": "resident", "title": record.get("title") or record["resource_id"], "status": record.get("status") or attributes.get("status", ""), "level": (attributes.get("principal_hierarchy") or {}).get("level", "unassigned")}
 
     def catalog(self, principal, *, query="", offset=0, limit=60):
-        from management_common.resource_identity import get_resource_type_registry
+        from management_common.resource.identity import get_resource_type_registry
 
         self._principal(principal)
         if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:

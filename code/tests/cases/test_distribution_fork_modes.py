@@ -7,7 +7,7 @@ import subprocess
 
 import psycopg
 
-from management_common.postgres_database import _portal_row_factory
+from management_common.postgres.database import _portal_row_factory
 from management_portal.society_service.resident_fork_modes import selection
 from tests.cases.postgres_test_database import _binary, _postgres_environment
 from tests.cases.distribution_application_flows_test_support import distribution_target_dsn

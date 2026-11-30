@@ -1,10 +1,13 @@
-"""Stored host paths use forward slashes and remain canonical on Windows."""
+"""Stored host paths use forward slashes and remain canonical on Windows.
+
+:module: platform.core
+"""
 import os
 from pathlib import Path
 import tempfile
 import unittest
 
-from management_common.instance_manifest import InstanceManifest, absolute_path
+from management_common.instance.manifest import InstanceManifest, absolute_path
 
 
 class CanonicalPathRoundTripTests(unittest.TestCase):

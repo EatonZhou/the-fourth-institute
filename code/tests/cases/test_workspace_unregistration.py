@@ -12,7 +12,7 @@ from tests.cases.workspace_unregistration_test_support import (
 )
 import pytest
 
-from management_common.instance_locations import current_instance
+from management_common.instance.locations import current_instance
 from management_portal.resources.workspace_store import get_workspace_store, now
 from management_portal.society_service import resident_workspace_domain
 from management_portal.society_service.state_store import get_lineage_data_store

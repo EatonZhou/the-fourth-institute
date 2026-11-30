@@ -15,8 +15,8 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
-from management_common.database_time import instant, iso_time
-from management_common.portal_database import _database_schema
+from management_common.database.time import instant, iso_time
+from management_common.portal.database import _database_schema
 
 # A dropped fact is seconds older than the stop that dropped it; the margin
 # also covers a consumption retry that was still waiting when it stopped.

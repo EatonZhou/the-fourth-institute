@@ -1,6 +1,6 @@
 """Opt-in single-Paper immutable attachment owner; no production entrypoints."""
 from contextlib import contextmanager
-from management_common.file_lock import lock_descriptor
+from management_common.file.lock import lock_descriptor
 import hashlib
 import os
 from pathlib import Path
@@ -8,8 +8,8 @@ import secrets
 import stat
 
 from management_common.domain_database import DomainDatabase
-from management_common.file_durability import sync_directory
-from management_common.file_permissions import create_private_file
+from management_common.file.durability import sync_directory
+from management_common.file.permissions import create_private_file
 from management_common.secure_paths import open_directory, unlink_child
 from management_portal.paper_pdf import _has_pdf_header
 from management_portal.paper_reader_annotations import Attachment, Conflict

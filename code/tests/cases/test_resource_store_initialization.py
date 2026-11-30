@@ -2,6 +2,9 @@
 
 All SQL runs on the isolated PostgreSQL server selected by conftest. Neither
 format labels nor unrelated schema extensions decide whether resources work.
+
+
+:module: resource.service
 """
 from concurrent.futures import ThreadPoolExecutor
 from secrets import token_hex
@@ -11,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from psycopg import errors, sql
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal import resource_index_store
 from management_portal.resource_index_records import ChangeSet, resource_record
 from management_portal.resources import registry_store

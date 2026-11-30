@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from markdown_it import MarkdownIt
-from management_common.site_config import site_name
+from management_common.site.config import site_name
 from management_portal import http_documents, http_responses
 from management_portal.http_routes import RouteDefinition
 from management_portal.http_validators import if_none_match_matches
@@ -159,8 +159,8 @@ def client_script(request, _parsed, _actor):
     source = GUIDE_ROOT.parent.parent / "scripts" / "portal_user.py"
     common = source.parent.parent / "management_common"
     # file_permissions and what it imports, dependencies first.
-    bundled = {f"management_common.{name}": (common / f"{name}.py").read_text(encoding="utf-8")
-               for name in ("filesystem_paths", "file_permissions")}
+    bundled = {f"management_common.{name}": (common / (name.replace(".", "/") + ".py")).read_text(encoding="utf-8")
+               for name in ("filesystem_paths", "file.permissions")}
     body = source.read_text(encoding="utf-8").replace(
         "_BUNDLED_PRIVATE_FILES = None",
         "_BUNDLED_PRIVATE_FILES = " + repr(bundled),

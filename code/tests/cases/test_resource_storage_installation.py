@@ -14,7 +14,7 @@ import pytest
 def database_environment(tmp_path, monkeypatch):
     from tests.cases.postgres_test_database import choose_test_database
     from tests.cases.instance_test_support import write_instance
-    from management_common.postgres_database import close_all_database_pools
+    from management_common.postgres.database import close_all_database_pools
     from management_portal.resources.registry_store import reset_registry_store_for_tests
     dsn = choose_test_database(dict(os.environ))
     namespace = 'pytest_6f5_' + uuid4().hex[:12]
@@ -111,8 +111,8 @@ def test_registry_cas_and_reinstall_keep_existing_content(database_environment):
 
 
 def test_explicit_resource_startup_and_resource_only_dependency_bootstrap(database_environment):
-    from management_common import directory_dependencies as deps
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory import dependencies as deps
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     from management_portal.resources.storage import install_resource_storage
     from management_portal.resources.directory_identity_lifecycle import migrate_dependencies
     from management_portal.permission_system.engine.store import Store
@@ -138,11 +138,11 @@ def test_workspace_creation_after_explicit_startup_is_atomic_and_idempotent(data
     from management_portal.resources.storage import install_resource_storage
     from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
     from management_portal.resources.workspace_store import get_workspace_store
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     install_resource_storage()
     from management_portal.permission_system.par import PARPermissions
     PARPermissions().prepare_active([])
-    from management_common.instance_manifest import current_instance
+    from management_common.instance.manifest import current_instance
     root = current_instance().area('projects')
     target = root/'new-workspace'
     calls = []

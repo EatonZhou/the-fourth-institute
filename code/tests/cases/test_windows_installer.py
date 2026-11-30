@@ -23,7 +23,7 @@ from types import SimpleNamespace
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "code"))
 sys.path.insert(0, str(REPO))
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from scripts import tfi_windows_launcher as launcher
 from management_common import tfi_windows_user_services as services
 from management_common import tfi_release_platform_windows as windows

@@ -14,7 +14,7 @@ import sys
 
 import pytest
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common import instance_services
 from scripts import tfi_instance_manager, tfi_move_area
 from management_common import tfi_release_platform_macos as macos
@@ -45,7 +45,7 @@ def test_native_job_carries_selection_without_launchctl_inheriting_environment(i
         assert 'PORTAL_DATABASE_URL' not in definition['EnvironmentVariables']
         # launchd gets the plist environment, not the environment of launchctl.
         result = real_run([sys.executable, '-c',
-                           'from management_common.instance_manifest import load; print(load().root)'],
+                           'from management_common.instance.manifest import load; print(load().root)'],
                           cwd=Path(__file__).resolve().parents[2],
                           env=definition['EnvironmentVariables'], capture_output=True, text=True, check=True)
         assert result.stdout.strip() == str(instance.root)

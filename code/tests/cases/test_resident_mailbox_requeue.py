@@ -193,7 +193,7 @@ def test_requeued_member_group_advances_completed_head_without_rewriting_old_pat
 
 @pytest.mark.parametrize("damage", ["completed_source", "foreign_resident", "missing_source_member", "wrong_source_primary", "wrong_source_actor"])
 def test_grouped_retry_provenance_rejects_unrelated_or_incomplete_source(team, damage):
-    from management_common.portal_database import _database_schema
+    from management_common.portal.database import _database_schema
     from management_portal.execution import agent_data_input_retries as retries
     resident_id, (_head, member, _tail) = _queue(team, 3)
     failed, _ = _round(resident_id, state="failed")

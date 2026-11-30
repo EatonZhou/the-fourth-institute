@@ -1,9 +1,9 @@
 from __future__ import annotations
 from management_common.runtime_configuration import configuration
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 import copy
-from management_common.file_lock import lock_stream, try_lock_descriptor, unlock_descriptor
+from management_common.file.lock import lock_stream, try_lock_descriptor, unlock_descriptor
 import json
 import re
 import sys

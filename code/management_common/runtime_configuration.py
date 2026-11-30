@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 from typing import Iterator
 
-from .instance_manifest import InstanceManifest, current_instance
+from .instance.manifest import InstanceManifest, current_instance
 
 
 # Existing non-secret process options. There is one default for each name.

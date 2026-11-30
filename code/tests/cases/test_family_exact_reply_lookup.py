@@ -17,7 +17,7 @@ from tests.cases.isa_test_support import ok
 def test_selected_replies_read_only_selected_edges(facade, monkeypatch, history):
     """Three independent requests do not load unrelated historical ledger links."""
     import time
-    from management_common.postgres_database import PostgresConnection
+    from management_common.postgres.database import PostgresConnection
     _register_test_member(facade, 'worker')
     repo = resident_conversation_stream.get_repository()
     identities, requests = [], []
@@ -61,7 +61,7 @@ def test_selected_replies_read_only_selected_edges(facade, monkeypatch, history)
 
 
 def test_reply_batch_shares_facts_and_revalidates_reassignment(facade, monkeypatch):
-    from management_common.postgres_database import PostgresConnection
+    from management_common.postgres.database import PostgresConnection
     _register_test_member(facade, 'worker')
     repo = resident_conversation_stream.get_repository()
     outer = build_message('user', 'synthetic', 'CASE-A')

@@ -10,7 +10,7 @@ from threading import Event
 
 import pytest
 
-from management_common.directory_cleanup_store import get_directory_cleanup_store
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_portal.resources.workspace_creation_store import WorkspaceCreationStore
 from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.society_service import resident_catalog, resident_record_domain
@@ -121,7 +121,7 @@ def test_unchanged_identity_save_does_not_refresh_directory_dependencies(
 
     monkeypatch.setattr(directory_owner, 'record_resident_directory', forbidden_refresh)
     monkeypatch.setattr(directory_owner, 'record_lineage_directory', forbidden_refresh)
-    from management_common import directory_dependencies
+    from management_common.directory import dependencies as directory_dependencies
     monkeypatch.setattr(directory_dependencies, 'prepare_write', forbidden_refresh)
     store.put_resident_record(rid, {**record, 'title': 'Updated observation'})
     with store.database.transaction() as connection:
@@ -177,12 +177,12 @@ def test_offline_identity_backfill_uses_qualified_canonical_rows(future_creation
 
 @pytest.mark.parametrize('partial', [False, True], ids=['uninstalled', 'partial'])
 def test_offline_identity_backfill_requires_all_authority_tables(monkeypatch, partial):
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.society_service.directory_owner import migrate_identity_directories
 
     with portal_database(schema='lineage').transaction() as connection, monkeypatch.context() as patch:
         connection.execute('CREATE TEMP TABLE identity_migration_probe(id integer) ON COMMIT DROP')
-        patch.setattr('management_common.portal_database._database_schema', lambda _owner: 'pg_temp')
+        patch.setattr('management_common.portal.database._database_schema', lambda _owner: 'pg_temp')
         if partial:
             connection.execute('CREATE TEMP TABLE residents(resident_id text) ON COMMIT DROP')
             with pytest.raises(RuntimeError, match='Incomplete Society directory identity schema'):

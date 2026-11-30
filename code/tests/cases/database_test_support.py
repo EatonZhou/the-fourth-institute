@@ -8,7 +8,7 @@ from typing import Any
 from psycopg import Error as DatabaseError
 from psycopg import IntegrityError, InterfaceError, OperationalError
 
-from management_common.postgres_database import PostgresDatabase
+from management_common.postgres.database import PostgresDatabase
 
 def _database(target: object) -> PostgresDatabase:
     if isinstance(target, PostgresDatabase):
@@ -76,7 +76,7 @@ def register_owned_workspace(connection: Any, resident_id: str) -> str:
     from management_portal.resources.workspace_store import get_workspace_store
 
     workspace_id = "workspace_" + hashlib.sha256(resident_id.encode()).hexdigest()[:12]
-    from management_common.portal_paths import path as portal_path
+    from management_common.portal.paths import path as portal_path
 
     path = portal_path("lineages") / "owned" / resident_id / "workspace"
     return get_workspace_store().ensure(workspace_id, str(path), connection=connection)

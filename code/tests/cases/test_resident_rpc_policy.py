@@ -30,7 +30,7 @@ def test_system_entry_keeps_user_and_resident_policy_checks(permissions, actor):
     permissions.place(Fact('resident', RID))
     mutation = Mock(return_value={})
     from dataclasses import replace
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     original = binding()
     owner = replace(original, handlers={**original.handlers, 'ClearContext': mutation},
                     record_scope=lambda inv: ('caller', inv.caller))

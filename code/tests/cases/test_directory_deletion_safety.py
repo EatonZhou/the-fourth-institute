@@ -15,8 +15,8 @@ from tests.cases.workspace_rename_test_support import WID, workspace as resource
 
 
 def test_registered_area_symlink_deletes_only_link(workspace):
-    from management_common.instance_manifest import current_instance
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.instance.manifest import current_instance
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     area = current_instance().area('projects')
     owned, foreign = area / 'owned', area / 'foreign'
     owned.mkdir(parents=True)
@@ -33,7 +33,7 @@ def test_registered_area_symlink_deletes_only_link(workspace):
 
 @pytest.mark.skipif(os.name == 'nt', reason='Windows pins parents against renaming')
 def test_cleanup_parent_swap_cannot_redirect_deletion(tmp_path, monkeypatch):
-    from management_common import directory_paths
+    from management_common.directory import paths as directory_paths
     parent, outside = tmp_path / 'parent', tmp_path / 'outside'
     victim = parent / 'victim'
     victim.mkdir(parents=True)
@@ -54,9 +54,9 @@ def test_cleanup_parent_swap_cannot_redirect_deletion(tmp_path, monkeypatch):
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX literal filename semantics')
 @pytest.mark.parametrize('name', ['literal\\directory', 'with\nnewline'])
 def test_area_cleanup_keeps_native_filename(name):
-    from management_common.instance_manifest import current_instance
-    from management_common.directory_paths import cleanup_location, cleanup_path, remove_path
-    from management_common.instance_locations import located_path
+    from management_common.instance.manifest import current_instance
+    from management_common.directory.paths import cleanup_location, cleanup_path, remove_path
+    from management_common.instance.locations import located_path
     path = current_instance().area('projects') / name
     path.mkdir(parents=True)
     location = cleanup_location(path)
@@ -68,8 +68,8 @@ def test_area_cleanup_keeps_native_filename(name):
 
 def test_cleanup_waits_for_move_and_does_not_starve_other_locations(workspace, directory_owners):
     from datetime import datetime, timedelta, timezone
-    from management_common.directory_move_store import DirectoryMoveStore
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.move_store import DirectoryMoveStore
+    from management_common.directory.retention import RetentionStore
     from management_portal.directory_move_owner import relocate_nested
     now = datetime.now(timezone.utc)
     artifact = workspace.root / 'expired'

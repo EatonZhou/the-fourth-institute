@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from management_common.directory_cleanup_store import DirectoryCleanupStore
+from management_common.directory.cleanup_store import DirectoryCleanupStore
 from management_portal import isa_client, wall_residents
 from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.hatg.contracts import InstructionError

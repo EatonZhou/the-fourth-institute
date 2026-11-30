@@ -353,7 +353,7 @@ def test_input_history_is_what_the_caller_typed_in_the_whole_trace(isolated_port
     :importance: P1
     :design-point:
     """
-    from management_common.principal import mailbox_origin, message_origin
+    from management_common.principal.principal_core import mailbox_origin, message_origin
     from management_portal.society_service.resident_conversation_stream import ResidentConversationRepository
 
     store = AgentDataStore()
@@ -515,7 +515,7 @@ def test_reply_lookup_does_not_scan_other_agents_notices(monkeypatch):
     :design-point:
     """
     import json
-    from management_common.postgres_database import PostgresConnection
+    from management_common.postgres.database import PostgresConnection
 
     store = AgentDataStore()
     agent = "resident_bounded_replies"
@@ -579,7 +579,7 @@ def test_reply_batches_keep_round_limits_and_do_not_add_queries_per_round(monkey
 
     :design-point:
     """
-    from management_common.postgres_database import PostgresConnection
+    from management_common.postgres.database import PostgresConnection
 
     store = AgentDataStore()
     agent, fork = "resident_batch_source", "resident_batch_fork"

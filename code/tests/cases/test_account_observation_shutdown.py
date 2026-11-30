@@ -135,7 +135,7 @@ def test_native_status_process_is_reaped_before_observer_finishes(tmp_path):
     started = time.monotonic()
     owner.close()
     thread.join(2)
-    from management_common.process_runtime import process_alive
+    from management_common.process.runtime import process_alive
     assert not thread.is_alive() and not process_alive(int(pid_file.read_text()))
     assert errors == ["cancelled"]
     assert time.monotonic() - started < 2
@@ -207,7 +207,7 @@ def test_antigravity_initialize_cancel_reaps_native_child(tmp_path, monkeypatch)
 
 
 def test_cancel_before_connection_does_not_start_observation(monkeypatch):
-    from management_common import process_runtime
+    from management_common.process import runtime as process_runtime
     spawn = Mock(side_effect=AssertionError("cancelled observation must not spawn"))
     monkeypatch.setattr(process_runtime, "spawn_process", spawn)
     owner = ObservationLifetime()
@@ -219,7 +219,7 @@ def test_cancel_before_connection_does_not_start_observation(monkeypatch):
 
 @pytest.mark.parametrize("stage", ["dns", "tcp"])
 def test_blocked_connection_setup_is_cancelled_and_process_reaped(tmp_path, monkeypatch, stage):
-    from management_common import process_runtime
+    from management_common.process import runtime as process_runtime
     marker = tmp_path / "dns-pid"
     processes = []
     spawn = process_runtime.spawn_process

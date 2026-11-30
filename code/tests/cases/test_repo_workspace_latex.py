@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import pytest
 
-from management_common.file_lock import try_lock_descriptor
+from management_common.file.lock import try_lock_descriptor
 from management_common.latex import toolchain as article_toolchain
 from management_portal import http_repo, repo_workspace_latex as latex
 

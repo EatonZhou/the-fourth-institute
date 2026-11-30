@@ -210,8 +210,8 @@ def test_upload_file_removal_is_unrestricted_in_either_permission_mode(monkeypat
     """附件删除在两种权限模式下均不限制上传者，并走统一清理队列。"""
     from management_portal.resources import isa as resource_isa
     from management_portal.resources.upload_files import remove_upload
-    from management_common.upload_retention import created
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.upload.retention import created
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
 
     directory = tmp_path / "upload_abc"
     directory.mkdir()

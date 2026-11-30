@@ -20,7 +20,7 @@ import sys
 from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from management_common.instance_manifest import instance_runtime_root
+from management_common.instance.manifest import instance_runtime_root
 
 
 def configure_runtime(root: Path) -> Path:

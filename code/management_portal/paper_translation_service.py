@@ -423,7 +423,7 @@ def production_service():
         from management_portal.ai_provider_registry import shared_ai_provider_registry
         from management_portal.agent_prompt_context import material_task_instructions
         def authenticate(context):
-            from management_common.principal import actor_principal
+            from management_common.principal.principal_core import actor_principal
             from management_portal.web_accounts import _portal_user_allowed
             actor = authorize(context)
             if actor_principal(actor).kind == 'user' and not _portal_user_allowed(actor): raise PermissionError('account disabled')

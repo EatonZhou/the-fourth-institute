@@ -19,7 +19,7 @@ GRACE_SECONDS = 15.0
 
 
 def stop_instance(root, *, application_only=False, timeout=SHUTDOWN_SECONDS, excluded_components=()):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     started = time.monotonic()
     from management_common.instance_control_jobs import supervisor_environment
     from management_common.instance_services import ON_DEMAND_JOBS, job_unit, owned_units, unit_name

@@ -14,11 +14,11 @@ import os
 from uuid import uuid4
 
 from management_common.filesystem_paths import filesystem_path
-from management_common.directory_cleanup_store import get_directory_cleanup_store
-from management_common.directory_paths import assert_missing_location, cleanup_location, cleanup_path, lexical_path, rename_directory_no_replace, remove_path
-from management_common.portal_database import portal_database
-from management_common.resource_lifecycle import current_lifecycle, LifecycleStore
-from management_common.process_observation import process_identity, process_is_alive
+from management_common.directory.cleanup_store import get_directory_cleanup_store
+from management_common.directory.paths import assert_missing_location, cleanup_location, cleanup_path, lexical_path, rename_directory_no_replace, remove_path
+from management_common.portal.database import portal_database
+from management_common.resource.lifecycle import current_lifecycle, LifecycleStore
+from management_common.process.observation import process_identity, process_is_alive
 from management_common.lifetime_execution_lease import execution_lease
 
 
@@ -153,7 +153,7 @@ class CreationDependencyUnknown(ValueError):
 
 
 def _workspace_dependency_document(ids):
-    from management_common.resource_identity import get_resource_type_registry
+    from management_common.resource.identity import get_resource_type_registry
     if isinstance(ids, (str, bytes, dict)):
         raise ValueError('Workspace dependencies must be an iterable of Workspace IDs')
     values = list(ids)
@@ -191,7 +191,7 @@ def creation_dependency_record(operation_id, *, connection):
     legacy NULL declaration remains unknown. Domain readers still interpret
     their own frozen intent and final bindings; path containment is not proof.
     """
-    from management_common.portal_database import _database_schema
+    from management_common.portal.database import _database_schema
     table = '"' + _database_schema('directory_lifecycle') + '".resource_creations'
     if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None:
         raise CreationDependencyUnknown('Creation dependency storage is unavailable')
@@ -234,7 +234,7 @@ def pending_creation_workspace_dependency(workspace_id, *, connection, diagnosti
     escape this internal read. Unknown old declarations cannot be treated as an
     empty dependency set. A positive match takes precedence over unknown rows.
     """
-    from management_common.portal_database import _database_schema
+    from management_common.portal.database import _database_schema
     def note(reason):
         # This bounded public diagnostic names a proof category, never an
         # operation, path, actor, or count from another owner's private state.
@@ -619,7 +619,7 @@ class Creation:
         registration() still performs the final locked conflict check and
         releases those claims in that same transaction.
         """
-        from management_common import directory_dependencies as deps
+        from management_common.directory import dependencies as deps
         from .directory_identity_lifecycle import _initial_registration
         if not connection.in_transaction:
             raise RuntimeError('Identity registration requires an owner transaction')
@@ -794,7 +794,7 @@ def _finish_creations(*, scope_id=None, deleted_only=False, operation_keys=None,
                         # back before unregistering; no path-only worker may race
                         # this owner's recorded inode claims.
                         def retain(path, **kwargs):
-                            from management_common.directory_paths import contains
+                            from management_common.directory.paths import contains
                             if not any(contains(cleanup_path(a['path']), path) for a in row['artifacts']):
                                 raise ValueError('Unregistration escaped Creation artifacts')
                         for artifact in row['artifacts']:

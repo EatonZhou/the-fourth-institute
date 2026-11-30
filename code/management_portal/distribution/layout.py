@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
 
-from management_common.instance_manifest import AREAS
+from management_common.instance.manifest import AREAS
 
 DATA = "data"
 # Area folders an exporter may place content in. provider-state is host-bound
@@ -70,7 +70,7 @@ def reference_target(value):
 def physical(value):
     """Host path of a stored location: an area reference resolves in this instance."""
     if isinstance(value, str) and value.partition(":")[0] in AREAS and ":" in value:
-        from management_common import instance_manifest
+        from management_common.instance import manifest as instance_manifest
         return instance_manifest.load().resolve(value)
     return Path(value)
 

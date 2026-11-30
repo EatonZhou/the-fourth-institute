@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal import project_registry, resource_index_backend, resource_index_store
 from management_portal.resources import registry_store, collaboration_registry
 

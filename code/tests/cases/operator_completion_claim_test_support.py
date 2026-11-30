@@ -5,7 +5,7 @@ from copy import deepcopy
 from threading import get_ident
 from types import SimpleNamespace
 import pytest
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 from management_portal.society_service import lineage_program_execution as owner
 from management_portal.society_service import lineage_operator_runtime as runtime
 from management_portal.society_service import lineage_execution_authority as locks

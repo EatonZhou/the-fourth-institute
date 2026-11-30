@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from typing import Any, Mapping
 
-from management_common.provider_subagent_runs import PROGRESS_METHOD, STOPPING_METHOD, SubagentRuns
+from management_common.provider.subagent_runs import PROGRESS_METHOD, STOPPING_METHOD, SubagentRuns
 
 TOOL = "subagent"
 # DSH's ``spawn`` subagent starts in a fresh context with the parent's tools.

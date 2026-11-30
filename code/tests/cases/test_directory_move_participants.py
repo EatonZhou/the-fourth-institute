@@ -5,9 +5,9 @@
 import pytest
 import psycopg
 
-from management_common.directory_dependencies import prepare_write
-from management_common.directory_move_store import DirectoryMoveStore
-from management_common.operation_errors import OperationError
+from management_common.directory.dependencies import prepare_write
+from management_common.directory.move_store import DirectoryMoveStore
+from management_common.operation.errors import OperationError
 from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
@@ -107,7 +107,7 @@ def test_missing_fence_rejects_before_files_or_claims(moving):
 
 
 def test_absent_participant_refuses_direct_prepare(moving, monkeypatch):
-    from management_common import directory_move_store
+    from management_common.directory import move_store as directory_move_store
     source, target, database, bind, update = moving
     monkeypatch.delitem(directory_move_store._PARTICIPANTS, 'workspace')
     with pytest.raises(ValueError, match='participant is not installed'):

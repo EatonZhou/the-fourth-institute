@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import secrets
 
-from management_common.principal import is_user_or_resident
+from management_common.principal.principal_core import is_user_or_resident
 from management_portal.paper_assets import _start_assets_task
 from management_portal.paper_detail import get_paper_detail
 from management_portal.paper_pdf import _extract_pdf_text_file, _has_pdf_header
@@ -77,7 +77,7 @@ def register_paper(payload: dict, actor: str, *, operation_id: str = "") -> dict
                     {"pdf_path": str(target), "status": "registered"},
                 ) or paper
             if staged_pdf:
-                from management_common.upload_retention import consumed
+                from management_common.upload.retention import consumed
                 consumed(staged_pdf.parent, owner_id=paper_id, connection=writer.connection)
             elif pdf_source and not _is_url(pdf_source) and current_pdf and current_pdf.is_file():
                 from management_portal.resources.upload_consumption import consume_file
@@ -138,7 +138,7 @@ def _public_paper_registration_draft(draft: dict) -> dict:
 
 def _paper_registration_draft(upload_id: object, *, actor: str) -> dict:
     path = _paper_registration_draft_state_path(upload_id)
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     if get_directory_cleanup_store().pending_at(path.parent):
         raise KeyError('paper registration upload has expired')
     draft = _load_json(path, {})
@@ -167,7 +167,7 @@ def create_paper_registration_draft(payload: dict, actor: str) -> dict:
     upload_id = f"paper-upload-{secrets.token_hex(6)}"
     draft_dir = _paper_registration_draft_dir(upload_id)
     from datetime import datetime, timezone
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     created_at = _now()
     RetentionStore().declare(draft_dir, category='unused_upload', owner_id=upload_id,
                              created_at=datetime.fromtimestamp(created_at, timezone.utc))

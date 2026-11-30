@@ -32,7 +32,7 @@
     },
     {
       "path": "knowledge/decision/20260714__decision__Portal_Dev_与_Release_实例、用户路由与服务控制面__decision_850e6248d680.md",
-      "sha256": "14d5dc0aedd217a188df71e9831e3f21c60a45e15209115976793e4d53b17db2"
+      "sha256": "318bda87b0325d54c6e54deed7bb795aa9eb1df42045061b66cdf9d551761121"
     },
     {
       "path": "knowledge/decision/20260717__decision__Portal接入Kimi_Code作为第三种Agent后端__decision_6b9e42f1c8a7.md",
@@ -68,11 +68,11 @@
     },
     {
       "path": "knowledge/decision/20260729__decision__Lineage采用基础HATG原语构建可组合Agent流程__decision_4adcc1ff2f2c.md",
-      "sha256": "71fe440c64e76947407a51089e4df9fa49c75361beaeeae2957ca30f335ba2f8"
+      "sha256": "4d61829388e7f14eb812011b25488ccc9a30b7c62242832e3319399e34bdce53"
     },
     {
       "path": "knowledge/decision/20260729__decision__Provider_运行时的安装、更新与_Codex_App_Server_部署__decision_e587fe1c472e.md",
-      "sha256": "77668a194b9a751aad01d0211aea0a3f93d2daf013390c2fce3296ecf5e0b56e"
+      "sha256": "943e33b3d484fad1a09371647098a6d679b8bb8d980df8a9fe11ec55a8078521"
     },
     {
       "path": "knowledge/decision/20260731__decision__HATG_Instruction_Set作为Lineage统一指令层__decision_898b8911a2ff.md",
@@ -112,19 +112,19 @@
     },
     {
       "path": "knowledge/decision/20260823__decision__Portal_Agent数据采用不可变Segment_当前Sequence与Canonical_Execution__decision_b1ab45c4b3ec.md",
-      "sha256": "f1e699fc4cbd406faf8638233a8232595927e90479dadf55c099ecf58e80db45"
+      "sha256": "717c1681adb67c79caef8b61932241d8bf722d7372ad69ea756596bd9ed22a34"
     },
     {
       "path": "knowledge/decision/20260825__decision__Portal_LineageData采用结构化图事实_运行投影与投递协调__decision_71aa039e3211.md",
-      "sha256": "26df8072e35ad11047680b95026443df039671061e6502fa61aac65cd198d34a"
+      "sha256": "8562fbe2f74ca7ecc99d59b96f9b69a2ad4e923df2446afd85190c92dc91bc43"
     },
     {
       "path": "knowledge/decision/20260825__decision__Portal_网络入口、TLS_与可信代理边界__decision_85222f2d316b.md",
-      "sha256": "e8929cea7493e38d744186850b3397103efce12360ab90191b3e1deae78a942a"
+      "sha256": "3d0e11aea4f52f13fd029435fa2a240d6d94cdc236e5206ad83431cb47592330"
     },
     {
       "path": "knowledge/decision/20260827__decision__Resident消息与状态协议__decision_c524c775e0be.md",
-      "sha256": "3bfa06ffbfeb9a1d0d7929e15be89a7a226885be46b4fbe24a9f29c00bce6d63"
+      "sha256": "3d74a9dd924251633c92d899f7e5d4134e8fba4b6755c416036869a5d735d74a"
     },
     {
       "path": "knowledge/decision/20260901__decision__Agent_Console：Lineage_页面的_Resident_协作工作台__decision_ce44377c3257.md",
@@ -196,7 +196,7 @@
     },
     {
       "path": "knowledge/decision/20260901__decision__统一资源ID地址与解析协议__decision_4a9ba5dfada6.md",
-      "sha256": "5d908da2d17c630906d0b74422d566d196dadf33f08c555899449e3420316e49"
+      "sha256": "5f199d3d514733db3fbe8868e61a6b1d161275704a172ea55ae85aae213956db"
     },
     {
       "path": "knowledge/decision/20260902__decision__LineageService的领域边界_交互与并发模型__decision_d918ebebc062.md",
@@ -300,7 +300,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_Management：用户账号管理__decision_30528aff7035.md",
-      "sha256": "4dd9ac0f5fd82695892e76793fdd06e05c897c6580b33bafa68de7aa8a36cc66"
+      "sha256": "1d03c339e4a78d900e5f5bd4857dc1b145abda55078f3c3f89f732d45f00450a"
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_Overlay、表单与_Toolbar_通用交互__decision_b3022c27d22f.md",
@@ -348,11 +348,11 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_Web_应用与请求处理架构__decision_0820081083f5.md",
-      "sha256": "3d8e9d20fa18ba52621ca60146cfb7cfa3e20191ab82b78da1679ffe7496fa6b"
+      "sha256": "77095603d96a17e3af111588a4710c6aa3c27c59219ebf375fa5108368320e4b"
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_Web_重启通知与服务恢复编排__decision_37f98f8fcb4b.md",
-      "sha256": "c8167a40625568d7da12983aa2f423a31faf3876592aec714e266352e6d53a15"
+      "sha256": "ea13d3ab25bb5902c9161ea28a5f8f4b1d80304b0174fc4ad765b5a8a85b4d69"
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_Workbench_模块与运行架构__decision_4348ed990621.md",
@@ -380,7 +380,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_内部_Unix-socket_RPC、服务身份与错误语义__decision_96a887d83e8a.md",
-      "sha256": "eec6e7a9cbc1ba216ee387a68de16a3cb75c61101507c4d66a37b718eaf7d577"
+      "sha256": "dff8846f627293605fd70ca2116791d02f94c6430fe08410e0bfbfd0b8a2f756"
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_前端恢复与_Web_重启衔接__decision_f25266e5a0e7.md",
@@ -404,7 +404,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_身份认证与领域授权架构__decision_3fe3cca8fd95.md",
-      "sha256": "fe25a5fbc3e4da5b7229ed502e07f99691ac267a7c79280fce47d291c69630e2"
+      "sha256": "06e1a0d3032149bdc40d64208c9e8700e06f83dec278bc07b056923057fcb8ff"
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_运行状态与_Component_Lifecycle_投影__decision_99bb5dc0f96b.md",
@@ -412,7 +412,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_领域数据所有权与数据库分区__decision_86aed2f0e8c7.md",
-      "sha256": "1a2efe7c4cb8a98a2172d217d5ce923beeed352cd00cb3bab593a19796d71621"
+      "sha256": "fc9690d3c4835e75c42508eb00b401c392207f862954d7e94aa0d4c9e0d7ae6a"
     },
     {
       "path": "knowledge/decision/20260903__decision__Project_Board_页面与_Project_Page_投影__decision_46c37026e8ea.md",
@@ -504,7 +504,7 @@
     },
     {
       "path": "knowledge/decision/20260909__decision__Lineage_个性化前端投影：公共绑定、身份创建、运行与双向演化__decision_f67ae5e70793.md",
-      "sha256": "bcdc27ddc233e29adb58aa19719cb529c682cb7857b1c386279f2b3f45db68e7"
+      "sha256": "2dd549fbc1d203ae2e43fd7db0ba343eaf81aca64b0198b6df28f1f7ce1a8a7f"
     },
     {
       "path": "knowledge/decision/20260910__decision__投影工坊：页面实现与_Lineage_反向整理流程__decision_4bc03b20c30f.md",
@@ -512,7 +512,7 @@
     },
     {
       "path": "knowledge/decision/20260912__decision__Portal_根身份、消息署名与异步执行归属__decision_ae422b92c6f3.md",
-      "sha256": "5c5488f2a20e7f04cdca3ea1a4c4a9a27ff828a9c1af4f94684d651e96902d35"
+      "sha256": "541ce2885fbfd1df61b8f6f943d7f904e65304f82e494f9029772182dda3020a"
     },
     {
       "path": "knowledge/decision/20260913__decision__Portal_Terminal_的会话、输入与输出生命周期__decision_f22e45dfd382.md",
@@ -572,7 +572,7 @@
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：用户指令__decision_6eac174d85bf.md",
-      "sha256": "b153258c698cc880a9f355c449226fde277bb624db0b4b3ddbe507963ac5dd32"
+      "sha256": "dc1a04a827c60dd09e5ee62de2da837e14928dea2b63236dcffc5d90a8dfff7c"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：组织与分工指令__decision_6591e7793116.md",
@@ -600,7 +600,7 @@
     },
     {
       "path": "knowledge/decision/20260930__decision__Resident_聊天中的提问、审批与本轮修改卡片__decision_1e2eb869bc10.md",
-      "sha256": "bda9b82995117ca942fa16dd6604fcfa5296fa21ba4e5a0deb0052c6d6e1a1b9"
+      "sha256": "09de6f94b86045fa99f55cefd5beb328a8cd3be5845b3ad0b432c24fd3d6df59"
     },
     {
       "path": "knowledge/decision/20260930__decision__Resident_运行设置：模型、推理强度、速度、权限与协作模式__decision_8b2fa224616b.md",
@@ -632,7 +632,7 @@
     },
     {
       "path": "knowledge/decision/20261013__decision__Mailbox：Resident_和_User_的收件__decision_15f7df737ed5.md",
-      "sha256": "6c6c0ce45bc22b4b4f87fd26275a82ec6ad65895bca94cf9f2de979122ffd106"
+      "sha256": "f41d58a17b2fc540a43293e98452f969a83f891a95542477b7449141c8910d79"
     },
     {
       "path": "knowledge/decision/20261013__decision__Portal_新用户指引与统一入口__decision_3286d4167180.md",
@@ -640,7 +640,7 @@
     },
     {
       "path": "knowledge/decision/20261015__decision__Portal_开发投影：软件开发范式（架构与协议、阶段进展、未来演化）__decision_13e1a748cf04.md",
-      "sha256": "aa26e745a1d8a8859d77d9426525c706e46fa2fa05f2f8ad7b1a9d7f6b8905d5"
+      "sha256": "72b461da3ad9526c96a973e51ef485805385a2c59c40de56a30fdf13a19f5546"
     },
     {
       "path": "knowledge/decision/20261015__decision__Portal_投影协议_v2：页面清单、门面对话、语义对象与变化通知__decision_7a5ae487e2e9.md",
@@ -680,11 +680,11 @@
     },
     {
       "path": "knowledge/decision/20261018__decision__The_Fourth_Institute_开源发行：命名、发行单元、首次部署与发布工作台__decision_15aab18c0ab3.md",
-      "sha256": "6f677933c64323c4c4274b140e389d15e1654425042fe3828f977ecccd95a554"
+      "sha256": "0067e55a0ccdbe327924eb2f345eb935bcdd202ffa52d570f8dfbf43c9727897"
     },
     {
       "path": "knowledge/decision/20261018__decision__资源类型注册：声明文件、提供者绑定与管理页__decision_355ed742bca5.md",
-      "sha256": "70b6a87206ecc72a8fb181521ace18fe4194f69bce656e1d1989fb59699ac885"
+      "sha256": "54a218982a3667cab29021eb6d35f6f1a5bf84466efe315029716dcfb48b1d86"
     },
     {
       "path": "knowledge/decision/20261019__decision__Family_Router_与_Steward：Event、Effect_与_Prompt__decision_89b9df038a95.md",
@@ -700,7 +700,7 @@
     },
     {
       "path": "knowledge/decision/20261019__decision__Portal_运行维护：安装、检查、发布与恢复__decision_ab9880dc4c9d.md",
-      "sha256": "fb617573c8172389732049d1365a290d66a699d1854dbaf54605c75900ef40c8"
+      "sha256": "6e5b5a0992fd9ce76be6ec2e86206a809e2afc2c069d5e19eca1a67b33dc5393"
     },
     {
       "path": "knowledge/decision/20261019__decision__私人_Family_与个人助手__decision_328fb2548b8f.md",
@@ -744,7 +744,7 @@
     },
     {
       "path": "knowledge/decision/20261107__decision__Telepus：Telegram_连接个人助手门面与按_ID_精准路由__decision_66f5be947b67.md",
-      "sha256": "bbf2af237e70b94f4b5324996fe40f3b9adbf17b80dea11fd98e40e7ca7ccffb"
+      "sha256": "eb2c8048d15af63d6283b85afbe44a07d49f61eb32289c1bb20830897e832447"
     },
     {
       "path": "knowledge/decision/20261109__decision__Telepus_微信渠道：扫码绑定个人_ClawBot_接入个人助手门面__decision_e1f177f05e4c.md",

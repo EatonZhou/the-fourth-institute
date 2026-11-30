@@ -5,7 +5,7 @@ import os
 from importlib import import_module
 from pathlib import Path
 
-from management_common.instance_manifest import instance_runtime_root, instance_secrets_root
+from management_common.instance.manifest import instance_runtime_root, instance_secrets_root
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 

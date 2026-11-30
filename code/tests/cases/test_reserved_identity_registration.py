@@ -9,11 +9,11 @@ from uuid import uuid4
 import pytest
 import psycopg
 
-from management_common import directory_dependencies as deps
-from management_common.directory_cleanup_store import DirectoryPendingCleanup
-from management_common.directory_paths import cleanup_location
-from management_common.portal_database import _database_schema
-from management_common.postgres_database import PostgresConnection, _portal_row_factory
+from management_common.directory import dependencies as deps
+from management_common.directory.cleanup_store import DirectoryPendingCleanup
+from management_common.directory.paths import cleanup_location
+from management_common.portal.database import _database_schema
+from management_common.postgres.database import PostgresConnection, _portal_row_factory
 from management_portal.resources.creation import Creation
 from management_portal.resources import directory_identity_lifecycle as identities
 from tests.cases.resident_creation_test_support import future_creation_store

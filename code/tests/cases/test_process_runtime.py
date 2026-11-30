@@ -19,7 +19,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_common import process_runtime as runtime
+from management_common.process import runtime as runtime
 from management_common import _process_windows as windows
 
 

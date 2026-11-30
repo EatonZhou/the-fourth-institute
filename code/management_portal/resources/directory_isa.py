@@ -1,5 +1,5 @@
 """Resource-owned Workspace creation and durable cleanup progress."""
-from management_common.directory_cleanup_store import get_directory_cleanup_store
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_portal.hatg.contracts import InstructionError, not_found
 
 from .collaboration_registry import descriptor_resource_record

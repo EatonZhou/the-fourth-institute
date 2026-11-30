@@ -12,7 +12,7 @@ import sys
 
 import pytest
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common import tfi_release_platform_linux, tfi_release_platform_macos, tfi_release_platform_windows
 from tests.cases.instance_test_support import write_instance
 
@@ -29,7 +29,7 @@ def installation(tmp_path):
             (root / package).mkdir(parents=True, exist_ok=True)
             (root / package / '__init__.py').write_text('')
         (root / 'management_portal/__init__.py').write_bytes((SOURCE / 'management_portal/__init__.py').read_bytes())
-        for module in ('management_common/service_endpoint.py', 'management_portal/web_only.py',
+        for module in ('management_common/service/endpoint.py', 'management_portal/web_only.py',
                        'management_portal/execution/service.py', 'management_portal/permission_system/check.py'):
             (root / module).write_text(f'owner = {marker!r}\n')
     instance = load(write_instance(tmp_path / 'instance', code=release, dev=True, dev_code=shared))
@@ -38,15 +38,7 @@ def installation(tmp_path):
     return instance, release, shared, environment
 
 
-PROBE = '''
-import management_portal.web_only as web
-import management_portal.execution.service as service
-import management_common.service_endpoint as common
-import management_portal.permission_system.check as permission
-import json, os
-print(json.dumps([web.owner, service.owner, common.owner, permission.owner,
-                  os.environ.get('PORTAL_DEPLOYMENT')]))
-'''
+PROBE = "\nimport management_portal.web_only as web\nimport management_portal.execution.service as service\nimport management_common.service.endpoint as common\nimport management_portal.permission_system.check as permission\nimport json, os\nprint(json.dumps([web.owner, service.owner, common.owner, permission.owner,\n                  os.environ.get('PORTAL_DEPLOYMENT')]))\n"
 
 
 @pytest.mark.parametrize('component', ['web', 'dev-web', 'society', 'execution', 'resource'])

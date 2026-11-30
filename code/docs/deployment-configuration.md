@@ -8,7 +8,7 @@
 | `site.json` | 站点设置：认证、备份、Provider、Pulse、通知等功能设置，不含路径 |
 | `secrets/` | 数据库连接（`postgres.env`）、签名密钥、外部服务凭据、私密代理设置 |
 
-`management_common.instance_manifest` 读取并校验实例清单。`management_common.runtime_configuration` 是进程的唯一配置入口：启动器传递实例选择、组件身份（`PORTAL_PROCESS_COMPONENT`）、Web 部署及构建身份；组件身份用于推导 owner 模式，不是额外功能开关。服务模式、socket、NATS 地址和资源索引 schema 不接受独立环境覆盖。Web 以自己的部署提供指令 socket；共享进程选择清单中的 Dev，否则选择 Release。全部进程的源码仍使用清单指定的完整 Dev 树（独立实例使用 Release 树）。
+`management_common.instance.manifest` 读取并校验实例清单。`management_common.runtime_configuration` 是进程的唯一配置入口：启动器传递实例选择、组件身份（`PORTAL_PROCESS_COMPONENT`）、Web 部署及构建身份；组件身份用于推导 owner 模式，不是额外功能开关。服务模式、socket、NATS 地址和资源索引 schema 不接受独立环境覆盖。Web 以自己的部署提供指令 socket；共享进程选择清单中的 Dev，否则选择 Release。全部进程的源码仍使用清单指定的完整 Dev 树（独立实例使用 Release 树）。
 
 `configuration()` 延迟装配进程配置；`configure_process()` 在可执行入口和 Society 子进程入口绑定角色。实例路径由清单 owner 按修订刷新，业务读取和权限判断继续使用各自当前事实。已有非秘密运行参数在配置入口有唯一默认值；Society 运行参数统一使用 `PORTAL_SOCIETY_*`，不保留 `PORTAL_LINEAGE_*` 的服务参数别名。Resident 的 `PORTAL_LINEAGE_ID` 是身份协议，保持不变。
 

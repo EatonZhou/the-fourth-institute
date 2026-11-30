@@ -9,7 +9,7 @@ Reservation transactions end before external execution calls or termination.
 from contextlib import contextmanager
 import hashlib
 
-from management_common.directory_cleanup_store import get_directory_cleanup_store
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from .state_store import get_lineage_data_store
 
 

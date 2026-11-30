@@ -11,10 +11,10 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from management_common import directory_cleanup_store as cleanup
-from management_common.directory_retention import RetentionStore, enqueue_directory_cleanup
-from management_common.file_retention import remove_generated
-from management_common.postgres_database import PostgresConnection
+from management_common.directory import cleanup_store as cleanup
+from management_common.directory.retention import RetentionStore, enqueue_directory_cleanup
+from management_common.file.retention import remove_generated
+from management_common.postgres.database import PostgresConnection
 
 
 pytestmark = pytest.mark.empty_execution_registrations

@@ -1,4 +1,7 @@
-"""Provider sessions follow a moved directory prefix."""
+"""Provider sessions follow a moved directory prefix.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import json
@@ -25,7 +28,7 @@ def test_windows_session_prefix_keeps_native_and_json_path_spellings(slashes):
 def test_windows_opencode_native_and_forward_slash_directories_move(tmp_path, monkeypatch):
     import sqlite3
     from pathlib import Path
-    from management_common import portal_paths
+    from management_common.portal import paths as portal_paths
     monkeypatch.setattr(portal_paths, 'path', lambda name: tmp_path)
     folder = tmp_path / 'opencode/opencode-probe'
     folder.mkdir(parents=True)
@@ -57,7 +60,7 @@ def test_windows_opencode_native_and_forward_slash_directories_move(tmp_path, mo
                                     (r'C:\项目\old', r'D:\项目\new')])
 def test_dsh_moves_session_metadata_without_rewriting_messages(tmp_path, monkeypatch, old, new):
     """DSH 工作目录搬迁保持会话消息字节不变"""
-    from management_common import portal_paths
+    from management_common.portal import paths as portal_paths
     monkeypatch.setattr(portal_paths, 'path', lambda name: tmp_path)
     session = tmp_path / 'dsh/dsh-123/sessions' / relocation.dsh_project_key(old) / 'session'
     session.mkdir(parents=True)
@@ -152,7 +155,7 @@ def test_relative_prefixes_are_rejected(accounts):
 def test_opencode_relocation_preserves_native_identity_and_messages(tmp_path, monkeypatch, accounts, apply):
     """OpenCode 区域搬迁修改原生目录元数据，保留会话身份及消息正文。"""
     import sqlite3
-    from management_common import portal_paths
+    from management_common.portal import paths as portal_paths
     monkeypatch.setattr(portal_paths, 'path', lambda name: tmp_path)
     old, new = '/projects/项目', '/moved/项目'
     folder = tmp_path / 'opencode/opencode-123'
@@ -194,7 +197,7 @@ def test_opencode_relocation_preserves_native_identity_and_messages(tmp_path, mo
 def test_opencode_conflict_rolls_back_all_native_changes(tmp_path, monkeypatch):
     """原生目录键冲突时整库回滚，不留下已改的会话目录。"""
     import sqlite3
-    from management_common import portal_paths
+    from management_common.portal import paths as portal_paths
     monkeypatch.setattr(portal_paths, 'path', lambda name: tmp_path)
     folder = tmp_path / 'opencode/opencode-123'
     folder.mkdir(parents=True)

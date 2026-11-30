@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import Any
 
 from management_common.async_questions import answered_set
-from management_common.portal_database import _database_schema
+from management_common.portal.database import _database_schema
 from management_portal.permission_system import inline
 
 from . import resident_intake_domain, resident_message_contract

@@ -1,9 +1,9 @@
 """Workspace identity dependencies of unpublished Society operations."""
 from pathlib import Path
 
-from management_common.operation_errors import OperationError
-from management_common.portal_database import _database_schema
-from management_common.resource_lifecycle import current_lifecycle
+from management_common.operation.errors import OperationError
+from management_common.portal.database import _database_schema
+from management_common.resource.lifecycle import current_lifecycle
 from management_portal.resources.workspace_store import get_workspace_store
 
 from .identity_contract import validate_id
@@ -195,7 +195,7 @@ def install_workspace_move_fence(connection):
 
 
 def _lock_move_scope(connection):
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
 
     if not connection.in_transaction or connection.execute("SHOW transaction_isolation").fetchone()[0] != "read committed":
         raise RuntimeError("Workspace move requires the journal's read committed transaction")
@@ -380,7 +380,7 @@ def _pending_resident_dependency(workspace_id, *, connection, unknown_reasons):
 
 
 def _possible_default_workspace(workspace_id, record, *, connection):
-    from management_common.directory_paths import cleanup_path
+    from management_common.directory.paths import cleanup_path
     from management_portal.resources.workspace_store import canonical_path, stored_location
 
     table = f'"{_database_schema("workspace")}".workspaces'

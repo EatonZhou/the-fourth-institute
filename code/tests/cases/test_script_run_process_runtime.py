@@ -22,7 +22,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 from management_portal.society_service.script_runs import runner, runtime, service, store
 
 

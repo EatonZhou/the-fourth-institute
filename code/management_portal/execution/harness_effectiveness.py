@@ -12,10 +12,10 @@ from typing import Any, ClassVar, Mapping
 
 from psycopg.errors import DeadlockDetected, LockNotAvailable, SerializationFailure
 
-from management_common.database import DatabaseError
+from management_common.database.database_core import DatabaseError
 from management_common.json_columns import json_text
-from management_common.portal_database import portal_database
-from management_common.database_time import instant
+from management_common.portal.database import portal_database
+from management_common.database.time import instant
 
 
 

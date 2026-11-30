@@ -1,3 +1,6 @@
+"""
+:module: workflow.paper
+"""
 from __future__ import annotations
 
 import json
@@ -99,7 +102,7 @@ class PaperStoreIndexTest(unittest.TestCase):
                     mock.patch.object(paper_store, "ALLOWED_FILE_ROOTS", [self.root]),
                     mock.patch("management_portal.resources.registry_store.get_registry_store") as registry,
                     mock.patch("management_portal.resources.directory_registrations.is_deleted", return_value=False),
-                    mock.patch("management_common.directory_cleanup_store.get_directory_cleanup_store") as cleanup,
+                    mock.patch('management_common.directory.cleanup_store.get_directory_cleanup_store') as cleanup,
                     mock.patch.object(self.store, "manifest_map", return_value=index),
                     mock.patch.object(self.store, "manifest_paths", side_effect=AssertionError("full scan")),
                     mock.patch.object(paper_store, "_all_papers", side_effect=AssertionError("all papers")),
@@ -309,11 +312,11 @@ class PaperStoreLookupCompatibilityTest(unittest.TestCase):
             "management_portal.resources.registry_store.get_registry_store"))
         self.registry.return_value.get.return_value = {"directories": [{"path": "registered-location"}]}
         self.located = self.enterContext(mock.patch(
-            "management_common.instance_locations.located_path", return_value=str(self.root)))
+            'management_common.instance.locations.located_path', return_value=str(self.root)))
         self.deleted = self.enterContext(mock.patch(
             "management_portal.resources.directory_registrations.is_deleted", return_value=False))
         self.cleanup = self.enterContext(mock.patch(
-            "management_common.directory_cleanup_store.get_directory_cleanup_store"))
+            'management_common.directory.cleanup_store.get_directory_cleanup_store'))
         self.cleanup.return_value.pending_at.return_value = False
         self.mapping = self.enterContext(mock.patch.object(
             self.store, "manifest_map", side_effect=AssertionError("unexpected legacy map read")))

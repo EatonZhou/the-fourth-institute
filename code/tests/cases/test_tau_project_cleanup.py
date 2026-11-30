@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from management_common.resource_lifecycle import LifecycleStore
+from management_common.resource.lifecycle import LifecycleStore
 from management_portal import isa_client
 from management_portal.hatg.contracts import InstructionError
 from management_portal.test_framework import tau_fixtures
@@ -195,7 +195,7 @@ def test_named_project_cleanup_reaches_real_owner(tmp_path, monkeypatch):
     :design: decision_c953eab654cd
     """
     from tests.cases.project_deletion_test_support import _configure_project
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     from management_portal import project_registry
     from management_portal.resources.project_deletion_effects import registration_release_complete
     project_root, _, _, _ = _configure_project(monkeypatch, tmp_path)

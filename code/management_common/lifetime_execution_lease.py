@@ -24,9 +24,9 @@ import os
 import time
 from uuid import uuid4
 
-from . import file_lock
+from .file import lock as file_lock
 from .filesystem_paths import filesystem_path
-from .instance_manifest import instance_runtime_root
+from .instance.manifest import instance_runtime_root
 
 
 _ACTIVE = ContextVar('execution_lease_holders', default=())
@@ -34,7 +34,7 @@ _ACTIVE = ContextVar('execution_lease_holders', default=())
 
 def _reclaim(path):
     """Called only under the shard guard; unknown native state retains ownership."""
-    from .process_runtime import native_lifetime_alive
+    from .process.runtime import native_lifetime_alive
     with path.open('r+b') as probe:
         if not file_lock.try_lock_descriptor(probe.fileno()):
             return False

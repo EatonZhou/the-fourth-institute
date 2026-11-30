@@ -1,6 +1,6 @@
 """Host interpreters and per-run client paths, without an isolation boundary."""
 from __future__ import annotations
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 
 import os
 import shutil

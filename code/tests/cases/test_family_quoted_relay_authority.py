@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.principal import message_origin
+from management_common.principal.principal_core import message_origin
 from management_portal.hatg.contracts import InstructionContext
 from management_portal.society_service import family_facade, resident_conversation_stream
 from management_portal.society_service.resident_input_queue_domain import build_message as _message

@@ -1,6 +1,6 @@
 """Article review threads: source anchors and transactional, shared discussion state."""
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 from datetime import datetime, timezone

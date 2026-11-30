@@ -14,8 +14,8 @@ import subprocess
 import sys
 import threading
 
-from management_common import process_runtime
-from management_common.file_lock import try_lock_descriptor, unlock_descriptor
+from management_common.process import runtime as process_runtime
+from management_common.file.lock import try_lock_descriptor, unlock_descriptor
 from management_portal.test_framework.catalog import ROOT
 
 LOCAL_RUNTIME_SECONDS = 8 * 60 * 60

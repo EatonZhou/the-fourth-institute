@@ -1,6 +1,6 @@
 """Read the Society-owned inputs needed to build an authorization snapshot."""
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 
 def list_permission_resident_workspaces() -> dict[str, str]:

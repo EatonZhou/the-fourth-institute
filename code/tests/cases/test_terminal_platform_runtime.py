@@ -92,7 +92,7 @@ def test_windows_command_keeps_shell_path_as_one_argument(monkeypatch):
 
 def test_conpty_transport_acknowledges_write_resize_and_preserves_final_output(tmp_path, monkeypatch):
     """Linux transport integration, not a Windows-native acceptance result."""
-    from management_common.terminal import windows as windows; from management_common import process_runtime
+    from management_common.terminal import windows as windows; from management_common.process import runtime as process_runtime
     host = tmp_path / 'host.py'
     host.write_text('''import sys,json,base64
 print(json.dumps({'ready':123}),flush=True)
@@ -167,7 +167,7 @@ def test_windows_powershell_reopening_stdout_stays_in_console(tmp_path):
 
 @pytest.mark.parametrize('failure', ['write_error', 'unknown_receipt'])
 def test_conpty_input_failure_is_not_replayed(tmp_path, monkeypatch, failure):
-    from management_common.terminal import windows as windows; from management_common import process_runtime
+    from management_common.terminal import windows as windows; from management_common.process import runtime as process_runtime
     record = tmp_path / 'accepted.jsonl'
     host = tmp_path / 'host-fail.py'
     host.write_text('''import sys,json
@@ -195,7 +195,7 @@ for line in sys.stdin:
 
 @pytest.mark.skipif(sys.platform not in {'linux','darwin'}, reason='native POSIX PTY')
 def test_close_stops_shell_foreground_job_without_affecting_peer(tmp_path):
-    from management_common import process_runtime
+    from management_common.process import runtime as process_runtime
     module = runtime()
     term = module.spawn_terminal(module.shell_command(), cwd=tmp_path, cols=80, rows=24)
     peer = module.spawn_terminal([sys.executable, '-c', 'import time; time.sleep(30)'], cwd=tmp_path, cols=80, rows=24)
@@ -292,7 +292,7 @@ def test_shell_works_without_passwd_entry(monkeypatch):
 def test_conpty_reader_start_failure_releases_host_and_streams(monkeypatch, tmp_path):
     import io
     from types import SimpleNamespace
-    from management_common import process_runtime; from management_common.terminal import windows as windows
+    from management_common.process import runtime as process_runtime; from management_common.terminal import windows as windows
     process = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO())
     terminated = []
     monkeypatch.setattr(process_runtime, 'spawn_process', lambda *a, **kw: process)

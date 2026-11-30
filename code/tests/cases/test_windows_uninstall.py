@@ -260,7 +260,7 @@ def test_preparation_cache_failure_preserves_instance_and_platform(platform, reg
 
 @pytest.mark.parametrize("name", ["codex-cli-current", "dsh-runtime-current"])
 def test_managed_provider_alias_removed_without_following_target(platform, registry, name):
-    from management_common.directory_links import create_directory_link, is_directory_link
+    from management_common.directory.links import create_directory_link, is_directory_link
     root = instance(platform, registry)
     target = platform / "dependencies/providers" / (name.removesuffix("current") + "1.2.3")
     target.mkdir(parents=True)
@@ -279,7 +279,7 @@ def test_managed_provider_alias_removed_without_following_target(platform, regis
 
 @pytest.mark.parametrize("kind", ["external", "unknown", "nested_redirect"])
 def test_provider_alias_validation_failure_preserves_everything(platform, registry, tmp_path, kind):
-    from management_common.directory_links import create_directory_link, is_directory_link
+    from management_common.directory.links import create_directory_link, is_directory_link
     root = instance(platform, registry)
     providers = platform / "dependencies/providers"
     providers.mkdir(parents=True)
@@ -300,7 +300,7 @@ def test_provider_alias_validation_failure_preserves_everything(platform, regist
 
 
 def test_failed_stop_preserves_managed_alias(platform, registry):
-    from management_common.directory_links import create_directory_link, is_directory_link
+    from management_common.directory.links import create_directory_link, is_directory_link
     root = instance(platform, registry)
     target = platform / "dependencies/providers/codex-cli-1"
     target.mkdir(parents=True)
@@ -314,7 +314,7 @@ def test_failed_stop_preserves_managed_alias(platform, registry):
 
 @pytest.mark.parametrize('external', [False, True])
 def test_dsh_local_package_alias_only_targets_own_code(platform, registry, tmp_path, external):
-    from management_common.directory_links import create_directory_link, is_directory_link
+    from management_common.directory.links import create_directory_link, is_directory_link
     alias = platform / 'dependencies/providers/dsh-runtime-1/node_modules/tfi-portal'
     alias.parent.mkdir(parents=True)
     target = tmp_path / 'external-code' if external else platform / 'code'

@@ -13,7 +13,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
-from management_common import provider_turn_artifacts
+from management_common.provider import turn_artifacts as provider_turn_artifacts
 from management_common.message_identity import derived_message_identity
 
 from .provider_item_projection import ITEM_PHASES, project_item

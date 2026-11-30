@@ -17,7 +17,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
 from typing import Any, Mapping
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
 

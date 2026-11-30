@@ -6,9 +6,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, ContextManager, Iterable, Protocol
 from management_common.terminal_status import TERMINAL_STATUSES, canonical_status_spelling
-from management_common.database_time import instant
-from management_common.principal import OperationIdentity
-from management_common.service_shutdown import shutdown_requested
+from management_common.database.time import instant
+from management_common.principal.principal_core import OperationIdentity
+from management_common.service.shutdown import shutdown_requested
 
 from .lineage_program_contracts import _program_event_source_contract_fingerprint
 from . import trigger_paths
@@ -1182,7 +1182,7 @@ def _terminal_dispatcher(
     ports: ProgramTerminalPorts,
 ) -> tuple[str, dict[str, Any] | None]:
     """Keep a trusted request initiator; unattended observations use the current Leader."""
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
     from .lineage_instruction_context import current_event_identity
 
     original = current_event_identity()

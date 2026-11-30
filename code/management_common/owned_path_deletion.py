@@ -17,8 +17,8 @@ import os
 from uuid import uuid4
 
 from . import secure_paths as fs
-from .directory_paths import cleanup_location, cleanup_path, lexical_path, validate_removal, _remove_entry
-from .portal_database import portal_database
+from .directory.paths import cleanup_location, cleanup_path, lexical_path, validate_removal, _remove_entry
+from .portal.database import portal_database
 
 
 def initialize_owned_deletion_schema(connection, schema):
@@ -155,8 +155,8 @@ class OwnedPathDeletionStore:
         reservation, including the claimed path's descendants and ancestors.
         Hold the registration lock across observation and filesystem effect.
         """
-        from .directory_cleanup_store import get_directory_cleanup_store
-        from .directory_paths import overlaps
+        from .directory.cleanup_store import get_directory_cleanup_store
+        from .directory.paths import overlaps
         queue = get_directory_cleanup_store()
         with self.db.read() as conn:
             rows = conn.execute(f'SELECT location,identity FROM {self.table} ORDER BY claim_id').fetchall()

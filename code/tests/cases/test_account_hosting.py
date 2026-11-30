@@ -6,7 +6,7 @@ import stat
 
 import pytest
 
-from management_common import file_permissions
+from management_common.file import permissions as file_permissions
 from management_portal.execution import account_hosting as hosting
 
 
@@ -64,7 +64,7 @@ def test_secret_replace_is_private_atomic_and_silent(tmp_path, monkeypatch, caps
 
 
 def test_site_environment_shared_by_unit_rendering(tmp_path, monkeypatch):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from management_common.tfi_release_platform_linux import manifest_unit_text
     instance = load()
     rendered = manifest_unit_text(instance, 'resource')

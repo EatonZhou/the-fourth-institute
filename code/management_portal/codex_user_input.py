@@ -5,8 +5,8 @@ import secrets
 import threading
 from typing import Any, Callable
 
-from management_common.provider_user_input import REQUEST_ITEM, RESULT_ITEM, normalize_request, validate_response
-from management_common.provider_interactions import normalize_interaction, wire_response
+from management_common.provider.user_input import REQUEST_ITEM, RESULT_ITEM, normalize_request, validate_response
+from management_common.provider.interactions import normalize_interaction, wire_response
 
 
 class CodexUserInputRequests:

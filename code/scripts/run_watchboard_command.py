@@ -33,7 +33,7 @@ def main():
         # RunScript would then finish and reap that replacement's enclosing Job.
         # Wait in the owned wrapper and inherit stdout/stderr; nested Jobs keep
         # cancellation and descendants inside the original ScriptRun lifetime.
-        from management_common.process_runtime import run_process
+        from management_common.process.runtime import run_process
         raise SystemExit(run_process(argv).returncode)
     # POSIX exec preserves the process identity and its owned process group.
     os.execv(sys.executable, argv)

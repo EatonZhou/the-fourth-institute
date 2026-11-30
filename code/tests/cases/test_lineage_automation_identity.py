@@ -6,8 +6,8 @@ from copy import deepcopy
 
 import pytest
 
-from management_common.operation_identity import operation_identity_scope
-from management_common.principal import OperationIdentity
+from management_common.operation.identity import operation_identity_scope
+from management_common.principal.principal_core import OperationIdentity
 from management_portal.society_service import lineage_automation_identity as identity
 from management_portal.society_service import (
     lineage_graph_edits, lineage_lifecycle, lineage_program_occurrences, lineage_program_runtime,

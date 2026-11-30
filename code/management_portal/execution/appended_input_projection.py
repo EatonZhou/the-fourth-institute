@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Mapping
 
-from management_common.principal import message_origin
+from management_common.principal.principal_core import message_origin
 
 from . import agent_data_segments, agent_data_traces
 from management_common.canonical_json import canonical_json

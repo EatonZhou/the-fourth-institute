@@ -1,6 +1,6 @@
 """Portal account and authentication facts, each with a fixed SQL contract."""
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 import hashlib
@@ -8,7 +8,7 @@ import json
 from functools import lru_cache
 
 from management_common.domain_database import DomainDatabase
-from management_common.database_time import instant, iso_time, epoch_seconds
+from management_common.database.time import instant, iso_time, epoch_seconds
 from management_common.relational_rows import read_rows, sync_rows
 
 # table -> (identity columns, value columns and their SQL types)
@@ -69,7 +69,7 @@ def lock_active_user(connection, username: str) -> None:
     Read only the account status, never credentials. Account deletion or disabling
     takes a conflicting row lock, so it cannot commit halfway through issuance.
     """
-    from management_common.portal_database import _database_schema
+    from management_common.portal.database import _database_schema
 
     schema = '"' + _database_schema('portal_identity') + '"'
     row = connection.execute(f"SELECT status FROM {schema}.user_accounts WHERE username=%s FOR SHARE",

@@ -9,9 +9,9 @@ import sys
 
 import pytest
 
-from management_common import file_retention as files
-from management_common.directory_retention import RetentionStore
-from management_common.directory_paths import cleanup_location
+from management_common.file import retention as files
+from management_common.directory.retention import RetentionStore
+from management_common.directory.paths import cleanup_location
 
 
 def declaration(path):
@@ -38,7 +38,7 @@ def test_normal_and_exception_cleanup(tmp_path, fail):
 
 
 def test_run_ownership_and_live_sibling(tmp_path):
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     run = 'testrun_1234567890abcdef'
     scope = LifecycleStore().open(str(tmp_path), actor='alice', run_id=run, case_id='temporary')
     with lifecycle_scope(scope, actor='alice'):
@@ -75,24 +75,7 @@ def test_process_death_recovered_by_maintenance_only_for_helper(tmp_path, entry)
     unrelated = tmp_path / 'other-owner'
     unrelated.mkdir()
     RetentionStore().declare(unrelated, category='runtime_tmp', owner_id='other-owner')
-    code = '''
-from management_common.file_retention import temporary_directory
-from pathlib import Path
-import sys
-if sys.argv[2] == 'helper':
-    with temporary_directory(prefix='crashed-', dir=sys.argv[1]) as path:
-        print(path, flush=True)
-        sys.stdin.read()
-else:
-    from management_portal.workbench_projections import application_build as build
-    build._artifact_root = lambda: Path(sys.argv[1]) / 'builds'
-    def interrupted(index, contents, digest, root, temporary):
-        (temporary / 'partial').write_text('partial build')
-        print(temporary, flush=True)
-        sys.stdin.read()
-    build._write_artifact_files = interrupted
-    build._store({'files': {}}, {})
-'''
+    code = "\nfrom management_common.file.retention import temporary_directory\nfrom pathlib import Path\nimport sys\nif sys.argv[2] == 'helper':\n    with temporary_directory(prefix='crashed-', dir=sys.argv[1]) as path:\n        print(path, flush=True)\n        sys.stdin.read()\nelse:\n    from management_portal.workbench_projections import application_build as build\n    build._artifact_root = lambda: Path(sys.argv[1]) / 'builds'\n    def interrupted(index, contents, digest, root, temporary):\n        (temporary / 'partial').write_text('partial build')\n        print(temporary, flush=True)\n        sys.stdin.read()\n    build._write_artifact_files = interrupted\n    build._store({'files': {}}, {})\n"
     child = subprocess.Popen([sys.executable, '-c', code, str(tmp_path), entry], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
@@ -117,7 +100,7 @@ else:
 
 def test_store_files_registers_real_pending_directory(tmp_path, monkeypatch):
     from management_portal.workbench_projections import application_build as build
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     root = tmp_path / 'builds'
     monkeypatch.setattr(build, '_artifact_root', lambda: root)
     run = 'testrun_build_temp'
@@ -198,7 +181,8 @@ def test_preexisting_name_is_not_declared_or_removed(tmp_path, monkeypatch):
 @pytest.mark.parametrize('mkdir_completed', [False, True])
 def test_crash_at_allocation_boundary_retains_unproven_entry(tmp_path, mkdir_completed):
     code = '''
-from management_common import file_retention, secure_paths as fs
+from management_common.file import retention as file_retention
+from management_common import secure_paths as fs
 import os, sys
 if sys.argv[2] == 'True':
     fs.sync_directory = lambda *a: os._exit(81)

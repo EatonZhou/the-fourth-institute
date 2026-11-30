@@ -1,6 +1,6 @@
 """Shared test fixtures for paper entry idempotency."""
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 
 def intents():

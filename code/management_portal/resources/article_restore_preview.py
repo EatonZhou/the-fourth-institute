@@ -169,7 +169,7 @@ def _receipt(tool, store):
 
 
 def preview(*, arguments, actor, service, receipt_store):
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
     from .registry_store import get_registry_store
 
     source_root = _validate(arguments, service)

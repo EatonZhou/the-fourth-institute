@@ -8,8 +8,8 @@ import shutil
 import sys
 import tempfile
 
-from management_common.file_lock import lock_stream
-from management_common.process_runtime import run_process
+from management_common.file.lock import lock_stream
+from management_common.process.runtime import run_process
 
 VERSION = "2.56.0.4"
 ARTIFACTS = {

@@ -205,7 +205,7 @@ class ProjectionService:
 
     def set_favorite(self, app_id: str, favorite: bool, actor: str) -> dict:
         """Star or unstar a workbench in the actor's directory; a star grants nothing."""
-        from management_common.principal import is_user_or_resident
+        from management_common.principal.principal_core import is_user_or_resident
         from management_portal import presentation_store
 
         if not is_user_or_resident(actor):

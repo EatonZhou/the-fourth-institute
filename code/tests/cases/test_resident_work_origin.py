@@ -1,8 +1,11 @@
-"""Notifications follow authenticated message origins, never Resident creators."""
+"""Notifications follow authenticated message origins, never Resident creators.
+
+:module: resident.identity
+"""
 from types import SimpleNamespace
 
-from management_common.operation_identity import operation_identity_scope
-from management_common.principal import OperationIdentity, message_origin
+from management_common.operation.identity import operation_identity_scope
+from management_common.principal.principal_core import OperationIdentity, message_origin
 from management_portal.society_service import resident_work_origin, resident_catalog, resident_execution_work
 
 A, B = 'resident_000000000001', 'resident_000000000002'

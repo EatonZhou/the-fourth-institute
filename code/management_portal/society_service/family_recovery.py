@@ -9,7 +9,7 @@ from typing import Any, Mapping
 from datetime import datetime, timezone
 
 from management_common.actor_identity import same_actor
-from management_common.principal import message_quote
+from management_common.principal.principal_core import message_quote
 
 from . import family_facade, resident_conversation_stream, resident_lineage
 from .state_store import get_lineage_data_store

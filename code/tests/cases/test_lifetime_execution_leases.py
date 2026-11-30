@@ -1,4 +1,7 @@
-"""Execution leases survive database loss while actual filesystem users run."""
+"""Execution leases survive database loss while actual filesystem users run.
+
+:module: execution.service
+"""
 from contextlib import contextmanager
 import errno
 import hashlib
@@ -18,7 +21,7 @@ import pytest
 @pytest.mark.parametrize('failure', ['observation', 'guard'])
 def test_native_release_closes_every_pin_despite_retained_error(tmp_path, monkeypatch, failure):
     """清理一项失败仍释放其余父侧句柄，未知原生回执保留待重试。"""
-    from management_common import lifetime_execution_lease as lease, process_runtime
+    from management_common import lifetime_execution_lease as lease; from management_common.process import runtime as process_runtime
     monkeypatch.setattr(lease, 'instance_runtime_root', lambda: tmp_path)
     armed = [False]
     original_lock = lease.file_lock.lock_stream
@@ -99,9 +102,9 @@ def save(name, data):
 
 
 def test_cache_builder_session_loss(tmp_path):
-    from management_common.file_retention import cache_file
-    from management_common.directory_retention import RetentionStore
-    from management_common.directory_paths import cleanup_location
+    from management_common.file.retention import cache_file
+    from management_common.directory.retention import RetentionStore
+    from management_common.directory.paths import cleanup_location
     path = tmp_path/'cache-build'
     with cache_file(path,group='article'):
         path.mkdir()
@@ -149,8 +152,8 @@ def test_cache_builder_session_loss(tmp_path):
 
 
 def test_background_writer_session_loss(tmp_path):
-    from management_common.resource_lifecycle import LifecycleStore,lifecycle_scope
-    from management_common.directory_retention import RetentionStore
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.directory.retention import RetentionStore
     from management_portal import business_tasks
     from management_portal.test_framework.run_cleanup import finish_run
     store=LifecycleStore()
@@ -265,7 +268,7 @@ def test_control_inodes_are_stable_and_bounded(tmp_path):
 
 def test_holder_release_and_readback_never_unlink_with_open_probes(tmp_path, monkeypatch):
     """Exercise the Windows branch via its CRT abstraction, not native Windows."""
-    from management_common import file_lock
+    from management_common.file import lock as file_lock
     from management_common.lifetime_execution_lease import execution_lease, _registry
     if os.name == 'nt':
         pytest.skip('CRT emulation runs on POSIX; owner tests exercise the native platform')
@@ -306,7 +309,7 @@ def test_holder_release_and_readback_never_unlink_with_open_probes(tmp_path, mon
 
 
 def test_unknown_holder_lock_error_protects_and_reports(tmp_path, monkeypatch):
-    from management_common import file_lock
+    from management_common.file import lock as file_lock
     from management_common.lifetime_execution_lease import execution_lease, _registry
     namespace, identity = 'error-test', 'artifact'
     shard, _ = _registry(namespace, identity)
@@ -329,7 +332,7 @@ def test_unknown_holder_lock_error_protects_and_reports(tmp_path, monkeypatch):
 
 def test_copied_context_has_own_holder_after_parent_exit(tmp_path):
     from contextvars import copy_context
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     store = LifecycleStore()
     scope = store.open(str(tmp_path), actor='alice', run_id='copy', case_id='copy')
     ready, finish = Event(), Event()
@@ -363,7 +366,7 @@ def test_copied_context_has_own_holder_after_parent_exit(tmp_path):
 
 
 def test_owner_and_scope_share_state_and_permission_checks(tmp_path):
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     store = LifecycleStore()
     scope = store.open(str(tmp_path), actor='alice', run_id='owner', case_id='owner')
     with pytest.raises(PermissionError):
@@ -388,28 +391,7 @@ def test_owner_and_scope_share_state_and_permission_checks(tmp_path):
 
 @contextmanager
 def child_writer(kind, path, scope=''):
-    script = '''
-import os, sys
-from pathlib import Path
-from management_common.file_retention import cache_file
-from management_common.resource_lifecycle import lifecycle_scope
-from management_common.directory_retention import RetentionStore
-kind, path, scope = sys.argv[1:]
-path = Path(path)
-context = cache_file(path, group='article') if kind == 'cache' else lifecycle_scope(scope, actor='audit')
-with context:
-    if kind != 'cache':
-        RetentionStore().declare(path, category='background', owner_id='child')
-    path.mkdir(exist_ok=True)
-    while True:
-        with (path/'artifact').open('w') as stream:
-            stream.write('actual process still writing')
-            stream.flush()
-            os.fsync(stream.fileno())
-        print('fsynced', flush=True)
-        if not sys.stdin.readline():
-            break
-'''
+    script = "\nimport os, sys\nfrom pathlib import Path\nfrom management_common.file.retention import cache_file\nfrom management_common.resource.lifecycle import lifecycle_scope\nfrom management_common.directory.retention import RetentionStore\nkind, path, scope = sys.argv[1:]\npath = Path(path)\ncontext = cache_file(path, group='article') if kind == 'cache' else lifecycle_scope(scope, actor='audit')\nwith context:\n    if kind != 'cache':\n        RetentionStore().declare(path, category='background', owner_id='child')\n    path.mkdir(exist_ok=True)\n    while True:\n        with (path/'artifact').open('w') as stream:\n            stream.write('actual process still writing')\n            stream.flush()\n            os.fsync(stream.fileno())\n        print('fsynced', flush=True)\n        if not sys.stdin.readline():\n            break\n"
     child = subprocess.Popen([sys.executable, '-u', '-c', script, kind, str(path), scope],
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              text=True)
@@ -433,12 +415,12 @@ with context:
 
 @pytest.mark.parametrize('kind', ['cache', 'lifecycle'])
 def test_actual_process_death_releases_owner_after_pg_loss(tmp_path, kind):
-    from management_common.file_retention import cache_file
-    from management_common.directory_retention import RetentionStore
-    from management_common.directory_paths import cleanup_location
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.file.retention import cache_file
+    from management_common.directory.retention import RetentionStore
+    from management_common.directory.paths import cleanup_location
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     from management_portal.test_framework.run_cleanup import finish_run
-    from management_common.instance_manifest import instance_runtime_root
+    from management_common.instance.manifest import instance_runtime_root
     retention = RetentionStore()
     lifecycle = LifecycleStore()
     path = tmp_path/'child-artifact'

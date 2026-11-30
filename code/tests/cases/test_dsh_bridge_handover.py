@@ -20,11 +20,18 @@ from pathlib import Path
 import pytest
 
 from management_portal.native_agent_transport import NativeAgentClient, NativeAgentDetached, ToolCallHandedOver
+from management_common.code_environment import provider_entry
 from management_common.local_ipc import rendezvous_path
 
 ROOT = Path(__file__).resolve().parents[2]
 BRIDGE = ROOT / "management_portal" / "dsh_runtime" / "bridge.mjs"
-RUNTIME = Path(os.environ.get("PORTAL_DSH_TEST_RUNTIME", str(BRIDGE.parent)))
+explicit_runtime = os.environ.get("PORTAL_DSH_TEST_RUNTIME")
+if explicit_runtime:
+    RUNTIME = Path(explicit_runtime)
+elif os.environ.get("PORTAL_INSTANCE_ROOT") and not (BRIDGE.parent / "node_modules").is_dir():
+    RUNTIME = provider_entry("dsh_runtime_current").resolve()
+else:
+    RUNTIME = BRIDGE.parent
 FAKE_RUNTIME = Path(__file__).resolve().parent / "fixtures" / "dsh_bridge_fake_runtime.mjs"
 SESSION_ID = "dsh-0123456789abcdef"
 
@@ -239,7 +246,7 @@ def test_one_subagent_stops_as_its_parent_would_stop_it_while_the_turn_goes_on(b
     """
     # Stop on a running card: the bridge cancels that subagent; its call
     # returns "cancelled" with the partial answer, the model goes on.
-    from management_common.provider_subagent_runs import STOPPING_METHOD
+    from management_common.provider.subagent_runs import STOPPING_METHOD
     from management_portal.dsh_client import DshClient
     from management_portal.dsh_subagent_cards import DshSubagentCards
 

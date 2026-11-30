@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from psycopg.errors import UndefinedTable
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_common.runtime_configuration import configuration, using_configuration
 from management_portal.execution import account_registrations, service
 from management_portal.execution.agent_data_store import AgentDataStore
@@ -67,7 +67,7 @@ def test_main_installs_before_listen(monkeypatch, tmp_path):
 
 
 def test_ordinary_reads_issue_no_ddl(monkeypatch):
-    from management_common.postgres_database import PostgresConnection
+    from management_common.postgres.database import PostgresConnection
     from management_portal.execution.account_usage_store import AccountUsageStore
     from management_portal.execution.service_settings import ExecutionSettings
 

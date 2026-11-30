@@ -1,4 +1,7 @@
-""":design: decision_71aa039e3211, decision_4adcc1ff2f2c"""
+""":design: decision_71aa039e3211, decision_4adcc1ff2f2c
+
+:module: platform.core
+"""
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 
@@ -28,7 +31,7 @@ def test_permanent_identity_failures_are_durable_but_not_recovery_candidates(dat
 
     :design-point:
     """
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
     event = {"id": "legacy", "type": "manual.triggered"}
     with work.transaction(database, LINEAGE) as state:
         state["event_wires"] = {"wire": {"pending_events": [{"claim_token": "old", "event": event}]}}

@@ -113,7 +113,7 @@ def test_supervised_stop_uses_service_manager_not_process_kill(host, monkeypatch
 
 def test_account_service_definition_and_command_are_independent(tmp_path, monkeypatch):
     from management_common import host_instances
-    from management_common.service_components import is_builtin
+    from management_common.service.components import is_builtin
     from management_portal import service_runtime
     from management_common.instance_service_definitions import dependencies
     from management_common.tfi_release_platform_linux import manifest_unit_text
@@ -122,7 +122,7 @@ def test_account_service_definition_and_command_are_independent(tmp_path, monkey
     component = 'kimi-account@sample'
     instance = host_instances.add_service_component(root, component, listener_bind='127.0.0.1')
     monkeypatch.setattr(runtime, 'account_for_route', lambda _: {'config': {'account_dir': str(tmp_path / 'home')}})
-    monkeypatch.setattr('management_common.provider_account_paths.registered_home', lambda _: tmp_path / 'home')
+    monkeypatch.setattr('management_common.provider.account_paths.registered_home', lambda _: tmp_path / 'home')
     command, env = service_runtime.component_command(instance, component)
     assert is_builtin(component) and not is_builtin('kimi-account@../foreign')
     assert command[1:3] == ['-m', 'management_portal.kimi_code_server']
@@ -139,7 +139,7 @@ def test_account_service_definition_and_command_are_independent(tmp_path, monkey
 
 
 def test_service_lifecycle_uses_registered_owner_and_stable_listener(tmp_path, monkeypatch):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from management_common import instance_services, portal_service_units as units, tfi_release_platform_linux as linux
     from tests.cases.provider_service_test_support import FakeControl, provider_instance
     root, _ = provider_instance(monkeypatch, tmp_path)

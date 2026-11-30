@@ -48,7 +48,7 @@ if __package__ in {None, ""}:
 
 from management_portal.tool_names import valid_function_name
 from management_common.local_ipc import connect_local
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 MCP_SERVER_NAME = "portal"
 TOOL_NAME_PREFIX = f"mcp__{MCP_SERVER_NAME}__"

@@ -11,7 +11,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_portal.distribution.initialization import initialize
 from management_portal.distribution.initialization import restore_lineage_events
 from management_portal.distribution.features import SYSTEM
@@ -23,7 +23,7 @@ from tests.cases.distribution_application_flows_test_support import distribution
 @pytest.mark.parametrize('seed_version', [None, '', 'different-seed'])
 def test_seed_repair_requires_positive_provenance_even_when_runtime_accepts_metadata(
         tmp_path, monkeypatch, entrypoint, seed_version):
-    from management_common import instance_manifest
+    from management_common.instance import manifest as instance_manifest
     from scripts import tfi_release_install as installer, tfi_release_initialization as child
     instance = load(write_instance(tmp_path / 'instance'))
     if seed_version is None:

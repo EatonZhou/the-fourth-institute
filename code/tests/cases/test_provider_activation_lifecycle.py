@@ -35,7 +35,7 @@ def native(request, monkeypatch, tmp_path):
 
 
 def _definition(adapter, root, directory, component):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     instance = load(root)
     name = instance.service_name(component) + ('' if adapter.__name__.endswith('_windows') else '.service')
     return name, adapter.unit_path(directory, name), adapter.manifest_unit_text(instance, component)
@@ -63,7 +63,7 @@ def test_native_absent_stopped_and_running_daemons(native):
 
 
 def test_native_first_start_rolls_back_failed_health(native, monkeypatch):
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from tests.cases.provider_service_test_support import installed_claude_sdk
     installed_claude_sdk(monkeypatch)
     adapter, root, controller, directory = native

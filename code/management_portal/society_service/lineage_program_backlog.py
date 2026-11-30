@@ -5,12 +5,12 @@ commit authority. Runtime claims and external dispatch happen after unlock.
 """
 from __future__ import annotations
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 
 from . import lineage_instruction_context, lineage_primitives
 from . import lineage_event_delivery

@@ -8,8 +8,8 @@ from copy import deepcopy
 
 import pytest
 
-from management_common.operation_identity import current_operation_identity, operation_identity_scope
-from management_common.principal import OperationIdentity, authenticated_principal, message_origin
+from management_common.operation.identity import current_operation_identity, operation_identity_scope
+from management_common.principal.principal_core import OperationIdentity, authenticated_principal, message_origin
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from management_portal.execution.scheduler import Scheduler
 from management_portal.hatg.contracts import InstructionContext, InstructionError
@@ -184,7 +184,7 @@ def test_automation_without_user_does_not_borrow_a_leader():
 
     :design: decision_ae422b92c6f3, decision_5ff0cb51ed84
     """
-    from management_common.principal import authenticated_principal
+    from management_common.principal.principal_core import authenticated_principal
     from management_portal.society_service.lineage_automation_identity import AutomationConfigurationError
     assert lineage_domain._lineage_runtime_actor({"leader_resident_id": SENDER, "nodes": [{"id": SENDER}]}) == SENDER
     for lineage in ({"leader_resident_id": ""}, {"leader_resident_id": SENDER},

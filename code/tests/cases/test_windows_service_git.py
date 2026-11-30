@@ -1,4 +1,7 @@
-"""A clean Windows service gets its own verified Git, without a global install."""
+"""A clean Windows service gets its own verified Git, without a global install.
+
+:module: platform.core
+"""
 import os
 from pathlib import Path
 import tempfile
@@ -28,7 +31,7 @@ class ServiceGitTests(unittest.TestCase):
             windows = SimpleNamespace(name='nt', environ={'PATH': 'system-only'}, pathsep=';')
             with patch.object(service_runtime, 'os', windows), \
                     patch.object(service_runtime.code_environment, 'native_binary', side_effect=native), \
-                    patch('management_common.portal_network.saved_proxy_environment', return_value={}):
+                    patch('management_common.portal.network.saved_proxy_environment', return_value={}):
                 env = service_runtime.clean_environment(instance, component='resource')
             self.assertEqual(env['PATH'].split(';'), [str(binary.parent), str(root / 'node'), 'system-only'])
             self.assertEqual(windows.environ['PATH'], 'system-only')

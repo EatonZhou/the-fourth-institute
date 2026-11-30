@@ -1,6 +1,6 @@
 """Generation task identity, progress and bounded result contracts."""
 from psycopg.types.json import Jsonb
-from management_common.database_time import instant, iso_time
+from management_common.database.time import instant, iso_time
 
 TEXT = (
     "workbench_id", "resident_id", "lineage_id", "message_id", "status",

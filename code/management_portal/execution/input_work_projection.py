@@ -12,7 +12,7 @@ from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.location_records import located_record
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 
 from .agent_data_chat import SHOWN_POSITION
 from .agent_data_store import in_batches, stable_segment_id

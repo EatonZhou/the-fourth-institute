@@ -11,7 +11,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from management_common import host_instances
-from management_common.instance_manifest import AREAS, load
+from management_common.instance.manifest import AREAS, load
 
 
 def main(argv=None) -> int:

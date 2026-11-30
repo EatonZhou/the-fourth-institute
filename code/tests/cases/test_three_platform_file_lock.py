@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common import file_lock
+from management_common.file import lock as file_lock
 
 
 @pytest.fixture
@@ -80,7 +80,7 @@ def test_windows_errors_restore_position_and_do_not_enter_body(tmp_path, windows
 def test_real_process_lock_release_and_exception(tmp_path):
     path = tmp_path / "lock"
     path.write_bytes(b"unchanged")
-    probe = "from management_common.file_lock import try_lock_descriptor; import sys; f=open(sys.argv[1],'r+b'); print(try_lock_descriptor(f.fileno()))"
+    probe = "from management_common.file.lock import try_lock_descriptor; import sys; f=open(sys.argv[1],'r+b'); print(try_lock_descriptor(f.fileno()))"
     def contender():
         return subprocess.check_output([sys.executable, "-c", probe, str(path)], text=True).strip()
     with path.open("r+b") as stream:

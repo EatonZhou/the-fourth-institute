@@ -5,8 +5,8 @@
 """
 from pathlib import Path
 import pytest
-from management_common import directory_dependencies as deps
-from management_common.directory_retention import RetentionStore
+from management_common.directory import dependencies as deps
+from management_common.directory.retention import RetentionStore
 from management_portal.resources.registry_store import get_registry_store
 from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 
@@ -101,7 +101,7 @@ def test_user_retirement_preserves_all_independent_registered_content(tmp_path):
 
 
 def test_moved_article_replaces_old_registration_and_dependency_as_one_change():
-    from management_common.instance_manifest import current_instance
+    from management_common.instance.manifest import current_instance
     from management_portal.article_discovery import inspect_article_root
     from management_portal.article_registry import reconcile_moved_article_root
 

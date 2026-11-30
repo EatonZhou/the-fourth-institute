@@ -7,9 +7,9 @@ from pathlib import Path
 import re
 import subprocess
 
-from management_common.file_lock import lock_stream
-from management_common.portal_paths import path as portal_path
-from management_common.site_config import read_site_config
+from management_common.file.lock import lock_stream
+from management_common.portal.paths import path as portal_path
+from management_common.site.config import read_site_config
 
 
 COLAB_ALLOCATION_TIMEOUT = 300
@@ -21,7 +21,7 @@ def settings() -> dict:
 
 
 def _executable(key: str) -> str:
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     instance = load()
     value = instance.document["dependencies"].get(key)
     if not value:
@@ -147,11 +147,13 @@ def active_drive_transfers():
         for row in rows:
             if not isinstance(row, dict) or not isinstance(row.get("name"), str):
                 return None
-            item = {"name": row["name"], "direction": row.get("direction")}
-            for key in ("bytes", "size", "speed"):
+            # The legacy gateway infers direction from its process; omit it.
+            item = {"name": row["name"]}
+            for key in ("bytes", "size", "speed", "percentage"):
                 value = row.get(key)
                 if type(value) in (float, int) and 0 <= value < float("inf"):
-                    item[key] = value
+                    if key != "percentage" or value <= 100:
+                        item[key] = value
             transfers.append(item)
         return transfers
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError):

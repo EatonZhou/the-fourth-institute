@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 25
+  number: 27
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-27T16:16:22Z"
+  updated_at: "2026-11-30T04:24:27Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -22,7 +22,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/isa.py
   - /opt/tfi/the-fourth-institute-dev/code/core_skills/tfi-unified-id/SKILL.md
   - /opt/tfi/the-fourth-institute-dev/code/config/resource-types/_registry.json
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/resource_identity.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/resource/identity.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/address.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
@@ -95,7 +95,7 @@ ResourceService 在普通资源地址解析之前把这类引用交给上传文�
 
 - **`resolve(address, actor)` 使用认证入口已经确认的访问者。** 地址、当前工作目录、Workspace 或 Lineage 参数都不能产生或替换访问者。
 - **领域解析器校验身份、对象生命周期和地址约束。** 是否允许调用资源 ISA、要求哪个等级，由权限系统按当前模板判定；解析器不能替换访问者，也不能用 owner 或可见性字段追加隐式授权条件。
-- **权限按实际目标检查。** 地址解析出的根资源就是权限请求中的资源；Project 归属决定资源在 R 树上的位置，owner 是业务事实，不自行产生额外的读写权限门槛。User 与 Resident 均使用认证入口确认的身份。
+- **权限按实际目标检查。** 地址解析出的根资源就是权限请求中的资源；Project 归属决定资源在 R 树上的位置，owner 是业务事实，不自行产生额外的读写权限要求。User 与 Resident 均使用认证入口确认的身份。
 - **结果随当前状态变化。** 权限改变、对象删除或领域服务故障时，同一地址会得到相应的错误；调用方不能改用标题、路径或 ID 相近的其他资源代替。
 - **精确地址以领域当前存在性为准。** 协作资源直接读取、旧索引兼容与已删除摘要的区别以 decision_b6e74d78f7b6 的 `get` 契约为准。Workspace 必须有当前协作描述记录才能取得目录路径；缺失时根资源与文件地址均不可从旧索引恢复路径。解析不触发全量索引刷新，也不以 SocietyService 正文代替资源领域解析。
 
@@ -152,7 +152,7 @@ ResourceService 在普通资源地址解析之前把这类引用交给上传文�
 | 解析器目录（`ResolverRegistry`） | 按资源类型找到领域解析器，管理并发注册 |
 | 领域实现 | 连接资源自己的登记表、清单文件、文件树或业务服务，判断对象和内部目标是否存在 |
 | ResourceService | 规范化解析结果，执行统一读取授权，生成引用或读取正文 |
-| 认证、权限与领域边界 | 入口按权限系统检查资源操作；门面校验 User/Resident 身份，领域检查存在性、私有性与地址约束（decision_b820faf42218） |
+| 认证、权限与领域范围 | 入口按权限系统检查资源操作；门面校验 User/Resident 身份，领域检查存在性、私有性与地址约束（decision_b820faf42218） |
 
 ```text
 调用方提交资源地址和已认证的访问者

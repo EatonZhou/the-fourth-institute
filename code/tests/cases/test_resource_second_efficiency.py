@@ -1,10 +1,13 @@
-"""Resource projections copy only needed data while preserving authoritative facts."""
+"""Resource projections copy only needed data while preserving authoritative facts.
+
+:module: resource.service
+"""
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from unittest.mock import Mock
 
-from management_common.resource_identity import ResourceTypeRegistry
+from management_common.resource.identity import ResourceTypeRegistry
 from management_portal import resource_index_store
 from management_portal.resource_index_records import ChangeSet, resource_record
 from management_portal.resources.collaboration_registry import CollaborationDescriptorStore

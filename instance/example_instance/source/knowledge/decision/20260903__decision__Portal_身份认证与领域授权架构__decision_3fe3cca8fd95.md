@@ -4,22 +4,22 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 31
+  number: 32
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-10-27T12:49:30Z"
+  updated_at: "2026-11-30T04:24:26Z"
   updated_by:
     user: ""
-    agent: "resident_73cb83291316"
+    agent: "resident_60ae6d0cdf74"
 importance: 10
 metaness: 3
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/rpc_auth.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/principal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/principal/principal_core.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/user_enrollment.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/asgi.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/page_api_auth.py

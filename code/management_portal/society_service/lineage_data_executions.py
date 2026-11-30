@@ -6,7 +6,7 @@ from copy import deepcopy
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES, TERMINAL_STATUS_SQL
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
 from . import lineage_data_mailbox, resident_delivery_storage, resident_execution_storage
@@ -208,7 +208,7 @@ class ResidentExecutions:
                         (identity,resident_id,str(value['actor'])),
                     )
             else:
-                from management_common.portal_database import _database_schema
+                from management_common.portal.database import _database_schema
                 table = '"' + _database_schema('agent') + '".executions'
                 status = value.get("outcome") if value.get("outcome") in resident_execution_storage.TERMINAL else "cancelled"
                 connection.execute(f"UPDATE {table} SET status=%s,finished_at=%s "
@@ -220,7 +220,7 @@ class ResidentExecutions:
         pairs = list(dict.fromkeys(inputs))
         if not pairs:
             return {}
-        from management_common.portal_database import _database_schema
+        from management_common.portal.database import _database_schema
         agent = '"' + _database_schema('agent') + '"'
         with self.database.read() as connection:
             rows = connection.execute(

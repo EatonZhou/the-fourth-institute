@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 82
+  number: 83
   created_at: "2026-10-12T17:40:00Z"
   created_by:
     user: "ET"
     agent: "resident_0b07d8e39e01"
-  updated_at: "2026-11-28T18:48:10Z"
+  updated_at: "2026-11-30T04:24:23Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -30,7 +30,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage_failure_notifications.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/resident_execution.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/conversation.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/principal.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/principal/principal_core.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/mailbox_todos.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_mailbox_todos.js

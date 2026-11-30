@@ -11,8 +11,8 @@ import secrets
 
 import pytest
 
-from management_common.database_time import instant
-from management_common.portal_database import portal_database
+from management_common.database.time import instant
+from management_common.portal.database import portal_database
 from management_portal import application_targets
 from management_portal.society_service import application_target_configuration as config
 

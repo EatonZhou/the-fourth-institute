@@ -257,7 +257,7 @@ def test_orphaned_running_ama_is_terminated_then_unregistered_with_durable_clean
         lineage_automation_identity, resident_execution_work, resource_client,
     )
     from management_portal.society_service.domain_ports import execution_port
-    from management_common.directory_cleanup_store import DirectoryCleanupStore
+    from management_common.directory.cleanup_store import DirectoryCleanupStore
     from pathlib import Path
 
     mine = principal_hierarchy_domain.ensure_personal_ama("newcomer", "newcomer")

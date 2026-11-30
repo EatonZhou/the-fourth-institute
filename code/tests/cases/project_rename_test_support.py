@@ -5,7 +5,7 @@ import json
 import os
 import subprocess
 import pytest
-from management_common.portal_database import _database_schema, portal_database
+from management_common.portal.database import _database_schema, portal_database
 from management_portal import project_registry, project_rename, provider_session_relocation
 from management_portal.society_service.project_domain import ProjectExecutionControl
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401

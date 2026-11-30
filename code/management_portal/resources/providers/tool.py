@@ -55,7 +55,7 @@ class ToolRegistryProjection:
     collection = tool_store.COLLECTION
 
     def validate(self, resource_id, raw):
-        from management_common.resource_identity import get_resource_type_registry
+        from management_common.resource.identity import get_resource_type_registry
         get_resource_type_registry().validate(resource_id, "tool")
         if raw.get("resource_id") != resource_id or raw.get("resource_type") != "tool":
             raise ValueError("Tool registry identity mismatch")

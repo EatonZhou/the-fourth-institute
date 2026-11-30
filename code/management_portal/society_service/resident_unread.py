@@ -1,7 +1,7 @@
 """Raise the viewer's alert on new Resident results, with the event that brings them."""
 from __future__ import annotations
 
-from management_common.principal import actor_principal, message_recipients
+from management_common.principal.principal_core import actor_principal, message_recipients
 from management_portal import conversation_receipt_store
 
 from . import resident_conversation_records

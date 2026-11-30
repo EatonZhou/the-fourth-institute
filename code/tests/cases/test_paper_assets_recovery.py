@@ -1,6 +1,9 @@
 """Persisted PDF asset tasks are observable and explicitly retryable after restart.
 
 :design: decision_528bf9985705
+
+
+:module: workflow.paper
 """
 import json
 import os
@@ -66,7 +69,7 @@ def run_accepted(jobs):
 def test_detail_exposes_dead_worker_without_replaying(jobs, monkeypatch, status):
     """A real exited process identity turns durable queued/running into interrupted on GET."""
     from management_portal import paper_detail
-    completed = subprocess.run([sys.executable, "-c", "import json; from management_common.process_observation import process_identity; print(json.dumps(process_identity()))"], capture_output=True, text=True, check=True)
+    completed = subprocess.run([sys.executable, "-c", 'import json; from management_common.process.observation import process_identity; print(json.dumps(process_identity()))'], capture_output=True, text=True, check=True)
     owner = json.loads(completed.stdout)
     save(status=status, worker=owner)
     before = list((jobs.bundle / "runs").glob("*.json"))[0].read_bytes()
@@ -175,7 +178,7 @@ def test_automatic_enqueue_records_recoverable_worker(jobs):
 
 def test_dead_queued_thread_is_recoverable_after_process_exit(jobs, tmp_path):
     """A daemon waiting on the real global lock exits; a new caller can recover its disk job."""
-    from management_common.file_lock import lock_stream
+    from management_common.file.lock import lock_stream
     child = '''
 import sys
 from pathlib import Path

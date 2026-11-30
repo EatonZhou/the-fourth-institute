@@ -1,4 +1,7 @@
-"""State writes remain atomic and exclusive without POSIX directory fsync."""
+"""State writes remain atomic and exclusive without POSIX directory fsync.
+
+:module: platform.core
+"""
 import errno
 import json
 import os
@@ -9,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal import shared_state
-from management_common import file_durability
+from management_common.file import durability as file_durability
 
 
 @pytest.fixture
@@ -37,7 +40,7 @@ def windows_io(monkeypatch):
     def created(path, mode):
         assert Path(path).read_bytes() == b""
         os.chmod(path, mode)
-    monkeypatch.setitem(sys.modules, "management_common.file_permissions", SimpleNamespace(
+    monkeypatch.setitem(sys.modules, 'management_common.file.permissions', SimpleNamespace(
         prepare_atomic_permissions=prepare, set_created_file_permissions=created))
 
 
@@ -75,7 +78,7 @@ def test_windows_permission_failure_never_writes_secret(case_dir, windows_io, mo
     def denied(temporary, target, mode):
         assert Path(temporary).read_bytes() == b""
         raise PermissionError("ACL unavailable")
-    monkeypatch.setattr(sys.modules["management_common.file_permissions"], "prepare_atomic_permissions", denied)
+    monkeypatch.setattr(sys.modules['management_common.file.permissions'], "prepare_atomic_permissions", denied)
     with pytest.raises(PermissionError, match="ACL unavailable"):
         shared_state.atomic_replace_json(target, {"secret": "never written"}, mode=0o600)
     assert target.read_bytes() == b"old"

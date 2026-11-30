@@ -1,6 +1,6 @@
 """Resource index adapters for Project knowledge items and Skill packages."""
 from __future__ import annotations
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_common.skill_paths import CORE_SKILLS_ROOT, CORE_SKILL_NAMES
 
 from management_common.filesystem_paths import filesystem_path, logical_path
@@ -10,7 +10,7 @@ from typing import Any, Callable, Iterable
 import knowledge_board_lan.knowledge_source as knowledge_source
 import skill_board_lan.skill_backend as skill_backend
 
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 from management_common.text_values import stripped_text, unique_texts
 from management_portal import project_registry
 from management_portal.resources.schema import resource_relation

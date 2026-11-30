@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from management_common.async_questions import normalize_async_questions
-from management_common.provider_subagent_runs import PROGRESS_METHOD as SUBAGENT_PROGRESS_METHOD
+from management_common.provider.subagent_runs import PROGRESS_METHOD as SUBAGENT_PROGRESS_METHOD
 
 from .activity_redaction import redact_sensitive_mapping
 

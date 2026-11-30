@@ -1,11 +1,14 @@
-"""Public branding consumes the site reader without leaking deployment settings."""
+"""Public branding consumes the site reader without leaking deployment settings.
+
+:module: platform.core
+"""
 import html
 import pytest
 
 
 @pytest.fixture(autouse=True)
 def isolated_public_roots(tmp_path, monkeypatch):
-    from management_common import portal_paths
+    from management_common.portal import paths as portal_paths
     monkeypatch.setattr(portal_paths, "path_values", lambda: {key: str(tmp_path / key) for key in portal_paths.KEYS})
 
 import re
@@ -17,7 +20,7 @@ from tests.cases.instance_test_support import select_instance
 
 
 def test_site_name_on_public_page_is_safe_and_read_per_response(monkeypatch):
-    source = ModuleType("management_common.site_config")
+    source = ModuleType('management_common.site.config')
     names = iter(['Research "A" <Lab> & </script><script>bad()</script> {p0}', "Other Institute"])
     source.site_name = lambda: next(names)
     source.read_site_config = lambda: {}
@@ -41,7 +44,7 @@ def test_site_name_on_public_page_is_safe_and_read_per_response(monkeypatch):
 
 
 def test_plain_preview_does_not_consume_site_configuration(monkeypatch):
-    source = ModuleType("management_common.site_config")
+    source = ModuleType('management_common.site.config')
     source.site_name = lambda: (_ for _ in ()).throw(AssertionError("unexpected configuration read"))
     monkeypatch.setitem(sys.modules, source.__name__, source)
     document = b'<html><head><title>User preview</title></head><body>Portal</body></html>'

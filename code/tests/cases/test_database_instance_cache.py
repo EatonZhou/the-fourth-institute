@@ -10,13 +10,13 @@ from unittest.mock import patch
 import pytest
 import psycopg
 from psycopg.conninfo import make_conninfo
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common.runtime_configuration import RuntimeConfiguration, using_configuration
-from management_common.postgres_database import close_all_database_pools
+from management_common.postgres.database import close_all_database_pools
 from tests.cases.instance_test_support import write_instance
 from tests.cases.postgres_test_database import start_disposable_cluster
 
-CASES = [['management_common.portal_release_events', 'domain'], ['management_common.provider_validation_timeouts', 'domain'], ['management_portal.access_audit_store', 'database'], ['management_portal.article_build_store', 'database'], ['management_portal.article_comments', 'database'], ['management_portal.avatar_database', 'database'], ['management_portal.chatroom_store', 'database'], ['management_portal.conversation_receipt_store', 'database'], ['management_portal.distribution.store', 'database'], ['management_portal.execution.account_login', 'login_store'], ['management_portal.execution.account_registrations', 'database'], ['management_portal.identity_store', 'database'], ['management_portal.mailbox_todos', 'database'], ['management_portal.model_api_store', 'database'], ['management_portal.notice_store', 'database'], ['management_portal.paper_state_store', 'database'], ['management_portal.presentation_store', 'database'], ['management_portal.pulse_publication_store', 'database'], ['management_portal.research_map_store', 'database'], ['management_portal.semantic_search_store', 'database'], ['management_portal.society_service.script_runs.store', 'domain'], ['management_portal.society_service.templates.persistence', 'database'], ['management_portal.telepus.contacts_store', 'database'], ['management_portal.wall_store', 'database']]
+CASES = [['management_common.portal.release_events', 'domain'], ['management_common.provider.validation_timeouts', 'domain'], ['management_portal.access_audit_store', 'database'], ['management_portal.article_build_store', 'database'], ['management_portal.article_comments', 'database'], ['management_portal.avatar_database', 'database'], ['management_portal.chatroom_store', 'database'], ['management_portal.conversation_receipt_store', 'database'], ['management_portal.distribution.store', 'database'], ['management_portal.execution.account_login', 'login_store'], ['management_portal.execution.account_registrations', 'database'], ['management_portal.identity_store', 'database'], ['management_portal.mailbox_todos', 'database'], ['management_portal.model_api_store', 'database'], ['management_portal.notice_store', 'database'], ['management_portal.paper_state_store', 'database'], ['management_portal.presentation_store', 'database'], ['management_portal.pulse_publication_store', 'database'], ['management_portal.research_map_store', 'database'], ['management_portal.semantic_search_store', 'database'], ['management_portal.society_service.script_runs.store', 'domain'], ['management_portal.society_service.templates.persistence', 'database'], ['management_portal.telepus.contacts_store', 'database'], ['management_portal.wall_store', 'database']]
 
 @pytest.fixture(scope='module')
 def instances(tmp_path_factory):
@@ -66,7 +66,7 @@ def test_same_schema_never_reads_other_instance(instances, module_name, factory_
 
 
 def test_secret_route_change_invalidates_cached_domain(instances):
-    from management_common.provider_validation_timeouts import domain
+    from management_common.provider.validation_timeouts import domain
     a, b = instances
     secret = a.manifest.directory('secrets') / 'postgres.env'
     original = secret.read_bytes()

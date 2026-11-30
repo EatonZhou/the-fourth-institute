@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 from management_common.runtime_configuration import configuration
-from management_common.site_config import read_site_config
+from management_common.site.config import read_site_config
 
 import argparse
 import base64
@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from management_common import portal_network
+from management_common.portal import network as portal_network
 from typing import Callable
 from urllib.parse import urlsplit
 
@@ -23,7 +23,7 @@ from .portal_deployment_registry import (
     INSTANCE_MANIFEST_PATH,
     PortalDeploymentRegistry,
 )
-from management_common.service_socket import retry_delays
+from management_common.service.socket import retry_delays
 from .portal_session_auth import (
     PortalSessionAuthority,
     cookie_value as _cookie_value,
@@ -273,7 +273,7 @@ class PortalRouterServer(ThreadingHTTPServer):
         networks = self.allowed_networks
         if self.instance_root is not None:
             try:
-                from management_common.instance_manifest import load
+                from management_common.instance.manifest import load
                 networks = _parse_networks(portal_network.allowed_networks(load(self.instance_root)))
             except (OSError, ValueError):
                 # Keep local administration available without widening failed policy.
@@ -567,7 +567,7 @@ def _parse_networks(values: list[str]) -> list[ipaddress.IPv4Network | ipaddress
 
 
 def _listener_settings() -> tuple[list[str], int, list[ipaddress.IPv4Network | ipaddress.IPv6Network]]:
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     network = load().document['network']
     return [network['bind']], network['entry_port'], _parse_networks(portal_network.allowed_networks())
 

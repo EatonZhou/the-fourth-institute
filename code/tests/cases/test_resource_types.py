@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 from management_portal.resources import ResourceService
 from management_portal.resources.access import ResourceAccessPolicy
 

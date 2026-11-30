@@ -9,7 +9,7 @@ import time
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from management_common.database_time import instant
+from management_common.database.time import instant
 from . import lineage_data_residents
 from .lineage_data_columns import json_column, stored_object
 

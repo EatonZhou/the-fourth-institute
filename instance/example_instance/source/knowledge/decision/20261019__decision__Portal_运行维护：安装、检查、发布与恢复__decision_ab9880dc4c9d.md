@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 27
+  number: 29
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_20bd82ebf4c6"
-  updated_at: "2026-11-29T06:06:56Z"
+  updated_at: "2026-11-30T04:24:31Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_60ae6d0cdf74"
 importance: 7
 ai_generated: true
 links:
@@ -24,7 +24,7 @@ links:
   - scripts/tfi_instance_manager.py
   - scripts/instance_services.py
   - scripts/tfi_move_area.py
-  - management_common/instance_manifest.py
+  - management_common/instance/manifest.py
   - management_portal/http_admin.py
   related:
   - decision_08bb2d9141f9
@@ -64,7 +64,7 @@ python3 scripts/bootstrap_portal doctor core test tau provider article embedding
 
 ## 修改与定向检查
 
-按变更范围运行相关测试，再检查受影响服务和实际功能；不要把全量测试当作每次发布的固定门槛。常用入口：
+按变更范围运行相关测试，再检查受影响服务和实际功能；不要把全量测试当作每次发布的固定条件。常用入口：
 
 ```bash
 ./scripts/portal_services status --all

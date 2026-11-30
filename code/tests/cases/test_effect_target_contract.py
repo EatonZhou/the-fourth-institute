@@ -8,7 +8,7 @@ import multiprocessing
 
 import pytest
 
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 from management_portal.society_service import (
     lineage_instruction_context,
     lineage_primitives,

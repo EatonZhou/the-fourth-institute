@@ -77,7 +77,7 @@ def ensure_resident_file(
 
 def refresh_resident_workspace_document(record: dict[str, Any]) -> None:
     import tempfile
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     resident_folder = resident_record_domain.resident_folder_path(record)
     queue = get_directory_cleanup_store()
     with resident_catalog.get_catalog().state_store.database.transaction() as connection:
@@ -224,7 +224,7 @@ def _prepare_resident_deletion(
                 raise ValueError("resident folder 与 resident_id 不匹配，拒绝移动工作区")
 
         archive_project_info = project_info_for_workspace(record, workspace_path)
-        from management_common.directory_paths import validate_removal
+        from management_common.directory.paths import validate_removal
         validate_removal(workspace_path)
         lineage_deletion_token: Any | None = None
 

@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 from urllib.request import urlopen
 
-from management_common.process_runtime import run_process
+from management_common.process.runtime import run_process
 
 
 VERSION = "1.19.6"

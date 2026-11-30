@@ -29,7 +29,7 @@ from management_common.clock import utc_now_iso_micros as _now
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.actor_identity import canonical_actor_id, same_actor
 from management_common.message_identity import derived_message_identity
-from management_common.postgres_database import atomic_transaction
+from management_common.postgres.database import atomic_transaction
 
 from .chatroom_store import ChatroomState
 from .conversation_receipt_store import VersionConflict
@@ -494,7 +494,7 @@ def _Transaction(chatroom_id, *, viewer=None, delivery_ids=None, permissions=Fal
                 raise ValueError("A Chatroom transaction may only write its own room")
             store.save(chatroom_id, rooms.get(chatroom_id), previous)
             if previous and chatroom_id not in rooms:
-                from management_common.directory_retention import RetentionStore
+                from management_common.directory.retention import RetentionStore
                 RetentionStore().release_owner(chatroom_id, connection=connection)
             if permissions:
                 _sync_permissions(rooms.get(chatroom_id) or previous, deleted=chatroom_id not in rooms, connection=connection)
@@ -506,7 +506,7 @@ def _append(room: dict[str, Any], message: dict[str, Any]) -> dict[str, Any]:
     message.setdefault("created_at", _now())
     agent_data = _agent_data()
     stored = agent_data.display_chat_message(room["chatroom_id"], message)
-    from management_common.upload_retention import consumed
+    from management_common.upload.retention import consumed
     from management_portal.resources.isa import _upload_dir
     for part in stored.get('content_parts') or []:
         if part.get('upload_id'):
@@ -615,7 +615,7 @@ def _active_deliveries(room: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def create_chatroom(actor: object, members: object, title: object = "") -> dict[str, Any]:
-    from management_common.resource_identity import get_resource_type_registry
+    from management_common.resource.identity import get_resource_type_registry
 
     viewer = _actor(actor)
     others = [user for user in _validated_users(members if isinstance(members, list) else []) if not same_actor(user, viewer)]

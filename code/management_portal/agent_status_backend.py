@@ -14,9 +14,9 @@ from pathlib import Path
 from typing import Any
 from pathlib import Path
 from management_common.text_values import limited_text as _short_text, stripped_text
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 PORTAL_ROOT = Path(__file__).resolve().parents[1]
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common.clock import utc_now_iso
 
 
@@ -986,7 +986,7 @@ def _disk_triage_large_files(resource: dict[str, Any], roots: list[str]) -> tupl
 def _disk_triage_roots(resource: dict[str, Any], filesystems: list[dict[str, Any]]) -> list[str]:
     if resource.get("kind") == "ssh":
         return list(resource.get("paths") or [])
-    from management_common.instance_manifest import load, AREAS
+    from management_common.instance.manifest import load, AREAS
     instance = load()
     return [str(instance.area(area)) for area in AREAS]
 

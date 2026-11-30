@@ -20,7 +20,7 @@ def invocation(arguments):
 
 
 def test_legacy_permission_field_is_rejected_before_execution():
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.hatg.catalog.environment import DECLARATIONS
     from management_portal.hatg.kernel import InstructionKernel, OwnerBinding
 
@@ -39,7 +39,7 @@ def test_legacy_permission_field_is_rejected_before_execution():
 
 
 def test_switch_permission_is_checked_before_any_state_change(monkeypatch):
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.hatg.catalog.permission import DECLARATIONS
     from management_portal.hatg.kernel import InstructionKernel, OwnerBinding
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from management_common.instance_locations import current_instance
+from management_common.instance.locations import current_instance
 from management_portal.society_service import project_folders, resident_catalog
 from management_portal import portal_pulse_backend
 

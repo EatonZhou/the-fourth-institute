@@ -58,7 +58,7 @@ class _Handler(socketserver.StreamRequestHandler):
         self.wfile.flush()
 
 
-from management_common.service_endpoint import LocalServiceSocketMixin
+from management_common.service.endpoint import LocalServiceSocketMixin
 
 
 class WebInstructionServer(LocalServiceSocketMixin, socketserver.ThreadingTCPServer):
@@ -72,7 +72,7 @@ class WebInstructionServer(LocalServiceSocketMixin, socketserver.ThreadingTCPSer
 
         self.instruction_maintenance = InstructionMaintenance(local_kernel("web"))
         self.path = path
-        from management_common.service_endpoint import service_endpoint
+        from management_common.service.endpoint import service_endpoint
         self.endpoint = service_endpoint(path)
         self.address_family = self.endpoint.family
         from management_common.rpc_auth import RpcAuthenticator

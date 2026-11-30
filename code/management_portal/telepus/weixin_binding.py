@@ -39,7 +39,7 @@ class WeixinBinding:
 
     @staticmethod
     def user(actor):
-        from management_common.principal import actor_principal
+        from management_common.principal.principal_core import actor_principal
         from management_portal.watchboards.telepus import _contact_user
         principal = actor_principal(actor)
         if principal.kind != 'user':
@@ -53,7 +53,7 @@ class WeixinBinding:
     @staticmethod
     def can_manage(actor, target):
         from management_common.actor_identity import same_actor
-        from management_common.principal import actor_principal
+        from management_common.principal.principal_core import actor_principal
         from management_portal import permission_system
 
         return actor_principal(actor).kind == 'user' and (
@@ -71,7 +71,7 @@ class WeixinBinding:
 
     def catalog(self, caller):
         from management_common.actor_identity import canonical_actor_id, same_actor
-        from management_common.principal import actor_principal
+        from management_common.principal.principal_core import actor_principal
 
         actor = canonical_actor_id(caller)
         from .notifications import Notifications
@@ -158,7 +158,7 @@ class WeixinBinding:
                 self.store.delete_binding(actor)
                 # The remote binding is committed even if local startup fails.
                 # Preserve it and report readiness separately; retry needs no QR.
-                from management_common.operation_errors import OperationError
+                from management_common.operation.errors import OperationError
                 try:
                     self.runtime.ensure_weixin()
                 except OperationError:

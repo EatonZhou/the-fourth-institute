@@ -5,7 +5,7 @@ import time
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUS_SQL
-from management_common.database_time import epoch_seconds, iso_time
+from management_common.database.time import epoch_seconds, iso_time
 from management_common.location_records import located_record
 
 from .scheduler_capacity import ActiveRequests, SHARED_CAPACITY_KEY, SchedulerCapacity

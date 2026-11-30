@@ -4,21 +4,21 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 47
+  number: 49
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-01T17:26:31Z"
+  updated_at: "2026-11-30T04:24:24Z"
   updated_by:
     user: ""
-    agent: "resident_24014e2b9bf6"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal_network.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/network.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_admin.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_network_settings.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_user_enrollment.js
@@ -47,7 +47,6 @@ links:
   supersedes: []
   derived_from: []
 ---
-
 # Portal Management：用户账号管理
 
 Portal Management 是 Portal 的管理页面，从页面右上角的账号菜单进入（decision_e486671af066）。管理员在这里维护可以登录 Portal 的人类用户：查看名册，创建账号或发出邀请，修改资料和账号状态，帮用户恢复登录，永久删除账号。本文说明这些账号操作。页面中的权限表项与权限模板分栏属于权限配置，见 decision_5bc3fdfc7eec、decision_b820faf42218 与 decision_ea13b85216d0。
@@ -152,7 +151,7 @@ Portal Management 是 Portal 的管理页面，从页面右上角的账号菜单
 
 A/B 切换、恢复 A、旧首次初始化/迁移、Project 角色和系统能力表单已删除。页面按管理对象提供用户、权限表项、权限方案、资源类型、AI 后端、执行设置、数据目录、网络设置和 Portal 实例分栏。权限系统开启时，管理页面入口与指令授权都由当前模板按指令判定。
 
-MigrateBusinessOwners 已移出公共 ISA。历史迁移证据保留，清理数据须另行授权并满足版本、范围与逐条处置门禁。
+MigrateBusinessOwners 已移出公共 ISA。历史迁移证据保留，清理数据须另行授权并满足版本、范围与逐条处置检查。
 
 ## 网络设置
 

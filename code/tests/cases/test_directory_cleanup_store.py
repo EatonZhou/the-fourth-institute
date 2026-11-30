@@ -8,8 +8,8 @@ from threading import Event
 
 import pytest
 
-from management_common import directory_cleanup_store as cleanup
-from management_common.instance_manifest import current_instance
+from management_common.directory import cleanup_store as cleanup
+from management_common.instance.manifest import current_instance
 
 pytestmark = pytest.mark.empty_execution_registrations
 
@@ -155,9 +155,9 @@ def test_owned_readonly_directory_and_child_are_removed(store, tmp_path):
     assert store.run_pending()[0]['status'] == 'completed'
     assert not root.exists()
 def test_cleanup_reserves_case_aliases(tmp_path, monkeypatch):
-    from management_common import directory_paths
+    from management_common.directory import paths as directory_paths
     monkeypatch.setattr(directory_paths, '_directory_case_sensitive', lambda _: False)
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     queue = get_directory_cleanup_store()
     with queue.database.transaction() as connection:
         queue.enqueue(tmp_path / 'Reserved', owner_id='owner', operation_id='case-cleanup', actor='actor', connection=connection)

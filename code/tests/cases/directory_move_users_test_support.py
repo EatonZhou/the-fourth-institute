@@ -14,7 +14,7 @@ from tests.cases.permission_test_support import enable
 def users(future_creation_store, monkeypatch, tmp_path, request):
     permissions = enable(monkeypatch)
     permissions.users('alice', 'bob')
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     scope = LifecycleStore().open('move-users', actor='alice', run_id='move-users', case_id='move-users')
     with lifecycle_scope(scope, actor='alice'):
         records = [resident_domain.register_resident(_new_session_payload(title), actor)

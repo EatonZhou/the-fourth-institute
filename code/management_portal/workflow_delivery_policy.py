@@ -51,7 +51,7 @@ def disabled_reason(resident_id):
 
 
 def require_delivery(resident_id, actor, context=None):
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
     if actor_principal(actor).kind != 'user':
         return
     declared = policies(resident_id)

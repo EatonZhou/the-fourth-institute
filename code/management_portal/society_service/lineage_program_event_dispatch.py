@@ -78,7 +78,7 @@ def _verified_event(
 
     from dataclasses import replace
 
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
 
     normalized_event = lineage_primitives.normalize_event(event)
     if normalized_event.identity:
@@ -381,7 +381,7 @@ def _dispatch_program_runtime_event_watchers(
 ) -> list[dict[str, Any]]:
     """Route one operational fact through explicit Event Source watchers."""
 
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
     if not original_event.identity:
         raise PermissionError("Runtime Event has no verified identity; explicit reissue is required")
     actor = OperationIdentity.from_dict(original_event.identity).principal.id
@@ -482,7 +482,7 @@ def dispatch_program_event(
 
     from dataclasses import replace
 
-    from management_common.principal import OperationIdentity
+    from management_common.principal.principal_core import OperationIdentity
     actor_id = _safe_actor(actor)
     normalized_input = lineage_primitives.normalize_event(event)
     if normalized_input.identity:

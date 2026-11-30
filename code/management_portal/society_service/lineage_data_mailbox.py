@@ -11,7 +11,7 @@ from copy import deepcopy
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUS_SQL
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 from .lineage_data_columns import json_column, now_iso_millis, stored_object
 
 

@@ -9,7 +9,7 @@ from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from management_common.site_registry import get_portal_summary, get_runtime_config
+from management_common.site.registry import get_portal_summary, get_runtime_config
 from management_portal import agent_context_selection, http_auth, http_instance, http_responses, web_clients
 from management_portal.portal_access_control import list_users
 from management_portal.resources import get_resource_service

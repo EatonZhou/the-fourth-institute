@@ -22,7 +22,7 @@ class KnowledgeArchiveBackendClient:
     def base_url(self):
         if self._base_url is not None:
             return self._base_url.rstrip('/')
-        from management_common.instance_manifest import load
+        from management_common.instance.manifest import load
         try:
             return load().service_origin('knowledge-archive-agent')
         except ValueError:

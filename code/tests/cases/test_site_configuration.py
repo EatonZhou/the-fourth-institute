@@ -1,4 +1,7 @@
-"""Site identity uses one fresh config, without changing authentication identity."""
+"""Site identity uses one fresh config, without changing authentication identity.
+
+:module: platform.core
+"""
 import html
 import json
 import re
@@ -7,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from management_common import site_config
+from management_common.site import config as site_config
 from tests.cases.instance_test_support import write_instance
 
 

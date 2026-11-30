@@ -1,4 +1,7 @@
-"""Cold preview reads use installed state without initiating migrations."""
+"""Cold preview reads use installed state without initiating migrations.
+
+:module: platform.core
+"""
 from __future__ import annotations
 
 import uuid
@@ -7,8 +10,8 @@ import psycopg
 import pytest
 
 from management_common.domain_database import DomainDatabase
-from management_common.portal_database import portal_database
-from management_common.postgres_database import PostgresConnection, PostgresDatabase
+from management_common.portal.database import portal_database
+from management_common.postgres.database import PostgresConnection, PostgresDatabase
 from management_portal import identity_store
 from management_portal.portal_access_control import PortalAccessStore
 

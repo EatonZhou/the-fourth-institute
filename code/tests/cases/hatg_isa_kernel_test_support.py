@@ -6,7 +6,7 @@ from tests.cases.isa_test_support import installed_instruction_store
 import uuid
 from typing import Any
 import pytest
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal.hatg.catalog import instruction_catalog
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.hatg.kernel import InstructionKernel, OwnerBinding

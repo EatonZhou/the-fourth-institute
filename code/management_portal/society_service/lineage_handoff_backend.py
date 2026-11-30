@@ -8,7 +8,7 @@ import re
 import shlex
 import shutil
 import subprocess
-from management_common.process_runtime import run_process
+from management_common.process.runtime import run_process
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
@@ -248,7 +248,7 @@ def inspect_git_workspace(path: Path) -> dict[str, Any]:
 
 
 def _safe_target(path: Path, allowed_roots: list[Path]) -> Path:
-    from management_common.directory_paths import lexical_path
+    from management_common.directory.paths import lexical_path
     target = lexical_path(path)
     if not target.is_absolute():
         raise ValueError("目标工作区必须使用绝对路径")

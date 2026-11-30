@@ -1,4 +1,7 @@
-"""macOS private files must not treat mode bits as an ACL check."""
+"""macOS private files must not treat mode bits as an ACL check.
+
+:module: platform.core
+"""
 import ctypes
 import errno
 import os
@@ -6,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common import file_permissions as private
+from management_common.file import permissions as private
 from management_portal import shared_state
 
 

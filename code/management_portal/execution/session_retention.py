@@ -2,7 +2,7 @@
 from pathlib import Path
 import re
 
-from management_common.file_retention import provider_session_ended
+from management_common.file.retention import provider_session_ended
 
 
 def _paths(provider, session_id, config_dir):
@@ -28,8 +28,8 @@ def released(provider, session_id, *, cwd='', config_dir=''):
 
 
 def reopened(provider, session_id, *, config_dir=''):
-    from management_common.directory_retention import RetentionStore
-    from management_common.directory_paths import cleanup_location
+    from management_common.directory.retention import RetentionStore
+    from management_common.directory.paths import cleanup_location
     paths = _paths(provider, session_id, config_dir)
     if not paths:
         return

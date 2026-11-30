@@ -31,7 +31,7 @@ from management_portal.test_framework.records import TERMINAL, RunRecords, aggre
 
 
 FLUSH_SECONDS = 2.0
-from management_common.site_config import read_site_config
+from management_common.site.config import read_site_config
 
 UNIT_PREFIX = "tfi-testrun-"
 if not isinstance(UNIT_PREFIX, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+-", UNIT_PREFIX):
@@ -47,7 +47,7 @@ def unit_name(run_id: str) -> str:
 
 
 def postgres_environment_file() -> str:
-    from management_common.postgres_configuration import postgres_env_file
+    from management_common.postgres.configuration import postgres_env_file
     return str(postgres_env_file())
 
 

@@ -3,7 +3,7 @@
 A deleted or moved-away avatar leaves a tombstone row; readers treat it as no avatar.
 """
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 import hashlib
@@ -126,7 +126,7 @@ class DatabaseAvatarStore:
         with database().transaction(":".join(key)) as connection:
             self._write(connection, subject, avatar, content)
             if upload_id:
-                from management_common.upload_retention import consumed
+                from management_common.upload.retention import consumed
                 from management_portal.resources.isa import _upload_dir
                 owner_id = key[1].split(':', 1)[1] if self.kind == 'scope' else key[1]
                 consumed(_upload_dir(upload_id), owner_id=owner_id, connection=connection)

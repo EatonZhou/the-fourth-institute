@@ -2,7 +2,7 @@
 import time
 
 from management_common.code_environment import account_provider_link
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_portal.claude_code_client import ClaudeCodeClient, ClaudeCodeUnavailable, account_socket
 from management_portal.codex_app_server_client import CodexAppServerClient
 from management_portal.codex_app_server_protocol import CodexAppServerUnavailable

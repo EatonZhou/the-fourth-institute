@@ -9,8 +9,8 @@ import socketserver
 import threading
 from urllib.parse import urlsplit
 
-from management_common.portal_network import PROXY_KEYS
-from management_common.site_config import read_site_config
+from management_common.portal.network import PROXY_KEYS
+from management_common.site.config import read_site_config
 
 
 ROUTES = ("direct", "vps", "inherited")
@@ -34,7 +34,7 @@ def resolve_route(requested: str | None = None) -> str:
 
 
 def _settings() -> dict:
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     instance = load()
     config = dict(read_site_config().get("deployment", {}).get("transfer_network", {}))
     config.pop("direct_rclone_program", None)
@@ -103,7 +103,7 @@ def transfer_environment(env: dict, route: str, allowed_hosts: tuple[str, ...]):
     """Scope egress to this child environment. Direct sockets bind to the interface."""
     config = _settings()
     if route == "inherited":
-        from management_common.portal_network import proxy_environment_disabled
+        from management_common.portal.network import proxy_environment_disabled
         if proxy_environment_disabled():
             env = {key: value for key, value in env.items() if key not in PROXY_KEYS}
         yield env

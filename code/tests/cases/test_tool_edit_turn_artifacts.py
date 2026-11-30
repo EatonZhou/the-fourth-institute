@@ -8,9 +8,7 @@ import dataclasses
 from types import SimpleNamespace
 from unittest import mock
 
-from management_common.provider_turn_artifacts import (
-    TOOL_CALL_DIFF_NOTE, ToolEditArtifacts, content_part, review_target, tool_edit_diff,
-)
+from management_common.provider.turn_artifacts import TOOL_CALL_DIFF_NOTE, ToolEditArtifacts, content_part, review_target, tool_edit_diff
 from management_portal.execution import claude_backend, dsh_backend, kimi_backend
 from management_portal.execution.native_tool_events import tool_completed
 from management_portal.society_service import (

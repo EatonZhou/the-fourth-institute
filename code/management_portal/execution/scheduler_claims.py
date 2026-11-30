@@ -5,7 +5,7 @@ import secrets
 import time
 from typing import Any
 
-from management_common.database_time import epoch_seconds, instant
+from management_common.database.time import epoch_seconds, instant
 
 from .contracts import execution_timestamp
 from .scheduler_admission import Admission, record_actor_dispatch

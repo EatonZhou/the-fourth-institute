@@ -27,7 +27,7 @@ _LOCK = "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))"
 
 
 def _schema() -> str:
-    from management_common.portal_database import _database_schema
+    from management_common.portal.database import _database_schema
 
     return '"' + _database_schema("permission") + '"'
 

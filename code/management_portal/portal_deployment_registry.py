@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 
 
 INSTANCE_MANIFEST_PATH = load().root / "instance.json"

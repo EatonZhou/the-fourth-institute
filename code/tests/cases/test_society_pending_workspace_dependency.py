@@ -313,7 +313,7 @@ def test_resident_registration_protects_reference_before_binding_exists(registra
 @pytest.mark.parametrize("owned", [False, True])
 def test_old_sql_writer_cannot_publish_retired_target(registration, tmp_path, owned):
     import psycopg
-    from management_common.directory_dependencies import prepare_write
+    from management_common.directory.dependencies import prepare_write
     from management_portal.resources.workspace_store import get_workspace_store, now
     from management_portal.society_service.state_store import get_lineage_data_store
 

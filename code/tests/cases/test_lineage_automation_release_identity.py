@@ -6,9 +6,9 @@ from copy import deepcopy
 from types import SimpleNamespace
 import pytest
 
-from management_common.operation_identity import current_operation_identity, operation_identity_scope
-from management_common.principal import OperationIdentity
-from management_common import portal_release_events as facts
+from management_common.operation.identity import current_operation_identity, operation_identity_scope
+from management_common.principal.principal_core import OperationIdentity
+from management_common.portal import release_events as facts
 from management_portal.hatg import routing
 from management_portal.society_service import lineage_domain, lineage_graph_edits
 from management_portal.society_service.script_runs.service import ACTIVATION

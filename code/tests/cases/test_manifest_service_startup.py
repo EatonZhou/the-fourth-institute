@@ -11,7 +11,7 @@ import pytest
 
 from management_common import code_environment
 from management_portal import service_runtime as instance_runtime
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common import tfi_release_platform_linux as linux, tfi_release_platform_macos as macos, tfi_release_platform_windows as windows
 from tests.cases.instance_test_support import write_instance
 
@@ -144,7 +144,7 @@ def test_shared_sockets_ignore_web_deployment(instance, monkeypatch):
 
 
 def test_provider_launchers_use_code_owned_programs(instance, monkeypatch):
-    from management_common.instance_manifest import validate
+    from management_common.instance.manifest import validate
     document = json.loads(json.dumps(instance.document))
     document['services']['components'] += ['claude-code', 'codex-app-server@test_account']
     instance = validate(instance.root, document)
@@ -209,7 +209,7 @@ def test_service_inventory_renders_every_registered_component(instance):
 
 
 def test_functional_program_uses_code_environment_and_area_locations(instance, monkeypatch):
-    from management_common.instance_manifest import validate
+    from management_common.instance.manifest import validate
     from management_common.instance_service_definitions import missing_launchers
     document = json.loads(json.dumps(instance.document))
     document['services']['components'].append('example-worker')
@@ -234,7 +234,7 @@ def test_functional_program_uses_code_environment_and_area_locations(instance, m
 
 @pytest.mark.parametrize('entrypoint', ['lineages:../escape.py', 'lineages:/absolute.py', '/relative/../escape'])
 def test_functional_program_rejects_ambiguous_locations(instance, entrypoint):
-    from management_common.instance_manifest import validate
+    from management_common.instance.manifest import validate
     document = json.loads(json.dumps(instance.document))
     document['services']['components'].append('example-worker')
     document['services']['programs'] = {'example-worker': {
@@ -244,7 +244,7 @@ def test_functional_program_rejects_ambiguous_locations(instance, entrypoint):
 
 
 def test_functional_listeners_share_one_allocation_and_client_location(instance, monkeypatch):
-    from management_common.instance_manifest import validate
+    from management_common.instance.manifest import validate
     from management_common.host_instances import ports
     document = json.loads(json.dumps(instance.document))
     document['services']['components'] += ['kimi-code', 'knowledge-archive-agent', 'ai-socket-relay']

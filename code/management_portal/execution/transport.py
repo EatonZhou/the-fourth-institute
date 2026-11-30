@@ -3,8 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from management_common.service_socket import SERVICE_RESTART_WAIT_SECONDS
-from management_common.operation_errors import OperationError
+from management_common.service.socket import SERVICE_RESTART_WAIT_SECONDS
+from management_common.operation.errors import OperationError
 from management_common.service_rpc import ExchangeError, exchange
 
 from .config import execution_service_socket

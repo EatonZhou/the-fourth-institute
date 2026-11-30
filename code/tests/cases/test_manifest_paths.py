@@ -9,8 +9,8 @@ import json
 
 import pytest
 
-from management_common import portal_paths
-from management_common.instance_manifest import load, instance_runtime_root, instance_secrets_root
+from management_common.portal import paths as portal_paths
+from management_common.instance.manifest import load, instance_runtime_root, instance_secrets_root
 from tests.cases.instance_test_support import write_instance
 
 

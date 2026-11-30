@@ -28,8 +28,8 @@ from management_common import host_instances
 from management_common.code_environment import runtime_python
 from management_common.configuration_files import atomic_json
 from management_common.filesystem_paths import filesystem_path
-from management_common.instance_areas import move_area, validate_target
-from management_common.instance_manifest import absolute_path, load
+from management_common.instance.areas import move_area, validate_target
+from management_common.instance.manifest import absolute_path, load
 from management_common import instance_services
 from scripts.tfi_instance_manager import control_lock, control_path, operation, read_json, supervisor_environment
 
@@ -44,7 +44,7 @@ def recovery_record(root):
 
 
 def _launch(root: Path, record: dict) -> None:
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     instance = load(root)
     args = [str(runtime_python(instance.code_root())), str(Path(__file__).resolve()), "_run",
             "--name", instance.name, "--operation-id", record["id"]]
@@ -113,7 +113,7 @@ def _stage(root: Path, record: dict, stage: str, **fields) -> None:
 
 
 def _start_database(root: Path) -> None:
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     instance = load(root)
     instance_services.controller(instance).start(instance_services.unit_name(instance, "postgres"))
     instance_services.wait_database(instance)

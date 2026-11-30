@@ -39,7 +39,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from management_portal.tool_names import valid_function_name
 from management_common.local_ipc import LocalListener
-from management_common.process_runtime import spawn_process, terminate_process_tree
+from management_common.process.runtime import spawn_process, terminate_process_tree
 
 PROTOCOL = "tfi.native-agent.v1"
 # The route's key, from the client (``opencode_client.KEY_VARIABLE``); OpenCode

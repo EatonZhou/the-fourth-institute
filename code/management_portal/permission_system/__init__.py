@@ -142,7 +142,7 @@ def forget_implementation() -> None:
 
 
 def _principal(actor: Any):
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
 
     try:
         return actor_principal(str(actor or "").strip())
@@ -384,8 +384,8 @@ def on_behalf_of(actor: str) -> str:
     execution is the one the current instruction call belongs to; it counts
     only while it is that Resident's running execution.
     """
-    from management_common.execution_association import current_execution_id
-    from management_common.principal import actor_principal
+    from management_common.execution.association import current_execution_id
+    from management_common.principal.principal_core import actor_principal
 
     execution_id = current_execution_id()
     try:

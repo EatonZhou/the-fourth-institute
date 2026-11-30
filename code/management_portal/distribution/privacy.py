@@ -23,7 +23,7 @@ _LAN = re.compile(r'(?<![\d.])(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172
 
 def source_users(value):
     """Collect declared human actors/notification targets, never infer from prose."""
-    from management_common.principal import SERVICE_IDS, NON_PRINCIPAL_SENDER_IDS
+    from management_common.principal.principal_core import SERVICE_IDS, NON_PRINCIPAL_SENDER_IDS
     result = set()
     def visit(item, field=''):
         if isinstance(item, dict):
@@ -91,7 +91,7 @@ def source_environment():
     Each area of the source instance becomes the area form ``<area>:``; the
     instance root and code directory become placeholders.
     """
-    from management_common import instance_manifest
+    from management_common.instance import manifest as instance_manifest
     instance = instance_manifest.load()
     roots = [(str(Path(__file__).resolve().parents[2]), '${code_root}'),
              (str(Path.home()), '${user_home}'),

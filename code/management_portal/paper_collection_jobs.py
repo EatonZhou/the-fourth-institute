@@ -6,8 +6,8 @@ from pathlib import Path
 import secrets
 import sys
 
-from management_common.database_time import instant
-from management_common.directory_retention import RetentionStore
+from management_common.database.time import instant
+from management_common.directory.retention import RetentionStore
 from management_portal import paper_state_store
 from management_portal.paper_records import _now
 from management_portal.paper_resident import _extract_json_object

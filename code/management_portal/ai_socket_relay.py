@@ -308,7 +308,7 @@ class RelayHandler(socketserver.BaseRequestHandler):
 
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="TFI Portal LAN TCP AI relay")
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     instance = load()
     listener = instance.listener('ai-socket-relay')
     settings = instance.site_settings().get('deployment', {}).get('ai_relay', {})

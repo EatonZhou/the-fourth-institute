@@ -8,11 +8,9 @@ from __future__ import annotations
 from pathlib import Path
 import shutil
 
-from management_common.instance_manifest import instance_runtime_root, instance_secrets_root
-from management_common.file_permissions import atomic_write_private_bytes, ensure_private_directory
-from management_common.provider_account_paths import (
-    account_runtime, canonical_directory, validate_identity, registered_home,
-)
+from management_common.instance.manifest import instance_runtime_root, instance_secrets_root
+from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory
+from management_common.provider.account_paths import account_runtime, canonical_directory, validate_identity, registered_home
 
 
 def validate_account_id(account_id: str) -> str:

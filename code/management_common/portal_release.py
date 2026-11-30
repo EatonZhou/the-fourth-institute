@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import subprocess
 from pathlib import Path
-from management_common.instance_manifest import current_instance
+from management_common.instance.manifest import current_instance
 
 # The code directory of the Release worktree, as registered in the selected
 # instance manifest; its Git directory is one level up.

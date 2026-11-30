@@ -1,4 +1,7 @@
-"""UTF-8 file handoffs and Git worktree pointers under legacy Windows locales."""
+"""UTF-8 file handoffs and Git worktree pointers under legacy Windows locales.
+
+:module: platform.core
+"""
 import hashlib
 import json
 from pathlib import Path
@@ -41,7 +44,7 @@ class WindowsFileTextTests(unittest.TestCase):
             git('init', repo)
             git('-C', repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-m', 'fixture')
             git('-C', repo, 'worktree', 'add', '--detach', stage)
-            from management_common.directory_paths import cleanup_location, cleanup_path
+            from management_common.directory.paths import cleanup_location, cleanup_path
             artifact = {'stage': cleanup_location(stage), 'path': cleanup_location(root/'target'),
                 'identity': _identity(stage), 'git_dependency': {'repo': cleanup_location(repo), 'command_timeout': 30}}
             read = Path.read_text

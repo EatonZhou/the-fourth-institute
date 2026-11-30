@@ -4,7 +4,7 @@
 :design: decision_4aa13bc21e8e
 """
 import pytest
-from management_common.directory_move_store import DirectoryMoveStore
+from management_common.directory.move_store import DirectoryMoveStore
 from management_portal.society_service import resident_catalog
 from management_portal.society_service import resident_lifecycle_domain as lifecycle
 from tests.cases.directory_move_users_test_support import users, cross_device
@@ -17,7 +17,7 @@ def intake(users):
 
 def test_unwound_process_does_not_leave_directory_users_intake_closed(users, monkeypatch):
     """Model loss of the move scope: recovery cannot rely on its finally block."""
-    from management_common import directory_move_store as module
+    from management_common.directory import move_store as module
     cross_device(monkeypatch, users.source)
     mover = DirectoryMoveStore()
     scope = lifecycle.directory_move_execution_scope([users.records[0]],actor='alice')

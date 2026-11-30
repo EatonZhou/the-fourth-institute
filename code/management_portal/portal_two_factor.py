@@ -12,7 +12,7 @@ from urllib.parse import quote, urlencode
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from management_portal.identity_store import IdentityState
-from management_common.site_config import site_name
+from management_common.site.config import site_name
 
 
 SCHEMA = "tfi.portal-two-factor.v1"

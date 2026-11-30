@@ -8,11 +8,11 @@ from datetime import datetime
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL_INPUT_STATES
-from management_common.database_time import iso_time, instant
+from management_common.database.time import iso_time, instant
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
-from management_common.principal import message_attribution, message_quote, message_recipients
-from management_common.site_config import read_site_config
+from management_common.principal.principal_core import message_attribution, message_quote, message_recipients
+from management_common.site.config import read_site_config
 
 from management_portal.execution.agent_data_store import utc_now
 
@@ -175,10 +175,10 @@ def protocol_message(message: Mapping[str, Any]) -> dict[str, Any]:
     if activated_at:
         result["activated_at"] = activated_at
     result.update(message_attribution(message))
-    from management_common.principal_presentation import principal_label
+    from management_common.principal.presentation import principal_label
     sender = result.get('origin', {}).get('sender')
     if not sender and result.get('author_id'):
-        from management_common.principal import actor_principal
+        from management_common.principal.principal_core import actor_principal
         try:
             sender = actor_principal(result['author_id']).to_dict()
         except ValueError:
@@ -193,7 +193,7 @@ def protocol_message(message: Mapping[str, Any]) -> dict[str, Any]:
     recipients = message_recipients(message)
     if recipients:
         result["recipients"] = recipients
-        from management_common.principal_presentation import recipient_labels
+        from management_common.principal.presentation import recipient_labels
         labels = recipient_labels(recipients)
         if labels:
             result["recipient_labels"] = labels

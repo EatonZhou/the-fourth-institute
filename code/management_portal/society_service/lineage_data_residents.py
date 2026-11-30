@@ -260,7 +260,7 @@ class ResidentRecords:
                 from .lineage_definition_versions import check_definition_version
                 check_definition_version(connection, str(record['lineage_id']))
             if prior is None or prior['lineage_id'] != record['lineage_id']:
-                from management_common.directory_dependencies import prepare_write
+                from management_common.directory.dependencies import prepare_write
                 prepare_write(connection)
             lock_workspace_selection(record, prior=prior, connection=connection)
             resource_client.ensure_workspaces(record, connection=connection)

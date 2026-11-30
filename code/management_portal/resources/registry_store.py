@@ -15,7 +15,7 @@ from typing import Any
 
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 from .registry_directory_records import COLLECTIONS, GUARD_CONDITION
 
@@ -131,7 +131,7 @@ class RegistryWriter:
     def put(self, collection: str, document_id: str, document: Mapping[str, Any]) -> None:
         self._check(collection)
         if collection in COLLECTIONS:
-            from management_common.directory_dependencies import prepare_write
+            from management_common.directory.dependencies import prepare_write
             prepare_write(self._connection)
         from .deleted_identity_boundary import check_registry_write
         check_registry_write(self._connection, self._schema_name, collection, str(document_id), document)
@@ -251,7 +251,7 @@ class RegistryStore:
                     connection.execute(
                         "INSERT INTO registry_meta(key, value) VALUES ('schema', %s)", (SCHEMA_VERSION,),
                     )
-                    from management_common.directory_dependencies import guard_new_table
+                    from management_common.directory.dependencies import guard_new_table
                     guard_new_table(connection, table='"' + self.database.schema + '".registry_documents',
                         kind='resource', key="collection || ':' || {row}.document_id",
                         watched=['collection', 'document_id', 'document_json'],
@@ -403,9 +403,9 @@ class RegistryStore:
         context = self.database.transaction() if connection is None else nullcontext(connection)
         with context as connection:
             if names_set.intersection(COLLECTIONS):
-                from management_common.directory_dependencies import installed
+                from management_common.directory.dependencies import installed
                 if installed(connection):
-                    from management_common.directory_cleanup_store import DirectoryCleanupStore
+                    from management_common.directory.cleanup_store import DirectoryCleanupStore
                     DirectoryCleanupStore().lock(connection)
             for name in names:
                 connection.execute(
@@ -488,8 +488,8 @@ def announce_registry_changes(
 def registered_paths(*, connection):
     """The locked, current independently registered content locations."""
     from pathlib import Path
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
-    from management_common.instance_locations import located_path
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
+    from management_common.instance.locations import located_path
     from .registry_directory_records import locations
     get_directory_cleanup_store().lock(connection)
     with get_registry_store().writer(*COLLECTIONS, connection=connection) as writer:

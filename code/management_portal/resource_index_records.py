@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import quote
 
-from management_common.resource_identity import get_resource_type_registry
+from management_common.resource.identity import get_resource_type_registry
 from management_common.text_values import stripped_text, unique_texts
 from management_portal.resources.portal import portal_url_for_resource
 from management_portal.resources.schema import normalize_resource_attributes

@@ -10,7 +10,7 @@ import time
 from typing import Any, Callable, Iterable, Mapping
 
 from management_common.actor_identity import canonical_actor_id
-from management_common.principal import actor_principal
+from management_common.principal.principal_core import actor_principal
 from .. import family_facade, family_familize as facts, family_workflows, family_tasks
 from ..family_definition import find_review_duty
 from .family_reconcile import (  # noqa: F401  (reconcile_in_body and _values stay available here)
@@ -215,8 +215,8 @@ def sync_generated_structure(lineage_id: str) -> dict:
 
 def sync_all_generated_structure() -> dict:
     """Bring every Lineage's Family structure up to the running template; one failure leaves the others."""
-    from management_common.operation_errors import OperationError
-    from management_common.service_shutdown import shutdown_requested
+    from management_common.operation.errors import OperationError
+    from management_common.service.shutdown import shutdown_requested
 
     report: dict[str, Any] = {"synced": [], "unchanged": 0, "failed": {}}
     for record in lineage_aggregate.lineage_catalog_store().listing_records():

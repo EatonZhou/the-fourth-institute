@@ -1,6 +1,6 @@
 """Shared test fixtures for effect recovery artifacts."""
 
-from management_common.principal import OperationIdentity
+from management_common.principal.principal_core import OperationIdentity
 from management_portal.society_service import lineage_primitives
 
 

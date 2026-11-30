@@ -7,13 +7,13 @@ import subprocess
 import sys
 
 from management_common import code_environment
-from management_common.instance_manifest import InstanceManifest, load
-from management_common.service_components import MODULES
+from management_common.instance.manifest import InstanceManifest, load
+from management_common.service.components import MODULES
 
 from management_common.secret_environment import secret_environment
 from management_common.runtime_configuration import launch_environment
 
-from management_common.service_components import BUILD_IDENTITY_COMPONENTS
+from management_common.service.components import BUILD_IDENTITY_COMPONENTS
 
 
 def build_identity(instance: InstanceManifest, component: str) -> str:
@@ -82,7 +82,7 @@ def clean_environment(instance: InstanceManifest, *, component: str = '', postgr
     database = instance.directory('secrets') / 'postgres.env'
     if database.is_file():
         env.update(secret_environment(instance, 'postgres.env'))
-    from management_common import portal_network
+    from management_common.portal import network as portal_network
     provider_component = component.split('@', 1)[0] in {
         'claude', 'claude-code', 'claude-account', 'codex-app-server', 'kimi', 'kimi-code',
         'kimi-account', 'worker', 'execution', 'web', 'dev-web', 'ai-socket-relay',
@@ -144,11 +144,11 @@ def component_command(instance: InstanceManifest, component: str) -> tuple[list[
         env['PYTHONPATH'] = os.pathsep.join((str(code), str(entrypoint.parent)))
         return [python, str(entrypoint), *program['arguments']], env
     if component.startswith('antigravity-account@'):
-        from management_common.provider_account_paths import validate_identity
+        from management_common.provider.account_paths import validate_identity
         account_id = validate_identity(component.partition('@')[2])
         return [python, '-m', 'management_portal.antigravity_account_server', '--account-id', account_id], env
     if component.startswith('kimi-account@'):
-        from management_common.provider_account_paths import validate_identity, registered_home
+        from management_common.provider.account_paths import validate_identity, registered_home
         from management_portal.kimi_account_runtime import account_for_route
         from management_portal.kimi_code_server import DEFAULT_BINARY
         account_id = validate_identity(component.partition('@')[2])
@@ -157,7 +157,7 @@ def component_command(instance: InstanceManifest, component: str) -> tuple[list[
                 '--binary', str(DEFAULT_BINARY), '--port', str(instance.listener(component)['port']),
                 '--supervised'], env
     if component.startswith('codex-app-server@'):
-        from management_common.provider_account_paths import validate_identity
+        from management_common.provider.account_paths import validate_identity
         account = validate_identity(component.partition('@')[2])
         binary = code_environment.selected_provider_entry(instance, component, 'codex_binary')
         if os.name == 'nt':

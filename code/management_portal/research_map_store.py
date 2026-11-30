@@ -12,7 +12,7 @@ Validation and the change operations are plain functions over the document
 (``apply_changes``); the store only adds identity, locking and history.
 """
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 import re

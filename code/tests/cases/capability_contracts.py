@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from management_common.provider_subagent_runs import PROGRESS_METHOD, run_item
+from management_common.provider.subagent_runs import PROGRESS_METHOD, run_item
 from management_portal.execution import harness_capabilities as capabilities
 from management_portal.execution.harness_native_items import NATIVE_TOOL_ITEM_TYPES
 

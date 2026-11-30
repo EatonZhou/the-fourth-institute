@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from management_common.database_time import epoch_seconds, instant
+from management_common.database.time import epoch_seconds, instant
 from management_portal import model_api_store, usage_read_model
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
 from management_portal.hatg.kernel import InstructionKernel, Invocation, OwnerBinding
@@ -479,7 +479,7 @@ def list_providers(inv):
                           "api_protocol": definition.api_protocol if definition else "",
                           "api_upstream_protocols": list(definition.api_upstream_protocols) if definition and definition.api_protocol else []}
         if can_register and 'subscription_login' in kinds:
-            from management_common.provider_account_paths import default_account_directory_prefix
+            from management_common.provider.account_paths import default_account_directory_prefix
             item['account_directory_prefix'] = default_account_directory_prefix(provider)
         if include_runtime:
             from .provider_updates import preparation_status
@@ -575,7 +575,7 @@ def update_provider_account_registration(inv):
         raise invalid("config 必须是对象")
     changed_directory = previous["kind"] == "subscription_login" and config.get("account_dir") != previous["config"]["account_dir"]
     if changed_directory:
-        from management_common.provider_account_paths import canonical_directory
+        from management_common.provider.account_paths import canonical_directory
         try:
             directory = canonical_directory(config.get("account_dir", ""))
         except ValueError as exc:
@@ -623,7 +623,7 @@ def update_provider_account_registration(inv):
 
 def account_busy_counts(row):
     """Count real bound Provider sessions and nonterminal scheduler work."""
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     provider = row["config"].get("api_id", row["account_id"]) if row["provider"] == "provider_api" else row["provider"]
     with portal_database(schema="agent").read_current() as c:
         sessions = c.execute("""SELECT COUNT(*) FROM provider_bindings b JOIN provider_sessions s
@@ -646,7 +646,7 @@ def delete_provider_account(inv):
     if _SERVER is not None:
         recovery = _SERVER.scheduler.recovery
     else:
-        from management_common.portal_database import portal_database
+        from management_common.portal.database import portal_database
         from .scheduler_changes import SchedulerChanges
         recovery = LeaseRecovery(SchedulerChanges(portal_database(schema="execution_runtime")))
     recovery.cancel_unclaimed_account_checks(row["account_id"], actor=inv.caller)
@@ -1037,7 +1037,7 @@ def binding() -> OwnerBinding:
 
 
 def build_kernel() -> InstructionKernel:
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.hatg.store import ExecutionStore
 
     return InstructionKernel(binding(), store=ExecutionStore(portal_database(schema="execution_instructions")))

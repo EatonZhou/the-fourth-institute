@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 from management_common.clock import utc_now_iso
-from management_common.database_time import instant
+from management_common.database.time import instant
 
 from . import family_facade, invariant_locks, resident_access, resident_conversation_stream, resident_record_domain
 from .state_store import get_lineage_data_store

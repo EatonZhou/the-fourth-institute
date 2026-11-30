@@ -20,68 +20,12 @@ from tests.cases.directory_fixture_support import directory_owners  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures('directory_owners')
 
-from management_common.directory_move_store import DirectoryMoveStore, MoveWriterUnavailable
-from management_common.directory_paths import cleanup_path
+from management_common.directory.move_store import DirectoryMoveStore, MoveWriterUnavailable
+from management_common.directory.paths import cleanup_path
 from tests.cases.workspace_unregistration_test_support import workspace
 from tests.cases.workspace_rename_test_support import workspace as resource_workspace
 
-WRITER = r'''
-"""Real prepare/copytree/copyfile/sendfile writer; pause only at first partial sendfile."""
-import json
-import os
-from pathlib import Path
-import sys
-import time
-
-from management_common.directory_move_store import DirectoryMoveStore
-from management_common import host_instances
-
-source, target, control, operation = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
-# Inherit the parent fixture's host registry, just as its instance and database.
-# A subprocess does not inherit conftest's in-memory monkeypatch.
-host_instances.user_home = lambda: Path(sys.argv[5])
-from management_portal import directory_move_owner  # Install Portal move participants.
-original = os.sendfile
-paused = False
-
-def sendfile(out_fd, in_fd, offset, count):
-    global paused
-    if not paused and os.readlink(f'/proc/self/fd/{in_fd}') == str(source / 'payload.bin'):
-        paused = True
-        copied = original(out_fd, in_fd, offset, min(count, 4096))
-        (control / 'ready.json').write_text(json.dumps({'pid': os.getpid(), 'copied': copied,
-            'destination': os.readlink(f'/proc/self/fd/{out_fd}'), 'nlink': os.fstat(out_fd).st_nlink}))
-        deadline = time.monotonic() + 40
-        while not (control / 'resume').exists():
-            if time.monotonic() > deadline:
-                raise TimeoutError('probe control deadline')
-            time.sleep(.01)
-        # Still execute the real kernel copy on the original open descriptors.
-        after = original(out_fd, in_fd, offset + copied, min(count - copied, 4096))
-        (control / 'after.json').write_text(json.dumps({'nlink': os.fstat(out_fd).st_nlink,
-            'copied_after_recovery': after, 'destination': os.readlink(f'/proc/self/fd/{out_fd}')}))
-        while not (control / 'finish').exists():
-            if time.monotonic() > deadline:
-                raise TimeoutError('probe finish deadline')
-            time.sleep(.01)
-        return copied + after
-    return original(out_fd, in_fd, offset, count)
-
-os.sendfile = sendfile
-try:
-    DirectoryMoveStore().prepare(source, target, owner_id='workspace_123456789abc',
-        actor='move-lease-probe', terminate=lambda _: None, operation_id=operation)
-except BaseException as exc:
-    (control / 'outcome.json').write_text(json.dumps({'type': type(exc).__name__, 'message': str(exc)}))
-else:
-    (control / 'outcome.json').write_text(json.dumps({'type': 'success'}))
-
-deadline = time.monotonic() + 40
-while not (control / 'exit').exists():
-    if time.monotonic() > deadline:
-        raise TimeoutError('probe exit deadline')
-    time.sleep(.01)
-'''
+WRITER = '\n"""Real prepare/copytree/copyfile/sendfile writer; pause only at first partial sendfile."""\nimport json\nimport os\nfrom pathlib import Path\nimport sys\nimport time\n\nfrom management_common.directory.move_store import DirectoryMoveStore\nfrom management_common import host_instances\n\nsource, target, control, operation = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]\n# Inherit the parent fixture\'s host registry, just as its instance and database.\n# A subprocess does not inherit conftest\'s in-memory monkeypatch.\nhost_instances.user_home = lambda: Path(sys.argv[5])\nfrom management_portal import directory_move_owner  # Install Portal move participants.\noriginal = os.sendfile\npaused = False\n\ndef sendfile(out_fd, in_fd, offset, count):\n    global paused\n    if not paused and os.readlink(f\'/proc/self/fd/{in_fd}\') == str(source / \'payload.bin\'):\n        paused = True\n        copied = original(out_fd, in_fd, offset, min(count, 4096))\n        (control / \'ready.json\').write_text(json.dumps({\'pid\': os.getpid(), \'copied\': copied,\n            \'destination\': os.readlink(f\'/proc/self/fd/{out_fd}\'), \'nlink\': os.fstat(out_fd).st_nlink}))\n        deadline = time.monotonic() + 40\n        while not (control / \'resume\').exists():\n            if time.monotonic() > deadline:\n                raise TimeoutError(\'probe control deadline\')\n            time.sleep(.01)\n        # Still execute the real kernel copy on the original open descriptors.\n        after = original(out_fd, in_fd, offset + copied, min(count - copied, 4096))\n        (control / \'after.json\').write_text(json.dumps({\'nlink\': os.fstat(out_fd).st_nlink,\n            \'copied_after_recovery\': after, \'destination\': os.readlink(f\'/proc/self/fd/{out_fd}\')}))\n        while not (control / \'finish\').exists():\n            if time.monotonic() > deadline:\n                raise TimeoutError(\'probe finish deadline\')\n            time.sleep(.01)\n        return copied + after\n    return original(out_fd, in_fd, offset, count)\n\nos.sendfile = sendfile\ntry:\n    DirectoryMoveStore().prepare(source, target, owner_id=\'workspace_123456789abc\',\n        actor=\'move-lease-probe\', terminate=lambda _: None, operation_id=operation)\nexcept BaseException as exc:\n    (control / \'outcome.json\').write_text(json.dumps({\'type\': type(exc).__name__, \'message\': str(exc)}))\nelse:\n    (control / \'outcome.json\').write_text(json.dumps({\'type\': \'success\'}))\n\ndeadline = time.monotonic() + 40\nwhile not (control / \'exit\').exists():\n    if time.monotonic() > deadline:\n        raise TimeoutError(\'probe exit deadline\')\n    time.sleep(.01)\n'
 
 def wait_for(predicate, seconds=20):
     deadline = time.monotonic() + seconds
@@ -446,7 +390,7 @@ def test_termination_callback_lease_loss_prevents_copy(workspace):
 
 @pytest.mark.skipif(sys.platform != 'linux', reason='real distinct /dev/shm filesystem')
 def test_cancelled_move_retains_live_dependency_writer_even_after_session_loss(workspace):
-    from management_common.directory_move_store import cancel_owner_moves
+    from management_common.directory.move_store import cancel_owner_moves
     from management_portal.directory_move_owner import relocate_nested
     mover = DirectoryMoveStore()
     operation = 'cancelled-live-owner'

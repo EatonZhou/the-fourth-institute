@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal import (
     http_auth, http_request_body, http_responses, page_api_auth, wall_backend,
 )

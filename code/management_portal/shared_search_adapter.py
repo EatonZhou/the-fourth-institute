@@ -5,7 +5,7 @@ import re
 import time
 
 from management_common.terminal_status import TERMINAL_STATUSES
-from management_common.principal import validate_user_id
+from management_common.principal.principal_core import validate_user_id
 from management_portal import semantic_search_jobs, semantic_search_store
 from management_portal.semantic_search_surfaces import canonical_surface
 from management_portal.semantic_search_runs import SearchRunSuperseded, require_current_run, run_generation

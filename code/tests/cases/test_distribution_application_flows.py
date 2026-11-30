@@ -16,7 +16,7 @@ import pytest
 
 from management_portal.distribution.features import resolve_features, SYSTEM
 from management_portal.distribution.initialization import initialize
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from tests.cases.instance_test_support import write_instance
 
 EVENT = 'event_source_111111111111'

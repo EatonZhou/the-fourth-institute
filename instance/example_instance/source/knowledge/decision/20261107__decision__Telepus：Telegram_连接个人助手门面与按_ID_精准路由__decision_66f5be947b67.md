@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-07'
 version:
-  number: 10
+  number: 11
   created_at: "2026-11-07"
   created_by:
     user: ""
     agent: "resident_7fdebb465cdf"
-  updated_at: "2026-11-17T18:44:47Z"
+  updated_at: "2026-11-30T04:24:27Z"
   updated_by:
     user: ""
-    agent: "resident_6d2f1e2db936"
+    agent: "resident_60ae6d0cdf74"
 importance: 7
 ai_generated: false
 links:
@@ -178,7 +178,7 @@ Chat 页面中的问题集（消息的 `async_questions` 部分）在 Telegram �
 
 ## 代码与服务
 
-Telepus 是 Portal 代码的一部分，全部位于 `management_portal/telepus/`：`router_core` 处理消息、命令、问答卡片与 `/history`，`portal_client` 发出全部 Portal 调用，`telegram_adapter`、`telegram_client`、`telegram_format` 负责 Telegram 收发与格式，`router_store` 维护桥接数据，`cli` 提供服务循环和 Watchboard 命令。三个服务 `telepus-telegram-router`、`telepus-weixin-router` 与 `telepus-portal-refresh` 是 Portal 的内置组件（`management_common/service_components.py`），安装登记了这些组件时才运行；发布修改了它们导入的模块时，Portal 按已加载模块记录自动重启处于启用或运行状态的服务，已关闭的服务保持关闭。测试为 `tests/cases/test_telepus_bridge.py` 与 `test_telepus_bridge_store.py`，用 Portal 测试库中每个用例独立的 schema。
+Telepus 是 Portal 代码的一部分，全部位于 `management_portal/telepus/`：`router_core` 处理消息、命令、问答卡片与 `/history`，`portal_client` 发出全部 Portal 调用，`telegram_adapter`、`telegram_client`、`telegram_format` 负责 Telegram 收发与格式，`router_store` 维护桥接数据，`cli` 提供服务循环和 Watchboard 命令。三个服务 `telepus-telegram-router`、`telepus-weixin-router` 与 `telepus-portal-refresh` 是 Portal 的内置组件（`management_common/service/components.py`），安装登记了这些组件时才运行；发布修改了它们导入的模块时，Portal 按已加载模块记录自动重启处于启用或运行状态的服务，已关闭的服务保持关闭。测试为 `tests/cases/test_telepus_bridge.py` 与 `test_telepus_bridge_store.py`，用 Portal 测试库中每个用例独立的 schema。
 
 ## 职责划分
 

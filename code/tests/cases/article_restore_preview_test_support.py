@@ -5,7 +5,7 @@ import hashlib
 import json
 from types import SimpleNamespace
 import pytest
-from management_common.directory_cleanup_store import DirectoryCleanupStore
+from management_common.directory.cleanup_store import DirectoryCleanupStore
 from management_portal.resources import article_restore_preview as preview
 from management_portal.resources.registry_store import get_registry_store
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401

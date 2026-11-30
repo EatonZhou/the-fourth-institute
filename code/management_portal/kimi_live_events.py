@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
-from management_common.provider_subagent_runs import PROGRESS_METHOD, SubagentRuns
+from management_common.provider.subagent_runs import PROGRESS_METHOD, SubagentRuns
 
 from .provider_websocket import WebSocketTransport
 

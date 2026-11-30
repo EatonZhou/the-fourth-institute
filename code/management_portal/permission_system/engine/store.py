@@ -271,7 +271,7 @@ class Store:
         if shared.database is None:
             with shared.lock:
                 if shared.database is None:
-                    from management_common.portal_database import portal_database
+                    from management_common.portal.database import portal_database
 
                     shared.database = portal_database(schema=SCHEMA)
         return shared.database
@@ -724,7 +724,7 @@ class ReadOnlyStore(Store):
             yield connection
             return
         import psycopg
-        from management_common.postgres_database import PostgresConnection, _portal_row_factory
+        from management_common.postgres.database import PostgresConnection, _portal_row_factory
 
         # The same rows as every Portal connection: the store reads columns
         # by name and by position (count, table listings).

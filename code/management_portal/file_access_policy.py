@@ -11,7 +11,7 @@ import re
 from collections.abc import Mapping
 from urllib.parse import parse_qsl, urlsplit
 
-from management_common.principal import actor_principal
+from management_common.principal.principal_core import actor_principal
 
 _HANDLE = re.compile(r"upload_[0-9a-f]{24}\Z")
 _URL_PATH = re.compile(r"/api/uploads/(upload_[0-9a-f]{24})\Z")
@@ -51,8 +51,8 @@ def _origin(value):
 
 
 def _origins():
-    from management_common.instance_manifest import current_instance
-    from management_common.site_config import read_site_config
+    from management_common.instance.manifest import current_instance
+    from management_common.site.config import read_site_config
 
     origins = {_origin(current_instance().internal_web_origin())}
     deployment = read_site_config().get('deployment', {})

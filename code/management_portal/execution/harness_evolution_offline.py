@@ -56,8 +56,8 @@ from typing import Any
 
 from management_common.text_values import stripped_text
 from management_common.terminal_status import TERMINAL_STATUS_SQL
-from management_common.portal_database import _database_schema, portal_database
-from management_common.database_time import instant, decode_times
+from management_common.portal.database import _database_schema, portal_database
+from management_common.database.time import instant, decode_times
 from management_common.location_records import located_record
 
 from .harness_evolution import EVOLUTION_SCHEMA_NAME, HarnessEvolutionStore

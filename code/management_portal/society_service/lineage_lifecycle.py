@@ -43,7 +43,7 @@ def _stage_empty_lineage_deletion(
         return existing
 
     source = lineage_state._lineage_dir(lineage_id)
-    from management_common.directory_paths import validate_removal
+    from management_common.directory.paths import validate_removal
     validate_removal(source)
     operation_id = f"lineage-delete_{secrets.token_hex(12)}"
     deleted_at = lineage_state._now_iso()
@@ -311,7 +311,7 @@ def update_lineage_metadata(
         if project_id == previous_project_id:
             lineage_state._persist_lineage_state(current, lineage, "更新 Lineage 元数据")
             return _clone_json(lineage)
-        from management_common.directory_move_store import DirectoryMoveStore
+        from management_common.directory.move_store import DirectoryMoveStore
         from .directory_relocation import relocate_nested, reconcile_dependencies
         from .directory_owner import directory_metadata
         store = lineage_aggregate.lineage_catalog_store().state_store
@@ -509,7 +509,7 @@ def _finish_empty_lineage_deletion(intent):
         _sync_deleted_lineage_resource_identity(intent['definition'], intent['deleted_by'], intent['deleted_at'])
         store.lineage_deletion_operations.delete(lineage_id)
     store.database.after_commit(publish)
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     return {'lineage_id': lineage_id, 'operation_id': intent['operation_id'],
             'deleted_at': str(intent['deleted_at']),
             'directory_cleanup': get_directory_cleanup_store().status(owner_id=lineage_id)}

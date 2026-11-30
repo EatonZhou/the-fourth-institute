@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 import secrets
 
-from management_common.database_time import decode_times
+from management_common.database.time import decode_times
 
 from ..effect_script_candidate import require_publishable
 from . import kinds, store

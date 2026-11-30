@@ -19,7 +19,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from management_common.process_runtime import run_process
+from management_common.process.runtime import run_process
 from management_common.native_output import run_native_capture
 
 from management_common.tex_tool_paths import TEXLAB_VERSION as VERSION

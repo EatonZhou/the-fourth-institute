@@ -1,3 +1,6 @@
+"""
+:module: execution.scheduled-triggered
+"""
 from __future__ import annotations
 
 import json
@@ -15,7 +18,7 @@ from unittest.mock import patch
 
 import pytest
 
-from management_common import portal_agent_http
+from management_common.portal import agent_http as portal_agent_http
 from scripts import resident_hatg_instruction as cli
 
 

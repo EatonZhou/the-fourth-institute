@@ -22,7 +22,7 @@ import json
 from pathlib import Path
 import sys
 from typing import NamedTuple
-from management_common.site_config import read_site_config
+from management_common.site.config import read_site_config
 from management_common.code_environment import provider_entry
 
 from management_portal.ai_provider_registry import AIProviderRegistry, shared_ai_provider_registry

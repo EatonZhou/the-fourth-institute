@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from management_common.process_runtime import process_alive, spawn_process, terminate_process_tree
+from management_common.process.runtime import process_alive, spawn_process, terminate_process_tree
 
 
 def launch_job(

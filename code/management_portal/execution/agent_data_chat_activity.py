@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from copy import deepcopy
 from typing import Any
 
-from management_common.database_time import instant, iso_time
+from management_common.database.time import instant, iso_time
 
 from .agent_data_chat import POSITION_METADATA, SHOWN_POSITION, ChatReads, chat_floors, chat_payload
 from management_common.canonical_json import canonical_json, canonical_json_digest

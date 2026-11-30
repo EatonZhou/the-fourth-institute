@@ -1,8 +1,11 @@
+"""
+:module: platform.core
+"""
 from __future__ import annotations
 
 import pytest
 
-from management_common.principal import Principal, actor_principal, message_origin, validate_user_id
+from management_common.principal.principal_core import Principal, actor_principal, message_origin, validate_user_id
 
 
 def test_principal_types_are_disjoint_contracts(subtests, isolated_portal_case):

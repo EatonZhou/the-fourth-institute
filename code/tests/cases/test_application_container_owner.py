@@ -1,4 +1,7 @@
-"""Real local processes, a file-backed fake daemon; no Docker or installs."""
+"""Real local processes, a file-backed fake daemon; no Docker or installs.
+
+:module: platform.core
+"""
 import json
 import os
 from pathlib import Path
@@ -178,9 +181,9 @@ def test_live_parent_is_leased(tmp_path, daemon):
 
 def test_same_process_recovery_and_occupied_retry(tmp_path, daemon, monkeypatch):
     from management_portal.workbench_projections import application_container_owner as owner
-    from management_common.directory_retention import RetentionStore
+    from management_common.directory.retention import RetentionStore
     from management_common.owned_path_deletion import OwnedPathDeletionStore
-    from management_common.directory_paths import cleanup_location
+    from management_common.directory.paths import cleanup_location
     monkeypatch.setattr(owner.tempfile, 'tempdir', str(tmp_path))
     (tmp_path / 'finish').touch()
     (tmp_path / 'deny-remove').touch()
@@ -218,7 +221,7 @@ def test_control_allocation_identity_boundaries(tmp_path, monkeypatch, stage):
     from concurrent.futures import ThreadPoolExecutor
     from types import SimpleNamespace
     from management_common import secure_paths as fs
-    from management_common.directory_paths import cleanup_location
+    from management_common.directory.paths import cleanup_location
     from management_portal.workbench_projections import application_container_owner as owner
     monkeypatch.setattr(owner.tempfile, 'tempdir', str(tmp_path))
     monkeypatch.setattr(owner.uuid, 'uuid4', lambda: SimpleNamespace(hex='fixed'))

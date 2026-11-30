@@ -1,4 +1,7 @@
-"""Standalone Git samples retain ownership and domain cleanup boundaries."""
+"""Standalone Git samples retain ownership and domain cleanup boundaries.
+
+:module: platform.core
+"""
 import json
 import os
 import subprocess
@@ -48,7 +51,7 @@ def test_standalone_cleanup_waits_for_business_owner(locations, monkeypatch):
     (path / '.git').mkdir()
     (path / 'sample.txt').write_text('sample')
     resource = 'repo_123456789abc'
-    from management_common.resource_lifecycle import LifecycleStore, lifecycle_scope, record_allocation
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope, record_allocation
     scope = LifecycleStore().open(str(evidence.resolve()), actor='test-actor', run_id='standalone', case_id='cleanup')
     with lifecycle_scope(scope, actor='test-actor'):
         record_allocation(resource)

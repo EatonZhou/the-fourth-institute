@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal.society_service import lineage_failure_notifications as failures, trigger_paths
 from management_portal.watchboards import telepus
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401

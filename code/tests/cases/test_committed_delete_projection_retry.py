@@ -58,7 +58,7 @@ def test_deleted_target_allows_only_exact_committed_projection_recovery(owners, 
 
 def test_revocation_does_not_replay_a_stored_uncommitted_failure():
     from dataclasses import replace
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.hatg.kernel import InstructionKernel
     from tests.cases.hatg_isa_kernel_test_support import CONTEXT, FakeExecution, scheduler_call
 

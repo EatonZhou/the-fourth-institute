@@ -1,6 +1,6 @@
 """Saved searches and frozen run inputs owned by the search domain."""
 from __future__ import annotations
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 import json

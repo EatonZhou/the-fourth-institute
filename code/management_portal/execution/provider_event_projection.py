@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from management_common.provider_subagent_runs import PROGRESS_METHOD
+from management_common.provider.subagent_runs import PROGRESS_METHOD
 
 from . import app_server_event_projection, codex_rollout_event_projection
 from .portal_item_projection import project_portal_item, project_subagent_progress

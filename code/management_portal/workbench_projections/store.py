@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from . import tables, generation_storage
 
-from management_common.principal import is_user_or_resident
+from management_common.principal.principal_core import is_user_or_resident
 
 import copy
 import hashlib
@@ -10,7 +10,7 @@ import json
 import re
 from contextlib import contextmanager
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_common.clock import utc_now_iso
 from management_portal.resources import ResourceOperationError
 from management_portal.portal_access_control import is_active_user_or_resident
@@ -212,7 +212,7 @@ class Store:
         require_live_identity(connection, resource_id, parents=parents)
 
     def create(self, resource_id: str, payload: dict, actor: str) -> dict:
-        from management_common.directory_retention import RetentionStore
+        from management_common.directory.retention import RetentionStore
         retention = RetentionStore()
         if not actor or not IDENTITY.fullmatch(resource_id):
             raise ProjectionError("projection.identity", "工作台身份无效")
@@ -346,7 +346,7 @@ class Store:
         return data
 
     def update(self, app_id: str, payload: dict, actor: str, expected_revision: int) -> dict:
-        from management_common.directory_retention import RetentionStore
+        from management_common.directory.retention import RetentionStore
         retention = RetentionStore()
         current = self.get(app_id, actor)
         self.require_write(current, actor)
@@ -367,7 +367,7 @@ class Store:
 
     def publish(self, app_id: str, actor: str, revision: int) -> dict:
         from .application_retention import reconcile
-        from management_common.directory_retention import RetentionStore
+        from management_common.directory.retention import RetentionStore
         retention = RetentionStore()
         current = self.get(app_id, actor)
         self.require_write(current, actor)
@@ -390,7 +390,7 @@ class Store:
         return self.get(app_id, actor)
 
     def delete(self, app_id: str, actor: str) -> dict:
-        from management_common.directory_retention import RetentionStore
+        from management_common.directory.retention import RetentionStore
         retention = RetentionStore()
         self.require_write(self.get(app_id, actor), actor)
         with self.connect() as connection:

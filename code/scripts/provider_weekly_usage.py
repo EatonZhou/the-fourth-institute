@@ -579,8 +579,8 @@ def collect_portal(call, since, until, max_pages, timezone_name='Asia/Hong_Kong'
     result = []
     # Codex's existing sanitized export is the only native-history ISA today.
     import tempfile
-    from management_common.portal_paths import path as portal_path
-    from management_common.file_permissions import ensure_private_directory
+    from management_common.portal.paths import path as portal_path
+    from management_common.file.permissions import ensure_private_directory
     temp_root = portal_path('runtime') / 'tmp'
     ensure_private_directory(temp_root)
     with tempfile.TemporaryDirectory(prefix='provider-usage-', dir=temp_root) as directory:

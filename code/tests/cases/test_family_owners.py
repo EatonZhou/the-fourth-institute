@@ -4,8 +4,8 @@
 """
 import pytest
 
-from management_common.operation_identity import operation_identity_scope
-from management_common.principal import OperationIdentity, message_origin
+from management_common.operation.identity import operation_identity_scope
+from management_common.principal.principal_core import OperationIdentity, message_origin
 from management_portal.society_service import family_owners, resident_execution_work
 from management_portal.society_service.resident_record_domain import find_resident as _find_resident
 from management_portal.society_service import outward_messages

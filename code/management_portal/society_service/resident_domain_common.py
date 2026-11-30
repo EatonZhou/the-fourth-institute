@@ -1,7 +1,7 @@
 from __future__ import annotations
 from management_common.clock import utc_now_iso as now_iso
 from management_common.canonical_json import canonical_json
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 import copy
 import os
@@ -10,7 +10,7 @@ from typing import Any, Mapping
 from datetime import datetime, timezone
 import re
 
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from . import identity_contract
 
 MAX_MESSAGE_CHARS = 12000

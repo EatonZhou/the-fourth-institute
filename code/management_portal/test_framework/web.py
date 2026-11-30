@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from management_common.distribution_features import included
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal import http_documents, http_request_body, http_responses, http_static_files
 from management_portal.http_routes import RouteDefinition
 from management_portal.test_framework import api as test_framework_api

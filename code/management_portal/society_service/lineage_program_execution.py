@@ -681,7 +681,7 @@ def finish_operator_completion(
         # The Resident answers this logical operator's pending decision.
         # Keep its original occurrence and the barriers frozen for that batch;
         # only ordinary Resident outputs start an independent occurrence.
-        from management_common.principal import OperationIdentity
+        from management_common.principal.principal_core import OperationIdentity
         identity = OperationIdentity.from_dict(event.identity)
         event = lineage_primitives.normalize_event({
             **event.to_dict(),
@@ -1114,7 +1114,7 @@ def _dispatch_program_packet_to_agent(
     *, ports: ProgramExecutionPorts,
 ) -> dict[str, Any]:
     from contextlib import contextmanager
-    from management_common.operation_errors import OperationError
+    from management_common.operation.errors import OperationError
     from . import resident_intake_admission
 
     lineage_id = str(lineage["lineage_id"])

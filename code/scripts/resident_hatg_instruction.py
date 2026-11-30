@@ -33,11 +33,11 @@ from typing import Any, Iterator
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from management_common.backoff import next_delay  # noqa: E402
-from management_common.execution_context_file import execution_context  # noqa: E402
-from management_common.portal_agent_http import urlopen  # noqa: E402
-from management_common import portal_paths  # noqa: E402
-from management_common.instance_manifest import load  # noqa: E402
-from management_common.portal_paths import path as portal_path  # noqa: E402
+from management_common.execution.context_file import execution_context  # noqa: E402
+from management_common.portal.agent_http import urlopen  # noqa: E402
+from management_common.portal import paths as portal_paths  # noqa: E402
+from management_common.instance.manifest import load  # noqa: E402
+from management_common.portal.paths import path as portal_path  # noqa: E402
 from management_common.product_environment import read_product_env  # noqa: E402
 
 

@@ -1,9 +1,9 @@
 from __future__ import annotations
 from management_common.product_environment import mirror_product_env
 from management_common.ssh_runtime import ssh_executable
-from management_common.file_permissions import atomic_write_private_bytes, read_private_bytes
+from management_common.file.permissions import atomic_write_private_bytes, read_private_bytes
 
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from management_common.clock import utc_now_iso
 from management_common.text_values import stripped_text
 
@@ -794,8 +794,8 @@ def _empty_status_store() -> dict[str, Any]:
 
 
 def _read_status_store(status_path: str | Path | None = None) -> dict[str, Any]:
-    from management_common.file_retention import cache_file
-    from management_common.directory_cleanup_store import DirectoryPendingCleanup
+    from management_common.file.retention import cache_file
+    from management_common.directory.cleanup_store import DirectoryPendingCleanup
     path = Path(status_path or DEFAULT_STATUS_PATH).expanduser()
     try:
         with cache_file(path, group='devices'):
@@ -852,8 +852,8 @@ def store_gpu_server_status(
             "stored_at_iso": utc_now_iso(),
             "payload": stored,
         }
-        from management_common.file_retention import cache_file
-        from management_common.directory_cleanup_store import DirectoryPendingCleanup
+        from management_common.file.retention import cache_file
+        from management_common.directory.cleanup_store import DirectoryPendingCleanup
         try:
             with cache_file(path, group='devices'):
                 atomic_replace_json(path, store, sort_keys=False)

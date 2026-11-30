@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, cast
 
 from management_common import loaded_modules
-from management_common.instance_manifest import load as load_instance
-from management_common.operation_errors import failure_payload
+from management_common.instance.manifest import load as load_instance
+from management_common.operation.errors import failure_payload
 
 from ..ai_provider_registry import AIProviderRegistry, shared_ai_provider_registry
 from .config import (
@@ -726,7 +726,7 @@ class _ExecutionRequestHandler(socketserver.StreamRequestHandler):
             return
 
 
-from management_common.service_endpoint import LocalServiceSocketMixin
+from management_common.service.endpoint import LocalServiceSocketMixin
 
 
 class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPServer):
@@ -748,7 +748,7 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
         ),
     ) -> None:
         self.socket_path = Path(socket_path)
-        from management_common.service_endpoint import service_endpoint
+        from management_common.service.endpoint import service_endpoint
         self.endpoint = service_endpoint(self.socket_path)
         self.address_family = self.endpoint.family
         from management_common.rpc_auth import RpcAuthenticator

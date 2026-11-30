@@ -13,39 +13,7 @@ from tempfile import TemporaryDirectory
 def test_packaged_claude_runtime_imports_dependencies_without_source_tree(tmp_path):
     from management_portal.execution.claude_app_server_package import build_package
 
-    code = """
-import importlib
-from pathlib import Path
-import sys
-
-package = Path(sys.argv[1]).resolve()
-sys.path.insert(0, str(package))
-for name in (
-    'management_common.provider_subagent_runs',
-    'management_common.loaded_modules',
-    'management_common.portal_paths',
-    'management_common.file_permissions',
-    'management_common.product_environment',
-    'management_common.instance_manifest',
-    'management_common.service_components',
-    'management_common.secure_paths',
-    'management_common.secret_environment',
-    'management_common.site_config',
-    'management_common.portal_network',
-    'management_common.file_lock',
-    'management_common.local_ipc',
-    'management_portal.execution.model_api_protocols',
-    'management_portal.model_api_wire',
-    'management_portal.model_api_stream',
-    'management_portal.model_api_bridge',
-    'management_portal.jev_provider',
-    'management_portal.claude_message_identity',
-    'management_portal.tool_names',
-):
-    module = importlib.import_module(name)
-    assert Path(module.__file__).resolve().is_relative_to(package), name
-print('runtime dependencies imported from standalone package')
-"""
+    code = "\nimport importlib\nfrom pathlib import Path\nimport sys\n\npackage = Path(sys.argv[1]).resolve()\nsys.path.insert(0, str(package))\nfor name in (\n    'management_common.provider.subagent_runs',\n    'management_common.loaded_modules',\n    'management_common.portal.paths',\n    'management_common.file.permissions',\n    'management_common.product_environment',\n    'management_common.instance.manifest',\n    'management_common.service.components',\n    'management_common.secure_paths',\n    'management_common.secret_environment',\n    'management_common.site.config',\n    'management_common.portal.network',\n    'management_common.file.lock',\n    'management_common.local_ipc',\n    'management_portal.execution.model_api_protocols',\n    'management_portal.model_api_wire',\n    'management_portal.model_api_stream',\n    'management_portal.model_api_bridge',\n    'management_portal.jev_provider',\n    'management_portal.claude_message_identity',\n    'management_portal.tool_names',\n):\n    module = importlib.import_module(name)\n    assert Path(module.__file__).resolve().is_relative_to(package), name\nprint('runtime dependencies imported from standalone package')\n"
     with TemporaryDirectory(dir=tmp_path) as directory:
         package = Path(directory) / "runtime"
         build_package(Path(__file__).resolve().parents[2], package)

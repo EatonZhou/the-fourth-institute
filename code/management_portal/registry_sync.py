@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Hashable, Iterable
 
-from management_common.instance_locations import located_path, stored_location
+from management_common.instance.locations import located_path, stored_location
 from management_portal.resources import get_resource_service
 from management_portal.resources.registry_store import announce_registry_changes, get_registry_store
 
@@ -124,7 +124,7 @@ class RegistrySync:
             raise ValueError(f"an explicit {kind} id can only register one {self.location}")
         changes: dict[str, str] = {}
         store = get_registry_store()
-        from management_common.directory_cleanup_store import get_directory_cleanup_store
+        from management_common.directory.cleanup_store import get_directory_cleanup_store
         from management_portal.resources.directory_registrations import directory_writer
         queue = get_directory_cleanup_store()
         with (directory_writer(self.collection, 'auto_registration_ignore') if apply else nullcontext()) as writer:

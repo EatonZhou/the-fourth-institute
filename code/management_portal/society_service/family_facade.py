@@ -258,8 +258,8 @@ def tell_steward(facade_id: str, steward_id: str, initiated_by: str, content: st
     conversations.
     """
 
-    from management_common.operation_identity import operation_identity_scope
-    from management_common.principal import OperationIdentity
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
 
     if not options.pop("_family_rendered", False):
         from .family_tasks import render, TASKS
@@ -1535,7 +1535,7 @@ def quoted_member(facade: Mapping[str, Any], message: Mapping[str, Any] | None) 
     read the request's images or files is passed over.
     """
 
-    from management_common.principal import message_quote
+    from management_common.principal.principal_core import message_quote
 
     if not isinstance(message, Mapping) or not is_facade(facade):
         return ""
@@ -1582,7 +1582,7 @@ def continued_member(facade: Mapping[str, Any], message: Mapping[str, Any] | Non
     change while the request waits.
     """
 
-    from management_common.principal import message_quote
+    from management_common.principal.principal_core import message_quote
 
     if not isinstance(message, Mapping) or not is_facade(facade) or message_quote(message).get("message_id"):
         return ""

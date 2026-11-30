@@ -7,7 +7,7 @@ from tests.cases.society_service_test_support import install_resource_boundary
 from copy import deepcopy
 from pathlib import Path
 import pytest
-from management_common.operation_errors import OperationError
+from management_common.operation.errors import OperationError
 from management_portal.society_service import lineage_domain
 from management_portal.society_service import lineage_program_runtime
 from management_portal.society_service import lineage_aggregate

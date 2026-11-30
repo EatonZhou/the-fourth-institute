@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from management_common.directory_cleanup_store import get_directory_cleanup_store
-from management_common.instance_manifest import current_instance
+from management_common.directory.cleanup_store import get_directory_cleanup_store
+from management_common.instance.manifest import current_instance
 from management_portal.society_service import resident_workspace_domain
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.cases.workspace_unregistration_test_support import workspace, call
@@ -21,8 +21,8 @@ from tests.cases.workspace_rename_test_support import workspace as resource_work
 @pytest.mark.parametrize('operation', ['identity', 'tree'])
 def test_unregistration_retention_uses_the_owning_transaction(workspace, monkeypatch, operation):
     from contextlib import contextmanager
-    from management_common.directory_retention import RetentionStore
-    from management_common.postgres_database import PostgresDatabase
+    from management_common.directory.retention import RetentionStore
+    from management_common.postgres.database import PostgresDatabase
     from management_portal.resources.directory_registrations import unregister_identity, unregister_tree
     from management_portal.resources.registry_store import get_registry_store
 
@@ -59,8 +59,8 @@ def test_unregistration_retention_uses_the_owning_transaction(workspace, monkeyp
 
 def test_first_retention_use_initializes_in_the_enlisted_schema(workspace, monkeypatch):
     from contextlib import contextmanager
-    from management_common.directory_retention import RetentionStore
-    from management_common.postgres_database import PostgresDatabase
+    from management_common.directory.retention import RetentionStore
+    from management_common.postgres.database import PostgresDatabase
 
     retention = RetentionStore()
 
@@ -162,7 +162,7 @@ def test_outer_directory_removes_nested_registrations_and_preserves_siblings(wor
 
 
 def test_cleanup_failure_does_not_restore_registration(workspace, monkeypatch):
-    from management_common import directory_cleanup_store
+    from management_common.directory import cleanup_store as directory_cleanup_store
     def busy(_path):
         raise PermissionError('file is occupied')
     monkeypatch.setattr(directory_cleanup_store, 'remove_path', busy)

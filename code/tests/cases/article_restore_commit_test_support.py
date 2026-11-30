@@ -9,7 +9,7 @@ from management_portal.resources import article_restore_commit as restore
 from management_portal.resources import article_restore_decision as decision
 from management_portal.resources import article_restore_source as source
 from management_portal.resources.registry_store import get_registry_store
-from management_common.directory_cleanup_store import DirectoryCleanupStore
+from management_common.directory.cleanup_store import DirectoryCleanupStore
 from tests.cases.permission_test_support import Fact, permissions  # noqa: F401
 from tests.cases.article_restore_evidence_test_support import ARTICLE, RESIDENT, ACTOR, SELECTOR, history_page
 

@@ -8,7 +8,7 @@ from tests.cases.handoff_location_owner_test_support import (
 )
 from pathlib import Path
 import pytest
-from management_common.directory_move_store import DirectoryMoveStore
+from management_common.directory.move_store import DirectoryMoveStore
 from management_portal import directory_move_owner
 from management_portal.society_service import directory_relocation
 from management_portal.resources.workspace_store import get_workspace_store
@@ -54,7 +54,7 @@ def test_move_existing_identity_content_binding_nested_and_source(lineage_store,
         update=directory_relocation.relocate_nested, dependencies=directory_relocation.reconcile_dependencies)
     current = lineage_handoffs.get_handoff(lid, h['id'], 'sample_admin')['handoff']['items'][0]
     assert current['source']['path'] == str(moved)
-    from management_common.instance_locations import located_path
+    from management_common.instance.locations import located_path
     with get_lineage_data_store().database.read() as c:
         actual = c.execute('SELECT cwd FROM lineage_handoff_invocations WHERE edge_id=%s', (h['id'],)).fetchone()[0]
     assert located_path(actual) == str(moved)
@@ -157,7 +157,7 @@ def test_registration_failure_restores_files_owner_and_references(lineage_store,
 def test_legacy_missing_runtime_target_does_not_acquire_readiness(lineage_store, tmp_path):
     from management_portal.society_service import relation_work_storage
     from management_common.json_columns import json_value
-    from management_common.instance_locations import located_path
+    from management_common.instance.locations import located_path
     lid, h, resident, source = draft(lineage_store, tmp_path)
     item = h['items'][0]
     db = get_lineage_data_store().database
@@ -197,7 +197,7 @@ def test_git_unproven_admin_and_symlink_are_rejected(tmp_path):
 def current_locations(handoff_id):
     """Read persisted references directly; projections must not hide stale storage."""
     import json
-    from management_common.instance_locations import located_path
+    from management_common.instance.locations import located_path
     with get_lineage_data_store().database.read() as connection:
         item = connection.execute('SELECT * FROM lineage_handoff_items WHERE edge_id=%s', (handoff_id,)).fetchone()
         progress = connection.execute(
@@ -242,15 +242,15 @@ def test_project_move_enlists_handoff_storage_atomically(lineage_store, tmp_path
         assert current == str(new / Path(previous).relative_to(old))
         assert Path(current).is_dir()
     assert after[2]['items'][0]['attempts'] == before[2]['items'][0]['attempts']
-    from management_common.instance_locations import located_path
+    from management_common.instance.locations import located_path
     assert located_path(after[2]['items'][0]['result']['target_path']) == after[1]
 
 
 def test_area_move_keeps_handoff_current_paths_and_attempts(lineage_store, tmp_path):
     import json
-    from management_common.instance_manifest import current_instance
-    from management_common.instance_areas import move_area
-    from management_common.instance_locations import located_path
+    from management_common.instance.manifest import current_instance
+    from management_common.instance.areas import move_area
+    from management_common.instance.locations import located_path
     lid, h, resident, source = draft(lineage_store, tmp_path)
     h = lineage_handoffs.execute_handoff(lid, h['id'], 'sample_admin')['handoff']
     old = lineage_state._lineage_dir(lid).parent

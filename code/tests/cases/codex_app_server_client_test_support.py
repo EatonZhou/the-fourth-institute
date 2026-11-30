@@ -10,7 +10,7 @@ import struct
 import threading
 import time
 from pathlib import Path
-from management_common.file_permissions import atomic_write_private_bytes
+from management_common.file.permissions import atomic_write_private_bytes
 from management_common.local_ipc import rendezvous_path
 
 

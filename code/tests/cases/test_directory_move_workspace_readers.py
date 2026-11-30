@@ -64,7 +64,7 @@ def test_real_path_aliases_cannot_hide_ambiguous_identity(database, tmp_path):
 
 
 def test_paths_omit_deleted_missing_and_deduplicate_ids(database, tmp_path):
-    from management_common.instance_locations import located_path
+    from management_common.instance.locations import located_path
     live, deleted = 'workspace_111111111111', 'workspace_222222222222'
     insert(database, live, 'projects:ReadOnly/materials')
     insert(database, deleted, tmp_path / 'deleted', deleted=True)

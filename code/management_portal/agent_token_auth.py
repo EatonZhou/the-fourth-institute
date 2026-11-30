@@ -8,8 +8,8 @@ import threading
 from contextlib import contextmanager
 from typing import Any
 
-from management_common.portal_database import portal_database
-from management_common.database_time import instant, epoch_seconds
+from management_common.portal.database import portal_database
+from management_common.database.time import instant, epoch_seconds
 
 
 _STORE = None

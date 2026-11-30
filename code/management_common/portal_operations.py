@@ -2,8 +2,8 @@
 from pathlib import Path
 import re
 from typing import Any
-from management_common.instance_manifest import load
-from management_common.site_config import read_site_config
+from management_common.instance.manifest import load
+from management_common.site.config import read_site_config
 
 
 OPERATIONS = frozenset({"publish_release", "install_provider_runtime", "colab_session", "article_restore"})

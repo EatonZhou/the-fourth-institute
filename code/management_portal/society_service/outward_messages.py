@@ -38,8 +38,8 @@ from typing import Any, Mapping
 from management_common.actor_identity import canonical_actor_id
 from management_common.async_questions import normalize_async_questions, question_message_parts
 from management_common.message_identity import derived_message_identity
-from management_common.operation_identity import current_operation_identity, operation_identity_scope
-from management_common.principal import OperationIdentity, Principal, actor_principal, message_origin
+from management_common.operation.identity import current_operation_identity, operation_identity_scope
+from management_common.principal.principal_core import OperationIdentity, Principal, actor_principal, message_origin
 from management_portal.hatg.contracts import invalid
 
 from . import family_facade, family_storage, resident_access, resident_conversation_stream, resident_lineage, resident_message_contract

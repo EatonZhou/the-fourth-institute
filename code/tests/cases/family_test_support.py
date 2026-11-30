@@ -1,7 +1,7 @@
 """Small typed Family fixtures for relay tests; lifecycle cases use Familize."""
 import hashlib
 
-from management_common.directory_dependencies import prepare_write
+from management_common.directory.dependencies import prepare_write
 from management_portal.society_service.state_store import get_lineage_data_store
 
 
@@ -56,3 +56,15 @@ def mock_family_rosters(monkeypatch, instances):
     monkeypatch.setattr(family_storage, 'roles_of', roles)
     monkeypatch.setattr(family_storage, 'families_around', around)
     monkeypatch.setattr(family_storage, 'resident_roles', resident_roles)
+
+
+
+def create_graph_object(lineage_id, kind, value, **options):
+    """Create a fixture object through the same graph contract as a Portal editor."""
+    from tests.cases.isa_test_support import ok
+
+    result = ok("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [
+        {"op": "create", "kind": kind, "value": value},
+    ]}, **options)
+    object_id, = result["created_ids"]
+    return object_id

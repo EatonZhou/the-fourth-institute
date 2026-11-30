@@ -4,23 +4,23 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 23
+  number: 24
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T19:38:32Z"
+  updated_at: "2026-11-30T04:24:29Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal_network.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/network.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/http_admin.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/instance_manifest.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/instance/manifest.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_network_settings.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_user.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_service_units.py
@@ -164,7 +164,7 @@ Router 从实例登记文件（由 `PORTAL_DEPLOYMENT_REGISTRY_PATH` 指定，�
 
 监听范围与入口端口由当前实例的 `instance.json` 中 `network.bind`、`network.entry_port` 决定；允许网段通过站点配置读取。Portal 管理的“网络设置”页显示访问地址与访问范围，并提供出站代理的手动设置。保存代理不改变监听、端口、允许网段、Nginx、TLS、域名或防火墙。对于启用宿主机默认隧道出口的部署（如 dirty-base），出站默认不配置 HTTP/HTTPS 代理环境变量，宿主机出站与受控直连规则以 decision_c904b005080d 为准。
 
-出站代理的唯一配置入口是 `management_common.portal_network`，文件为当前实例 实例根目录下的 `secrets/network.env`。文件权限为 0600，可能包含代理认证信息，不进入源码、诊断响应或普通日志。保存使用文件锁与同目录临时文件原子替换，保留其他配置项和注释；校验失败、版本冲突或替换失败时保留原文件。
+出站代理的唯一配置入口是 `management_common.portal.network`，文件为当前实例 实例根目录下的 `secrets/network.env`。文件权限为 0600，可能包含代理认证信息，不进入源码、诊断响应或普通日志。保存使用文件锁与同目录临时文件原子替换，保留其他配置项和注释；校验失败、版本冲突或替换失败时保留原文件。
 
 代理表单提供“使用服务环境”和“手动设置”。手动设置包括 HTTP、HTTPS、统一代理和逗号分隔的不使用代理地址。HTTP、HTTPS 留空时采用统一代理；全部代理 URL 留空表示明确直连。恢复服务环境时移除文件中的代理配置项，沿用 Provider 出口文件与服务环境。文件以 `PORTAL_NETWORK_<变量名>` 保存各项原值，并以大小写环境变量保存有效值；HTTP/HTTPS 的统一代理回退只影响有效环境，页面仍显示原值。
 

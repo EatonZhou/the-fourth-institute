@@ -93,7 +93,7 @@ class AccountHttp:
                 if set(query) != {"principal"}:
                     raise ValueError("Specify one avatar principal")
                 target = query["principal"][0]
-                from management_common.principal import actor_principal
+                from management_common.principal.principal_core import actor_principal
                 identity = actor_principal(target)
                 if identity.kind == "resident":
                     # Without an avatar a Resident shows its initial, like a Lineage or Project.
@@ -111,7 +111,7 @@ class AccountHttp:
                 return self.respond(request, 200, {"avatar": avatar})
             if not actor:
                 return self.respond(request, 403, {"error": "Authenticated User required"})
-            from management_common.principal import actor_principal
+            from management_common.principal.principal_core import actor_principal
             if actor_principal(actor).kind == "resident":
                 from management_portal.resident_avatar import get_existing_avatar
                 return self.respond(request, 200, {"avatar": get_existing_avatar(actor), "sprites": []})

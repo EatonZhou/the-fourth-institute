@@ -1,12 +1,12 @@
 """Chatroom identity, membership, viewer state and pending deliveries."""
-from management_common.portal_database import portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from contextlib import nullcontext
 from functools import lru_cache
 from management_common.domain_database import DomainDatabase
 from management_portal import conversation_receipt_store
 from psycopg.types.json import Jsonb
-from management_common.database_time import instant, iso_time
+from management_common.database.time import instant, iso_time
 
 FIELDS=('title','created_by','created_at','updated_at','last_ordinal','last_message')
 DDL="""

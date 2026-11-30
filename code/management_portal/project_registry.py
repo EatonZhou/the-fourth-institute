@@ -6,7 +6,7 @@ persisted copy.
 """
 from __future__ import annotations
 from management_common.canonical_json import canonical_json_digest
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 import copy
 import re
@@ -273,7 +273,7 @@ def runtime_path(raw_path: object) -> Path | None:
         return None
     if text.startswith(("{$", "${")):
         raise ValueError("项目注册路径不能使用变量占位符；请填写区域引用或规范绝对路径")
-    from management_common.instance_locations import current_instance
+    from management_common.instance.locations import current_instance
     return current_instance().resolve(text)
 
 

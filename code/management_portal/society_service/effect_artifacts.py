@@ -6,7 +6,7 @@ The caller must already be authorized to read the corresponding Lineage Run.
 """
 from __future__ import annotations
 
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 import hashlib
 import json
@@ -30,7 +30,7 @@ class ArtifactStore:
         data = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
         digest = hashlib.sha256(data).hexdigest()
         directory = self._scope(lineage_id, activation_key) / purpose
-        from management_common.directory_retention import RetentionStore
+        from management_common.directory.retention import RetentionStore
         retention = RetentionStore()
         retention.declare(directory.absolute(), category='runtime_tmp' if purpose == 'recovery' else 'background',
                           owner_id=self._owner(lineage_id, activation_key))
@@ -67,8 +67,8 @@ class ArtifactStore:
         return json.loads(data)
 
     def clear_recovery(self, lineage_id: str, activation_key: str) -> None:
-        from management_common.directory_retention import RetentionStore
-        from management_common.file_retention import remove_generated
+        from management_common.directory.retention import RetentionStore
+        from management_common.file.retention import remove_generated
         path = self._scope(lineage_id, activation_key) / "recovery"
         owner = self._owner(lineage_id, activation_key)
         retention = RetentionStore()

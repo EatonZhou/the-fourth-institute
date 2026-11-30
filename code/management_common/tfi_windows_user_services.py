@@ -120,7 +120,7 @@ def owned_definition(value, name):
     Stopping, status and removal need only this ownership: after a code update
     an older definition must still be stoppable and removable.
     """
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     if not isinstance(value, dict) or value.get('mode') != 'user':
         raise ValueError('Invalid user service definition')
     instance = load(value['root'])
@@ -132,7 +132,7 @@ def owned_definition(value, name):
 
 def validate_definition(value, name):
     """Startup requires the definition the current manifest and code render."""
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     from management_common.code_environment import runtime_python
     owned_definition(value, name)
     instance = load(value['root'])
@@ -328,7 +328,7 @@ class WindowsServiceControl:
                 continue  # A supervisor waiting to restart its child owns the start.
             if status["pid"]:
                 raise RuntimeError("Wait for the component to stop: " + name)
-            from management_common.file_lock import lock_stream
+            from management_common.file.lock import lock_stream
             with state_path(value).with_suffix(".start.lock").open("a+b") as lock, lock_stream(lock):
                 status = self.status(name)
                 if status["active"] == "active":
@@ -397,8 +397,8 @@ def failed_units(instance, directory):
 
 def revive_failed(definition, attempts, now=time.monotonic):
     from management_common.backoff import delay_at
-    from management_common.instance_manifest import load
-    from management_common.file_lock import try_lock_descriptor
+    from management_common.instance.manifest import load
+    from management_common.file.lock import try_lock_descriptor
     definition = Path(definition)
     value = validate_definition(json.loads(definition.read_text(encoding='utf-8')), definition.stem)
     instance = load(value['root'])
@@ -428,11 +428,11 @@ def revive_failed(definition, attempts, now=time.monotonic):
 def supervise(path):
     from management_common.backoff import next_delay
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from management_common.process_runtime import spawn_process, terminate_process_tree
+    from management_common.process.runtime import spawn_process, terminate_process_tree
     value = validate_definition(json.loads(path.read_text(encoding="utf-8")), path.stem)
 
     def launch():
-        from management_common.instance_manifest import load
+        from management_common.instance.manifest import load
         from management_portal.service_runtime import component_command, prepare_runtime, working_directory
         instance = load(value['root'])
         prepare_runtime(instance)

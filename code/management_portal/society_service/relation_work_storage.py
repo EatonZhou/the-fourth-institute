@@ -1,7 +1,7 @@
 """Workspace handoff and context absorption progress; Resident state is a view."""
 from __future__ import annotations
 
-from management_common.database_time import decode_times
+from management_common.database.time import decode_times
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
 
@@ -54,7 +54,7 @@ def put(connection, lineage_id, before, after):
 
 
 def resident_observations(connection, lineage_id):
-    from management_common.portal_database import _database_schema
+    from management_common.portal.database import _database_schema
     from management_portal.execution.agent_data_store import get_agent_data_store
     get_agent_data_store()
     table = '"' + _database_schema("agent") + '".executions'

@@ -4,11 +4,11 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from management_common import directory_dependencies as deps
-from management_common.directory_paths import cleanup_location, cleanup_path, DirectoryComparison, validate_removal
-from management_common.directory_cleanup_store import DirectoryCleanupStore
+from management_common.directory import dependencies as deps
+from management_common.directory.paths import cleanup_location, cleanup_path, DirectoryComparison, validate_removal
+from management_common.directory.cleanup_store import DirectoryCleanupStore
 from management_common.location_records import located_record
-from management_common.portal_database import _database_schema
+from management_common.portal.database import _database_schema
 
 
 _INITIAL_REGISTRATION = ContextVar('initial_identity_directory_registration', default=None)
@@ -119,7 +119,7 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
     from .registry_store import initialize_directory_owner as initialize_registry
     check_budget()
     queue = DirectoryCleanupStore()
-    from management_common.directory_cleanup_store import initialize_directory_schema
+    from management_common.directory.cleanup_store import initialize_directory_schema
     connection.execute(f'CREATE SCHEMA IF NOT EXISTS "{queue.database.schema}"')
     initialize_directory_schema(connection, queue.database.schema)
     queue.lock(connection)
@@ -157,7 +157,7 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
                                    (list(COLLECTIONS),)).fetchall():
         check_budget()
         refresh_directory_dependency(connection, row['collection'], row['document_id'], located_record(row['document_json']))
-    from management_common.directory_retention import RetentionStore, refresh_artifact, initialize_retention_schema
+    from management_common.directory.retention import RetentionStore, refresh_artifact, initialize_retention_schema
     retention = RetentionStore()
     connection.execute(f'CREATE SCHEMA IF NOT EXISTS "{retention.database.schema}"')
     initialize_retention_schema(connection, retention.database.schema)
@@ -176,7 +176,7 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
             check_budget()
             record_identity_directory(identity, root, connection=connection)
     check_budget()
-    from management_common.directory_move_store import initialize_move_schema
+    from management_common.directory.move_store import initialize_move_schema
     initialize_move_schema(connection, queue.database.schema)
     comparison = DirectoryComparison()
     examined = augmented = added = 0

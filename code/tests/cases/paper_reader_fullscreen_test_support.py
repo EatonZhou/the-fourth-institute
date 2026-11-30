@@ -91,7 +91,7 @@ window.signals=[];window.openDocument=(embedded=false)=>{window.host=openReader(
             f'http://127.0.0.1:{server.server_port}',browser,http_auth._SESSION_COOKIE,*tokens],capture_output=True,text=True,timeout=90,env={**os.environ, 'TMPDIR': str(tmp_path), 'READER_ROUTES': str(routes_file)})
         assert result.returncode == 0, result.stdout + result.stderr
         if translation: assert len(google_calls) == 1, 'second operation must use the private cache'
-        from management_common.directory_cleanup_store import get_directory_cleanup_store
+        from management_common.directory.cleanup_store import get_directory_cleanup_store
         from management_portal import paper_reader_annotations
         from management_portal.paper_reader_service import production_service
         queue = get_directory_cleanup_store()

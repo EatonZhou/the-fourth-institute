@@ -224,7 +224,7 @@ def test_unregistered_codex_home_of_the_same_login_joins_that_account(tmp_path, 
 
 def test_local_manifest_includes_native_profile_home_and_retained_runtime_dirs(tmp_path, monkeypatch):
     from scripts import provider_usage_local as local
-    from management_common import provider_account_paths
+    from management_common.provider import account_paths as provider_account_paths
     from scripts.provider_weekly_usage import moment
     monkeypatch.setattr(local, 'portal_path', lambda name: tmp_path / name)
     monkeypatch.setattr(provider_account_paths, 'registered_home', lambda _: tmp_path / 'profile')

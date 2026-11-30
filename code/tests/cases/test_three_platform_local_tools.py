@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common import process_runtime
+from management_common.process import runtime as process_runtime
 from management_portal import article_texlab_backend as texlab
 from management_portal import paper_figure_extraction, paper_pdf, paper_store
 

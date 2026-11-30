@@ -11,7 +11,7 @@ from management_portal.society_service.domain_ports import execution_port
 from pathlib import Path
 from contextlib import nullcontext
 from types import SimpleNamespace
-from management_common.instance_manifest import load as load_instance
+from management_common.instance.manifest import load as load_instance
 import pytest
 from management_portal.execution.agent_data_store import AgentDataStore
 from management_portal.society_service import resident_domain

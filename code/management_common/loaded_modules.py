@@ -15,7 +15,7 @@ import sys
 import threading
 from pathlib import Path
 
-from management_common.process_runtime import process_alive
+from management_common.process.runtime import process_alive
 
 PACKAGES = frozenset({"management_portal", "management_common", "knowledge_board_lan", "scripts"})
 DIRECTORY_ENV = "PORTAL_LOADED_MODULES_DIR"

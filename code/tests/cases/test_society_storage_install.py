@@ -6,7 +6,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_common.runtime_configuration import configuration, using_configuration
 from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.society_service import server, startup

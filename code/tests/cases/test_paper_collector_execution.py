@@ -1,3 +1,6 @@
+"""
+:module: workflow.paper
+"""
 from contextlib import nullcontext
 from contextvars import ContextVar
 from copy import deepcopy
@@ -7,8 +10,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_common.operation_identity import current_operation_identity, operation_identity_scope
-from management_common.principal import OperationIdentity, Principal
+from management_common.operation.identity import current_operation_identity, operation_identity_scope
+from management_common.principal.principal_core import OperationIdentity, Principal
 from management_portal import paper_collection_jobs, paper_collector, paper_pdf, paper_projection, paper_records, paper_state_store, resident_handoff
 
 

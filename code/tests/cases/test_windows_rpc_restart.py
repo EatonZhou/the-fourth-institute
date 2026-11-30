@@ -4,6 +4,9 @@ These are real local connections, not native Windows process/ACL validation.
 No Provider requests or live service restarts are involved.
 
 :design: decision_96a887d83e8a
+
+
+:module: platform.core
 """
 import json
 import socket
@@ -12,9 +15,9 @@ import time
 
 import pytest
 
-from management_common import service_socket
+from management_common.service import socket as service_socket
 from management_common.local_ipc import LocalListener, rendezvous_path
-from management_common.service_endpoint import service_endpoint
+from management_common.service.endpoint import service_endpoint
 from management_portal.execution.transport import (
     ExecutionResponseUnknown, ExecutionServiceClient, ExecutionServiceUnavailable,
 )

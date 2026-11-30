@@ -568,7 +568,7 @@ def test_readonly_categories_use_one_normalized_owner_snapshot(monkeypatch):
 @pytest.fixture
 def cold_fact_owners(permissions, monkeypatch):
     """Real isolated domain stores; Society transport alone is dispatched in process."""
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal import portal_features, project_registry
     from management_portal.permission_system.categories import accounts
     from management_portal.resource_index_records import resource_record
@@ -601,7 +601,7 @@ def cold_fact_owners(permissions, monkeypatch):
         con.execute("CREATE TABLE IF NOT EXISTS residents (resident_id TEXT PRIMARY KEY, "
                     "owned_workspace_id TEXT, deleted_at TIMESTAMPTZ)")
         # The installed table has more columns and requires a live Resident to own a registered Workspace.
-        from management_common.portal_paths import path as portal_path
+        from management_common.portal.paths import path as portal_path
         from management_portal.resources.workspace_store import get_workspace_store
         get_workspace_store().ensure(workspace, str(portal_path("lineages") / "owned" / resident / "workspace"),
                                      connection=con)
@@ -639,7 +639,7 @@ def cold_fact_owners(permissions, monkeypatch):
 def _cold_domain_state():
     """Snapshot only this test's domain tables; never use deployment state."""
     from psycopg import sql
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.resources.config import resource_database_schema
 
     result = {}
@@ -656,7 +656,7 @@ def _cold_domain_state():
 
 def _deny_cold_initializers(patch):
     from management_common.domain_database import DomainDatabase
-    from management_common.postgres_database import PostgresDatabase
+    from management_common.postgres.database import PostgresDatabase
     from management_portal import portal_access_control, project_registry
     from management_portal.permission_system import categories as category_owner
     from management_portal.resource_index_store import IndexStore

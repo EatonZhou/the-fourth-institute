@@ -20,7 +20,7 @@ from urllib.parse import quote, unquote
 import yaml
 
 from management_common.filesystem_paths import filesystem_path, logical_path
-from management_common.knowledge_metadata import document_metaness
+from management_common.knowledge.metadata import document_metaness
 from management_common.text_values import strip_quotes
 
 from management_portal.resources import get_resource_service
@@ -154,7 +154,7 @@ def _write_text_atomic(path: Path, text: str) -> None:
         f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
     )
     try:
-        from management_common.file_permissions import prepare_atomic_permissions
+        from management_common.file.permissions import prepare_atomic_permissions
         with filesystem_path(temporary).open("x", encoding="utf-8") as stream:
             prepare_atomic_permissions(temporary, path, mode)
             stream.write(text)
@@ -1140,7 +1140,7 @@ def register_item(
             registration = get_registry_store().get('knowledge', clean_id)
             if registration is None:
                 raise KeyError(clean_id)
-            from management_common.instance_locations import located_path
+            from management_common.instance.locations import located_path
             path = Path(located_path(registration['directories'][0]['path']))
             existing_text = _read_file_text(str(path))
             title = next((line[2:].strip() for line in existing_text.splitlines() if line.startswith('# ')), title)
@@ -1150,7 +1150,7 @@ def register_item(
                 raise FileExistsError('Knowledge identity is already registered: ' + clean_id)
             def initialize(index, stage):
                 if index == 0:
-                    from management_common.file_permissions import set_created_file_permissions
+                    from management_common.file.permissions import set_created_file_permissions
                     set_created_file_permissions(stage, 0o664)
                     filesystem_path(stage).write_text(document, encoding='utf-8')
             creation.publish(initialize)
@@ -1383,7 +1383,7 @@ def create_item_file(kb_id: str, filename: str, text: str, *, actor: str,
     """Create a text companion within the resource's already registered scope."""
     from management_portal.resources.directory_registrations import locations
     from management_portal.resources.registry_store import get_registry_store
-    from management_common.instance_locations import located_path
+    from management_common.instance.locations import located_path
     from management_portal.resources.content_changes import record_text_change
 
     if (not isinstance(filename, str) or not filename or filename.startswith(".")

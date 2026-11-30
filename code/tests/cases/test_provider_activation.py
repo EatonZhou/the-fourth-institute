@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal.execution import provider_updates as updates
 from management_portal.execution.provider_activation import activation_window, admitting_providers
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions

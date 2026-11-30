@@ -117,7 +117,7 @@ def test_database_permission_gate_and_file_fallback_are_unchanged(monkeypatch, t
         request.metadata[field] = old
     request.permission_profile = 'restricted'
     assert not shell.may_inherit_portal_database(request)
-    from management_common.instance_manifest import load
+    from management_common.instance.manifest import load
     config = load().directory('secrets') / 'postgres.env'
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text('PORTAL_DATABASE_URL="postgresql://fixture-only"\n')

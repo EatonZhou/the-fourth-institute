@@ -314,7 +314,7 @@ def watch_inbox(inv: Invocation):
 
 def _named_user(inv: Invocation) -> str:
     """The registered User a call's user_id names (its Mailbox, profile, navigation or tokens)."""
-    from management_common.principal import validate_user_id
+    from management_common.principal.principal_core import validate_user_id
 
     try:
         user_id = validate_user_id(inv.argument("user_id"))
@@ -470,7 +470,7 @@ def _set_user_category(inv: Invocation, username: str, category: Any) -> bool:
 
 
 def open_terminal(inv: Invocation) -> dict[str, Any]:
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
     from management_portal import local_terminal_backend
 
     if actor_principal(inv.caller).kind != "user":
@@ -501,7 +501,7 @@ def user_invitation(inv: Invocation) -> dict[str, Any]:
 
 
 def user_access_token(inv: Invocation) -> dict[str, Any]:
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
 
     if actor_principal(inv.caller).kind != "user":
         raise InstructionError("instruction.forbidden", "个人访问凭据仅适用于 User")
@@ -826,7 +826,7 @@ def binding() -> OwnerBinding:
 
 
 def build_kernel() -> InstructionKernel:
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.hatg.store import ExecutionStore
 
     return InstructionKernel(binding(), store=ExecutionStore(portal_database(schema="web_instructions")))

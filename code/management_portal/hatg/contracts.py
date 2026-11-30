@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-from management_common.operation_errors import OperationError, failure_payload
+from management_common.operation.errors import OperationError, failure_payload
 
 
 INSTRUCTION_SCHEMA = "tfi.hatg-instruction.v2"
@@ -270,7 +270,7 @@ class InstructionContext:
             raise invalid("恢复依赖仅由 Lineage 运行入口登记")
         object.__setattr__(self, "recovery_key", recovery_key)
         if self.channel:
-            from management_common.principal import actor_principal
+            from management_common.principal.principal_core import actor_principal
             if self.channel not in ("weixin", "telegram") or entry != "web" or actor_principal(caller).kind != "user":
                 raise invalid("消息渠道仅由 Telepus 用户入口登记")
 

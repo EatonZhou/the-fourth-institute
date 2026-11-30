@@ -302,7 +302,7 @@ def test_both_services_start_from_the_portal_package():
     """Telepus 的两个服务由 Portal 内置启动器运行 management_portal.telepus 中的入口"""
     import importlib
 
-    from management_common.service_components import MODULES, is_builtin
+    from management_common.service.components import MODULES, is_builtin
 
     for component, module in (("telepus-telegram-router", "management_portal.telepus.router_service"),
                               ("telepus-portal-refresh", "management_portal.telepus.refresh_service")):

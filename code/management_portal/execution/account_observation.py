@@ -88,7 +88,7 @@ def urlopen(request, *, timeout, follow_redirects=True):
     import subprocess
     import sys
     from pathlib import Path
-    from management_common.process_runtime import spawn_process, terminate_process_tree
+    from management_common.process.runtime import spawn_process, terminate_process_tree
     if _current.get() is None:
         with ordinary_open(request, timeout=timeout, **({} if follow_redirects else {"follow_redirects": False})) as response:
             yield response
@@ -157,7 +157,7 @@ def _http_main():
 def login_status(command, *, env, cwd=None):
     """Own and reap a CLI credential status probe, never a login flow."""
     import subprocess
-    from management_common.process_runtime import spawn_process, terminate_process_tree
+    from management_common.process.runtime import spawn_process, terminate_process_tree
     check_cancelled()
     process = spawn_process(command, env=env, cwd=cwd, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)

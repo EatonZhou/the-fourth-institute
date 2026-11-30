@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from management_common.ssh_runtime import ssh_executable
-from management_common import file_permissions
+from management_common.file import permissions as file_permissions
 from management_common.product_environment import mirror_product_env
 from management_common.text_values import stripped_text
 from management_portal import repo_credentials_backend, resource_identity_backend

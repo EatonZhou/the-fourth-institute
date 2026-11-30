@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from urllib.parse import urlsplit
 
-from management_common.file_lock import try_lock_descriptor
+from management_common.file.lock import try_lock_descriptor
 from management_portal.hatg.contracts import InstructionError
 from management_portal.kimi_account_runtime import client_for_route
 from .account_login import ACTIVE, _session_paths, login_store, now

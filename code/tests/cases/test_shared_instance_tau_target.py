@@ -1,4 +1,7 @@
-"""TAU targets the selected shared-code instance without old deployment paths."""
+"""TAU targets the selected shared-code instance without old deployment paths.
+
+:module: platform.core
+"""
 import json
 
 import pytest
@@ -18,7 +21,7 @@ def test_development_target_uses_local_source_identity_without_trusting_health(m
 def test_development_static_successor_uses_verified_activation_but_backend_successor_does_not(monkeypatch,tmp_path):
     from types import SimpleNamespace
     from management_portal.test_framework import dev_target
-    from management_common import instance_manifest
+    from management_common.instance import manifest as instance_manifest
     from management_portal.portal_deployment_registry import PortalDeployment
     root=tmp_path/'instance';(root/'runtime').mkdir(parents=True)
     activated='a'*40;head='b'*40

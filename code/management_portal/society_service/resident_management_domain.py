@@ -393,7 +393,7 @@ def move_resident_identities(
     scopes and supplies exact new identity projections to the graph callback.
     """
     from .resident_projection import _resident_lineage_node_projection
-    from management_common.directory_move_store import DirectoryMoveStore
+    from management_common.directory.move_store import DirectoryMoveStore
     from .directory_relocation import relocate_nested, reconcile_dependencies
     from .directory_owner import directory_metadata
     from uuid import uuid4
@@ -499,7 +499,7 @@ def update_resident(
         if not current or resident_lineage.lineage_id(current) != graph_ids[0]:
             raise ValueError("Resident membership changed; retry the update")
         if destination_lineage and destination_lineage != graph_ids[0]:
-            from management_common.directory_move_store import DirectoryMoveStore
+            from management_common.directory.move_store import DirectoryMoveStore
             from .directory_relocation import relocate_nested, reconcile_dependencies
             from .directory_owner import directory_metadata
             from uuid import uuid4

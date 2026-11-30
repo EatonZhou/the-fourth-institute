@@ -10,7 +10,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from management_common.provider_turn_artifacts import TurnArtifacts
+from management_common.provider.turn_artifacts import TurnArtifacts
 from management_portal.execution import event_projection as projection
 from management_portal.society_service import resident_execution_engine_domain
 from management_portal.society_service import resident_conversation_records

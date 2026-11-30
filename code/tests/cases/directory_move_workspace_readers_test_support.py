@@ -3,7 +3,7 @@
 from tests.cases.runtime_configuration_support import configure_runtime
 from uuid import uuid4
 import pytest
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 
 
 @pytest.fixture

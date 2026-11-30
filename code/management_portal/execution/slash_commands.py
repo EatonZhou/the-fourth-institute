@@ -5,7 +5,7 @@ and Portal's private commands; the Provider's session answers its own
 (``NativeOptions.handle_native_command``), Portal answers the rest here.
 """
 from __future__ import annotations
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 from copy import deepcopy
 from typing import Any

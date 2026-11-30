@@ -14,7 +14,7 @@ import pytest
 
 @pytest.fixture
 def network(tmp_path, monkeypatch):
-    module = importlib.import_module("management_common.portal_network")
+    module = importlib.import_module('management_common.portal.network')
     for key in module.PROXY_KEYS:
         monkeypatch.delenv(key, raising=False)
     from tests.cases.instance_test_support import write_instance
@@ -192,7 +192,7 @@ def test_network_save_requires_session_admin_and_rejects_other_settings(network)
 
 
 def test_changed_port_is_used_by_runtime_registry(network, monkeypatch):
-    from management_common import site_registry
+    from management_common.site import registry as site_registry
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]

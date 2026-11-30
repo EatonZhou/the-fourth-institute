@@ -1,8 +1,11 @@
-"""Unchanged path observations must not acquire the instance-wide path lock."""
+"""Unchanged path observations must not acquire the instance-wide path lock.
+
+:module: platform.core
+"""
 import pytest
 from management_portal.resources.workspace_store import get_workspace_store
 from management_portal.resources.directory_registrations import register_owned, unregister_owned
-from management_common.directory_cleanup_store import get_directory_cleanup_store
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 
 
 def test_unchanged_workspace_avoids_lock_but_mutations_keep_it(tmp_path, monkeypatch):

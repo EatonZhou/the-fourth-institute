@@ -37,5 +37,5 @@ def stop_orphans(root, *, api=None):
 
 
 if __name__=='__main__':
-    from management_common.instance_manifest import current_instance
+    from management_common.instance.manifest import current_instance
     print(json.dumps(stop_orphans(current_instance().root)))

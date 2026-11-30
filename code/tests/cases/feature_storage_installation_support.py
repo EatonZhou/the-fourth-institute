@@ -5,9 +5,9 @@ import uuid
 
 import pytest
 
-from management_common.instance_manifest import load
+from management_common.instance.manifest import load
 from management_common.runtime_configuration import RuntimeConfiguration, using_configuration
-from management_common.postgres_database import close_all_database_pools
+from management_common.postgres.database import close_all_database_pools
 from tests.cases.instance_test_support import write_instance
 from tests.cases.postgres_test_database import start_disposable_cluster
 

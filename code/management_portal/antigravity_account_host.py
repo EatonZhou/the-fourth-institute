@@ -4,9 +4,9 @@ from __future__ import annotations
 import hashlib
 import time
 
-from management_common import portal_paths
+from management_common.portal import paths as portal_paths
 from management_common.local_ipc import connect_local
-from management_common.provider_account_paths import validate_identity
+from management_common.provider.account_paths import validate_identity
 from management_portal.antigravity_client import AccountAcpClient
 
 

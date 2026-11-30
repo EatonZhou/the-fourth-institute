@@ -81,8 +81,8 @@ def prepare_account_index(home: Path | str) -> dict:
                 updates.append((relative, thread, old))
             backup_path = None
             if updates:
-                from management_common.provider_account_paths import directory_runtime
-                from management_common.file_permissions import ensure_private_directory
+                from management_common.provider.account_paths import directory_runtime
+                from management_common.file.permissions import ensure_private_directory
                 folder = directory_runtime(home) / "index-backups"
                 ensure_private_directory(folder)
                 stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")

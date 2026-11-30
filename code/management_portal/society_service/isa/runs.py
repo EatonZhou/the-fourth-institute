@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import time
 from management_common.terminal_status import TERMINAL_STATUSES
-from management_common.service_shutdown import wait_for_shutdown
+from management_common.service.shutdown import wait_for_shutdown
 from typing import Any, Iterator
 
 from management_portal.hatg.declarations import cursor_offset, offset_cursor

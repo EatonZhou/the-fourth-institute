@@ -18,13 +18,13 @@ def instance_name() -> str:
 
 def state_root() -> Path:
     """Run records, targets and artifacts of the selected instance's test framework."""
-    from management_common.instance_manifest import instance_runtime_root
+    from management_common.instance.manifest import instance_runtime_root
 
     return instance_runtime_root() / "test-framework" / instance_name()
 
 
 def slot_root() -> Path:
     """Concurrency slots of the selected instance's test executors."""
-    from management_common.instance_manifest import instance_runtime_root
+    from management_common.instance.manifest import instance_runtime_root
 
     return instance_runtime_root() / "test-slots"

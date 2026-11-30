@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 from management_common.location_records import located_record
 from management_common.postgres_notifications import run_subscription, schema_payloads
 from management_common.clock import utc_now_iso

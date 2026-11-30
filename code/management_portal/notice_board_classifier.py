@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from management_common.backoff import delay_at
-from management_common.database_time import iso_time
+from management_common.database.time import iso_time
 
 from . import application_targets, system_application_flows
 from .notice_board_backend import NOTICE_BOARD_CATEGORIES, NoticeBoardBackend, notice_board

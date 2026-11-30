@@ -1,6 +1,6 @@
 """Install Execution-owned storage before admitting work or starting listeners."""
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal import model_api_store
 from management_portal.hatg.store import ExecutionStore
 

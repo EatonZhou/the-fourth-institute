@@ -2,7 +2,7 @@
 
 import time
 
-from management_common.postgres_database import close_all_database_pools
+from management_common.postgres.database import close_all_database_pools
 from management_portal.execution.agent_data_store import reset_agent_data_store_for_tests
 from management_portal.execution.harness_evolution import PolicyCellCache
 from management_portal.notifications import close_notifications
@@ -114,7 +114,7 @@ def drop_test_database_schemas(database_url: str, namespace: str) -> None:
 
 def install_test_owner_storage() -> None:
     """Install the isolated namespace through the service owners' public entrypoints."""
-    from management_common.portal_database import portal_database
+    from management_common.portal.database import portal_database
     from management_portal.execution.schema import install_execution_schema
     from management_portal.resources.storage import install_resource_storage
     from management_portal.society_service.startup import install as install_society_storage

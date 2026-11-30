@@ -1540,7 +1540,7 @@ def _persist_execution_final_message(
     message: dict[str, Any],
 ) -> dict[str, Any] | None:
     """Append a canonical final Message while its Execution still owns the job."""
-    from management_common.principal import message_origin
+    from management_common.principal.principal_core import message_origin
 
     # Display persistence re-checks this owner and actor under the Job lock.
     job = resident_execution_engine_domain.read_resident_execution_control(resident_id)
@@ -1749,7 +1749,7 @@ def _build_resident_execution_request_unrestricted(
     review_parts = [part for part in source_input.get("content_parts", []) if part.get("type") == "turn_review"]
     review_instructions = ""
     if review_parts:
-        from management_common.provider_turn_artifacts import review_target
+        from management_common.provider.turn_artifacts import review_target
 
         if len(review_parts) != 1:
             raise ValueError("a review takes exactly one turn snapshot")

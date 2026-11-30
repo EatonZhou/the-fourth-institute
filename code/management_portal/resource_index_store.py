@@ -11,7 +11,7 @@ from typing import Any, Iterable
 
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal.resources import timing
 from management_common.text_values import stripped_text
 from management_portal.resources.contracts import ResourceQuery

@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from management_common.backoff import delay_at
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 from .router_core import RouterCore
 from .router_store import document, now_iso
 from .runtime import setting

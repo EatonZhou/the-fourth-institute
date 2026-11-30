@@ -1,4 +1,7 @@
-""":importance: P3"""
+""":importance: P3
+
+:module: workflow.knowledge
+"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -375,7 +378,7 @@ def test_knowledge_mutations_sync_canonical_project_and_creator_permissions(
     deleted = service.unregister(resource_id, actor=actor)
     index.project_unregistered.assert_called_once_with(resource_type, resource_id)
     assert deleted["project_ids"] == ["AI员工"]
-    from management_common.directory_cleanup_store import get_directory_cleanup_store
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
     assert path.exists()
     assert deleted['cleanup_ids']
     get_directory_cleanup_store().run_pending()

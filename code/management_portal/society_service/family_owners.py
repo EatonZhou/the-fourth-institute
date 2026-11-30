@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from management_common.principal import actor_principal
+from management_common.principal.principal_core import actor_principal
 
 
 def recipients(record: Mapping[str, Any], *, message: Mapping[str, Any] | None = None,

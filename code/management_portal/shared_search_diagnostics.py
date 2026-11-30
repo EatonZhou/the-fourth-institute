@@ -4,7 +4,7 @@ import json
 import re
 from typing import Any
 
-from management_common.principal import validate_user_id
+from management_common.principal.principal_core import validate_user_id
 from management_portal import semantic_search_jobs, semantic_search_store, shared_search_adapter as adapter
 from management_portal.execution.diagnostics import text_metrics
 from management_portal.society_service import get_society_service

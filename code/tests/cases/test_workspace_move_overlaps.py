@@ -42,7 +42,7 @@ def test_symlink_aliases_retain_all_identities_and_registered_paths(database, tm
 
 @pytest.mark.parametrize('sensitive,expected', [(True,False), (False,True)])
 def test_native_case_policy_applies_after_realpath(database, tmp_path, monkeypatch, sensitive, expected):
-    from management_common import directory_paths
+    from management_common.directory import paths as directory_paths
     insert(database, 'workspace_111111111111', tmp_path / 'Case' / 'child')
     monkeypatch.setattr(directory_paths, '_directory_case_sensitive', lambda _: sensitive)
     with database.readonly_snapshot() as conn:

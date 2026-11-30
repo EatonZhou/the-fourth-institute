@@ -70,7 +70,7 @@ def _reply_hint_block(record: dict[str, Any], job: dict[str, Any]) -> str:
 
 def _sender_line(job: dict[str, Any], *, envelope: bool = True) -> str:
     """Render the sender hint for deliveries that use one."""
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
     actor = canonical_actor_id(job.get("actor"))
     keep = "请按该 Resident 原有上下文继续协作。\n"
     channel = ((job.get("input_message") or {}).get("origin", {}).get("channel") or {}).get("kind")

@@ -43,7 +43,7 @@ REQUIREMENTS = {
 
 def _user(actor: Any, *, read_only: bool = False) -> str:
     """The User ``actor`` acts as: itself, or the owner of a personal AMA's Resident (§5.5)."""
-    from management_common.principal import actor_principal
+    from management_common.principal.principal_core import actor_principal
 
     try:
         principal = actor_principal(str(actor or "").strip())

@@ -13,10 +13,7 @@ from .registry_store import RegistryStore, get_registry_store, registry_change_k
 from .schema import normalize_resource_attributes
 from . import timing
 from .portal import portal_url_for_resource
-from management_common.resource_identity import (
-    ResourceTypeRegistry,
-    get_resource_type_registry,
-)
+from management_common.resource.identity import ResourceTypeRegistry, get_resource_type_registry
 from management_common.text_values import stripped_text
 
 

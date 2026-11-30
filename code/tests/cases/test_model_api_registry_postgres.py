@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.portal_database import portal_database
+from management_common.portal.database import portal_database
 from management_portal import ai_socket_relay as relay
 from management_portal import model_api_store
 from management_portal.ai_provider_registry import AIProviderRegistry

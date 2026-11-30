@@ -1,5 +1,5 @@
 from __future__ import annotations
-from management_common.portal_paths import path as portal_path
+from management_common.portal.paths import path as portal_path
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -294,7 +294,7 @@ def account_socket(instance, route: str) -> Path:
 
 def shared_client(route: str = "") -> ClaudeCodeClient:
     if route:
-        from management_common.instance_manifest import load
+        from management_common.instance.manifest import load
         instance = load()
         if f"claude-account@{route}" in instance.document["services"]["components"]:
             path = account_socket(instance, route)

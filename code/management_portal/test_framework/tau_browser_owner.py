@@ -20,11 +20,13 @@ import uuid
 
 if __package__ in {None, ''}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from management_common import process_runtime
-from management_common.file_permissions import ensure_private_directory, set_created_file_permissions
+from management_common.process import runtime as process_runtime
+from management_common.file.permissions import assert_private_directory, ensure_private_directory, set_created_file_permissions
+from management_common.instance.manifest import instance_runtime_root
 from management_portal.shared_state import atomic_replace_json
 
 LEASE = 'tau-browser-lease.json'
+INSTANCE_PROFILE = 'instance-runtime-v1'
 
 
 def _write(path: Path, value: dict) -> None:
@@ -51,17 +53,27 @@ def _tree_id(evidence: Path, token: str) -> str:
     return 'tau-browser-' + hashlib.sha256(str(evidence.resolve()).encode()).hexdigest() + '-' + token
 
 
-def _profile_path(evidence: Path, token: str) -> Path:
-    return Path(tempfile.gettempdir()).resolve() / ('tau-' + hashlib.sha256(str(evidence.resolve()).encode()).hexdigest()[:12] + '-' + token)
+def _profile_path(evidence: Path, token: str, layout: str | None = None) -> Path:
+    _tree_id(evidence, token)
+    if layout == INSTANCE_PROFILE:
+        root = instance_runtime_root() / 'tau-browser-profiles'
+    elif layout is None:
+        root = Path(tempfile.gettempdir()).resolve()
+    else:
+        raise RuntimeError('Unknown TAU browser profile layout')
+    return root / ('tau-' + hashlib.sha256(str(evidence.resolve()).encode()).hexdigest()[:12] + '-' + token)
 
 
 def _remove_profile(evidence: Path, lease: dict) -> None:
     if not lease.get('profile_root'):
         return
-    expected = _profile_path(evidence, lease['token'])
+    layout = lease.get('profile_layout')
+    expected = _profile_path(evidence, lease['token'], layout)
     if Path(lease['profile_root']) != expected or expected.is_symlink():
         raise RuntimeError('TAU browser profile ownership mismatch')
     if expected.exists():
+        if layout == INSTANCE_PROFILE:
+            assert_private_directory(expected.parent)
         shutil.rmtree(expected)
 
 
@@ -145,6 +157,10 @@ def start_browser(evidence: Path, node: str, headless: str) -> dict:
         lease = {'schema': 'tfi.tau-browser-lease.v1', 'token': token,
                  'tree_id': _tree_id(evidence, token), 'evidence_dir': str(evidence),
                  'python': sys.executable, 'state': 'starting'}
+        # The Resident launcher and scheduler can use different temporary
+        # directories. Both resolve the selected instance's runtime root.
+        if os.environ.get('PORTAL_INSTANCE_ROOT'):
+            lease['profile_layout'] = INSTANCE_PROFILE
         _write(evidence / LEASE, lease)  # Intent precedes any child.
         owner = process_runtime.spawn_process(
             [sys.executable, str(Path(__file__).resolve()), 'own', str(evidence), token, node, headless],
@@ -185,7 +201,10 @@ def own(evidence: Path, token: str, node: str, headless: str) -> int:
     process = None
     error = ''
     try:
-        profile = _profile_path(evidence, token)
+        layout = lease.get('profile_layout')
+        profile = _profile_path(evidence, token, layout)
+        if layout == INSTANCE_PROFILE:
+            ensure_private_directory(profile.parent)
         ensure_private_directory(profile)
         lease['profile_root'] = str(profile)
         _write(evidence / LEASE, lease)

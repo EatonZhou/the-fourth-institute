@@ -9,8 +9,8 @@ import logging
 from pathlib import Path
 from typing import Any, Iterable
 
-from management_common.portal_database import portal_database
-from management_common.database_time import iso_time
+from management_common.portal.database import portal_database
+from management_common.database.time import iso_time
 from management_common.text_values import stripped_text
 from management_portal import project_registry, semantic_search_store, portal_features
 from management_portal.resources.providers import project as project_provider
