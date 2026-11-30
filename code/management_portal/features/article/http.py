@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote
 
 from management_portal.features.article import build as article_build, build_profile as article_build_profile, build_results as article_build_results, dependencies as article_dependencies, files as article_files, git as article_git, registry as article_registry, semantic_index as article_semantic_index, settings as article_settings, synctex as article_synctex, texlab_backend as article_texlab_backend; from management_portal.web import http_auth, http_documents, http_files, http_request_body, http_responses, web_resources
+from management_portal.features.article import workspace as article_workspace
 from management_portal.web.http_static_files import public_static_route
 from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition
 from management_portal.resources.git.git import GitAuthenticationRequired, GitOperationError
@@ -41,11 +42,6 @@ class ArticlesHttp:
         def route(request, parsed, actor, params):
             return operation(request, parsed, actor, {**params, "action": action})
         return route
-
-    def require_write(self, article_id, user):
-        """Viewers read; saving, creating, uploading, settings and builds need contributor."""
-        if not permission_system.allows_roles(user, [("@contributor", article_id)]):
-            raise PermissionError("需要当前 Article 的协作权限才能修改。")
 
     def list_articles(self, request, parsed, actor):
         articles = []
@@ -270,7 +266,7 @@ class ArticlesHttp:
         try:
             user = self.session_actor(request) or ""
             self.require_resource(article_id, user)
-            self.require_write(article_id, user)
+            editor = article_workspace.ArticleWorkspaceEditor(article_id, user, notify_index=self.notify_index)
             if (
                 action == "upload"
                 and str(request.headers.get("Content-Type") or "")
@@ -282,27 +278,7 @@ class ArticlesHttp:
                 )
             else:
                 payload = self.read_json(request)
-            if action == "file":
-                result = article_files.write_article_file(
-                    article_id, str(payload.get("path") or "").strip(),
-                    str(payload.get("content") or ""),
-                    expected_revision=payload.get("expected_revision"),
-                )
-            elif action == "entries":
-                result = article_files.create_article_entry(
-                    article_id, str(payload.get("path") or "").strip(),
-                    str(payload.get("kind") or "").strip(),
-                )
-            elif action == "upload":
-                result = article_files.upload_article_file(
-                    article_id,
-                    filename=str(payload.get("filename") or ""),
-                    data=bytes(payload.get("data_bytes") or b""),
-                    directory=str(payload.get("directory") or "").strip(),
-                )
-            else:
-                result = article_settings.update_article_settings(article_id, payload)
-            self.notify_index(resource_id=article_id, resource_type="article", kind="updated")
+            result = editor.apply(action, payload)
             return self.respond(request, 201 if action in {"entries", "upload"} else 200, result)
         except article_files.ArticleFileConflict as exc:
             return self.respond(request, 409, {"error": str(exc), "code": "revision_conflict", "current_revision": exc.current_revision})
@@ -324,39 +300,15 @@ class ArticlesHttp:
     def git(self, request, parsed, actor, params):
         article_id = params["article_id"]
         action = params["action"]
-        if not re.fullmatch(r"article_[0-9a-f]{12}", article_id) or action not in {"init", "stage", "commit", "pull", "fetch", "push", "sync", "branch", "discard"}:
+        if not re.fullmatch(r"article_[0-9a-f]{12}", article_id) or action not in article_git.WORKSPACE_MUTATIONS:
             return ROUTE_NOT_FOUND
         payload = self.read_json(request)
         actor = self.session_actor(request) or ""
         try:
             self.require_resource(article_id, actor)
-            if action == "init":
-                article_git.require_git_write(article_id, actor)
-                result = article_git.initialize_article_git(article_id)
-            elif action == "pull":
-                result = article_git.pull_article_git(
-                    article_id, actor=actor, credential=payload.get("credential"),
-                    remember=bool(payload.get("remember", False)),
-                )
-                self.notify_index(resource_id=article_id, resource_type="article", kind="updated")
-            elif action == "stage":
-                article_git.require_git_write(article_id, actor)
-                raw_paths = payload.get("paths") or []
-                if not isinstance(raw_paths, list):
-                    raise ValueError("paths must be a list")
-                result = article_git.stage_article_git_paths(
-                    article_id, [str(path) for path in raw_paths],
-                    staged=bool(payload.get("staged", True)),
-                )
-            elif action in {"fetch", "push", "sync", "branch", "discard"}:
-                result = article_git.run_article_git_operation(article_id, action, payload, actor=actor)
-                self.notify_index(resource_id=article_id, resource_type="article", kind="updated")
-            else:
-                article_git.require_git_write(article_id, actor)
-                result = article_git.commit_article_git_changes(
-                    article_id, str(payload.get("message") or ""),
-                    description=str(payload.get("description") or ""), actor=actor,
-                )
+            result = article_git.run_article_git_operation(
+                article_id, action, payload, actor=actor, notify_index=self.notify_index,
+            )
             return self.respond(request, 200, result)
         except GitAuthenticationRequired as exc:
             return self.respond(request, 409, {"error": str(exc), "code": "git_auth_required", "auth_challenge": exc.challenge})
@@ -381,7 +333,7 @@ class ArticlesHttp:
         try:
             user = self.session_actor(request) or ""
             self.require_resource(article_id, user)
-            self.require_write(article_id, user)
+            article_workspace.require_write(article_id, user)
             if action == "stop":
                 return self.respond(request, 200, article_build.stop_article_compile(article_id))
             payload = self.read_json(request)

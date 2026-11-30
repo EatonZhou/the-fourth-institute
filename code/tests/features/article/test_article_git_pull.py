@@ -327,3 +327,36 @@ def test_http_git_mutations_deny_viewer(monkeypatch, action):
     monkeypatch.setattr(article_git.permission_system, "allows_roles", lambda *args: False)
     status, result = ArticlesHttp(**deps).git(SimpleNamespace(), None, "ignored", {"article_id": "article_0123456789ab", "action": action})
     assert status == 403 and "协作权限" in result["error"]
+
+
+def test_checkout_mutations_notify_after_successful_git_operations(repo):
+    author, checkout = repo
+    article_id = "article_0123456789ab"
+    hints = []
+    payload = {}
+    deps = {name: Mock() for name in inspect.signature(ArticlesHttp).parameters}
+    deps.update(respond=lambda request, status, data: (status, data), session_actor=lambda _: "alice",
+                read_json=lambda _: payload, notify_index=lambda **hint: hints.append(hint))
+    http = ArticlesHttp(**deps)
+
+    def apply(action):
+        return http.git(SimpleNamespace(), None, "ignored", {"article_id": article_id, "action": action})
+
+    advance(author)
+    assert apply("fetch")[1]["status"]["behind"] == 1
+    assert (checkout / "main.tex").read_text() == "initial"
+    assert apply("pull")[0] == 200
+    assert (checkout / "main.tex").read_text() == "remote revision"
+    (checkout / "main.tex").write_text("uncommitted")
+    payload["paths"] = ["main.tex"]
+    assert apply("discard")[0] == 200
+    assert (checkout / "main.tex").read_text() == "remote revision"
+    payload.clear()
+    (checkout / "proof.tex").write_text("local")
+    git(checkout, "add", "proof.tex")
+    git(checkout, "commit", "-m", "local")
+    assert apply("push")[0] == 200
+    assert apply("sync")[0] == 200
+    assert git(checkout, "rev-parse", "HEAD") == git(author, "ls-remote", "origin", "refs/heads/main").split()[0]
+    assert apply("discard")[0] == 409
+    assert hints == [{"resource_id": article_id, "resource_type": "article", "kind": "updated"}] * 5

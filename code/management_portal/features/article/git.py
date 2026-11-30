@@ -6,6 +6,9 @@ from typing import Any, Iterable
 from management_portal.features.article import registry as article_registry; from management_portal import permission_system; from management_portal.resources.git import scoped_git as git_workspace_backend
 
 
+WORKSPACE_MUTATIONS = frozenset({"init", "stage", "commit", "pull", "fetch", "push", "sync", "branch", "discard"})
+
+
 def require_git_write(article_id: str, actor: str) -> None:
     if not permission_system.allows_roles(actor, [("@contributor", article_id)]):
         raise PermissionError("需要当前 Article 的协作权限才能修改源代码仓库。")
@@ -42,8 +45,33 @@ def article_git_diff(
     return git_workspace_backend.scoped_git_diff(article_root, path, staged=staged, full_context=True)
 
 
-def run_article_git_operation(article_id: str, operation: str, payload: dict[str, Any], *, actor: str) -> dict[str, Any]:
-    require_git_write(article_id, actor)
+def run_article_git_operation(
+    article_id: str, operation: str, payload: dict[str, Any], *, actor: str, notify_index=None,
+) -> dict[str, Any]:
+    if operation == "pull":
+        result = pull_article_git(
+            article_id, actor=actor, credential=payload.get("credential"), remember=bool(payload.get("remember", False)),
+        )
+    else:
+        require_git_write(article_id, actor)
+        if operation == "init":
+            return initialize_article_git(article_id)
+        if operation == "stage":
+            paths = payload.get("paths") or []
+            if not isinstance(paths, list):
+                raise ValueError("paths must be a list")
+            return stage_article_git_paths(article_id, [str(path) for path in paths], staged=bool(payload.get("staged", True)))
+        if operation == "commit":
+            return commit_article_git_changes(
+                article_id, str(payload.get("message") or ""), description=str(payload.get("description") or ""), actor=actor,
+            )
+        result = _change_checkout(article_id, operation, payload, actor)
+    if notify_index is not None:
+        notify_index(resource_id=article_id, resource_type="article", kind="updated")
+    return result
+
+
+def _change_checkout(article_id: str, operation: str, payload: dict[str, Any], actor: str) -> dict[str, Any]:
     _record, _root_item, root = article_registry._article_source_context(article_id)
     if operation in {"fetch", "push", "sync"}:
         return git_workspace_backend.sync_scoped_git_workspace(
