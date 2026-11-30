@@ -60,7 +60,7 @@ class PARPermissions:
 
     # -- the active scheme -------------------------------------------------------------
 
-    def _load(self, active: tuple[str, int] | None = None) -> tuple[CompiledScheme, Engine, Instance]:
+    def _load(self, active: tuple[str, int] | None = None, *, connection=None) -> tuple[CompiledScheme, Engine, Instance]:
         """The active scheme, its engine and instance; ``active`` is ``(scheme_id, rules version)`` as a decision read it."""
         with self._lock:
             if self._loaded is not None and (active is None or self._loaded[0] == active):
@@ -69,9 +69,9 @@ class PARPermissions:
                 scheme_id = self.schemes.active()
                 active = (scheme_id, self.schemes.version(scheme_id))
             try:
-                scheme = self.schemes.compiled(active[0])
+                scheme = self.schemes.compiled(active[0], connection)
             except SchemeNotFound:
-                scheme = self.schemes.compiled(DEFAULT_SCHEME)
+                scheme = self.schemes.compiled(DEFAULT_SCHEME, connection)
             # Rules a release changed keep working on the saved instance until it is generated again.
             store = self.store.scoped(scheme.scheme_id)
             represent = represents

@@ -14,39 +14,6 @@
     "syncFavoriteButtons", "updateChatComposerState", "writeUiState",
   ]);
 
-  // One atomic snapshot per authenticated principal. Storage failure only
-  // disables persistence, it never prevents a cold catalog from opening.
-  function catalogStore(principal, snapshot, previousRevision) {
-    return new Promise(resolve => {
-      let open;
-      try {
-        const namespace = window.__PORTAL_SITE__?.storage_namespace || "portal";
-        open = indexedDB.open(namespace + ".paper-catalog.v1", 1);
-      } catch { resolve(null); return; }
-      open.onupgradeneeded = () => open.result.createObjectStore("catalogs");
-      open.onerror = open.onblocked = () => resolve(null);
-      open.onsuccess = () => {
-        const db = open.result;
-        try {
-          const tx = db.transaction("catalogs", snapshot ? "readwrite" : "readonly");
-          const store = tx.objectStore("catalogs");
-          const op = store.get(principal);
-          if (snapshot) op.onsuccess = () => {
-            // Another tab may already have refreshed the snapshot we started from.
-            if (op.result?.revision === previousRevision) store.put(snapshot, principal);
-          };
-          tx.oncomplete = () => { db.close(); resolve(op.result || null); };
-          tx.onerror = tx.onabort = () => { db.close(); resolve(null); };
-        } catch { db.close(); resolve(null); }
-      };
-    });
-  }
-
-  function catalogPayload(snapshot) {
-    const {order, metadata} = snapshot.blocks;
-    return {...metadata, papers: order.map(id => snapshot.blocks[id.slice(6, 8)][id])};
-  }
-
   function createLibrary(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalPaperLibrary is missing: ${missing.join(", ")}`);
@@ -142,7 +109,7 @@
           .filter(Boolean)
           .slice(0, 120);
       }
-      return (state.library?.papers || []).map(paper => String(paper.id || "").trim()).filter(Boolean).slice(0, 120);
+      return (state.library?.papers || []).slice(0, 120).map(paper => String(paper.id || "").trim()).filter(Boolean);
     }
 
     function collectionItems() {
@@ -164,22 +131,7 @@
       return state.library?.summary?.visible_count ?? collectionPaperIds().length;
     }
 
-    async function syncCatalog(principal, cached) {
-      const result = await paperApi.request("/paper/api/library/sync", {method: "POST",
-        body: {principal, revision: cached?.revision, hashes: cached?.hashes}});
-      if (principal !== state.principalId) return null;
-      if (cached && result.revision === cached.revision) return cached;
-      const blocks = {};
-      for (const key of Object.keys(result.hashes)) {
-        blocks[key] = result.blocks[key] ?? cached?.blocks[key];
-      }
-      const snapshot = {revision: result.revision, hashes: result.hashes, blocks};
-      await catalogStore(principal, snapshot, cached?.revision);
-      return snapshot;
-    }
-
-    async function loadLibrary({ keepDetail = true, hydrateDetail = true, startup = false,
-                                 catalog = null } = {}) {
+    async function loadLibrary({ keepDetail = true, hydrateDetail = true, startup = false } = {}) {
       const requestSeq = ++state.libraryRequestSeq;
       const favoriteRevision = state.favoriteRevision;
       const faceBefore = state.leftFace;
@@ -207,25 +159,51 @@
       const requestedHistory = new URLSearchParams(initialQuery.split('?')[1] || '');
       try {
         const principal = state.principalId;
-        if (catalog) {
-          firstPayload = catalogPayload(catalog);
-        } else if (startup && principal && initialQuery === "/paper/api/library?compact=1&preview_limit=100") {
-          const cached = await catalogStore(principal);
-          if (principal !== state.principalId || requestSeq !== state.libraryRequestSeq) return null;
-          if (cached) {
-            firstPayload = catalogPayload(cached);
-            void syncCatalog(principal, cached).then(updated => {
-              if (!updated || updated === cached || requestSeq !== state.libraryRequestSeq
-                  || principal !== state.principalId || libraryQuery() !== initialQuery
-                  || !state.paperHomeReady || state.paperListScope !== "library"
-                  || state.libraryRenderLimit > 100 || state.libraryPageLoading) return;
-              state.paperOverview = updated.blocks.metadata.summary;
-              return loadLibrary({keepDetail: true, hydrateDetail: false, catalog: updated});
-            }).catch(() => { /* Keep the last complete catalog on a failed background read. */ });
-          } else {
-            const snapshot = await syncCatalog(principal, null);
-            if (!snapshot) return null;
-            firstPayload = catalogPayload(snapshot);
+        if (startup && initialQuery === "/paper/api/library?compact=1&preview_limit=100") {
+          if (!principal) throw new Error(window.PortalI18n.t("请刷新页面以重新确认登录身份。"));
+          const cache = await window.PortalPaperCatalogCache.open(principal);
+          const syncPage = async () => {
+            const response = await paperApi.request("/paper/api/library/sync", {method: "POST",
+              body: {principal, cursor: cache.cursor}});
+            if (principal !== state.principalId) return null;
+            await cache.advance(response);
+            return response;
+          };
+          try {
+            if (!cache.cursor) {
+              const page = await syncPage();
+              if (!page) { cache.close(); return null; }
+              if (!page.more) cache.close();
+              else void refresh();
+            } else {
+              void refresh();
+            }
+            firstPayload = cache.payload;
+          } catch (error) { cache.close(); throw error; }
+
+          async function refresh() {
+            let changed = false;
+            try {
+              let page;
+              do {
+                page = await syncPage();
+                if (!page) return;
+                changed ||= page.reset || page.upserts.length > 0 || page.removed.length > 0
+                  || !!(page.favorite_added || page.favorite_removed);
+              } while (page.more && principal === state.principalId);
+            } catch { /* A retry resumes after the last committed page. */ }
+            finally { cache.close(); }
+            if (!changed || requestSeq !== state.libraryRequestSeq || principal !== state.principalId
+                || libraryQuery() !== initialQuery) return;
+            if (state.paperListScope !== "library" || state.leftFace !== "library") return;
+            state.library = cache.payload;
+            if (state.paperHome) state.paperOverview = cache.payload.summary;
+            if (favoriteRevision === state.favoriteRevision && !state.favoritePending.size) {
+              state.favoriteIds = new Set(cache.payload.favorite_ids);
+            }
+            renderFilters();
+            renderTree();
+            if (isCollectionMode()) renderWorkspace();
           }
         } else {
           firstPayload = await paperApi.request(initialQuery);
@@ -330,6 +308,11 @@
     async function loadMoreLibrary() {
       if (state.libraryPageLoading || !state.library?.papers) return;
       const offset = state.libraryRenderLimit;
+      if (state.library.indexedFolders) {
+        state.libraryRenderLimit = Math.min(offset + 100, state.library.papers.length);
+        renderWorkspace();
+        return;
+      }
       const expected = state.library.papers.slice(offset, offset + 100);
       if (!expected.length) return;
       const requestSeq = state.libraryRequestSeq;

@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import threading
 import time
-from uuid import uuid4
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -139,6 +138,9 @@ def install_index_schema() -> None:
                 (RESOURCE_INDEX_STORE_SCHEMA,),
             )
 
+        from management_portal.resource_index_paper_changes import DDL as paper_change_schema
+        connection.executescript(paper_change_schema)
+
 
 class IndexStore:
     """Thread-safe projection store with atomic per-adapter publication."""
@@ -154,7 +156,6 @@ class IndexStore:
         self._adapter_ids: dict[str, set[str]] = {}
         self._adapter_status: dict[str, dict[str, Any]] = {}
         self._index_updated_at = ""
-        self._paper_generation = uuid4().hex
         self._change_generation = 0
         # A committed one-resource projection must survive scans which began
         # before that commit, even when their snapshot is published later.
@@ -621,8 +622,6 @@ class IndexStore:
             self._type_ids.setdefault(record["resource_type"], {})[resource_id] = None
         for resource_id in effective_deletes:
             self._records.pop(resource_id, None)
-        if any(record["resource_type"] == "paper" for record in validated.values()):
-            self._paper_generation = uuid4().hex
         self._records.update(validated)
         self._index_updated_at = now
 
@@ -875,15 +874,9 @@ class IndexStore:
         The full-library aggregate/search contract remains in the regular query.
         This entry only implements exact year/analysis and explicit ID selection.
         """
-        if options == {"catalog_revision": True}:
-            from management_portal.resources.access import ResourceAccessPolicy
-
-            with self._lock:
-                ids = list(self._type_ids.get("paper", ()))
-                generation = self._paper_generation
-            visible = (ResourceAccessPolicy().readable_ids(ids, actor=actor)
-                       if "paper" in self.resource_types.enabled_types() else set())
-            return {"generation": generation, "ids": sorted(visible)}
+        if options.get("catalog_changes") is True and set(options) <= {"catalog_changes", "cursor"}:
+            from management_portal.resource_index_paper_changes import page
+            return page(self, actor, options.get("cursor"))
         if set(options) - {"year", "analysis", "ids"}:
             raise ValueError("unsupported paper row filter")
         if "paper" not in self.resource_types.enabled_types():

@@ -66,6 +66,30 @@ CREATE TABLE IF NOT EXISTS curated_venues (
     position BIGSERIAL NOT NULL,
     venue JSONB NOT NULL CHECK (venue->>'dblp_conf_key' = dblp_conf_key)
 );
+CREATE TABLE IF NOT EXISTS review_catalog_clock (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK(singleton), revision BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS review_catalog_changes (
+    paper_id TEXT PRIMARY KEY, revision BIGINT NOT NULL UNIQUE
+);
+CREATE OR REPLACE FUNCTION track_catalog_review() RETURNS trigger LANGUAGE plpgsql
+SET search_path FROM CURRENT AS $$
+DECLARE target TEXT; tick BIGINT;
+BEGIN
+    IF TG_OP = 'UPDATE' AND NEW.paper_id IS NOT DISTINCT FROM OLD.paper_id THEN RETURN NULL; END IF;
+    FOR target IN SELECT DISTINCT id FROM unnest(ARRAY[
+        CASE WHEN TG_OP <> 'INSERT' THEN OLD.paper_id END,
+        CASE WHEN TG_OP <> 'DELETE' THEN NEW.paper_id END]) AS t(id) WHERE id IS NOT NULL
+    LOOP
+        INSERT INTO review_catalog_clock VALUES(TRUE,1) ON CONFLICT(singleton)
+            DO UPDATE SET revision=review_catalog_clock.revision+1 RETURNING revision INTO tick;
+        INSERT INTO review_catalog_changes VALUES(target,tick) ON CONFLICT(paper_id)
+            DO UPDATE SET revision=EXCLUDED.revision;
+    END LOOP;
+    RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER track_catalog_review AFTER INSERT OR UPDATE OF paper_id OR DELETE ON reviews
+    FOR EACH ROW EXECUTE FUNCTION track_catalog_review();
 """
 
 
@@ -195,6 +219,30 @@ def count_for_papers(kind, *, paper_ids):
             f"SELECT count(*) AS count FROM {kind} WHERE paper_id=ANY(%s)", (ids,),
         ).fetchone()
         return int(row["count"])
+
+
+def catalog_review_changes(after, limit):
+    with database().read() as connection:
+        if after is None:
+            clock = connection.execute("SELECT revision FROM review_catalog_clock WHERE singleton").fetchone()
+            return (clock[0] if clock else 0), [], False
+        rows = connection.execute(
+            "SELECT paper_id,revision FROM review_catalog_changes WHERE revision>%s ORDER BY revision LIMIT %s",
+            (after, limit + 1),
+        ).fetchall()
+    page = rows[:limit]
+    return (page[-1]["revision"] if page else after), [row["paper_id"] for row in page], len(rows) > limit
+
+
+def catalog_review_counts(paper_ids):
+    if not paper_ids:
+        return {}
+    with database().read() as connection:
+        rows = connection.execute(
+            "SELECT paper_id,count(*) AS count FROM reviews WHERE paper_id=ANY(%s) GROUP BY paper_id",
+            (list(paper_ids),),
+        ).fetchall()
+    return {row["paper_id"]: row["count"] for row in rows}
 
 
 def append(kind, record):

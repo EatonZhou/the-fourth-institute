@@ -119,6 +119,22 @@ def mode() -> str:
     return configured_mode()
 
 
+def install_storage() -> None:
+    """Install the permission owner's schema before serving requests."""
+    from .engine.store import Store
+    from .paper_catalog import DDL
+
+    Store(extra_ddl=(("paper_catalog", DDL),)).install()
+
+
+def paper_catalog_access(actor: str, cursor: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Return the next permission cursor and Paper IDs to recheck with the normal read policy."""
+    from .paper_catalog import page
+
+    current_mode = mode()
+    return page(actor, cursor, active() if current_mode == PAR and _signed_in(actor) else None, current_mode)
+
+
 def forget_implementation() -> None:
     """Load the PAR implementation afresh at the next question (tests, process store resets)."""
     global _IMPLEMENTATION

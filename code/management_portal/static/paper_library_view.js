@@ -86,7 +86,7 @@
           });
         return;
       }
-      const papersByFolder = paperTreePapersByFolder(options?.papers);
+      const papersByFolder = !options && state.library?.indexedFolders ? new Map() : paperTreePapersByFolder(options?.papers);
       const paperLeafHtml = paper => window.PortalI18n.html`
           <div class="paperLeaf">
             <button class="folderLine ${!isCollectionMode() && paper.id === state.selectedId ? "selected" : ""}" type="button" data-paper-id="${esc(paper.id)}">

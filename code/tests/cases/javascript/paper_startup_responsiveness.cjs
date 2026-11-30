@@ -34,7 +34,7 @@ const server = http.createServer((req, res) => {
     res.statusCode=404;return res.end();
   }
   let data = {};
-  if (url.pathname.endsWith('/me')) data={username:'fixture',user:{username:'fixture'},authenticated:true,principal_id:'fixture'};
+  if (url.pathname.endsWith('/me')) data={username:'fixture',user:{username:'fixture'},authenticated:true,principal:{kind:'user',id:'fixture'}};
   if (url.pathname.endsWith('/papers/detail')) data={paper,loaded_sections:['base']};
   if (url.pathname.endsWith('/semantic-searches')) data={searches:[]};
   if (url.pathname.endsWith('/collector-jobs')) data={jobs:[]};
@@ -52,11 +52,11 @@ const server = http.createServer((req, res) => {
       const requests=[];page.on('request',request=>{if(!request.url().includes('/static/'))requests.push(new URL(request.url()).pathname+new URL(request.url()).search);});
       let releaseCatalog, releaseAnalysis, catalogRequested=false, analysisRequested=false;
       const catalogGate=new Promise(resolve=>releaseCatalog=resolve), analysisGate=new Promise(resolve=>releaseAnalysis=resolve);
-      await page.route('**/paper/api/library?*',async route=>{
+      await page.route('**/paper/api/library/sync',async route=>{
         catalogRequested=true;await catalogGate;
         await route.fulfill({status:catalogFails?503:200,contentType:'application/json',body:JSON.stringify(catalogFails
           ? {error:'Catalog temporarily unavailable'}
-          : {papers:[paper],favorite_ids:[],filters:{years:[],venues:[],tags:[],projects:[]},folders:[],summary:{paper_count:1,visible_count:1,analysis_count:0,review_count:0}})});
+          : {upserts:[paper],removed:[],favorite_ids:[],cursor:{page:1},reset:true,more:false})});
       });
       await page.route('**/paper/api/papers/detail?*',async route=>{
         const url=new URL(route.request().url());
@@ -87,5 +87,45 @@ const server = http.createServer((req, res) => {
         throw error;
       } finally {releaseCatalog();releaseAnalysis();await page.close();}
     }
+    const page = await browser.newPage();
+    let actor = "alice", revision = 1, gate = Promise.resolve(), unlock = () => {};
+    const cursors = [];
+    await page.route("**/api/me", r => r.fulfill({json:{username:actor, principal:{id:actor}}}));
+    await page.route("**/paper/api/library?*", () => { throw new Error("unexpected full catalog request"); });
+    await page.route("**/paper/api/library/sync", async route => {
+      const request = route.request().postDataJSON();
+      assert.equal(request.principal, actor);
+      cursors.push(request.cursor);
+      await gate;
+      const row = {...paper, title: actor + "-" + revision, has_pdf: false, review_count: 1};
+      const reset = !request.cursor;
+      await route.fulfill({json:{cursor:{revision}, reset, more:false, removed:[],
+        upserts:request.cursor?.revision === revision ? [] : [row], ...(reset ? {favorite_ids:[]} : {})}});
+    });
+    await page.addInitScript(() => {
+      window.catalogRowWrites = 0;
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name === "rows") window.catalogRowWrites++;
+        return put.apply(this, args);
+      };
+    });
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/paper`);
+      await page.getByText("alice-1", {exact:true}).first().waitFor();
+      revision++;
+      gate = new Promise(resolve => {unlock = resolve;});
+      await page.reload({waitUntil:"domcontentloaded"});
+      await page.getByText("alice-1", {exact:true}).first().waitFor();
+      assert.equal(await page.evaluate(() => catalogRowWrites), 0);
+      unlock();
+      await page.getByText("alice-2", {exact:true}).first().waitFor();
+      assert.equal(await page.evaluate(() => catalogRowWrites), 1);
+      actor = "bob";
+      await page.reload();
+      await page.getByText("bob-2", {exact:true}).first().waitFor();
+      assert.deepEqual(cursors, [null,{revision:1},null]);
+      console.log("PASS cached startup, one-row background patch, account isolation");
+    } finally {unlock();await page.close();}
   } finally {await browser.close();server.closeAllConnections();server.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -37,5 +37,5 @@ def install_resource_storage(*, install_permissions=True):
     from management_portal.workbench_projections.store import Store as WorkbenchStore
     WorkbenchStore().install()
     if install_permissions:
-        from management_portal.permission_system.engine.store import Store
-        Store().install()
+        from management_portal.permission_system import install_storage
+        install_storage()
