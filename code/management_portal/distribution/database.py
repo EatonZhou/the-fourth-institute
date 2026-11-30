@@ -29,7 +29,7 @@ from management_portal.society_service.lineage.release_snapshot import STRUCTURE
 from . import archive_sql
 from .sanitize import scrub
 
-SCHEMAS = ("lineage", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "article", "portal_notice", "instruction_receipts")
+SCHEMAS = ("lineage", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "execution_account_usage", "article", "portal_notice", "instruction_receipts")
 STRUCTURE = frozenset(STRUCTURE_COLUMNS)
 NEVER_ROWS = {"resident_resource_projection_outbox", "instruction_executions", "instruction_retry_guards",
               "worker_lease", "resident_workspace_transfers", "resident_lifecycle_operations", "effect_recovery_cleanup"}
@@ -37,6 +37,12 @@ METADATA = {"lineage_meta", "agent_store_meta", "registry_meta"}
 
 
 def _private_runtime_fact(schema, table, row):
+    # The two writer addresses share private monitor rows; the transition
+    # ledger is target-local. Export their DDL, never live or frozen rows.
+    if schema == 'execution_account_usage' or (
+        schema == 'execution_accounts' and table in {'accounts', 'daily_usage', 'account_usage_partition_state'}
+    ):
+        return True
     from management_common.feature_contributions import contributions
     if any(exclude(schema,table,row) for _,exclude in contributions('distribution.exclude_row')):
         return True
