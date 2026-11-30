@@ -9,6 +9,8 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import zipfile
+from shutil import copytree
 
 import pytest
 
@@ -32,9 +34,27 @@ def run_web_scenario(examples):
                        if not k.startswith(('PORTAL_', 'TFI_', 'PG'))}
         environment.update({k: v for k, v in os.environ.items() if k.startswith('PORTAL_TEST_POSTGRES_')})
         environment.update(TMPDIR=str(root / 'tmp'), PYTHONDONTWRITEBYTECODE='1')
+        from tests.support.engineering_bundle_test_support import build_bundle
+        from scripts.desktop_package import bundle_engineering
+        from scripts.tfi_release_install import digest, validate_engineering
+
+        engineering = build_bundle(root, include_examples=examples == 'include')
+        archive = root / 'engineering.zip'
+        bundle_engineering(engineering, archive)
+        unpacked = root / 'bundle'
+        with zipfile.ZipFile(archive) as bundle:
+            assert bundle.testzip() is None
+            bundle.extractall(unpacked)
+        manifest_path = unpacked / 'manifest.json'
+        manifest, _ = validate_engineering(manifest_path)
+        installed = root / 'installed/code'
+        copytree(unpacked / manifest['code']['path'], installed)
+        dependencies = Path(__file__).resolve().parents[4] / 'dependencies'
+        (installed.parent / 'dependencies').symlink_to(dependencies.resolve(strict=True), target_is_directory=True)
+        print(f'engineering archive sha256={digest(archive)}', flush=True)
         result = subprocess.run([sys.executable, '-m', 'tests.fixtures.minimal_seed_web',
-                                 str(root), examples],
-                                cwd=Path(__file__).resolve().parents[3], env=environment,
+                                 str(root), examples, str(manifest_path)],
+                                cwd=installed, env=environment,
                                 capture_output=True, text=True, timeout=240)
         assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-18000:]
         print(result.stdout)

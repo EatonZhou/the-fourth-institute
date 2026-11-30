@@ -35,7 +35,11 @@ def test_copied_execution_owner_respects_omission_and_local_switches(tmp_path, i
     exec(compile(target.read_text(), str(target), 'exec'), namespace)
     with psycopg.connect(configuration().database_url, autocommit=True, row_factory=dict_row) as connection:
         try:
-            settings = namespace['ExecutionSettings'](_TargetDatabase(connection, 'distribution_execution_test'))
+            owner = namespace['ExecutionSettings']
+            database = _TargetDatabase(connection, 'distribution_execution_test')
+            with database.transaction() as target:
+                owner.install_tables(target)
+            settings = owner(database)
             # Permission code and its native switch survive every optional slice.
             assert settings.permission_system_enabled() is True
             settings.update_permission_system(False)

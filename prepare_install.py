@@ -33,7 +33,7 @@ def prepare(repo, *, target_platforms=None, include_examples=True):
         raise ValueError('Unsupported instance seed')
     manifest = specification['engineering']
     if target_platforms is not None:
-        from management_common.distribution_targets import resolve_targets
+        from management_common.distribution.targets import resolve_targets
         manifest.update(resolve_targets({'target_platforms': target_platforms}, manifest.get('features', [])))
     for name, relative in manifest['files'].items():
         if Path(relative).parts != ('data', name):

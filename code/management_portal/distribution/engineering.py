@@ -168,16 +168,25 @@ def execution_feature_slice(code, enabled):
     methods = {node.name: node for node in owner.body if isinstance(node, ast.FunctionDef)}
     for feature in sorted(omitted):
         field = feature + '_enabled'
-        # Change only this owner's defaults, never arbitrary TRUE literals.
-        for node in ast.walk(methods['__init__']):
-            if feature == 'model_request_timing' and isinstance(node, ast.Constant) and isinstance(node.value, str) and 'INSERT INTO service_settings(singleton, provider_timing_proxy_enabled)' in node.value:
-                if 'VALUES (1, TRUE)' not in node.value:
-                    raise ValueError('Execution timing default changed; review distribution adapter')
-                node.value = node.value.replace('VALUES (1, TRUE)', 'VALUES (1, FALSE)')
-            if feature == 'harness_recording' and isinstance(node, ast.Dict):
-                for index, key in enumerate(node.keys):
-                    if isinstance(key, ast.Constant) and key.value == field:
-                        node.values[index] = ast.Constant('BOOLEAN NOT NULL DEFAULT FALSE')
+        # Rewrite the actual installer SQL, not the constructor. Refuse to
+        # emit an engineering tree if the owner's SQL no longer matches.
+        before, after = {
+            'model_request_timing': ('VALUES (1, TRUE)', 'VALUES (1, FALSE)'),
+            'harness_recording': (
+                'harness_recording_enabled BOOLEAN NOT NULL DEFAULT TRUE',
+                'harness_recording_enabled BOOLEAN NOT NULL DEFAULT FALSE',
+            ),
+        }[feature]
+        installer_sql = [
+            node for node in ast.walk(methods['install_tables'])
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+            and before in node.value
+            and (feature != 'model_request_timing' or
+                 'INSERT INTO service_settings(singleton, provider_timing_proxy_enabled)' in node.value)
+        ]
+        if len(installer_sql) != 1 or installer_sql[0].value.count(before) != 1:
+            raise ValueError('Execution default changed; review distribution adapter: ' + feature)
+        installer_sql[0].value = installer_sql[0].value.replace(before, after)
         for node in ast.walk(methods['get']):
             if isinstance(node, ast.Dict):
                 for index, key in enumerate(node.keys):

@@ -6,7 +6,7 @@ import sys
 import zipfile
 import pytest
 from management_common import instance_seed
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 
 @pytest.fixture
 def source(tmp_path):
@@ -85,11 +85,10 @@ def test_installer_initializes_seed_before_freeze(monkeypatch, tmp_path):
     assert calls == ['initialize-seed', 'verify-frozen', 'initialize']
 
 def test_real_engineering_package_and_integrity(tmp_path):
-    sys.path.insert(0, str(REPO))
-    from prepare_install import prepare
+    from tests.support.engineering_bundle_test_support import build_bundle
     from scripts.desktop_package import bundle_engineering
     from scripts.tfi_release_install import validate_engineering
-    bundle = prepare(REPO, target_platforms=['linux'], include_examples=False)
+    bundle = build_bundle(tmp_path, include_examples=False, target_platforms=['linux'])
     manifest, _ = validate_engineering(bundle / 'manifest.json')
     assert len(manifest['minimal_seed']['projects']) == 1
     archive = tmp_path / 'release.zip'
@@ -116,7 +115,8 @@ def test_publication_uses_git_snapshot_and_blocks_tracked_exports(source, tmp_pa
     # Only the build owner and its pure target catalog are needed by the seed.
     common = source / 'code/management_common'
     common.mkdir()
-    for name in ('instance_seed.py', 'distribution_targets.py'):
+    (common / 'distribution').mkdir()
+    for name in ('instance_seed.py', 'distribution/targets.py'):
         shutil.copyfile(REPO / 'code/management_common' / name, common / name)
     def git(*args):
         return subprocess.check_output(['git', *args], cwd=source).decode().strip()

@@ -230,33 +230,23 @@ def exercise_browser(client, root, source, request):
             browser.close()
 
 
-def exercise(root, include_examples, *, browser_only=False):
+def exercise(root, include_examples, engineering, *, browser_only=False):
     from tests.core.management_common.postgres_test_database import start_disposable_cluster
     # No inherited service addresses or execution credentials reach any child.
     dsn = start_disposable_cluster()
     configure(root, dsn)
     from tests.support.instance_test_support import write_instance
-    from management_common import instance_seed
     from management_common.instance.manifest import load
-    from scripts.tfi_seed_selection import plan
-    from scripts.tfi_release_install import copy_area_content, directory_replacements
-    from management_portal.distribution.seed_initialization import initialize
-    from scripts.tfi_release_initialization import verify_frozen, initialize as initialize_features
-    repository = Path(__file__).resolve().parents[4]
-    seed = instance_seed.build(repository, root / 'seed')
-    manifest, sql, excluded = plan(seed, json.loads((seed / 'manifest.json').read_text())['engineering'],
-                                   include_examples=include_examples)
-    assert sql is None
-    for relative in excluded:
-        import shutil
-        shutil.rmtree(seed / relative)
-    manifest['inventory'] = instance_seed.inventory(seed)
-    engineering = root / 'engineering.json'
-    engineering.write_text(json.dumps(manifest))
+    from scripts.tfi_release_install import (
+        copy_area_content, digest, directory_replacements, initialize_features, validate_engineering, write_secret,
+    )
+
+    manifest, bundle = validate_engineering(engineering)
+    assert manifest['include_examples'] is include_examples
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
-    write_instance(root / 'instance')
+    write_instance(root / 'instance', code=root / 'installed/code')
     document_path = root / 'instance/instance.json'
     document = json.loads(document_path.read_text())
     document['seed_version'] = manifest['run_id']
@@ -264,13 +254,19 @@ def exercise(root, include_examples, *, browser_only=False):
     document['deployments']['release']['web_port'] = port
     document_path.write_text(json.dumps(document))
     instance = load()
-    copy_area_content(manifest, seed, instance, directory_replacements(manifest, instance.code_root()))
+    copy_area_content(manifest, bundle, instance, directory_replacements(manifest, instance.code_root()))
+    (instance.directory('runtime') / 'tmp').mkdir(parents=True, exist_ok=True)
+    write_secret(instance.directory('secrets') / 'postgres.env', 'PORTAL_DATABASE_URL=' + dsn + '\n')
     import psycopg
     with psycopg.connect(dsn) as connection:
-        connection.execute((seed / manifest['database']['path']).read_text())
-    initialize(manifest, instance)
-    assert verify_frozen()['passed']
-    assert initialize_features(engineering)['work_dispatched'] is False
+        connection.execute((bundle / manifest['database']['path']).read_text())
+    init = initialize_features(instance, engineering, manifest)
+    assert init['work_dispatched'] is False
+    print(json.dumps({'engineering_sha256': digest(engineering),
+                      'code_sha256': manifest['code']['sha256'],
+                      'imported_database_sha256': manifest['database']['sha256'],
+                      'installed_owner_sequence': ['initialize-seed', 'verify-frozen', 'initialize']},
+                     ensure_ascii=False), flush=True)
     from management_portal.resources import get_resource_service
     from management_common.postgres.database import close_all_database_pools
     import atexit
@@ -485,7 +481,8 @@ def main():
     if sys.argv[1] == 'serve':
         serve(Path(sys.argv[2]), int(sys.argv[3]))
     else:
-        exercise(Path(sys.argv[1]), sys.argv[2] == 'include', browser_only=sys.argv[2] == 'browser')
+        exercise(Path(sys.argv[1]), sys.argv[2] == 'include', Path(sys.argv[3]),
+                 browser_only=sys.argv[2] == 'browser')
 
 
 if __name__ == '__main__':
