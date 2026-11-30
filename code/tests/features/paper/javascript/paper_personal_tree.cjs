@@ -17,6 +17,7 @@ const {chromium,firefox}=require("../../../../management_portal/features/test_fr
    calls.push(url);
    if(state.principalId==='B')throw Error('synthetic denied');
    const params=new URL(url,'http://localhost').searchParams;
+   if(url.startsWith('/paper/api/archive-tree?'))return {folders:[],placements:{}};
    if(url.startsWith('/paper/api/archives')){
      if(opts){archives.set(opts.body.name,new Set());return {name:opts.body.name};}
      return {archives:[...archives].map(([name,ids])=>({name,saved:ids.has(params.get('paper_id'))}))};
@@ -70,6 +71,7 @@ const {chromium,firefox}=require("../../../../management_portal/features/test_fr
  assert(await page.evaluate(()=>reader===document.querySelector('#reader')&&opens.length===0&&document.querySelector('#chat').textContent==='UNCHANGED CHAT'));
  assert.equal(await page.locator('[data-layout]').count(),0);
  assert.equal(await page.locator('[data-paper-tree-toggle] strong').first().textContent(),'CoRL');
+ await page.locator('[data-view=favorites]').click();
  page.once('dialog',dialog=>dialog.accept('Robotics'));
  await page.locator('[data-new-archive]').click();
  await page.waitForFunction(()=>document.querySelector('[data-archive]').value==='Robotics');
