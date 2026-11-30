@@ -1,0 +1,12 @@
+{
+  "groups": {
+    "shared:native-views": {
+      "files": [
+        "management_portal/features/wall/templates/wall.html"
+      ],
+      "entries": [
+        "wall_native_entry.mjs"
+      ]
+    }
+  }
+}

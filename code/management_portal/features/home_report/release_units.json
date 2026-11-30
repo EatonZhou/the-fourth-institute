@@ -1,0 +1,11 @@
+{
+  "groups": {
+    "shared:home": {
+      "files": [
+        "management_portal/features/home_report/feature.py",
+        "management_portal/features/home_report/static/home_explanation_authoring.md",
+        "management_portal/features/home_report/static/home_report.js"
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "groups": {
+    "paper-reader": {
+      "files": [
+        "management_portal/features/paper/templates/paper.html",
+        "management_portal/static/paper_pdfjs_viewer.css",
+        "management_portal/features/paper/static/paper_fullscreen_reader.js",
+        "management_portal/features/paper/static/paper_reader_http_transport.js"
+      ]
+    }
+  }
+}

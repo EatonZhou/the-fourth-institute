@@ -1,0 +1,111 @@
+{
+  "groups": {
+    "shared:home": {
+      "files": [
+        "management_portal/web/templates/index.html",
+        "management_portal/static/frontier.js",
+        "management_portal/static/home_daily_news.js",
+        "management_portal/static/home_status_markup.js",
+        "management_portal/static/portal_display_protocol.js",
+        "management_portal/static/portal_feature_modules.js",
+        "management_portal/static/portal_file_preview.css",
+        "management_portal/static/portal_file_preview.js",
+        "management_portal/static/portal_preview_renderers.js",
+        "management_portal/static/portal_preview_runtime.js",
+        "management_portal/web/frontend_assets.py",
+        "management_portal/web/http_portal_pages.py",
+        "management_portal/web/http_static_files.py"
+      ]
+    },
+    "lineage": {
+      "files": [
+        "management_portal/web/templates/lineage.html",
+        "management_portal/web/templates/hatg-panel.html",
+        "management_portal/static/hatg_panel.js",
+        "management_portal/static/lineage_workbench.mjs",
+        "management_portal/static/portal_nav.js",
+        "management_portal/static/portal_resident_menu_host.mjs",
+        "management_portal/static/portal_scope_menu.mjs",
+        "management_portal/static/portal_lineage_catalogs.js",
+        "management_portal/static/lineage_primitive_definitions.json",
+        "management_portal/static/lineage_workbench_watchboard.js",
+        "management_portal/static/portal_resident_menu.css"
+      ]
+    },
+    "frontier": {
+      "files": [
+        "management_portal/static/frontier.css",
+        "management_portal/static/frontier.js",
+        "management_portal/static/frontier_graph.js",
+        "management_portal/static/frontier_model.js",
+        "management_portal/static/frontier_template.js",
+        "management_portal/static/hatg_graph_view.js",
+        "management_portal/static/project_map.js",
+        "management_portal/web/templates/frontier.html"
+      ]
+    },
+    "login": {
+      "files": [
+        "management_portal/static/portal_foundation.mjs",
+        "management_portal/web/http_public_pages.py",
+        "management_portal/web/templates/forgot_password.html",
+        "management_portal/web/templates/login.html",
+        "management_portal/web/templates/login_verify.html",
+        "management_portal/web/templates/reset_password.html"
+      ]
+    },
+    "script-group-generator": {
+      "files": [
+        "management_portal/script_groups.json",
+        "management_portal/web/script_groups.py",
+        "scripts/build_portal_classic_scripts.py"
+      ]
+    },
+    "graph-editor": {
+      "entries": [
+        "hatg_panel.js",
+        "template_workshop_entry.js"
+      ]
+    },
+    "resident-menu": {
+      "entries": [
+        "portal_resident_menu_host.mjs",
+        "portal_chat_navigation.mjs"
+      ]
+    },
+    "detail-navigation": {
+      "entries": [
+        "portal_detail_navigation.mjs",
+        "principal_backpack.mjs",
+        "portal_scope_menu.mjs"
+      ]
+    },
+    "inbox": {
+      "entries": [
+        "portal_agent_inbox.mjs",
+        "portal_mailbox_alerts.mjs"
+      ]
+    }
+  },
+  "standalone_entries": [
+    "portal_resource_navigation.mjs",
+    "portal_permission_schemes.mjs"
+  ],
+  "public_entries": [
+    "portal_account_surface.mjs",
+    "portal_signed_in_shell.mjs",
+    "portal_detail_surface.mjs",
+    "portal_resident_avatar.mjs",
+    "portal_user_avatar.mjs",
+    "portal_code_editor.mjs",
+    "portal_resident_discovery_service.mjs"
+  ],
+  "stable_imports": [
+    "portal_foundation.mjs",
+    "portal_shell.mjs",
+    "portal_workbench.mjs",
+    "portal_workspace_surface.mjs",
+    "portal_chat_workspace.mjs",
+    "lineage_workbench_controller.mjs"
+  ]
+}

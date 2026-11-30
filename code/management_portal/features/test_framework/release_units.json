@@ -1,0 +1,12 @@
+{
+  "groups": {
+    "shared:native-views": {
+      "files": [
+        "management_portal/features/test_framework/page/test_native_view.html"
+      ],
+      "entries": [
+        "test_native_entry.mjs"
+      ]
+    }
+  }
+}
