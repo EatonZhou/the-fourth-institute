@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 55
+  number: 56
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:36Z"
+  updated_at: "2026-11-30T05:05:09Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -150,6 +150,8 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 
 这些状态只从数据库读取，不保留旧 JSON 文件的回退、双写或启动导入；数据不可读时明确报错，不会把损坏的数据当成空状态覆盖。以下由 Portal 写入的状态同样只保存在 PostgreSQL：模型接口登记与 Relay 调用项（`model_apis`）、Paper 评审、笔记、后台任务记录与精选会议（`paper`）、Telepus 联系人（`telepus.telegram_contacts`，表位于 Telegram 程序的 schema，由 Portal 独占写入）、Pulse 公开记录（`portal_pulse.publications`）和访问审计（`portal_identity.access_audit`）。Portal 进程之外读取这些表的守护进程（Claude Code、Kimi Code、Telegram 程序、Breakglass Worker）从 `portal-postgres.env` 取得数据库地址，只读查询。两步验证的加密密钥和登录会话的签名密钥保存在单独的受限文件中，不写入数据库。
 
+
+资源登记先验证领域约束，再比较规范化后的持久文档。相同的 JSONB 值沿用当前修订，保留集合修订和目录依赖投影。文档值发生变化时，文档和依赖投影在同一事务内提交。删除身份检查也适用于重复保存。
 
 ### 业务记录与绝对时间
 

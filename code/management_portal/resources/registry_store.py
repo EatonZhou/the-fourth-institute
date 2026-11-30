@@ -72,6 +72,7 @@ class RegistryWriter:
         self._collections = collections
         self._changed: set[str] = set()
         self._revisions: dict[str, int] = {}
+        self._unchanged_revisions: dict[str, int] = {}
         self._previous: dict[str, int] = {}
         # True once the writer's own transaction committed; a writer nested in
         # an enclosing transaction leaves the commit (or rollback) to it.
@@ -129,18 +130,34 @@ class RegistryWriter:
         return self._revisions[collection]
 
     def put(self, collection: str, document_id: str, document: Mapping[str, Any]) -> None:
+        """Persist a changed JSON value; repeated values leave revisions intact."""
         self._check(collection)
         if collection in COLLECTIONS:
             from management_common.directory.dependencies import prepare_write
             prepare_write(self._connection)
         from .deleted_identity_boundary import check_registry_write
         check_registry_write(self._connection, self._schema_name, collection, str(document_id), document)
+        encoded = _encode(document)
+        # The writer holds the collection lock, including for absent rows.
+        # Compare persisted JSONB semantics (not Python's True == 1) before
+        # allocating a revision or touching the directory dependency mirror.
+        unchanged = self._connection.execute(
+            f"SELECT c.revision FROM {self._schema}.registry_documents d "
+            f"JOIN {self._schema}.registry_collections c USING (collection) "
+            "WHERE collection=%s AND document_id=%s AND document_json=%s::jsonb",
+            (collection, str(document_id), encoded),
+        ).fetchone()
+        if unchanged is not None:
+            # Callers consume revisions after every accepted put. Keep this
+            # separate so a later changed put still allocates a fresh revision.
+            self._unchanged_revisions[collection] = int(unchanged["revision"])
+            return
         revision = self._next_revision(collection)
         self._connection.execute(
             f"INSERT INTO {self._schema}.registry_documents(collection, document_id, revision, document_json) "
             "VALUES (%s,%s,%s,%s) ON CONFLICT(collection, document_id) DO UPDATE "
             "SET revision=excluded.revision, document_json=excluded.document_json",
-            (collection, str(document_id), revision, _encode(document)),
+            (collection, str(document_id), revision, encoded),
         )
         self._changed.add(collection)
 
@@ -183,8 +200,8 @@ class RegistryWriter:
 
     @property
     def revisions(self) -> dict[str, int]:
-        """Collection revisions this transaction wrote."""
-        return dict(self._revisions)
+        """Collection revisions after accepted writes, including unchanged puts."""
+        return {**self._unchanged_revisions, **self._revisions}
 
     def advances(self, collection: str, cached_revision: int) -> int | None:
         """The revision a cache at ``cached_revision`` may move to after this
