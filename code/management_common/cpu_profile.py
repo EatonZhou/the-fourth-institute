@@ -56,6 +56,19 @@ def _cpu_ticks(native_id: int) -> int | None:
     return int(fields[11]) + int(fields[12])  # utime + stime
 
 
+def request_stacks() -> list[tuple[str, int]]:
+    """A bounded snapshot of active socket handlers, including those waiting off CPU."""
+    counts: collections.Counter[str] = collections.Counter()
+    for frame in sys._current_frames().values():
+        stack = traceback.StackSummary.extract(traceback.walk_stack(frame), lookup_lines=False)
+        if not any(entry.name == "process_request_thread" and entry.filename.endswith("socketserver.py")
+                   for entry in stack):
+            continue
+        portal = [_frame(entry) for entry in stack if _portal(entry)]
+        counts[" < ".join([_frame(stack[0]), *portal[:8]])] += 1
+    return counts.most_common(12)
+
+
 def profile(duration: float = DURATION, interval: float = INTERVAL) -> dict[str, Any]:
     """Sample for ``duration`` seconds and return the CPU each thread, frame and stack held."""
     own = threading.get_native_id()
@@ -97,6 +110,7 @@ def profile(duration: float = DURATION, interval: float = INTERVAL) -> dict[str,
             stacks[" > ".join(portal[-10:])] += used
     total = sum(by_thread.values())
     return {
+        "request_stacks": request_stacks(),
         "pid": os.getpid(), "seconds": duration, "interval": interval, "samples": samples,
         "clock_ticks_per_second": clock_ticks, "sampled_ticks": total,
         "threads": by_thread.most_common(15),
