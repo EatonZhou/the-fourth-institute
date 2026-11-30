@@ -491,7 +491,10 @@
   async function fetchOverview({ force = false, signal } = {}) {
     return sharedFetcher.fetch(
       "resource-backup:overview",
-      () => requestJson("/api/resource-backup/overview", { signal }),
+      async () => {
+        const { overview } = await window.PortalInstructionClient.execute("GetResourceBackupOverview", {}, { signal });
+        return overview;
+      },
       { maxAgeMs: force ? 0 : 900, dedupeWindowMs: force ? 100 : 1200 },
     );
   }

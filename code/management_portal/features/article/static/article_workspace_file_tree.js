@@ -222,11 +222,6 @@
       return changed;
     }
 
-    function filesUrl(id, cursor) {
-      const url = `/api/articles/${encodeURIComponent(id)}/files`;
-      return cursor ? `${url}?${new URLSearchParams({ path: "", cursor })}` : url;
-    }
-
     async function loadFiles({ isCurrent = () => true, signal, background = false } = {}) {
       const id = state.selectedId;
       if (!id) return false;
@@ -243,7 +238,7 @@
       const pager = listing;
       const current = () => isCurrent() && id === state.selectedId && listing === pager && token === listingRead;
       try {
-        const payload = await request(filesUrl(id), { signal });
+        const payload = await window.PortalInstructionClient.execute("ListArticleFiles", { article_id: id }, { signal });
         if (!current() || payload.id !== id) return false;
         const firstCursor = payload.next_cursor || "";
         const firstEntries = payload.entries || [];
@@ -296,7 +291,7 @@
       pager.error = "";
       paintListing();
       try {
-        const page = await request(filesUrl(pager.id, cursor));
+        const page = await window.PortalInstructionClient.execute("ListArticleFiles", { article_id: pager.id, cursor });
         if (!current()) return;
         if (page.id !== pager.id || page.next_cursor === cursor) throw new Error(window.PortalI18n.t("无法继续读取目录。"));
         pager.appended = mergePages(pager.appended, page.entries || []);

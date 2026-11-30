@@ -31,7 +31,10 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
         if (fs.existsSync(file)) return route.fulfill({path: file});
       }
       if (url.pathname === '/resource/article') return route.fulfill({contentType: 'text/html', body: html});
-      if (url.pathname === '/api/articles') return route.fulfill({json: {articles}});
+      if (url.pathname === '/api/instructions/execute') {
+        assert.deepEqual(route.request().postDataJSON(), {schema: 'tfi.hatg-instruction.v2', instruction: 'ListArticles', arguments: {}});
+        return route.fulfill({json: {status: 'committed', result: {articles}}});
+      }
       if (url.pathname === '/api/resources/reference') {
         references.push(url.searchParams.get('address'));
         return route.fulfill({json: {title, url: '/resource/article?item=' + url.searchParams.get('address')}});
@@ -69,7 +72,7 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
           {resource_type: 'article', detail_kind: 'article', path: '/resource/article', parameter: 'item'},
         ], text_resource_types: ['concept'], navigation_resource_types: ['article'], identity_parameters: []};
       });
-      for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_api.js', 'portal_ui_primitives.js', 'portal_overlay.js',
+      for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_ui_primitives.js', 'portal_overlay.js',
         'portal_code_editor.js', 'portal_command_registry.js', 'portal_workbench_context.js', 'portal_editor_open_service.js',
         ...workbenchScripts, ...portalWorkspaceSurfaceScripts(),
         'portal_preview_contract.js', 'portal_resource_chips.js', 'portal_resource_header.js', 'portal_resource_favorites.js',

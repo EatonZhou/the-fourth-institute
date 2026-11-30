@@ -8,7 +8,8 @@ const { chromium } = require(process.env.PORTAL_PLAYWRIGHT_MODULE || "../../../.
 const root = path.resolve(__dirname, "../../../..");
 const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/features/article/templates/article_workspace.html"), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '');
-const article = {id: 'article_123456789abc', title: '可打开的稿件'};
+const article = {id: 'article_123456789abc', title: '可打开的稿件',
+  compiled_pdf: {available: true, size: 517, modified_at: '2026-01-01T12:00:00Z', url: '/fixture.pdf'}};
 const missingId = 'article_abcdef123456';
 // ResolveResource returns resource/target, not the legacy flat HTTP document.
 const resolvedArticle = {
@@ -31,15 +32,21 @@ const resolvedArticle = {
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.pathname === '/resource/article') return route.fulfill({contentType: 'text/html', body: html});
-      if (url.pathname === '/api/articles') {
-        if (pendingList) await pendingList;
-        return route.fulfill(failList
-          ? {status: 503, json: {error: '暂时无法读取列表'}}
-          : {json: {articles: list}});
-      }
       if (url.pathname === '/login') return route.fulfill({contentType:'text/html',body:'<h1>Login</h1>'});
       if (url.pathname === '/api/instructions/execute') {
         const call=route.request().postDataJSON();calls.push(call);
+        if (call.instruction === 'ListArticles') {
+          assert.deepEqual(call, {schema: 'tfi.hatg-instruction.v2', instruction: 'ListArticles', arguments: {}});
+          if (pendingList) await pendingList;
+          return route.fulfill(failList
+            ? {status: 503, json: {status: 'failed', error: {message: '暂时无法读取列表'}}}
+            : {json: {status: 'committed', result: {articles: list}}});
+        }
+        if (call.instruction === 'SearchArticleFiles') {
+          assert.deepEqual(call, {schema: 'tfi.hatg-instruction.v2', instruction: 'SearchArticleFiles', arguments: {article_id: article.id, query: 'Needle'}});
+          return route.fulfill({json: {status: 'committed', result: {id: article.id, query: 'Needle', truncated: false,
+            results: [{path: 'main.tex', line: 3, column: 2, preview: ' Needle here'}]}}});
+        }
         if (call.instruction === 'UnregisterResource') {
           if (mutationFailures-- > 0) return route.fulfill({status:503,json:{status:'failed',error:{code:'instruction.projection_pending',message:'projection pending',retryable:true,commit_state:'committed',details:{unchanged:'business'}}}});
           return route.fulfill({json:{status:'committed',result:{}}});
@@ -67,13 +74,13 @@ const resolvedArticle = {
         window.PortalSite = {setTitle() {}};
         window.PortalIdentity = {savePreferences: async () => {}};
       });
-      for (const name of ['portal_ui_primitives.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_resource_header.js', 'article_workspace_catalog.js', 'article_workspace_registration.js']) {
+      for (const name of ['portal_ui_primitives.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_resource_header.js', 'article_workspace_catalog.js', 'article_workspace_registration.js', 'article_workspace_search.js']) {
         await page.addScriptTag({path: fixtureStaticPath(name)});
       }
       await page.evaluate(() => {
         const $ = id => document.getElementById(id), noop = () => {};
         window.state = {articles: [], selectedId: '', lastSelectedId: '', openFile: '',
-          compilingArticles: new Set(), filesByPath: new Map(), texlabVersion: 0};
+          collapsedSearchFiles: new Set(), compilingArticles: new Set(), filesByPath: new Map(), texlabVersion: 0};
         window.guestFailures = [];
         window.restoredDocuments = [];
         window.chatLoads = []; window.gitLoads = [];
@@ -225,6 +232,7 @@ const resolvedArticle = {
       return catalog.selectArticle(id);
     }, article.id);
     assert.equal(await title(), article.title, 'another available Article can still be opened');
+    assert.deepEqual(await page.evaluate(() => state.articles[0].compiled_pdf), article.compiled_pdf);
     assert.equal(await page.locator('#articleCompile').isDisabled(), false);
     assert.equal(await page.locator('#articleEditorState').innerText(), '');
     assert.equal(await page.evaluate(() => chatLoads.at(-1)), article.id, 'detached Chat follows Article changes while Files is selected');
@@ -241,6 +249,14 @@ const resolvedArticle = {
     assert.equal(await busy(), 'false');
     assert.equal(await page.evaluate(() => state.openFile), 'main.tex');
     assert.equal(await page.locator('#articleEditorState').innerText(), '未保存修改');
+    await page.evaluate(async () => {
+      const $ = id => document.getElementById(id);
+      const search = PortalArticleWorkspaceSearch.createSearch({$, state, esc: PortalUIPrimitives.escapeHtml, articleStateHtml: String});
+      $('articleGlobalSearchInput').value = ' Needle ';
+      await search.searchProject({preventDefault() {}});
+    });
+    const hit = page.locator('[data-search-file="main.tex"][data-search-line="3"][data-search-column="2"]');
+    assert.equal(await hit.locator('mark').textContent(), 'Needle');
     assert.deepEqual(errors, []);
     // Existing normal mutation path uses the same business key across a
     // pending-projection retry. No real resource is unregistered by this fixture.

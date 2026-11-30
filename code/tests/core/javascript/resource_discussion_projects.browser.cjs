@@ -7,7 +7,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {chatWorkspaceScripts} = require('./chat_workspace_modules.cjs');
-const installFeatureToolFixture = require("../../support/optional_feature_tool_fixture.cjs");
 const {portalWorkbenchScripts} = require('./portal_workbench_scripts.cjs');
 const root = path.resolve(__dirname, '../../..');
 const {chromium} = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
@@ -50,12 +49,6 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
       window.PortalAPI = {
         get: async url => {
           const query = new URL(url, location.origin); calls.push({get: url});
-          if (query.pathname === '/projects/api/discussions') {
-            if (window.holdList) await new Promise(resolve => { window.releaseList = resolve; });
-            if (window.denyList) throw new Error('Forbidden project');
-            const offset = Number(query.searchParams.get('offset'));
-            return {items: window.emptyList ? [] : [{resource_id: 'article_a', resource_type: 'article', title: '原资源讨论', url: '/articles?article=article_a', resident_id: 'private', lineage_id: 'private'}], total: window.emptyList ? 0 : 51, offset, limit: 50};
-          }
           const kb = query.searchParams.get('kb_id');
           const value = {project_context: projectContext(query.searchParams.get('project_id')), ...(bindings[kb] || {binding_state: 'unbound', chat_workspace: {
             schema: 'portal.chat_workspace.v3', target: {kind: 'knowledge_item', id: kb}, messages: [], composer: {can_send: true, history_scope: kb}}})};
@@ -128,38 +121,80 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
     assert.equal(await page.evaluate(() => calls.filter(c => c.post).at(-1).body.purpose), 'settings');
     assert.equal(await page.evaluate(() => sent.length), 3, 'settings needs no choice and sends nothing');
 
-    await page.evaluate(installFeatureToolFixture);
+    await page.evaluate(() => {
+      panel.destroy();
+      delete window.PortalInstructionClient;
+      delete window.PortalAPI;
+    });
+    for (const name of ['portal_api.js', 'portal_instruction_client.js']) {
+      await page.addScriptTag({path: fixtureStaticPath(name)});
+    }
+    const discussionCalls = [];
+    let denyList = false, expireSession = false, releaseOld;
+    const oldRequested = new Promise(resolve => { releaseOld = resolve; });
+    let finishOld;
+    const held = new Promise(resolve => { finishOld = resolve; });
+    const item = {resource_id: 'article_a', resource_type: 'article', title: '原资源讨论',
+      url: '/articles?article=article_a', resident_id: 'private', lineage_id: 'private'};
+    await page.route('**/api/tools/execute', route => {
+      const call = route.request().postDataJSON();
+      assert.equal(call.tool, 'builtin:research_map');
+      assert.equal(call.operation, 'GetResearchMap');
+      return route.fulfill({json: {status: 'committed', result: {directions: []}}});
+    });
+    let emptyList = false;
+    await page.route('**/api/instructions/execute', async route => {
+      const req = route.request(), call = req.postDataJSON();
+      assert.equal(req.method(), 'POST');
+      if (call.instruction === 'GetProject') return route.fulfill({json: {status: 'committed', result: {
+        project: {resource_id: call.arguments.project_id, status: 'active'},
+        team: {lineages: []}, resource_counts: {}, recent_changes: [],
+      }}});
+      assert.equal(call.instruction, 'GetProjectDiscussions');
+      assert.deepEqual(Object.keys(call).sort(), ['arguments', 'instruction', 'schema']);
+      assert.deepEqual(Object.keys(call.arguments).sort(), ['offset', 'project_id']);
+      assert.ok(req.headers()['x-portal-request-id']);
+      discussionCalls.push(call.arguments);
+      if (expireSession) return route.fulfill({status: 401, json: {}});
+      if (denyList) return route.fulfill({status: 403, json: {status: 'failed', error: {code: 'instruction.forbidden', message: 'Forbidden project'}}});
+      const result = {items: emptyList ? [] : [item], total: emptyList ? 0 : 51, offset: call.arguments.offset, limit: 50};
+      if (call.arguments.project_id === 'old') { releaseOld(); await held; }
+      return route.fulfill({json: {status: 'committed', result}});
+    });
     await page.evaluate(async () => {
-      const execute = PortalToolClient.execute;
-      PortalToolClient.execute = (tool, operation, args, options) => {
-        calls.push({tool, operation, args});
-        return execute(tool, operation, args, options);
-      };
       window.home = PortalProjectHome.create({root: document.getElementById('project')});
       await home.load('one');
     });
-    assert.ok(await page.evaluate(() => calls.some(c => c.tool === 'builtin:research_map' &&
-      c.operation === 'GetResearchMap' && c.args.project_id === 'one')));
     const list = page.locator('#projectDiscussions');
     await list.getByRole('link', {name: '原资源讨论'}).waitFor();
     assert.equal(await list.getByRole('link').getAttribute('href'), '/articles?article=article_a');
     assert.doesNotMatch(await list.innerText(), /private/);
     await list.getByRole('button', {name: '下一页'}).click();
-    await page.waitForFunction(() => calls.some(c => c.get?.includes('offset=50')));
     await list.getByRole('button', {name: '上一页'}).waitFor();
+    assert.deepEqual(discussionCalls, [{project_id: 'one', offset: 0}, {project_id: 'one', offset: 50}]);
     await list.getByRole('button', {name: '上一页'}).click();
-    await page.evaluate(() => {denyList = true;});
+    denyList = true;
     await list.getByRole('button', {name: '刷新', exact: true}).click();
     await list.getByRole('alert').waitFor();
-    await page.evaluate(() => {denyList = false; emptyList = true;});
+    denyList = false; emptyList = true;
     await list.getByRole('button', {name: '刷新', exact: true}).click();
     await list.getByText('还没有资源讨论。', {exact: false}).waitFor();
-    await page.evaluate(() => {emptyList = false; holdList = true; void home.load('old');});
-    await page.waitForFunction(() => Boolean(window.releaseList));
-    await page.evaluate(async () => {holdList = false; emptyList = true; await home.load('final'); releaseList();});
+    emptyList = false;
+    await page.evaluate(() => home.load('old'));
+    await oldRequested;
+    emptyList = true;
+    await page.evaluate(() => home.load('final'));
     await list.getByText('还没有资源讨论。', {exact: false}).waitFor();
+    const oldCompleted = page.waitForEvent('requestfinished', req =>
+      req.url().endsWith('/api/instructions/execute') && req.postDataJSON().instruction === 'GetProjectDiscussions' && req.postDataJSON().arguments.project_id === 'old');
+    finishOld();
+    await oldCompleted;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await list.getByRole('link').count(), 0);
+    expireSession = true;
+    await list.getByRole('button', {name: '刷新', exact: true}).click();
+    await page.waitForURL('**/login');
     assert.deepEqual(errors, []);
-    await page.evaluate(() => panel.destroy());
     console.log('PASS resource discussion projects: selection, per-send context, settings, revocation, lost response, navigation races, private resource links, pagination, empty/error states (Chromium workers=1)');
   } finally { await browser.close(); }
 })().catch(error => {console.error(error); process.exitCode = 1;});

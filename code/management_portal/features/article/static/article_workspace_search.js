@@ -5,13 +5,13 @@
 
   // Searching the Article's files and showing matches grouped by file.
   const DEPENDENCIES = Object.freeze([
-    "$", "articleStateHtml", "esc", "request", "state",
+    "$", "articleStateHtml", "esc", "state",
   ]);
 
   function createSearch(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalArticleWorkspaceSearch is missing: ${missing.join(", ")}`);
-    const { $, articleStateHtml, esc, request, state } = dependencies;
+    const { $, articleStateHtml, esc, state } = dependencies;
 
     function highlightSearchPreview(preview, needle) {
       const source = String(preview || "");
@@ -80,7 +80,7 @@
       }
       $("articleSearchResults").innerHTML = articleStateHtml("Searching…", { state: "loading" });
       try {
-        const payload = await request(`/api/articles/${encodeURIComponent(state.selectedId)}/search?q=${encodeURIComponent(needle)}`);
+        const payload = await window.PortalInstructionClient.execute("SearchArticleFiles", { article_id: state.selectedId, query: needle });
         const results = Array.isArray(payload.results) ? payload.results : [];
         state.collapsedSearchFiles.clear();
         if (results.length) renderSearchResults(results, needle);

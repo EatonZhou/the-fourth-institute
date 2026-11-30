@@ -415,7 +415,7 @@
   const {
     searchProject,
   } = articleModule("PortalArticleWorkspaceSearch").createSearch({
-    $, articleStateHtml, esc, request, state,
+    $, articleStateHtml, esc, state,
   });
 
   const {

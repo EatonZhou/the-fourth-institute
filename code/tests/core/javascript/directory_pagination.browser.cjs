@@ -52,8 +52,10 @@ async function main() {
         const children = dir === 'docs' ? [entry('docs/guide.md')] : [entry('docs', 'directory'), ...entries('repo-', 999)];
         payload = {path: dir, entries: cursor ? [entry(dir ? 'docs/last.md' : 'repo-last')] : children,
           next_cursor: cursor ? '' : dir || 'repo-2'};
-      } else if (url.pathname.startsWith('/api/articles/')) {
-        const id = url.pathname.split('/')[3];
+      } else if (url.pathname === '/api/instructions/execute') {
+        const call = request.postDataJSON();
+        const {article_id: id, cursor = ''} = call.arguments;
+        assert.deepEqual(call, {schema: 'tfi.hatg-instruction.v2', instruction: 'ListArticleFiles', arguments: cursor ? {article_id: id, cursor} : {article_id: id}});
         key = [id, dir, cursor].join(':');
         payload = {id, entries: id === 'two' ? [entry('two.tex')] : cursor === 'article-2'
           ? [entry('docs/last.tex')] : [entry('docs', 'directory'), ...entries('doc-', 2499)],
@@ -78,13 +80,14 @@ async function main() {
       }
       const wait = held.get(key);
       if (wait) { held.delete(key); await wait(); }
-      await respond({...payload, truncated: Boolean(payload.next_cursor)});
+      const result = {...payload, truncated: Boolean(payload.next_cursor)};
+      await respond(url.pathname === '/api/instructions/execute' ? {status: 'committed', result} : result);
     });
     await page.goto(origin);
     await page.evaluate(() => {
       const tag = (parts, ...values) => parts.reduce((text, part, i) => text + part + (values[i] ?? ''), '');
       const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
-      window.PortalI18n = {html: tag, t: x => x, text: tag};
+      window.PortalI18n = {html: tag, t: x => x, text: tag, message: String, requestLanguage: () => 'original'};
       window.PortalUIPrimitives = {escapeHtml: esc, iconHtml: () => ''};
       window.PortalIdentity = {listUIAssociations: async () => ({items: []})};
       window.getJson = async (url, options) => {
@@ -96,7 +99,7 @@ async function main() {
       window.registered = {};
       window.PortalWorkbench = {registeredPanelPackages: () => [], registerPanelPackage: spec => {registered[spec.type] = spec.create;}};
     });
-    for (const script of ['portal_file_tree', 'portal_resident_service', 'portal_personal_workspaces',
+    for (const script of ['portal_api', 'portal_instruction_client', 'portal_file_tree', 'portal_resident_service', 'portal_personal_workspaces',
       'portal_repository_panels', 'repo_workspace_code_view', 'article_workspace_file_tree']) {
       await page.addScriptTag({path: fixtureStaticPath(script + '.js')});
     }

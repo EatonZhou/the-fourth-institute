@@ -224,7 +224,7 @@
       };
       paint();
       try {
-        const result = await window.PortalAPI.get(`/projects/api/discussions?${new URLSearchParams({ project_id: id, offset })}`);
+        const result = await common().execute("GetProjectDiscussions", { project_id: id, offset });
         if (current !== generation || request !== discussionRequest) return;
         discussions = { items: result.items || [], total: result.total, offset: result.offset, limit: result.limit || 50, loading: false };
       } catch (error) {

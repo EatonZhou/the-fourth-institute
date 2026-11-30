@@ -327,7 +327,7 @@
       let loadError = "";
       renderProjectIdentity({ loading: true });
       try {
-        const payload = await request("/api/articles");
+        const payload = await window.PortalInstructionClient.execute("ListArticles", {});
         state.articles = Array.isArray(payload.articles) ? payload.articles : [];
         if (requested && !state.articles.some(article => article.id === requested)) {
           try {

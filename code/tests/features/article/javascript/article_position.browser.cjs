@@ -31,7 +31,7 @@ const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'ut
   const xref = pdfBytes.length;
   pdfBytes += `xref\n0 ${offsets.length}\n0000000000 65535 f \n` + offsets.slice(1).map(n => `${String(n).padStart(10, '0')} 00000 n \n`).join('')
     + `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://fixture');
     if (url.pathname === '/full') { res.setHeader('Content-Type', 'text/html'); return res.end(bootFixture.html); }
     if (url.pathname === '/static/portal_resource_routes.js') {
@@ -45,11 +45,21 @@ const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'ut
       const id = 'article_000000000001';
       const build = { id, pdf_available: true, pdf_url: '/fixture.pdf', status: 'success', compiled_at: 'full-initial', diagnostics: [] };
       let data = {};
-      if (url.pathname === '/api/articles') data = { articles: [{ id, title: 'Recompile fixture', primary_file: 'main.tex', compiled_pdf: { available: true, url: '/fixture.pdf' } }] };
-      else if (url.pathname.endsWith('/build')) data = build;
+      if (url.pathname === '/api/instructions/execute') {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const call = JSON.parse(Buffer.concat(chunks));
+        if (call.instruction === 'ListArticles') {
+          assert.deepEqual(call.arguments, {});
+          data = {status: 'committed', result: {articles: [{id, title: 'Recompile fixture', primary_file: 'main.tex',
+            compiled_pdf: {available: true, url: '/fixture.pdf'}}]}};
+        } else if (call.instruction === 'ListArticleFiles') {
+          assert.deepEqual(call.arguments, {article_id: id});
+          data = {status: 'committed', result: {id, entries: [{path: 'main.tex', name: 'main.tex', type: 'file', kind: 'text'}]}};
+        }
+      } else if (url.pathname.endsWith('/build')) data = build;
       else if (url.pathname.endsWith('/compile')) data = { ...build, compiled_at: 'full-rebuilt' };
       else if (url.pathname.endsWith('/settings')) data = { id, primary_file: 'main.tex', synctex_available: false };
-      else if (url.pathname.endsWith('/files')) data = { id, entries: [{ path: 'main.tex', name: 'main.tex', type: 'file', kind: 'text' }] };
       else if (url.pathname.endsWith('/preflight')) data = { id, status: 'ready', issues: [] };
       else if (url.pathname.endsWith('/semantic')) data = { id, sections: [], labels: [], references: [] };
       else if (url.pathname.endsWith('/comments')) data = { id, threads: [] };
