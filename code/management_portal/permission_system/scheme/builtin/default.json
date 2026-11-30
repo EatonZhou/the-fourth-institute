@@ -784,6 +784,141 @@
     "GetPaperTranslationBinding": {
       "a": "@free"
     },
+    "ListPaperLibrary": {
+      "a": "@free"
+    },
+    "GetPaperDetail": {
+      "a": "@free"
+    },
+    "GetPaperRegistrationDraft": {
+      "a": "@free"
+    },
+    "ListRecentPaperReading": {
+      "a": "@free"
+    },
+    "ListPaperResearchChats": {
+      "a": "@free"
+    },
+    "GetPaperReviewStatus": {
+      "a": "@free"
+    },
+    "ListPaperSemanticSearches": {
+      "a": "@free"
+    },
+    "ListPaperCollectionJobs": {
+      "a": "@free"
+    },
+    "GetPaperApiDocs": {
+      "a": "@free"
+    },
+    "GetPaperDeepReadStatus": {
+      "a": "@free"
+    },
+    "GetPaperExperimentStatus": {
+      "a": "@free"
+    },
+    "ListPaperCCFVenues": {
+      "a": "@free"
+    },
+    "ListPaperCCFYears": {
+      "a": "@free"
+    },
+    "ListPaperCCFPapers": {
+      "a": "@free"
+    },
+    "CreatePaperResearchChat": {
+      "a": "@free"
+    },
+    "SelectPaperResearchChat": {
+      "a": "@free"
+    },
+    "RetryPaperResearchChat": {
+      "a": "@free"
+    },
+    "EnrichPaperCCFEntry": {
+      "a": "@free"
+    },
+    "StartPaperReview": {
+      "a": "@free"
+    },
+    "StartPaperExperiment": {
+      "a": "@free"
+    },
+    "CreatePaperNote": {
+      "a": "@free"
+    },
+    "DeletePaperNote": {
+      "a": "@free"
+    },
+    "ExtractPaperReferences": {
+      "a": "@free"
+    },
+    "RegisterPaperReference": {
+      "a": "@free"
+    },
+    "ExtractPaperFigures": {
+      "a": "@free"
+    },
+    "ExplainPaperFigure": {
+      "a": "@free"
+    },
+    "GeneratePaperFigure": {
+      "a": "@free"
+    },
+    "DeleteGeneratedPaperFigure": {
+      "a": "@free"
+    },
+    "StartPaperCollection": {
+      "a": "@free"
+    },
+    "DeletePaperCollectionJob": {
+      "a": "@free"
+    },
+    "StartPaperDeepRead": {
+      "a": "@free"
+    },
+    "SyncPaperLibrary": {
+      "a": "@free"
+    },
+    "RecordPaperReaderOpen": {
+      "a": "@free"
+    },
+    "RegisterPaperFromPage": {
+      "a": "@free"
+    },
+    "RegisterPaperCCFEntry": {
+      "a": "@free"
+    },
+    "StartPaperSemanticSearch": {
+      "a": "@free"
+    },
+    "RefreshPaperSemanticSearch": {
+      "a": "@free"
+    },
+    "DeletePaperSemanticSearch": {
+      "a": "@free"
+    },
+    "GetPaperChatWorkspace": {
+      "a": "@free"
+    },
+    "PreparePaperChatWorkspace": {
+      "a": "@free"
+    },
+    "OpenPaperReader": {
+      "a": "@free"
+    },
+    "ReadPaperAnnotations": {
+      "a": "@free"
+    },
+    "CommitPaperAnnotations": {
+      "a": "@free"
+    },
+    "RequestPaperReaderTranslation": {
+      "a": "@free"
+    },
+    "GetPaperReaderTranslation": {
+      "a": "@free"
+    },
     "ExportPaperBibtex": {
       "a": "@free"
     },
@@ -1853,6 +1988,55 @@
     "ListNoticeMentionUsers": {
       "a": "@free",
       "r": "@portal"
+    },
+    "GetReportByOrigin": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ValidateReportSources": {
+      "a": "@viewer"
+    },
+    "GetReportMedia": {
+      "a": "@viewer"
+    },
+    "RefreshReportRevision": {
+      "a": "@contributor"
+    },
+    "AttachReportPresentation": {
+      "a": "@contributor"
+    },
+    "SubmitReportReview": {
+      "a": "@contributor"
+    },
+    "StartReportMedia": {
+      "a": "@contributor"
+    },
+    "CancelReportMedia": {
+      "a": "@contributor"
+    },
+    "PreviewTestRun": {
+      "a": "@free"
+    },
+    "StartTestRun": {
+      "a": "@free"
+    },
+    "GetTestRun": {
+      "a": "@free"
+    },
+    "CancelTestRun": {
+      "a": "@free"
+    },
+    "DeleteTestRuns": {
+      "a": "@free"
+    },
+    "RotateTauResident": {
+      "a": "@free"
+    },
+    "GetTestAdmission": {
+      "a": "@free"
+    },
+    "SetTestAdmission": {
+      "a": "@free"
     }
   }
 }

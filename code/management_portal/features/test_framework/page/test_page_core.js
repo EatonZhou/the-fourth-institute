@@ -27,27 +27,6 @@
     window.PortalUI?.toast?.(text, tone);
   }
 
-  async function api(path, options = {}) {
-    const { timeoutMs = 30_000, ...requestOptions } = options;
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetch(path, { credentials: "same-origin", headers: { "Content-Type": "application/json", ...(requestOptions.headers || {}) }, ...requestOptions, signal: controller.signal });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const error = new Error(payload.error || `HTTP ${response.status}`);
-        error.status = response.status;
-        throw error;
-      }
-      return payload;
-    } catch (error) {
-      if (controller.signal.aborted) throw new Error(i18n().text`请求超时：${path}`);
-      throw error;
-    } finally {
-      window.clearTimeout(timeout);
-    }
-  }
-
   // Addresses.  Every Test page is /development?view=test plus what it shows:
   // page=cases|runs|plan|tau, case=<ID> or run=<ID>; the catalog's filters are
   // part of its address as well.
@@ -333,7 +312,7 @@
   let chatOpener = () => false;
 
   window.PortalTest = Object.freeze({
-    access, activeStatuses, addressed, api, call, aspectLabels, canOperate, caseChipsHtml, caseDetail, caseHref, catalogHref,
+    access, activeStatuses, addressed, call, aspectLabels, canOperate, caseChipsHtml, caseDetail, caseHref, catalogHref,
     chip, copyLink, crumbsHtml, draft, duration, escapeHtml, failureClassLabel, fillNames, catalogFilters, FILTER_KEYS,
     forgetRuns, groupModules, href, importanceHtml, isTauRun, listHref, loadOverview, moduleGroups, moduleInfo, moduleLabel, navigate,
     notify, overview: () => overview, pageHref, personHtml, prepareRun, problemStatuses, recentRuns, relativeTime,

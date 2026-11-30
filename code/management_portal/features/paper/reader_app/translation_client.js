@@ -4,7 +4,7 @@ const PATH = '/paper/api/reader/translation';
 export const translationPollDelay = elapsed => elapsed < 2000 ? 250 : elapsed < 10000 ? 700 : 2000;
 
 // Aborting observation never cancels a shared server task or resubmits it.
-export async function translateSelection({selection, mode, operationId, principal, signal}) {
+export async function translateSelection({selection, mode, operationId, principal, signal, operations}) {
   const call = async (url, body) => {
     const response = await fetch(url, {method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', signal,
       headers: {'X-Reader-Principal': principal, ...(body ? {'Content-Type': 'application/json'} : {})},
@@ -14,8 +14,9 @@ export async function translateSelection({selection, mode, operationId, principa
     if (!response.ok) throw new Error(`翻译请求失败（${response.status}）`);
     return result;
   };
-  let result = await call(PATH, {operation_id: operationId, text: selection.text,
-    source_language: 'auto', target_language: 'zh-CN', mode, document: selection.document});
+  const request = {operation_id: operationId, text: selection.text,
+    source_language: 'auto', target_language: 'zh-CN', mode, document: selection.document};
+  let result = operations ? await operations.translate(request, signal) : await call(PATH, request);
   const cache = result.cache;
   const taskId = result.task_id;
   if (typeof taskId !== 'string' || !taskId) throw new Error('翻译服务未返回任务编号');
@@ -27,7 +28,7 @@ export async function translateSelection({selection, mode, operationId, principa
       signal.addEventListener('abort', abort, {once: true});
       if (signal.aborted) abort();
     });
-    result = await call(`${PATH}?task_id=${encodeURIComponent(taskId)}`);
+    result = operations ? await operations.translation(taskId, signal) : await call(`${PATH}?task_id=${encodeURIComponent(taskId)}`);
     if (result.task_id !== taskId) throw new Error('翻译任务编号发生变化');
   }
   if (result.status !== 'succeeded') throw new Error(result.error?.message || '翻译已取消或失败');

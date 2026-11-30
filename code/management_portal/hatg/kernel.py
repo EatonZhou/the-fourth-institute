@@ -159,6 +159,7 @@ class OwnerBinding:
 
 def _with_tool_handlers(binding: OwnerBinding) -> OwnerBinding:
     handlers = dict(binding.handlers)
+    replay_views = dict(binding.replay_views)
     versions = {}
     for feature, module in contributions("tools.handlers"):
         if module.OWNER != binding.owner:
@@ -169,6 +170,10 @@ def _with_tool_handlers(binding: OwnerBinding) -> OwnerBinding:
         duplicate = handlers.keys() & module.HANDLERS.keys()
         if duplicate:
             raise RuntimeError(f"{feature} 重复登记操作：{sorted(duplicate)}")
+        views = getattr(module, "REPLAY_VIEWS", {})
+        if views.keys() - module.HANDLERS.keys() or views.keys() & replay_views.keys():
+            raise RuntimeError(f"{feature} 的工具回放入口未归属本模块或已重复登记")
+        replay_views.update(views)
         handlers.update(module.HANDLERS)
         versions.update(dict.fromkeys(module.HANDLERS, getattr(module, "version_of", None)))
 
@@ -176,7 +181,7 @@ def _with_tool_handlers(binding: OwnerBinding) -> OwnerBinding:
         reader = versions.get(inv.name, binding.version_of)
         return reader(inv, object_id) if reader else None
 
-    return replace(binding, handlers=handlers, version_of=version_of)
+    return replace(binding, handlers=handlers, version_of=version_of, replay_views=replay_views)
 
 
 class Authorizer(Protocol):

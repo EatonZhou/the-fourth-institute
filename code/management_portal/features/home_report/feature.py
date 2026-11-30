@@ -9,6 +9,8 @@ FEATURE = {
         'distribution.resource_rows': 'management_portal.features.home_report.record_storage:selected_rows',
         'distribution.restore_resources': 'management_portal.features.home_report.record_storage:restore',
         'distribution.exclude_row': 'management_portal.features.home_report.record_storage:excluded_from_release',
+        'tools.declarations': 'management_portal.features.home_report.report_instructions',
+        'tools.handlers': 'management_portal.features.home_report.report_web_isa',
         'web.routes': 'management_portal.features.home_report.http:routes',
         'resource.registry_projection': 'management_portal.features.home_report.store:REGISTRY_PROJECTION',
         'permission.records': 'management_portal.features.home_report.store:permission_records',

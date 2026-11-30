@@ -1,5 +1,4 @@
 /* Optional Home report view. Every show/reopen reads current authorized facts. */
-  const API = '/api/home-report';
   const el = (tag, text, cls) => {
     const node = document.createElement(tag);
     if (text != null) node.textContent = String(text);
@@ -9,12 +8,6 @@
   };
   const button = (label, action) => { const b = el('button', label); b.type = 'button'; b.onclick = action; return b; };
   const date = value => value ? new Date(value).toLocaleString() : '时间未登记';
-  async function json(url, options) {
-    const response = await fetch(url, {credentials: 'same-origin', cache: 'no-store', ...options});
-    const data = await response.json();
-    if (!response.ok) throw Object.assign(new Error(typeof data.error === 'string' ? data.error : data.error?.message || '暂时无法读取'), {status: response.status});
-    return data;
-  }
   function create({root, onOpen, onSelection, onReference}) {
     if (!root) throw new Error('报告容器不存在');
     root.classList.add('home-report');
@@ -23,7 +16,23 @@
     let presented = true, destroyed = false, epoch = 0, controller, externalSignal, externalAbort;
     let refreshTimer, mediaTimer, mediaEpoch = 0, query = '', status = '', busy = false, rechecking = false;
     const active = token => !destroyed && presented && token === epoch && !controller?.signal.aborted;
-    const request = (url, options = {}) => json(url, {...options, signal: controller.signal});
+    const queryOwner = (name, args) => window.PortalToolClient.execute("builtin:home_report", name, args, {signal: controller.signal});
+    const mutate = (name, args) => window.PortalToolClient.execute("builtin:home_report", name, args, {
+      signal: controller.signal, idempotencyKey: window.PortalUIPrimitives.randomUUID(),
+    });
+    const fixedRevision = () => ({report_id: report.report_id, revision: report.revision});
+    const mediaStatus = async quality => (await queryOwner('GetReportMedia', {...fixedRevision(), quality})).media;
+    const cancelMedia = async quality => (await mutate('CancelReportMedia', {...fixedRevision(), quality})).media;
+    async function readReport(id, revision) {
+      if (!/^report_[0-9a-f]{12}$/.test(id)) throw new Error('无效汇报地址');
+      let address = id;
+      if (revision != null && revision !== '') {
+        if (!/^[1-9][0-9]{0,8}$/.test(revision)) throw new Error('汇报版本必须是正整数');
+        address += '/revision/' + revision;
+      }
+      const {target} = await window.PortalInstructionClient.execute('ResolveResource', {address}, {signal: controller.signal});
+      return target.detail;
+    }
     function qualitySelect(label, value, change) {
       const wrapper = el('label', label + ' ', 'hr-quality'), select = el('select', null, 'homeReportControl');
       select.setAttribute('aria-label', label);
@@ -38,7 +47,7 @@
         videoQuality = value; clearTimeout(mediaTimer); stopMedia();
         const token = epoch;
         try {
-          const found = report.report_id ? await request(`${API}/reports/${report.report_id}/${report.revision}/media/${value}`) : null;
+          const found = report.report_id ? await mediaStatus(value) : null;
           if (!active(token) || videoQuality !== value) return;
           media = found;
           if (found) {renderMedia(found); scheduleMedia(token, 1000);}
@@ -61,21 +70,37 @@
       const reload = async () => {
         const token = epoch;
         try {
-          const data = await request(isVideo ? `${API}/reports/${report.report_id}/${report.revision}/media/high` : `${API}?${new URLSearchParams({kind:'report',id:report.report_id,revision:report.revision})}`);
+          const data = isVideo
+            ? await mediaStatus('high')
+            : await readReport(report.report_id, report.revision);
           if(active(token)) {if(isVideo) renderMedia(data); else await accept(data);}
         } catch(error) {if(active(token)) section.append(el('p',error.message));}
       };
       controls.append(button('读取审核结果',reload));
       if (['not_requested','submission_failed'].includes(review?.status || 'not_requested')) controls.append(button('提交独立审核', async () => {
         const token = epoch;
-        try {await request(`${API}/review`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({report_id:report.report_id,revision:report.revision,video:isVideo})}); if(active(token)) await reload();}
+        try {await mutate('SubmitReportReview', {...fixedRevision(), video:isVideo}); if(active(token)) await reload();}
         catch(error){if(active(token)) section.append(el('p',error.message));}
       }));
-      if (review?.id && ['submitted','pending','submission_failed'].includes(review.status)) controls.append(button('取消审核',async()=>{
-        const token=epoch;
-        try {await request('/api/home-explanation/reviews/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({review_id:review.id})}); if(active(token)) await reload();}
-        catch(error){if(active(token)) section.append(el('p',error.message));}
-      }));
+      if (review?.id && ['submitted','pending','submission_failed'].includes(review.status)) {
+        let cancelKey;
+        const cancel = button('取消审核', async () => {
+          const token = epoch;
+          cancel.disabled = true;
+          try {
+            cancelKey ??= window.PortalUIPrimitives.randomUUID();
+            await window.PortalInstructionClient.execute('CancelExplanationReview', {review_id: review.id}, {
+              idempotencyKey: cancelKey, signal: controller.signal,
+            });
+            if (active(token)) await reload();
+          } catch (error) {
+            if (active(token)) section.append(el('p', error.message));
+          } finally {
+            cancel.disabled = false;
+          }
+        });
+        controls.append(cancel);
+      }
       section.append(controls);
       if (!isVideo && ['changes_requested','blocked','cancelled'].includes(review?.status)) {
         const details=el('details'), text=el('textarea'); text.value=report.markdown || ''; text.setAttribute('aria-label','修改报告正文');
@@ -250,7 +275,7 @@
         attachment.append(address,button('导入为新版本',async()=>{
           const token=epoch;
           try {
-            const updated=await request(`${API}/attachments`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({report_id:report.report_id,expected_revision:report.latest_revision,address:address.value})});
+            const updated=await mutate('AttachReportPresentation', {report_id:report.report_id, expected_revision:report.latest_revision, address:address.value});
             if(active(token)) {result.textContent='已关联，新版本已打开。';onOpen?.({view:'report',target:updated.reference.target});}
           }catch(error){if(active(token))result.textContent=error.message;}
         }),result);header.append(attachment);
@@ -297,11 +322,11 @@
           if(state.reference) mediaRegion.append(button('打开分镜新版本',()=>onOpen?.(state.reference)));
           const token=epoch,level=videoQuality;
           mediaRegion.append(button('检查创作进度',async()=>{
-            try {const value=await request(`${API}/reports/${report.report_id}/${report.revision}/media/${level}`);if(active(token)&&level===videoQuality)renderMedia(value);}
+            try {const value=await mediaStatus(level);if(active(token)&&level===videoQuality)renderMedia(value);}
             catch(error){if(active(token))mediaRegion.append(el('p',error.message));}
           }));
           if(state.status==='authoring') mediaRegion.append(button('取消创作',async()=>{
-            try {const value=await request(`${API}/media/cancel`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({report_id:report.report_id,revision:report.revision,quality:level})});if(active(token)&&level===videoQuality)renderMedia(value);}
+            try {const value=await cancelMedia(level);if(active(token)&&level===videoQuality)renderMedia(value);}
             catch(error){if(active(token))mediaRegion.append(el('p',error.message));}
           }));
           if(state.authoring.status==='submission_failed') mediaRegion.append(button('重试创作',()=>generate(true)));
@@ -310,14 +335,14 @@
         mediaRegion.append(el('p', state.status === 'pending' ? '讲解视频正在生成，可以先阅读下方报告。' : state.status === 'cancelled' ? '生成已取消；重新生成请创建新版本。' : `视频暂未生成：${state.error || '请重试'}`, 'hr-notice'));
         if (state.status === 'pending') mediaRegion.append(button('取消生成', async () => {
           const token=epoch,level=videoQuality;
-          try {const cancelled=await request(`${API}/media/cancel`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({report_id:report.report_id,revision:report.revision,quality:level})});
+          try {const cancelled=await cancelMedia(level);
             if(active(token)&&level===videoQuality){clearTimeout(mediaTimer);renderMedia(cancelled);}
           } catch(error){if(active(token)&&level===videoQuality) mediaRegion.append(el('p',error.message));}
         }));
         if (state.status === 'failed') mediaRegion.append(button('重试视频', () => generate(true)));
         return;
       }
-      const base = state.base_url || `${API}/reports/${report.report_id}/${report.revision}/file`;
+      const base = state.base_url || `/api/home-report/reports/${report.report_id}/${report.revision}/file`;
       video = el('video'); video.controls = true; video.preload = 'metadata'; video.playsInline = true;
       video.src = `${base}/video.mp4`; video.poster = `${base}/poster.png`;
       const track = el('track'); track.kind = 'subtitles'; track.srclang = 'zh'; track.label = '中文字幕'; track.src = `${base}/captions.vtt`; video.append(track);
@@ -347,7 +372,7 @@
       if (!active(token) || generation !== mediaEpoch || document.hidden || !report?.report_id || media?.status !== 'pending') return;
       try {
         const level = videoQuality;
-        const state = await request(`${API}/reports/${report.report_id}/${report.revision}/media/${level}`);
+        const state = await mediaStatus(level);
         if (!active(token) || generation !== mediaEpoch || document.hidden || level !== videoQuality || !state) return;
         if (state.status === 'pending') scheduleMedia(token, 3000);
         else renderMedia(state);
@@ -363,7 +388,7 @@
       try {
         if (!report.report_id) throw new Error('请先通过正式作者入口登记汇报。');
         if (!active(token) || !report?.report_id) return;
-        const state = await request(`${API}/media`, {method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({report_id:report.report_id, revision:report.revision, quality:level, retry})});
+        const state = (await mutate('StartReportMedia', {...fixedRevision(), quality:level, retry})).media;
         if (!active(token) || videoQuality !== level) return;
         stopMedia(); renderMedia(state);
         scheduleMedia(token, 1000);
@@ -401,7 +426,8 @@
       if (!report?.report_id || busy || destroyed) return;
       const token = epoch; busy=true;
       try {
-        const result=await request(`${API}/refresh`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({report_id:report.report_id,expected_revision:report.latest_revision,quality:reportQuality,...(content ? {content} : {})})});
+        const result=await mutate('RefreshReportRevision', {report_id:report.report_id, expected_revision:report.latest_revision,
+          quality:reportQuality, ...(content ? {content} : {})});
         if(active(token)) {
           banner.hidden=false;banner.replaceChildren(el('span',`已生成修订 ${result.revision}，当前保留修订 ${report.revision}。`));
           onOpen?.({view:'report',target:result.reference.target});
@@ -415,10 +441,9 @@
       try {
         // Reopen old snapshot dependencies as well as the new target. A source
         // removed from the current report can still be present in its old video.
-        const validation = await request(`${API}/validate`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(report.report_id ? {report_id:report.report_id,revision:report.revision} : {sources:report.sources})});
-        const fresh = report.report_id ? null : await request(`${API}?${new URLSearchParams({...target,quality:report.quality || 'medium'})}`);
+        const {validation} = await queryOwner('ValidateReportSources', fixedRevision());
         if (!active(token)) return;
-        if (!explanation && (validation.source_changed || fresh && fresh.version !== report.version)) {
+        if (!explanation && validation.source_changed) {
           banner.hidden = false; banner.replaceChildren(el('span', '来源已有新版本；当前报告保留原快照。'), button('生成新版', () => report.report_id ? refresh() : load().catch(() => {})));
         }
         root.hidden = false;
@@ -433,8 +458,8 @@
       message('正在读取来源…'); root.hidden = false;
       try {
         let result;
-        if (requestedTarget.kind === 'report') result = await request(`${API}?${new URLSearchParams(requestedTarget)}`);
-        else if (originKey) result = await request(`${API}/origin?${new URLSearchParams({origin_key:originKey})}`);
+        if (requestedTarget.kind === 'report') result = await readReport(requestedTarget.id, requestedTarget.revision);
+        else if (originKey) result = (await queryOwner('GetReportByOrigin', {origin_key:originKey})).report;
         else throw new Error('请由作者按正式模板制作并登记汇报，再打开返回的汇报引用。');
         if (!active(token)) return;
         await accept(result);

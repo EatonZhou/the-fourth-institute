@@ -1,5 +1,5 @@
 import {createPersistence} from './persistence.js';
-export async function openHttpDocument({paperId, principal, fetcher = fetch}) {
+export async function openHttpDocument({paperId, principal, operations, fetcher = fetch}) {
   async function call(path, body, headers, signal) {
     const response = await fetcher('/paper/api/reader/' + path, {
       method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
@@ -12,7 +12,7 @@ export async function openHttpDocument({paperId, principal, fetcher = fetch}) {
     }
     return response;
   }
-  const opened = await (await call('open', {paper_id: paperId}, {Prefer: 'return=minimal'})).json();
+  const opened = operations ? await operations.open(paperId) : await (await call('open', {paper_id: paperId}, {Prefer: 'return=minimal'})).json();
   if (opened.principal !== principal) throw Error('principal mismatch');
   const document = opened.document;
   const query = new URLSearchParams(document);
@@ -39,8 +39,8 @@ export async function openHttpDocument({paperId, principal, fetcher = fetch}) {
   }
   const persistence = createPersistence({scope: {actorKey: principal, ...document}, transport: {
     actorKey: principal,
-    read: async () => (await call('annotations?' + query)).json(),
-    commit: async body => (await call('annotations', body)).json(),
+    read: operations ? () => operations.read(document) : async () => (await call('annotations?' + query)).json(),
+    commit: operations ? operations.commit : async body => (await call('annotations', body)).json(),
   }});
   return {document, persistence, options: {
     load: async () => {

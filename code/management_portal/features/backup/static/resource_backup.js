@@ -6,9 +6,6 @@
     meta: document.getElementById("resourceBackupMeta"),
     query: document.getElementById("resourceBackupQuery"),
     refresh: document.getElementById("resourceBackupRefresh"),
-    runCritical: document.getElementById("resourceBackupCritical"),
-    runContent: document.getElementById("resourceBackupRun"),
-    verify: document.getElementById("resourceBackupVerify"),
     detail: document.getElementById("resourceBackupRunDetail"),
     detailTitle: document.getElementById("resourceBackupRunTitle"),
     detailBody: document.getElementById("resourceBackupRunBody"),
@@ -133,11 +130,11 @@
     const progress = progressOf(run);
     const progressLabel = progress > 0 ? `${Math.round(progress)}%` : window.PortalI18n.t("进行中");
     return window.PortalI18n.html`
-      <section class="resourceBackupPanel" aria-label="当前运行">
+      <section class="resourceBackupPanel" aria-label="最近记录的运行状态">
         <div class="resourceBackupPanelHeader">
           <div class="resourceBackupPanelHeading">
-            <h2>当前运行</h2>
-            <p>后台执行，不会阻塞 Resource 页面。</p>
+            <h2>最近记录的运行状态</h2>
+
           </div>
           ${statusHtml(run.status || "running")}
         </div>
@@ -160,8 +157,7 @@
       return window.PortalUIPrimitives.asyncStateHtml({
         state: "empty",
         density: "compact",
-        title: window.PortalI18n.t("尚未配置同步策略"),
-        message: window.PortalI18n.t("备份服务完成初始化后，这里会显示计划任务。"),
+        title: window.PortalI18n.t("暂无历史策略"),
       });
     }
     return window.PortalI18n.html`<div class="resourceBackupPlanGrid">${profiles.map(profile => window.PortalI18n.html`
@@ -170,10 +166,9 @@
           <strong>${esc(profile.label || profile.name || profile.id || window.PortalI18n.t("备份计划"))}</strong>
           ${statusHtml(profile.status || "ready")}
         </div>
-        <p>${esc(profile.description || window.PortalI18n.t("按计划生成加密、增量的 Resource 快照。"))}</p>
+        <p>${esc(profile.description || "")}</p>
         <div class="resourceBackupPlanMeta">
           <span>${esc(profile.calendar || profile.schedule || window.PortalI18n.t("手动"))}</span>
-          <span>下次 ${esc(formatDate(profile.next_run_at, window.PortalI18n.t("待调度")))}</span>
         </div>
       </article>`).join("")}</div>`;
   }
@@ -204,7 +199,7 @@
         ? formatDate(item.latest_snapshot_at)
         : ["excluded", "skipped"].includes(String(item.status || "").toLowerCase())
           ? window.PortalI18n.t("不生成恢复点")
-          : window.PortalI18n.t("等待首份快照");
+          : window.PortalI18n.t("暂无快照记录");
       return window.PortalI18n.html`
         <article class="resourceBackupCoverage">
           <div class="resourceBackupCoverageIdentity">
@@ -297,16 +292,12 @@
     const healthStatus = activeRun ? "running" : (health.status || overview.status || "setup_required");
     const latestSuccess = health.latest_success_at
       || profiles.map(item => item.last_success_at).filter(Boolean).sort().at(-1);
-    const nextRun = profiles.map(item => item.next_run_at).filter(Boolean).sort().at(0);
     const repositorySizeRaw = target.repository_size_bytes;
     const repositorySize = Number(repositorySizeRaw) > 0 ? repositorySizeRaw : null;
     const freeBytes = target.free_bytes;
     const targetLabel = (target.label === "加密 Restic 仓库" ? window.PortalI18n.t(target.label) : target.label) || target.name || (target.path ? window.PortalI18n.t("本机 /data") : window.PortalI18n.t("尚未配置"));
     const healthTitle = window.PortalI18n.t(health.label || statusLabel(healthStatus));
-    const healthSummary = window.PortalI18n.t(health.summary)
-      || (healthStatus === "setup_required"
-        ? window.PortalI18n.t("备份服务尚未完成初始化。完成后会自动生成关键状态与完整内容快照。")
-        : window.PortalI18n.t("关键状态、Resource 内容和一致性数据库副本都由后台计划任务维护。"));
+    const healthSummary = window.PortalI18n.t(health.summary || "历史备份");
     const retention = overview.policy.retention;
     const verification = overview.policy.verification;
     const guide = overview.restore_guide;
@@ -325,15 +316,7 @@
           <div class="resourceBackupHeroMetric">
             <dt>最近恢复点</dt>
             <dd>
-              <strong>${esc(formatDate(latestSuccess, window.PortalI18n.t("等待首份快照")))}</strong>
-              <small>${activeRun ? window.PortalI18n.t("新恢复点正在生成") : window.PortalI18n.t("已写入恢复清单")}</small>
-            </dd>
-          </div>
-          <div class="resourceBackupHeroMetric">
-            <dt>下次自动同步</dt>
-            <dd>
-              <strong>${esc(formatDate(nextRun, window.PortalI18n.t("等待调度")))}</strong>
-              <small>${profiles.length ? window.PortalI18n.text`${profiles.length} 条自动策略生效` : window.PortalI18n.t("计划任务尚未启用")}</small>
+              <strong>${esc(formatDate(latestSuccess, window.PortalI18n.t("暂无快照记录")))}</strong>
             </dd>
           </div>
           <div class="resourceBackupHeroMetric">
@@ -354,16 +337,14 @@
             <div class="resourceBackupPanelHeader">
               <div class="resourceBackupPanelHeading">
                 <h2>备份计划</h2>
-                <p>自动策略定义节奏，覆盖清单说明哪些数据能够恢复。</p>
               </div>
               <span class="resourceBackupPanelMeta">${profiles.length} 策略 · ${overview.coverage.length} 数据域</span>
             </div>
             <div class="resourceBackupProtectionBody">
-              <section class="resourceBackupGroup" aria-label="自动同步策略">
+              <section class="resourceBackupGroup" aria-label="历史策略">
                 <div class="resourceBackupSubheading">
                   <div>
-                    <h3>自动策略</h3>
-                    <p>关键状态高频同步，完整内容错峰增量备份。</p>
+                    <h3>历史策略</h3>
                   </div>
                   <span>${profiles.length} 条</span>
                 </div>
@@ -408,7 +389,7 @@
                 <div><dt>目标</dt><dd>${esc(targetLabel)}</dd></div>
                 <div><dt>加密</dt><dd>${target.encrypted === false ? window.PortalI18n.t("未加密") : window.PortalI18n.t("Restic AES-256")}</dd></div>
                 <div><dt>保留策略</dt><dd>${esc([["hourly", "H"], ["daily", "D"], ["weekly", "W"], ["monthly", "M"]].map(([key, unit]) => Number(retention[key]) > 0 ? `${retention[key]}${unit}` : "—").join(" / "))}</dd></div>
-                <div><dt>最近校验</dt><dd>${esc(formatDate(verification.last_check_at, window.PortalI18n.t("等待首次校验")))}</dd></div>
+                <div><dt>最近校验</dt><dd>${esc(formatDate(verification.last_check_at, window.PortalI18n.t("暂无校验记录")))}</dd></div>
               </dl>
             </div>
           </section>
@@ -448,15 +429,11 @@
   }
 
   function syncToolbar(overview) {
-    const permissions = overview.permissions || {};
     const busy = Boolean(overview.active_run);
     const setupRequired = String(overview.health?.status || overview.status) === "setup_required";
-    elements.runCritical.disabled = permissions.can_run === false || busy || setupRequired;
-    elements.runContent.disabled = permissions.can_run === false || busy || setupRequired;
-    elements.verify.disabled = permissions.can_verify === false || busy || setupRequired;
     const generated = overview.generated_at || overview.updated_at;
     elements.meta.textContent = busy
-      ? window.PortalI18n.t("后台任务运行中")
+      ? window.PortalI18n.t("最近记录的运行状态")
       : generated
         ? window.PortalI18n.text`更新于 ${formatDate(generated)}`
         : setupRequired
@@ -482,10 +459,6 @@
         <div><dt>错误</dt><dd>${esc(run.error || window.PortalI18n.t("无"))}</dd></div>
       </dl>`;
     detailDialog.open({ focusTarget: elements.detailClose });
-  }
-
-  async function requestJson(url, options = {}) {
-    return window.PortalAPI.request(url, options);
   }
 
   async function fetchOverview({ force = false, signal } = {}) {
@@ -525,60 +498,6 @@
     },
   });
 
-  async function runAction(kind, button) {
-    const isContent = kind === "content";
-    if (isContent) {
-      const approved = await window.PortalUI.confirm({
-        title: window.PortalI18n.t("立即执行完整备份？"),
-        message: window.PortalI18n.t("完整备份会扫描 Resource 内容、Git 工作区和 Resident 会话。"),
-        description: window.PortalI18n.t("任务会在后台执行；大目录只做增量上传，但首次运行可能需要较长时间。"),
-        confirmLabel: window.PortalI18n.t("开始完整备份"),
-        tone: "primary",
-        metadata: [
-          { label: window.PortalI18n.t("目标"), value: state.overview?.target?.label || "本机 /data" },
-          { label: window.PortalI18n.t("模式"), value: "增量、加密、一致性数据库副本" },
-        ],
-      });
-      if (!approved) return;
-    }
-    return window.PortalUI.runMutation({
-      key: `resource-backup:run:${kind}`,
-      button,
-      busyLabel: "正在提交…",
-      action: "启动备份",
-      run: () => requestJson("/api/resource-backup/runs", {
-        method: "POST",
-        body: JSON.stringify({ profile: kind }),
-      }),
-      onSuccess: async () => {
-        window.PortalUI.toast(
-          kind === "critical" ? window.PortalI18n.t("关键状态备份已进入后台队列。") : window.PortalI18n.t("完整 Resource 备份已进入后台队列。"),
-          "success",
-        );
-        await coordinator.refresh({ force: true });
-      },
-      retry: false,
-    });
-  }
-
-  async function runVerification() {
-    return window.PortalUI.runMutation({
-      key: "resource-backup:verify:check",
-      button: elements.verify,
-      busyLabel: "正在提交…",
-      action: "启动校验",
-      run: () => requestJson("/api/resource-backup/verifications", {
-        method: "POST",
-        body: JSON.stringify({ mode: "check" }),
-      }),
-      onSuccess: async () => {
-        window.PortalUI.toast(window.PortalI18n.t("仓库校验已进入后台队列。"), "success");
-        await coordinator.refresh({ force: true });
-      },
-      retry: false,
-    });
-  }
-
   elements.query.addEventListener("input", () => {
     state.query = elements.query.value;
     if (state.overview) render();
@@ -592,9 +511,6 @@
     successMessage: "备份状态已刷新。",
     retry: false,
   }));
-  elements.runCritical.addEventListener("click", () => runAction("critical", elements.runCritical));
-  elements.runContent.addEventListener("click", () => runAction("content", elements.runContent));
-  elements.verify.addEventListener("click", runVerification);
   elements.detailClose.addEventListener("click", () => detailDialog.close());
 
   window.PortalNav?.mount?.();
@@ -611,9 +527,6 @@
     state.query = "";
     elements.query.value = "";
     elements.meta.textContent = window.PortalI18n.t("正在读取…");
-    elements.runCritical.disabled = true;
-    elements.runContent.disabled = true;
-    elements.verify.disabled = true;
     detailDialog.close();
     elements.detailTitle.textContent = "";
     elements.detailBody.replaceChildren();

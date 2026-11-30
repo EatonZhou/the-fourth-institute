@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+from .page_access import authorize_write, payload_project_ids
 from management_portal.features.paper.http_reader import production_routes as reader_routes
 from management_portal.features.paper.http_translation import production_routes as translation_routes
 from urllib.parse import parse_qs
@@ -22,30 +23,6 @@ def authorize_api(request, auth, *, respond):
     except Exception:
         respond(request, 503, {"error": "Paper API 身份校验暂不可用"})
     return ""
-
-
-def payload_project_ids(payload: dict) -> list[str]:
-    values: list[object] = []
-    raw_project_ids = payload.get("project_ids")
-    if isinstance(raw_project_ids, list):
-        values.extend(raw_project_ids)
-    elif isinstance(raw_project_ids, str):
-        values.extend(re.split(r"[,;\n]", raw_project_ids))
-    values.extend(
-        payload.get(key)
-        for key in ("project", "project_id", "session")
-        if payload.get(key) not in (None, "")
-    )
-    result: list[str] = []
-    seen: set[str] = set()
-    for value in values:
-        project_id = str(value or "").strip()
-        key = project_id.casefold()
-        if not project_id or key in seen:
-            continue
-        seen.add(key)
-        result.append(project_id)
-    return result
 
 
 class PaperHttp:
@@ -118,16 +95,8 @@ class PaperHttp:
             else:
                 payload = self.read_json(request)
             try:
-                paper_id = str(payload.get("paper_id") or "").strip()
-                project_ids = self.project_ids(payload)
-                if registration and project_ids:
-                    payload["project_ids"] = project_ids
-                    if not str(payload.get("session") or "").strip():
-                        payload["session"] = project_ids[0]
-                if paper_id.startswith("paper_"):
-                    self.require_resource(paper_id, actor)
-                elif project_ids:
-                    self.require_active_actor(actor)
+                authorize_write(payload, actor, registration=registration, project_ids=self.project_ids,
+                                require_resource=self.require_resource, require_active_actor=self.require_active_actor)
                 return operation(request, payload, auth, actor)
             except KeyError as exc:
                 return self.respond(request, 404, {"error": str(exc) or "not found"})

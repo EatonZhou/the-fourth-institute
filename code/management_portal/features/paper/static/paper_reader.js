@@ -128,7 +128,7 @@
       const session = sessionFor(paper.id);
       const {openReader} = await import('/static/paper_fullscreen_reader.js');
       if (generation !== readerGeneration || state.selectedId !== paper.id || String(state.principalId || '') !== principal) return;
-      fullscreenReader = openReader({paper, principal, chat:readerChat,
+      fullscreenReader = openReader({paper, principal, toolClient: window.PortalToolClient, chat:readerChat,
         isCurrent: () => generation === readerGeneration && state.mode === 'reader' && state.selectedId === paper.id && String(state.principalId || '') === principal,
         container: () => document.getElementById('paperPdfViewer'),
         onReady: signal => {

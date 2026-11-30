@@ -170,7 +170,9 @@
         admissionBusy = true;
         render();
         try {
-          admission = await T.api("/test/api/tau/admission", { method: "POST", body: JSON.stringify({ paused, expected_revision: admission.configuration.revision }) });
+          ({admission} = await window.PortalTestRun.mutate("SetTestAdmission", {
+            paused, expected_revision: admission.configuration.revision,
+          }));
           admissionError = "";
         } catch (error) {
           admissionBusy = false;
@@ -197,7 +199,7 @@
       rotating = moduleId;
       render();
       try {
-        const next = await T.api("/test/api/tau/resident/rotate", { method: "POST", body: JSON.stringify({ module_id: moduleId }) });
+        const {assignment: next} = await window.PortalTestRun.mutate("RotateTauResident", {module_id: moduleId});
         const overview = T.overview();
         if (overview) overview.tau_residents = [...(overview.tau_residents || []).filter(item => item.module_id !== next.module_id), next];
       } catch (error) {
@@ -210,7 +212,7 @@
     async function readAdmission() {
       if (admissionBusy) return;
       try {
-        admission = await T.api("/test/api/tau/admission");
+        ({admission} = await T.call("GetTestAdmission", {}));
         admissionError = "";
       } catch (error) {
         admission = null;
@@ -222,7 +224,9 @@
     async function load() {
       root.innerHTML = T.stateHtml("loading", t("正在读取 TAU 任务…"));
       void readAdmission();
-      const [, page] = await Promise.all([T.loadOverview(), T.api("/test/api/catalog?projection=page&runner=tau&limit=500")]);
+      const [, {catalog: page}] = await Promise.all([
+        T.loadOverview(), T.call("GetTestCatalog", {projection: "page", runners: ["tau"], limit: 500}),
+      ]);
       if (disposed) return null;
       cases = page.cases || [];
       render();

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 42
+  number: 43
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:32Z"
+  updated_at: "2026-11-30T19:45:15Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -292,6 +292,8 @@ Contributor 使用 `POST /paper/api/papers/assets/retry`，提交详情中的 `{
 重试返回 `{paper_id, assets_job, reused}`，返回 queued 只表示已接收；调用者须继续读取详情确认 done/error/skipped。重试会重新执行 raw/参考文献/图表全流程，已单独提取的参考文献也可能再次提取。上传文件、原 PDF 和线上配置不因重试入口而被替换；任务没有输入 PDF 时明确 skipped。进程重启后采用显式授权重试，不自动重放用户业务。
 
 ## HTTP 接口
+
+Paper 页面与 Reader 通过已安装的 `builtin:paper` 工具请求普通 JSON 业务操作。列表、登记、研究对话、阅读位置、批注和翻译均由当前主体调用相应属主；登记键、批注操作 ID 及预期修订继续由原事务校验。PDF 分段、图片、附件和 multipart 上传沿用文件入口。
 
 - **Library 查询：** `GET /paper/api/library` 返回当前用户可见的 Paper 列表、filters、folder tree、workflow metadata 和个人 `favorite_ids`；`favorite=1` 将收藏与其他查询条件取交集。页面使用 `compact=1`：列表项只带显示与筛选所需字段，摘要截到 300 字，folder tree 只含各层名称和数量，session 下的论文由页面从列表分组得到。
 - **个人收藏：** `POST /paper/api/favorites` 接受 `{paper_id, favorite: boolean}`，幂等设置当前已认证用户的收藏状态；新增检查读取权限，取消允许清理已不可访问的 Paper。

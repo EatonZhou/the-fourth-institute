@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-02'
 version:
-  number: 59
+  number: 60
   created_at: "2026-09-02"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T19:32:46Z"
+  updated_at: "2026-11-30T19:45:15Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -144,6 +144,8 @@ Implementation 的字段：
 - **一次运行属于执行它的进程。** 本地运行和 TAU Campaign 都由各自的测试执行进程执行，Web 重启不影响它们。执行进程在运行结束前退出时，Web 在启动时或下一次读取这条运行时重新启动执行单元：已经开始的本地运行记为 `error`，TAU Campaign 由新的执行进程从已记录的 Resident 消息继续。仍在运行的执行进程继续拥有自己的运行，其他进程不抢占。
 
 ## 接口协议
+
+运行和 TAU 工作台也使用 `builtin:test_framework`。预览、开始、读取、取消及删除直接调用 Test 运行属主，TAU 人员轮换与准入读写沿各自的权限和版本检查。页面在未知提交结果下保留本次写入键，已受理的运行可按原 ID 读回。准入修改仅向当前获授权的管理员开放。
 
 Test 页面通过已安装的 `builtin:test_framework` 工具读取目录。`GetTestCatalog` 支持概览、工作区和带筛选条件的分页，`QueryTestCaseIds` 返回匹配的用例 ID。`GetTestCase`、`GetTestCaseSource` 和 `GetTestDemo` 分别读取用例、已登记实施的源文件和 Live 描述。浏览器沿当前会话调用，Resident 需提供所在的 Lineage 并通过成员校验。Live 文档和媒体继续使用各自的 HTTP 入口。
 

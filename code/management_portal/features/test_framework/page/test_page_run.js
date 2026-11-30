@@ -11,6 +11,25 @@
   const list = value => (Array.isArray(value) ? value : []).map(item => typeof item === "string" ? item : JSON.stringify(item));
   const filled = value => Boolean(value && typeof value === "object" && Object.keys(value).length);
 
+  const pendingKeys = new Map();
+
+  async function mutate(operation, args) {
+    const action = JSON.stringify([operation, args]);
+    const key = pendingKeys.get(action) || `test:${window.PortalUIPrimitives.randomUUID()}`;
+    pendingKeys.set(action, key);
+    try {
+      const result = await T.call(operation, args, {idempotencyKey: key});
+      if (pendingKeys.get(action) === key) pendingKeys.delete(action);
+      return result;
+    } catch (error) {
+      const receipt = error.body?.error;
+      if (receipt?.commit_state === "not_committed" && !receipt.retryable && pendingKeys.get(action) === key) {
+        pendingKeys.delete(action);
+      }
+      throw error;
+    }
+  }
+
   async function deleteReports(runIds) {
     const ids = [...new Set(runIds)].filter(Boolean);
     if (!ids.length) return [];
@@ -23,8 +42,8 @@
       tone: "danger",
     });
     if (!accepted) return [];
-    const result = await T.api("/test/api/runs/delete", { method: "POST", body: JSON.stringify({ run_ids: ids }) });
-    const deleted = result.deleted_run_ids || ids;
+    const {deletion: result} = await mutate("DeleteTestRuns", {run_ids: ids});
+    const deleted = result.deleted_run_ids;
     T.forgetRuns(deleted);
     T.notify(window.PortalI18n.text`已删除 ${deleted.length} 份运行报告。`, "success");
     if (result.artifact_warnings?.length) T.notify(result.artifact_warnings.join("；"), "warning");
@@ -54,7 +73,7 @@
     async function poll(current) {
       if (current !== generation || !run || T.terminalStatuses.has(run.status)) return;
       try {
-        const next = await T.api(`/test/api/run?run_id=${encodeURIComponent(run.run_id)}`);
+        const {run: next} = await T.call("GetTestRun", {run_id: run.run_id});
         if (current !== generation || disposed) return;
         run = next;
         pollError = "";
@@ -223,7 +242,7 @@
       root.querySelector("[data-run-again]")?.addEventListener("click", () => T.prepareRun(T.runCaseIds(run), run.plan?.request?.implementation || {}, window.PortalI18n.text`再次运行 ${run.run_id}`));
       root.querySelector("[data-run-cancel]")?.addEventListener("click", () => act("cancel", async () => {
         stop();
-        run = await T.api("/test/api/run/cancel", { method: "POST", body: JSON.stringify({ run_id: run.run_id }) });
+        ({run} = await mutate("CancelTestRun", {run_id: run.run_id}));
         T.rememberRun(run);
         if (!T.terminalStatuses.has(run.status)) schedule();
       }));
@@ -250,7 +269,7 @@
       }
       void T.loadOverview().catch(() => null);
       try {
-        const next = await T.api(`/test/api/run?run_id=${encodeURIComponent(id)}`);
+        const {run: next} = await T.call("GetTestRun", {run_id: id});
         if (disposed || runId !== id) return null;
         run = next;
         T.rememberRun(run);
@@ -344,5 +363,5 @@
     return { load, destroy() { disposed = true; unsubscribe(); } };
   }
 
-  window.PortalTestRun = Object.freeze({ create, createList, deleteReports });
+  window.PortalTestRun = Object.freeze({ create, createList, deleteReports, mutate });
 })();

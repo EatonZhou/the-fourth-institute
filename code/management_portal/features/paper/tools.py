@@ -1,5 +1,7 @@
 """Web handlers for Paper tools."""
 
+from . import page_tools, reader_tools
+
 OWNER = "web"
 
 
@@ -13,4 +15,9 @@ def get_translation_binding(inv):
     return inspect_binding(inv.caller)
 
 
-HANDLERS = {"ExportPaperBibtex": export_paper_bibtex, "GetPaperTranslationBinding": get_translation_binding}
+HANDLERS = {
+    "ExportPaperBibtex": export_paper_bibtex,
+    "GetPaperTranslationBinding": get_translation_binding,
+    **page_tools.HANDLERS,
+    **reader_tools.HANDLERS,
+}

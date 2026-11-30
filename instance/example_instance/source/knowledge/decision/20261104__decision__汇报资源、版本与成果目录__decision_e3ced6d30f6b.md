@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-04'
 version:
-  number: 10
+  number: 12
   created_at: "2026-11-04"
   created_by:
     user: ""
     agent: "resident_2546a3558662"
-  updated_at: "2026-11-28T19:17:53Z"
+  updated_at: "2026-11-30T19:45:14Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -73,6 +73,8 @@ links:
 
 ## 固定质量与独立审核
 
+汇报页通过 `ResolveResource` 打开汇报及固定修订，通过 `builtin:home_report` 工具按来源打开汇报、复核来源、刷新修订、附加演示文稿、提交审核和管理固定质量的视频。写入使用幂等键，重放重新核验当前身份对原汇报与固定修订的权限。媒体文件使用原下载入口。
+
 下述来源快照修订的兼容规则只作用于已登记历史资源；新作品的内容格式、质量与独立审核由正式解释包合同唯一决定。
 
 每个修订固定 quality、format 与作者关联。quality=low 以 Markdown 交付；medium 采用交互网页；high 在交互作品保存后交给独立 Resident 审核。既有未注明质量的版本按原展示合同兼容，不反向改写旧版本。来源摘要与作品摘要分别保留，内容、交互或质量改变均生成新作品摘要。
@@ -113,7 +115,7 @@ Home 传入 `origin_context={resident_id,message_id,fence_index}`；报告服务
 
 报告删除只清理报告拥有的登记文件，不删除源 Workspace 包、独立审核记录或原媒体。这个取舍保留固定成果的历史与权限边界，同时补齐面向读者的汇报身份；Workspace 仍是存储来源，不承担汇报资源的角色。
 
-## 责任边界
+## 责任范围
 
 资源发现、统一地址、有效权限和目录清理复用既有 ResourceService 与目录协议。报告保存解释快照，不建立第二套任务、地图或文档事实。Home 不解析文件夹来寻找媒体，不以本地缓存猜测某次报告的归属。Workspace 可作为来源或关联成果，不为每个报告复制源 Workspace。
 

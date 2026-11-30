@@ -2,8 +2,9 @@
 from management_portal.hatg.declarations import FIXED, P, R
 from management_portal.tools.tool_contracts import ToolDeclaration
 
+from .run_instructions import DECLARATIONS as RUN_DECLARATIONS, RESIDENT_LINEAGE
+
 CASE = R("case_id", description="目录中的 Test Case ID")
-RESIDENT_LINEAGE = P("lineage_id", description="Resident 的当前 Lineage，用于核验成员身份")
 LIST_FILTERS = tuple(
     P(name, "array", description, items={"type": "string"})
     for name, description in (
@@ -28,6 +29,7 @@ def read(name, description, arguments, result):
 
 
 DECLARATIONS = (
+    *RUN_DECLARATIONS,
     read("GetTestCatalog", "读取 Test 工作台的概览、完整工作区或目录分页。", (
         R("projection", enum=("overview", "workspace", "page")), *FILTERS,
         P("offset", "integer", "分页偏移"), P("limit", "integer", "每页数量，属主最多返回 500 条"),

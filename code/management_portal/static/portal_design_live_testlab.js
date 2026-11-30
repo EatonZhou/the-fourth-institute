@@ -209,7 +209,7 @@
       const root = prepared.target;
       const loading = window.PortalI18n.t("正在读取 TAU 准入状态…");
       await waitUntil(() => root.querySelector("[data-tau-admission-status]")?.textContent && root.querySelector("[data-tau-admission-status]").textContent !== loading, signal, "TAU 准入状态没有读出");
-      const admission = await test().api("/test/api/tau/admission");
+      const {admission} = await test().call("GetTestAdmission");
       checkSignal(signal);
       const tasks = sorted((await activeCases(signal)).filter(item => (item.runners || []).includes("tau")).map(item => item.id));
       const actual = sorted([...root.querySelectorAll("[data-tau-case]")].map(input => input.dataset.tauCase));

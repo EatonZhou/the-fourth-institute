@@ -1,14 +1,11 @@
 """Reauthorize Web-owned WALL receipts and reload separately protected views."""
-from . import tool_handlers
 from .tools import DECLARATIONS
-
-# Web composes replay views separately from the Tool dispatch table.
-HANDLERS = {}
 
 
 def view(inv, receipt):
     from . import backend
-    actor, args = tool_handlers._inputs(inv)
+    from .tool_handlers import _inputs
+    actor, args = _inputs(inv)
     if inv.name == "RegisterWallProject":
         backend._require_project_change(actor, args["project_id"])
         return {"project": backend.project(receipt["project"]["id"], actor)}

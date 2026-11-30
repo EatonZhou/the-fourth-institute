@@ -1,25 +1,11 @@
 """Test page reads use the same authenticated principal and domain as the HTTP routes."""
-from management_common.principal.principal_core import actor_principal
 from management_portal.web import page_api_auth
 
 from .instructions import FILTERS
+from .tool_auth import authorized_actor
+from .run_web_isa import HANDLERS as RUN_HANDLERS, REPLAY_VIEWS
 
 OWNER = "web"
-
-
-def authorized_actor(inv):
-    principal = actor_principal(inv.caller)
-    try:
-        return page_api_auth.authorize({
-            "type": {"user": "user", "resident": "agent"}.get(principal.kind),
-            "id": principal.id,
-            "lineage_id": inv.argument("lineage_id"),
-        })
-    except PermissionError:
-        raise
-    except Exception as exc:
-        from management_portal.hatg.contracts import InstructionError
-        raise InstructionError("instruction.owner_unavailable", "Test API 身份校验暂不可用") from exc
 
 
 def catalog_filters(inv):
@@ -71,6 +57,7 @@ def demo(inv):
 
 
 HANDLERS = {
+    **RUN_HANDLERS,
     "GetTestCatalog": catalog,
     "QueryTestCaseIds": query_ids,
     "GetTestCase": case,

@@ -4,6 +4,8 @@ import json
 from management_common.principal.principal_core import actor_principal
 from management_portal.web import page_api_auth
 
+from .replay_views import REPLAY_VIEWS
+
 OWNER = "web"
 
 

@@ -2,7 +2,7 @@ import {openHttpDocument} from './zotero_prototype/http_transport.js';
 import {mountReader} from './zotero_prototype/host.js';
 export const ZOTERO_URL = '/paper/reader-assets/reader.html';
 
-export function connectZotero({frame, paper, principal, status, ready, translateSelection, askSelection, dismissTranslation}) {
+export function connectZotero({frame, paper, principal, operations, status, ready, translateSelection, askSelection, dismissTranslation}) {
   let disposed = false, host, transport, failed = false, tick;
   const popupObservers = new Set();
   const t=value=>window.PortalI18n?.t(value)||value;
@@ -46,7 +46,7 @@ export function connectZotero({frame, paper, principal, status, ready, translate
   const loaded = new Promise(resolve => { resolveLoaded = resolve; });
   frame.addEventListener('load', resolveLoaded, {once: true});
   const start = (async () => {
-    transport = await openHttpDocument({paperId: paper.id, principal});
+    transport = await openHttpDocument({paperId: paper.id, principal, operations});
     if (disposed) return;
     // The annotation snapshot and first PDF range can arrive while Zotero boots.
     const [initial] = await Promise.all([transport.options.load(), loaded]);

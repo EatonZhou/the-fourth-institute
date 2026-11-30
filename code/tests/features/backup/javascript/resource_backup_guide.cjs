@@ -8,9 +8,8 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
 async function main() {
-  const ids = ['Content', 'Meta', 'Query', 'Refresh', 'Critical', 'Run', 'Verify',
-    'RunDetail', 'RunTitle', 'RunBody', 'RunClose'];
-  const dom = new JSDOM(ids.map(id => `<div id="resourceBackup${id}"></div>`).join(''), {
+  const templateFile = path.resolve(__dirname, '../../../../management_portal/features/backup/templates/resource_backup.html');
+  const dom = new JSDOM(fs.readFileSync(templateFile, 'utf8'), {
     url: 'https://backup.fixture.invalid/', runScripts: 'outside-only',
   });
   const { window } = dom;
@@ -51,11 +50,18 @@ async function main() {
       coverage: [], warnings: [], recent_runs: [],
       permissions: { can_run: false, can_verify: false },
     };
+    assert.doesNotMatch(fs.readFileSync(source, 'utf8'), /StartResourceBackup|\/api\/resource-backup\/(runs|verifications)/);
     const link = () => window.document.querySelector('.resourceBackupRestore a');
     refresh({ ...overview, restore_guide: { resource_id: '', url: '' } });
     assert.equal(link(), null, 'unconfigured guide must not navigate to the current page');
-    assert.equal(window.document.getElementById('resourceBackupCritical').disabled, true);
-    assert.equal(window.document.getElementById('resourceBackupVerify').disabled, true);
+    for (const id of ['Critical', 'Verify', 'Run']) {
+      assert.equal(window.document.getElementById('resourceBackup' + id), null);
+    }
+    assert.ok(window.document.getElementById('resourceBackupRefresh'));
+    refresh({ ...overview, policy:{...overview.policy, profiles:[{id:'old', next_run_at:'2099-12-31T00:00:00Z'}]},
+      permissions:{can_run:true, can_verify:true}, restore_guide:{url:''} });
+    assert.doesNotMatch(window.document.body.textContent, /2099|下次自动同步|条自动策略生效/);
+    assert.equal(window.document.querySelector('#resourceBackupRun, #resourceBackupCritical, #resourceBackupVerify'), null);
 
     const url = '/resource/knowledge?item=info_777777777777';
     refresh({ ...overview, restore_guide: { resource_id: 'info_777777777777', url } });
@@ -66,7 +72,11 @@ async function main() {
     assert.equal(link(), null, 'refresh removes a previously configured link');
     assert.match(window.document.querySelector('.resourceBackupRestore').textContent, /Backup Center/);
     window.__PORTAL_LANGUAGE__ = 'en';
-    for (const file of ['portal_text.js', 'portal_translations.js', 'portal_i18n.js']) {
+    window.__PORTAL_TRANSLATIONS__ = {
+      ...JSON.parse(fs.readFileSync(fixtureStaticPath('portal_translations.json'), 'utf8')),
+      ...JSON.parse(fs.readFileSync(path.join(path.dirname(source), '../translations.json'), 'utf8')),
+    };
+    for (const file of ['portal_text.js', 'portal_i18n.js']) {
       window.eval(fs.readFileSync(fixtureStaticPath(file), 'utf8'));
     }
     refresh({ ...overview,
@@ -84,7 +94,7 @@ async function main() {
     assert.match(rendered, /Verification complete/);
     assert.match(rendered, /用户配置的策略/);
     assert.match(rendered, /用户说明/);
-    console.log('actual backup renderer: absent/configured/removed guide and permission state passed');
+    console.log('actual backup renderer: history and guide retained; manual controls absent even with stale permissions and schedule');
   } finally {
     window.close();
   }

@@ -33,16 +33,7 @@
               <input data-portal-board-search-input id="resourceBackupQuery" type="search" autocomplete="off" placeholder="搜索覆盖域 / 运行记录"  data-portal-i18n-attrs="{&quot;placeholder&quot;: &quot;搜索覆盖域 / 运行记录&quot;}"/>
             </div>
             <div data-portal-board-actions>
-              <button data-portal-board-action="action" data-portal-toolbar-item data-portal-toolbar-priority="normal" id="resourceBackupVerify" type="button" data-portal-tooltip="校验 Restic 仓库元数据" data-portal-icon="shield-check">
-                <span><!--portal-i18n:"校验"-->校验</span>
-              </button>
-              <button data-portal-board-action="action" data-portal-toolbar-item data-portal-toolbar-priority="normal" id="resourceBackupCritical" type="button" data-portal-tooltip="立即同步统一 ID、Lineage、附件、配置和一致性数据库副本" data-portal-icon="download">
-                <span><!--portal-i18n:"关键状态"-->关键状态</span>
-              </button>
               <button data-portal-board-action="refresh" data-portal-toolbar-item data-portal-toolbar-priority="low" id="resourceBackupRefresh" type="button" aria-label="刷新备份状态" data-portal-tooltip="刷新备份状态" data-portal-i18n-attrs="{&quot;aria-label&quot;: &quot;刷新备份状态&quot;}"></button>
-              <button class="portalButton is-compact is-primary" data-portal-toolbar-item data-portal-toolbar-priority="critical" id="resourceBackupRun" type="button" data-portal-icon="download">
-                <span><!--portal-i18n:"立即完整备份"-->立即完整备份</span>
-              </button>
             </div>
             <span data-portal-board-meta id="resourceBackupMeta" aria-live="polite"><!--portal-i18n:"正在读取…"-->正在读取…</span>
           </div>

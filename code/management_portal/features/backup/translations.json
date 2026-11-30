@@ -418,5 +418,29 @@
   "深度校验": {
     "en": "Deep verification",
     "zh-CN": "深度校验"
+  },
+  "历史备份": {
+    "en": "Historical backups",
+    "zh-CN": "历史备份"
+  },
+  "历史策略": {
+    "en": "Historical policies",
+    "zh-CN": "历史策略"
+  },
+  "暂无历史策略": {
+    "en": "No recorded policies",
+    "zh-CN": "暂无历史策略"
+  },
+  "暂无快照记录": {
+    "en": "No recorded snapshots",
+    "zh-CN": "暂无快照记录"
+  },
+  "暂无校验记录": {
+    "en": "No recorded verification",
+    "zh-CN": "暂无校验记录"
+  },
+  "最近记录的运行状态": {
+    "en": "Last recorded run status",
+    "zh-CN": "最近记录的运行状态"
   }
 }

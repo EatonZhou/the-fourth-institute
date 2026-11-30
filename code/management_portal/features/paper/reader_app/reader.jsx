@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {createPortal} from 'react-dom';
 import {connectZotero, ZOTERO_URL} from './zotero_adapter.js';
 import {useTranslation, TranslationResult} from './translation_panel.jsx';
+import {readerOperations} from './reader_operations.js';
 import {translateSelection} from './translation_client.js';
 import {PaperChatMount} from './ai_panel.jsx';
 const t=value=>window.PortalI18n.t(value);
@@ -30,7 +31,7 @@ function ReaderSplit({content, width}) {
   return <div ref={handle} className="paperAISplitter" role="separator" aria-orientation="vertical" aria-label={t('调整 AI 侧栏宽度')} tabIndex={0}/>;
 }
 
-function Reader({paper, principal, anchor, close, control, readingReady, frameReady, isCurrent, isFullscreen, chat}) {
+function Reader({paper, principal, operations, anchor, close, control, readingReady, frameReady, isCurrent, isFullscreen, chat}) {
   const [languageVersion,setLanguageVersion]=useState(0);
   useEffect(()=>{
     const changed=()=>setLanguageVersion(value=>value+1);
@@ -48,7 +49,7 @@ function Reader({paper, principal, anchor, close, control, readingReady, frameRe
   sidebarOpenRef.current=sidebarOpen;
   const translation = useTranslation({selection, mode, isCurrent, request: (input, selectedMode, operationId, signal) => {
     if (!isFullscreen()) throw new Error('请进入全屏后翻译');
-    return translateSelection({selection: input, mode: selectedMode, operationId, principal, signal});
+    return translateSelection({selection: input, mode: selectedMode, operationId, principal, signal, operations});
   }});
   const [discussion,setDiscussion] = useState(null);
   const openDiscussion=selection=>{
@@ -58,7 +59,7 @@ function Reader({paper, principal, anchor, close, control, readingReady, frameRe
   };
   useEffect(() => {
     frameReady(frame.current.contentWindow);
-    const connection = connectZotero({frame: frame.current, paper, principal, ready: readingReady,
+    const connection = connectZotero({operations, frame: frame.current, paper, principal, ready: readingReady,
       translateSelection: value => {if (isCurrent() && isFullscreen()) {
         setSelection(value);
         if(sidebarOpenRef.current){setPopup(null);setTab('translation');value.dismissPopup?.();}
@@ -99,7 +100,7 @@ function Reader({paper, principal, anchor, close, control, readingReady, frameRe
   </div>;
 }
 
-export function openReader({paper, principal, anchor, onClose, onReady, container, chat, isCurrent = () => true}) {
+export function openReader({paper, principal, toolClient, anchor, onClose, onReady, container, chat, isCurrent = () => true}) {
   const previousFocus = document.activeElement;
   const dialog = document.createElement('dialog');
   dialog.className = 'paperReadingDialog'; dialog.setAttribute('aria-label', t('全屏论文阅读'));
@@ -163,7 +164,7 @@ export function openReader({paper, principal, anchor, onClose, onReady, containe
   const toggle = () => container ? setFullscreen(!fullscreen) : close();
   dialog.addEventListener('cancel', event => { event.preventDefault(); toggle(); });
   if (container) {dialog.show(); layout();} else dialog.showModal();
-  root.render(<Reader paper={paper} principal={principal} chat={chat} anchor={anchor} close={toggle} control={value => { bridge = value; bridge.setFullscreen(fullscreen); }}
+  root.render(<Reader paper={paper} principal={principal} operations={toolClient && readerOperations(principal, toolClient)} chat={chat} anchor={anchor} close={toggle} control={value => { bridge = value; bridge.setFullscreen(fullscreen); }}
     isFullscreen={() => fullscreen}
     isCurrent={() => !closed && isCurrent()}
     frameReady={value => { sourceWindow = value; }}

@@ -167,10 +167,76 @@
     ccfYearsFetchInFlight: "",
   };
   const alertError = err => window.PortalUI.alertError(err, { leaving: state.leaving });
-  const paperApi = window.PortalAPI.createClient({
+  // Feature-owned business operations. Multipart and media use the native HTTP client.
+  function createPaperClient(http) {
+    const operations = {
+      "GET /paper/api/library": "ListPaperLibrary",
+      "GET /paper/api/papers/detail": "GetPaperDetail",
+      "GET /paper/api/papers/registration-draft": "GetPaperRegistrationDraft",
+      "GET /paper/api/recent-reading": "ListRecentPaperReading",
+      "GET /paper/api/research/chats": "ListPaperResearchChats",
+      "GET /paper/api/reviews/status": "GetPaperReviewStatus",
+      "GET /paper/api/semantic-searches": "ListPaperSemanticSearches",
+      "GET /paper/api/collector/jobs": "ListPaperCollectionJobs",
+      "GET /paper/api/docs": "GetPaperApiDocs",
+      "GET /paper/api/deep-read/status": "GetPaperDeepReadStatus",
+      "GET /paper/api/exp/status": "GetPaperExperimentStatus",
+      "GET /paper/api/ccf/venues": "ListPaperCCFVenues",
+      "GET /paper/api/ccf/years": "ListPaperCCFYears",
+      "GET /paper/api/ccf/papers": "ListPaperCCFPapers",
+      "POST /paper/api/research/chats/create": "CreatePaperResearchChat",
+      "POST /paper/api/research/chats/select": "SelectPaperResearchChat",
+      "POST /paper/api/research/chats/retry": "RetryPaperResearchChat",
+      "POST /paper/api/ccf/enrich": "EnrichPaperCCFEntry",
+      "POST /paper/api/reviews/start": "StartPaperReview",
+      "POST /paper/api/exp/start": "StartPaperExperiment",
+      "POST /paper/api/notes/create": "CreatePaperNote",
+      "POST /paper/api/notes/delete": "DeletePaperNote",
+      "POST /paper/api/refs/extract": "ExtractPaperReferences",
+      "POST /paper/api/refs/register": "RegisterPaperReference",
+      "POST /paper/api/figures/extract": "ExtractPaperFigures",
+      "POST /paper/api/figures/explain": "ExplainPaperFigure",
+      "POST /paper/api/figures/generate": "GeneratePaperFigure",
+      "POST /paper/api/figures/generated/delete": "DeleteGeneratedPaperFigure",
+      "POST /paper/api/collector/start": "StartPaperCollection",
+      "POST /paper/api/collector/delete": "DeletePaperCollectionJob",
+      "POST /paper/api/deep-read/start": "StartPaperDeepRead",
+      "POST /paper/api/library/sync": "SyncPaperLibrary",
+      "POST /paper/api/recent-reading/open": "RecordPaperReaderOpen",
+      "POST /paper/api/papers/register": "RegisterPaperFromPage",
+      "POST /paper/api/ccf/register": "RegisterPaperCCFEntry",
+      "POST /paper/api/semantic-search/start": "StartPaperSemanticSearch",
+      "POST /paper/api/semantic-search/refresh": "RefreshPaperSemanticSearch",
+      "POST /paper/api/semantic-search/delete": "DeletePaperSemanticSearch",
+      "GET /chat-workspace/api/session": "GetPaperChatWorkspace",
+      "POST /chat-workspace/api/prepare": "PreparePaperChatWorkspace"
+    };
+    async function request(path, options = {}) {
+      const url = new URL(path, location.href);
+      const method = (options.method || "GET").toUpperCase();
+      const operation = operations[method + " " + url.pathname];
+      if (!operation || url.origin !== location.origin) return http.request(path, options);
+      const input = method === "GET" ? Object.create(null) :
+        typeof options.body === "string" ? JSON.parse(options.body) : {...options.body};
+      if (method === "GET") {
+        for (const [field, value] of url.searchParams) {
+          if (value && !Object.hasOwn(input, field)) input[field] = value;
+        }
+      }
+      const key = new Headers(options.headers).get("Idempotency-Key");
+      if (operation === "RegisterPaperFromPage" && key) input.registration_key = key;
+      const result = await window.PortalToolClient.execute("builtin:paper", operation, {input}, {
+        signal: options.signal, timeoutMs: options.timeoutMs, keepalive: options.keepalive,
+      });
+      return result.value;
+    }
+    return {...http, request, get: (path, options) => request(path, {...options, method: "GET"})};
+  }
+
+  const paperApi = createPaperClient(window.PortalAPI.createClient({
     cache: "default",
     detectLoginRedirect: false,
-  });
+  }));
 
   const paperPageState = window.PortalPageState.create("paper", {
     user: () => state.username || "anonymous",

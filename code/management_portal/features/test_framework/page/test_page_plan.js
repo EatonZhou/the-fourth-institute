@@ -42,7 +42,7 @@
       try {
         const body = request();
         if (!body.implementation.implementation_ids) delete body.implementation.implementation_ids;
-        const result = await T.api("/test/api/preview", { method: "POST", body: JSON.stringify(body) });
+        const {plan: result} = await T.call("PreviewTestRun", body);
         if (current !== revision || disposed) return;
         plan = result;
       } catch (error) {
@@ -59,7 +59,7 @@
       pending = "start";
       render();
       try {
-        const run = await T.api("/test/api/run", { method: "POST", body: JSON.stringify(plan.request) });
+        const {run} = await window.PortalTestRun.mutate("StartTestRun", plan.request);
         T.rememberRun(run);
         T.setDraft([]);
         T.selection.clear();

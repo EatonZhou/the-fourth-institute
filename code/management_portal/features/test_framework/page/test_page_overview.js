@@ -208,7 +208,7 @@
     }
 
     async function readAdmission() {
-      try { admission = await T.api("/test/api/tau/admission"); } catch (_error) { admission = { configuration: null }; }
+      try { ({admission} = await T.call("GetTestAdmission")); } catch (_error) { admission = { configuration: null }; }
       if (!disposed && root.isConnected) render();
     }
 

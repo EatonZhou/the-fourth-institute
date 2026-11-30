@@ -5,7 +5,7 @@ const path = require('node:path'), assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '../../../management_portal');
 const page_root = path.resolve(__dirname, "../../../management_portal/features/test_framework/page");
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const ORIGIN = 'http://portal.test';
+const ORIGIN = 'https://portal.test';
 const address = value => {
   const url = new URL(value, ORIGIN);
   return { path: url.pathname, query: [...url.searchParams].sort() };
@@ -111,54 +111,55 @@ function runRecord(state) {
         }
         if (operation === 'GetTestCase' && args.case_id === DETAIL.id) return ok({case: DETAIL});
         if (operation === 'GetTestCaseSource') return ok({source: {path: 'tests/cases/test_hatg.py', content: 'line 1\nline 2\nline 3', line: 2, entrypoint: 'tests/cases/test_hatg.py::test_route'}});
+        if (operation === 'PreviewTestRun') {
+          const body = args;
+          return ok({plan: { executable: true, campaign: '', request: body, selected_case_count: body.select.case_ids.length, selected_implementation_count: body.select.case_ids.length,
+            selected: body.select.case_ids.map(id => ({ case_id: id, case_title: CASES.find(item => item.id === id).title, implementation: { entrypoint: CASES.find(item => item.id === id).key }, runner: { id: 'pytest', label: 'pytest' }, risk: 'isolated' })),
+            excluded: [], execution: { groups: [{ group_id: 'pytest:1' }] } }});
+        }
+        if (operation === 'StartTestRun') return ok({run: runRecord('queued')});
+        if (operation === 'GetTestRun') {
+          const run = value => ok({run: value});
+          const id = args.run_id;
+          if (id === 'testrun_6666666666666666') {
+            const result = {case_id: 'test_bbbbbbbbbbbb', status: 'reported', details: {
+              summary: '编辑未完成', process: {status: 'blocked', stopped_at: '编辑', reason: '保存后不能继续', steps: ['创建', '保存']},
+              issues: [{category: 'product', severity: 'blocking', step: '编辑', symptom: '刷新后仍不能编辑', evidence: []},
+                {category: 'case', severity: 'minor', step: '准备', symptom: '步骤文案已修正', evidence: []}],
+              performance: [{step: '创建', duration_ms: 1250}], evidence_gaps: ['截图未记录']}};
+            return run({...runRecord('reported'), run_id: id, plan: {campaign: 'tau', selected: [{case_id: result.case_id, runner: {id: 'tau'}}]},
+              usage_summary: {reported: 1, issues: {product: 1, case: 1}},
+              results: [result], groups: [{group_id: 'tau:1', status: 'reported', results: [result]}]});
+          }
+          if (id === 'testrun_3333333333333333') { runPolls += 1; return run(runRecord(runPolls >= 2 ? 'passed' : 'running')); }
+          if (id === 'testrun_2222222222222222') return run({ ...runRecord('passed'), run_id: id });
+          if (id === 'testrun_4444444444444444') return run({ ...runRecord('error'), run_id: id, output: '', error: '测试执行进程在运行完成前退出。', groups: [], results: [] });
+          if (id === 'testrun_5555555555555555') return run({ ...runRecord('running'), run_id: id, output: '', groups: [], results: [] });
+          return json({ error: 'missing' }, 404);
+        }
+        if (operation === 'DeleteTestRuns') return ok({deletion: {deleted_run_ids: args.run_ids, artifact_warnings: []}});
+        if (operation === 'SetTestAdmission') admissionPaused = args.paused;
+        if (operation === 'SetTestAdmission' || operation === 'GetTestAdmission') {
+          return ok({admission: {can_manage: true, configuration: {admission_state: admissionPaused ? 'paused' : 'open',
+            revision: 3, target_available: true, admission_paused: admissionPaused, reason: ''}}});
+        }
         return json({error: {message: 'missing'}}, 404);
       }
       if (url.pathname === '/api/instructions/execute') {
         const call = request.postDataJSON();
         if (call.instruction === 'ResolveResource') return json({status: 'committed', result: {resource: {title: `名字 ${call.arguments.address.slice(-4)}`}}});
       }
-      if (url.pathname === '/test/api/catalog' && url.searchParams.get('runner') === 'tau') {
-        const cases = filterCases({runners: ['tau']});
-        return json({count: cases.length, cases});
-      }
-      if (url.pathname === '/test/api/preview') {
-        const body = JSON.parse(request.postData());
-        return json({ executable: true, campaign: '', request: body, selected_case_count: body.select.case_ids.length, selected_implementation_count: body.select.case_ids.length,
-          selected: body.select.case_ids.map(id => ({ case_id: id, case_title: CASES.find(item => item.id === id).title, implementation: { entrypoint: CASES.find(item => item.id === id).key }, runner: { id: 'pytest', label: 'pytest' }, risk: 'isolated' })),
-          excluded: [], execution: { groups: [{ group_id: 'pytest:1' }] } });
-      }
-      if (url.pathname === '/test/api/run' && request.method() === 'POST') return json(runRecord('queued'));
-      if (url.pathname === '/test/api/run') {
-        const id = url.searchParams.get('run_id');
-        if (id === 'testrun_6666666666666666') {
-          const result = {case_id: 'test_bbbbbbbbbbbb', status: 'reported', details: {
-            summary: '编辑未完成', process: {status: 'blocked', stopped_at: '编辑', reason: '保存后不能继续', steps: ['创建', '保存']},
-            issues: [{category: 'product', severity: 'blocking', step: '编辑', symptom: '刷新后仍不能编辑', evidence: []},
-              {category: 'case', severity: 'minor', step: '准备', symptom: '步骤文案已修正', evidence: []}],
-            performance: [{step: '创建', duration_ms: 1250}], evidence_gaps: ['截图未记录']}};
-          return json({...runRecord('reported'), run_id: id, plan: {campaign: 'tau', selected: [{case_id: result.case_id, runner: {id: 'tau'}}]},
-            usage_summary: {reported: 1, issues: {product: 1, case: 1}},
-            results: [result], groups: [{group_id: 'tau:1', status: 'reported', results: [result]}]});
-        }
-        if (id === 'testrun_3333333333333333') { runPolls += 1; return json(runRecord(runPolls >= 2 ? 'passed' : 'running')); }
-        if (id === 'testrun_2222222222222222') return json({ ...runRecord('passed'), run_id: id });
-        if (id === 'testrun_4444444444444444') return json({ ...runRecord('error'), run_id: id, output: '', error: '测试执行进程在运行完成前退出。', groups: [], results: [] });
-        if (id === 'testrun_5555555555555555') return json({ ...runRecord('running'), run_id: id, output: '', groups: [], results: [] });
-        return json({ error: 'missing' }, 404);
-      }
-      if (url.pathname === '/test/api/runs/delete') return json({ deleted_run_ids: JSON.parse(request.postData()).run_ids, artifact_warnings: [] });
-      if (url.pathname === '/test/api/tau/admission' && request.method() === 'POST') { admissionPaused = JSON.parse(request.postData()).paused; }
-      if (url.pathname === '/test/api/tau/admission') return json({ can_manage: true, configuration: { admission_state: admissionPaused ? 'paused' : 'open', revision: 3, target_available: true, admission_paused: admissionPaused, reason: '' } });
       if (url.pathname === '/api/workbenches/native') return json({ workbench: { bindings: { main: { lineage_id: 'lineage_8794980b1bb7', residents: { facade: 'resident_ffffffffffff' } } } } });
       return json({ error: `unexpected ${url.pathname}` }, 500);
     });
+    const calls = operation => posts.filter(([, call]) => call.operation === operation).map(([, call]) => call.arguments);
     await page.goto(`${ORIGIN}/development?view=test`);
     await page.evaluate(() => {
       const tag = (parts, ...values) => String.raw({ raw: parts }, ...values);
       window.PortalI18n = { t: x => String(x), text: tag, html: tag, markup: x => x, locale: () => 'zh-CN', requestLanguage: () => 'zh-CN', message: x => x };
       const escapeHtml = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       window.f = { chats: [], toasts: [], confirms: [] };
-      window.PortalUIPrimitives = { escapeHtml, mountIcons() {}, asyncStateHtml: state => `<div class="portalAsyncState" data-state="${state.state}"><strong>${escapeHtml(state.title)}</strong>${state.actionsHtml || ''}</div>` };
+      window.PortalUIPrimitives = { escapeHtml, randomUUID: () => crypto.randomUUID(), mountIcons() {}, asyncStateHtml: state => `<div class="portalAsyncState" data-state="${state.state}"><strong>${escapeHtml(state.title)}</strong>${state.actionsHtml || ''}</div>` };
       window.PortalUI = {
         toast: (message, kind) => f.toasts.push([message, kind]),
         formatDateTime: value => new Date(value).toISOString().slice(0, 16),
@@ -290,8 +291,8 @@ function runRecord(state) {
     await page.click('[data-run-selection]');
     await page.waitForSelector('[data-plan-implementation]');
     assert.equal(new URL(page.url()).search, '?view=test&page=plan');
-    assert.deepEqual(posts.filter(([name]) => name === '/test/api/preview').map(([, body]) => body.select.case_ids), [['test_aaaaaaaaaaaa', 'test_dddddddddddd']]);
-    assert.equal(posts.some(([name]) => name === '/test/api/run'), false, 'previewing starts nothing');
+    assert.deepEqual(calls('PreviewTestRun').map(body => body.select.case_ids), [['test_aaaaaaaaaaaa', 'test_dddddddddddd']]);
+    assert.equal(calls('StartTestRun').length, 0, 'previewing starts nothing');
     await page.selectOption('[data-plan-runner]', 'tau');
     await page.selectOption('[data-plan-profile]', 'local.fixture');
     await page.evaluate(() => f.view[1].navigate('/development?view=test&page=runs'));
@@ -300,9 +301,9 @@ function runRecord(state) {
     assert.equal(await page.inputValue('[data-plan-runner]'), 'tau');
     assert.equal(await page.inputValue('[data-plan-profile]'), 'local.fixture');
     assert.match(await page.locator('a', { hasText: '返回用例目录' }).getAttribute('href'), /runner=pytest/);
-    assert.deepEqual(posts.filter(([name]) => name === '/test/api/preview').at(-1)[1].implementation,
+    assert.deepEqual(calls('PreviewTestRun').at(-1).implementation,
       { runners: ['tau'], profile: 'local.fixture' });
-    assert.equal(posts.some(([name]) => name === '/test/api/run'), false, 'restoring a draft starts nothing');
+    assert.equal(calls('StartTestRun').length, 0, 'restoring a draft starts nothing');
     await page.selectOption('[data-plan-runner]', '');
     await page.selectOption('[data-plan-profile]', '');
     await page.waitForFunction(() => !document.querySelector('[data-plan-start]').disabled);
@@ -330,7 +331,7 @@ function runRecord(state) {
     await page.check('input[name="testImplementation"][value="impl-b"]');
     await page.click('[data-case-run]');
     await page.waitForSelector('[data-plan-implementation]');
-    assert.deepEqual(posts.filter(([name]) => name === '/test/api/preview').at(-1)[1].implementation, { implementation_ids: ['impl-b'], runners: ['pytest'], profile: 'local.fixture' });
+    assert.deepEqual(calls('PreviewTestRun').at(-1).implementation, { implementation_ids: ['impl-b'], runners: ['pytest'], profile: 'local.fixture' });
 
     // A run that ended without output says so and keeps its error; one still going waits for output.
     await page.evaluate(() => f.view[1].navigate('/development?view=test&run=testrun_4444444444444444'));
@@ -353,7 +354,7 @@ function runRecord(state) {
     assert.equal(await page.$eval('[data-tau-run]', node => node.disabled), true, 'paused admission blocks a run');
     await page.click('[data-tau-admission-open]');
     await page.waitForFunction(() => document.querySelector('[data-tau-run]') && !document.querySelector('[data-tau-run]').disabled);
-    assert.deepEqual(posts.filter(([name]) => name === '/test/api/tau/admission').map(([, body]) => body), [{ paused: false, expected_revision: 3 }]);
+    assert.deepEqual(calls('SetTestAdmission'), [{ paused: false, expected_revision: 3 }]);
     await page.click('[data-tau-chat="lineage.hatg"]');
     await page.waitForFunction(() => f.chats.at(-1) === 'resident_tttttttttttt');
     assert.equal(await page.isVisible('[data-chat-back]'), true);
@@ -390,7 +391,7 @@ function runRecord(state) {
     await page.check('[data-select-run="testrun_1111111111111111"]');
     await page.click('[data-runs-delete]');
     await page.waitForFunction(() => !document.querySelector('.testRunsPage [data-run-row="testrun_1111111111111111"]'));
-    assert.deepEqual(posts.filter(([name]) => name === '/test/api/runs/delete').map(([, body]) => body), [{ run_ids: ['testrun_1111111111111111'] }]);
+    assert.deepEqual(calls('DeleteTestRuns'), [{ run_ids: ['testrun_1111111111111111'] }]);
     assert.equal((await page.evaluate(() => f.confirms)).length, 1);
 
     await page.evaluate(() => f.view[1].navigate('/development?view=test&run=testrun_6666666666666666'));
