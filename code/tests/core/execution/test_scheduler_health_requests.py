@@ -133,7 +133,7 @@ def test_health_capacity_matches_full_request_projection(scheduler):
     assert {key: part["queued_count"] for key, part in actual.items() if part["queued_count"]} == expected
 
 
-@pytest.mark.parametrize("legacy_text", [False, True], ids=["jsonb", "text"])
+@pytest.mark.parametrize("legacy_text", [False, pytest.param(True, marks=pytest.mark.isolated_storage_shape)], ids=["jsonb", "text"])
 def test_health_warm_delete_and_column_compatibility(scheduler, legacy_text):
     execution_id = submit(scheduler)
     if legacy_text:

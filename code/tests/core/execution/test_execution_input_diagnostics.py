@@ -271,6 +271,7 @@ def test_durable_projection_redacts_invalid_operation_and_reads_only_exact_provi
     assert 'private' not in json.dumps(result) and 'request_digest' not in json.dumps(result)
 
 
+@pytest.mark.isolated_storage_shape
 def test_durable_projection_reads_legacy_text_operation_storage(admitted_execution):
     store, request = admitted_execution
     Scheduler().submit(request)

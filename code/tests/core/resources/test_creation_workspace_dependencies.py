@@ -89,6 +89,7 @@ def test_retired_dependency_rejected_before_claim_or_files(workspace):
                                       'WHERE operation_id=%s', (creation.key,)).fetchone()
 
 
+@pytest.mark.isolated_storage_shape
 def test_legacy_schema_reader_never_initializes_or_backfills(workspace):
     prepare(workspace)
     creation = operation()
@@ -108,6 +109,7 @@ def test_legacy_schema_reader_never_initializes_or_backfills(workspace):
         assert row['completed'] is False
 
 
+@pytest.mark.isolated_storage_shape
 def test_empty_installed_legacy_schema_proves_no_pending_operations_without_ddl(workspace):
     prepare(workspace)
     creation = operation()

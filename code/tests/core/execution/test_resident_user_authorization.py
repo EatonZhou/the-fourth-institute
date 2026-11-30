@@ -473,7 +473,7 @@ def test_deleted_resident_cannot_use_retained_execution_work(active):
 
 
 @pytest.mark.parametrize("delivered", [True, False])
-@pytest.mark.parametrize("metadata_type", ["jsonb", "text"])
+@pytest.mark.parametrize("metadata_type", ["jsonb", pytest.param("text", marks=pytest.mark.isolated_storage_shape)])
 def test_append_requires_persisted_provider_delivery(active, delivered, metadata_type):
     from management_portal.execution.appended_input_projection import materialize_delivered_input
     from management_portal.execution.contracts import ExecutionInputControl

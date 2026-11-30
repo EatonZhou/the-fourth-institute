@@ -5,6 +5,7 @@ import time
 from management_common.postgres.database import close_all_database_pools
 from management_portal.execution.agent_data.data_store import reset_agent_data_store_for_tests
 from management_portal.execution.harness.evolution import PolicyCellCache
+from management_portal.identity import agent_token_auth
 from management_portal.notifications import close_notifications
 from management_portal.permission_system import forget_implementation, forget_mode
 from management_portal.workbench.integration import resource_index_backend
@@ -22,6 +23,8 @@ def reset_process_owners() -> None:
         resource_index_backend._SERVICE = None
     if index_service is not None:
         index_service.adapter_layer.stop()
+    with agent_token_auth._STORES_LOCK:
+        agent_token_auth._STORE = None
     reset_agent_data_store_for_tests()
     reset_lineage_data_store_for_tests()
     reset_registry_store_for_tests()

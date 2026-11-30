@@ -67,7 +67,7 @@ def policy_for_record(record: dict) -> dict:
             "application": "next_input"}
 
 
-TEMPLATE_ROOT = Path(__file__).with_name("prompt_templates") / "reporting"
+TEMPLATE_ROOT = Path(__file__).resolve().parents[1] / "prompt_templates" / "reporting"
 INITIATIVE_TEMPLATES = {name: f"initiative_{name}.md" for name in ("low", "medium", "high")}
 QUALITY_TEMPLATES = {name: f"quality_{name}.md" for name in ("low", "medium", "high")}
 

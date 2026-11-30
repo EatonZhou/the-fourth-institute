@@ -3,6 +3,7 @@ import secrets
 import shutil
 import tempfile
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -147,6 +148,7 @@ def recorded_codex_runtime_catalog(monkeypatch):
 def pytest_configure(config):
     config.addinivalue_line("markers", "service_restart_wait: the case tests how a client waits for a restarting service")
     config.addinivalue_line("markers", "empty_execution_registrations: the case owns its execution registration data")
+    config.addinivalue_line("markers", "isolated_storage_shape: the case may commit schema changes in its own namespace")
 
 
 @pytest.fixture(autouse=True)
@@ -225,11 +227,17 @@ def isolate_portal_databases(request, monkeypatch, tmp_path, process_configurati
                              installed_test_owner_storage):
     from management_common import host_instances
     monkeypatch.setattr(host_instances, "user_home", lambda: tmp_path / "host-home")
-    reset_test_database(_PYTEST_DATABASE_URL, _PYTEST_DATABASE_NAMESPACE)
+    namespace = process_configuration_scope.database_namespace
+    reset_test_database(_PYTEST_DATABASE_URL, namespace)
     try:
+        if namespace != _PYTEST_DATABASE_NAMESPACE:
+            install_test_owner_storage()
         yield _prepare_test_site(request, monkeypatch, tmp_path)
     finally:
-        reset_test_database(_PYTEST_DATABASE_URL, _PYTEST_DATABASE_NAMESPACE)
+        if namespace != _PYTEST_DATABASE_NAMESPACE:
+            drop_test_database_schemas(_PYTEST_DATABASE_URL, namespace)
+        else:
+            reset_test_database(_PYTEST_DATABASE_URL, namespace)
 
 
 @pytest.fixture(autouse=True)
@@ -308,7 +316,8 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 
 
 @pytest.fixture
-def isolated_portal_case(tmp_path: Path, request, isolate_portal_databases):
+def isolated_portal_case(tmp_path: Path, request, isolate_portal_databases, process_configuration_scope):
+    namespace = process_configuration_scope.database_namespace
     case_index = 0
 
     @contextmanager
@@ -317,18 +326,23 @@ def isolated_portal_case(tmp_path: Path, request, isolate_portal_databases):
         case_index += 1
         case_path = tmp_path / f"c{case_index}"
         case_path.mkdir()
-        reset_test_database(_PYTEST_DATABASE_URL, _PYTEST_DATABASE_NAMESPACE)
+        reset_test_database(_PYTEST_DATABASE_URL, namespace)
         try:
             with pytest.MonkeyPatch.context() as site_patch:
                 _prepare_test_site(request, site_patch, case_path)
                 yield case_path
         finally:
-            reset_test_database(_PYTEST_DATABASE_URL, _PYTEST_DATABASE_NAMESPACE)
+            reset_test_database(_PYTEST_DATABASE_URL, namespace)
 
     return isolate
 
 
 @pytest.fixture(autouse=True)
-def process_configuration_scope():
-    with using_configuration(_TEST_CONFIGURATION):
-        yield
+def process_configuration_scope(request):
+    selected = _TEST_CONFIGURATION
+    if request.node.get_closest_marker("isolated_storage_shape"):
+        # Keep committed legacy DDL visible across connections inside one case.
+        # The shard's installed owner schemas remain untouched.
+        selected = replace(selected, database_namespace=f"shape_{os.getpid()}_{secrets.token_hex(4)}")
+    with using_configuration(selected):
+        yield selected

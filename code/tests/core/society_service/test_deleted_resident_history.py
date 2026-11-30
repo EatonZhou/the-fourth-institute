@@ -138,7 +138,7 @@ def test_tool_evidence_limits_media_and_unproven_execution(retained):
     assert "external" in _evidence(retained.agents.trace_length(RID))["availability"]["gap"]
 
 
-@pytest.mark.parametrize("column_type", ["TEXT", "JSONB"])
+@pytest.mark.parametrize("column_type", [pytest.param("TEXT", marks=pytest.mark.isolated_storage_shape), "JSONB"])
 def test_tool_evidence_supports_both_metadata_types(retained, column_type):
     ordinal = _tool(retained)
     # Reuse the existing legacy-schema boundary fixture before reading tools.
@@ -219,7 +219,7 @@ def _read(section, **kwargs):
     return history.read_history(RID, "manager", section=section, **kwargs)
 
 
-@pytest.mark.parametrize("column_type", ["TEXT", "JSONB"])
+@pytest.mark.parametrize("column_type", [pytest.param("TEXT", marks=pytest.mark.isolated_storage_shape), "JSONB"])
 def test_history_metadata_case_supports_old_and_new_storage_types(retained, column_type):
     from psycopg import sql
     from management_portal.execution.agent_data.data_history import MAX_METADATA_BYTES

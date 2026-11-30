@@ -30,7 +30,7 @@ def legacy_receipt(store, agent, binding, refs, *, native):
 
 
 @pytest.mark.parametrize("committed", [False, True])
-@pytest.mark.parametrize("text_column", [False, True])
+@pytest.mark.parametrize("text_column", [False, pytest.param(True, marks=pytest.mark.isolated_storage_shape)])
 def test_old_native_boundary_requires_database_commit(committed, text_column):
     store = AgentDataStore()
     agent, binding = source(store)

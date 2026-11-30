@@ -64,6 +64,7 @@ def test_diagnostics_do_not_change_classification(workspace, tmp_path, declarati
         assert diagnostics == [{'source': 'resource_creation', 'reason': reason}]
 
 
+@pytest.mark.isolated_storage_shape
 def test_missing_legacy_column_is_reported_without_initialization(workspace, tmp_path):
     prepare(workspace)
     creation = Creation('resident_111111111111', actor='alice', payload={}, operation_id='legacy-diagnostic')

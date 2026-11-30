@@ -124,6 +124,7 @@ def test_invalid_token_expiry_leaves_invitation_pending(enrollment, days):
     assert not enrollment._read()["tokens"]
 
 
+@pytest.mark.isolated_storage_shape
 def test_token_schema_upgrade_preserves_existing_expiration(enrollment):
     """旧表允许空到期时间后，原令牌仍按原时间过期，新令牌可永久使用。
 

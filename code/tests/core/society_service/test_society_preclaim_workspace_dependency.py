@@ -91,7 +91,7 @@ def test_preparing_handoff_names_source_before_copy_claim(lineage_store, tmp_pat
     assert classify(source) == "independent"
 
 
-@pytest.mark.parametrize("old_schema", [False, True])
+@pytest.mark.parametrize("old_schema", [False, pytest.param(True, marks=pytest.mark.isolated_storage_shape)])
 def test_resident_registration_resumes_original_null_creation(registration, tmp_path, monkeypatch, old_schema):
     reference = tmp_path / "reference"
     reference.mkdir()
