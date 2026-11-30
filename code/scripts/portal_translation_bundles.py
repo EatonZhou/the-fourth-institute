@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 
 from management_portal.web.localization import catalog_paths, merge_catalogs
+from management_portal.web.script_groups import expand_document
 
 
 def prune(root: Path, expected, *, check: bool) -> None:
@@ -43,6 +44,8 @@ def outputs(root: Path) -> dict[Path, bytes]:
         if not path.is_file() or path in visited: return
         visited.add(path)
         text = path.read_text(encoding='utf-8')
+        if path.suffix == '.html':
+            text = expand_document(text)
         public.append(html.unescape(text))
         for name in re.findall(r'(?:import|export)\s+(?:[^;\n]+?from\s+)?[\'"](\./[^\'"]+)[\'"]', text):
             visit(path.parent / name)

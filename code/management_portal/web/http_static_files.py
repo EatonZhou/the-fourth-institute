@@ -574,6 +574,7 @@ _PUBLIC_STATIC_PATHS = (
     '/static/portal_resource_favorites.js',
     '/static/portal_resource_header.js',
     '/static/portal_foundation.mjs',
+    '/static/' + script_groups.entrypoint('password-recovery'),
     '/static/portal_public_login.mjs',
     '/static/portal_login.mjs',
     '/static/portal_user_guide.mjs',

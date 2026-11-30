@@ -70,6 +70,9 @@ def test_public_language_picker_requests_only_the_selected_catalog(anonymous_sit
                 for route in ('/forgot-password', '/reset-password'):
                     paths.clear()
                     assert page.goto(origin + route).status == 200
+                    for dependency in ('portal_password_recovery.mjs', 'portal_foundation.mjs', 'portal_api.js'):
+                        assert paths.count('/static/' + dependency) == 1
+                    assert page.evaluate('typeof window.PortalAPI.post') == 'function'
                     expect(picker).to_have_value('original')
                     assert not any(p.startswith('/static/translations/') for p in paths)
                     picker.select_option('en')

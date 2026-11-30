@@ -13,7 +13,10 @@ ROOT = Path(__file__).resolve().parents[2] / "management_portal"
 
 # Core pages declare stable names in their templates; this registry owns the
 # actual entry URLs used by both native module delivery and legacy bridges.
-CORE_PAGE_MODULES = {"chat-workspace": "portal_chat_workspace.mjs"}
+CORE_PAGE_MODULES = {
+    "chat-workspace": "portal_chat_workspace.mjs",
+    "password-recovery": "portal_password_recovery.mjs",
+}
 
 
 def _name(value: str) -> str:
