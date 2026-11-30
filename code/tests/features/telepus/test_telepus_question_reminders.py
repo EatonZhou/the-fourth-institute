@@ -131,7 +131,6 @@ def test_real_kernel_default_permissions_recipient_reads_both_question_apis(perm
     from management_portal.society_service.isa import conversation
     from management_portal.permission_system.facts import Fact
     from management_portal.features.telepus.portal_client import PortalClient
-    from management_portal.features.telepus import portal_client
     from management_portal.hatg import isa_client
 
     permissions.users('question_alice', 'question_bob')
@@ -161,7 +160,6 @@ def test_real_kernel_default_permissions_recipient_reads_both_question_apis(perm
             raise InstructionError(**{k: result.error[k] for k in ('code', 'message')})
         return result.result
     monkeypatch.setattr(isa_client, 'call', call)
-    monkeypatch.setattr(portal_client, '_prepare_portal_runtime', lambda: None)
     portal = PortalClient(channel='weixin')
     for kind in ('question', 'approval', 'question_set'):
         item = {'resident_id': FACADE, 'message_id': 'msg_aaaaaaaaaaaa', 'kind': kind}

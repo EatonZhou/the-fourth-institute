@@ -7,6 +7,13 @@ from tests.support.family_familize_test_support import charters, future_creation
 from management_portal.society_service.templates import family_graph, builtins, structure_layout
 
 
+def _duty_sources(role):
+    return {
+        identity: ok('GetTemplate', {'template_id': identity})['template']
+        for identity in role['body']['duties']
+    }
+
+
 def test_role_menus_and_bindings_are_derived_from_the_source_without_runtime_ids(lineage):
     sources=[t for t in ok('ListTemplates')['templates'] if t['kind']=='role']
     for source in sources:
@@ -16,10 +23,15 @@ def test_role_menus_and_bindings_are_derived_from_the_source_without_runtime_ids
         assert meta['level']=='role'
         assert set(meta['residents'])=={source['body']['role_key']+'_resident'}
         owner=next(iter(meta['residents'].values()))
-        assert {d['key'] for d in owner['duties']}=={d['key'] for d in source['body']['duties']}
+        duties = _duty_sources(source)
+        assert {d['template_id']: d['key'] for d in owner['duties']} == {
+            identity: item['body']['organization']['task'] for identity, item in duties.items()
+        }
         assert [m['prompt'] for m in owner['memories']]==[m['prompt'] for m in source['body']['memories']]
         assert owner['source']['template_id']==source['template_id']
-        assert {b['key'] for b in meta['bindings'].values()} <= set(source['body']['bindings'])
+        visible = {item['key'] for section in ('roles', 'components', 'wires') for item in view[section]}
+        assert set(meta['bindings']) <= visible
+        assert all(use['component'] in visible for binding in meta['bindings'].values() for use in binding['uses'])
         assert all(b['direction'] in {'in','out','both','reference'} and b['uses'] for b in meta['bindings'].values())
         if source['body']['role_key']=='router':
             assert not any(b['key']=='member_done' for b in meta['bindings'].values())
@@ -46,26 +58,45 @@ def test_executable_references_ignore_prose_and_keep_unbound_collection_ports():
 
 def test_duty_sentences_are_editable_source_titles_and_events_keep_event_names(lineage):
     from management_portal.society_service.templates import role_recipes
-    for source in [t for t in ok('ListTemplates')['templates'] if t['kind']=='role']:
-        assert {d['key']:d['title'] for d in source['body']['duties']}=={
-            key:title for key,title in role_recipes.DUTY_TITLES.items()
-            if key in {d['key'] for d in source['body']['duties']}}
-    router=role_recipes.definition('router')
-    assert router['duties'][0]['title']=='门面收到消息后，将消息路由到最合适的成员处'
-    assert next(c for c in ok('GetTemplate',{'template_id':builtins.template_id('family_role_router')})['template']['editor']['graph']['body']['components'] if c['key']=='facade_inbox')['title']=='门面收到消息'
+
+    for source in [t for t in ok('ListTemplates')['templates'] if t['kind'] == 'role']:
+        duties = _duty_sources(source)
+        assert duties
+        for duty in duties.values():
+            body = duty['body']
+            assert body['duty']['description'] == role_recipes.DUTY_TITLES[body['organization']['task']]
+    router = ok('GetTemplate', {'template_id': builtins.template_id('family_role_router')})['template']
+    route = next(d for d in _duty_sources(router).values() if d['body']['organization']['task'] == 'route')
+    assert route['body']['duty']['description'] == '门面收到消息后，将消息路由到最合适的成员处'
+    components = router['editor']['graph']['body']['components']
+    assert next(component for component in components if component['key'] == 'facade_inbox')['title'] == '门面收到消息'
 
 
 def test_custom_duty_sentence_is_not_rewritten_by_builtin_refresh(lineage):
-    source=ok('GetTemplate',{'template_id':builtins.template_id('family_role_router')})['template']
-    payload={key:deepcopy(source[key]) for key in ('title','kind','body','parameters','targets')}
-    payload['body']['duties'][0]['title']='自己的说明，保留我的表达'
-    own=ok('CreateTemplate',{'template':payload})['template']
-    ok('UpdateTemplate',{'template_id':source['template_id'],'template':payload})
-    listed={t['template_id']:t for t in ok('ListTemplates')['templates']}
-    for identity in (own['template_id'],source['template_id']):
-        assert listed[identity]['body']['duties'][0]['title']=='自己的说明，保留我的表达'
-        owner=ok('GetTemplate',{'template_id':identity})['template']['editor']['graph']['body']['presentation']['residents']['router_resident']
-        assert owner['duties'][0]['title']=='自己的说明，保留我的表达'
+    from management_portal.society_service.templates import store
+
+    router = ok('GetTemplate', {'template_id': builtins.template_id('family_role_router')})['template']
+    source = next(d for d in _duty_sources(router).values() if d['body']['organization']['task'] == 'route')
+    payload = {key: deepcopy(source[key]) for key in ('title', 'kind', 'body', 'parameters', 'targets')}
+    edited = '自己的说明，保留我的表达'
+    payload['body']['duty']['description'] = edited
+    own = ok('CreateTemplate', {'template': payload})['template']
+    ok('UpdateTemplate', {'template_id': source['template_id'], 'template': payload})
+    store.install_builtins(builtins.definitions())
+    listed = {t['template_id']: t for t in ok('ListTemplates')['templates']}
+    for identity in (own['template_id'], source['template_id']):
+        assert listed[identity]['body']['duty']['description'] == edited
+
+    def projected_title():
+        current = ok('GetTemplate', {'template_id': router['template_id']})['template']
+        owner = current['editor']['graph']['body']['presentation']['residents']['router_resident']
+        return next(d['title'] for d in owner['duties'] if d['key'] == 'route')
+
+    assert projected_title() == edited
+    body = deepcopy(router['body'])
+    body['duties'] = [own['template_id'] if x == source['template_id'] else x for x in body['duties']]
+    ok('UpdateTemplate', {'template_id': router['template_id'], 'template': {'body': body}})
+    assert projected_title() == edited
 
 
 def test_family_placement_uses_the_same_composed_graph_and_external_member_anchor(lineage,charters):
@@ -91,8 +122,15 @@ def test_family_placement_uses_the_same_composed_graph_and_external_member_ancho
 
 def test_duty_projection_keeps_primitives_and_explicit_external_bindings(lineage):
     source=ok('GetTemplate',{'template_id':builtins.template_id('family_review')})['template']
-    view=source['editor']['graph']['body'];meta=view['presentation']
-    assert meta['level']=='duty' and not meta['residents'] and not meta['owners']
-    assert view['components'] and view['wires']
-    assert meta['bindings']['steward_resident']['key']=='target'
-    assert next(r for r in view['roles'] if r['key']=='steward_resident')['from']=='target'
+    body = source['body']
+    assert source['kind'] == 'structure'
+    assert body['organization']['holder'] == 'steward'
+    assert body['organization']['task'] == 'review'
+    assert body['components'] and body['wires']
+    target, = body['roles']
+    assert target['from'] == 'target'
+    elements = {component['key'] for component in body['components']}
+    external = {binding['key'] for binding in body['organization']['bindings']}
+    referenced = {wire[end] for wire in body['wires'] for end in ('source', 'target')}
+    assert target['key'] not in elements | external
+    assert referenced <= elements | external | {target['key']}

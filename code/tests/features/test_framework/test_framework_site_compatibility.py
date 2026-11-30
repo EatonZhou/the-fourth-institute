@@ -35,7 +35,7 @@ def test_run_index_checks_structure_and_leaves_file_untouched(tmp_path):
 def test_actor_and_state_follow_the_selected_instance(tmp_path, monkeypatch):
     """Test identity comes from the instance's site settings; directories come from its manifest."""
     configure_runtime(web_deployment='dev')
-    root = select_instance(monkeypatch, tmp_path / "instance",
+    root = select_instance(monkeypatch, tmp_path / "instance", dev=True,
                            site={"deployment": {"test_framework": {"actor": "site-operator"}}}).root
     before_site = (root / "site.json").read_bytes()
     assert compatibility.test_actor() == "site-operator"

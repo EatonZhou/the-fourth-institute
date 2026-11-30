@@ -395,7 +395,7 @@ def test_first_admin_keeps_invitation_in_secrets(host, tmp_path, monkeypatch):
         return SimpleNamespace(returncode=0, stdout="https://portal/join#invite=secret\n", stderr="")
     monkeypatch.setattr(installer, "run_utf8_capture", run)
     monkeypatch.setattr(installer, "runtime_python", lambda code: Path("/venv/bin/python"))
-    monkeypatch.setattr('management_portal.execution.shared.service_runtime.clean_environment',
+    monkeypatch.setattr('management_common.service_launch_environment.clean_environment',
                         lambda instance, **kw: {"PORTAL_INSTANCE_ROOT": str(instance.root)})
     result = installer.first_admin(load(root), "admin")
     assert "invite=" not in json.dumps(result)

@@ -282,8 +282,10 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
         daemon = daemon_module.ClaudeCodeDaemon()
         fake_client = mock.Mock()
         fake_client.connect = mock.AsyncMock()
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(
-            os.environ, {"PORTAL_DATABASE_URL": "postgresql://resident-shell-test"}
+        from tests.support.runtime_configuration_support import configured_runtime
+
+        with tempfile.TemporaryDirectory() as tmp, configured_runtime(
+            database_url="postgresql://resident-shell-test"
         ), mock.patch.object(
             daemon_module, "_provider_environment", return_value=({}, {"id": "test-profile", "default_model": "test-model", "models": [{"id": "test-model", "enabled": True}]})
         ), mock.patch.object(

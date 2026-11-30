@@ -29,6 +29,13 @@ def main():
     from scripts.tfi_release_install import copy_area_content, directory_replacements
     from scripts.tfi_release_initialization import verify_frozen, initialize as initialize_features
     instance = load()
+    from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory
+    import shlex
+
+    secrets = instance.directory('secrets')
+    ensure_private_directory(secrets)
+    atomic_write_private_bytes(secrets / 'postgres.env',
+                               ('PORTAL_DATABASE_URL=' + shlex.quote(dsn) + '\n').encode())
     manifest = json.loads(engineering.read_text())
     copy_area_content(manifest, engineering.parent, instance, directory_replacements(manifest, instance.code_root()))
     import psycopg

@@ -53,8 +53,10 @@ def test_workbench_root_and_parts_publish_together():
     assert 'management_portal/static/portal_workbench.js' in scripts
     assert 'management_portal/static/portal_workbench.mjs' in scripts
     assert 'management_portal/static/portal_workbench_storage.mjs' in scripts
+    release = expand('management_portal/static/portal_workbench.mjs')
+    assert scripts <= release
     for selected in scripts:
-        assert expand(selected) == scripts
+        assert expand(selected) == release
 
 
 def test_workspace_surface_root_and_parts_publish_together():

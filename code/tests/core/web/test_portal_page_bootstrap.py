@@ -50,18 +50,26 @@ def test_bootstrap_escapes_manifest_and_does_not_instrument_unrelated_html():
         assert inject_page_bootstrap(plain) == plain
 
 
-def test_declared_eager_workbenches_are_included_in_manifest():
+def test_declared_eager_workbenches_are_included_in_manifest(monkeypatch):
     """Lineage、论文和文章页声明的工作台根节点列入启动检查清单"""
-    root = Path(__file__).resolve().parents[3] / "management_portal"
-    for name, host in (("lineage.html", "lineageWorkbenchRoot"),
-                       ("paper.html", "paperWorkbench"),
-                       ("article_workspace.html", "articleWorkspaceGrid")):
-        # Pages leave the server with their script groups expanded before the bootstrap is injected.
-        page = script_groups.expand_document((root / name).read_text(encoding="utf-8"))
-        result = inject_page_bootstrap(page.encode()).decode()
-        config = json.loads(re.search(r'\}\s*\)\((\{.*?\})\);</script>', result).group(1))
-        assert {check["id"] for check in config["checks"]} == {host}
-        assert config["navigation"] is True
+    from types import SimpleNamespace
+    from management_portal.web import http_auth, http_documents, http_responses
+
+    monkeypatch.setattr(http_auth, '_get_request_actor', lambda handler: '')
+    monkeypatch.setattr(http_responses, '_serve_payload',
+                        lambda handler, status, data, content_type, **options: data.decode())
+    root = Path(__file__).resolve().parents[3] / 'management_portal'
+    for route, name, host in (
+        ('/lineage', 'web/templates/lineage.html', 'lineageWorkbenchRoot'),
+        ('/paper', 'features/paper/templates/paper.html', 'paperWorkbench'),
+        ('/article', 'features/article/templates/article_workspace.html', 'articleWorkspaceGrid'),
+    ):
+        result = http_documents._serve_bytes(
+            SimpleNamespace(path=route), 200, (root / name).read_bytes(), 'text/html')
+        script = result.split('<script id="portalPageBootScript">', 1)[1].split('</script>', 1)[0]
+        config = json.loads(script.rsplit(')(', 1)[1][:-2])
+        assert {check['id'] for check in config['checks']} == {host}
+        assert config['navigation'] is True
 
 
 def test_html_response_injects_after_versioning_without_changing_identity_or_cache_policy(monkeypatch):

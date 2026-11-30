@@ -179,10 +179,12 @@ def test_script_failure_reports_call_path_without_credentials(monkeypatch, capsy
     # main() selects Release imports for its script process; keep that change
     # local to this in-process invocation instead of leaking into later tests.
     monkeypatch.setattr(sys, "path", list(sys.path))
-    configure_runtime(database_url='configured')
-    # The isolated database fixture already supplies a valid injected route.
+    monkeypatch.setenv('PORTAL_DATABASE_URL', 'postgresql://fixture-only')
+    from management_common.runtime_configuration import configuration
+
     monkeypatch.setattr(flow, "read_site_config", lambda: {"deployment": {"system_workflow": {
-        "harness_recording_lineage_id": "lineage_111111111111", "harness_release_tree": str(tmp_path)}}})
+        "harness_recording_lineage_id": "lineage_111111111111",
+        "harness_release_tree": str(configuration().manifest.code_root())}}})
     monkeypatch.setattr(sys, "argv", ["harness_lineage.py", "collect"])
     monkeypatch.setitem(sys.modules, "portal_script", SimpleNamespace(
         inputs=lambda: {"lineage_id": "lineage_111111111111"}, set_output=lambda output: None))
