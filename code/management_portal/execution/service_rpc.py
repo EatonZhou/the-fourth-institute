@@ -115,16 +115,30 @@ _AGENT_DATA_CHAT_READS = frozenset({
 })
 
 
-def agent_data_chat_read(server: Any, params: dict[str, Any]) -> Any:
-    """Execute one allowlisted, read-only Chat query at the AgentData owner."""
+_AGENT_DATA_CONTEXT_READS = frozenset({
+    "agent_context_snapshot", "delivery_context_snapshot", "context_evidence_snapshot",
+    "latest_provider_session_ref", "latest_context_compaction", "message_in_context",
+    "provider_user_prompts", "message_provider_prompts",
+})
+
+
+def _agent_data_read(server: Any, params: dict[str, Any], allowed: frozenset[str], kind: str) -> Any:
     method = required(params, "method")
-    if method not in _AGENT_DATA_CHAT_READS:
-        raise ValueError("Unsupported AgentData Chat read")
+    if method not in allowed:
+        raise ValueError(f"Unsupported AgentData {kind} read")
     args = params.get("args", [])
     kwargs = params.get("kwargs", {})
     if not isinstance(args, list) or not isinstance(kwargs, dict):
-        raise ValueError("AgentData Chat read arguments must be a list and object")
+        raise ValueError(f"AgentData {kind} read arguments must be a list and object")
     return getattr(server.agent_data, method)(*args, **kwargs)
+
+
+def agent_data_chat_read(server: Any, params: dict[str, Any]) -> Any:
+    return _agent_data_read(server, params, _AGENT_DATA_CHAT_READS, "Chat")
+
+
+def agent_data_context_read(server: Any, params: dict[str, Any]) -> Any:
+    return _agent_data_read(server, params, _AGENT_DATA_CONTEXT_READS, "context")
 
 
 def _capabilities(params: dict[str, Any]) -> list[str]:
@@ -688,6 +702,7 @@ RPC_HANDLERS: dict[str, RpcHandler] = {
     "agent_data.reset_context": agent_data_reset_context,
     "agent_data.schema_marker": agent_data_schema_marker,
     "agent_data.chat_read": agent_data_chat_read,
+    "agent_data.context_read": agent_data_context_read,
     "accounts.usage": account_usage,
     "accounts.list": list_accounts,
     "accounts.resolve": resolve_account,
