@@ -144,6 +144,7 @@ class AgentProvider:
     compact_requires_session: bool = False
     fork_accepts_context: bool = False
     resident_tool_instructions: str = ""
+    paid_session_credits: bool = False
 
     def supports_platform(self) -> bool:
         if not self.platform_hook:
@@ -298,6 +299,10 @@ class ProviderCatalog(UserDict):
                          for name, p in definitions.items()}
         self.original = definitions
 
+    def supports_paid_session_credits(self, name: str) -> bool:
+        provider = self.declaration(name)
+        return bool(provider and provider.paid_session_credits)
+
     def declaration(self, name: str) -> AgentProvider | None:
         """Read the registered adapter declaration without inspecting the active runtime."""
         return self.data.get(name)
@@ -350,7 +355,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       ("model", "reasoning_effort", "service_tier", "permissions", "collaboration_mode"), media=True, local_file_read=True, active_turn_input=True, adapter='management_portal.execution.providers.codex.backend.CodexBackend', account_adapter="CodexAccounts", options_adapter="CodexOptions", session_reset_key="codex_history_reset", native_questions=True, session_commands=("rename", "archive", "unarchive"), native_review=True, native_goals=True, local_catalog=False, seeded_compaction=True,
                       # App-server owns the running turn and its native processes.
                       # Interrupting a follower's handover can abandon those processes.
-                      handover_keeps_turn=True, upstream="openai", api_protocol="openai_responses", api_protocol_conversion=True, session_tools_fixed=True,
+                      handover_keeps_turn=True, upstream="openai", api_protocol="openai_responses", api_protocol_conversion=True, session_tools_fixed=True, paid_session_credits=True,
                       system_context_survives_compaction=True,
                       system_instructions_place="thread 的开发者指令，原生压缩后仍保留",
                       credential_globs=(".codex*",), session_controls_entry="codex_binary", session_controls_executable=True, runtime_updater="CodexRuntime",

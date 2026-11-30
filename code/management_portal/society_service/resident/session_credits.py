@@ -1,6 +1,7 @@
 """Human consent for one explicit target Session; never a Resident preference."""
 from __future__ import annotations
 
+from management_portal.execution.providers.catalog import AGENT_PROVIDERS
 from management_portal.permission_system.access.portal_access_control import get_portal_access_store
 
 
@@ -27,7 +28,7 @@ def validate_target_consent(consent, actor, account, provider, request_id):
         raise ValueError("credits 确认必须对应本次操作和明确的目标账号")
     if account.get("enabled") is False:
         raise ValueError("目标 Backend 账号已停用，不能创建新 Session")
-    if provider != "codex" or not account.get("quota_protection_enabled"):
+    if not AGENT_PROVIDERS.supports_paid_session_credits(provider) or not account.get("quota_protection_enabled"):
         raise ValueError("目标账号不支持本次 credits 授权")
     return True
 

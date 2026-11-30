@@ -4,6 +4,7 @@ import time
 from typing import Any
 
 from ..contracts import BINDING_RE
+from ..providers.catalog import AGENT_PROVIDERS
 
 RESERVE_PERCENT = 2.0
 POLL_SECONDS = 15.0
@@ -67,7 +68,8 @@ def validate_threshold(value, expected):
 
 
 def supports_credits(account) -> bool:
-    return bool(account and account.provider == "codex" and account.kind == "subscription_login")
+    return bool(account and account.kind == "subscription_login"
+                and AGENT_PROVIDERS.supports_paid_session_credits(account.provider))
 
 
 def credits_available(quota, *, now=None, max_age=MAX_SAMPLE_AGE_SECONDS):
