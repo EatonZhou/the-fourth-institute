@@ -84,6 +84,46 @@ def test_notification_nats_connection_preserves_transport_options_contracts(monk
             assert closed == ["listener", "publisher"]
 
 
+def test_publisher_closes_disconnected_client_before_replacement(monkeypatch, caplog):
+    """通知发布端替换掉线连接前关闭旧连接，保留待发消息。"""
+    from unittest.mock import AsyncMock, Mock
+    from management_portal.notifications import nats_client
+
+    publisher = bus.NatsNotificationPublisher()
+    first, second = (Mock(spec=nats_client.NotificationNatsClient) for _ in range(2))
+    first.is_connected = second.is_connected = True
+    calls = []
+
+    async def disconnected(*, timeout):
+        first.is_connected = False
+
+    async def closed():
+        calls.append('close first')
+        raise BrokenPipeError('peer disconnected')
+
+    async def connect(**options):
+        if calls:
+            assert calls == ['connect first', 'close first']
+            calls.append('connect second')
+            return second
+        calls.append('connect first')
+        return first
+
+    first.close = AsyncMock(side_effect=closed)
+    first.close_transport = nats_client.NotificationNatsClient.close_transport.__get__(first)
+    first.flush.side_effect = disconnected
+    second.flush.side_effect = lambda **options: publisher._stop.set()
+    publisher._queue.put_nowait(('portal.first', b'1'))
+    publisher._queue.put_nowait(('portal.second', b'2'))
+    monkeypatch.setattr(nats_client, 'connect_notifications', connect)
+    asyncio.run(asyncio.wait_for(publisher._run_async(), timeout=3))
+    assert calls == ['connect first', 'close first', 'connect second']
+    first.publish.assert_awaited_once_with('portal.first', b'1')
+    second.publish.assert_awaited_once_with('portal.second', b'2')
+    second.drain.assert_awaited_once()
+    assert 'peer disconnected' in caplog.text
+
+
 def test_notification_subjects_have_no_instance_prefix_contracts(subtests, isolated_portal_case):
     """通知主题不带实例前缀，通知中心按主题唤醒等待者，游标越界或订阅溢出时要求快照
 

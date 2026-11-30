@@ -196,6 +196,9 @@ class NatsNotificationPublisher:
         client = None
         while not self._stop.is_set():
             if client is None or not client.is_connected:
+                if client is not None:
+                    await client.close_transport()
+                    client = None
                 try:
                     from .nats_client import connect_notifications
 
@@ -236,19 +239,13 @@ class NatsNotificationPublisher:
                 except queue.Full:
                     with self._lock:
                         self._dropped += 1
-                try:
-                    await client.close()
-                except Exception:
-                    pass
+                await client.close_transport()
                 client = None
         if client is not None:
             try:
                 await client.drain()
             except Exception:
-                try:
-                    await client.close()
-                except Exception:
-                    pass
+                await client.close_transport()
 
 
 class NatsNotificationListener:
@@ -343,10 +340,7 @@ class NatsNotificationListener:
                 await asyncio.sleep(1)
             finally:
                 if client is not None:
-                    try:
-                        await client.close()
-                    except Exception:
-                        pass
+                    await client.close_transport()
 
 
 _HUB = NotificationHub()
