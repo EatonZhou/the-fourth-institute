@@ -49,7 +49,7 @@ def commit_domain_status(resource_id, deleted_at):
     assert kind in {'resident', 'lineage'}
     with get_lineage_data_store().database.transaction() as connection:
         if kind == 'resident':
-            DirectoryCleanupStore(create=False).lock(connection)
+            DirectoryCleanupStore().lock(connection)
         connection.execute(f'UPDATE {kind}s SET deleted_at=%s WHERE {kind}_id=%s',
                            (deleted_at, resource_id))
 
@@ -177,7 +177,7 @@ def test_resident_tombstone_fixture_obeys_concurrent_directory_fence(query_owner
     rid = 'resident_030318500099'
     publish(query_owner, rid, 'Concurrent tombstone')
     state = get_lineage_data_store()
-    cleanup = DirectoryCleanupStore(create=False)
+    cleanup = DirectoryCleanupStore()
     entered = Event()
 
     def write_tombstone():

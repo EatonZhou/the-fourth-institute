@@ -458,6 +458,8 @@ class WindowsInstallerTests(unittest.TestCase):
             (root / "code/scripts").mkdir(parents=True)
             (root / "code/app.py").write_text("pass\n")
             (root / "code/scripts/tfi_release_install.py").write_text("# installer fixture\n")
+            # This synthetic bundle has no generated browser assets.
+            (root / "code/scripts/build_frontend_assets.py").write_text('print("TFI_FRONTEND_OUTPUTS=[]")\n')
             (root / "INSTALL.md").write_text("fixture")
             spec = {"schema": "tfi.instance-seed.v1", "engineering": {
                 "files": files, "run_id": "fixture", "supervisor_resident_id": "",

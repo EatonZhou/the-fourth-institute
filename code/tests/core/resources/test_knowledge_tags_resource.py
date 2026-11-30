@@ -21,7 +21,7 @@ TAGS = [
     {"id": "todo", "folder": "todo", "description": "待办"},
     {"id": "event", "folder": "event", "description": "事件", "param": "who, ddl"},
 ]
-PROJECT = {"id": "Demo", "status": "active"}
+PROJECT = {"id": "Demo", "status": "active", "directory": {"owner_id": "Demo"}}
 
 
 @pytest.fixture
