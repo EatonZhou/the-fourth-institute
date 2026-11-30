@@ -47,9 +47,13 @@ def test_template_owner_migration_renames_saved_builtin_in_place_and_is_idempote
                 row = next(row for row in source_rows if row["builtin_key"] == key)
                 row.update(declaration=self._unwrap(body), content_hash=digest)
             elif "UPDATE templates SET" in sql:
-                row = next(row for row in templates if row["template_id"] == params["template_id"])
-                for key, value in params.items():
-                    row[key] = self._unwrap(value)
+                    values = (
+                        "kind", "category", "title", "description", "targets", "parameters", "body",
+                        "builtin_key", "builtin_source", "version", "updated_at", "updated_by", "template_id",
+                    )
+                    changes = dict(zip(values, params, strict=True))
+                    row = next(row for row in templates if row["template_id"] == changes["template_id"])
+                    row.update({key: self._unwrap(value) for key, value in changes.items()})
             return None
 
     class FakeDatabase:

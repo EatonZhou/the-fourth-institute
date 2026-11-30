@@ -127,11 +127,15 @@ def migrate_port_components() -> dict:
             if baseline and old_declaration and new_declaration and baseline == old_source_hashes.get(previous_key):
                 changes["builtin_source"] = store.content_hash(new_declaration)
             connection.execute(
-                "UPDATE templates SET kind=%(kind)s,category=%(category)s,title=%(title)s,description=%(description)s,"
-                "targets=%(targets)s,parameters=%(parameters)s,body=%(body)s,builtin_key=%(builtin_key)s,"
-                "builtin_source=COALESCE(%(builtin_source)s,builtin_source),version=%(version)s,updated_at=%(updated_at)s,"
-                "updated_by=%(updated_by)s WHERE template_id=%(template_id)s",
-                {**changes, "builtin_source": changes.get("builtin_source")},
+                "UPDATE templates SET kind=%s,category=%s,title=%s,description=%s,targets=%s,parameters=%s,body=%s,"
+                "builtin_key=%s,builtin_source=COALESCE(%s,builtin_source),version=%s,updated_at=%s,updated_by=%s "
+                "WHERE template_id=%s",
+                (
+                    changes["kind"], changes["category"], changes["title"], changes["description"],
+                    changes["targets"], changes["parameters"], changes["body"], changes["builtin_key"],
+                    changes.get("builtin_source"), changes["version"], changes["updated_at"],
+                    changes["updated_by"], changes["template_id"],
+                ),
             )
             report["templates"].append({
                 "template_id": str(row["template_id"]),
