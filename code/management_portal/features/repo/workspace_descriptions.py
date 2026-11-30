@@ -193,7 +193,7 @@ def _repo_description_context(
 
 
 def generate_repo_descriptions(
-    repo_ids: Iterable[str] = (),
+    repo_ids: Iterable[str] | None = None,
     *,
     force: bool = False,
     actor: str = "",
@@ -202,17 +202,19 @@ def generate_repo_descriptions(
         Callable[[list[dict[str, Any]]], dict[str, Any]] | None
     ) = None,
 ) -> dict[str, Any]:
+    if repo_ids is None:
+        # The internal registry job scans all records. Interactive callers supply explicit IDs.
+        repo_ids = [record["id"] for record in resource_identity_backend.load_repo_records()]
+    else:
+        repo_ids = list(repo_ids)
+        if not repo_ids or any(not stripped_text(value) for value in repo_ids):
+            raise ValueError("at least one nonempty repo ID is required")
     requested = [
         stripped_text(repo_id)
         for repo_id in repo_ids
         if stripped_text(repo_id)
     ]
     requested = list(dict.fromkeys(requested))
-    if not requested:
-        requested = [
-            stripped_text(record.get("id"))
-            for record in resource_identity_backend.load_repo_records()
-        ]
     if len(requested) > MAX_DESCRIPTION_REQUEST_REPOS:
         raise ValueError(
             f"at most {MAX_DESCRIPTION_REQUEST_REPOS} repos can be described at once"

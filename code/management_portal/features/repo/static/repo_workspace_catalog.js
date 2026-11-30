@@ -8,7 +8,7 @@
   // search scope, the descriptions generated for cards and the automation
   // statuses of dirty checkouts. A reply to a superseded query is dropped.
   const DEPENDENCIES = Object.freeze([
-    "elements", "getJson", "loadWorkspace", "postJson", "queryState", "renderProjectOptions",
+    "elements", "readRepo", "writeRepo", "getJson", "loadWorkspace", "postJson", "queryState", "renderProjectOptions",
     "renderRepoBoard", "renderWorkspace", "repoStateHtml", "resourceServiceRecovery", "showToast", "state",
     "updateAutomationControls", "updateModeControls", "writeQuery",
   ]);
@@ -17,7 +17,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalRepoWorkspaceCatalog is missing: ${missing.join(", ")}`);
     const {
-      elements, getJson, loadWorkspace, postJson, queryState, renderProjectOptions, renderRepoBoard,
+      elements, readRepo, writeRepo, getJson, loadWorkspace, postJson, queryState, renderProjectOptions, renderRepoBoard,
       renderWorkspace, repoStateHtml, resourceServiceRecovery, showToast, state, updateAutomationControls,
       updateModeControls, writeQuery,
     } = dependencies;
@@ -143,7 +143,7 @@
       if (render && state.mode === "board") renderRepoBoard();
       try {
         // Generation may span multiple server-limited model calls.
-        const payload = await postJson("/api/repos/descriptions/generate", {
+        const payload = await writeRepo("GenerateRepoDescriptions", {
           repo_ids: ids,
         }, { signal, timeoutMs: 0 });
         if (querySequence !== state.requestSequence) return null;
@@ -208,9 +208,7 @@
       const output = [];
       try {
         for (let offset = 0; offset < ids.length; offset += 120) {
-          const params = new URLSearchParams();
-          ids.slice(offset, offset + 120).forEach(id => params.append("repo_id", id));
-          const payload = await getJson(`/api/repos/automation/status?${params}`, { signal });
+          const payload = await readRepo("GetRepoAutomationStatus", { repo_ids: ids.slice(offset, offset + 120) }, { signal });
           if (!queryVersionIsCurrent(querySequence)) return [];
           const statuses = Array.isArray(payload.repos) ? payload.repos : [];
           output.push(...statuses);

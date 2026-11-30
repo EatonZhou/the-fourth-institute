@@ -5,9 +5,10 @@ const path = require('node:path');
 const vm = require('node:vm');
 function browserWindow(language='zh-CN') {
   const window = {__PORTAL_LANGUAGE__:language, PortalCompatibility:{identifier:s=>s}, addEventListener:()=>{}};
+  window.__PORTAL_TRANSLATIONS__ = require('../../../../management_portal/features/repo/translations.json');
   const document = {readyState:'loading', documentElement:{lang:language}, addEventListener:()=>{}};
   const context = vm.createContext({window, document, navigator:{languages:[language]}, localStorage:{getItem:()=>null}, console});
-  for (const file of ['portal_text.js','portal_translations.js','portal_i18n.js','repo_workspace_dialogs.js']) {
+  for (const file of ['portal_text.js','portal_i18n.js','repo_workspace_dialogs.js']) {
     vm.runInContext(fs.readFileSync(fixtureStaticPath(file), 'utf8'), context);
   }
   return window;
@@ -22,9 +23,9 @@ function setup(failAt, browser=window) {
   Object.assign(dependencies, {
     state, elements, dialogs:{editor:{close: value => closed.push(value)}}, dirname: () => '',
     setBusy: () => {}, writeQuery: value => queries.push(value), showToast: (...args) => toasts.push(args),
-    postJson: async (url, body) => {
-      calls.push({url, body});
-      if (url.endsWith('/' + failAt)) throw Error(failAt === 'move' ? 'version conflict' : 'write denied');
+    writeRepo: async (name, body) => {
+      calls.push({name, body});
+      if (name === failAt) throw Error(failAt === 'MoveRepoEntry' ? 'version conflict' : 'write denied');
       return {};
     },
   });
@@ -40,7 +41,7 @@ function setupOpen(read) {
   const dependencies = Object.fromEntries(window.PortalRepoWorkspaceDialogs.dependencies.map(key => [key, () => {}]));
   Object.assign(dependencies, {state, elements, queryState:()=>({}), workspaceCapability:()=>true,
     dialogs:{editor:{open:value=>opened.push(value),close:()=>{}}},
-    getJson:async (url, options)=>{reads.push({url, options}); return read();},
+    readRepo:async (name, args)=>{reads.push({name, args}); return read();},
     showToast:(...args)=>toasts.push(args),
   });
   return {owner:window.PortalRepoWorkspaceDialogs.createDialogs(dependencies),state,elements,opened,toasts,reads};
@@ -57,7 +58,7 @@ function setupOpen(read) {
   assert.equal(reopened.elements.editorSource.value, 'saved by A');
   assert.equal(reopened.state.editorExpectedHash, 'new-hash');
   assert.equal(reopened.state.file.content, 'saved by A');
-  assert(reopened.reads[1].url.endsWith('path='+encodeURIComponent('协作.txt')));
+  assert.equal(reopened.reads[1].args.path, '协作.txt');
 
   const denied = setupOpen(()=>{throw Error('read denied');});
   await denied.owner.openEditor(old);
@@ -74,7 +75,7 @@ function setupOpen(read) {
   await opening;
   assert.equal(navigation.opened.length, 0, 'late file read cannot reopen an old navigation');
 
-  const stale = setup('move');
+  const stale = setup('MoveRepoEntry');
   await stale.owner.saveEditor();
   assert.equal(stale.calls.length, 1);
   assert.equal(stale.calls[0].body.expected_hash, 'old-hash');
@@ -83,7 +84,7 @@ function setupOpen(read) {
   assert.equal(stale.closed.length, 0);
   assert.equal(stale.elements.editorStatus.textContent, 'version conflict');
 
-  const partial = setup('file');
+  const partial = setup('WriteRepoFile');
   await partial.owner.saveEditor();
   assert.equal(partial.calls.length, 2);
   assert.equal(partial.state.editorOriginalPath, '移动后.txt');
@@ -95,10 +96,10 @@ function setupOpen(read) {
   assert(!partial.elements.editorStatus.textContent.includes('{p0}'));
   assert(!partial.elements.editorStatus.textContent.includes('{path}'));
   await partial.owner.saveEditor();
-  assert.equal(partial.calls.filter(x => x.url.endsWith('/move')).length, 1);
+  assert.equal(partial.calls.filter(x => x.name === 'MoveRepoEntry').length, 1);
   assert.equal(partial.calls.at(-1).body.path, '移动后.txt');
 
-  const english = setup('file', browserWindow('en'));
+  const english = setup('WriteRepoFile', browserWindow('en'));
   english.elements.editorPath.value = '目录/{p1}-<name>.txt';
   await english.owner.saveEditor();
   assert(english.elements.editorStatus.textContent.startsWith('The file moved to 目录/{p1}-<name>.txt,'));
@@ -108,7 +109,7 @@ function setupOpen(read) {
   const good = setup('none');
   await good.owner.saveEditor();
   assert.equal(good.closed.length, 1);
-  assert.deepEqual(good.calls.map(x => x.url.split('/').at(-1)), ['move', 'file']);
+  assert.deepEqual(good.calls.map(x => x.name), ['MoveRepoEntry', 'WriteRepoFile']);
   assert.equal(good.calls[1].body.expected_hash, 'old-hash');
   console.log('Repo editor: current reopen baseline, read refusal/navigation, stale rename, partial-save recovery and successful save verified');
 })().catch(error => {console.error(error);process.exitCode=1;});

@@ -15,7 +15,8 @@
     root.setAttribute("aria-label", t(title));
     root.innerHTML = `<header class="repositoryPanelToolbar"><strong>${escape(t(title))}</strong>${button("refresh", "刷新", "refresh-cw")}</header><p class="repositoryPanelStatus" role="status" aria-live="polite" hidden></p><div class="repositoryPanelBody"></div>`;
     const status = root.querySelector(".repositoryPanelStatus"), body = root.querySelector(".repositoryPanelBody");
-    const api = options.api || window.PortalAPI;
+    const readRepo = options.readRepo || window.PortalRepoTool.read;
+    const requests = new AbortController();
     let destroyed = false, visible = false;
     const cleanups = [];
     function listen(target, event, handler) { target.addEventListener(event, handler); cleanups.push(() => target.removeEventListener(event, handler)); }
@@ -26,12 +27,12 @@
     };
     const fail = error => { if (!destroyed) { state(message(error), true); options.onError?.(error); } };
     const call = action => Promise.resolve().then(action).catch(fail);
-    const get = suffix => api.get(`/api/repos/${encodeURIComponent(options.repoId)}/workspace${suffix}`);
+    const get = (name, args) => readRepo(name, { repo_id: options.repoId, ...args }, { signal: requests.signal });
     icons(root);
     return { root, body, status, get, state, fail, call, listen, changed: () => options.emit?.("persistence-change"),
       destroyed: () => destroyed, visible: () => visible,
       show() { visible = true; }, hide() { visible = false; },
-      destroy() { destroyed = true; visible = false; cleanups.forEach(fn => fn()); root.replaceChildren(); },
+      destroy() { destroyed = true; requests.abort(); visible = false; cleanups.forEach(fn => fn()); root.replaceChildren(); },
     };
   }
 
@@ -75,10 +76,8 @@
       data.error = "";
       directories.set(path, data);
       render();
-      const query = new URLSearchParams({ path });
-      if (cursor) query.set("cursor", cursor);
       const current = () => !view.destroyed() && directories.get(path) === data;
-      return view.get(`/tree?${query}`).then(page => {
+      return view.get("ListRepoTree", { path, ...(cursor ? { cursor } : {}) }).then(page => {
         if (!current()) return;
         if (page.path !== path || (cursor && page.next_cursor === cursor)) throw new Error(t("无法继续读取目录。"));
         const known = new Set(data.entries.map(entry => entry.path));
@@ -151,7 +150,7 @@
       if (!query || view.destroyed()) { view.body.replaceChildren(); view.state(); return; }
       view.state(t("正在搜索…"));
       try {
-        const data = await view.get(`/search?q=${encodeURIComponent(query)}`);
+        const data = await view.get("SearchRepoFiles", { query });
         if (view.destroyed() || token !== revision) return;
         view.body.innerHTML = (data.results || []).map(item => `<button type="button" class="repositorySearchResult" data-repository-path="${escape(item.path)}" title="${escape(item.path)}"><strong>${escape(item.name)}</strong><small>${escape(item.directory || "/")}</small></button>`).join("") || `<p class="repositoryPanelHint">${escape(t("没有匹配的文件。"))}</p>`;
         view.state(data.truncated ? t("结果已截断，请缩小搜索范围。") : "");
@@ -178,7 +177,7 @@
     async function read() {
       const token = ++revision; view.state(t("正在读取改动…"));
       try {
-        const data = await view.get("");
+        const data = await view.get("GetRepoWorkspace");
         if (view.destroyed() || token !== revision) return;
         loaded = true;
         if (data.capabilities?.git === false) {
@@ -206,7 +205,7 @@
         const path = row.dataset.repositoryDiff, token = ++diffRevision;
         view.state(t("正在读取差异…"));
         void view.call(async () => {
-          const diff = await view.get(`/diff?path=${encodeURIComponent(path)}`);
+          const diff = await view.get("GetRepoDiff", { path });
           if (view.destroyed() || token !== diffRevision) return;
           view.state(); await options.onDiff?.(path, diff);
         });

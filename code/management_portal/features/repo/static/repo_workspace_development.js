@@ -4,7 +4,7 @@
   const sessions = new Map();
   const t = text => window.PortalI18n.t(text);
 
-  function createSession({ repoId, overview, api, onError, renderMarkdown, onOpenChanges }) {
+  function createSession({ repoId, overview, api, readRepo, writeRepo, onError, renderMarkdown, onOpenChanges }) {
     window.PortalRepositoryPanels.register();
     window.PortalSourceEditorPanel.register();
     const root = document.createElement("div");
@@ -15,13 +15,13 @@
     const host = document.createElement("div");
     host.className = "repoDevelopmentWorkbench";
     root.append(tools, host);
-    const base = `/api/repos/${encodeURIComponent(repoId)}/workspace`;
+    const repo = { repo_id: repoId };
     let workbench, rail, selectedTool = "files", previewDocument = "", refreshing = null, visible = false, disposed = false;
     let chatReady, automaticReferenceId = "", selectionRevision = 0;
     const reportError = error => onError?.(error);
     const panel = id => workbench?.getPanel(id);
     const focus = id => { selectedTool = id; workbench?.focusPanel(id); rail?.setActiveView(id); };
-    const readFile = path => api.get(`${base}/file?path=${encodeURIComponent(path)}`, { cache: "no-store" });
+    const readFile = path => readRepo("ReadRepoFile", { ...repo, path });
     async function openFile(path) {
       focus("source");
       await panel("source").openFile(path);
@@ -68,13 +68,17 @@
       focus("preview");
       return panel("preview").setDocument(document);
     }
-    const shared = { repoId, api, onOpenFile: openFile, onError: reportError, renderMarkdown,
+    const shared = { repoId, readRepo, onOpenFile: openFile, onError: reportError, renderMarkdown,
       onOpenChanges, beforeCompile: () => panel("source").saveAll(),
-      loadLatex: (path, compiler) => api.get(`${base}/latex?path=${encodeURIComponent(path)}${compiler ? `&compiler=${encodeURIComponent(compiler)}` : ""}`),
+      loadLatex: (path, compiler) => readRepo("GetRepoLatexBuild", { ...repo, path, compiler }),
       async compileLatex(path, compiler) {
-        try { return await api.post(`${base}/latex`, { path, ...(compiler ? { compiler } : {}) }); }
+        try { return await writeRepo("CompileRepoLatex", { ...repo, path, ...(compiler ? { compiler } : {}) }); }
         catch (error) {
-          if (error.status === 422 && error.data?.report) return error.data.report;
+          if (error.status === 422 && error.details?.report) {
+            return error.body?.replayed
+              ? readRepo("GetRepoLatexBuild", { ...repo, path, compiler })
+              : error.details.report;
+          }
           throw error;
         }
       },
@@ -102,7 +106,7 @@
       { id: "source", type: "source-editor", title: t("代码"), options: {
         readFile, scopeKey: repoId,
         async saveFile(path, content, expected_hash) {
-          const result = await api.post(`${base}/file`, { path, content, expected_hash });
+          const result = await writeRepo("WriteRepoFile", { ...repo, path, content, expected_hash });
           void panel("git")?.refresh?.();
           return result;
         },

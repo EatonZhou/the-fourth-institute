@@ -36,6 +36,7 @@ ERROR_STATUS = {
     "instruction.unprocessable": 422,
     "instruction.owner_unavailable": 503,
     "instruction.projection_pending": 503,
+    "instruction.bad_gateway": 502,
     "instruction.failed": 500,
 }
 

@@ -32,7 +32,6 @@ const noticeBoardComposeAttach = document.getElementById("noticeBoardComposeAtta
 const noticeBoardComposeMention = document.getElementById("noticeBoardComposeMention");
 const noticeBoardComposeMentionMenu = document.getElementById("noticeBoardComposeMentionMenu");
 const noticeBoardComposeSubmit = document.getElementById("noticeBoardComposeSubmit");
-const noticeBoardApi = window.PortalAPI.createClient({ cache: "no-store" });
 const NOTICE_BOARD_IMAGE_UPLOAD_TIMEOUT_MS = 180 * 60 * 1000;
 let portalUsername = "anonymous";
 let noticeBoardData = null;
@@ -82,11 +81,7 @@ function noticeBoardMarkdown(content) {
 
 function loadNoticeBoardMentionUsers() {
   if (!noticeBoardMentionUsersPromise) {
-    noticeBoardMentionUsersPromise = noticeBoardApi.get("/api/users").then(payload => {
-      const users = Array.isArray(payload) ? payload : [];
-      const names = users.map(user => String(
-        user?.id || user?.username || user?.name || ""
-      ).trim()).filter(Boolean);
+    noticeBoardMentionUsersPromise = noticeBoardTool("ListNoticeMentionUsers").then(({names}) => {
       return [...new Set(names)].sort((left, right) => left.localeCompare(right));
     }).catch(error => {
       noticeBoardMentionUsersPromise = null;
@@ -315,7 +310,7 @@ function renderNoticeBoardPost(payload) {
 
 // Notice board operations use their feature tool.
 function noticeBoardTool(name, args = {}, options = {}) {
-  const mutates = !["ListPosts", "GetPost"].includes(name);
+  const mutates = !["ListPosts", "GetPost", "ListNoticeMentionUsers"].includes(name);
   return window.PortalToolClient.execute("builtin:notice_board", name, args, {
     ...options,
     ...(mutates ? { idempotencyKey: `notice:${name}:${globalThis.PortalUIPrimitives.randomUUID()}` } : {}),

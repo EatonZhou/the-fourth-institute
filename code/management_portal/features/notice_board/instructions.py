@@ -22,6 +22,9 @@ POST_CATEGORIES = ("bug", "request", "release", "chat", "other")
 POST = R("post", "object", "帖子全文：post_id、标题、分类、作者、正文、置顶与精华状态、notification_revision 与全部回复")
 
 DECLARATIONS = (
+    _d("ListNoticeMentionUsers", FIXED, "列出公告板可提及的已登记人名，包含未启用登录的人员。",
+       parameters=(P("lineage_id", description="Resident 调用时核验所属 Lineage"),),
+       result=(R("names", "array", "可用于 @ 提及的人员 ID"),)),
     _d("ListPosts", FIXED, "列出帖子摘要，并标明调用者尚未读到的帖子。", (
         P("category", description="只列出这一分类的帖子；省略时列出全部", enum=POST_CATEGORIES),
     ), (

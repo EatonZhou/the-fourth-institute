@@ -14,18 +14,22 @@ const html = `<!doctype html><button id="edit">Edit</button><pre id="preview"></
 <section id="modal" hidden><h2 id="title"></h2><span id="eyebrow"></span><input id="path"><textarea id="source"></textarea><pre id="rendered"></pre><p id="status"></p><button id="save">Save</button><button id="close">Discard and close</button></section>
 <script>
 const template=(parts,...values)=>parts.reduce((out,part,i)=>out+part+(values[i]??''),'');
-window.PortalI18n={t:value=>value,text:template,html:template};
-</script><script src="/controller.js"></script><script>
+window.PortalI18n={t:value=>value,text:template,html:template,message:value=>value};
+window.PortalUIPrimitives={randomUUID:()=>crypto.randomUUID()};
+window.PortalAPI={requestResult:async(url,options)=>{
+ const response=await fetch(url,{...options,headers:{...options.headers,'Content-Type':'application/json'},body:JSON.stringify(options.body)});
+ return {response,payload:await response.json()};
+}};
+</script><script src="/client.js"></script><script src="/repo-tool.js"></script><script src="/controller.js"></script><script>
 const byId=id=>document.getElementById(id);
 const state={selectedId:'repo_123456789abc',navigationSequence:1,tree:{path:''}};
-const getJson=async(url,options={})=>{const response=await fetch(url,options);const data=await response.json();if(!response.ok)throw Error(data.error);return data;};
 const elements={editorEyebrow:byId('eyebrow'),editorTitle:byId('title'),editorPath:byId('path'),editorSource:byId('source'),editorStatus:byId('status'),editorPreview:byId('rendered'),editorSave:byId('save'),editorTabs:[]};
 const deps=Object.fromEntries(PortalRepoWorkspaceDialogs.dependencies.map(key=>[key,()=>{}]));
 const renderWorkspace=()=>{byId('preview').textContent=state.file?.content||'';};
-Object.assign(deps,{state,elements,getJson,queryState:()=>({}),workspaceCapability:()=>true,renderWorkspace,dirname:()=>'',
+Object.assign(deps,{state,elements,readRepo:PortalRepoTool.read,queryState:()=>({}),workspaceCapability:()=>true,renderWorkspace,dirname:()=>'',
  dialogs:{editor:{open:()=>{byId('modal').hidden=false;},close:()=>{byId('modal').hidden=true;}}},
- postJson:(url,data)=>getJson(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),
- loadWorkspace:async()=>{state.file=await getJson('/api/repos/repo_123456789abc/workspace/file?path='+encodeURIComponent('协作.txt'),{cache:'no-store'});renderWorkspace();},
+ writeRepo:(name,args)=>PortalRepoTool.mutation(name,args)(),
+ loadWorkspace:async()=>{state.file=await PortalRepoTool.read('ReadRepoFile',{repo_id:state.selectedId,path:'协作.txt'});renderWorkspace();},
  showToast:message=>{byId('status').textContent=message;}});
 const owner=PortalRepoWorkspaceDialogs.createDialogs(deps);
 byId('edit').onclick=()=>owner.openEditor(state.file);
@@ -36,21 +40,28 @@ deps.loadWorkspace().then(()=>{document.body.dataset.ready='true';});
 </script>`;
 (async()=>{
   const server=http.createServer(async(req,res)=>{
-    if(req.url==='/controller.js') {
+    const scripts={'/controller.js':'features/repo/static/repo_workspace_dialogs.js',
+      '/client.js':'static/portal_instruction_client.js','/repo-tool.js':'features/repo/static/repo_tool.js'};
+    if(Object.hasOwn(scripts,req.url)) {
       res.setHeader('Content-Type','text/javascript');
-      return res.end(fs.readFileSync(path.join(__dirname,'../../../../management_portal/features/repo/static/repo_workspace_dialogs.js')));
+      return res.end(fs.readFileSync(path.join(__dirname,'../../../../management_portal',scripts[req.url])));
     }
-    if(req.url.startsWith('/api/repos/')) {
+    if(req.url==='/api/tools/execute') {
       res.setHeader('Content-Type','application/json');
       res.setHeader('Cache-Control','max-age=3600');
       if(req.method==='POST') {
         let raw='';for await(const chunk of req)raw+=chunk;
-        const data=JSON.parse(raw);
-        if(data.expected_hash!==hash()) {conflicts++;res.writeHead(409);return res.end(JSON.stringify({error:'version conflict'}));}
+        const call=JSON.parse(raw);
+        assert.equal(call.tool,'builtin:repo');
+        if(call.operation==='ReadRepoFile') return res.end(JSON.stringify({status:'committed',result:{data:file()}}));
+        assert.equal(call.operation,'WriteRepoFile');
+        assert.ok(call.idempotency_key);
+        const data=call.arguments;
+        if(data.expected_hash!==hash()) {conflicts++;res.writeHead(409);return res.end(JSON.stringify({status:'failed',error:{code:'instruction.conflict',message:'version conflict'}}));}
         content=data.content;
-        return res.end('{}');
+        return res.end(JSON.stringify({status:'committed',result:{receipt:{hash:hash()}}}));
       }
-      return res.end(JSON.stringify(file()));
+      return res.end(JSON.stringify({status:'committed',result:{data:file()}}));
     }
     res.setHeader('Content-Type','text/html');res.end(html);
   });

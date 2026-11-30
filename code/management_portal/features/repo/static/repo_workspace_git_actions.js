@@ -8,8 +8,8 @@
   // remote, push policy and SSH key settings, deleting a saved credential and
   // unregistering the Repo.
   const DEPENDENCIES = Object.freeze([
-    "detailResourceGuest", "dirname", "getJson", "invalidateRevisionViews", "loadRepos", "loadWorkspace",
-    "postJson", "queryState", "refreshOverview", "renderWorkspace", "repoInstruction",
+    "detailResourceGuest", "dirname", "readRepo", "invalidateRevisionViews", "loadRepos", "loadWorkspace",
+    "writeRepo", "queryState", "refreshOverview", "renderWorkspace", "repoInstruction",
     "retryGitAuthentication", "setBusy", "setSettingsBusy", "showSettingsSaved", "showToast", "state",
     "writeQuery",
   ]);
@@ -18,7 +18,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalRepoWorkspaceGitActions is missing: ${missing.join(", ")}`);
     const {
-      detailResourceGuest, dirname, getJson, invalidateRevisionViews, loadRepos, loadWorkspace, postJson,
+      detailResourceGuest, dirname, readRepo, invalidateRevisionViews, loadRepos, loadWorkspace, writeRepo,
       queryState, refreshOverview, renderWorkspace, repoInstruction, retryGitAuthentication, setBusy,
       setSettingsBusy, showSettingsSaved, showToast, state, writeQuery,
     } = dependencies;
@@ -28,13 +28,10 @@
       if (select) button.disabled = true;
       else setBusy(button, true, "切换中…");
       try {
-        state.overview = await postJson(
-          `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/branch`,
-          { operation: "switch", name },
-        );
+        state.overview = await writeRepo("UpdateRepoBranch", { repo_id: state.selectedId, operation: "switch", name });
         invalidateRevisionViews();
         state.file = null;
-        state.tree = await getJson(`/api/repos/${encodeURIComponent(state.selectedId)}/workspace/tree`);
+        state.tree = await readRepo("ListRepoTree", { repo_id: state.selectedId });
         state.activeTab = "code";
         writeQuery({ tab: "code", file: "", path: "" }, { historyMode: "push" });
         renderWorkspace();
@@ -64,18 +61,16 @@
       try {
         let result;
         try {
-          result = await postJson(
-            `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/sync`,
-            {
-              operation,
-              remote: state.overview.remotes.find(remote => remote.name === "origin")?.name
-                || state.overview.remotes[0]?.name
-                || "",
-              branch: state.overview.current_branch,
-            },
-          );
+          result = await writeRepo("SyncRepo", {
+            repo_id: state.selectedId,
+            operation,
+            remote: state.overview.remotes.find(remote => remote.name === "origin")?.name
+              || state.overview.remotes[0]?.name
+              || "",
+            branch: state.overview.current_branch,
+          });
         } catch (error) {
-          const authChallenge = error?.data?.auth_challenge;
+          const authChallenge = error?.details?.auth_challenge;
           if (!authChallenge) throw error;
           result = await retryGitAuthentication(authChallenge);
           if (!result) {
@@ -86,9 +81,7 @@
         state.overview = result.workspace;
         invalidateRevisionViews();
         if (!state.file) {
-          state.tree = await getJson(
-            `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/tree?path=${encodeURIComponent(state.tree?.path || "")}`,
-          );
+          state.tree = await readRepo("ListRepoTree", { repo_id: state.selectedId, path: state.tree?.path || "" });
         }
         renderWorkspace();
         showToast(window.PortalI18n.text`${operation[0].toUpperCase()}${operation.slice(1)} 完成。`, "success");
@@ -115,19 +108,14 @@
       // File reads started before or during the Discard would show discarded content.
       state.navigationSequence += 1;
       try {
-        const result = await postJson(
-          `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/discard`,
-          {},
-        );
+        const result = await writeRepo("DiscardRepoChanges", { repo_id: state.selectedId });
         state.navigationSequence += 1;
         state.overview = result.workspace;
         invalidateRevisionViews();
         state.commitDraft = { message: "", description: "" };
         state.file = null;
         if (queryState().file) writeQuery({ file: "" }, { historyMode: "replace" });
-        state.tree = await getJson(
-          `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/tree?path=${encodeURIComponent(queryState().path || "")}`,
-        );
+        state.tree = await readRepo("ListRepoTree", { repo_id: state.selectedId, path: queryState().path || "" });
         renderWorkspace();
         showToast(window.PortalI18n.text`已放弃 ${Number(result.discarded_count || 0)} 项改动。`, "success");
       } catch (error) {
@@ -145,8 +133,8 @@
       })) return;
       setBusy(button, true);
       try {
-        await postJson(`/api/repos/${encodeURIComponent(state.selectedId)}/workspace/entry`, {
-          operation: "delete",
+        await writeRepo("DeleteRepoFile", {
+          repo_id: state.selectedId,
           path,
         });
         writeQuery({ file: "", path: dirname(path) });
@@ -164,17 +152,15 @@
       const button = form.querySelector('button[type="submit"]');
       setBusy(button, true, "Committing…");
       try {
-        const result = await postJson(
-          `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/commit`,
-          {
-            message: String(data.get("message") || "").trim(),
-            description: String(data.get("description") || "").trim(),
-          },
-        );
-        state.overview = await getJson(`/api/repos/${encodeURIComponent(state.selectedId)}/workspace`);
+        const result = await writeRepo("CommitRepoChanges", {
+          repo_id: state.selectedId,
+          message: String(data.get("message") || "").trim(),
+          description: String(data.get("description") || "").trim(),
+        });
+        state.overview = await readRepo("GetRepoWorkspace", { repo_id: state.selectedId });
         state.activeTab = "code";
         state.file = null;
-        state.tree = await getJson(`/api/repos/${encodeURIComponent(state.selectedId)}/workspace/tree`);
+        state.tree = await readRepo("ListRepoTree", { repo_id: state.selectedId });
         invalidateRevisionViews();
         state.commitDraft = { message: "", description: "" };
         writeQuery({ tab: "code", file: "", path: "" }, { historyMode: "push" });
@@ -262,16 +248,11 @@
       })) return;
       setBusy(button, true, "删除中…");
       try {
-        await postJson(
-          `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/credentials`,
-          {
-            operation: "delete",
-            credential_id: credentialId,
-          },
-        );
-        state.credentials = await getJson(
-          `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/credentials`,
-        );
+        await writeRepo("DeleteRepoCredential", {
+          repo_id: state.selectedId,
+          credential_id: credentialId,
+        });
+        state.credentials = await readRepo("ListRepoCredentials", { repo_id: state.selectedId });
         renderWorkspace();
         showToast(window.PortalI18n.t("Git 凭据已删除。"), "success");
       } catch (error) {

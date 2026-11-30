@@ -311,11 +311,14 @@
 
   const getJson = (url, options = {}) => resourceServiceRecovery.guard(() => window.PortalAPI.get(url, options));
 
-  async function postJson(url, payload = {}, options = {}) {
-    const result = await resourceServiceRecovery.guard(() => window.PortalAPI.post(url, payload, options));
-    const selectedId = String(state.selectedId || "");
-    if (selectedId && String(url).includes(encodeURIComponent(selectedId))) {
-      detailResourceGuest.changed({ resourceId: selectedId, operation: String(url) });
+  const postJson = (url, body, options) => resourceServiceRecovery.guard(() => window.PortalAPI.post(url, body, options));
+  const readRepo = (name, args, options) => resourceServiceRecovery.guard(() => window.PortalRepoTool.read(name, args, options));
+
+  async function writeRepo(name, args, options) {
+    const request = window.PortalRepoTool.mutation(name, args, options);
+    const result = await resourceServiceRecovery.guard(request);
+    if (args.repo_id && state.selectedId === args.repo_id) {
+      detailResourceGuest.changed({ resourceId: args.repo_id, operation: name });
     }
     return result;
   }
@@ -417,7 +420,7 @@
   const {
     cancelRepoQuery, initializeSemanticSearch, loadAutomationStatuses, loadRepos, queryAllRepoRecords,
   } = repoModule("PortalRepoWorkspaceCatalog").createCatalog({
-    elements, getJson, loadWorkspace: (...args) => loadWorkspace(...args), postJson, queryState,
+    elements, readRepo, writeRepo, getJson, loadWorkspace: (...args) => loadWorkspace(...args), postJson, queryState,
     renderProjectOptions: (...args) => renderProjectOptions(...args),
     renderRepoBoard: (...args) => renderRepoBoard(...args),
     renderWorkspace: (...args) => renderWorkspace(...args), repoStateHtml, resourceServiceRecovery, showToast,
@@ -438,7 +441,7 @@
   const {
     moveFileFinderSelection, renderCodeView, scheduleRepositoryStatistics, statusSummary,
   } = repoModule("PortalRepoWorkspaceCodeView").createCodeView({
-    dirname, elements, esc, formatDateTime, getJson, isMarkdown, joinPath, markdown, repoStateHtml, state,
+    dirname, elements, esc, formatDateTime, readRepo, isMarkdown, joinPath, markdown, repoStateHtml, state,
     uiIcon, workspaceCapability: (...args) => workspaceCapability(...args),
   });
 
@@ -452,7 +455,7 @@
   const {
     destroyFileFinderPopover, renderWorkspace, workspaceCapability,
   } = repoModule("PortalRepoWorkspaceShell").createShell({
-    applyRenderedFilters, elements, esc, getJson, postJson, markdown, objectOf, projectIds, renderBranchesView,
+    applyRenderedFilters, elements, esc, readRepo, writeRepo, getJson, postJson, markdown, objectOf, projectIds, renderBranchesView,
     renderChangesView, renderCodeView, renderCommitsView, renderRepoBoard, renderSettingsView,
     scheduleRepositoryStatistics, showToast, state, statusSummary, uiIcon, updateModeControls,
   });
@@ -461,7 +464,7 @@
     invalidateRevisionViews, jumpToFileLine, loadChangeDiff, loadCommitList, loadWorkspace, openCommit,
     openDirectory, openFile, openFileBlame, openFileHistory, refreshOverview, searchFiles, selectTab,
   } = repoModule("PortalRepoWorkspaceNavigation").createNavigation({
-    detailResourceGuest, dirname, elements, esc, formatDateTime, getJson, isMarkdown, queryState,
+    detailResourceGuest, dirname, elements, esc, formatDateTime, readRepo, isMarkdown, queryState,
     renderRepoBoard, renderWorkspace, repoStateHtml, showToast, state, uiIcon, updateModeControls,
     workspaceCapability, writeQuery,
   });
@@ -471,8 +474,8 @@
     openEditor, openRegisterModal, registerRepo, retryGitAuthentication, saveEditor, setEditorMode,
     submitGitCredential, syncRegisterPlacement,
   } = repoModule("PortalRepoWorkspaceDialogs").createDialogs({
-    detailHistory, dialogs, dirname, elements, esc, getJson, invalidateRevisionViews, isMarkdown, loadRepos,
-    loadWorkspace, markdown, postJson, queryState, renderWorkspace, setBusy, showToast, state,
+    detailHistory, dialogs, dirname, elements, esc, readRepo, invalidateRevisionViews, isMarkdown, loadRepos,
+    loadWorkspace, markdown, writeRepo, queryState, renderWorkspace, setBusy, showToast, state,
     workspaceCapability, writeQuery,
   });
 
@@ -480,7 +483,7 @@
     deleteFile, deleteGitCredential, discardRepoChanges, savePushPolicy, saveRemote, saveSshKey, submitCommit,
     switchBranch, syncRepo, unregisterRepo,
   } = repoModule("PortalRepoWorkspaceGitActions").createGitActions({
-    detailResourceGuest, dirname, getJson, invalidateRevisionViews, loadRepos, loadWorkspace, postJson,
+    detailResourceGuest, dirname, readRepo, invalidateRevisionViews, loadRepos, loadWorkspace, writeRepo,
     queryState, refreshOverview, renderWorkspace, repoInstruction, retryGitAuthentication, setBusy,
     setSettingsBusy, showSettingsSaved, showToast, state, writeQuery,
   });
@@ -489,7 +492,7 @@
     hideAutomationOverlay, renderAutomationDialog, startAllRepoAutomation, startRepoAutomation,
   } = repoModule("PortalRepoWorkspaceAutomation").createAutomation({
     automationStatusFor, dialogs, elements, esc, invalidateRevisionViews, loadAutomationStatuses,
-    loadWorkspace, postJson, queryAllRepoRecords, queryState, renderRepoBoard, retryGitAuthentication,
+    loadWorkspace, writeRepo, queryAllRepoRecords, queryState, renderRepoBoard, retryGitAuthentication,
     showToast, state, uiIcon, updateAutomationControls,
   });
 

@@ -8,7 +8,7 @@
   // credential retry of a push that needs authentication.
   const DEPENDENCIES = Object.freeze([
     "automationStatusFor", "dialogs", "elements", "esc", "invalidateRevisionViews", "loadAutomationStatuses",
-    "loadWorkspace", "postJson", "queryAllRepoRecords", "queryState", "renderRepoBoard",
+    "loadWorkspace", "writeRepo", "queryAllRepoRecords", "queryState", "renderRepoBoard",
     "retryGitAuthentication", "showToast", "state", "uiIcon", "updateAutomationControls",
   ]);
 
@@ -17,7 +17,7 @@
     if (missing.length) throw new Error(`PortalRepoWorkspaceAutomation is missing: ${missing.join(", ")}`);
     const {
       automationStatusFor, dialogs, elements, esc, invalidateRevisionViews, loadAutomationStatuses,
-      loadWorkspace, postJson, queryAllRepoRecords, queryState, renderRepoBoard, retryGitAuthentication,
+      loadWorkspace, writeRepo, queryAllRepoRecords, queryState, renderRepoBoard, retryGitAuthentication,
       showToast, state, uiIcon, updateAutomationControls,
     } = dependencies;
 
@@ -163,9 +163,7 @@
         renderAutomationDialog();
         if (state.mode === "board") renderRepoBoard();
         try {
-          const result = await postJson(
-            `/api/repos/${encodeURIComponent(target.id)}/workspace/auto-commit`,
-            {},
+          const result = await writeRepo("AutoCommitRepo", { repo_id: target.id },
             // The server owns model, Git and push timeouts for this multi-step operation.
             {timeoutMs: 0},
           );

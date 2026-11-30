@@ -103,8 +103,8 @@ class RepoHttp:
         raw_repo_ids = payload.get('repo_ids') or []
         if isinstance(raw_repo_ids, str):
             raw_repo_ids = [raw_repo_ids]
-        if not isinstance(raw_repo_ids, list):
-            return self.respond(request, 400, {'error': 'repo_ids must be an array'})
+        if not isinstance(raw_repo_ids, list) or not raw_repo_ids:
+            return self.respond(request, 400, {'error': 'repo_ids must be a non-empty array of Repo IDs'})
         try:
             for repo_id in raw_repo_ids:
                 self.require_write(str(repo_id), actor)

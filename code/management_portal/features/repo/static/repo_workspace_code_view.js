@@ -7,7 +7,7 @@
   // selection, the breadcrumb, a directory with its last commits, the README,
   // the About panel with size and language statistics, and one file's view.
   const DEPENDENCIES = Object.freeze([
-    "dirname", "elements", "esc", "formatDateTime", "getJson", "isMarkdown", "joinPath", "markdown",
+    "dirname", "elements", "esc", "formatDateTime", "readRepo", "isMarkdown", "joinPath", "markdown",
     "repoStateHtml", "state", "uiIcon", "workspaceCapability",
   ]);
 
@@ -15,7 +15,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalRepoWorkspaceCodeView is missing: ${missing.join(", ")}`);
     const {
-      dirname, elements, esc, formatDateTime, getJson, isMarkdown, joinPath, markdown, repoStateHtml, state,
+      dirname, elements, esc, formatDateTime, readRepo, isMarkdown, joinPath, markdown, repoStateHtml, state,
       uiIcon, workspaceCapability,
     } = dependencies;
 
@@ -51,7 +51,7 @@
       const path = state.tree.path || "";
       window.setTimeout(async () => {
         try {
-          const stats = await getJson(`/api/repos/${encodeURIComponent(repoId)}/workspace/stats?path=${encodeURIComponent(path)}`);
+          const stats = await readRepo("GetRepoStatistics", { repo_id: repoId, path });
           if (repositoryStatisticsKey() !== key) return;
           state.statistics = stats;
         } catch (error) {
@@ -219,8 +219,7 @@
       updateControls();
       let added = [];
       try {
-        const query = new URLSearchParams({ path: tree.path || "", cursor });
-        const page = await getJson(`/api/repos/${encodeURIComponent(repoId)}/workspace/tree?${query}`);
+        const page = await readRepo("ListRepoTree", { repo_id: repoId, path: tree.path || "", cursor });
         if (tree !== state.tree || repoId !== state.selectedId || sequence !== state.navigationSequence) return;
         if (page.path !== tree.path || page.next_cursor === cursor) throw new Error(window.PortalI18n.t("无法继续读取目录。"));
         const known = new Set(tree.entries.map(entry => entry.path));

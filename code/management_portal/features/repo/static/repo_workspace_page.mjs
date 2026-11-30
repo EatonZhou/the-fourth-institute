@@ -31,6 +31,7 @@ import "./portal_resident_runtime_controller.js";
 import "./portal_chat_workspace.mjs";
 import "./portal_code_editor.js";
 import "./portal_source_editor_panel.js";
+import "./repo_tool.js";
 import "./portal_repository_panels.js";
 import "./repo_workspace_development.js";
 import "./repo_workspace_catalog.js";

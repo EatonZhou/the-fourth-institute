@@ -7,8 +7,8 @@
   // preview, creating a branch, and the Git credential prompt that a sync or
   // automatic commit waits on before it retries.
   const DEPENDENCIES = Object.freeze([
-    "detailHistory", "dialogs", "dirname", "elements", "esc", "getJson", "invalidateRevisionViews",
-    "isMarkdown", "loadRepos", "loadWorkspace", "markdown", "postJson", "queryState", "renderWorkspace",
+    "detailHistory", "dialogs", "dirname", "elements", "esc", "readRepo", "invalidateRevisionViews",
+    "isMarkdown", "loadRepos", "loadWorkspace", "markdown", "writeRepo", "queryState", "renderWorkspace",
     "setBusy", "showToast", "state", "workspaceCapability", "writeQuery",
   ]);
 
@@ -16,8 +16,8 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalRepoWorkspaceDialogs is missing: ${missing.join(", ")}`);
     const {
-      detailHistory, dialogs, dirname, elements, esc, getJson, invalidateRevisionViews, isMarkdown, loadRepos,
-      loadWorkspace, markdown, postJson, queryState, renderWorkspace, setBusy, showToast, state,
+      detailHistory, dialogs, dirname, elements, esc, readRepo, invalidateRevisionViews, isMarkdown, loadRepos,
+      loadWorkspace, markdown, writeRepo, queryState, renderWorkspace, setBusy, showToast, state,
       workspaceCapability, writeQuery,
     } = dependencies;
     let editorOpenSequence = 0;
@@ -118,10 +118,7 @@
         const current = () => sequence === editorOpenSequence
           && repoId === state.selectedId && navigation === state.navigationSequence;
         try {
-          const latest = await getJson(
-            `/api/repos/${encodeURIComponent(repoId)}/workspace/file?path=${encodeURIComponent(file.path)}`,
-            { cache: "no-store" },
-          );
+          const latest = await readRepo("ReadRepoFile", { repo_id: repoId, path: file.path });
           if (!current()) return;
           if (!latest.editable) {
             showToast(window.PortalI18n.t("当前文件种类不支持编辑"), "error");
@@ -172,15 +169,16 @@
       let moved = false;
       try {
         if (state.editorNew) {
-          await postJson(`/api/repos/${encodeURIComponent(state.selectedId)}/workspace/entry`, {
-            operation: "create",
+          await writeRepo("CreateRepoEntry", {
+            repo_id: state.selectedId,
             kind: "file",
             path,
             content,
           });
         } else {
           if (path !== state.editorOriginalPath) {
-            await postJson(`/api/repos/${encodeURIComponent(state.selectedId)}/workspace/move`, {
+            await writeRepo("MoveRepoEntry", {
+              repo_id: state.selectedId,
               path: state.editorOriginalPath,
               destination: path,
               expected_hash: state.editorExpectedHash,
@@ -191,7 +189,8 @@
             moved = true;
             writeQuery({ file: path, path: dirname(path), tab: "code" });
           }
-          await postJson(`/api/repos/${encodeURIComponent(state.selectedId)}/workspace/file`, {
+          await writeRepo("WriteRepoFile", {
+            repo_id: state.selectedId,
             path,
             content,
             expected_hash: state.editorExpectedHash,
@@ -229,20 +228,18 @@
       const submit = event.currentTarget.querySelector('button[type="submit"]');
       setBusy(submit, true, "创建中…");
       try {
-        state.overview = await postJson(
-          `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/branch`,
-          {
-            operation: "create",
-            name: String(data.get("name") || "").trim(),
-            start_point: String(data.get("start_point") || "HEAD").trim(),
-          },
-        );
+        state.overview = await writeRepo("UpdateRepoBranch", {
+          repo_id: state.selectedId,
+          operation: "create",
+          name: String(data.get("name") || "").trim(),
+          start_point: String(data.get("start_point") || "HEAD").trim(),
+        });
         closeBranchDialog();
         invalidateRevisionViews();
         state.activeTab = "code";
         writeQuery({ tab: "code", file: "", path: "" }, { historyMode: "push" });
         state.file = null;
-        state.tree = await getJson(`/api/repos/${encodeURIComponent(state.selectedId)}/workspace/tree`);
+        state.tree = await readRepo("ListRepoTree", { repo_id: state.selectedId });
         renderWorkspace();
         showToast(window.PortalI18n.text`已切换到 ${state.overview.current_branch}。`, "success");
       } catch (error) {
@@ -346,7 +343,7 @@
         state.credentials = null;
         closeCredentialDialog(result);
       } catch (error) {
-        const authChallenge = error?.data?.auth_challenge;
+        const authChallenge = error?.details?.auth_challenge;
         if (authChallenge) {
           renderCredentialChallenge(
             authChallenge,
@@ -367,19 +364,17 @@
       if (!value.repo_id || !value.remote || !value.operation) {
         throw new Error("Git 认证挑战缺少 remote 或操作信息。");
       }
-      return requestGitCredential(value, credentials => postJson(
-        `/api/repos/${encodeURIComponent(value.repo_id)}/workspace/sync`,
-        {
-          operation: value.operation,
-          remote: value.remote,
-          branch: value.branch || "",
-          credential: {
-            username: credentials.username,
-            secret: credentials.secret,
-          },
-          remember_credential: credentials.remember_credential,
+      return requestGitCredential(value, credentials => writeRepo("SyncRepo", {
+        repo_id: value.repo_id,
+        operation: value.operation,
+        remote: value.remote,
+        branch: value.branch || "",
+        credential: {
+          username: credentials.username,
+          secret: credentials.secret,
         },
-      ));
+        remember_credential: credentials.remember_credential,
+      }));
     }
 
     return Object.freeze({

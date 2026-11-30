@@ -62,35 +62,41 @@ const html = `<!doctype html><html><head><meta charset="utf-8">${styles.map(n=>`
         'main.tex':{path:'main.tex',content:'\\documentclass{article}\n',hash:'tex1',editable:true} };
       window.PortalAPI = {
         get:async url=>{
-          const u = new URL(url,location.origin), file=u.searchParams.get('path');
+          const u = new URL(url,location.origin);
           if (u.pathname.endsWith('/item-chat')) return {binding_state:'unbound',chat_workspace:{schema:'portal.chat_workspace.v3',
             target:{kind:'knowledge_item',id:'repo_123456789abc'},header:{title:'Repo chat'},messages:[],
             composer:{can_send:true,history_scope:'repo-fixture'}}};
-          if (u.pathname.endsWith('/file')) { if (!files[file]) throw new Error('Missing file'); return {...files[file]}; }
-          if (u.pathname.endsWith('/tree')) return {id:'repo_123456789abc',path:'',entries:Object.values(files).map(f=>({name:f.path,path:f.path,kind:'file'}))};
-          if (u.pathname.endsWith('/search')) return {results:Object.values(files).map(f=>({path:f.path,name:f.path}))};
-          if (u.pathname.endsWith('/latex')) return {status:'idle',pdf_available:false};
-          if (u.pathname.endsWith('/diff')) return {path:file,diff:'diff --git a/main.js b/main.js\n--- a/main.js\n+++ b/main.js\n@@ -1 +1 @@\n-const value = 0;\n+const value = 1;\n'};
-          if (u.pathname.endsWith('/workspace')) return window.overview;
           throw new Error('Unexpected read '+url);
         },
         post:async (url,data)=>{
-          writes.push({url,data});
           if (window.allowSend && url === '/knowledge/api/item-chat/prepare') return { resident_id: 'resident_fixture' };
-          if (url.endsWith('/file')) {
-            const f=files[data.path]; if(f.hash!==data.expected_hash) throw Object.assign(new Error('conflict'),{status:409});
-            Object.assign(f,{content:data.content,hash:f.hash+'x'}); return {...f};
-          }
-          if (url.endsWith('/latex')) {
-            if (window.compileFailure) throw Object.assign(new Error('compile failed'),{status:422,data:{report:{status:'error',log:'fixture compile diagnostic',pdf_available:true,pdf_url:'/fixture.pdf'}}});
-            return {status:'success',log:'fixture compile finished',compiled_at:String(writes.length),pdf_available:true,pdf_url:'/fixture.pdf'};
-          }
           throw new Error('Messages must not be sent');
         },
       };
+      const readRepo=async (name, {path:file})=>{
+          if (name === 'ReadRepoFile') { if (!files[file]) throw new Error('Missing file'); return {...files[file]}; }
+          if (name === 'ListRepoTree') return {id:'repo_123456789abc',path:'',entries:Object.values(files).map(f=>({name:f.path,path:f.path,kind:'file'}))};
+          if (name === 'SearchRepoFiles') return {results:Object.values(files).map(f=>({path:f.path,name:f.path}))};
+          if (name === 'GetRepoLatexBuild') return {status:'idle',pdf_available:false};
+          if (name === 'GetRepoDiff') return {path:file,diff:'diff --git a/main.js b/main.js\n--- a/main.js\n+++ b/main.js\n@@ -1 +1 @@\n-const value = 0;\n+const value = 1;\n'};
+          if (name === 'GetRepoWorkspace') return window.overview;
+          throw new Error('Unexpected repo read '+name);
+      };
+      const writeRepo=async (name,data)=>{
+          writes.push({name,data});
+          if (name === 'WriteRepoFile') {
+            const f=files[data.path]; if(f.hash!==data.expected_hash) throw Object.assign(new Error('conflict'),{status:409});
+            Object.assign(f,{content:data.content,hash:f.hash+'x'}); return {...f};
+          }
+          if (name === 'CompileRepoLatex') {
+            if (window.compileFailure) throw Object.assign(new Error('compile failed'),{status:422,details:{report:{status:'error',log:'fixture compile diagnostic',pdf_available:true,pdf_url:'/fixture.pdf'}}});
+            return {status:'success',log:'fixture compile finished',compiled_at:String(writes.length),pdf_available:true,pdf_url:'/fixture.pdf'};
+          }
+          throw new Error('Unexpected repo write '+name);
+      };
       window.overview={id:'repo_123456789abc',checkout_path:'/fixture/repo',current_branch:'main',
         capabilities:{git:true,write_files:true,search_files:true},status:{changes:[{path:'main.js',status:' M',worktree:'M'}]}};
-      window.options={root:document.getElementById('host'),repoId:overview.id,overview,api:PortalAPI,
+      window.options={root:document.getElementById('host'),repoId:overview.id,overview,api:PortalAPI,readRepo,writeRepo,
         onError:e=>notices.push(e.message||String(e)),renderMarkdown:(content,path)=>MD.render(content,{basePath:path,repoId:overview.id})};
       window.session=PortalRepoDevelopment.mount(options);
     });
@@ -256,7 +262,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8">${styles.map(n=>`
     await page.locator('[data-activity-view="preview"]').click();
     await page.evaluate(()=>session.workbench.getPanel('preview').compile());
     await page.waitForSelector('.portalRepositoryPanel-preview canvas');
-    assert.deepEqual(await page.evaluate(()=>writes.map(w=>w.url.split('/').at(-1))),['file','latex']);
+    assert.deepEqual(await page.evaluate(()=>writes.map(w=>w.name)),['WriteRepoFile','CompileRepoLatex']);
     assert.equal(await page.evaluate(()=>session.hasDirty()),false);
     assert.ok((await page.locator('.repositoryPdfHost').boundingBox()).height > 400,
       'PDF preview occupies the remaining viewport rather than collapsing inside the flex host');

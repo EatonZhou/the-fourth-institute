@@ -40,6 +40,18 @@ def _version_conflict(inv: Invocation) -> Iterator[None]:
         ) from exc
 
 
+def list_mention_users(inv: Invocation) -> dict[str, Any]:
+    from management_portal.permission_system.access.portal_access_control import list_users
+
+    from management_common.principal.principal_core import actor_principal
+    from management_portal.web import page_api_auth
+
+    principal = actor_principal(inv.caller)
+    page_api_auth.authorize({"type": {"user": "user", "resident": "agent"}.get(principal.kind),
+                             "id": principal.id, "lineage_id": inv.argument("lineage_id")})
+    return {"names": [user["id"] for user in list_users()]}
+
+
 def list_posts(inv: Invocation) -> dict[str, Any]:
     result = _board().list_posts(inv.caller)
     posts = list(result.get("posts") or [])
@@ -154,6 +166,7 @@ def _read_receipt(board, actor, result):
 
 
 HANDLERS = {
+    "ListNoticeMentionUsers": list_mention_users,
     "ListPosts": list_posts,
     "GetPost": get_post,
     "CreatePost": create_post,

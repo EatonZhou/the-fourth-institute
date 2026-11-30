@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 50
+  number: 51
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T11:39:35Z"
+  updated_at: "2026-11-30T19:38:24Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -252,6 +252,8 @@ repo_* → Repo 登记 → source_kind
 Repo ID 与磁盘路径分开，代码库可以通过明确维护更换位置，Git 来源可以登记多个 checkout，导出源码始终只有一个 canonical 内容根；凭据与共享的登记文件分开保存，秘密内容不会进入共享配置；Git 操作失败时以真实的工作区状态为恢复起点。
 
 ## 页面调用者与资源授权
+
+工作区页面通过已安装的 `builtin:repo` 工具读取目录、文件、提交、差异、编译状态和自动化状态，并提交文件、Git、凭据及简介变更。已登记的 Repo ID 确定目标；工作区属主按当前主体核对可见性和写权限。重试写入沿用同一幂等键，回读再次核验访问权。PDF 和原始文件继续走有权限校验的文件入口。
 
 Repo 页面、资源地址跳转及其配套 HTTP API 接受已登录 User 或 Portal 正式签发凭据的 Resident。公共页面鉴权核对 Resident 的当前 Lineage 成员身份；路由将同一已认证 actor 传给资源读取、可见列表、修改和 Git 凭据领域，不把 Resident 转成人类，也不回退到 Cookie 或空身份。模板路由的 Repo ID 与动作参数在鉴权后原样交给领域处理。
 

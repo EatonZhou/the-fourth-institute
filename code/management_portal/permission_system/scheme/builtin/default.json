@@ -1774,6 +1774,85 @@
     },
     "GetTestDemo": {
       "a": "@free"
+    },
+    "GetRepoWorkspace": {
+      "a": "@viewer"
+    },
+    "ListRepoTree": {
+      "a": "@viewer"
+    },
+    "GetRepoStatistics": {
+      "a": "@viewer"
+    },
+    "ReadRepoFile": {
+      "a": "@viewer"
+    },
+    "SearchRepoFiles": {
+      "a": "@viewer"
+    },
+    "ListRepoCommits": {
+      "a": "@viewer"
+    },
+    "GetRepoCommit": {
+      "a": "@viewer"
+    },
+    "GetRepoBlame": {
+      "a": "@viewer"
+    },
+    "GetRepoDiff": {
+      "a": "@viewer"
+    },
+    "ListRepoCredentials": {
+      "a": "@contributor"
+    },
+    "GetRepoLatexBuild": {
+      "a": "@viewer"
+    },
+    "GetRepoAutomationStatus": {
+      "a": "@viewer"
+    },
+    "GenerateRepoDescriptions": {
+      "a": "@contributor"
+    },
+    "WriteRepoFile": {
+      "a": "@contributor"
+    },
+    "CreateRepoEntry": {
+      "a": "@contributor"
+    },
+    "DeleteRepoFile": {
+      "a": "@contributor"
+    },
+    "MoveRepoEntry": {
+      "a": "@contributor"
+    },
+    "CommitRepoChanges": {
+      "a": "@contributor"
+    },
+    "AutoCommitRepo": {
+      "a": "@contributor"
+    },
+    "UpdateRepoBranch": {
+      "a": "@contributor"
+    },
+    "SyncRepo": {
+      "a": "@contributor"
+    },
+    "DiscardRepoChanges": {
+      "a": "@contributor"
+    },
+    "DeleteRepoCredential": {
+      "a": "@contributor"
+    },
+    "CompileRepoLatex": {
+      "a": "@contributor"
+    },
+    "GetRepoDescriptions": {
+      "a": "@viewer"
+    },
+    "ListNoticeMentionUsers": {
+      "a": "@free",
+      "r": "@portal"
     }
   }
 }

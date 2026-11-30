@@ -8,7 +8,7 @@
   // change's diff), one commit, a file's history and blame, jumping to a line
   // and searching files. A reply for a Repo the user has left is dropped.
   const DEPENDENCIES = Object.freeze([
-    "detailResourceGuest", "dirname", "elements", "esc", "formatDateTime", "getJson", "isMarkdown",
+    "detailResourceGuest", "dirname", "elements", "esc", "formatDateTime", "readRepo", "isMarkdown",
     "queryState", "renderRepoBoard", "renderWorkspace", "repoStateHtml", "showToast", "state", "uiIcon",
     "updateModeControls", "workspaceCapability", "writeQuery",
   ]);
@@ -17,7 +17,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalRepoWorkspaceNavigation is missing: ${missing.join(", ")}`);
     const {
-      detailResourceGuest, dirname, elements, esc, formatDateTime, getJson, isMarkdown, queryState,
+      detailResourceGuest, dirname, elements, esc, formatDateTime, readRepo, isMarkdown, queryState,
       renderRepoBoard, renderWorkspace, repoStateHtml, showToast, state, uiIcon, updateModeControls,
       workspaceCapability, writeQuery,
     } = dependencies;
@@ -64,8 +64,7 @@
       try {
         const selectedFile = file == null ? current.file : file;
         const selectedPath = path == null ? current.path : path;
-        const base = `/api/repos/${encodeURIComponent(repoId)}/workspace`;
-        const overview = await getJson(base);
+        const overview = await readRepo("GetRepoWorkspace", { repo_id: repoId });
         if (!currentWorkspace()) return;
         state.overview = overview;
         if (!workspaceCapability("git") && !["code", "develop"].includes(state.activeTab)) {
@@ -75,12 +74,12 @@
         let detailRequest = Promise.resolve(null);
         if (state.activeTab === "code") {
           detailRequest = selectedFile
-            ? getJson(`${base}/file?path=${encodeURIComponent(selectedFile)}`)
-            : getJson(`${base}/tree?path=${encodeURIComponent(selectedPath || "")}`);
+            ? readRepo("ReadRepoFile", { repo_id: repoId, path: selectedFile })
+            : readRepo("ListRepoTree", { repo_id: repoId, path: selectedPath || "" });
         } else if (state.activeTab === "commits") {
-          detailRequest = getJson(`${base}/commits?limit=60`);
+          detailRequest = readRepo("ListRepoCommits", { repo_id: repoId, limit: 60 });
         } else if (state.activeTab === "settings") {
-          detailRequest = getJson(`${base}/credentials`).catch(error => ({
+          detailRequest = readRepo("ListRepoCredentials", { repo_id: repoId }).catch(error => ({
             credentials: [], remotes: [], error: error.message || String(error),
           }));
         }
@@ -124,9 +123,7 @@
       state.tree = null;
       renderWorkspace();
       try {
-        const tree = await getJson(
-          `/api/repos/${encodeURIComponent(repoId)}/workspace/tree?path=${encodeURIComponent(path || "")}`,
-        );
+        const tree = await readRepo("ListRepoTree", { repo_id: repoId, path: path || "" });
         if (sequence !== state.navigationSequence || repoId !== state.selectedId) return;
         state.tree = tree;
         renderWorkspace();
@@ -149,9 +146,7 @@
       writeQuery({ file: path, path: dirname(path), tab: "code" }, { historyMode });
       renderWorkspace();
       try {
-        const file = await getJson(
-          `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/file?path=${encodeURIComponent(path)}`,
-        );
+        const file = await readRepo("ReadRepoFile", { repo_id: state.selectedId, path });
         // A superseded read (another navigation or a Discard) must not show its content.
         if (sequence !== state.navigationSequence || repoId !== state.selectedId) return;
         state.file = file;
@@ -187,9 +182,7 @@
       const existing = append ? (state.commits?.commits || []) : [];
       const offset = append ? existing.length : 0;
       try {
-        const payload = await getJson(
-          `/api/repos/${encodeURIComponent(repoId)}/workspace/commits?limit=60&offset=${offset}&revision=${encodeURIComponent(revision || "HEAD")}${path ? `&path=${encodeURIComponent(path)}` : ""}`,
-        );
+        const payload = await readRepo("ListRepoCommits", { repo_id: repoId, limit: 60, offset, revision: revision || "HEAD", path });
         if (!current()) return;
         const seen = new Set(existing.map(commit => commit.sha));
         const next = (payload.commits || []).filter(commit => !seen.has(commit.sha));
@@ -268,7 +261,7 @@
       const sequence = ++state.credentialsSequence;
       const current = () => repoId === state.selectedId && workspaceSequence === state.workspaceSequence && sequence === state.credentialsSequence;
       try {
-        const credentials = await getJson(`/api/repos/${encodeURIComponent(repoId)}/workspace/credentials`);
+        const credentials = await readRepo("ListRepoCredentials", { repo_id: repoId });
         if (!current()) return;
         state.credentials = credentials;
       } catch (error) {
@@ -284,7 +277,7 @@
       const workspaceSequence = state.workspaceSequence;
       const sequence = ++state.overviewSequence;
       const current = () => repoId === state.selectedId && workspaceSequence === state.workspaceSequence && sequence === state.overviewSequence;
-      const overview = await getJson(`/api/repos/${encodeURIComponent(repoId)}/workspace`);
+      const overview = await readRepo("GetRepoWorkspace", { repo_id: repoId });
       if (!current()) return;
       state.overview = overview;
       if (!keepTab) state.activeTab = "code";
@@ -292,9 +285,9 @@
         const navigationSequence = state.navigationSequence;
         const filePath = state.file?.path;
         const treePath = state.tree?.path || queryState().path;
-        const payload = await getJson(filePath
-          ? `/api/repos/${encodeURIComponent(repoId)}/workspace/file?path=${encodeURIComponent(filePath)}`
-          : `/api/repos/${encodeURIComponent(repoId)}/workspace/tree?path=${encodeURIComponent(treePath || "")}`);
+        const payload = await (filePath
+          ? readRepo("ReadRepoFile", { repo_id: repoId, path: filePath })
+          : readRepo("ListRepoTree", { repo_id: repoId, path: treePath || "" }));
         if (!current() || navigationSequence !== state.navigationSequence || state.activeTab !== "code" || state.file?.path !== filePath) return;
         if (filePath) state.file = payload;
         else state.tree = payload;
@@ -310,9 +303,7 @@
       state.changeDiffError = "";
       renderWorkspace();
       try {
-        const payload = await getJson(
-          `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/diff?path=${encodeURIComponent(path)}`,
-        );
+        const payload = await readRepo("GetRepoDiff", { repo_id: state.selectedId, path });
         if (sequence !== state.changeDiffSequence || path !== state.selectedChange) return;
         state.changeDiff = payload;
         state.changeDiffLoading = false;
@@ -334,9 +325,7 @@
       }
       renderWorkspace();
       try {
-        state.commitDetail = await getJson(
-          `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/commit?sha=${encodeURIComponent(sha)}`,
-        );
+        state.commitDetail = await readRepo("GetRepoCommit", { repo_id: state.selectedId, sha });
         renderWorkspace();
       } catch (error) {
         showToast(error.message || error, "error");
@@ -362,9 +351,7 @@
         density: "compact",
       });
       try {
-        const payload = await getJson(
-          `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/blame?path=${encodeURIComponent(path)}`,
-        );
+        const payload = await readRepo("GetRepoBlame", { repo_id: state.selectedId, path });
         renderWorkspace();
         const currentPanel = elements.workspace.querySelector(".repoFilePanel");
         if (!currentPanel) return;
@@ -427,9 +414,7 @@
         return;
       }
       try {
-        const payload = await getJson(
-          `/api/repos/${encodeURIComponent(state.selectedId)}/workspace/search?q=${encodeURIComponent(clean)}`,
-        );
+        const payload = await readRepo("SearchRepoFiles", { repo_id: state.selectedId, query: clean });
         if (sequence !== state.fileSearchSequence || clean !== state.fileSearchQuery.trim()) return;
         state.fileSearch = payload;
         state.fileSearchIndex = 0;
