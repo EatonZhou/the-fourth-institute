@@ -29,7 +29,7 @@ from management_portal.society_service.lineage.release_snapshot import STRUCTURE
 from . import archive_sql
 from .sanitize import scrub
 
-SCHEMAS = ("lineage", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "article", "portal_notice")
+SCHEMAS = ("lineage", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "article", "portal_notice", "instruction_receipts")
 STRUCTURE = frozenset(STRUCTURE_COLUMNS)
 NEVER_ROWS = {"resident_resource_projection_outbox", "instruction_executions", "instruction_retry_guards",
               "worker_lease", "resident_workspace_transfers", "resident_lifecycle_operations", "effect_recovery_cleanup"}
