@@ -50,7 +50,10 @@ def create_lineage(inv: Invocation) -> dict[str, Any]:
 
 
 def get_lineage(inv: Invocation) -> dict[str, Any]:
-    lineage = lineage_reads().get_lineage(inv.argument("lineage_id"), inv.caller)
+    lineage = lineage_reads().get_lineage(
+        inv.argument("lineage_id"), inv.caller,
+        inv.argument("function_block_id"),
+    )
     return {"lineage": lineage}
 
 

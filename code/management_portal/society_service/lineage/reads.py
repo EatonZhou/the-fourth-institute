@@ -416,7 +416,119 @@ def get_lineage_monitor_definitions(lineage_ids: list[str], actor: str) -> dict[
     return {"definitions": definitions, "lineage_errors": errors}
 
 
-def get_lineage(lineage_id: str, actor: str) -> dict[str, Any]:
+def _function_block_definition_projection(
+    lineage: dict[str, Any], function_block_id: str, actor: str,
+) -> dict[str, Any]:
+    """Project one block and only the definition objects in its reference closure."""
+    blocks = {
+        str(item.get("id") or ""): item
+        for item in lineage.get("function_blocks") or []
+        if isinstance(item, dict) and item.get("id")
+    }
+    selected = blocks.get(function_block_id)
+    if selected is None:
+        raise KeyError(function_block_id)
+
+    components = {
+        str(item.get("id") or ""): item
+        for item in ((lineage.get("program") or {}).get("components") or [])
+        if isinstance(item, dict) and item.get("id")
+    }
+    wires = {
+        str(item.get("id") or ""): item
+        for item in ((lineage.get("program") or {}).get("wires") or [])
+        if isinstance(item, dict) and item.get("id")
+    }
+    nodes = {
+        str(item.get("id") or ""): item
+        for item in lineage.get("nodes") or []
+        if isinstance(item, dict) and item.get("id")
+    }
+
+    node_ids: set[str] = set()
+    component_ids: set[str] = set()
+    wire_ids: set[str] = set()
+    pending_blocks = [function_block_id]
+    visited_blocks: set[str] = set()
+    pending_program: list[str] = []
+    while pending_blocks:
+        block_id = pending_blocks.pop()
+        if block_id in visited_blocks:
+            continue
+        visited_blocks.add(block_id)
+        block = blocks.get(block_id)
+        if block is None:
+            continue
+        family = block.get("family") if isinstance(block.get("family"), dict) else {}
+        node_ids.update(str(value) for value in (
+            family.get("facade"), family.get("steward"), * (family.get("members") or []),
+            (block.get("duty") or {}).get("holder_id") if isinstance(block.get("duty"), dict) else None,
+        ) if value)
+        for element in block.get("elements") or []:
+            if not isinstance(element, dict) or not element.get("id"):
+                continue
+            object_id = str(element["id"])
+            kind = str(element.get("kind") or "")
+            if kind == "resident" or object_id in nodes:
+                node_ids.add(object_id)
+            elif kind == "function_block" or object_id in blocks:
+                pending_blocks.append(object_id)
+            elif kind == "wire" or object_id in wires:
+                pending_program.append(object_id)
+            elif kind == "component" or object_id in components:
+                pending_program.append(object_id)
+
+    # A selected wire brings its endpoint objects into the closure; endpoint
+    # wires are followed recursively while component payload remains untouched.
+    while pending_program:
+        object_id = pending_program.pop()
+        if object_id in wires:
+            if object_id in wire_ids:
+                continue
+            wire_ids.add(object_id)
+            wire = wires[object_id]
+            for endpoint in (wire.get("source"), wire.get("target")):
+                endpoint_id = str(endpoint or "")
+                if endpoint_id in components or endpoint_id in wires:
+                    pending_program.append(endpoint_id)
+        elif object_id in components:
+            component_ids.add(object_id)
+
+    visible_nodes = [deepcopy(nodes[item]) for item in sorted(node_ids) if item in nodes]
+    if (lineage.get("principal_hierarchy") or {}).get("level") == "project" and visible_nodes:
+        from management_common.principal.principal_core import is_user_or_resident
+        from ..principal_hierarchy import project_node_access
+        from ..resident import catalog as resident_catalog
+        project_node_access(
+            {"lineage_id": lineage.get("lineage_id"),
+             "principal_hierarchy": lineage.get("principal_hierarchy"), "nodes": visible_nodes},
+            resident_catalog.get_catalog().get_many([item["id"] for item in visible_nodes]),
+            lambda _identifier: is_user_or_resident(actor),
+        )
+
+    program = lineage.get("program") if isinstance(lineage.get("program"), dict) else {}
+    return {
+        "lineage_id": str(lineage.get("lineage_id") or ""),
+        "revision": int(lineage.get("revision") or 0),
+        "function_blocks": [deepcopy(selected)],
+        "nodes": visible_nodes,
+        "program": {
+            "components": [deepcopy(components[item]) for item in sorted(component_ids)],
+            "wires": [deepcopy(wires[item]) for item in sorted(wire_ids)],
+        },
+    }
+
+
+def get_lineage(
+    lineage_id: str, actor: str, function_block_id: str | None = None,
+) -> dict[str, Any]:
+    if function_block_id is not None:
+        # One authorized canonical snapshot; deliberately skip live runtime,
+        # handoff, diagnostics and seed-title assembly for a block read.
+        lineage = _lineage_snapshot_for_read(lineage_id, actor)
+        return _function_block_definition_projection(
+            lineage, str(function_block_id).strip(), _safe_actor(actor),
+        )
     _lineage, view = _current_lineage_view_for_read(
         lineage_id,
         actor,

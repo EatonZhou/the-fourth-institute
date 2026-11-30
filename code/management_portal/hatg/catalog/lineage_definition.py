@@ -51,8 +51,11 @@ DECLARATIONS = (
         P("leader_resident_id", description="Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"),
         P("definition", "object", "初始成员、组件和连线；自动任务使用当前 Leader Resident 的身份及权限；没有 Leader 时等待成员加入"),
     ), (R("lineage_id", description="新 Lineage 的 ID"),), mutates=True, target="project_id", decides=(On("project_id", "project"),)),
-    _d("GetLineage", "读取一个 Lineage 规范化后的完整定义。", (R("lineage_id", description="要读取的 Lineage"),), (
-        R("lineage", "object", "元数据、成员节点、组件、连线、工作区交接、Function Block 实例；revision 可用作定义修改的 expected_version"),
+    _d("GetLineage", "读取一个 Lineage 规范化后的完整定义；可按 Function Block 读取其定义依赖闭包。", (
+        R("lineage_id", description="要读取的 Lineage"),
+        P("function_block_id", description="可选；只返回此 Function Block、其成员与持有人节点，以及其引用组件、连线和端点；不装配无关运行态。省略时保持完整 Lineage 行为"),
+    ), (
+        R("lineage", "object", "完整读取时为现有定义视图；指定 function_block_id 时为 {lineage_id, revision, function_blocks:[block], nodes, program:{components,wires}}，revision 可用于定义修改的 expected_version"),
     )),
     _d("UpdateLineage", "修改 Lineage 的名称、说明、所属项目、Leader、碎片或头像。", (
         R("lineage_id", description="要修改的 Lineage"),

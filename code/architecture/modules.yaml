@@ -4887,6 +4887,7 @@ modules:
   - tests/core/javascript/directory_pagination.browser.cjs
   - tests/core/javascript/duty_workshop.browser.cjs
   - tests/core/javascript/duty_workshop_history.cjs
+  - tests/core/javascript/duty_workshop_scoped.browser.cjs
   - tests/core/javascript/effect_failure_recipients.cjs
   - tests/core/javascript/effect_workshop.browser.cjs
   - tests/core/javascript/event_stream_retry_lifetime.cjs
@@ -5841,6 +5842,7 @@ modules:
   - tests/core/society_service/test_lineage_definition_identity_lock.py
   - tests/core/society_service/test_lineage_definition_merge.py
   - tests/core/society_service/test_lineage_definition_storage.py
+  - tests/core/society_service/test_lineage_function_block_read.py
   - tests/core/society_service/test_lineage_event_auto_delete.py
   - tests/core/society_service/test_lineage_event_identity.py
   - tests/core/society_service/test_lineage_event_observers.py

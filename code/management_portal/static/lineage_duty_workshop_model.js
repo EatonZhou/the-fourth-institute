@@ -12,7 +12,20 @@ export const LineageDutyWorkshopModel = (() => {
     const block = lineage.function_blocks.find(item => item.id === blockId);
     if (!block?.duty) throw new Error('这不是职责实例');
     const owned = new Set(block.elements.filter(item => ['component','wire'].includes(item.kind)).map(item => item.id));
-    const all = new Map([...programItems(lineage), ...(lineage.nodes || []).map(node => ({...node,kind:'resident'}))].map(item => [item.id,item]));
+    const all = new Map();
+    let referenceGraph = lineage;
+    function indexObjects(graph) {
+      for (const item of programItems(graph)) all.set(item.id,item);
+      for (const node of graph.nodes || []) all.set(node.id,{...node,kind:'resident'});
+    }
+    indexObjects(lineage);
+    function includeReferenceCatalog(graph) {
+      if (graph.lineage_id !== lineage.lineage_id || graph.revision !== lineage.revision) {
+        throw new Error('Lineage 已变化，请重新载入职责');
+      }
+      indexObjects(graph);
+      referenceGraph = graph;
+    }
     const body = {roles:[],components:[],wires:[],match:[],layout:{}};
     const asRow = item => { const row = copy(item); row.key = row.id; delete row.id; return row; };
     function reference(id) {
@@ -63,7 +76,7 @@ export const LineageDutyWorkshopModel = (() => {
       return {lineage_id:lineage.lineage_id,function_block_id:blockId,operations,duty_changes};
     }
     function fromPreview(preview) {
-      const next = copy(lineage), edits = new Map(preview.elements.map(item => [item.id,item.after]));
+      const next = copy(referenceGraph), edits = new Map(preview.elements.map(item => [item.id,item.after]));
       for (const list of ['components','wires']) {
         next.program[list] = next.program[list].filter(row => !edits.has(row.id));
         for (const item of edits.values()) if (item && Boolean(item.source) === (list === 'wires')) next.program[list].push(item);
@@ -86,7 +99,7 @@ export const LineageDutyWorkshopModel = (() => {
       next.body.layout=Object.fromEntries(Object.entries(next.body.layout || {}).map(([key,value])=>[committedKey(key),value]));
       return next;
     }
-    return {draft,block,revision:lineage.revision,all,owned,reference,request,fromPreview,restore,committedKey,committedDraft,
+    return {draft,block,revision:lineage.revision,all,owned,reference,includeReferenceCatalog,request,fromPreview,restore,committedKey,committedDraft,
       dirty:() => {const value=request();return !!value.operations.length || !!Object.keys(value.duty_changes).length;}};
   }
   return Object.freeze({create});

@@ -116,16 +116,40 @@ export const LineageDutyWorkshop = (() => {
       const palette = element('workshopTools');
       const items = LineageTemplateGraph.authoringItems().filter(item => item.toolbox_group === 'primitives');
       tools = LineageTemplateGraph.mountTools({root:palette,items,primitiveDrag:true,onInsert:id => graph.addComponent(items.find(item => item.template_id === id).body.components[0].kind)});
-      const reference = document.createElement('label');
+      const reference = document.createElement('details');
       reference.className = 'workshopToolGroup';
-      reference.innerHTML = `<span>${esc(t('引用已有对象'))}</span><select data-duty-reference aria-label="${esc(t('引用已有对象'))}"><option value="">${esc(t('选择对象'))}</option>${[...model.all.values()].filter(item => !model.owned.has(item.id)).map(item => `<option value="${esc(item.id)}">${esc(item.title || item.id)}</option>`).join('')}</select>`;
+      reference.innerHTML = `<summary>${esc(t('引用已有对象'))}</summary><select hidden data-duty-reference aria-label="${esc(t('引用已有对象'))}"></select>`;
       palette.append(reference);
-      reference.querySelector('select').onchange = event => { protect(); model.reference(event.target.value); graph.render(); graph.select(event.target.value); event.target.value = ''; };
+      const select = reference.querySelector('select');
+      reference.ontoggle = async () => {
+        if (!reference.open || !select.hidden) return;
+        try {
+          await ensureReferenceCatalog();
+          if (!reference.isConnected || disposed) return;
+          const choices = [...model.all.values()].filter(item => !model.owned.has(item.id));
+          select.replaceChildren(new Option(t('选择对象'),''),...choices.map(item => new Option(item.title || item.id,item.id)));
+          select.hidden = false;
+        } catch (err) { if (reference.isConnected) { reference.open = false; report(err); } }
+      };
+      select.onchange = event => { protect(); model.reference(event.target.value); graph.render(); graph.select(event.target.value); event.target.value = ''; };
       updateHistory(history.state());
     }
+    let catalogRead;
+    async function ensureReferenceCatalog() {
+      const current = model;
+      if (!catalogRead) {
+        const read = execute('GetLineage',{lineage_id:lineageId}).then(({lineage}) => {
+          if (!disposed && current === model) current.includeReferenceCatalog(lineage);
+        });
+        catalogRead = read;
+        read.catch(() => { if (catalogRead === read) catalogRead = undefined; });
+      }
+      await catalogRead;
+    }
     async function load(keepHistory = false) {
-      const {lineage} = await execute('GetLineage',{lineage_id:lineageId});
+      const {lineage} = await execute('GetLineage',{lineage_id:lineageId,function_block_id:functionBlockId});
       if (disposed) return;
+      catalogRead = undefined;
       model = LineageDutyWorkshopModel.create(lineage,functionBlockId);
       if(keepHistory)history.saved(snapshot());else history.reset(snapshot());
       generation++; draw(); await templates.load();
@@ -149,7 +173,13 @@ export const LineageDutyWorkshop = (() => {
         if (value.lineage_id !== lineageId || value.function_block_id !== functionBlockId || value.revision !== model.revision || !Array.isArray(value.operations)) throw new Error(t('助手草稿的职责或版本不匹配，请基于当前版本重新生成'));
         if (dirty() && !await window.PortalUI.confirm({title:t('载入助手草稿？'),message:t('将替换当前未保存的职责修改'),confirmLabel:t('载入')})) return;
         const args = {lineage_id:lineageId,function_block_id:functionBlockId,operations:value.operations,duty_changes:value.duty_changes || {}};
-        const result = await preview(args), candidate = model.fromPreview(result.preview);
+        const result = await preview(args);
+        const additions = new Set(result.preview.elements.filter(row => row.after).map(row => row.id));
+        if (result.preview.elements.some(({after}) => after?.source &&
+          [after.source,after.target].some(id => !model.all.has(id) && !additions.has(id)))) {
+          await ensureReferenceCatalog();
+        }
+        const candidate = model.fromPreview(result.preview);
         // Preserve the original base so accepting a draft never writes the Lineage.
         Object.assign(model.draft.body,candidate.body); model.draft.meta = candidate.meta; draw(); notify();
       });
@@ -179,7 +209,7 @@ export const LineageDutyWorkshop = (() => {
     return {sessionId,lineageId,load,save,acceptDraft,dirty,fit:() => graph?.fit(),
       documentKey:() => `${sessionId}:${generation}`,template:() => ({title:model?.block.title || t('职责工坊')}),
       draftFileKey:() => `duty-${functionBlockId}-${sessionId}`,
-      assistantContext:() => `当前编辑职责实例，遵循职责草稿协议：先 GetLineage {lineage_id:"${lineageId}"}，目标 function_block_id=${functionBlockId}，基准 revision=${model.revision}。只能改该职责拥有的组件、连线及职责元数据，不得改外部元素或 Resident 配置。交回完整 JSON {lineage_id,function_block_id,revision,operations,duty_changes}，operations 使用 ApplyLineageChanges 格式，duty_changes 仅 title/description/category/prompt/memory_level；Family角色职责另可含task_prompt，须保留facts并遵守模板校验。先调用 GetLineageChangesPreview，传入 lineage_id、function_block_id、operations、duty_changes，并在信封中带 expected_version:${model.revision} 校验；禁止正式提交。将 JSON 写入本轮指定草稿路径，由用户在工坊预览、保存。`,
+      assistantContext:() => `当前编辑职责实例，遵循职责草稿协议：先 GetLineage {lineage_id:"${lineageId}",function_block_id:"${functionBlockId}"}，基准 revision=${model.revision}。只能改该职责拥有的组件、连线及职责元数据，不得改外部元素或 Resident 配置。交回完整 JSON {lineage_id,function_block_id,revision,operations,duty_changes}，operations 使用 ApplyLineageChanges 格式，duty_changes 仅 title/description/category/prompt/memory_level；Family角色职责另可含task_prompt，须保留facts并遵守模板校验。先调用 GetLineageChangesPreview，传入 lineage_id、function_block_id、operations、duty_changes，并在信封中带 expected_version:${model.revision} 校验；禁止正式提交。将 JSON 写入本轮指定草稿路径，由用户在工坊预览、保存。`,
       destroy() {disposed=true;surface.destroy();abort.abort();templates.destroy();tools?.destroy();disposeInspector?.();graph?.destroy();editor.replaceChildren();},
     };
   }

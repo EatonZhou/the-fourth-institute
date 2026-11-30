@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 75
+  number: 76
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:35Z"
+  updated_at: "2026-11-30T05:31:42Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: true
@@ -350,3 +350,5 @@ health 以实际数据库可访问性为基础，描述性 meta 表或标签缺�
 
 
 完整 Resident 批量投影在单次读取内复用相同路径的规范化结果，包括共同 Lineage 目录、额外 Workspace 和自有 cwd。返回记录仍各自隔离，绑定字段校验、重复身份检查和删除投影保持有效。路径观察不跨批次保留；后续登记、移动、删除和绑定写入继续在各自的事务保护内重新核对路径。
+
+职责画布首次通过 `GetLineage(lineage_id, function_block_id)` 读取指定 Function Block。同一份经授权的定义快照提供 revision、职责成员、嵌套元素和连线端点；节点引用沿用 Project 的可见性规则。此读取跳过运行态装配。展开完整画布时省略选择参数；职责保存沿用读取时的 revision 做并发校验。
