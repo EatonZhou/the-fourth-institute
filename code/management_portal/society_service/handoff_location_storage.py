@@ -47,10 +47,11 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
         (' AND e.edge_id=%s' if handoff_id else '') + ') ORDER BY l.lineage_id FOR NO KEY UPDATE',
         (handoff_id,) if handoff_id else ()).fetchall()
     changed_lineages = set()
-    selected = connection.execute(f'SELECT i.*,e.lineage_id FROM {items} i JOIN {edges} e ON e.edge_id=i.edge_id '
+    selected = connection.execute(f'SELECT i.edge_id,i.item_id,i.source_workspace_id,i.target_workspace_id,i.source_path,'
+        f'i.target_path,i.transfer_parameters_json,e.lineage_id FROM {items} i JOIN {edges} e ON e.edge_id=i.edge_id '
         'WHERE e.deleted_at IS NULL' + (' AND i.edge_id=%s' if handoff_id else '') + ' FOR UPDATE OF i',
         (handoff_id,) if handoff_id else ()).fetchall()
-    progress_rows = connection.execute(f'SELECT * FROM {work}' +
+    progress_rows = connection.execute(f'SELECT lineage_id,edge_id,progress_json FROM {work}' +
         (' WHERE edge_id=%s' if handoff_id else '') + ' FOR UPDATE',
         (handoff_id,) if handoff_id else ()).fetchall()
     # The generic location codec traverses history too. Decode raw progress so
@@ -63,6 +64,7 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
                                    (entry.get('result') or {}).get('target_workspace_id')) if v)
     rows = get_workspace_store().rows(ids, connection=connection)
     receipts = []
+    path_changes = []
     def mapped(value):
         return relocate(value) if relocate and value else value
     for row in selected:
@@ -85,9 +87,10 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
         if (source_path, target_path, target_id or row['target_workspace_id']) != (
                 row['source_path'], row['target_path'], row['target_workspace_id']):
             changed_lineages.add(row['lineage_id'])
-        connection.execute(f'UPDATE {items} SET source_path=%s,target_path=%s,target_workspace_id=%s '
-                           'WHERE edge_id=%s AND item_id=%s',
-                           (source_path, target_path, target_id or row['target_workspace_id'], row['edge_id'], row['item_id']))
+            path_changes.append({
+                'edge_id': row['edge_id'], 'item_id': row['item_id'], 'source_path': source_path,
+                'target_path': target_path, 'target_workspace_id': target_id or row['target_workspace_id'],
+            })
         if entry is not None:
             if entry.get('target'):
                 entry['target']['path'] = target_path
@@ -101,31 +104,51 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
         receipts.append({'handoff_id': row['edge_id'], 'item_id': row['item_id'],
                          'source_path': source_path, 'target_workspace_id': target_id,
                          'target_path': target_path, 'previous_target_path': row['target_path']})
+    if path_changes:
+        connection.execute(f"""
+            UPDATE {items} AS i SET source_path=p.source_path, target_path=p.target_path,
+                target_workspace_id=p.target_workspace_id
+            FROM jsonb_to_recordset(%s) AS p(edge_id text,item_id text,source_path text,
+                                              target_path text,target_workspace_id text)
+            WHERE i.edge_id=p.edge_id AND i.item_id=p.item_id
+        """, (json.dumps(path_changes),))
     if relocate:
+        moved_cwds = {}
         invocations = f'"{_database_schema("lineage")}".lineage_handoff_invocations'
         for row in connection.execute(f'SELECT edge_id,cwd FROM {invocations} WHERE cwd IS NOT NULL'
                 + (' AND edge_id=%s' if handoff_id else '') + ' FOR UPDATE',
                 (handoff_id,) if handoff_id else ()).fetchall():
             after = mapped(row['cwd'])
             if after != row['cwd']:
-                connection.execute(f'UPDATE {invocations} SET cwd=%s WHERE edge_id=%s', (after, row['edge_id']))
+                moved_cwds[row['edge_id']] = after
+        if moved_cwds:
+            connection.execute(f'UPDATE {invocations} AS i SET cwd=p.value '
+                               'FROM jsonb_each_text(%s) p WHERE i.edge_id=p.key', (json.dumps(moved_cwds),))
+        parameters = []
         for row in selected:
             if row['transfer_parameters_json'] is not None:
                 before = located_record(row['transfer_parameters_json'])
                 after = transform(before, mapped)
                 if after != before:
-                    connection.execute(f'UPDATE {items} SET transfer_parameters_json=%s WHERE edge_id=%s AND item_id=%s',
-                                       (json_text(after), row['edge_id'], row['item_id']))
+                    parameters.append({'edge_id': row['edge_id'], 'item_id': row['item_id'], 'value': after})
+        if parameters:
+            connection.execute(f'UPDATE {items} AS i SET transfer_parameters_json=p.value '
+                               'FROM jsonb_to_recordset(%s) AS p(edge_id text,item_id text,value jsonb) '
+                               'WHERE i.edge_id=p.edge_id AND i.item_id=p.item_id', (json_text(parameters),))
+    progress_changes = []
     for row in progress_rows:
         value = progress[row['edge_id']]
         if value != row['progress_json']:
             changed_lineages.add(row['lineage_id'])
-            connection.execute(f'UPDATE {work} SET progress_json=%s WHERE lineage_id=%s AND edge_id=%s',
-                               (json.dumps(value, ensure_ascii=False), row['lineage_id'], row['edge_id']))
-    for lineage_id in sorted(changed_lineages):
+            progress_changes.append({'lineage_id': row['lineage_id'], 'edge_id': row['edge_id'], 'value': value})
+    if progress_changes:
+        connection.execute(f'UPDATE {work} AS w SET progress_json=p.value '
+                           'FROM jsonb_to_recordset(%s) AS p(lineage_id text,edge_id text,value jsonb) '
+                           'WHERE w.lineage_id=p.lineage_id AND w.edge_id=p.edge_id', (json.dumps(progress_changes),))
+    if changed_lineages:
         connection.execute(f'UPDATE {lineages} SET runtime_revision=runtime_revision+1,'
                            'runtime_updated_at=clock_timestamp(),updated_at=clock_timestamp() '
-                           'WHERE lineage_id=%s AND deleted_at IS NULL', (lineage_id,))
+                           'WHERE lineage_id=ANY(%s) AND deleted_at IS NULL', (sorted(changed_lineages),))
     return receipts
 
 
