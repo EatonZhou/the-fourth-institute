@@ -1631,6 +1631,7 @@ modules:
   - management_portal/web/http_public_auth.py
   - management_portal/web/http_public_pages.py
   - management_portal/web/http_request_body.py
+  - management_portal/web/http_resource_navigation.py
   - management_portal/web/http_resources.py
   - management_portal/web/http_responses.py
   - management_portal/web/http_routes.py
@@ -1949,6 +1950,7 @@ modules:
   - management_portal/dsh_runtime/ready_bridge.mjs
   - management_portal/dsh_runtime/request_timing.mjs
   - management_portal/execution/providers/claude_code_daemon.py
+  - management_portal/execution/providers/claude_subagent_tasks.py
   - management_portal/execution/providers/kimi_code_server.py
   - management_portal/execution/providers/opencode_bridge.py
   - management_portal/execution/providers/provider_daemon_host.py
@@ -2525,6 +2527,7 @@ modules:
   - management_portal/society_service/resident/domain_common.py
   - management_portal/society_service/resident/domain_host.py
   - management_portal/society_service/resident/execution_domain.py
+  - management_portal/society_service/resident/execution_request.py
   - management_portal/society_service/resident/execution_gate.py
   - management_portal/society_service/resident/execution_links.py
   - management_portal/society_service/resident/execution_provider.py
@@ -5539,6 +5542,7 @@ modules:
   - tests/core/resources/test_domain_storage_migration.py
   - tests/core/resources/test_domain_tombstone_and_restore.py
   - tests/core/resources/test_experiment_resource_provider.py
+  - tests/core/resources/test_file_address_contract.py
   - tests/core/resources/test_family_cancelled_request.py
   - tests/core/resources/test_family_live_roster.py
   - tests/core/resources/test_family_work_groups.py
@@ -5584,6 +5588,7 @@ modules:
   - tests/core/resources/test_project_workbench_deletion.py
   - tests/core/resources/test_projection_libraries.py
   - tests/core/resources/test_projection_resource_batch.py
+  - tests/core/resources/test_registry_store_writes.py
   - tests/core/resources/test_repo_credentials_backend.py
   - tests/core/resources/test_repo_patch_identity.py
   - tests/core/resources/test_repo_registration_recovery.py
@@ -7445,6 +7450,7 @@ modules:
   - management_portal/web/portal_ui_state.py
   - management_portal/web/views/agent_conversation_index_backend.py
   - management_portal/web/views/agent_status_backend.py
+  - management_portal/web/views/disk_capacity_report.py
   - management_portal/web/views/conversation_completion.py
   - management_portal/web/views/conversation_index_projection.py
   - management_portal/web/views/mailbox_sources.py
