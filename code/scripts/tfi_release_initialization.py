@@ -97,6 +97,8 @@ def initialize_directory_dependencies(connection):
     import_repos(wrapped,schema)
     from management_portal.resources.discovery_store import import_restored as import_discovery
     import_discovery(wrapped,schema)
+    from management_portal.resources.tombstone_store import import_restored as import_tombstones
+    import_tombstones(wrapped,schema)
     return initialize_installed_dependencies(wrapped)
 
 

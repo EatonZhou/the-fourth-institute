@@ -52,7 +52,7 @@ def _inspect(store, connection, resource_id, *, locked=False):
     result = {'resource_id': resource_id}
     for label, collection in [('source', SOURCE_COLLECTION), ('public', 'resident'),
                               ('evidence', EVIDENCE_COLLECTION), ('quarantine', QUARANTINE_COLLECTION)]:
-        table = 'discovery_descriptors' if collection == 'resident' else 'registry_documents'
+        table = registry_store.collection_table(collection)
         result[label] = _row(connection.execute(
             f'SELECT revision,xmin::text AS xmin,document_json::text AS raw '
             f'FROM "{schema}".{table} WHERE collection=%s AND document_id=%s' + suffix,

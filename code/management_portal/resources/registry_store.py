@@ -18,7 +18,7 @@ from management_common.location_records import located_record
 from management_common.portal.database import portal_database
 
 from .registry_directory_records import COLLECTIONS, GUARD_CONDITION
-from . import content_directories, repo_store, discovery_store
+from . import content_directories, repo_store, discovery_store, tombstone_store
 
 SCHEMA = "resource_registry"
 SCHEMA_VERSION = "tfi.resource-registry.v2"
@@ -51,7 +51,12 @@ _COLLECTION_TABLES = {
     **dict.fromkeys(content_directories.KINDS, content_directories.TABLE),
     'repo': repo_store.TABLE,
     **dict.fromkeys(discovery_store.KINDS, discovery_store.TABLE),
+    **dict.fromkeys(tombstone_store.KINDS, tombstone_store.TABLE),
 }
+
+
+def collection_table(collection):
+    return _COLLECTION_TABLES.get(collection, "registry_documents")
 
 
 def initialize_current_owner_tables(connection, schema):
@@ -59,13 +64,15 @@ def initialize_current_owner_tables(connection, schema):
     content_directories.initialize(connection, schema)
     repo_store.initialize(connection, schema)
     discovery_store.initialize(connection, schema)
+    tombstone_store.initialize(connection, schema)
     s = '"' + schema.replace('"','""') + '"'
     connection.execute(f'''CREATE OR REPLACE VIEW {s}.current_resource_documents AS
         SELECT collection,document_id,revision,document_json FROM {s}.registry_documents
-        WHERE collection NOT IN ('paper','knowledge','repo','resident','lineage','family') UNION ALL
+        WHERE collection NOT IN ('paper','knowledge','repo','resident','lineage','family','domain_tombstone_evidence','domain_tombstone_sources') UNION ALL
         SELECT collection,document_id,revision,document_json FROM {s}.content_directory_records UNION ALL
         SELECT collection,document_id,revision,document_json FROM {s}.repo_records UNION ALL
-        SELECT collection,document_id,revision,document_json FROM {s}.discovery_descriptors''')
+        SELECT collection,document_id,revision,document_json FROM {s}.discovery_descriptors UNION ALL
+        SELECT collection,document_id,revision,document_json FROM {s}.domain_tombstone_records''')
 
 
 def initialize_directory_owner(connection):
@@ -166,6 +173,8 @@ class RegistryWriter:
             repo_store.validate(document)
         elif collection in discovery_store.KINDS:
             discovery_store.validate(document)
+        elif collection in tombstone_store.KINDS:
+            tombstone_store.validate(document)
         encoded = _encode(document)
         # The writer holds the collection lock, including for absent rows.
         # Compare persisted JSONB semantics (not Python's True == 1) before
@@ -182,7 +191,7 @@ class RegistryWriter:
             self._unchanged_revisions[collection] = int(unchanged["revision"])
             return
         revision = self._next_revision(collection)
-        table = _COLLECTION_TABLES.get(collection, "registry_documents")
+        table = collection_table(collection)
         self._connection.execute(
             f"INSERT INTO {self._schema}.{table}(collection, document_id, revision, document_json) "
             "VALUES (%s,%s,%s,%s) ON CONFLICT(collection, document_id) DO UPDATE "
@@ -218,7 +227,7 @@ class RegistryWriter:
     def delete(self, collection: str, document_id: str) -> bool:
         self._check(collection)
         deleted = self._connection.execute(
-            f"DELETE FROM {self._schema}.{_COLLECTION_TABLES.get(collection, 'registry_documents')} WHERE collection=%s AND document_id=%s",
+            f"DELETE FROM {self._schema}.{collection_table(collection)} WHERE collection=%s AND document_id=%s",
             (collection, str(document_id)),
         ).rowcount
         if deleted:
@@ -315,7 +324,7 @@ class RegistryStore:
                         SELECT 1 FROM pg_rewrite r JOIN pg_depend d
                           ON d.classid='pg_rewrite'::regclass AND d.objid=r.oid
                         WHERE r.ev_class=to_regclass('current_resource_documents')
-                          AND d.refclassid='pg_class'::regclass AND d.refobjid=to_regclass('discovery_descriptors')
+                          AND d.refclassid='pg_class'::regclass AND d.refobjid=to_regclass('domain_tombstone_records')
                     )
                 """).fetchone()[0]
                 if not projected:
