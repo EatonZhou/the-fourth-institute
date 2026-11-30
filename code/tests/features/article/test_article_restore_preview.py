@@ -220,7 +220,7 @@ def test_owner_missing_tables_do_not_initialize_or_report_clear(tmp_path):
     from management_portal.resources.registry_store import RegistryStore
     registry = RegistryStore()
     registry.database = portal_database(schema='absent_preview_registry')
-    queue = DirectoryCleanupStore(create=False)
+    queue = DirectoryCleanupStore()
     queue.database = portal_database(schema='absent_preview_cleanup')
     queue.table = f'"{queue.database.schema}".cleanup'
     queue.reservations = f'"{queue.database.schema}".path_reservations'
@@ -242,11 +242,11 @@ def test_owner_partial_schema_and_pending_cleanup_do_not_imply_restorable(world)
     assert observation['overlapping_pending'] == 1
     # Existing schema missing one required table stays untouched by observation.
     from management_common.portal.database import portal_database
-    queue = DirectoryCleanupStore(create=False)
+    queue = DirectoryCleanupStore()
     queue.database = portal_database(schema='preview_partial_cleanup')
     queue.table = f'"{queue.database.schema}".cleanup'
     queue.reservations = f'"{queue.database.schema}".path_reservations'
-    queue.database.write(queue._initialize)
+    queue.install()
     with queue.database.transaction() as conn:
         conn.execute(f'DROP TABLE {queue.reservations}')
     result = queue.inspect_restore(owner_id=ARTICLE, path=world.project / 'articles/new')
