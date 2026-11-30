@@ -176,3 +176,45 @@ def test_workbench_jsonb_preferences_and_role_conflicts(runtime, monkeypatch):
     assert store.role_request("workbench", "lineage", "slot") == before
     assert before == {"actor": "alice", "resident_id": "resident_0123456789ab"}
     assert reads == [("workbench", "alice")] * 3 + [("workbench", "bob"), ("workbench", "alice")]
+
+
+def test_owner_partitions_preserve_local_replay_and_expiry_identity(runtime, server_dsn):
+    from management_common.portal.database import portal_database
+    from management_portal.hatg.receipt_schema import SERVICE_SCHEMAS
+
+    stores = {service: ExecutionStore(portal_database(schema=name)) for service, name in SERVICE_SCHEMAS.items()}
+    root = portal_database(schema="instruction_receipts")
+    try:
+        # Older portable snapshots can contain empty ordinary receipt tables.
+        legacy = stores["society"].database
+        with legacy.install_schema() as connection:
+            connection.execute("CREATE TABLE instruction_retry_guards (request_digest TEXT PRIMARY KEY, "
+                               "expired_at TIMESTAMPTZ NOT NULL)")
+            connection.execute("ALTER TABLE instruction_retry_guards ADD COLUMN service TEXT NOT NULL DEFAULT 'society'")
+            old_oid = connection.execute("SELECT 'instruction_retry_guards'::regclass::oid").fetchone()[0]
+        for store in stores.values():
+            store.install()
+            record, _ = reserve(store)
+            assert store.get(record["instruction_id"])["caller"] == "alice"
+            with store.database.transaction() as connection:
+                connection.execute("INSERT INTO instruction_retry_guards VALUES ('same-digest', now())")
+        stores["society"].install()
+        with root.transaction() as connection:
+            for name in ("instruction_executions", "instruction_retry_guards"):
+                rows = connection.execute(f"SELECT service, count(*) FROM {name} GROUP BY service").fetchall()
+                assert dict(rows) == dict.fromkeys(stores, 1)
+            assert connection.execute("SELECT tableoid FROM instruction_retry_guards "
+                                      "WHERE service='society'").fetchone()[0] == old_oid
+        with stores["web"].database.transaction() as connection:
+            with pytest.raises(psycopg.errors.CheckViolation), connection.raw.transaction():
+                connection.execute("INSERT INTO instruction_retry_guards(service,request_digest,expired_at) "
+                                   "VALUES ('resource', 'other', now())")
+            connection.execute("DELETE FROM instruction_retry_guards WHERE request_digest='same-digest'")
+        with root.transaction() as connection:
+            assert connection.execute("SELECT count(*) FROM instruction_retry_guards").fetchone()[0] == 3
+    finally:
+        databases = [store.database for store in stores.values()] + [root]
+        with psycopg.connect(server_dsn) as connection:
+            for db in databases:
+                db.close()
+                connection.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(db.schema)))

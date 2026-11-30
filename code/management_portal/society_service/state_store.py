@@ -278,9 +278,6 @@ def create_effect_cleanup_schema(connection: Any) -> None:
 def create_instruction_operation_schema(connection: Any) -> None:
     """Instruction recovery, Effect cleanup and Workspace transfer ownership."""
 
-    from management_portal.hatg.store import create_schema as create_execution_schema
-
-    create_execution_schema(connection)
     create_effect_cleanup_schema(connection)
 
     connection.execute("""
@@ -345,8 +342,11 @@ class LineageDataStore:
         self.mailboxes = lineage_data_mailbox.ResidentMailboxes(self.database)
 
     def install(self) -> None:
+        from management_portal.hatg.receipt_schema import create_schema as install_receipts
+
         with self.database.install_schema() as connection:
             self._initialize(connection)
+            install_receipts(connection)
             lineage_release_snapshot.install(connection, self.database.schema)
             install_resident_deletion_view(connection)
 

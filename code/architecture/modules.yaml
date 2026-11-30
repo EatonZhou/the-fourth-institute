@@ -2157,6 +2157,7 @@ modules:
   - management_portal/hatg/routing.py
   - management_portal/hatg/slow_call_profile.py
   - management_portal/hatg/socket_rpc.py
+  - management_portal/hatg/receipt_schema.py
   - management_portal/hatg/store.py
   - scripts/portal_user.py
   - scripts/resident_hatg_instruction.py

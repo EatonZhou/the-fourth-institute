@@ -576,6 +576,14 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
                     assert target.execute("SELECT to_regnamespace('lineage')").fetchone() == (None,)
                 drop_target()
             installer.import_database(instance, target_sql)
+            with psycopg.connect(target_dsn) as target:
+                for table in ("instruction_executions", "instruction_retry_guards"):
+                    owner = "lineage." + table
+                    parent = "instruction_receipts." + table
+                    assert target.execute("SELECT inhparent=to_regclass(%s) FROM pg_inherits "
+                                          "WHERE inhrelid=to_regclass(%s)", (parent, owner)).fetchone() == (True,)
+                    assert target.execute(sql.SQL("SELECT count(*) FROM {}").format(
+                        sql.Identifier("instruction_receipts", table))).fetchone() == (0,)
             with configured_runtime(database_url=target_dsn, database_namespace=''):
                 with psycopg.connect(target_dsn, autocommit=True) as target:
                     assert target.execute("SELECT to_regnamespace('directory_lifecycle')").fetchone() == (None,)

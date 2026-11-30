@@ -22,6 +22,7 @@ from management_common.json_columns import json_text
 from management_common.location_records import located_record
 
 from .contracts import InstructionCall, InstructionError
+from .receipt_schema import PROJECTION_PENDING_CODE, RETRY_GUARDS, TABLE, create_schema
 
 
 RETENTION_DAYS = 7
@@ -31,11 +32,6 @@ PRUNE_MAX_BATCHES = 8
 # after this long. Digest-only fences last one recovery window after expiry.
 RECOVERY_HOLD_DAYS = 30
 LONG_LIVED_SWEEP_SECONDS = 3600
-RETRY_GUARDS = "instruction_retry_guards"
-PROJECTION_PENDING_CODE = "instruction.projection_pending"
-# An executing record can be settled only after its live execution lock has
-# been released (including automatically when the owning process dies).
-TABLE = "instruction_executions"
 # Scalar fields kept as object references.
 _REFERENCE_SCALARS = frozenset({
     "status", "state", "phase", "created", "changed", "deleted", "matched", "replayed",
@@ -46,48 +42,6 @@ _REFERENCE_SCALARS = frozenset({
     # A retried upload still needs its data channel to finish writing bytes.
     "upload_url", "expires_at",
 })
-
-
-def create_schema(connection: Any) -> None:
-    connection.execute(
-        f"""
-        CREATE TABLE IF NOT EXISTS {TABLE} (
-            instruction_id TEXT PRIMARY KEY,
-            instruction TEXT NOT NULL,
-            scope_kind TEXT NOT NULL,
-            scope_id TEXT NOT NULL,
-            caller TEXT NOT NULL,
-            entry TEXT NOT NULL,
-            request_key TEXT NOT NULL,
-            fingerprint TEXT NOT NULL,
-            status TEXT NOT NULL,
-            created_at TIMESTAMPTZ NOT NULL,
-            updated_at TIMESTAMPTZ NOT NULL,
-            references_json JSONB NOT NULL,
-            error_json JSONB NOT NULL,
-            recovery_key TEXT NOT NULL DEFAULT ''
-        )
-        """
-    )
-    connection.execute(
-        f"CREATE UNIQUE INDEX IF NOT EXISTS {TABLE}_request_idx "
-        f"ON {TABLE}(caller, instruction, request_key) WHERE request_key <> ''"
-    )
-    connection.execute(
-        f"CREATE INDEX IF NOT EXISTS {TABLE}_scope_idx "
-        f"ON {TABLE}(scope_kind, scope_id, updated_at)"
-    )
-    connection.execute(f"CREATE INDEX IF NOT EXISTS {TABLE}_expiry_idx ON {TABLE}(updated_at,instruction_id) "
-                       "WHERE recovery_key='' AND status IN ('committed','failed')")
-    # Pending projections are a handful of rows among hundreds of thousands;
-    # the partial index keeps the maintenance read off the primary-key scan.
-    connection.execute(f"CREATE INDEX IF NOT EXISTS {TABLE}_pending_idx ON {TABLE}(instruction_id) "
-                       f"WHERE (error_json ->> 'code') = '{PROJECTION_PENDING_CODE}'")
-    # Only a one-way request digest survives expiry. It is a replay fence,
-    # not an instruction history: no identity, arguments or result are kept.
-    connection.execute(f"CREATE TABLE IF NOT EXISTS {RETRY_GUARDS} ("
-                       "request_digest TEXT PRIMARY KEY, expired_at TIMESTAMPTZ NOT NULL)")
-    connection.execute(f"CREATE INDEX IF NOT EXISTS {RETRY_GUARDS}_expiry_idx ON {RETRY_GUARDS}(expired_at)")
 
 
 def _request_identity(caller: str, instruction: str, key: str) -> str:

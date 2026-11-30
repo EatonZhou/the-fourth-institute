@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 76
+  number: 77
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T05:31:42Z"
+  updated_at: "2026-11-30T11:31:13Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -207,7 +207,7 @@ Resident 的当前归属以 `lineage_nodes.lineage_id` 为唯一事实，通过 
 
 ### ISA 恢复窗口与保护归属
 
-各 ISA owner 在自己的分区保存写操作的 `instruction_executions` 和 `instruction_retry_guards`；LineageData 只拥有 SocietyService 的这两张表。只读调用不进入该全局写操作记录。活动锁、中断判定、投影恢复、保留期、终态 unknown 与旧键重试的完整合同统一见 decision_898b8911a2ff，本篇不另定义中断等待时间。
+各 ISA owner 在自己的分区保存写操作的 `instruction_executions` 和 `instruction_retry_guards`；两个逻辑表位于本实例的 instruction_receipts schema，按 service 分区。LineageData 只拥有并访问 SocietyService 的两个分区。只读调用不进入该全局写操作记录。活动锁、中断判定、投影恢复、保留期、终态 unknown 与旧键重试的完整合同统一见 decision_898b8911a2ff，本篇不另定义中断等待时间。
 
 到期回收带键记录时，删除执行记录与写入防重栅栏在同一事务提交。栅栏只保存请求身份摘要和回收时间，不复制调用正文、响应或可读身份，不能作为永久审计。`recovery_key` 由可信运行上下文提供；Effect 的长期事实提交与依赖释放之间由下述持久清理队列衔接，不直接更新其他 owner 的执行表。
 
