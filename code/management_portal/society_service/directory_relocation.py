@@ -56,7 +56,8 @@ def recover_pending_moves():
 
 
 def rewrite_project_database(change, rewriter, *, apply):
-    """Compose Project identity/resource rewrites with current Handoff storage."""
+    """Enlist Project records, Society projections and Handoff references in one transaction."""
+    from .business_fact_views import rename_project_projections
     from management_portal.resources.project_rename import rewrite_database
     database = get_lineage_data_store().database
     with (database.transaction() if apply else database.snapshot()) as connection:
@@ -67,6 +68,13 @@ def rewrite_project_database(change, rewriter, *, apply):
         scopes = rename_project_scopes(connection, change.old_id, change.new_id, apply=apply) if change.renames_id else []
         result = rewrite_database(change, rewriter, apply=apply,
             preserve_tables=handoff_location_storage.location_tables())
+        if change.renames_id:
+            projections = rename_project_projections(connection, change.old_id, change.new_id, apply=apply)
+            for collection, ids in projections.items():
+                result.registry.setdefault(collection, set()).update(ids)
+            if projections:
+                table = 'resource_registry.registry_documents'
+                result.tables[table] = result.tables.get(table, 0) + sum(map(len, projections.values()))
         if scopes:
             result.tables['lineage.residents'] = len(scopes)
             if apply:

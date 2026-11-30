@@ -298,11 +298,6 @@ def rewrite_database(change: ProjectRename, rewriter: Rewriter, *, apply: bool, 
                     count = connection.execute(f"SELECT count(*) FROM {target} t WHERE {where}", (change.old_id,)).fetchone()[0]
                 if count:
                     changes.tables[f"{schema}.{table}"] = count
-            from management_portal.society_service.business_fact_views import rename_project_projections
-            for collection, ids in rename_project_projections(connection, change.old_id, change.new_id, apply=apply).items():
-                changes.registry.setdefault(collection, set()).update(ids)
-                name = "resource_registry.registry_documents"
-                changes.tables[name] = changes.tables.get(name, 0) + len(ids)
             _rename_workbench(connection, change, changes, apply=apply)
             moved = permission_system.rename_element(connection, change.old_id, change.new_id, apply=apply)
             if moved:

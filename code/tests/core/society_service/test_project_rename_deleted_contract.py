@@ -7,7 +7,7 @@ import pytest
 from management_common.directory.cleanup_store import DirectoryCleanupStore
 
 from management_portal.resources import project_rename
-from management_portal.society_service import resource_client
+from management_portal.society_service import directory_relocation, resource_client
 from management_portal.society_service.project_domain import ProjectExecutionControl
 from management_portal.society_service.state_store import LineageDataStore
 from management_portal.resources.workspace.store import WorkspaceStore
@@ -129,7 +129,7 @@ def test_rename_preserves_deletion_project_facts_and_never_hydrates_history(iden
     before = historical_rows()
     workspaces = WorkspaceStore()
     original_workspaces = workspaces.rows([WORKSPACE, OWNED, "workspace_222222222222"], include_deleted=True)
-    plan = project_rename.rewrite_database(change, project_rename.Rewriter(change), apply=False)
+    plan = directory_relocation.rewrite_project_database(change, project_rename.Rewriter(change), apply=False)
     assert plan.tables["lineage.lineages"] == 1
     assert historical_rows() == before
     control = _Residents()
@@ -189,7 +189,7 @@ def test_rename_refreshes_discovery_links_from_canonical_owner_without_editing_t
     indexed=[{'resource_id': ACTIVE, 'resource_type': 'resident'}, {'resource_id': LINEAGE, 'resource_type': 'lineage'}]
     assert reader.attributes_for_records(indexed)[ACTIVE]['project_ids']==['Old']
     change=project_rename.plan('Old','New')
-    preview=project_rename.rewrite_database(change,project_rename.Rewriter(change),apply=False)
+    preview=directory_relocation.rewrite_project_database(change,project_rename.Rewriter(change),apply=False)
     assert preview.registry['resident']=={ACTIVE} and preview.registry['lineage']=={LINEAGE}
     project_rename.rename_project('Old','New','alice',execution_control=_Residents())
     assert reader.attributes_for_records(indexed)[ACTIVE]['project_ids']==['New']
