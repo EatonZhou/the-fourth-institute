@@ -5,6 +5,8 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
+from management_common.feature_contributions import contributions
+
 from . import layout
 from .content import registered_content_path
 from .features import SYSTEM
@@ -529,7 +531,6 @@ class _ExportScope:
             'resource_registry', 'domain_tombstone_records', predicates={'document_id': history_ids})
         self.rows['resource_registry', 'content_directory_records'] = self.source.rows(
             'resource_registry', 'content_directory_records', predicates={'document_id': self.ids})
-        from management_portal.features.registry import contributions
         for _feature, selected_rows in contributions('distribution.resource_rows'):
             self.rows.update(selected_rows(self.source, self.ids))
         self.rows["portal_notice", "classification_jobs"] = self.source.rows("portal_notice", "classification_jobs", predicates={"post_id": self.ids})

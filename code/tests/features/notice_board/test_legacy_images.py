@@ -33,7 +33,13 @@ def test_reader_closure_and_missing_are_not_broadened():
     with pytest.raises(ValueError):b.resolve_image('reader','../'+A)
     with pytest.raises(FileNotFoundError):b.resolve_image('reader','notice_image_2222222222222222.png')
     with read_snapshot() as source:
-        rows=images.selected_rows(source,{'notice_post_selected'})
+        from management_portal.distribution.selection import _ExportScope
+
+        scope = _ExportScope.__new__(_ExportScope)
+        scope.source, scope.ids = source, {'notice_post_selected'}
+        scope.rows, scope.index, scope.projects = {}, {}, set()
+        scope._collect_registry()
+        rows = scope.rows
         assert {r['image_id'] for r in rows['portal_notice','legacy_images']}=={A,B}
         assert rows['portal_notice','legacy_images'][0]['document_json']['unknown']['flag'] is False
         assert not images.selected_rows(source,set())['portal_notice','legacy_images']
@@ -43,7 +49,7 @@ def test_reader_closure_and_missing_are_not_broadened():
 
 
 def test_installed_feature_restores_historical_images_in_caller_transaction():
-    from management_portal.features.registry import contributions
+    from management_common.feature_contributions import contributions
     from management_common.portal.database import portal_database
     from psycopg import sql
 
