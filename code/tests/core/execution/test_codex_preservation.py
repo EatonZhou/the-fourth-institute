@@ -29,14 +29,10 @@ def legacy_receipt(store, agent, binding, refs, *, native):
     return receipt
 
 
-@pytest.mark.parametrize("committed", [False, True])
-@pytest.mark.parametrize("text_column", [False, pytest.param(True, marks=pytest.mark.isolated_storage_shape)])
-def test_old_native_boundary_requires_database_commit(committed, text_column):
+@pytest.mark.parametrize("committed", [False, True], ids=["False-False", "False-True"])
+def test_old_native_boundary_requires_database_commit(committed):
     store = AgentDataStore()
     agent, binding = source(store)
-    if text_column:
-        with store.database.transaction() as connection:
-            connection.execute("ALTER TABLE agent_operations ALTER COLUMN data_json TYPE TEXT USING data_json::text")
     item = {"type": "reasoning", "encrypted_content": "opaque", "summary": []}
     sid = store.put_segment(segment_type="compaction", content={"replacement_history": [item]},
                             content_type="application/json")

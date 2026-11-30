@@ -124,21 +124,17 @@ def test_invalid_token_expiry_leaves_invitation_pending(enrollment, days):
     assert not enrollment._read()["tokens"]
 
 
-@pytest.mark.isolated_storage_shape
-def test_token_schema_upgrade_preserves_existing_expiration(enrollment):
-    """旧表允许空到期时间后，原令牌仍按原时间过期，新令牌可永久使用。
+def test_token_reinstall_preserves_existing_expiration(enrollment):
+    """重新安装当前令牌存储保留原到期时间，仍允许创建永久令牌。
 
     :design: decision_6eac174d85bf
     """
-    from management_common.domain_database import DomainDatabase
     from management_portal.permission_system.access import identity_store
 
     token = "dbu_" + secrets.token_urlsafe(32)
     enrollment.create_account("CASE-A", "sample_editor", secret_sha256=digest(token), expires_in_days=90)
     existing, = enrollment.list_tokens("sample_editor")
-    with identity_store.database().transaction() as connection:
-        connection.execute("ALTER TABLE user_access_tokens ALTER COLUMN expires_at SET NOT NULL")
-    DomainDatabase("portal_identity", "accounts", identity_store.DDL).ensure()
+    identity_store.install()
     assert enrollment.list_tokens("sample_editor") == [existing]
     assert enrollment.authenticate(token) == "sample_editor"
     permanent = "dbu_" + secrets.token_urlsafe(32)

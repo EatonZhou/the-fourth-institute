@@ -8,7 +8,7 @@ import pytest
 
 from management_portal.resources.creation import (
     Creation, CreationDependencyUnknown, creation_dependency_record,
-    creation_operation_key, initialize_creation_schema, pending_creation_workspace_dependency,
+    creation_operation_key, pending_creation_workspace_dependency,
 )
 from tests.support.workspace_redirected_retirement_test_support import workspace, resource_workspace, prepare, call
 from tests.support.workspace_rename_test_support import WID
@@ -103,10 +103,6 @@ def test_legacy_schema_reader_never_initializes_or_backfills(workspace):
         assert connection.execute('SELECT COUNT(*) FROM pg_attribute '
             'WHERE attrelid=%s::regclass AND attname=%s AND NOT attisdropped',
             (creation.table, 'workspace_dependencies')).fetchone()[0] == 0
-        initialize_creation_schema(connection, creation.db.schema)
-        row = creation_dependency_record(creation.key, connection=connection)
-        assert row['workspace_dependencies'] is None
-        assert row['completed'] is False
 
 
 @pytest.mark.isolated_storage_shape

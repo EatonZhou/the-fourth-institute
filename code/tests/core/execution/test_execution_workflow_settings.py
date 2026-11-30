@@ -42,17 +42,18 @@ def test_reopen_settings_while_backup_holds_read_lock():
         assert reopened.managed_workflow_keys() == {RECORDING}
 
 
-def test_upgrade_legacy_settings_preserves_existing_policy():
-    """升级旧执行设置时保留已有开关策略"""
+def test_reinstall_preserves_existing_execution_policy():
+    """重新安装当前执行设置时保留已有开关策略。"""
     from management_common.portal.database import portal_database
 
-    database = portal_database(schema='legacy_execution_settings')
+    database = portal_database(schema='reinstall_execution_settings')
     try:
-        with database.transaction() as connection:
-            connection.execute('''CREATE TABLE service_settings (
-                singleton INTEGER PRIMARY KEY, provider_timing_proxy_enabled BOOLEAN NOT NULL)''')
-            connection.execute('INSERT INTO service_settings VALUES (1, FALSE)')
+        with database.install_schema() as connection:
+            ExecutionSettings.install_tables(connection)
         settings = ExecutionSettings(database=database)
+        settings.update_unmanaged({'model_request_timing_enabled': False})
+        with database.install_schema() as connection:
+            ExecutionSettings.install_tables(connection)
         assert settings.get() == {'model_request_timing_enabled': False, 'harness_recording_enabled': True,
                                   **UNTOUCHED}
         assert settings.managed_workflow_keys() == set()

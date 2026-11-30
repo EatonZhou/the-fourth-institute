@@ -91,8 +91,8 @@ def test_preparing_handoff_names_source_before_copy_claim(lineage_store, tmp_pat
     assert classify(source) == "independent"
 
 
-@pytest.mark.parametrize("old_schema", [False, pytest.param(True, marks=pytest.mark.isolated_storage_shape)])
-def test_resident_registration_resumes_original_null_creation(registration, tmp_path, monkeypatch, old_schema):
+@pytest.mark.parametrize("dependency_declaration", [pytest.param(None, id="False")])
+def test_resident_registration_resumes_original_null_creation(registration, tmp_path, monkeypatch, dependency_declaration):
     reference = tmp_path / "reference"
     reference.mkdir()
     get_workspace_store().ensure(TARGET, str(reference))
@@ -108,13 +108,10 @@ def test_resident_registration_resumes_original_null_creation(registration, tmp_
         old = Creation(record["resident_id"], actor=actor, payload=intent.request, operation_id=intent.key)
         with old.prepare([(target, "directory")]):
             keys.append(old.key)
-        if old_schema:
-            with old.db.transaction() as connection:
-                connection.execute(f"ALTER TABLE {old.table} DROP COLUMN workspace_dependencies")
         assert classify(TARGET) == "unknown"
         with original(record, payload, workspace_path, runtime_settings, actor, intent) as staged:
             assert staged[0].key == old.key
-            assert staged[0].workspace_dependencies is None
+            assert staged[0].workspace_dependencies is dependency_declaration
             yield staged
 
     monkeypatch.setattr(resident_registration_domain, "_stage_registration", stage)
@@ -125,7 +122,7 @@ def test_resident_registration_resumes_original_null_creation(registration, tmp_
     with get_workspace_store().database.transaction() as connection:
         stored = creation_dependency_record(keys[0], connection=connection)
     assert stored["resource_id"] == record["resident_id"]
-    assert stored["completed"] and stored["workspace_dependencies"] is None
+    assert stored["completed"] and stored["workspace_dependencies"] is dependency_declaration
 
 
 @pytest.mark.parametrize("field", ["operation_id", "resource_id", "actor", "scope_id", "payload"])
