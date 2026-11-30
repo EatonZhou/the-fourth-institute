@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 25
+  number: 26
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:27Z"
+  updated_at: "2026-11-30T05:28:49Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: true
@@ -91,6 +91,8 @@ Portal Web 是 Portal 的浏览器应用层，位于浏览器与后台领域服�
 | HATG 指令入口 `/api/instructions/execute` | 登录会话、个人访问令牌或 Agent 凭证 | 用户或 Resident（decision_898b8911a2ff） |
 | 浏览器事件流 `/api/events` | 仅登录会话 | 当前用户 |
 | 本机控制入口 `/api/internal/...` | 仅本机直接请求 | 无（decision_ecf0f2b2de28） |
+
+同步 Handler 和 ASGI 在解析每个请求时绑定当次 Cookie。首次需要身份时验证会话，同一请求后续检查复用该结果。HTTP 持久连接上的下一个请求单独验证自己的 Cookie。
 
 登录会话和个人访问令牌对应的用户还必须处于启用状态；配置了允许用户名单时，必须在名单内。
 

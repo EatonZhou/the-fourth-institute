@@ -140,6 +140,8 @@ def _run_sync_handler(
     handler.close_connection = True
     handler.directory = str(portal.ROOT)
     handler.headers = _request_headers(request)
+    app_state = getattr(request.scope.get("app"), "state", None)
+    http_auth.bind_request_identity(handler, getattr(app_state, "resolve_browser_session", None))
     handler.rfile = body
     handler.wfile = capture
     client = request.client or SimpleNamespace(host="127.0.0.1", port=0)

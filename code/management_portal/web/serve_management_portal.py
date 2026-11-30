@@ -358,8 +358,16 @@ _PORTAL_HTTP_ROUTES = RouteDispatcher(_portal_route_definitions())
 
 
 class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, resolve_session: http_auth.SessionResolver | None = None, **kwargs):
+        self._resolve_session = resolve_session
         super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        # BaseHTTPRequestHandler may reuse this instance for another HTTP request.
+        http_auth.bind_request_identity(self, self._resolve_session)
+        return True
 
     def log_request(self, code="-", size="-"):
         # Only failed requests are logged; successful ones carry nothing to act on.

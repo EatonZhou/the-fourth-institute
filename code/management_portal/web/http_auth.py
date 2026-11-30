@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import hmac
 import logging
+from collections.abc import Callable
+from functools import cached_property
 from http.server import SimpleHTTPRequestHandler
 from urllib.parse import urlparse
 
@@ -20,16 +22,46 @@ LOGGER = logging.getLogger(__name__)
 _SESSION_COOKIE = session_cookie_name()
 
 
+def _session_token(cookie_header: str) -> str | None:
+    return cookie_value(cookie_header, _SESSION_COOKIE) or None
+
+
 def _get_session_token(handler: SimpleHTTPRequestHandler) -> str | None:
-    return cookie_value(handler.headers.get("Cookie", ""), _SESSION_COOKIE) or None
+    return _session_token(handler.headers.get("Cookie", ""))
+
+
+SessionResolver = Callable[[str], str | None]
+
+
+def _resolve_browser_session(token: str) -> str | None:
+    username = web_accounts._verify_session_token(token)
+    return username if username and web_accounts._portal_user_allowed(username) else None
+
+
+class RequestIdentity:
+    """Own one browser-session observation for a parsed HTTP request."""
+
+    def __init__(self, cookie_header: str, resolve_session: SessionResolver | None = None):
+        self._cookie_header = cookie_header
+        self._resolve_session = _resolve_browser_session if resolve_session is None else resolve_session
+
+    @cached_property
+    def session_username(self) -> str | None:
+        token = _session_token(self._cookie_header)
+        return self._resolve_session(token) if token else None
+
+
+def bind_request_identity(handler: SimpleHTTPRequestHandler, resolve_session: SessionResolver | None = None) -> None:
+    """Start the identity lifetime at the Web transport's request boundary."""
+    handler.request_identity = RequestIdentity(handler.headers.get("Cookie", ""), resolve_session)
 
 
 def _get_session_username(handler: SimpleHTTPRequestHandler) -> str | None:
-    token = _get_session_token(handler)
-    if not token:
-        return None
-    username = web_accounts._verify_session_token(token)
-    return username if username and web_accounts._portal_user_allowed(username) else None
+    identity = getattr(handler, "request_identity", None)
+    if identity is None:
+        # Standalone ASGI routes and narrow adapters can supply just headers.
+        identity = RequestIdentity(handler.headers.get("Cookie", ""))
+    return identity.session_username
 
 
 def _check_session(handler: SimpleHTTPRequestHandler) -> bool:

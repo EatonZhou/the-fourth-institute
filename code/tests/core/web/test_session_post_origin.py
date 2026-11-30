@@ -12,10 +12,13 @@ from tests.support.security_http_support import server as _server
 import pytest
 
 from management_portal.web import serve_management_portal as portal
-from management_portal.web import http_auth
+from management_portal.identity.portal_session_auth import session_cookie_name
 
 
 class _QuietHandler(portal.Handler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, resolve_session={"session": "tester"}.get, **kwargs)
+
     def log_message(self, _format: str, *_args: object) -> None:
         return
 
@@ -32,7 +35,11 @@ def _post(
     connection = http.client.HTTPConnection(
         "127.0.0.1", server.server_address[1], timeout=5
     )
-    request_headers = {"Content-Type": "application/json", **(headers or {})}
+    request_headers = {
+        "Content-Type": "application/json",
+        "Cookie": f"{session_cookie_name()}=session",
+        **(headers or {}),
+    }
     try:
         connection.request("POST", path, body=body, headers=request_headers)
         response = connection.getresponse()
@@ -45,8 +52,6 @@ def _authenticated_terminal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> list[tuple[object, ...]]:
     calls: list[tuple[object, ...]] = []
-    monkeypatch.setattr(http_auth, "_check_session", lambda _handler: True)
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "tester")
     # Opening a Terminal is CreateTerminal, which the Portal 管理员 category may run.
     from tests.support.permission_test_support import portal_admin
 

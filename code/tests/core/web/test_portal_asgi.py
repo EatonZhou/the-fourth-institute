@@ -18,8 +18,18 @@ import pytest
 
 from management_portal.web import asgi, http_ui_state, http_timing
 from management_portal.web import http_auth, http_instance, http_overview, web_accounts, web_read_caches, web_resources
+from management_portal.identity.portal_session_auth import session_cookie_name
 from management_portal import permission_system
 from management_portal.notifications import AsyncNotificationFanout, NotificationHub
+
+
+def _browser_request(path, *, username="alice", headers=None, **kwargs):
+    resolver = {"fixture-session": username}.get
+    app = SimpleNamespace(state=SimpleNamespace(resolve_browser_session=resolver))
+    return _request(path, app=app, headers={
+        "Cookie": f"{session_cookie_name()}=fixture-session",
+        **(headers or {}),
+    }, **kwargs)
 
 
 @pytest.mark.parametrize('scope,requires_snapshot', [('identity', True), ('runtime', False)])
@@ -359,12 +369,11 @@ def test_usage_routes_use_authenticated_actor(subtests, isolated_portal_case):
         for authenticated in [True, False]:
             with subtests.test(method=method, path=path, authenticated=authenticated), isolated_portal_case() as case_path:
                 snapshot = {"snapshot_version": 7, "actor": "alice", "refreshing": False}
-                with (
-                    mock.patch.object(http_auth, "_check_session", return_value=authenticated),
-                    mock.patch.object(http_auth, "_get_session_username", return_value="alice"),
-                    mock.patch.object(web_read_caches.agent_status_backend, "get_token_usage_summary", return_value=snapshot) as usage,
-                ):
-                    response = asyncio.run(asgi.portal_http(_request(path, method=method)))
+                with mock.patch.object(
+                    web_read_caches.agent_status_backend, "get_token_usage_summary", return_value=snapshot,
+                ) as usage:
+                    request = _browser_request(path, method=method, username="alice" if authenticated else None)
+                    response = asyncio.run(asgi.portal_http(request))
                     body = asyncio.run(_response_body(response))
 
                 if authenticated:
@@ -452,16 +461,13 @@ def test_asgi_events_replace_a_stalled_payload_with_snapshot_recovery() -> None:
 def test_portal_routes_and_api_errors_share_http_contract(monkeypatch, isolated_portal_case):
     """Portal 路由和 API 的未登录、不存在、跨源错误统一返回 JSON 错误码"""
     with isolated_portal_case():
-        async def call(path, *, method="GET", body=b"", headers=None):
-            response = await asgi.portal_http(_request(path, method=method, body=body, headers=headers))
+        async def call(path, *, method="GET", body=b"", headers=None, username="alice"):
+            response = await asgi.portal_http(_browser_request(path, method=method, body=body, headers=headers, username=username))
             return response.status_code, json.loads(await _response_body(response))
 
-        monkeypatch.setattr(http_auth, "_check_session", lambda _handler: False)
-        status, payload = asyncio.run(call("/api/agent-workbench/favorites"))
+        status, payload = asyncio.run(call("/api/agent-workbench/favorites", username=None))
         assert (status, payload["code"]) == (401, "operation.unauthenticated")
 
-        monkeypatch.setattr(http_auth, "_check_session", lambda _handler: True)
-        monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "alice")
         monkeypatch.setattr('management_portal.resources.principal_favorites.project_favorite_statuses',
                             lambda actor, payload, forget=None: {"actor": actor, "favorites": []})
         status, payload = asyncio.run(call("/api/agent-workbench/favorites"))
@@ -475,11 +481,12 @@ def test_portal_routes_and_api_errors_share_http_contract(monkeypatch, isolated_
         status, payload = asyncio.run(call("/api/agent-workbench/favorites"))
         assert (status, payload["code"]) == (404, "operation.not_found")
 
-        monkeypatch.setattr(http_auth, "_same_origin_request", lambda _handler: False)
-        status, payload = asyncio.run(call("/api/ui-state/associations/put", method="POST", body=b"{}"))
+        status, payload = asyncio.run(call(
+            "/api/ui-state/associations/put", method="POST", body=b"{}",
+            headers={"Origin": "https://foreign.example"},
+        ))
         assert (status, payload["code"]) == (403, "operation.forbidden")
 
-        monkeypatch.setattr(http_auth, "_same_origin_request", lambda _handler: True)
         stored = []
         monkeypatch.setattr('management_portal.web.portal_ui_state.get_portal_ui_state_store', lambda: type("Store", (), {
             "put": staticmethod(lambda actor, namespace, key, value: stored.append(actor) or {"key": key, "value": value}),
@@ -495,11 +502,8 @@ def test_portal_routes_and_api_errors_share_http_contract(monkeypatch, isolated_
 def test_portal_pages_routes_preserve_redirects_actor_and_admin_access(monkeypatch, isolated_portal_case):
     """页面路由保持旧地址重定向和登录用户身份，未授权访问管理页返回 403"""
     with isolated_portal_case():
-        monkeypatch.setattr(http_auth, "_check_session", lambda _handler: True)
-        monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "alice")
-
         async def call(path):
-            response = await asgi.portal_http(_request(path))
+            response = await asgi.portal_http(_browser_request(path))
             return response.status_code, response.headers, await _response_body(response)
 
         status, headers, _ = asyncio.run(call("/workbenches/create?source=tests"))
@@ -547,10 +551,6 @@ def test_portal_pages_routes_preserve_redirects_actor_and_admin_access(monkeypat
 def test_ui_association_routes_use_actor_and_http_error_contract(monkeypatch, isolated_portal_case):
     """UI 关联路由按登录用户读写，参数错误返回 400，存储故障返回 500 且不泄露细节"""
     with isolated_portal_case():
-        monkeypatch.setattr(http_auth, "_check_session", lambda _handler: True)
-        monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "alice")
-        monkeypatch.setattr(http_auth, "_same_origin_request", lambda _handler: True)
-
         store = SimpleNamespace(
             list=lambda actor, namespace: [{"actor": actor, "namespace": namespace}],
             put=lambda actor, namespace, key, value: {
@@ -561,7 +561,7 @@ def test_ui_association_routes_use_actor_and_http_error_contract(monkeypatch, is
 
         async def call(path, *, method="GET", body=b""):
             headers = {"content-type": "application/json", "content-length": str(len(body))} if body else None
-            response = await asgi.portal_http(_request(path, method=method, body=body, headers=headers))
+            response = await asgi.portal_http(_browser_request(path, method=method, body=body, headers=headers))
             return response.status_code, json.loads(await _response_body(response))
 
         status, payload = asyncio.run(call("/api/ui-state/associations?namespace=fixture.surface"))
@@ -591,9 +591,6 @@ def test_ui_association_routes_use_actor_and_http_error_contract(monkeypatch, is
 def test_agent_status_routes_preserve_actor_refresh_and_account_errors(monkeypatch, isolated_portal_case):
     """Agent 状态路由按登录用户返回数据，refresh 参数触发刷新，旧账户控制 URL 返回 404"""
     with isolated_portal_case():
-        monkeypatch.setattr(http_auth, "_check_session", lambda _handler: True)
-        monkeypatch.setattr(http_auth, "_get_session_username", lambda _handler: "alice")
-        monkeypatch.setattr(http_auth, "_same_origin_request", lambda _handler: True)
         adapter = asgi.portal._AGENT_STATUS_HTTP
         monkeypatch.setattr(adapter, "cached_summary", lambda actor: {"actor": actor, "cached": True})
         monkeypatch.setattr(adapter, "cached_active", lambda actor: {"actor": actor, "active": []})
@@ -615,7 +612,7 @@ def test_agent_status_routes_preserve_actor_refresh_and_account_errors(monkeypat
         async def call(path, *, method="GET", payload=None):
             body = json.dumps(payload).encode() if payload is not None else b""
             headers = {"content-type": "application/json", "content-length": str(len(body))} if body else None
-            response = await asgi.portal_http(_request(path, method=method, body=body, headers=headers))
+            response = await asgi.portal_http(_browser_request(path, method=method, body=body, headers=headers))
             return response.status_code, json.loads(await _response_body(response))
 
         assert asyncio.run(call("/api/agent-status")) == (200, {"actor": "alice", "cached": True})
