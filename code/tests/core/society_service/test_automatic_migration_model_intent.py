@@ -21,11 +21,26 @@ def configure(rid, accounts):
 def test_failed_input_recovery_freezes_luna_max(exhausted):
     f=exhausted
     record=configure(f.rid,f.accounts)
-    assert recovery.reconcile_failed_work([record])==1
-    payload,=f.calls
-    assert (payload['model'],payload['reasoning_effort'])==(LUNA,'max')
-    assert payload['idempotency_key']==f'work-recovery:{f.mid}:1'
-    assert _record(f.rid)['backend_route_id']=='one'
+    assert recovery.reconcile_failed_work([record]) == 0
+    payload, = f.calls
+    assert (payload['model'], payload['reasoning_effort']) == (LUNA, 'max')
+    assert payload['idempotency_key'] == f'work-recovery:{f.mid}:1'
+
+    record = _record(f.rid)
+    assert record['backend_route_id'] == 'one'
+    assert recovery.recovery_entry(record, f.mid)['pending_restart'] == payload
+    assert recovery.latest_failed_input(record)['message_id'] == f.mid
+
+    # The restart adapter has only accepted the switch. The owner replays the
+    # input and counts recovery when the matching completed receipt arrives.
+    record['session_restart'] = {'request_id': payload['idempotency_key'], 'status': 'completed'}
+    record['backend_route_id'] = payload['target_account']
+    recovery.set_recovery_entry(record, f.mid, checked_at=0)
+    records.save_resident_record(record, commit_configuration=True)
+
+    assert recovery.reconcile_failed_work([_record(f.rid)]) == 1
+    assert f.calls == [payload]
+    assert recovery.recovery_entry(_record(f.rid), f.mid)['pending_restart'] is None
 
 
 def test_recovery_cannot_overwrite_settings_changed_during_selection(exhausted,monkeypatch):

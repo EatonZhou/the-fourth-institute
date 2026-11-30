@@ -14,6 +14,7 @@ from management_portal.society_service.family import familize as family_familize
 from management_portal.society_service.lineage.program_effect_execution import _family_note_context
 from management_portal.society_service.resident.intake_domain import deliver_resident_message_content
 from tests.support.isa_test_support import run
+from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
 from tests.support.permission_test_support import Fact, enable
 from tests.support.family_tasks_test_support import charters, configured_family, future_creation_store, lineage
 
@@ -129,7 +130,6 @@ def authorized_family(configured_family, monkeypatch):
     p.grant(facade, block['family']['steward'], '@message')
     p.deny(EXTERNAL, block['family']['steward'], '@message')
     from management_portal.society_service.resident import protocol as resident_protocol
-    from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
     monkeypatch.setattr(resident_protocol, 'deliver_resident_input', REAL_DELIVER_RESIDENT_INPUT)
     monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", deliver_resident_message_content)
     yield body, block

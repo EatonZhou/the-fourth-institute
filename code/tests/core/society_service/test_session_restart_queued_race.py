@@ -7,13 +7,15 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 from tests.support.session_restart_test_support import _restart_domain
 from management_portal.society_service.resident import domain as resident_domain, backend as resident_backend, execution_work as resident_execution_work, fork_context as resident_fork_context, restart_domain as resident_restart_domain, deferred_restart as resident_deferred_restart
 from management_portal.society_service.domain_ports import execution_port
 
 
 @pytest.mark.parametrize("race", ["queued", "submitted", "admitted"])
-def test_message_arrives_before_session_configuration_commit(monkeypatch, race):
+def test_message_arrives_before_session_configuration_commit(monkeypatch, tmp_path, request, race):
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     is_active = resident_execution_work.is_active
     record, operations, _ = _restart_domain(monkeypatch)
     monkeypatch.setattr(resident_execution_work, "is_active", is_active)

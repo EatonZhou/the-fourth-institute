@@ -10,7 +10,6 @@ import time
 import pytest
 
 from management_portal.execution.agent_data import data_contexts as agent_data_contexts, data_trace_edits as agent_data_trace_edits
-from management_portal.execution.agent_data import data_store as data_module
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.agent_data.data_projection import AgentDataProjector
 from management_portal.execution.contracts import ExecutionRequest, ExecutionResult
@@ -60,12 +59,13 @@ def transform(store, agent, sources, target="segment_prepared"):
         actor_ref="test-actor", operation_id="execution_prepare", operation_type="agent_harness.prepare_invocation")
 
 
-def test_immediate_input_preparation_is_recorded_atomically_and_read_through_conversation(monkeypatch):
+def test_immediate_input_preparation_is_recorded_atomically_and_read_through_conversation(monkeypatch, tmp_path, request):
     """输入组装与准备的变换回执原子记录，GetConversation 返回的上下文证据不含正文"""
-    from management_portal.society_service import execution_client; from management_portal.society_service.resident import workspace_domain as resident_workspace_domain
     from management_portal.society_service.resident import conversation_projection_domain as resident_conversation_projection_domain
     from management_portal.society_service.isa import conversation
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
 
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     store, agent = AgentDataStore(), "resident_position_receipt"
     # The pre-click sample cannot contain an input which has not been admitted.
     assert observe(store, agent)["trace"]["positions"]["entries"] == []
@@ -86,7 +86,6 @@ def test_immediate_input_preparation_is_recorded_atomically_and_read_through_con
                                        is_new_backend_session=True))
     projector.observe_invocation(req.execution_id, SimpleNamespace(user_prompt="private-prepared", request=req))
     # There was no polling between either transformation and input admission.
-    monkeypatch.setattr(data_module, "get_agent_data_store", lambda: store)
     seen = []
     monkeypatch.setattr(resident_conversation_projection_domain, "can_view_actual_sent_prompts",
                         lambda actor, target: actor == "resident_reader" and target == agent)
