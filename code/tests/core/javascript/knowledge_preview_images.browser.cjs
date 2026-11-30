@@ -11,7 +11,7 @@ const address = input.address || 'decision_13725a7900f6';
 const root = input.content_root || '/share/Projects/AI员工/knowledge_base/decision';
 const images = input.images || ['four_layers.png', 'primitives_and_wire_settings.png', 'apply_duty_to_resident.png'];
 const reference = input.reference || {address, resource_id:address, resource_type:address.split('_',1)[0], content_kind:'markdown',
-  filename:`${address}.md`, attributes:{content_root:root}, capabilities:{download:true}};
+  path:address, filename:`${address}.md`, attributes:{content_root:root}, capabilities:{download:true}};
 const content = input.content || images.map(name => `![${name}](${address}/${name})`).join('\n\n');
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII=', 'base64');
 const data = {reference, content, ...input};

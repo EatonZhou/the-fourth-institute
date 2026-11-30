@@ -603,6 +603,8 @@
       capabilities.edit = false;
       capabilities.save = false;
     }
+    const filename = String(reference.filename || "");
+    const contentRoot = String(reference.attributes?.content_root || "").replace(/[\\/]+$/, "");
     return {
       source: "resource",
       address: clean,
@@ -610,11 +612,13 @@
       resource_id: String(reference.resource_id || clean.split("/", 1)[0]),
       resource_type: String(reference.resource_type || resourceTypeFromAddress(clean)),
       path: clean,
-      basePath: String(reference.markdown_base_path || reference.file_path || reference.path
-        || reference.attributes?.file_path || reference.attributes?.path
-        || (reference.attributes?.content_root && reference.filename
-          ? `${String(reference.attributes.content_root).replace(/[\\/]+$/, "")}/${reference.filename}`
-          : "") || reference.filename || clean),
+      // `reference.path` is often the canonical resource ID. Prefer the
+      // Markdown file's own location so relative attachments resolve from
+      // their containing directory in Preview, Chat, and Resource Reader.
+      basePath: String(reference.markdown_base_path || reference.file_path
+        || reference.attributes?.file_path
+        || (contentRoot && filename ? `${contentRoot}/${filename}` : "")
+        || reference.attributes?.path || reference.path || filename || clean),
       attributes: reference.attributes && typeof reference.attributes === "object" ? reference.attributes : {},
       preview_title: String(reference.title || reference.resource_id || clean),
       title: String(reference.title || reference.resource_id || clean),
