@@ -93,10 +93,8 @@
     render();
     state.loadPromise = (async () => {
       if (refresh) {
-        await window.PortalAPI.get("/api/resource-index/refresh", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ wait: true, timeout: 180 }),
+        await window.PortalInstructionClient.execute("RefreshResourceIndex", { wait: true, timeout: 180 }, {
+          idempotencyKey: window.PortalUIPrimitives.randomUUID(),
           timeoutMs: 195_000,
           signal: controller.signal,
         });
@@ -112,8 +110,7 @@
       let payload;
       if (RESOURCE_ADDRESS_EXACT_RE.test(requestedQuery)) {
         try {
-          const params = new URLSearchParams({ address: requestedQuery });
-          const resource = await window.PortalAPI.get(`/api/resources/reference?${params}`, {
+          const resource = await window.PortalInstructionClient.execute("GetResourceReference", { address: requestedQuery }, {
             signal: controller.signal,
           });
           payload = { resources: !requestedType || resource.resource_type === requestedType ? [resource] : [] };
@@ -122,9 +119,9 @@
           else throw error;
         }
       } else {
-        const params = new URLSearchParams({ q: requestedQuery, limit: "30" });
-        if (requestedType) params.set("resource_type", requestedType);
-        payload = await window.PortalAPI.get(`/api/resource-index/suggest?${params}`, {
+        const args = { q: requestedQuery, limit: 30 };
+        if (requestedType) args.resource_type = requestedType;
+        payload = await window.PortalInstructionClient.execute("SuggestCatalogResources", args, {
           signal: controller.signal,
         });
       }
@@ -191,10 +188,8 @@
     let target = String(item.url || "").trim();
     try {
       if (resourceUrlNeedsCanonicalLookup(item)) {
-        const params = new URLSearchParams({
-          address: String(item.address || item.id || ""),
-        });
-        const reference = await window.PortalAPI.get(`/api/resources/reference?${params}`);
+        const address = String(item.address || item.id || "");
+        const reference = await window.PortalInstructionClient.execute("GetResourceReference", { address });
         target = String(reference?.url || target).trim();
       }
       if (identityRevision !== state.identityRevision) return;
@@ -297,7 +292,7 @@
     if (state.resourceTypesLoaded) return;
     if (state.resourceTypesPromise) return state.resourceTypesPromise;
     state.resourceTypesPromise = (async () => {
-      const payload = await window.PortalAPI.get("/api/resource-index/status");
+      const payload = await window.PortalInstructionClient.execute("GetResourceIndexStatus");
       const select = document.getElementById("portalCommandType");
       if (!select) return;
       const types = Array.isArray(payload.resource_types) ? payload.resource_types : [];

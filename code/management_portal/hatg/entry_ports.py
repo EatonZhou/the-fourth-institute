@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 class EntryPorts:
     """Portal binds these dependencies before presenting the ISA to callers."""
 
+    authorize_page_principal: Callable[[Mapping[str, Any]], str]
     authorize_instruction: Authorizer
     instruction_requirement: Callable[[str], dict[str, Any]]
     retry_projections: Callable[[list[dict[str, Any]], str], None]

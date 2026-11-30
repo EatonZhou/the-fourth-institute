@@ -69,13 +69,11 @@ window.PortalManagementServices ??= (function () {
     const wallSchedulingStatus = wallSchedulingSection.querySelector("[data-wall-scheduling-status]");
     wallSchedulingSection.hidden = !portalAdmin;
     const wallSchedulingRequest = async enabled => {
-      const response = await fetch("/api/admin/wall-scheduling", {
-        method: enabled === undefined ? "GET" : "POST", credentials: "same-origin",
-        ...(enabled === undefined ? {} : {headers: {"Content-Type": "application/json"}, body: JSON.stringify({enabled})}),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || window.PortalI18n.t("无法读取 WALL 定时任务状态"));
-      return result;
+      const result = await window.PortalInstructionClient.execute(
+        enabled === undefined ? "GetPortalWallScheduling" : "SetPortalWallScheduling",
+        enabled === undefined ? {} : {enabled}, {timeoutMs: 0},
+      );
+      return result.administration;
     };
     const readWallScheduling = async () => {
       if (wallSchedulingSection.hidden || panelState.destroyed) return;
@@ -109,14 +107,11 @@ window.PortalManagementServices ??= (function () {
       const status = section.querySelector("[data-feature-switch-status]");
       section.hidden = !portalAdmin || (name === "pulse" && !included("pulse"));
       const request = async enabled => {
-        const response = await fetch(enabled === undefined
-          ? `/api/admin/feature-switch?name=${encodeURIComponent(name)}` : "/api/admin/feature-switch", {
-          method: enabled === undefined ? "GET" : "POST", credentials: "same-origin",
-          ...(enabled === undefined ? {} : {headers: {"Content-Type": "application/json"}, body: JSON.stringify({name, enabled})}),
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || window.PortalI18n.t("无法读取功能状态"));
-        return result;
+        const result = await window.PortalInstructionClient.execute(
+          enabled === undefined ? "GetPortalFeatureSwitch" : "SetPortalFeatureSwitch",
+          enabled === undefined ? {name} : {name, enabled}, {timeoutMs: 0},
+        );
+        return result.administration;
       };
       const render = result => {
         toggle.checked = result.enabled === true;

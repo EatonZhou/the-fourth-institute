@@ -100,7 +100,7 @@ export default (async () => {
       const societyServiceRecovery = window.PortalComponentRecovery.create({
         endpoint: "/lineage/api/service-status",
         serviceName: "SocietyService",
-        unavailableCodes: ["lineage.unavailable", "lineage.busy"],
+        unavailableCodes: ["lineage.unavailable", "lineage.busy", "instruction.owner_unavailable"],
         surfaceName: window.PortalI18n.t("Society Workbench 页面"),
         host: "#lineageWorkbenchRoot",
         id: "societyServiceRecovery",
@@ -139,7 +139,6 @@ export default (async () => {
         api: { get: apiGet, post: apiPost },
       });
       const residentDiscovery = PortalResidentDiscoveryService.createClient({
-        post: apiPost,
         resolveNavigationTarget: residentId => residentService.navigationTarget(residentId),
       });
 
@@ -588,7 +587,7 @@ export default (async () => {
             return { data: null, error };
           },
         );
-        const shortcutRequest = apiGet("/api/agent-workbench/residents/shortcuts")
+        const shortcutRequest = residentService.shortcuts()
           .catch(() => null);
         void refreshPersonalAssistantShortcut();
         // These catalogs do not depend on /api/me. Start them after the visible
@@ -598,7 +597,7 @@ export default (async () => {
           window.PortalLineageCatalogs.projectCatalog(catalogOptions).catch(() => ({ projects: [] })),
           window.PortalIdentity.listUIAssociations(PERSONAL_AMA_UI_NAMESPACE)
             .catch(() => ({ items: [] })),
-          apiGet("/api/agent-workbench/favorites").then(
+          window.PortalInstructionClient.execute("GetNavigationFavoriteStatuses").then(
             data => ({ data, error: null }),
             error => ({ data: null, error }),
           ),

@@ -74,43 +74,6 @@
     return `${actor || "anonymous"}:${kind}:${path}`;
   }
 
-  function read(kind, path, options = {}) {
-    const key = catalogKey(kind, path);
-    const current = entries.get(key);
-    if (current?.promise) return current.promise.then(clone);
-
-    const fresh = current
-      && Object.prototype.hasOwnProperty.call(current, "value")
-      && Date.now() - Number(current.loadedAt || 0) <= maxAgeMs(options.maxAgeMs);
-    if (options.force !== true && fresh) return Promise.resolve(clone(current.value));
-
-    let request;
-    request = window.PortalAPI.get(path, { cache: "no-store" })
-      .then(payload => {
-        const value = clone(payload);
-        entries.set(key, {
-          kind,
-          path,
-          value,
-          loadedAt: Date.now(),
-          promise: null,
-        });
-        return value;
-      })
-      .catch(error => {
-        if (entries.get(key)?.promise === request) entries.delete(key);
-        throw error;
-      });
-    entries.set(key, {
-      kind,
-      path,
-      value: current?.value,
-      loadedAt: Number(current?.loadedAt || 0),
-      promise: request,
-    });
-    return request.then(clone);
-  }
-
   function readLoader(kind, cacheKey, loader, options = {}) {
     const key = catalogKey(kind, cacheKey);
     const current = entries.get(key);
@@ -153,12 +116,12 @@
   }
 
   function users(options = {}) {
-    return read("users", "/api/users", options);
+    return readLoader("users", "", () => window.PortalInstructionClient.execute("ListMentionPrincipals").then(result => result.items), options);
   }
 
   function runtimeCatalog(accountId, options = {}) {
-    const query = new URLSearchParams({ account_id: String(accountId || "") });
-    return read("agent-runtime", `/api/agent-workbench/agent-runtime-catalog?${query}`, options);
+    const id = String(accountId || "");
+    return readLoader("agent-runtime", id, () => window.PortalInstructionClient.execute("GetResidentRuntimeCatalog", id ? { account_id: id } : {}), options);
   }
 
   // The models and efforts of a route.  A Provider that lists its models live
@@ -179,7 +142,7 @@
   }
 
   function agentBackends(options = {}) {
-    return read("agent-backends", "/api/agent-workbench/agent-backends", options);
+    return readLoader("agent-backends", "", () => window.PortalInstructionClient.execute("GetResidentRuntimeCatalog", { include_backends: true }), options);
   }
 
   function populateBackends(select, catalog) {

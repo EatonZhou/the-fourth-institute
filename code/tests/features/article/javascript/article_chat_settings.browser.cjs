@@ -55,23 +55,19 @@ const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
           composer: { can_send: true, runtime_backend: 'codex', runtime_settings: { model } } } });
       window.PortalUI.toast = (message, tone) => notices.push({ message: String(message), tone });
       window.PortalNav = { openResidentMenu: async options => menus.push(options.residentId) };
-      window.PortalInstructionClient = { execute: async instruction => {
+      window.PortalInstructionClient = { execute: async (instruction, body, options) => {
         if (instruction === 'ListResidentInputHistory') return { entries: [] };
-        throw new Error('Unexpected instruction: ' + instruction);
-      } };
-      window.PortalAPI = {
-        get: async url => {
-          const kb = new URL(url, location.origin).searchParams.get('kb_id');
-          if (!kb) throw new Error('Unexpected read: ' + url);
+        if (instruction === 'GetKnowledgeChat') {
+          const kb = body.kb_id;
           calls.push({ read: kb });
           if (holdConfirmation) await new Promise(resolve => { window.releaseConfirmation = resolve; });
           return bindings[kb] || { binding_state: 'unbound', initial_context: { context_text: kb },
             chat_workspace: { schema: 'portal.chat_workspace.v3', target: { kind: 'knowledge_item', id: kb },
               header: { title: 'Article discussion' }, messages: [],
               composer: { can_send: true, history_scope: 'article:' + kb, meta: '模型：尚未创建对话，可先点击设置选择' } } };
-        },
-        post: async (url, body) => {
-          if (url !== '/knowledge/api/item-chat/prepare') throw new Error('Unexpected write: ' + url);
+        }
+        if (instruction === 'PrepareKnowledgeChat') {
+          if (!options.idempotencyKey) throw new Error('Missing prepare key');
           calls.push({ prepare: body });
           if (holdPrepare) await new Promise(resolve => { window.releasePrepare = resolve; });
           if (failPrepare) throw new Error('Settings preparation failed');
@@ -80,8 +76,9 @@ const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
           const identity = bindings[body.kb_id] ||= { resident_id: 'resident_' + body.kb_id, initial_context: { context_text: body.kb_id } };
           if (prepareFault === 'after-commit') throw new TypeError('Load failed');
           return identity;
-        },
-      };
+        }
+        throw new Error('Unexpected instruction: ' + instruction);
+      } };
       window.PortalResidentProjection = { load: async id => {
         calls.push({ load: id });
         if (loadFailures > 0) { loadFailures--; throw new TypeError('Load failed'); }

@@ -26,10 +26,10 @@ window.PortalResidentDiscoveryService ??= (function () {
   }
 
   function createClient(options = {}) {
-    const post = options.post || ((path, body) => window.PortalAPI.post(path, body));
+    const execute = options.execute || window.PortalInstructionClient.execute;
     const resolveTarget = options.resolveNavigationTarget || resolveDefaultNavigationTarget;
-    if (typeof resolveTarget !== "function" || typeof post !== "function") {
-      throw new TypeError("PortalResidentDiscoveryService requires Resident navigation and POST transports");
+    if (typeof resolveTarget !== "function" || typeof execute !== "function") {
+      throw new TypeError("PortalResidentDiscoveryService requires Resident navigation and instruction transports");
     }
     if (!navigationRequestsByResolver.has(resolveTarget)) navigationRequestsByResolver.set(resolveTarget, new Map());
     const pendingNavigationTargets = navigationRequestsByResolver.get(resolveTarget);
@@ -49,12 +49,12 @@ window.PortalResidentDiscoveryService ??= (function () {
         pendingNavigationTargets.set(id, request);
         return request;
       },
-      search: payload => post("/api/agent-workbench/resident-discovery/search", payload),
-      recommend: payload => post("/api/agent-workbench/resident-discovery/recommend", payload),
-      latestRecommendation: () => post("/api/agent-workbench/resident-discovery/recommend/latest", {}),
-      loadRecommendationResult: payload => post("/api/agent-workbench/resident-discovery/recommend/result", payload),
-      searchRoutingEvalResidents: payload => post("/api/agent-workbench/resident-discovery/routing-evals/residents/search", payload),
-      submitRoutingEval: payload => post("/api/agent-workbench/resident-discovery/routing-evals/submit", payload),
+      search: payload => execute("SearchResidentDiscoveries", payload),
+      recommend: payload => execute("StartResidentRecommendation", payload, { idempotencyKey: window.PortalUIPrimitives.randomUUID() }),
+      latestRecommendation: () => execute("GetLatestResidentRecommendation", {}),
+      loadRecommendationResult: payload => execute("GetResidentRecommendationResult", payload),
+      searchRoutingEvalResidents: payload => execute("SearchRoutingEvalResidents", payload),
+      submitRoutingEval: payload => execute("SubmitRoutingEvalCorrection", payload, { idempotencyKey: window.PortalUIPrimitives.randomUUID() }),
     });
   }
 

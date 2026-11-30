@@ -15,7 +15,7 @@ const deferred = () => {
 };
 function fixture() {
   const calls = [], listeners = new Map();
-  const f = {calls, get: null, execute: null};
+  const f = {calls, projection: null, execute: null};
   const dom = new JSDOM('');
   const context = {
     URLSearchParams, queueMicrotask, setTimeout, clearTimeout, console,
@@ -23,12 +23,11 @@ function fixture() {
     dispatchEvent: event => { listeners.get(event.type)?.(event); return true; },
     PortalUIPrimitives: {randomUUID}, PortalI18n: {t: String},
     addEventListener: (name, listener) => listeners.set(name, listener),
-    PortalAPI: {get: url => {
-      calls.push({name: 'GET', url});
-      return f.get ? f.get(url) : Promise.resolve({resident_id: new URL(url, 'http://test').searchParams.get('id')});
-    }},
     PortalInstructionClient: {execute: (name, args) => {
       calls.push({name, args});
+      if (name === 'GetResidentChatProjection') {
+        return f.projection ? f.projection(args.resident_id) : Promise.resolve({resident_id: args.resident_id});
+      }
       if (f.execute) return f.execute(name, args);
       return Promise.resolve(name === 'GetLineage' ? {lineage: {lineage_id: 'lineage_test', revision: 1}} : {});
     }},
@@ -47,7 +46,7 @@ function fixture() {
 
 test('delete gates new reads without waiting for an unbounded existing projection read', async () => {
   const f = fixture(), read = deferred(), write = deferred();
-  f.get = url => url.includes('resident_one') ? read.promise : Promise.resolve({resident_id: 'resident_two'});
+  f.projection = id => id === 'resident_one' ? read.promise : Promise.resolve({resident_id: 'resident_two'});
   f.execute = () => write.promise;
   const first = f.service.projection({residentId: 'resident_one'});
   const deletion = f.service.remove({resident_id: 'resident_one', lineage_id: 'lineage_test'});
@@ -68,7 +67,7 @@ test('delete gates new reads without waiting for an unbounded existing projectio
     assert.equal(error.status, undefined, 'local lifecycle result must not pretend to be an HTTP response');
   }
   await assert.rejects(f.service.projection({residentId: 'resident_one'}), {code: 'resident.deleted'});
-  assert.equal(f.calls.filter(c => c.name === 'GET' && c.url.includes('resident_one')).length, 1);
+  assert.equal(f.calls.filter(c => c.name === 'GetResidentChatProjection' && c.args.resident_id === 'resident_one').length, 1);
 });
 
 test('a rejected deletion restores waiting reads and preserves the write error', async () => {
@@ -83,7 +82,7 @@ test('a rejected deletion restores waiting reads and preserves the write error',
   write.reject(failure);
   assert.equal(await deletion, failure);
   await Promise.all([read, history]);
-  assert.equal(f.calls.filter(c => c.name === 'GET').length, 1);
+  assert.equal(f.calls.filter(c => c.name === 'GetResidentChatProjection').length, 1);
   assert.equal(f.calls.filter(c => c.name === 'ListResidentInputHistory').length, 1);
 });
 
@@ -92,7 +91,7 @@ test('graph deletion gates projection invalidation before the committed callback
   const updates = [];
   const stop = f.context.PortalResidentProjection.subscribe('resident_one', value => updates.push(value));
   await flush();
-  assert.equal(f.calls.filter(c => c.name === 'GET').length, 1);
+  assert.equal(f.calls.filter(c => c.name === 'GetResidentChatProjection').length, 1);
   f.execute = (name) => name === 'ApplyLineageChanges' ? write.promise : Promise.reject(new Error('refresh failed'));
   let deleted = false;
   const graph = f.context.PortalSocietyService.createClient({onResidentsDeleted: () => { deleted = true; stop(); }});
@@ -100,13 +99,13 @@ test('graph deletion gates projection invalidation before the committed callback
   f.change('resident_one');
   await flush();
   assert.equal(deleted, false);
-  assert.equal(f.calls.filter(c => c.name === 'GET').length, 1, 'invalidation must not race the write');
+  assert.equal(f.calls.filter(c => c.name === 'GetResidentChatProjection').length, 1, 'invalidation must not race the write');
   write.resolve({resident_id: 'resident_one'});
   const error = await deletion;
   assert.equal(error.committedMutation.instruction, 'ApplyLineageChanges');
   assert.equal(deleted, true);
   await assert.rejects(f.service.inputHistory('resident_one'), {code: 'resident.deleted'});
-  assert.equal(f.calls.filter(c => c.name === 'GET').length, 1);
+  assert.equal(f.calls.filter(c => c.name === 'GetResidentChatProjection').length, 1);
 });
 
 test('HATG deletion distinguishes committed, uncommitted and unknown write outcomes', async () => {
@@ -114,8 +113,8 @@ test('HATG deletion distinguishes committed, uncommitted and unknown write outco
     const f = fixture(), notices = [];
     f.context.PortalI18n.text = (parts, ...values) => parts.reduce((s, p, i) => s + p + (values[i] ?? ''), '');
     f.context.PortalUI = {confirm: async () => true};
-    vm.runInContext(fs.readFileSync(path.join(root, 'hatg_resident_dialogs.js'), 'utf8'), f.context);
-    const owner = f.context.PortalHatgResidentDialogs;
+    const dialogs = fs.readFileSync(path.join(root, 'hatg_resident_dialogs.js'), 'utf8');
+    const owner = vm.runInContext(dialogs.replace(/^export const /, 'const ') + '\nPortalHatgResidentDialogs', f.context);
     const node = {id:'resident_one', title:'Temporary resident'};
     const state = {lineage:{lineage_id:'lineage_test', edges:[]}, residents:[node]};
     let writes = 0;

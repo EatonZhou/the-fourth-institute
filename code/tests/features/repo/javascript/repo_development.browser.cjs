@@ -60,18 +60,19 @@ const html = `<!doctype html><html><head><meta charset="utf-8">${styles.map(n=>`
       window.files={ 'main.js':{path:'main.js',content:'const value = 1;\n',hash:'v1',editable:true},
         'README.md':{path:'README.md',content:'# Example\n\n![diagram](fig.png)',hash:'md1',editable:true},
         'main.tex':{path:'main.tex',content:'\\documentclass{article}\n',hash:'tex1',editable:true} };
-      window.PortalAPI = {
-        get:async url=>{
-          const u = new URL(url,location.origin);
-          if (u.pathname.endsWith('/item-chat')) return {binding_state:'unbound',chat_workspace:{schema:'portal.chat_workspace.v3',
-            target:{kind:'knowledge_item',id:'repo_123456789abc'},header:{title:'Repo chat'},messages:[],
-            composer:{can_send:true,history_scope:'repo-fixture'}}};
-          throw new Error('Unexpected read '+url);
-        },
-        post:async (url,data)=>{
-          if (window.allowSend && url === '/knowledge/api/item-chat/prepare') return { resident_id: 'resident_fixture' };
-          throw new Error('Messages must not be sent');
-        },
+      window.chatCalls = [];
+      const runInstruction = async (name, args) => {
+        chatCalls.push({ name, args });
+        if (name !== 'GetKnowledgeChat') throw new Error(name);
+        return {binding_state: window.allowSend ? 'bound' : 'unbound', resident_id: window.allowSend ? 'resident_fixture' : '',
+          chat_workspace:{schema:'portal.chat_workspace.v3',
+          target:{kind:'knowledge_item',id:'repo_123456789abc'},header:{title:'Repo chat'},messages:[],
+          composer:{can_send:true,history_scope:'repo-fixture'}}};
+      };
+      const writeInstruction = async (name, args) => {
+        chatCalls.push({ name, args });
+        if (!window.allowSend || name !== 'PrepareKnowledgeChat') throw new Error('Unexpected chat preparation');
+        return { resident_id: 'resident_fixture' };
       };
       const readRepo=async (name, {path:file})=>{
           if (name === 'ReadRepoFile') { if (!files[file]) throw new Error('Missing file'); return {...files[file]}; }
@@ -96,7 +97,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8">${styles.map(n=>`
       };
       window.overview={id:'repo_123456789abc',checkout_path:'/fixture/repo',current_branch:'main',
         capabilities:{git:true,write_files:true,search_files:true},status:{changes:[{path:'main.js',status:' M',worktree:'M'}]}};
-      window.options={root:document.getElementById('host'),repoId:overview.id,overview,api:PortalAPI,readRepo,writeRepo,
+      window.options={root:document.getElementById('host'),repoId:overview.id,overview,runInstruction,writeInstruction,readRepo,writeRepo,
         onError:e=>notices.push(e.message||String(e)),renderMarkdown:(content,path)=>MD.render(content,{basePath:path,repoId:overview.id})};
       window.session=PortalRepoDevelopment.mount(options);
     });
@@ -297,6 +298,16 @@ const html = `<!doctype html><html><head><meta charset="utf-8">${styles.map(n=>`
       chat.workspace.setMessages([{id:'reply',role:'assistant',content:'已收到\n\n[image: /fixture/result.png]'}]);
     });
     assert.equal(await page.evaluate(()=>sent.length),1);
+    const calls = await page.evaluate(async () => {
+      const chat = session.workbench.getPanel('chat');
+      await chat.options.resolveBeforeSettings({ kb_id: overview.id, project_id: 'project_fixture' });
+      return chatCalls;
+    });
+    assert.ok(calls.some(call => call.name === 'PrepareKnowledgeChat' && call.args.purpose === 'send' && call.args.message));
+    assert.deepEqual(calls.slice(-2), [
+      {name:'PrepareKnowledgeChat', args:{kb_id:'repo_123456789abc', project_id:'project_fixture', purpose:'settings'}},
+      {name:'GetKnowledgeChat', args:{kb_id:'repo_123456789abc', project_id:'project_fixture'}},
+    ]);
     await page.waitForFunction(()=>[...document.querySelectorAll('.repoDevelopment img')].some(img=>img.src.includes('link-file-raw')&&img.naturalWidth>0));
     assert.deepEqual(errors,[]);assert.deepEqual(await page.evaluate(()=>notices),[]);
     console.log('Repo Workbench/editor/Markdown/PDF/Chat composition, selection reference, conflict/Git diff and save-before-compile passed');

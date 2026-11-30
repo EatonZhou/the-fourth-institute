@@ -33,16 +33,20 @@ async function harness(t, { category = 'portal_admin', view = 'users', pendingAc
   w.PortalUI = { createDialogController: () => ({ open() {}, close() {}, destroy() {} }) };
   let finishAccess;
   const access = new Promise(resolve => { finishAccess = () => resolve({users: [], audit: []}); });
-  w.PortalAPI = { get: async url => { assert.equal(url, '/api/admin/access-control'); return access; } };
   const requests = [], replies = [];
-  w.fetch = async (url, options = {}) => {
-    assert.equal(url, '/api/admin/network');
-    assert.equal(options.credentials, 'same-origin');
-    const request = { method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null };
+  w.PortalInstructionClient = {execute: async (instruction, args, options) => {
+    if (instruction === "GetPortalAccessControl") return {administration: await access};
+    const write = instruction === "UpdatePortalNetworkProxy";
+    assert.equal(instruction, write ? "UpdatePortalNetworkProxy" : "GetPortalNetworkSettings");
+    assert.ok(options.signal);
+    const request = {method: write ? "POST" : "GET", body: write ? structuredClone(args) : null};
     requests.push(request);
     const next = replies.shift();
-    return next ? (typeof next === 'function' ? next(request) : next) : response(state());
-  };
+    const result = await (next ? (typeof next === "function" ? next(request) : next) : response(state()));
+    const data = await result.json();
+    if (!result.ok) throw Object.assign(new Error(data.error), {status: result.status});
+    return {administration: data};
+  }};
   const context = dom.getInternalVMContext();
   const enrollment = new vm.SyntheticModule(['mountEnrollment'], function () {
     this.setExport('mountEnrollment', () => ({ isBusy: () => false, hasUnsavedChanges: () => false, destroy() {} }));

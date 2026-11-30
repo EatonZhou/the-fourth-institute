@@ -8,7 +8,6 @@
   if (window.PortalSocietyService) return;
 
   function createClient(options = {}) {
-    const get = options.get || (path => window.PortalAPI.get(path, { cache: "no-store" }));
     const execute = options.execute || ((name, args, controls) => window.PortalInstructionClient.execute(name, args, controls));
     const revisions = new Map();
     const reads = new Map();
@@ -181,7 +180,7 @@
 
     return Object.freeze({
       listLineages() {
-        return get("/lineage/api/lineages");
+        return execute("GetLineageDirectory", {});
       },
       loadLineage, loadLineageProjection,
       mutate,
@@ -251,7 +250,7 @@
           resident_id: String(residentId || "").trim(),
         });
         if (!query.get("resident_id")) throw new TypeError("resident_id required");
-        return get(`/lineage/api/node-metadata?${query}`);
+        return execute("GetLineageNodeMetadata", Object.fromEntries(query));
       },
       // Coordinates are last-write-wins under their own layout_revision, so
       // a save neither carries nor advances the definition revision.

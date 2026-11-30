@@ -309,9 +309,12 @@
       : detailHistory.replace(normalized);
   }
 
-  const getJson = (url, options = {}) => resourceServiceRecovery.guard(() => window.PortalAPI.get(url, options));
-
-  const postJson = (url, body, options) => resourceServiceRecovery.guard(() => window.PortalAPI.post(url, body, options));
+  const runInstruction = (name, args, options) => resourceServiceRecovery.guard(
+    () => window.PortalInstructionClient.execute(name, args, options)
+  );
+  const writeInstruction = (name, args) => runInstruction(name, args, {
+    idempotencyKey: `repo:${name}:${window.PortalUIPrimitives.randomUUID()}`,
+  });
   const readRepo = (name, args, options) => resourceServiceRecovery.guard(() => window.PortalRepoTool.read(name, args, options));
 
   async function writeRepo(name, args, options) {
@@ -420,7 +423,7 @@
   const {
     cancelRepoQuery, initializeSemanticSearch, loadAutomationStatuses, loadRepos, queryAllRepoRecords,
   } = repoModule("PortalRepoWorkspaceCatalog").createCatalog({
-    elements, readRepo, writeRepo, getJson, loadWorkspace: (...args) => loadWorkspace(...args), postJson, queryState,
+    elements, readRepo, writeRepo, runInstruction, loadWorkspace: (...args) => loadWorkspace(...args), queryState,
     renderProjectOptions: (...args) => renderProjectOptions(...args),
     renderRepoBoard: (...args) => renderRepoBoard(...args),
     renderWorkspace: (...args) => renderWorkspace(...args), repoStateHtml, resourceServiceRecovery, showToast,
@@ -455,7 +458,7 @@
   const {
     destroyFileFinderPopover, renderWorkspace, workspaceCapability,
   } = repoModule("PortalRepoWorkspaceShell").createShell({
-    applyRenderedFilters, elements, esc, readRepo, writeRepo, getJson, postJson, markdown, objectOf, projectIds, renderBranchesView,
+    applyRenderedFilters, elements, esc, readRepo, writeRepo, runInstruction, writeInstruction, markdown, objectOf, projectIds, renderBranchesView,
     renderChangesView, renderCodeView, renderCommitsView, renderRepoBoard, renderSettingsView,
     scheduleRepositoryStatistics, showToast, state, statusSummary, uiIcon, updateModeControls,
   });
@@ -503,7 +506,7 @@
     filterCommitFiles, hideAutomationOverlay, invalidateRevisionViews, jumpToFileLine, loadChangeDiff,
     loadCommitList, loadRepos, loadWorkspace, moveFileFinderSelection, openBranchDialog, openCommit,
     openDirectory, openEditor, openFile, openFileBlame, openFileHistory, openRegisterModal, openRepoWorkspace,
-    postJson, queryState, refreshOverview, registerRepo, renderAutomationDialog, renderRepoBoard,
+    writeInstruction, queryState, refreshOverview, registerRepo, renderAutomationDialog, renderRepoBoard,
     renderWorkspace, saveEditor, savePushPolicy, saveRemote, saveSshKey, searchFiles, selectTab,
     setEditorMode, setFilterOpen, showToast, startAllRepoAutomation, startRepoAutomation, state, submitCommit,
     submitGitCredential, switchBranch, switchRepoMode, syncRegisterPlacement, syncRepo, unregisterRepo,

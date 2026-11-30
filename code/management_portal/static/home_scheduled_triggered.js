@@ -389,8 +389,7 @@
       }
       const request = (async () => {
         try {
-          const query = afterMutation ? "?refresh=1&fresh=1" : force ? "?refresh=1" : "";
-          const result = await homeApi.get(`/api/agent-status/scheduled-triggered${query}`, {signal});
+          const result = await window.PortalInstructionClient.execute("GetScheduledTriggerOverview", { fresh: !!afterMutation, refresh: !!(afterMutation || force) }, { signal });
           if (!signal?.aborted) scheduledTriggeredStatusData = {...result, status: result?.status || "ready", loaded: result?.loaded !== false};
           else scheduledTriggeredStatusData = previous;
         } catch (err) {

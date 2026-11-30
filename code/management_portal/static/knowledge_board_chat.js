@@ -96,16 +96,9 @@ function initChatWorkspaces() {
     placeholder: window.PortalI18n.t("讨论这个知识库条目，Ctrl/⌘ + Enter 发送"),
     refsScope: "detail",
     resourceProjectContext: true,
-    resolveResident: target => knowledgeApi.request(
-      `/knowledge/api/item-chat?${new URLSearchParams({ kb_id: target?.kb_id || "", ...(target.project_id ? { project_id: target.project_id } : {}) })}`,
-      { cache: "no-store" },
-    ),
-    resolveBeforeSend: (target, payload) => knowledgeApi.request("/knowledge/api/item-chat/prepare", {
-      method: "POST", body: JSON.stringify({ kb_id: target.kb_id, ...(target.project_id ? { project_id: target.project_id } : {}), purpose: "send", message: payload.text || payload.plainText }),
-    }),
-    resolveBeforeSettings: target => knowledgeApi.request("/knowledge/api/item-chat/prepare", {
-      method: "POST", body: JSON.stringify({ kb_id: target.kb_id, ...(target.project_id ? { project_id: target.project_id } : {}), purpose: "settings" }),
-    }),
+    resolveResident: target => window.PortalInstructionClient.execute("GetKnowledgeChat", { kb_id: target?.kb_id || "", ...(target.project_id ? { project_id: target.project_id } : {}) }),
+    resolveBeforeSend: (target, payload) => window.PortalInstructionClient.execute("PrepareKnowledgeChat", { kb_id: target.kb_id, ...(target.project_id ? { project_id: target.project_id } : {}), purpose: "send", message: payload.text || payload.plainText }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() }),
+    resolveBeforeSettings: target => window.PortalInstructionClient.execute("PrepareKnowledgeChat", { kb_id: target.kb_id, ...(target.project_id ? { project_id: target.project_id } : {}), purpose: "settings" }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() }),
     initialContext: (_target, detail) => detail.initial_context,
 
     onDetail: renderDetailChat,
@@ -132,7 +125,7 @@ function initChatWorkspaces() {
     interval: 30000,
     hiddenInterval: 60000,
     shouldRefresh: () => state.archive.open && !!state.archive.currentId,
-    fetch: () => knowledgeApi.request(`/knowledge/api/archive/job?id=${encodeURIComponent(state.archive.currentId)}`, { cache: "no-store" }),
+    fetch: () => window.PortalInstructionClient.execute("GetKnowledgeArchive", { archive_id: state.archive.currentId }),
     subscribe: window.PortalRefreshCoordinator.portalSubscription({
       domains: ["projection"],
       matches: detail => {

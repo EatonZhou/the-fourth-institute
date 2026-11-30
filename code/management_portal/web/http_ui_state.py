@@ -29,7 +29,7 @@ class UiStateHttp:
 
     def put(self, request, _parsed, actor):
         payload = http_request_body._read_request_json(request)
-        self._check_mutable_namespace(payload.get('namespace'))
+        portal_ui_state.require_mutable_namespace(payload.get('namespace'))
         try:
             store = self._store()
         except Exception:
@@ -39,18 +39,13 @@ class UiStateHttp:
 
     def remove(self, request, _parsed, actor):
         payload = http_request_body._read_request_json(request)
-        self._check_mutable_namespace(payload.get('namespace'))
+        portal_ui_state.require_mutable_namespace(payload.get('namespace'))
         try:
             store = self._store()
         except Exception:
             return http_responses._serve_json(request, 500, {"error": "UI association storage is unavailable."})
         removed = store.remove(actor, payload.get("namespace"), payload.get("key"))
         return http_responses._serve_json(request, 200, {"removed": removed})
-
-    @staticmethod
-    def _check_mutable_namespace(namespace):
-        if str(namespace or '').strip() == 'paper.conversations':
-            raise PermissionError('Paper conversation references require the controlled migration API')
 
     def routes(self):
         """The UI association API.

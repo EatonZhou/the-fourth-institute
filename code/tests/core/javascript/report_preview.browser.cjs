@@ -25,20 +25,23 @@ const snapshot = { report_id: id, revision: 3, latest_revision: 4,
   sources: [], warnings: [], counts: { '已完成': 1 }, reasoning: { available: false }, exports: [],
   revised_content: true, markdown: '**已经修复下载问题。**\n\n[完整说明](/r/workspace_123456789abc/file/supplement.md)',
   rows: [{ id: 'fix', title: '附件下载已恢复', body: '可以下载原附件。', status: '已完成', sources: [], replies: [] }] };
-const scripts = ['portal_text','portal_state','portal_i18n','portal_ui_primitives','portal_display_protocol','portal_preview_contract', 'portal_preview_runtime', 'portal_pdf_preview', 'portal_preview_renderers', 'portal_resource_chips'];
+const scripts = ['portal_text','portal_state','portal_i18n','portal_ui_primitives','portal_api','portal_instruction_client','portal_display_protocol','portal_preview_contract', 'portal_preview_runtime', 'portal_pdf_preview', 'portal_preview_renderers', 'portal_resource_chips'];
 const html = `<!doctype html><script type="application/json" id="portalLazyModuleGraphs">{"/static/home_report.js":["/static/home_report.js"]}</script>${scrollOnly?'<link rel="stylesheet" href="/static/portal_workbench.css"><link rel="stylesheet" href="/static/portal_file_preview.css"><div class="portalFileView" style="height:640px"><span class="portalFileSaveStatus">只读</span><div class="portalFileDocument"><main id="preview"></main></div></div>':'<main id="preview" style="height:640px"></main>'}<script>
 const template=(p,...v)=>p.reduce((s,t,i)=>s+t+(v[i]??''),'');
 window.__PORTAL_FRONTEND__={modules:{report:"/static/home_report.js"}};
 window.PortalI18n={t:v=>v,html:template,text:template};
 window.PortalCompatibility={schemaMatches:(a,b)=>a===b};
 window.PortalResourceRoutes={schema:'tfi.resource-portal-routes.v1',text_resource_types:['report'],navigation_resource_types:[],identity_parameters:[],routes:[]};
-window.PortalAPI={raw:(url,options)=>fetch(url,options)};
+
 </script>${scripts.map(name => `<script src="/static/${name}.js"></script>`).join('')}`;
 (async () => {
   const requests = []; let denied = false, explanationMode=scrollOnly || Boolean(lifecycle);
-  const server = http.createServer((req, res) => {
+  const reads = new Set(['ResolveResource','ResolveExplanationReport','ValidateReportSources','GetReportMedia','GetExplanationMedia']);
+  const writes = () => requests.filter(request => request.method !== 'GET' && !reads.has(request.operation));
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
-    requests.push({ path: url.pathname, query: url.search, method: req.method });
+    const record = {path: url.pathname, method: req.method};
+    requests.push(record);
     if (url.pathname.startsWith('/static/')) {
       const filename = url.pathname === '/static/home_report.js'
         ? path.join(base, '../features/home_report/static/home_report.js')
@@ -46,26 +49,37 @@ window.PortalAPI={raw:(url,options)=>fetch(url,options)};
       res.setHeader('Content-Type', (filename.endsWith('.css') ? 'text/css' : 'text/javascript') + '; charset=utf-8');
       return res.end(fs.readFileSync(filename));
     }
-    if (url.pathname === '/api/resources/content' || url.pathname === '/api/home-report') {
+    if (url.pathname === '/api/resources/content') {
       const address=url.searchParams.get('address');
       if(address===interactionAddress) {res.setHeader('Content-Type','text/html');return res.end(interaction);}
       if(address===packageAddress || address===notesAddress) {
         res.setHeader('Content-Type',address===packageAddress?'application/json':'text/markdown');
         return res.end(address===packageAddress?manifest:notes);
       }
-      res.writeHead(denied ? 403 : 200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify(denied ? { error: '权限已撤回' } : explanationMode ? {
-        ...snapshot,content_kind:'explanation',explanation_target:{address:packageAddress,sha256:sha(manifest)},
-        reference:{view:'report',target:{kind:'report',id,revision:3}}
-      } : snapshot));
+      res.writeHead(denied ? 403 : 200, {'Content-Type':'application/json'});
+      return res.end(JSON.stringify(denied ? {error:'权限已撤回'} : snapshot));
     }
-    if(url.pathname==='/api/home-report/explanations') {
-      res.setHeader('Content-Type','application/json');
-      return res.end(JSON.stringify({reference:{view:'report',title:'汇报中的解释',target:{kind:'report',id,revision:3}}}));
-    }
-    if (url.pathname === '/api/home-report/validate') {
-      res.writeHead(denied ? 403 : 200, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify(denied ? { error: '权限已撤回' } : { readable: true, source_changed: false }));
+    if (req.method === 'POST' && ['/api/instructions/execute','/api/tools/execute'].includes(url.pathname)) {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const call = JSON.parse(Buffer.concat(chunks).toString());
+      record.operation = call.instruction || call.operation;
+      record.arguments = call.arguments;
+      const detail = explanationMode ? {...snapshot,content_kind:'explanation',
+        explanation_target:{address:packageAddress,sha256:sha(manifest)},
+        reference:{view:'report',target:{kind:'report',id,revision:3}}} : snapshot;
+      let result;
+      if (call.instruction === 'ResolveResource') result = {target: {detail}};
+      else if (call.instruction === 'GetExplanationMedia') result = {media: null};
+      else if (call.tool === 'builtin:home_report') {
+        if (call.operation === 'ResolveExplanationReport') result = {reference: detail.reference};
+        if (call.operation === 'ValidateReportSources') result = {validation: {readable:true,source_changed:false}};
+        if (call.operation === 'GetReportMedia') result = {media:null};
+      }
+      const ok = result && !denied;
+      res.writeHead(ok ? 200 : (denied ? 403 : 400), {'Content-Type':'application/json'});
+      return res.end(JSON.stringify(ok ? {status:'committed', result} :
+        {status:'failed', error:{message:denied ? '权限已撤回' : 'unexpected operation'}}));
     }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.end(html);
@@ -81,7 +95,7 @@ window.PortalAPI={raw:(url,options)=>fetch(url,options)};
     if(lifecycle) {
       await require('./report_preview_lifecycle.cjs')({page,id,packageAddress,lifecycle});
       assert.deepEqual(errors,[],'no unhandled browser errors');
-      assert.equal(requests.filter(r=>r.method!=='GET' && r.path!=='/api/home-report/validate').length,0,'opening and retrying never creates content');
+      assert.equal(writes().length,0,'opening and retrying never creates content');
       return;
     }
     const observed = await page.evaluate(async id => {
@@ -123,7 +137,7 @@ window.PortalAPI={raw:(url,options)=>fetch(url,options)};
         }
       }
       assert.deepEqual(errors,[],'no browser errors');
-      assert.equal(requests.filter(r=>r.method!=='GET' && r.path!=='/api/home-report/validate').length,0);
+      assert.equal(writes().length,0);
       console.log('report scroll: wheel over sandboxed content, keyboard end, bounded viewport, read-only passed');
       return;
     }
@@ -134,9 +148,9 @@ window.PortalAPI={raw:(url,options)=>fetch(url,options)};
     assert.equal(await frame.getByRole('link', { name: '完整说明', exact: true }).getAttribute('href'), '/r/workspace_123456789abc/file/supplement.md');
     await frame.getByRole('button', { name: '全部 1', exact: true }).click();
     await frame.getByText('附件下载已恢复', { exact: true }).first().waitFor();
-    assert.equal(requests.filter(r => r.method !== 'GET' && r.path !== '/api/home-report/validate').length, 0,
+    assert.equal(writes().length, 0,
       'opening only reads and rechecks permission; it does not create or refresh a report');
-    assert.ok(requests.some(r => r.path === '/api/home-report' && r.query.includes('revision=3')));
+    assert.ok(requests.some(r => r.operation === 'ResolveResource' && r.arguments.address.endsWith('/revision/3')));
     denied = true;
     await page.evaluate(() => window.dispatchEvent(new Event('portal:permissions-changed')));
     await frame.getByText('权限已撤回', { exact: false }).first().waitFor();
@@ -162,7 +176,7 @@ window.PortalAPI={raw:(url,options)=>fetch(url,options)};
     assert.equal(canonical,id+'/revision/3','legacy package lookup reads the report identity without a write');
     await page.getByRole('heading',{name:'汇报中的解释',exact:true}).waitFor();
     await page.getByText('这是固定解释包的正文。',{exact:true}).waitFor();
-    assert.equal(requests.filter(r=>r.method!=='GET' && r.path!=='/api/home-report/validate').length,0);
+    assert.equal(writes().length,0);
     denied=true;
     await page.evaluate(()=>window.dispatchEvent(new Event('portal:permissions-changed')));
     await page.getByText(/来源暂不可读，已撤去报告/).waitFor();

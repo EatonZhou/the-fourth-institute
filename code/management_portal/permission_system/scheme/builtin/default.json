@@ -2037,6 +2037,378 @@
     },
     "SetTestAdmission": {
       "a": "@free"
+    },
+    "ApplyArchiveDrafts": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ApplyWorkbenchPlan": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "CreateKnowledgeArchive": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "DeleteCatalogSemanticSearch": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "DeleteKnowledgeArchive": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "DeleteKnowledgeDetail": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "DeleteWorkbenchDefinition": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GenerateArchiveDrafts": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GenerateWorkbench": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetAccountResidentOverview": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetActiveAgentOverview": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetAgentStatusSummary": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetAgentUsageSummary": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetCatalogRecord": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetConversationIndexPage": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetDailyNews": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetDisplayAvatar": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetKnowledgeArchive": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetKnowledgeChat": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetKnowledgeDetail": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetKnowledgeGraph": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetKnowledgeIndex": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetKnowledgeItem": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetLatestResidentRecommendation": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetLineageDirectory": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetLineageNodeMessageCounts": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetLineageNodeMetadata": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetNativeWorkbench": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetNavigationFavoriteStatuses": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetPortalAvatarSettings": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetPortalPreferences": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetPrincipalBackpack": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResidentChatProjection": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResidentNavigationTarget": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResidentRecommendationResult": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResidentRestartOptions": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResidentRuntimeCatalog": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResidentShortcuts": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResidentSidebar": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResidentToolSettings": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResidentWatchboard": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResourceIndexStatus": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetResourceReference": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetScheduledTriggerOverview": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetWorkbenchActivationReport": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetWorkbenchDefinition": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetWorkbenchGeneration": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "InitializeNativeWorkbench": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListBackpackPrincipals": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListCatalogSemanticSearches": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListKnowledgeArchives": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListMentionPrincipals": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListNavigationPages": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListReleaseConfigurations": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListResidentForwardTargets": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListResourceFavorites": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListUIAssociations": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListWorkbenchEntries": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "PrepareKnowledgeChat": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "PublishWorkbenchRevision": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "PutUIAssociation": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "QueryResourceCatalog": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ReadLinkedWorkspaceFile": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RefreshAgentStatusSummary": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RefreshCatalogSemanticSearch": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RefreshResourceIndex": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RegisterExplanationReport": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RemoveUIAssociation": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ResolveExplanationReport": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ReviseWorkbenchPlan": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "RunWatchboardApplicationAction": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SaveArchiveDraft": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SaveKnowledgeDetail": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SaveReleaseConfiguration": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SearchResidentDiscoveries": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SearchRoutingEvalResidents": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SendKnowledgeArchiveMessage": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SetResourceFavorite": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SetWorkbenchFavorite": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "StartCatalogSemanticSearch": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "StartResidentRecommendation": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "StartWorkbenchReverse": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SubmitRoutingEvalCorrection": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SuggestCatalogResources": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdateArchiveCandidates": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdatePortalPreferences": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "UpdateWorkbenchDefinition": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetWorkbenchFacade": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "GetWorkbenchPanelState": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "SaveWorkbenchPanelState": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ResolveWorkbenchObject": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ObserveWorkbenchReferences": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "BrowseWorkbenchDirectories": {
+      "a": "@free",
+      "r": "@portal"
     }
   }
 }

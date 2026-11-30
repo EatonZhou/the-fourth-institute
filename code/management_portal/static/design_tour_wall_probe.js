@@ -57,14 +57,18 @@
       if (method === "GET" && url.origin === location.origin
         && (url.pathname.startsWith("/static/") || url.pathname === "/development/native-views")) return originalFetch(input, options);
       const request = { path: url.pathname, method, block: url.searchParams.get("block") || "" };
-      if (url.pathname === "/api/instructions/execute") request.instruction = String(JSON.parse(options.body || "{}").instruction || "");
       state.requests.push(request);
-      if (url.pathname === "/api/workbenches/initialize" && method === "POST" && ["test", "wall"].includes(JSON.parse(options.body || "{}").name)) {
-        request.initializationStub = true;
-        return json({});
+      if (url.origin === location.origin && url.pathname === "/api/instructions/execute" && method === "POST") {
+        const {instruction, arguments: args} = JSON.parse(options.body || "{}");
+        request.instruction = instruction;
+        const ok = result => json({status: "committed", result});
+        if (instruction === "InitializeNativeWorkbench" && ["test", "wall"].includes(args?.name)) {
+          request.initializationStub = true;
+          return ok({});
+        }
+        if (instruction === "ListWorkbenchEntries") return ok({workbenches: []});
+        if (instruction === "ListResourceTypes") return ok({types: []});
       }
-      // The site navigation reads the resource types for its Resource menu.
-      if (request.instruction === "ListResourceTypes") return json({ status: "committed", result: { types: [] } });
       if (url.origin === location.origin && url.pathname === "/api/tools/execute" && method === "POST") {
         const {tool, operation, arguments: args} = JSON.parse(options.body || "{}");
         const ok = result => json({status: "committed", result});

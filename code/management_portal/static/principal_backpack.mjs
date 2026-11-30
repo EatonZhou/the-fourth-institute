@@ -122,7 +122,7 @@ export default (() => {
     item.dataset.titleRequested = "true";
     const controller = titleController;
     if (!titleCache.has(address)) {
-      const pending = window.PortalAPI.request(`/api/resources/reference?address=${encodeURIComponent(address)}`, { signal: controller.signal, cache: "no-store" })
+      const pending = window.PortalInstructionClient.execute("GetResourceReference", { address }, { signal: controller.signal })
         .then(result => result.resource_id === address && typeof result.title === "string" && result.title.trim() ? result.title : null)
         .catch(() => null);
       titleCache.set(address, pending);
@@ -265,12 +265,6 @@ export default (() => {
     tabs[next].click();
   });
   const notice = (id, text, error = false) => { $(id).textContent = text; $(id).classList.toggle("backpackError", error); };
-  function request(path, payload) {
-    return window.PortalAPI.request(`/api/principal-backpack/${path}`, {
-      signal: lifetime.signal, cache: "no-store",
-      ...(payload ? { method: "POST", body: payload } : {}),
-    });
-  }
   function renderRoster() {
     const group = (title, rows) => window.PortalI18n.html`<h3>${title}</h3>${rows.map(row => window.PortalI18n.html`<button class="backpackPerson" type="button" data-principal="${escape(row.id)}" aria-pressed="${row.id === state.principal}">${escape(row.title)}<small>${escape(row.kind)} · ${escape(row.id)}</small></button>`).join("") || window.PortalI18n.markup('<p>暂无匹配角色</p>')}`;
     $("principalRoster").innerHTML = group("Users", state.catalog.users) + group("Residents", state.catalog.residents);
@@ -285,7 +279,7 @@ export default (() => {
   async function loadCatalog() {
     const sequence = ++state.catalogRequest;
     try {
-      const result = await request(`catalog?q=${encodeURIComponent(state.query)}&offset=${state.offset}&limit=60`);
+      const result = await window.PortalInstructionClient.execute("ListBackpackPrincipals", { query: state.query, offset: state.offset, limit: 60 }, { signal: lifetime.signal });
       if (sequence !== state.catalogRequest) return;
       state.catalog = result;
       renderVisibility();
@@ -316,7 +310,7 @@ export default (() => {
     notice("backpackStatus", window.PortalI18n.t("正在读取角色档案…"));
     $("backpackRetry").hidden = true;
     try {
-      const result = await request(`detail?principal=${encodeURIComponent(principal)}`);
+      const result = await window.PortalInstructionClient.execute("GetPrincipalBackpack", { principal }, { signal: lifetime.signal });
       if (lifetime.signal.aborted || sequence !== state.detailRequest) return false;
       const row = result.principal;
       state.principal = row.id;

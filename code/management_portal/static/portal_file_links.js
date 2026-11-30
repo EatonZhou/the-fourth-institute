@@ -356,7 +356,7 @@
     const target = clean(path);
     if (!target) throw new Error("文件路径不能为空");
     if (invalidUploadPath(target) || /^(?:https?:|\/\/)/i.test(target)) throw new Error("无效的文件引用");
-    return window.PortalAPI.get(apiUrl(target, options), {
+    return global.PortalInstructionClient.execute("ReadLinkedWorkspaceFile", {path: target, meta_only: !!options.meta}, {
       signal: options.signal,
     });
   }

@@ -43,15 +43,33 @@ const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://fixture');
   if(url.pathname==='/') {res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta charset="utf-8"><script>window.__PORTAL_FRONTEND__={modules:{report:\x22/static/home_report.js\x22,chatroom:\x22/static/portal_chatroom_view.js\x22}}</script><meta name="viewport" content="width=device-width,initial-scale=1">'+css.map(s=>`<link rel="stylesheet" href="${s}">`).join('')+'<style>body{margin:0}#root{height:calc(100dvh - 16px);margin:8px}</style>'+modules.map(s=>`<script src="/static/${s}"></script>`).join('')+'<main id="root" data-portal-workbench-panel="dialogue-display"></main>');}
   if(url.pathname==='/static/portal_resource_routes.js'){res.setHeader('Content-Type','text/javascript');return res.end('window.PortalResourceRoutes={schema:"tfi.resource-portal-routes.v1",routes:[],text_resource_types:[],identity_parameters:[]};');}
-  if(url.pathname==='/api/home-report/explanations') {
-    evidence.requests.push(req.method+' '+url.pathname);
-    res.setHeader('Content-Type','application/json');
-    if(req.method==='POST') {let body='';req.on('data',data=>body+=data);req.on('end',()=>{
-      assert.deepEqual(JSON.parse(body),explanationReport.explanation_target);
-      registeredExplanation=true;res.end(JSON.stringify(explanationReport));});return;}
-    if(url.searchParams.get('sha256')!==digest(explanation)) {res.statusCode=409;return res.end(JSON.stringify({error:'文件内容已改变'}));}
-    if(!registeredExplanation) {res.statusCode=404;return res.end('{}');}
-    return res.end(JSON.stringify(explanationReport));
+  if (url.pathname === '/api/tools/execute' && req.method === 'POST') {
+    let body = '';
+    req.on('data', data => body += data);
+    req.on('end', () => {
+      const call = JSON.parse(body);
+      evidence.requests.push(call.operation);
+      res.setHeader('Content-Type','application/json');
+      if (call.tool !== 'builtin:home_report') {res.statusCode=400; return res.end('{}');}
+      let result;
+      switch (call.operation) {
+        case 'RegisterExplanationReport':
+          assert.deepEqual(call.arguments, explanationReport.explanation_target);
+          assert.ok(call.idempotency_key);
+          registeredExplanation=true;
+          result=explanationReport;
+          break;
+        case 'ResolveExplanationReport':
+          if (!registeredExplanation) {res.statusCode=404; return res.end(JSON.stringify({error:{message:'missing'}}));}
+          result=explanationReport;
+          break;
+        case 'ValidateReportSources': result={validation:{readable:true}}; break;
+        case 'GetReportMedia': result={media:null}; break;
+        default: res.statusCode=400; return res.end('{}');
+      }
+      res.end(JSON.stringify({status:'committed', result}));
+    });
+    return;
   }
   if(url.pathname==='/api/home-report' && url.searchParams.get('id')===explanationReport.report_id) {
     res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(explanationReport));
@@ -81,6 +99,11 @@ const server=http.createServer((req,res)=>{
       window.instructionCalls=[];
       window.PortalInstructionClient={execute:async(name,args)=>{
         instructionCalls.push({name,args});
+        if(name==='ResolveResource' && args.address.startsWith('report_')) {
+          const [id,,revision] = args.address.split('/');
+          const query=new URLSearchParams({id,...(revision?{revision}:{})});
+          return {target:{detail:await fetch('/api/home-report?'+query).then(r=>r.json())}};
+        }
         if(name==='GetExplanationMedia') return {media:null};
         if(name==='GetResidentSettings') {
           if(window.reportingDenied)throw Object.assign(new Error('no_permit'),{status:403});
@@ -112,6 +135,13 @@ const server=http.createServer((req,res)=>{
       const execute=PortalToolClient.execute;
       PortalToolClient.execute=(tool,name,args,options)=>{
         toolCalls.push({tool,name,args});
+        if (tool==='builtin:home_report') return fetch('/api/tools/execute', {
+          method:'POST', body:JSON.stringify({tool,operation:name,arguments:args,idempotency_key:options?.idempotencyKey})
+        }).then(async response=>{
+          const data=await response.json();
+          if (!response.ok) throw Object.assign(new Error(data.error?.message),{status:response.status});
+          return data.result;
+        });
         return execute(tool,name,args,options);
       };
     });
@@ -261,7 +291,7 @@ const server=http.createServer((req,res)=>{
       check('opened page remains interactive',await frame.locator('#answer').innerText(),'观察到不同结果');
       await page.screenshot({path:path.join(out,'society-shared-display.png')});
       check('Society opens the actual report resource identity',await page.evaluate(()=>nativeRequest.path),'report_abcdefabcdef/revision/1');
-      check('Home and Society reuse one report registration',evidence.requests.filter(v=>v==='POST /api/home-report/explanations').length,1);
+      check('Home and Society reuse one report registration',evidence.requests.filter(v=>v==='RegisterExplanationReport').length,1);
       const wrong=await page.evaluate(async()=>{try {
         await PortalPreview.displayDocument({displayIntent:{view:'explanation',target:{address:'workspace_0123456789ab/file/shared-display/manifest.json',sha256:'0'.repeat(64)}}});
       } catch(error){return error.message;}});

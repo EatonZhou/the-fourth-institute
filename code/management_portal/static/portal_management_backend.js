@@ -1,11 +1,9 @@
 // AI Backend registration and login, shared by Management and Home.
 const t = (key, values) => window.PortalI18n.t(key, values);
 const call = (name, args = {}, options = {}) => window.PortalInstructionClient.execute(name, args, options);
-async function accountDirectoryRequest(action, args = {}, options = {}) {
-  const query = new URLSearchParams({action, ...args});
-  const result = await window.PortalAPI.requestResult('/api/management/account-directories?' + query, {method: 'GET', credentials: 'same-origin', ...options});
-  if (!result.response.ok) throw Object.assign(new Error(result.payload?.error || t("操作失败，请重试。")), {code: result.payload?.code});
-  return result.payload;
+async function accountDirectoryRequest(instruction, args = {}, options = {}) {
+  const result = await call(instruction, args, options);
+  return result.administration;
 }
 const kinds = {subscription_login: "订阅登录", api_profile: "模型 API 账号", service: "服务账号"};
 const loginStates = {logged_in: "已登录", login_expired: "登录已过期", logged_out: "未登录", not_applicable: "无需登录",
@@ -324,7 +322,7 @@ function browseHostDirectory(initialPath, onSelect) {
   });
   async function read(path, cursor = "") {
     request?.abort(); request = new AbortController();
-    return accountDirectoryRequest("browse", {
+    return accountDirectoryRequest("BrowseProviderAccountDirectories", {
       ...(path ? {path} : {}), ...(cursor ? {cursor} : {}),
     }, {signal: request.signal});
   }
@@ -1015,7 +1013,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
             const token = ++scanGeneration, selectedProvider = provider.value;
             status.textContent = t("正在查找本机账号目录…"); scanButton.disabled = true;
             try {
-              const result = await accountDirectoryRequest("discover", {provider: selectedProvider});
+              const result = await accountDirectoryRequest("DiscoverProviderAccountDirectories", {provider: selectedProvider});
               if (closed || token !== scanGeneration || !extra.contains(candidates)) return;
               candidates.replaceChildren(...(result.candidates || []).map(candidate => {
                 const choice = button(candidate.path, () => choosePath(candidate.path));

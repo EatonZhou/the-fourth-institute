@@ -68,7 +68,7 @@
 
   // The 42 ocean sprites with their rarity, read once per page.
   function sprites() {
-    spriteList ||= window.PortalAPI.get("/api/account/avatar").then(result => result.sprites || [])
+    spriteList ||= window.PortalInstructionClient.execute("GetPortalAvatarSettings").then(result => result.sprites || [])
       .catch(error => { spriteList = null; throw error; });
     return spriteList;
   }
@@ -80,7 +80,7 @@
     const key = `${kind}:${id}`;
     const field = kind === "resident" || kind === "user" ? "principal" : kind;
     if (fresh || !reads.has(key)) {
-      reads.set(key, window.PortalAPI.get(`/api/account/avatar?${field}=${encodeURIComponent(id)}`)
+      reads.set(key, window.PortalInstructionClient.execute("GetDisplayAvatar", { kind: field, id })
         .then(result => result?.avatar || null, error => {
           if (error?.status === 404) return null;
           reads.delete(key);

@@ -4,7 +4,7 @@
   const sessions = new Map();
   const t = text => window.PortalI18n.t(text);
 
-  function createSession({ repoId, overview, api, readRepo, writeRepo, onError, renderMarkdown, onOpenChanges }) {
+  function createSession({ repoId, overview, runInstruction, writeInstruction, readRepo, writeRepo, onError, renderMarkdown, onOpenChanges }) {
     window.PortalRepositoryPanels.register();
     window.PortalSourceEditorPanel.register();
     const root = document.createElement("div");
@@ -87,15 +87,25 @@
         await panel("source").showGitDiff(path, diff);
       },
     };
+    const chatTarget = target => ({
+      kb_id: target.kb_id,
+      ...(target.project_id ? { project_id: target.project_id } : {}),
+    });
+    const readChat = target => runInstruction("GetKnowledgeChat", chatTarget(target));
+    async function prepareChat(target, purpose, message) {
+      const binding = await writeInstruction("PrepareKnowledgeChat", {
+        ...chatTarget(target), purpose, ...(message ? { message } : {}),
+      });
+      // A replay can contain just the binding ID. Resolve its current authorized view.
+      return binding.chat_workspace ? binding : readChat(target);
+    }
     const chatOptions = {
       autoLoad: false, refsScope: `repo-development:${repoId}`,
       title: t("Chat Workspace"), draftOwner: () => window.PortalIdentity?.username?.() || "anonymous",
       resourceProjectContext: true,
-      resolveResident: target => api.get(`/knowledge/api/item-chat?${new URLSearchParams({ kb_id: target.kb_id, ...(target.project_id ? { project_id: target.project_id } : {}) })}`),
-      resolveBeforeSend: (target, payload) => api.post("/knowledge/api/item-chat/prepare", {
-        kb_id: target.kb_id, ...(target.project_id ? { project_id: target.project_id } : {}), purpose: "send", message: payload.text || payload.plainText,
-      }),
-      resolveBeforeSettings: target => api.post("/knowledge/api/item-chat/prepare", { kb_id: target.kb_id, ...(target.project_id ? { project_id: target.project_id } : {}), purpose: "settings" }),
+      resolveResident: readChat,
+      resolveBeforeSend: (target, payload) => prepareChat(target, "send", payload.text || payload.plainText),
+      resolveBeforeSettings: target => prepareChat(target, "settings"),
       initialContext: (_target, detail) => ({ context_text: `${detail.initial_context?.context_text || ""}\nRepo: ${repoId}\n工程目录：${overview.checkout_path || ""}` }),
       emptyText: t("鼠标选中代码后自动加入聊天；也可将当前文件加入聊天，讨论或修改当前仓库。"), enableLinkPreview: true, onError: reportError,
     };

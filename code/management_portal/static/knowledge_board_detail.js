@@ -460,10 +460,7 @@ async function saveDetail() {
   const address = state.detailSelectedFileId;
   return detailDocumentSession.save({
     save: async ({ draft }) => {
-      const data = await knowledgeApi.request("/knowledge/api/detail/save", {
-        method: "POST",
-        body: JSON.stringify({ kb_id: address, text: draft }),
-      });
+      const data = await window.PortalInstructionClient.execute("SaveKnowledgeDetail", { kb_id: address, text: draft }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
       return { ...data, content: String(data.text || "") };
     },
     onSaved: async (_payload, saved) => {
@@ -543,10 +540,7 @@ async function deleteDetail() {
       || current?.requestId !== requestId || current?.payload !== payload
       || deletableDetail(current)?.kb_id !== id) return;
 
-    const receipt = await knowledgeApi.request("/knowledge/api/detail/delete", {
-      method: "POST",
-      body: JSON.stringify({ kb_id: id }),
-    });
+    const receipt = await window.PortalInstructionClient.execute("DeleteKnowledgeDetail", { kb_id: id }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
     const ids = [receipt?.kb_id, receipt?.skill_id, receipt?.resource_id].filter(value => value != null);
     if (receipt?.deleted !== true || !ids.length || ids.some(value => value !== id)) {
       throw new Error(window.PortalI18n.t("删除结果未确认，请刷新后核对条目状态。"));
@@ -621,12 +615,7 @@ async function openDetailFile(file, options = {}) {
           signal,
         });
       }
-      const result = await knowledgeApi.requestResult(
-        `/knowledge/api/detail?kb_id=${encodeURIComponent(targetFileId)}`,
-        { cache: "no-store", detectLoginRedirect: false, signal },
-      );
-      if (!result.response.ok) throw new Error(`HTTP ${result.response.status}`);
-      const data = knowledgeApi.requireJson(result);
+      const data = await window.PortalInstructionClient.execute("GetKnowledgeDetail", { kb_id: targetFileId }, { signal, detectLoginRedirect: false });
       return { ...data, content: String(data.text || "") };
     },
     onPresent: data => {

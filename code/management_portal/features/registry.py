@@ -215,6 +215,8 @@ CORE_AREAS = (
         contributions={'project.deletion_transaction': 'management_portal.workbench.project_deletion:prepare',
          'instance.update': 'management_portal.workbench.instance_update:update',
          'workflow.script_migration': 'management_portal.workbench.studio_credentials:migrate_studio_script',
+         'isa.instructions': 'management_portal.workbench.page_instructions',
+         'web.instructions': 'management_portal.workbench.native_page_isa',
          'web.workbench_http': 'management_portal.workbench.http:handle',
          'web.workbench_discussion': 'management_portal.workbench.native:resolve_discussion'},
     ),

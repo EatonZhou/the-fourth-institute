@@ -59,10 +59,7 @@ export const PortalHatgPanel = (() => {
   const $queryAll = selector => panelHost.hatgComponentRoot.querySelectorAll(selector);
   const $eventRoot = () => panelHost.hatgComponentRoot;
   const esc = value => window.PortalUIPrimitives.escapeHtml(value);
-  const apiGet = path => window.PortalAPI.get(path, { cache: "no-store" });
-  const apiPost = (path, body) => window.PortalAPI.post(path, body);
   const societyService = window.PortalSocietyService.createClient({
-    get: apiGet,
     getRevision: id => state.lineage?.lineage_id === id ? state.lineage.revision : undefined,
     onResidentsDeleted: removeDeletedResidents,
     onConflict: ({ lineageId, lineage, error }) => {
@@ -93,7 +90,7 @@ export const PortalHatgPanel = (() => {
     window.PortalNav?.removeDeletedResidents?.(ids);
     return panelHost.hatgComponentOptions.onResidentsDeleted?.(ids);
   }
-  const residentDiscovery = window.PortalResidentDiscoveryService.createClient({ post: apiPost });
+  const residentDiscovery = window.PortalResidentDiscoveryService.createClient();
   const clone = PortalJSON.clone;
   const normalizeOptionalLimit = (value, maximum = Number.MAX_SAFE_INTEGER) => (
     PortalLineageProgram?.normalizeOptionalLimit?.(value, maximum)
@@ -464,7 +461,7 @@ export const PortalHatgPanel = (() => {
     reconcileLineageRuntime, bindResidentStateCollection, bindLineageProjectionSubscription,
     stopLineageNode, sendPromptToNode, stopAllRunningNodes,
   } = PortalHatgResidentRuntime.createResidentRuntime({
-    apiGet, applyLineageEventProjection, applyNodeMessageCounts, commitLineage,
+    applyLineageEventProjection, applyNodeMessageCounts, commitLineage,
     currentHatgComponentOptions: () => panelHost.hatgComponentOptions,
     currentPanelActive: () => panelHost.panelActive, effectiveNodeStatus, nodeById, nodeExecutionGate,
     nodeIntakeState, nodeResidentId, nodeWorkPresentation, renderControls, renderGraph,

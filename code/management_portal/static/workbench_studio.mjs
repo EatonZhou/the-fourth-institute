@@ -9,7 +9,10 @@ export default (() => {
   "use strict";
   const content = document.getElementById("projectionContent");
   if (!content || content.hasAttribute("data-portal-studio-mounted")) return;
-  const request = PortalProjections.request;
+  const read = (name, args = {}) => window.PortalInstructionClient.execute(name, args, {signal: viewAbort.signal});
+  const write = (name, args) => window.PortalInstructionClient.execute(name, args, {
+    signal: viewAbort.signal, idempotencyKey: args.request_id || globalThis.PortalUIPrimitives.randomUUID(),
+  });
   // The built-in workbenches this Portal installs come with the page (frontend_manifest.py).
   const builtinPaths = Object.freeze(Object.fromEntries(Object.entries(window.__PORTAL_FRONTEND__?.workbenches || {})
     .map(([name, workbench]) => [name, String(workbench?.path || "")])));
@@ -70,7 +73,7 @@ export default (() => {
       leaders.length
         ? PortalResidentService.loadStates(leaders, { includeViewerState: false }).then(result => result.states || []).catch(() => [])
         : [],
-      Promise.all(leaders.map(id => window.PortalAPI.get(`/api/account/avatar?principal=${encodeURIComponent(id)}`)
+      Promise.all(leaders.map(id => window.PortalInstructionClient.execute("GetDisplayAvatar", { kind: "principal", id: id })
         .then(result => [id, result.avatar || null]).catch(() => [id, null]))),
     ]);
     const stateOf = new Map(states.map(item => [item.resident_id, item.state || {}]));
@@ -100,14 +103,14 @@ export default (() => {
     try {
       // One directory read shows the cards. Built-in entries are listed as the server marks
       // them active; their binding checks stay on the pages that use them.
-      const result = await request("");
+      const result = await read("ListWorkbenchEntries");
       if (disposed) return;
       content.replaceChildren();
       // 投影工坊 is the designer behind "创建工作台"; its settings open from the create page.
       const workbenches = result.workbenches.filter(item => !item.builtin || (item.native && item.builtin !== "studio"));
       const mountedDirectory = directory = PortalWorkbenchCatalog.mount(content, {
         workbenches, favorites: result.favorites, initialState: previous, onRefresh: state => catalog(state),
-        onFavorite: async (id, favorite) => (await request("favorite", { id, favorite })).favorites,
+        onFavorite: async (id, favorite) => (await write("SetWorkbenchFavorite", { workbench_id: id, favorite })).favorites,
       });
       void catalogTeams(workbenches).then(teams => { if (!disposed && directory === mountedDirectory) directory.setTeams(teams); });
     } catch (error) {
@@ -142,7 +145,7 @@ export default (() => {
   // The create page is 投影工坊's own entry, so those who may change it find its settings here.
   async function linkStudioSettings() {
     try {
-      const { workbench } = await request("native?name=studio");
+      const { workbench } = await read("GetNativeWorkbench", {name: "studio"});
       if (disposed || workbench?.allows?.UpdateResource !== true) return;
       const settings = document.createElement("a");
       settings.className = "workbenchStudioSettings";
@@ -255,7 +258,7 @@ export default (() => {
     if (disposed) return;
     const revision = ++observationRevision;
     try {
-      const snapshot = await request(`generation?id=${encodeURIComponent(job.id)}`);
+      const snapshot = await read("GetWorkbenchGeneration", {job_id: job.id});
       if (disposed || revision !== observationRevision) return;
       showError(null);
       await observe(snapshot);
@@ -283,7 +286,7 @@ export default (() => {
       generating = false;
       if (job.kind === "reverse") {
         if (job.applied && job.page_revision) {
-          app = await request(`detail?id=${encodeURIComponent(job.workbench_id)}`);
+          app = await read("GetWorkbenchDefinition", {workbench_id: job.workbench_id});
           refreshEditor(); await preview();
         }
         sessionStorage.removeItem("portal.projection.generation");
@@ -299,7 +302,7 @@ export default (() => {
         apply.disabled = !!job.applied;
         apply.onclick = event => busy(event.currentTarget, async () => {
           if (!await window.PortalUI.confirmAction("apply", "反投影计划", { confirmLabel: "确认应用", consequence: `${job.plan.summary}\n${job.plan.steps.map(step => `${step.id}: ${step.instruction}`).join("\n")}\n仅应用此计划；不会自动运行 AI 任务、删除成员、修改权限或发布页面。` })) return;
-          const result = await request("reverse/apply", { job_id: job.id, plan_hash: job.plan_hash, confirm: true });
+          const result = await write("ApplyWorkbenchPlan", { job_id: job.id, plan_hash: job.plan_hash, confirm: true });
           await observe(result);
         });
         status.append(apply);
@@ -309,7 +312,7 @@ export default (() => {
       // Completion acknowledges a saved page, not the copy already in this
       // editor. Read its current revision even when the baseline is omitted
       // or the local copy has changed since generation began.
-      app = await request(`detail?id=${encodeURIComponent(job.workbench_id)}`);
+      app = await read("GetWorkbenchDefinition", {workbench_id: job.workbench_id});
       history.replaceState(null, "", settingsUrl(app.workbench_id));
       sessionStorage.removeItem("portal.projection.generation");
       refreshEditor(); await preview(); element("generate").disabled = false;
@@ -358,7 +361,7 @@ export default (() => {
     input.oninput = () => { if (applyButton) applyButton.disabled = true; };
     const save = document.createElement("button"); save.className = "portalButton"; save.textContent = window.PortalI18n.t("保存人工修订计划");
     save.onclick = event => busy(event.currentTarget, async () => {
-      await observe(await request("reverse/plan", { job_id: job.id, expected_plan_hash: job.plan_hash || "", plan: JSON.parse(input.value) }));
+      await observe(await write("ReviseWorkbenchPlan", { job_id: job.id, expected_plan_hash: job.plan_hash || "", plan: JSON.parse(input.value) }));
     });
     details.append(summary, description, input, save); container.append(details);
   }
@@ -421,7 +424,7 @@ export default (() => {
     element("reverseAnalyze").onclick = event => busy(event.currentTarget, async () => {
       if (!app) throw new Error("请先创建或选择工作台");
       if (Object.entries(fields()).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(app[key]))) throw new Error("请先保存当前页面，再按此版本分析");
-      const job = await request("reverse", { id: app.workbench_id, request_id: globalThis.PortalUIPrimitives.randomUUID(), requirements: element("requirements").value.trim() });
+      const job = await write("StartWorkbenchReverse", { workbench_id: app.workbench_id, request_id: globalThis.PortalUIPrimitives.randomUUID(), requirements: element("requirements").value.trim() });
       await observe(job);
     });
     element("inspect").onclick = event => busy(event.currentTarget, async () => {
@@ -481,10 +484,10 @@ export default (() => {
       const lineage_id = element("targetLineage").value.trim();
       const requirements = element("requirements").value.trim();
       if (!lineage_id || !requirements) throw new Error("请选择 Lineage 并描述工作台需求");
-      const job = await request("generate", { request_id: globalThis.PortalUIPrimitives.randomUUID(), lineage_id, requirements, title: element("appTitle").value.trim(), workbench_id: app?.workbench_id || "" });
+      const job = await write("GenerateWorkbench", { request_id: globalThis.PortalUIPrimitives.randomUUID(), lineage_id, requirements, title: element("appTitle").value.trim(), workbench_id: app?.workbench_id || "" });
       if (disposed) return;
       typedFields.delete("appTitle"); // submitted with the generation request
-      app = await request(`detail?id=${encodeURIComponent(job.workbench_id)}`);
+      app = await read("GetWorkbenchDefinition", {workbench_id: job.workbench_id});
       if (disposed) return;
       history.replaceState(null, "", settingsUrl(app.workbench_id));
       refreshEditor(); await observe(job);
@@ -493,26 +496,26 @@ export default (() => {
     const fields = () => ({ title: element("appTitle").value.trim(), bindings: JSON.parse(element("bindings").value), ...(app?.manifest ? { ...JSON.parse(element("source").value), html: "" } : { html: element("source").value }), navigation: element("navigation").value });
     element("navigation").onchange = event => busy(event.currentTarget, async () => {
       try {
-        app = await request("update", { id: app.workbench_id, expected_revision: app.revision, navigation: element("navigation").value });
+        app = await write("UpdateWorkbenchDefinition", { workbench_id: app.workbench_id, expected_revision: app.revision, fields: {navigation: element("navigation").value} });
         element("versionInfo").textContent = window.PortalI18n.text`草稿 v${app.revision} · 已发布 v${app.published_revision || "—"} · 导航位置已生效，无需重新发布`;
         dispatchEvent(new Event("portal:workbenches-changed"));
       } catch (error) { element("navigation").value = app.navigation; throw error; }
     }, true);
     element("save").onclick = event => busy(event.currentTarget, async () => {
-      app = await request("update", { id: app.workbench_id, expected_revision: app.revision, ...fields() });
+      app = await write("UpdateWorkbenchDefinition", { workbench_id: app.workbench_id, expected_revision: app.revision, fields: fields() });
       dispatchEvent(new Event("portal:workbenches-changed"));
       refreshEditor({ force: true }); await preview();
     }, true);
     element("publish").onclick = event => busy(event.currentTarget, async () => {
       if (Object.entries(fields()).some(([key, value]) => JSON.stringify(value) !== JSON.stringify(app[key]))) throw new Error("请先保存并预览当前修改，再发布这个版本");
-      app = await request("publish", { id: app.workbench_id, expected_revision: app.revision });
+      app = await write("PublishWorkbenchRevision", { workbench_id: app.workbench_id, expected_revision: app.revision });
       dispatchEvent(new Event("portal:workbenches-changed"));
       const status = element("generationStatus"); status.hidden = false;
       status.innerHTML = window.PortalI18n.html`<strong>发布成功 · v${app.published_revision}</strong><p><a href="${builtinPaths[app.builtin] || `/workbenches/view?id=${encodeURIComponent(app.workbench_id)}`}">打开已发布工作台 →</a></p>`;
       refreshEditor({ force: true });
     }, true);
     async function checkActivation() {
-      const report = await request(`activation-report?id=${encodeURIComponent(app.workbench_id)}`);
+      const report = await read("GetWorkbenchActivationReport", {workbench_id: app.workbench_id});
       element("activationStatus").textContent = report.ready ? window.PortalI18n.t("绑定检查通过；启用后此页面将作为这个内置入口的统一业务页面。") : report.issues.map(issue => issue.message).join("；");
       return report;
     }
@@ -520,20 +523,20 @@ export default (() => {
     element("activateBuiltin").onclick = event => busy(event.currentTarget, async () => {
       const report = await checkActivation();
       if (!report.ready) throw new Error("迁移检查未通过，尚未改变业务入口。");
-      const active = await request(`native?name=${encodeURIComponent(app.builtin)}`);
+      const active = await read("GetNativeWorkbench", {name: app.builtin});
       const previousId = active.workbench?.workbench_id || "";
       if (!await window.PortalUI.confirmAction("apply", "权威业务入口", { confirmLabel: "确认启用", consequence: `${app.builtin}：${previousId || "尚未配置"} → ${app.workbench_id}；主团队 ${report.main_lineage_id}。只切换显式入口，不创建、转移或删除团队。` })) return;
-      app = await request("update", { id: app.workbench_id, expected_revision: report.revision, activate_builtin: true, previous_app_id: previousId });
+      app = await write("UpdateWorkbenchDefinition", { workbench_id: app.workbench_id, expected_revision: report.revision, fields: {activate_builtin: true, previous_app_id: previousId} });
       element("activationStatus").textContent = window.PortalI18n.t("权威业务入口已启用。");
       dispatchEvent(new Event("portal:workbenches-changed"));
       refreshEditor();
     }, true);
     element("delete").onclick = event => busy(event.currentTarget, async () => {
       if (!await window.PortalUI.confirmAction("delete", app.title, { consequence: "只删除页面；关联的 Lineage 和 Resident 会完整保留。" })) return;
-      await request("delete", { id: app.workbench_id }); location.href = "/workbenches";
+      await write("DeleteWorkbenchDefinition", { workbench_id: app.workbench_id }); location.href = "/workbenches";
     }, true);
     if (params.get("id")) {
-      app = await request(`detail?id=${encodeURIComponent(params.get("id"))}`);
+      app = await read("GetWorkbenchDefinition", {workbench_id: params.get("id")});
       if (disposed) return;
       element("targetLineage").value = app.bindings.main?.lineage_id || "";
       element("requirements").value = app.description || "";
@@ -543,7 +546,7 @@ export default (() => {
     if (disposed) return;
     let saved;
     try { saved = JSON.parse(sessionStorage.getItem("portal.projection.generation") || "null"); } catch { sessionStorage.removeItem("portal.projection.generation"); }
-    if (saved && app?.workbench_id === saved.workbench_id) await observe(await request(`generation?id=${encodeURIComponent(saved.id)}`));
+    if (saved && app?.workbench_id === saved.workbench_id) await observe(await read("GetWorkbenchGeneration", {job_id: saved.id}));
     else if (app?.latest_generation) await observe(app.latest_generation);
   }
   async function view() {
@@ -556,7 +559,7 @@ export default (() => {
       frame = PortalDevelopmentWorkspace.mount(element("viewRoot"), {
         signal: viewAbort.signal,
         async openDevelopment(root, options) {
-          const entry = await request("native?name=development" + (options.region === "packaging" ? "&panel=packaging" : ""));
+          const entry = await read("GetNativeWorkbench", {name: "development", ...(options.region === "packaging" ? {panel: "packaging"} : {})});
           if (entry.installation_view) {
             const {mount} = await import('/static/minimal_installation.js');
             return mount(root, {...entry.installation_view, signal:viewAbort.signal});

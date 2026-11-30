@@ -225,9 +225,7 @@
     matrixState.status = "loading";
     matrixState.error = "";
     renderAllMatrices();
-    matrixRequest = window.PortalAPI.get(
-      "/knowledge/api/index?active_only=0&surface=resource-knowledge&offset=0&limit=5000",
-    ).then(payload => {
+    matrixRequest = window.PortalInstructionClient.execute("GetKnowledgeIndex", { active_only: false, exclude_specialized: true, limit: 5000 }).then(payload => {
       matrixState.matrix = normalizeMatrix(payload);
       matrixState.status = "ready";
       return matrixState.matrix;

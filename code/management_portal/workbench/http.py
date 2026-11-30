@@ -14,53 +14,88 @@ from .resource_access import dispatch as resource_request
 
 LOGGER = logging.getLogger(__name__)
 
+
+def detail(app_id, actor, *, published=False, panel=""):
+    if panel == "packaging" and published:
+        return packaging("workbench.packaging_context")(actor, app_id)
+    from .native import with_binding_status
+    service = get_service()
+
+    app = service.store.get(app_id, actor, published=published)
+    try:
+        app = with_binding_status(app, actor)
+    except Exception:  # noqa: BLE001 - the status is advisory; the page still loads
+        LOGGER.warning("Workbench binding status unavailable: %s", app_id, exc_info=True)
+    if not published:
+        app["latest_generation"] = service.store.latest_generation(app_id, actor)
+    manage = service.store.authorized(app, actor, "manage")
+    return {**app, "url": service.summary(app)["url"], "allows": {"UpdateResource": manage}}
+
+
+def packaging(hook):
+    handler = contribution(hook)
+    if handler is None:
+        raise ProjectionError("projection.route", "工作台接口不存在", 404)
+    return handler
+
+
+def native(name, actor, *, panel=""):
+    if name == "development":
+        entry = contribution("workbench.installation_view")
+        if entry is not None:
+            installation = entry(actor, packaging=panel == "packaging")
+            if installation is not None:
+                return {"workbench": None, "installation_view": installation}
+        if panel == "packaging":
+            packaging("workbench.packaging_state")
+            return {"workbench": packaging("workbench.packaging_context")(actor)}
+    service = get_service()
+    app = service.store.builtin(name, actor)
+    manage = bool(app) and service.store.authorized(app, actor, "manage")
+    return {"workbench": {**service.summary(app), "allows": {"UpdateResource": manage}} if app else None}
+
+
+def facade(service, app, *, panel, actor):
+    chat = (app.get("manifest") or {}).get("chat")
+    if panel:
+        region = next((item for item in (app.get("manifest") or {}).get("sidebar", []) if item["id"] == panel), None)
+        if region is None:
+            raise ProjectionError("projection.panel_unknown", "功能区不存在", 404)
+        chat = region.get("chat", chat)
+    if not chat:
+        raise ProjectionError("projection.resident_unbound", "工作台没有绑定门面对话", 409)
+    binding = app["bindings"].get(chat["binding"], {})
+    service.check_bindings({chat["binding"]: binding}, actor)
+    return {"resident_id": binding["residents"]["facade"], "lineage_id": binding["lineage_id"]}
+
+
+def activation(app_id, actor):
+    service = get_service()
+    from .native import activation_report
+    app = service.store.get(app_id, actor)
+    service.store.require_write(app, actor)
+    return activation_report(app, actor)
+
+
 def get(path: str, query: dict, actor: str):
     field = lambda name: str((query.get(name) or [""])[0])
-    if path == '/api/workbenches/native' and field('name') == 'development':
-        installation_entry = contribution('workbench.installation_view')
-        if installation_entry is not None:
-            installation_view = installation_entry(actor, packaging=field('panel') == 'packaging')
-            if installation_view is not None:
-                return {'workbench': None, 'installation_view': installation_view}
-    if field('panel') == 'packaging':
-        context = contribution("workbench.packaging_context")
-        state = contribution("workbench.packaging_state")
-        if context is None or state is None:
-            raise ProjectionError("projection.route", "工作台接口不存在", 404)
-        if path == '/api/workbenches/native' and field('name') == 'development':
-            return {'workbench': context(actor)}
-        if path == '/api/workbenches/detail' and field('published') == 'true':
-            return context(actor, field('id'))
-        if path == '/api/workbenches/state':
-            return state(actor, field('id'))
-    service = get_service()
+    if field("panel") == "packaging" and not (path == "/api/workbenches/native" and field("name") == "development"):
+        packaging("workbench.packaging_context")
+        packaging("workbench.packaging_state")
     if path == "/api/workbenches":
-        return service.catalog(actor, field("lineage_id"))
+        return get_service().catalog(actor, field("lineage_id"))
     if path == "/api/workbenches/detail":
-        from .native import with_binding_status
-
-        app = service.store.get(field("id"), actor, published=field("published") == "true")
-        try:
-            app = with_binding_status(app, actor)
-        except Exception:  # noqa: BLE001 - the status is advisory; the page still loads
-            LOGGER.warning("Workbench binding status unavailable: %s", field("id"), exc_info=True)
-        if field("published") != "true":
-            app["latest_generation"] = service.store.latest_generation(field("id"), actor)
-        manage = service.store.authorized(app, actor, "manage")
-        return {**app, "url": service.summary(app)["url"], "allows": {"UpdateResource": manage}}
+        return detail(field("id"), actor, published=field("published") == "true", panel=field("panel"))
     if path == "/api/workbenches/generation":
-        return service.generation(field("id"), actor)
+        return get_service().generation(field("id"), actor)
     if path == "/api/workbenches/state":
-        return service.store.state(field("id"), actor, panel=field("panel"))
+        if field("panel") == "packaging":
+            return packaging("workbench.packaging_state")(actor, field("id"))
+        return get_service().store.state(field("id"), actor, panel=field("panel"))
     if path == "/api/workbenches/native":
-        app = service.store.builtin(field("name"), actor)
-        manage = bool(app) and service.store.authorized(app, actor, "manage")
-        return {"workbench": {**service.summary(app), "allows": {"UpdateResource": manage}} if app else None}
+        return native(field("name"), actor, panel=field("panel"))
     if path == "/api/workbenches/activation-report":
-        from .native import activation_report
-        app = service.store.get(field("id"), actor)
-        service.store.require_write(app, actor)
-        return activation_report(app, actor)
+        return activation(field("id"), actor)
     raise ProjectionError("projection.route", "工作台接口不存在", 404)
 
 
@@ -118,18 +153,7 @@ def post(path: str, payload: dict, actor: str):
         if path.endswith("/observe"):
             from .semantics import observe
             return observe(payload.get("refs"), actor)
-        chat = (app.get("manifest") or {}).get("chat")
-        panel = str(payload.get("panel") or "")
-        if panel:
-            region = next((item for item in (app.get("manifest") or {}).get("sidebar", []) if item["id"] == panel), None)
-            if region is None:
-                raise ProjectionError("projection.panel_unknown", "功能区不存在", 404)
-            chat = region.get("chat", chat)
-        if not chat:
-            raise ProjectionError("projection.resident_unbound", "工作台没有绑定门面对话", 409)
-        binding = app["bindings"].get(chat["binding"], {})
-        service.check_bindings({chat["binding"]: binding}, actor)
-        return {"resident_id": binding["residents"]["facade"], "lineage_id": binding["lineage_id"]}
+        return facade(service, app, panel=str(payload.get("panel") or ""), actor=actor)
     if path == "/api/workbenches/state":
         return service.store.state(app_id, actor, payload.get("value", {}), panel=str(payload.get("panel") or ""))
     if path == "/api/workbenches/directories":

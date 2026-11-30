@@ -15,7 +15,9 @@
     return Object.assign(new Error(window.PortalI18n.message(message, { response, code: error.code || body?.code })), {
       code: String(error.code || body?.code || "instruction.failed"),
       details: error.details || body?.details || {},
-      status,
+      status, http_status: status,
+      retryable: error.retryable === true,
+      commit_state: error.commit_state || "unknown",
       instructionId: String(body?.instruction_id || body?.call_id || ""),
       body,
     });
@@ -134,12 +136,14 @@
     for (let attempt = 0; ; attempt += 1) {
       // One identity per HTTP attempt, including retries of one business call.
       const transportId = requestId();
+      try { options.onDispatch?.(transportId); } catch (_) { /* Observation is advisory. */ }
       let response, body;
       try {
         const result = await window.PortalAPI.requestResult(endpoint, {
           method: "POST", credentials: "same-origin", body: call,
           headers: { Accept: "application/json", "X-Portal-Request-ID": transportId },
           signal: options.signal, timeoutMs: options.timeoutMs, keepalive: !!options.keepalive,
+          ...(options.redirect ? {redirect: options.redirect} : {}), detectLoginRedirect: options.detectLoginRedirect,
         });
         response = result.response;
         body = result.payload;

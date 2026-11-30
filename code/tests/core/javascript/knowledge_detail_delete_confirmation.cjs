@@ -24,15 +24,16 @@ function harness() {
       confirmations.push(title);
       return new Promise(resolve => { confirm = resolve; });
     }}},
-    knowledgeApi: {request: async (_url, options) => {
-      const {kb_id} = JSON.parse(options.body);
-      deleted.push(kb_id);
-      return {deleted: true, kb_id};
-    }},
     detailResourceGuest: null, loadIndex: async () => {},
     closeModal: () => { state.detailFileId = ''; }, renderAll() {},
     alertError: error => { throw error; },
   });
+  context.window.PortalUIPrimitives = {randomUUID: require('node:crypto').randomUUID};
+  context.window.PortalInstructionClient = {execute: async (name, {kb_id}) => {
+    assert.equal(name, 'DeleteKnowledgeDetail');
+    deleted.push(kb_id);
+    return {deleted: true, kb_id};
+  }};
   vm.runInContext(detailSource, context);
   context.syncDetailButtons = () => {};
   context.closeModal = () => { state.detailFileId = ''; };
@@ -95,8 +96,8 @@ test('Knowledge header delete uses the shared browser confirmation and refreshes
       window.detailDocumentSession = {snapshot: () => snapshot};
       window.detailResourceGuest = null;
       window.el = Object.fromEntries([...document.querySelectorAll('[id]')].map(node => [node.id, node]));
-      window.knowledgeApi = {request: async (url, options) => {
-        calls.push([url, options.method, JSON.parse(options.body)]);
+      window.PortalInstructionClient = {execute: async (name, args) => {
+        calls.push([name, args]);
         if (window.rejectDelete) throw Error('HTTP 403');
         return {deleted: true, kb_id: id, resource_id: id};
       }};
@@ -157,7 +158,7 @@ test('Knowledge header delete uses the shared browser confirmation and refreshes
     await remove.click();
     await confirm.click();
     await page.waitForFunction(() => el.detail.hidden && calls.some(call => call[0] === 'graph'));
-    const post = ['/knowledge/api/detail/delete', 'POST', {kb_id: original}];
+    const post = ['DeleteKnowledgeDetail', {kb_id: original}];
     assert.deepEqual(await page.evaluate(() => calls), [post, post, ['render'], ['index', true], ['graph', true]]);
     assert.deepEqual(await page.evaluate(() => state.raw.items), []);
     assert.deepEqual(errors, []);

@@ -715,7 +715,7 @@ export default (function () {
       if (destroyed) return;
       avatarEditor = window.PortalAvatarEditor.mount(root.querySelector("[data-settings-avatar]"), {
         portrait, label: me.username,
-        load: async () => (await window.PortalAPI.get("/api/account/avatar")).avatar || me.avatar,
+        load: async () => (await window.PortalInstructionClient.execute("GetPortalAvatarSettings")).avatar || me.avatar,
         save: async avatar => (await window.PortalInstructionClient.execute("UpdateUser", {user_id: me.username, changes: {avatar}}, {
           idempotencyKey: `avatar:${globalThis.PortalUIPrimitives.randomUUID()}`,
         })).user.avatar,

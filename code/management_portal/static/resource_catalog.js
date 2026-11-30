@@ -134,7 +134,7 @@
   const resourceServiceRecovery = window.PortalComponentRecovery.create({
     endpoint: "/resource/api/service-status",
     serviceName: "ResourceService",
-    unavailableCodes: ["resource_service_unavailable"],
+    unavailableCodes: ["resource_service_unavailable", "instruction.owner_unavailable"],
     surfaceName: "Resource 页面",
     host: ".resourcePage",
     id: "resourceServiceRecovery",
@@ -188,7 +188,8 @@
     state.requestSequence += 1;
   }
 
-  const getJson = (url, options = {}) => resourceServiceRecovery.guard(() => window.PortalAPI.get(url, options));
+  const getJson = (url, options) => resourceServiceRecovery.guard(() => window.PortalAPI.get(url, options));
+  const catalogRead = (name, args, options) => resourceServiceRecovery.guard(() => window.PortalInstructionClient.execute(name, args, options));
 
   // Page-only services (semantic search jobs, device terminal) keep their routes.
   const postJson = (url, payload = {}) => resourceServiceRecovery.guard(() => window.PortalAPI.post(url, payload));
@@ -212,7 +213,7 @@
       elements.detailIdentity.title = id;
     },
     get: (name, args, options) => resourceServiceRecovery.guard(() => window.PortalInstructionClient.execute(name, args, options)),
-    reference: address => getJson(`/api/resources/reference?${new URLSearchParams({address})}`),
+    reference: address => catalogRead("GetResourceReference", {address}),
     write: (name, args, idempotencyKey = window.PortalUIPrimitives.randomUUID()) =>
       resourceServiceRecovery.guard(() => window.PortalInstructionClient.execute(name, args, {idempotencyKey})),
     onSaved: (id, editing) => {
@@ -309,19 +310,9 @@
         titleId: "resourceSemanticSearchTitle",
         idId: "resourceSemanticSearchId",
       },
-      client: {
-        get: getJson,
-        post: postJson,
-      },
+      operations: window.PortalSemanticSearch.catalogOperations(state.category, catalogRead),
       initialActiveId: queryState().semantic,
-      urls: {
-        list: `/api/resource-semantic-searches?resource_scope=${encodeURIComponent(state.category)}`,
-        start: "/api/resource-semantic-search/start",
-        refresh: "/api/resource-semantic-search/refresh",
-        delete: "/api/resource-semantic-search/delete",
-      },
-      startPayload: () => ({ resource_scope: state.category }),
-      actionPayload: () => ({ resource_scope: state.category }),
+      projectionScope: state.category,
       onStart: () => {
         closeDetail({ updateUrl: false });
         elements.query.value = "";
@@ -1014,13 +1005,9 @@
       );
     }
     elements.count.textContent = window.PortalI18n.t("正在加载…");
-    const params = new URLSearchParams({
-      resource_type: state.category,
-      include_attributes: "1",
-      limit: String(RESOURCE_QUERY_LIMIT),
-    });
-    if (current.q) params.set("q", current.q);
-    if (current.project) params.set("project", current.project);
+    const filters = { resource_types: [state.category], include_attributes: true, limit: RESOURCE_QUERY_LIMIT };
+    if (current.q) filters.q = current.q;
+    if (current.project) filters.projects = [current.project];
     try {
       let payload;
       if (isTool) {
@@ -1033,7 +1020,7 @@
         payload = {...result, resources: [...merged.values()]};
         if (!toolCursor) void toolCatalog.loadType({refresh: true}).catch(error => showToast(error.message, "error"));
       } else {
-        payload = await getJson(`/api/resource-index/query?${params}`, {signal: controller.signal});
+        payload = await catalogRead("QueryResourceCatalog", filters, {signal: controller.signal});
       }
       if (requestSequence !== state.requestSequence) return;
       renderResults(payload);
@@ -1604,7 +1591,7 @@
     detailRefreshRevisions.set(id, revision);
     const sequence = state.requestSequence;
     try {
-      let record = await getJson(`/api/resource-index/resources/${encodeURIComponent(id)}`);
+      let record = await catalogRead("GetCatalogRecord", {resource_id: id});
       if (sequence !== state.requestSequence || detailRefreshRevisions.get(id) !== revision) return;
       if (isGoogleDevice(record)) {
         const previous = state.records.find(item => item.resource_id === id);
@@ -1793,7 +1780,7 @@
     let record = state.records.find(item => item.resource_id === id);
     if (!record) {
       try {
-        const candidate = await getJson(`/api/resource-index/resources/${encodeURIComponent(id)}`);
+        const candidate = await catalogRead("GetCatalogRecord", {resource_id: id});
         if (candidate.resource_type === state.category) record = candidate;
       } catch (error) {
         if (!isCurrent()) return;

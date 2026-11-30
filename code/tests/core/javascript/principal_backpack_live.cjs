@@ -22,9 +22,9 @@ const { chromium } = require("../../../management_portal/features/test_framework
         watches.push(id); return () => releases.push(id);
       } };
       window.holdings = [{ resource_id: 'workspace_shared', resource_type: 'workspace', title: 'Shared directory' }];
-      window.PortalAPI = { request: async url => {
-        reads.push(url);
-        const principal = new URL(url, 'http://fixture').searchParams.get('principal');
+      window.PortalInstructionClient = { execute: async (name, {principal}) => {
+        if (name !== 'GetPrincipalBackpack') throw Error(name);
+        reads.push(principal);
         return { principal: { id: principal, title: principal, kind: 'resident', level: 'resident' }, possessions: structuredClone(holdings) };
       } };
     });

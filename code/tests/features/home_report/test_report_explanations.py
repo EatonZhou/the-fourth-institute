@@ -370,3 +370,29 @@ def test_standalone_loads_shared_preview_before_report(monkeypatch):
         else:
             assert 'defer' in attributes
     assert names.index('portalSiteScript') < names.index('/static/portal_resource_chips.js')
+
+
+def test_report_tool_registers_fixed_package_once(explanations, registered_portal_tools, monkeypatch):
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+    from management_portal.features.home_report import report_web_isa
+    from management_portal.web import asgi
+    from tests.support.security_http_support import session_headers, session_resolver
+
+    monkeypatch.setattr(report_web_isa, 'ReportStore', lambda: explanations.store)
+    path = '/api/tools/execute'
+    app = Starlette(routes=[Route(path, asgi.tools_api, methods=['POST'])])
+    app.state.resolve_browser_session = session_resolver('alice')
+    with TestClient(app, base_url='http://localhost', headers=session_headers()) as client:
+        client.headers['Origin'] = 'http://localhost'
+        args = dict(tool='builtin:home_report', arguments=explanations.ref)
+        lookup = dict(args, operation='ResolveExplanationReport')
+        create = dict(args, operation='RegisterExplanationReport', idempotency_key='fixed-package')
+        assert client.post(path, json=lookup).status_code == 404
+        first = client.post(path, json=create)
+        assert first.status_code == 200, first.text
+        reference = first.json()['result']['reference']
+        replay = client.post(path, json=create).json()
+        assert replay['replayed'] and replay['result']['reference'] == reference
+        assert client.post(path, json=lookup).json()['result']['reference'] == reference

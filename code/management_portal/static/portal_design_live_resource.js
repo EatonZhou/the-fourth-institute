@@ -110,25 +110,27 @@
   }
 
   function observeQueries(run) {
-    if (run.fetchWrapper) return;
-    const original = global.fetch;
-    const wrapper = function (input, options) {
-      const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url, global.location.href);
-      const method = String(options?.method || input?.method || "GET").toUpperCase();
-      const record = url.pathname === "/api/resource-index/query" && method === "GET"
-        ? { url, done: false, ok: false, payload: null } : null;
-      if (record) run.queries.push(record);
-      const result = original.call(this, input, options);
-      if (record) result.then(async response => {
-        record.ok = response.ok;
-        try { record.payload = await response.clone().json(); } catch { record.ok = false; }
-        record.done = true;
-      }, () => { record.done = true; });
-      return result;
-    };
-    run.originalFetch = original;
-    run.fetchWrapper = wrapper;
-    global.fetch = wrapper;
+    if (run.queryClient) return;
+    const client = global.PortalInstructionClient;
+    const queryClient = Object.freeze({
+      ...client,
+      async execute(name, args, options) {
+        if (name !== "QueryResourceCatalog") return client.execute(name, args, options);
+        const record = { filters: args, done: false, payload: null };
+        run.queries.push(record);
+        try {
+          record.payload = await client.execute(name, args, options);
+          return record.payload;
+        } finally {
+          record.done = true;
+        }
+      },
+    });
+    global.PortalInstructionClient = queryClient;
+    run.queryClient = queryClient;
+    run.cleanups.push(() => {
+      if (global.PortalInstructionClient === queryClient) global.PortalInstructionClient = client;
+    });
   }
 
   function replaceCatalogLocation(run, url) {
@@ -139,8 +141,10 @@
 
   async function queryResult(run, signal, start, expected) {
     const record = await until(() => run.queries.slice(start).find(item =>
-      item.done && Object.entries(expected).every(([key, value]) => item.url.searchParams.get(key) === value)), run, signal);
-    requireContract(record.ok && Array.isArray(record.payload?.resources), "目录查询没有返回成功的资源集合");
+      item.done && Object.entries(expected).every(([key, value]) => Array.isArray(value)
+        ? value.length === item.filters[key]?.length && value.every((entry, index) => entry === item.filters[key][index])
+        : item.filters[key] === value)), run, signal);
+    requireContract(Array.isArray(record.payload?.resources), "目录查询没有返回成功的资源集合");
     await until(() => !/Loading|正在加载/.test(document.querySelector("#resourceCount")?.textContent || "Loading"), run, signal);
     requireContract(!document.querySelector('#resourceResults [data-state="error"]'), "目录仍处于错误状态");
     const results = document.querySelector("#resourceResults");
@@ -163,14 +167,14 @@
     const start = run.queries.length;
     replaceCatalogLocation(run, url);
     const category = document.body.dataset.resourceCategory;
-    const expected = { resource_type: category, include_attributes: "1", q: "resource-live-probe", project };
+    const expected = { resource_types: [category], include_attributes: true, q: "resource-live-probe", projects: [project] };
     const first = await queryResult(run, signal, start, expected);
-    requireContract(Number(first.url.searchParams.get("limit")) > 0, "目录未携带分页上限");
+    requireContract(Number(first.filters.limit) > 0, "目录未携带分页上限");
     requireContract(document.querySelector("#resourceQuery").value === expected.q, "搜索框未同步受管 URL");
     const beforeReload = run.queries.length;
     document.querySelector("#resourceReload").click();
     await queryResult(run, signal, beforeReload, expected);
-    requireContract(new URL(global.location.href).searchParams.get("project") === expected.project, "Reload 丢失 Project 筛选");
+    requireContract(new URL(global.location.href).searchParams.get("project") === project, "Reload 丢失 Project 筛选");
     run.content.textContent = window.PortalI18n.t("目录已按资源类型、搜索词和 Project 读取；Reload 保留相同筛选与分页参数。");
   }
 
@@ -183,7 +187,7 @@
       const start = run.queries.length;
       replaceCatalogLocation(run, path);
       document.querySelector("#resourceReload").click();
-      const response = await queryResult(run, signal, start, { resource_type: category, include_attributes: "1" });
+      const response = await queryResult(run, signal, start, { resource_types: [category], include_attributes: true });
       requireContract(document.body.dataset.resourceCategory === category, "路径、查询参数与默认类别优先级不一致");
       requireContract(document.querySelector("#resourceQuery").placeholder.toLowerCase().includes(category), "搜索入口仍显示旧资源类型");
       requireContract(response.payload.resources.every(record => record.resource_type === category), "查询结果混入其他资源类型");
@@ -603,7 +607,6 @@
       try { await dispose(); } catch (error) { errors.push(error); }
     }
     run.root?.remove();
-    if (run.fetchWrapper && global.fetch === run.fetchWrapper) global.fetch = run.originalFetch;
     const query = document.querySelector("#resourceQuery");
     const userQuery = run.queryEdited && query ? { value: query.value, start: query.selectionStart, end: query.selectionEnd } : null;
     if (run.locationChanged) {

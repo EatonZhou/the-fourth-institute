@@ -9,6 +9,16 @@
     return typeof value === "string" ? document.getElementById(value) : value;
   }
 
+  function catalogOperations(scope, run = (name, args, options) => window.PortalInstructionClient.execute(name, args, options)) {
+    const write = (name, args) => run(name, { ...args, resource_scope: scope }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
+    return {
+      list: signal => run("ListCatalogSemanticSearches", { resource_scope: scope }, { signal }),
+      start: args => write("StartCatalogSemanticSearch", args),
+      refresh: args => write("RefreshCatalogSemanticSearch", args),
+      remove: args => write("DeleteCatalogSemanticSearch", args),
+    };
+  }
+
   function create(options = {}) {
     const input = element(options.input);
     const button = element(options.button);
@@ -16,6 +26,12 @@
     const identity = element(options.identity);
     const client = options.client || window.PortalAPI.createClient({ cache: "no-store" });
     const urls = options.urls || {};
+    const operations = options.operations || {
+      list: signal => client.get(urls.list, { signal }),
+      start: args => client.post(urls.start, args),
+      refresh: args => client.post(urls.refresh, args),
+      remove: args => client.post(urls.delete, args),
+    };
     let jobs = [];
     let activeId = String(options.initialActiveId || "").trim();
     let starting = false;
@@ -126,7 +142,7 @@
     const coordinator = window.PortalRefreshCoordinator.create({
       key: () => projectionScope || urls.list,
       interval: 2000,
-      fetch: ({ signal }) => client.get(urls.list, { signal }),
+      fetch: ({ signal }) => operations.list(signal),
       apply(payload) {
         jobs = Array.isArray(payload?.searches) ? payload.searches : [];
         loadedAt = Date.now();
@@ -166,7 +182,7 @@
       render();
       try {
         const payload = { query, ...(options.startPayload?.() || {}) };
-        const job = await client.post(urls.start, payload);
+        const job = await operations.start(payload);
         if (destroyed) return;
         jobs = [job, ...jobs.filter(item => item.search_id !== job.search_id)];
         render();
@@ -178,7 +194,7 @@
 
     async function refresh(searchId) {
       if (activeId === searchId) setActiveId("", { notify: true });
-      const job = await client.post(urls.refresh, {
+      const job = await operations.refresh({
         search_id: searchId,
         ...(options.actionPayload?.() || {}),
       });
@@ -193,7 +209,7 @@
       const job = jobs.find(item => String(item.search_id || "") === String(searchId || "")) || null;
       if (options.confirmRemove && !await options.confirmRemove(searchId, job)) return;
       if (destroyed) return;
-      await client.post(urls.delete, {
+      await operations.remove({
         search_id: searchId,
         ...(options.actionPayload?.() || {}),
       });
@@ -279,5 +295,5 @@
     };
   }
 
-  window.PortalSemanticSearch = { create };
+  window.PortalSemanticSearch = { create, catalogOperations };
 })();

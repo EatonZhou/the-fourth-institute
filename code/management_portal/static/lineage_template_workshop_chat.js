@@ -16,7 +16,7 @@ Effect 描述与确认协议：读取组件 config.script_draft.description，�
     return (block?.elements || []).find(item => item.kind === 'resident')?.id || '';
   }
   function mount({root, workshop, execute = (name,args,options) => window.PortalInstructionClient.execute(name,args,options),
-    listLineages = () => window.PortalAPI.get('/lineage/api/lineages',{cache:'no-store'})}) {
+    listLineages = () => window.PortalInstructionClient.execute("GetLineageDirectory")}) {
     const element = id => root.querySelector(`[data-workshop-id="${id}"],#${id}`);
     const owner = window.PortalIdentity.username();
     let personalLineageId = '';

@@ -30,7 +30,7 @@
     });
   }
   async function initializeNative(names) {
-    const results = await Promise.allSettled(names.map(name => request("initialize", { name })));
+    const results = await Promise.allSettled(names.map(name => window.PortalInstructionClient.execute("InitializeNativeWorkbench", {name}, {idempotencyKey: globalThis.PortalUIPrimitives.randomUUID()})));
     if (results.some(result => result.status === "fulfilled")) {
       dispatchEvent(new Event("portal:workbenches-changed"));
     }
@@ -64,7 +64,7 @@
     workbench.setEditorTypes(editorTypes);
     if (!lineageId) return;
     try {
-      const result = await request(`?lineage_id=${encodeURIComponent(lineageId)}`);
+      const result = await window.PortalInstructionClient.execute("ListWorkbenchEntries", { lineage_id: lineageId });
       if (connections.get(workbench) !== connection) return;
       const projected = [];
       for (const app of result.workbenches) {

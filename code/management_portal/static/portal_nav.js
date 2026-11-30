@@ -54,9 +54,7 @@
       throw pageError("page_url", "体验入口必须是当前 Portal 的已登记页面");
     }
     if (!pagePathsPromise) {
-      pagePathsPromise = window.PortalAPI.get("/api/navigation/pages", {
-        credentials: "same-origin", redirect: "error", detectLoginRedirect: false,
-      }).then(data => {
+      pagePathsPromise = window.PortalInstructionClient.execute("ListNavigationPages", {}, {redirect: "error", detectLoginRedirect: false}).then(data => {
         if (!Array.isArray(data?.paths) || !data.paths.every(path => typeof path === "string" && path.startsWith("/"))) {
           throw pageError("page_unavailable", "页面导航目录无效");
         }
@@ -1341,7 +1339,7 @@
 
   async function hydrateWorkbenches() {
     try {
-      const result = await window.PortalAPI.get("/api/workbenches");
+      const result = await window.PortalInstructionClient.execute("ListWorkbenchEntries");
       for (const item of ITEMS) {
         const builtin = Object.entries(result.builtins || {}).find(([name, definition]) => name === item.id || definition.path === item.href)?.[0];
         if (!builtin && !item.builtin) continue;

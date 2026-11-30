@@ -310,7 +310,7 @@ async function loadDetailGraph(fileId) {
   state.detailGraph = { fileId: cleanId, payload: null, loading: true, positions: {}, basePositions: null };
   renderDetailGraph();
   try {
-    const payload = await knowledgeApi.request(`/knowledge/api/item-graph?kb_id=${encodeURIComponent(cleanId)}`, { cache: "no-store" });
+    const payload = await window.PortalInstructionClient.execute("GetKnowledgeGraph", { kb_id: cleanId });
     if (state.detailFileId !== cleanId) return;
     state.detailGraph = { fileId: cleanId, payload, loading: false, positions: {}, basePositions: null };
   } catch (error) {

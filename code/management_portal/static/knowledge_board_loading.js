@@ -2,13 +2,9 @@
 
 // ── Load ──────────────────────────────────────────────────────────────
 function indexRequestParams(offset, { refresh = false, waitSeconds = 0 } = {}) {
-  const params = new URLSearchParams({ active_only: "0", surface: "resource-knowledge" });
-  if (activeSemanticSearchHasResults()) params.set("semantic", state.activeSemanticSearchId);
-  params.set("offset", String(Math.max(0, Number(offset || 0))));
-  params.set("limit", String(state.indexPaging.pageSize || 200));
-  if (refresh && !activeSemanticSearchHasResults()) params.set("refresh", "1");
-  if (waitSeconds > 0 && !activeSemanticSearchHasResults()) params.set("wait", String(waitSeconds));
-  return params;
+  const semantic = activeSemanticSearchHasResults() ? state.activeSemanticSearchId : "";
+  return { active_only: false, exclude_specialized: true, offset: Math.max(0, Number(offset || 0)),
+    limit: state.indexPaging.pageSize || 200, ...(semantic ? { semantic } : { refresh, wait: waitSeconds }) };
 }
 
 async function waitForRefreshedIndex(initialGeneratedAt, requestSeq) {
@@ -16,12 +12,8 @@ async function waitForRefreshedIndex(initialGeneratedAt, requestSeq) {
   if (!refresh.running || activeSemanticSearchHasResults()) return;
   try {
     const params = indexRequestParams(0, { waitSeconds: 5 });
-    const result = await knowledgeApi.requestResult(`/knowledge/api/index?${params}`, {
-      cache: "no-store",
-      detectLoginRedirect: false,
-    });
-    if (!result.response.ok || requestSeq !== state.indexPaging.requestSeq) return;
-    const page = knowledgeApi.requireJson(result);
+    const page = await window.PortalInstructionClient.execute("GetKnowledgeIndex", params);
+    if (requestSeq !== state.indexPaging.requestSeq) return;
     if (String(page.generated_at || "") !== String(initialGeneratedAt || "")) {
       const refreshedSeq = beginIndexLoad();
       applyLoadedIndex(page, refreshedSeq, {
@@ -73,13 +65,8 @@ async function prefetchIndexPages(seq) {
   try {
     while (seq === state.indexPaging.requestSeq && state.indexPaging.hasMore) {
       const params = indexRequestParams(state.indexPaging.nextOffset);
-      const result = await knowledgeApi.requestResult(`/knowledge/api/index?${params}`, {
-        cache: "no-store",
-        detectLoginRedirect: false,
-      });
-      if (!result.response.ok) throw new Error(`HTTP ${result.response.status}`);
-      const page = knowledgeApi.requireJson(result);
-      if (seq !== state.indexPaging.requestSeq) return;
+      const page = await window.PortalInstructionClient.execute("GetKnowledgeIndex", params);
+        if (seq !== state.indexPaging.requestSeq) return;
       applyIndexPage(page);
       buildFilterOptions();
       renderAll();
@@ -135,13 +122,8 @@ async function loadIndex({ refresh = false, preserveScroll = false, waitForRefre
   const scrollY = preserveScroll ? window.scrollY : 0;
   const seq = beginIndexLoad();
   try {
-    const result = await knowledgeApi.requestResult(
-      `/knowledge/api/index?${indexRequestParams(0, { refresh })}`,
-      { cache: "no-store", detectLoginRedirect: false },
-    );
+    const firstPage = await window.PortalInstructionClient.execute("GetKnowledgeIndex", indexRequestParams(0, { refresh }));
     if (seq !== state.indexPaging.requestSeq) return;
-    if (!result.response.ok) throw new Error(`HTTP ${result.response.status}`);
-    const firstPage = knowledgeApi.requireJson(result);
     applyLoadedIndex(firstPage, seq, { preserveScroll, scrollY });
     if (waitForRefresh) waitForRefreshedIndex(firstPage.generated_at, seq);
   } catch (error) {

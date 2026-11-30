@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-04'
 version:
-  number: 12
+  number: 13
   created_at: "2026-11-04"
   created_by:
     user: ""
     agent: "resident_2546a3558662"
-  updated_at: "2026-11-30T19:45:14Z"
+  updated_at: "2026-11-30T20:19:36Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -73,7 +73,7 @@ links:
 
 ## 固定质量与独立审核
 
-汇报页通过 `ResolveResource` 打开汇报及固定修订，通过 `builtin:home_report` 工具按来源打开汇报、复核来源、刷新修订、附加演示文稿、提交审核和管理固定质量的视频。写入使用幂等键，重放重新核验当前身份对原汇报与固定修订的权限。媒体文件使用原下载入口。
+汇报页通过 `ResolveResource` 打开汇报及固定修订，通过 `builtin:home_report` 工具按来源打开汇报、复核来源、刷新修订、附加演示文稿、提交审核和管理固定质量的视频。写入使用幂等键，重放重新核验当前身份对原汇报与固定修订的权限。媒体文件使用原下载入口。解释包预览通过同一 Tool 的 ResolveExplanationReport 读取固定版本，首次登记时调用 RegisterExplanationReport。登记的同键重放按当前主体重新读取原包的汇报引用。
 
 下述来源快照修订的兼容规则只作用于已登记历史资源；新作品的内容格式、质量与独立审核由正式解释包合同唯一决定。
 

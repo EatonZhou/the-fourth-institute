@@ -1,0 +1,173 @@
+"""Actor-bound native page projections at their Web owner."""
+from management_portal.hatg.contracts import InstructionError
+from management_portal.permission_system.access.portal_access_control import list_users
+from . import web_clients, web_read_caches
+from .views import account_avatars, agent_status_backend, resident_chat_projection, resident_recommendation_backend, resident_sidebar_backend
+from .views.resident_discovery_client import ResidentDiscoveryClient
+
+from .http_principal_backpack import _backpack
+from . import portal_ui_state, user_preferences
+from .web_resources import _resource_reference_payload
+from management_portal.resources import resource_favorites
+
+
+def list_associations(inv):
+    namespace = inv.argument("namespace").strip()
+    return {"namespace": namespace, "items": portal_ui_state.get_portal_ui_state_store().list(inv.caller, namespace)}
+
+
+def put_association(inv):
+    portal_ui_state.require_mutable_namespace(inv.argument("namespace"))
+    return {"association": portal_ui_state.get_portal_ui_state_store().put(inv.caller, **inv.arguments)}
+
+
+def remove_association(inv):
+    portal_ui_state.require_mutable_namespace(inv.argument("namespace"))
+    return {"removed": portal_ui_state.get_portal_ui_state_store().remove(inv.caller, **inv.arguments)}
+
+
+def navigation_pages(inv):
+    from .serve_management_portal import _PORTAL_HTTP_ROUTES
+
+    return {"paths": _PORTAL_HTTP_ROUTES.page_paths()}
+
+
+HANDLERS = {
+    "GetPortalPreferences": lambda inv: {"preferences": user_preferences._portal_user_preferences(inv.caller)},
+    "UpdatePortalPreferences": lambda inv: {"preferences": user_preferences._set_portal_user_preferences(inv.caller, inv.arguments)},
+    "ListUIAssociations": list_associations,
+    "PutUIAssociation": put_association,
+    "RemoveUIAssociation": remove_association,
+    "GetResourceReference": lambda inv: _resource_reference_payload(inv.argument("address"), inv.caller),
+    "ListResourceFavorites": lambda inv: resource_favorites.list_favorites(inv.caller, _resource_reference_payload),
+    "SetResourceFavorite": lambda inv: resource_favorites.set_favorite(inv.caller, reference=_resource_reference_payload, **inv.arguments),
+    "ListNavigationPages": navigation_pages,
+}
+
+
+def display_avatar(inv):
+    kind = inv.argument("kind")
+    target = inv.argument("id")
+    return account_avatars.principal(target) if kind == "principal" else account_avatars.scope(kind, target)
+
+
+def favorite_statuses(inv):
+    from management_portal.resources.principal_favorites import project_favorite_statuses
+
+    return project_favorite_statuses(inv.caller, user_preferences._lineage_favorite_payload(inv.caller),
+                                     lambda selection: user_preferences._set_lineage_favorite(inv.caller, selection, False))
+
+
+def runtime_catalog(inv):
+    resident_id = inv.argument("resident_id")
+    route = web_clients.resident_api.get_resident_runtime_route(resident_id, inv.caller) if resident_id else {}
+    return web_clients.execution_api.runtime_catalog(
+        account_id=route.get("account_id") or inv.argument("account_id", ""),
+        backend=route.get("backend") or inv.argument("backend", ""),
+        include_backends=inv.argument("include_backends", False),
+    )
+
+
+def account_residents(inv):
+    scope = inv.argument("account_scope", "execution")
+    try:
+        return web_clients.resident_api.get_account_resident_summary(
+            inv.argument("account_id"), actor=inv.caller, **({"account_scope": scope} if scope != "execution" else {}))
+    except (KeyError, ValueError) as exc:
+        raise ValueError(str(exc)) from exc
+    except PermissionError:
+        raise
+    except Exception as exc:
+        raise InstructionError("instruction.owner_unavailable", "账户状态暂不可用") from exc
+
+
+def chat_projection(inv):
+    return resident_chat_projection.project_session(
+        web_clients.resident_api.get_resident_session_projection(inv.argument("resident_id"), inv.caller), inv.caller)
+
+
+def submit_correction(inv):
+    return ResidentDiscoveryClient().submit_routing_eval_correction(
+        actor=inv.caller, query=inv.argument("query"), predicted=inv.argument("predicted", []),
+        ground_truth_resident_id=inv.argument("ground_truth_resident_id", ""),
+        ground_truth_action=inv.argument("ground_truth_action", ""), rationale=inv.argument("rationale", ""))
+
+
+
+HANDLERS.update({
+    "GetPortalAvatarSettings": lambda inv: account_avatars.settings(inv.caller),
+    "GetDisplayAvatar": display_avatar,
+    "ListMentionPrincipals": lambda inv: {"items": list_users()},
+    "ListBackpackPrincipals": lambda inv: _backpack().catalog(inv.caller, **inv.arguments),
+    "GetPrincipalBackpack": lambda inv: _backpack().detail(inv.caller, inv.argument("principal")),
+    "GetAgentStatusSummary": lambda inv: web_read_caches._cached_agent_status_summary(inv.caller),
+    "RefreshAgentStatusSummary": lambda inv: agent_status_backend.get_agent_status_summary(inv.caller, force_refresh=True),
+    "GetAgentUsageSummary": lambda inv: agent_status_backend.get_token_usage_summary(inv.caller, force_refresh=inv.argument("refresh", False)),
+    "GetActiveAgentOverview": lambda inv: web_read_caches._cached_active_agents(inv.caller),
+    "GetScheduledTriggerOverview": lambda inv: web_read_caches._cached_scheduled_triggered_status(inv.caller, fresh=inv.argument("fresh", False), refresh=inv.argument("refresh", False)),
+    "GetAccountResidentOverview": account_residents,
+    "GetResidentRuntimeCatalog": runtime_catalog,
+    "GetResidentSidebar": lambda inv: resident_sidebar_backend.cached_snapshot(inv.caller),
+    "GetResidentShortcuts": lambda inv: resident_sidebar_backend.shortcuts(inv.caller),
+    "GetResidentNavigationTarget": lambda inv: web_clients.resident_api.resolve_resident_identity(inv.argument("resident_id"), inv.caller),
+    "GetResidentChatProjection": chat_projection,
+    "GetNavigationFavoriteStatuses": favorite_statuses,
+    "SearchResidentDiscoveries": lambda inv: ResidentDiscoveryClient().search(actor=inv.caller, query=inv.argument("query"), limit=inv.argument("limit", 8), resident_ids=inv.argument("resident_ids")),
+    "StartResidentRecommendation": lambda inv: resident_recommendation_backend.start_recommendation(actor=inv.caller, query=inv.argument("query"), limit=inv.argument("limit", 5), resident_ids=inv.argument("resident_ids"), client=ResidentDiscoveryClient()),
+    "GetLatestResidentRecommendation": lambda inv: resident_recommendation_backend.latest_recommendation(actor=inv.caller),
+    "GetResidentRecommendationResult": lambda inv: resident_recommendation_backend.recommendation_result(actor=inv.caller, **inv.arguments),
+    "SearchRoutingEvalResidents": lambda inv: ResidentDiscoveryClient().search_directory(actor=inv.caller, query=inv.argument("query", ""), limit=inv.argument("limit", 30)),
+    "SubmitRoutingEvalCorrection": submit_correction,
+})
+
+
+def linked_file(inv):
+    from .http_agent_workbench import read_link_file
+    try:
+        return read_link_file(inv.argument("path"), inv.caller, meta_only=inv.argument("meta_only", False))
+    except PermissionError as exc:
+        raise PermissionError("file access denied") from exc
+
+
+def tool_settings(inv):
+    from management_portal.execution.shared import tool_settings as settings
+    return settings.view(inv.context, inv.argument("resident_id"))
+
+
+def watchboard(inv):
+    from management_portal.watchboards import service
+    return service.project(web_clients.resident_api.get_resident_watchboard(inv.argument("resident_id"), inv.caller), inv.caller)
+
+
+def watchboard_action(inv):
+    from management_portal.watchboards import service
+    return service.action(inv.argument("resident_id"), inv.caller, inv.argument("application_id"), inv.argument("operation"), inv.argument("args", {}))
+
+
+def conversation_page(inv):
+    from .web_inbox import _agent_conversation_payload
+    return _agent_conversation_payload(inv.caller, resident_id=inv.argument("resident_id", ""),
+                                      page_token=inv.argument("page_token", ""), page_size=inv.argument("page_size", 50))
+
+
+def daily_news(inv):
+    from . import http_overview as overview
+    edition = inv.argument("edition", overview._DAILY_NEWS_DEFAULT_EDITION)
+    if edition not in overview._DAILY_NEWS_EDITIONS:
+        raise ValueError(f"unknown Daily News edition: {edition}")
+    return overview._daily_news_payload(edition)
+
+
+HANDLERS.update({
+    "GetResidentToolSettings": tool_settings,
+    "ReadLinkedWorkspaceFile": linked_file,
+    "GetResidentRestartOptions": lambda inv: web_clients.resident_api.get_resident_restart_options(inv.argument("resident_id"), inv.caller),
+    "GetResidentWatchboard": watchboard,
+    "RunWatchboardApplicationAction": watchboard_action,
+    "ListResidentForwardTargets": lambda inv: web_clients.resident_api.list_resident_forward_targets(inv.caller, **inv.arguments),
+    "GetLineageDirectory": lambda inv: web_clients.lineage_domain.list_lineages(inv.caller),
+    "GetLineageNodeMessageCounts": lambda inv: web_clients.lineage_domain.get_node_message_counts(inv.argument("lineage_id"), inv.caller),
+    "GetLineageNodeMetadata": lambda inv: web_clients.lineage_domain.get_lineage_node_metadata(inv.argument("lineage_id"), inv.argument("resident_id"), inv.caller),
+    "GetConversationIndexPage": conversation_page,
+    "GetDailyNews": daily_news,
+})

@@ -7,7 +7,7 @@
   // and context actions, the Workbench it mounts, the file preview panel and
   // the file finder popover; renderWorkspace draws the active tab into it.
   const DEPENDENCIES = Object.freeze([
-    "applyRenderedFilters", "elements", "esc", "getJson", "readRepo", "writeRepo", "postJson", "markdown", "objectOf", "projectIds", "renderBranchesView",
+    "applyRenderedFilters", "elements", "esc", "runInstruction", "readRepo", "writeRepo", "writeInstruction", "markdown", "objectOf", "projectIds", "renderBranchesView",
     "renderChangesView", "renderCodeView", "renderCommitsView", "renderRepoBoard", "renderSettingsView",
     "scheduleRepositoryStatistics", "showToast", "state", "statusSummary", "uiIcon", "updateModeControls",
   ]);
@@ -16,7 +16,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalRepoWorkspaceShell is missing: ${missing.join(", ")}`);
     const {
-      applyRenderedFilters, elements, esc, getJson, postJson, readRepo, writeRepo, markdown, objectOf, projectIds, renderBranchesView,
+      applyRenderedFilters, elements, esc, runInstruction, writeInstruction, readRepo, writeRepo, markdown, objectOf, projectIds, renderBranchesView,
       renderChangesView, renderCodeView, renderCommitsView, renderRepoBoard, renderSettingsView,
       scheduleRepositoryStatistics, showToast, state, statusSummary, uiIcon, updateModeControls,
     } = dependencies;
@@ -185,7 +185,7 @@
         const developmentRepoId = state.selectedId;
         window.PortalRepoDevelopment.mount({
           root: elements.workspace.querySelector("[data-repo-development]"),
-          repoId: state.selectedId, overview: state.overview, api: { get: getJson, post: postJson }, readRepo, writeRepo,
+          repoId: state.selectedId, overview: state.overview, runInstruction, writeInstruction, readRepo, writeRepo,
           renderMarkdown: (content, path) => window.MD.render(content, { basePath: path, repoId: developmentRepoId }),
           onError: error => showToast(error.message || error, "error"),
           onOpenChanges: () => elements.workspace.querySelector('[data-repo-tab="changes"]')?.click(),

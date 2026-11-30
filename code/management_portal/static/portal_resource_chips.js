@@ -553,10 +553,8 @@
       throw cached.error;
     }
     if (cached?.promise) return cached.promise;
-    const promise = window.PortalAPI.get(
-      `/api/resources/reference?address=${encodeURIComponent(clean)}`,
-    ).catch(error => {
-      error.retryable = error?.data?.retryable === true;
+    const promise = window.PortalInstructionClient.execute("GetResourceReference", { address: clean }).catch(error => {
+      error.retryable = error?.body?.error?.retryable === true;
       throw error;
     });
     referenceCache.set(clean, {

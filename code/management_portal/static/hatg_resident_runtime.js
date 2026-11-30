@@ -3,7 +3,7 @@ export const PortalHatgResidentRuntime = (() => {
   // the card status it gives, re-reading the Lineage when it changes elsewhere,
   // checking the running state, and sending a prompt to or stopping a Resident.
   const DEPENDENCIES = Object.freeze([
-    "apiGet", "applyLineageEventProjection", "applyNodeMessageCounts", "commitLineage",
+    "applyLineageEventProjection", "applyNodeMessageCounts", "commitLineage",
     "currentHatgComponentOptions", "currentPanelActive", "effectiveNodeStatus", "nodeById",
     "nodeExecutionGate", "nodeIntakeState", "nodeResidentId", "nodeWorkPresentation",
     "renderControls", "renderGraph", "renderGraphRuntimePresentation", "renderLineageSurface",
@@ -21,7 +21,7 @@ export const PortalHatgResidentRuntime = (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalHatgResidentRuntime is missing: ${missing.join(", ")}`);
     const {
-      apiGet, applyLineageEventProjection, applyNodeMessageCounts, commitLineage,
+      applyLineageEventProjection, applyNodeMessageCounts, commitLineage,
       currentHatgComponentOptions, currentPanelActive, effectiveNodeStatus, nodeById,
       nodeExecutionGate, nodeIntakeState, nodeResidentId, nodeWorkPresentation, renderControls,
       renderGraph, renderGraphRuntimePresentation, renderLineageSurface, runningLineageNodes,
@@ -214,7 +214,7 @@ export const PortalHatgResidentRuntime = (() => {
       const countsCoordinator = window.PortalRefreshCoordinator.create({
         key: () => String(state.lineage?.lineage_id || ""),
         interval: 30000,
-        fetch: ({ key }) => apiGet(`/lineage/api/node-message-counts?id=${encodeURIComponent(key)}`),
+        fetch: ({ key }) => window.PortalInstructionClient.execute("GetLineageNodeMessageCounts", { lineage_id: key }),
         apply: payload => applyNodeMessageCounts(payload),
         subscribe: window.PortalRefreshCoordinator.portalSubscription({
           domains: ["lineage", "resident"],

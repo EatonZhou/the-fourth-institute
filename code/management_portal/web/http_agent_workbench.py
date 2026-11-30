@@ -42,6 +42,23 @@ _INVALID = (ValueError, 400, None)
 _MISSING = (KeyError, 404, None)
 
 
+def read_link_file(raw_path, actor, *, meta_only):
+    result = web_clients.workspace_api.get_workspace_link_file(raw_path, actor, meta_only=meta_only, allow_outside_roots=False)
+    if not meta_only and str(result.get('kind') or '') == 'markdown' and (str(result.get('access_source') or '') != 'shared'):
+        try:
+            item = knowledge_backend.item_metadata_for_path(str(result.get('path') or ''))
+            kb_id = str(item.get('kb_id') or '')
+            result['knowledge_item'] = {'kb_id': kb_id, 'title': str(item.get('title') or ''), 'project': str(item.get('project') or ''), 'type': str(item.get('type') or '')}
+            if item.get('title'):
+                result['title'] = str(item.get('title') or '')
+        except (KeyError, ValueError):  # a Markdown file that is no knowledge item
+            pass
+        except Exception:  # the file is still served, without its knowledge metadata
+            LOGGER.warning('Knowledge metadata of linked Markdown file %s unreadable',
+                           result.get('path'), exc_info=True)
+    return result
+
+
 class AgentWorkbenchHttp:
     def post_route(self, operation, *, file_save=False, attachment=None):
         """Bind a POST operation to its body contract at route registration."""
@@ -228,19 +245,7 @@ class AgentWorkbenchHttp:
         if not raw_path:
             return http_responses._serve_json(request, 400, {'error': 'path required'})
         try:
-            result = web_clients.workspace_api.get_workspace_link_file(raw_path, actor, meta_only=meta_only, allow_outside_roots=False)
-            if not meta_only and str(result.get('kind') or '') == 'markdown' and (str(result.get('access_source') or '') != 'shared'):
-                try:
-                    item = knowledge_backend.item_metadata_for_path(str(result.get('path') or ''))
-                    kb_id = str(item.get('kb_id') or '')
-                    result['knowledge_item'] = {'kb_id': kb_id, 'title': str(item.get('title') or ''), 'project': str(item.get('project') or ''), 'type': str(item.get('type') or '')}
-                    if item.get('title'):
-                        result['title'] = str(item.get('title') or '')
-                except (KeyError, ValueError):  # a Markdown file that is no knowledge item
-                    pass
-                except Exception:  # the file is still served, without its knowledge metadata
-                    LOGGER.warning('Knowledge metadata of linked Markdown file %s unreadable',
-                                   result.get('path'), exc_info=True)
+            result = read_link_file(raw_path, actor, meta_only=meta_only)
         except PermissionError:
             return http_responses._serve_link_file_permission_denied(request)
         except FileNotFoundError as exc:

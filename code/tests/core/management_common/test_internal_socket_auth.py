@@ -226,3 +226,14 @@ def test_instruction_dispatch_never_trusts_an_unverified_caller(owner):
     replies=[]
     socket_rpc.serve(params,'test',replies.append,owner=owner)
     assert replies[-1]['error']['code'] == 'instruction.forbidden'
+
+
+def test_signed_rpc_identity_cannot_supply_browser_session(receiving_socket):
+    """各 owner 的有签名服务请求仍需遵守仅限浏览器会话的准入。"""
+    owner, verifier, seen, send = receiving_socket
+    params = {"call": {"instruction": "GetPrincipalBackpack", "arguments": {"principal": "alice"}},
+              "context": {"caller": "alice", "entry": "web"}}
+    auth = sign_rpc_auth(verifier.key, socket_rpc.METHOD, params, actor="alice")
+    response = send(params, auth)
+    assert response["error"]["code"] == "instruction.forbidden"
+    assert not seen

@@ -22,13 +22,11 @@ export async function mount(container) {
   const busy = record => ["queued", "running"].includes(record?.status);
 
   async function request(body) {
-    const response = await fetch("/api/admin/instances", {
-      method: body ? "POST" : "GET", credentials: "same-origin", signal: controller.signal,
-      ...(body ? {headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {})
-    });
-    const value = await response.json();
-    if (!response.ok) throw Object.assign(new Error(value.error || t("实例操作失败")), {status: response.status});
-    return value;
+    const result = await window.PortalInstructionClient.execute(
+      body ? "SubmitPortalInstanceAction" : "ListPortalInstances", body || {},
+      {signal: controller.signal, timeoutMs: 0},
+    );
+    return result.administration;
   }
   const element = (tag, text, parent) => {
     const node = document.createElement(tag);

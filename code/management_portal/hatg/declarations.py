@@ -281,6 +281,7 @@ class InstructionDeclaration:
     discovery_group: str = "general"
     surface: str = "instruction"
     tool: str = ""
+    page_access: str = ""  # Admission required by a native page owner.
     # Derived once: validation, fingerprints and permission requests read these on every call.
     _parameter_map: dict = field(init=False, repr=False, compare=False, default_factory=dict)
     _replay_fields: tuple = field(init=False, repr=False, compare=False, default=())
@@ -291,6 +292,8 @@ class InstructionDeclaration:
         return self._elements
 
     def __post_init__(self) -> None:
+        if self.page_access not in {"", "principal", "session"}:
+            raise ValueError(f"Unknown page access requirement: {self.page_access}")
         object.__setattr__(self, "_parameter_map", {param.name: param for param in self.parameters})
         object.__setattr__(self, "_replay_fields", tuple(param.name for param in self.result if param.replay))
         object.__setattr__(self, "_elements", decision_elements(self.name, self.decides))
@@ -477,3 +480,9 @@ def merge(*groups: tuple[InstructionDeclaration, ...]) -> dict[str, InstructionD
                 raise RuntimeError(f"指令 {declaration.name} 被声明了两次")
             catalog[declaration.name] = declaration
     return catalog
+
+
+def page_view(name, description, parameters, result, *, owner="web", category="user", write=False, session=False):
+    return InstructionDeclaration(name=name, owner=owner, category=category, description=description,
+                                  parameters=parameters, result=result, decides=FIXED, mutates=write,
+                                  page_access="session" if session else "principal", discovery_group="application")

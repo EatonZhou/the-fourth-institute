@@ -12,6 +12,12 @@ if TYPE_CHECKING:
     from .hatg.kernel import InstructionKernel
 
 
+def _authorize_page_principal(identity: Mapping[str, Any]) -> str:
+    from .web.page_api_auth import authorize
+
+    return authorize(identity)
+
+
 def _authorize_instruction(
     declaration: InstructionDeclaration, arguments: Mapping[str, Any],
     context: InstructionContext, *, instruction_id: str = "",
@@ -66,6 +72,7 @@ def _native_providers() -> tuple[str, ...]:
 
 def install() -> None:
     install_entry_ports(EntryPorts(
+        authorize_page_principal=_authorize_page_principal,
         authorize_instruction=_authorize_instruction,
         instruction_requirement=_instruction_requirement,
         retry_projections=_retry_projections,

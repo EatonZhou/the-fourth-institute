@@ -8,7 +8,7 @@
   // search scope, the descriptions generated for cards and the automation
   // statuses of dirty checkouts. A reply to a superseded query is dropped.
   const DEPENDENCIES = Object.freeze([
-    "elements", "readRepo", "writeRepo", "getJson", "loadWorkspace", "postJson", "queryState", "renderProjectOptions",
+    "elements", "readRepo", "writeRepo", "runInstruction", "loadWorkspace", "queryState", "renderProjectOptions",
     "renderRepoBoard", "renderWorkspace", "repoStateHtml", "resourceServiceRecovery", "showToast", "state",
     "updateAutomationControls", "updateModeControls", "writeQuery",
   ]);
@@ -17,7 +17,7 @@
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalRepoWorkspaceCatalog is missing: ${missing.join(", ")}`);
     const {
-      elements, readRepo, writeRepo, getJson, loadWorkspace, postJson, queryState, renderProjectOptions, renderRepoBoard,
+      elements, readRepo, writeRepo, runInstruction, loadWorkspace, queryState, renderProjectOptions, renderRepoBoard,
       renderWorkspace, repoStateHtml, resourceServiceRecovery, showToast, state, updateAutomationControls,
       updateModeControls, writeQuery,
     } = dependencies;
@@ -37,15 +37,10 @@
       const recordsById = new Map();
       let offset = 0;
       while (true) {
-        const params = new URLSearchParams({
-          resource_type: "repo",
-          include_attributes: "1",
-          limit: String(REPO_QUERY_LIMIT),
-          offset: String(offset),
-        });
-        if (q) params.set("q", q);
-        if (project) params.set("project", project);
-        const payload = await getJson(`/api/resource-index/query?${params}`, {signal});
+        const filters = { resource_types: ["repo"], include_attributes: true, limit: REPO_QUERY_LIMIT, offset };
+        if (q) filters.q = q;
+        if (project) filters.projects = [project];
+        const payload = await runInstruction("QueryResourceCatalog", filters, { signal });
         const page = Array.isArray(payload.resources) ? payload.resources : [];
         const previousSize = recordsById.size;
         page.forEach(record => {
@@ -75,16 +70,8 @@
           idId: "repoSemanticSearchId",
         },
         projectionScope: "repo",
-        client: { get: getJson, post: postJson },
+        operations: window.PortalSemanticSearch.catalogOperations("repo", runInstruction),
         initialActiveId: queryState().semantic,
-        urls: {
-          list: "/api/resource-semantic-searches?resource_scope=repo",
-          start: "/api/resource-semantic-search/start",
-          refresh: "/api/resource-semantic-search/refresh",
-          delete: "/api/resource-semantic-search/delete",
-        },
-        startPayload: () => ({ resource_scope: "repo" }),
-        actionPayload: () => ({ resource_scope: "repo" }),
         onStart: () => {
           elements.query.value = "";
           state.mode = "board";

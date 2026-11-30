@@ -33,10 +33,8 @@ export async function mount(root, {view, signal} = {}) {
   platformLabel.append(platform); form.append(platformLabel);
   const submit = node('button','保存配置'); submit.type='submit'; form.append(submit);
   section.append(form, status, node('h2','已保存配置'), list);
-  const call = (operation,args={}) => window.PortalAPI.post('/api/workbenches/release',
-    {panel:'packaging',operation,arguments:args}, {signal:lifetime.signal});
   const refresh = async () => {
-    const result = await call('configs.list');
+    const result = await window.PortalInstructionClient.execute('ListReleaseConfigurations', {}, {signal: lifetime.signal});
     if(lifetime.signal.aborted) return;
     list.replaceChildren(...result.configs.map(config => node('li',config.name)));
     if(!result.configs.length) list.append(node('li','尚无发行配置'));
@@ -44,10 +42,10 @@ export async function mount(root, {view, signal} = {}) {
   form.addEventListener('submit', async event => {
     event.preventDefault(); submit.disabled=true;
     try {
-      await call('configs.save', {name:fields.name.value.trim(), snapshot:{
+      await window.PortalInstructionClient.execute('SaveReleaseConfiguration', {name:fields.name.value.trim(), snapshot:{
         version:fields.version.value.trim(), source:fields.source.value.trim(), destination:fields.destination.value.trim(),
         target_platforms:[platform.value], projects:[], lineages:[], projections:[], resource_types:[],
-        feature_states:{}, permission_selection:{enabled:true}}});
+        feature_states:{}, permission_selection:{enabled:true}}}, {signal: lifetime.signal, idempotencyKey: globalThis.PortalUIPrimitives.randomUUID()});
       await refresh(); status.textContent='配置已保存。';
     } catch(error) {if(!lifetime.signal.aborted) status.textContent=error.message;}
     finally {submit.disabled=false;}

@@ -109,6 +109,24 @@ def _get_page_api_actor(handler: SimpleHTTPRequestHandler) -> str | None:
     return page_api_auth.authorize(auth) if auth else None
 
 
+def verify_page_admission(handler, caller, entry, call, required):
+    from management_portal.hatg.contracts import InstructionError
+    from management_portal.hatg.page_admission import PageAdmission
+
+    try:
+        if entry == "web" and _get_session_username(handler) == caller:
+            return PageAdmission(call, caller, entry, "session")
+        if required == "principal":
+            auth = _get_agent_api_auth(handler)
+            if auth and page_api_auth.authorize(auth) == caller:
+                return PageAdmission(call, caller, entry, "principal", str(auth.get("lineage_id") or ""))
+    except PermissionError as exc:
+        raise InstructionError("instruction.forbidden", str(exc)) from exc
+    except Exception as exc:
+        raise InstructionError("instruction.owner_unavailable", "Page identity verification unavailable") from exc
+    raise InstructionError("instruction.forbidden", "需要经过验证的页面身份")
+
+
 def _get_request_actor(handler: SimpleHTTPRequestHandler) -> str | None:
     """The principal already checked by this request's page entry."""
     return getattr(handler, "_portal_authenticated_actor", None) or _get_session_username(handler)

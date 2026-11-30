@@ -14,7 +14,7 @@
     "elements", "filterCommitCode", "filterCommitFiles", "hideAutomationOverlay", "invalidateRevisionViews",
     "jumpToFileLine", "loadChangeDiff", "loadCommitList", "loadRepos", "loadWorkspace",
     "moveFileFinderSelection", "openBranchDialog", "openCommit", "openDirectory", "openEditor", "openFile",
-    "openFileBlame", "openFileHistory", "openRegisterModal", "openRepoWorkspace", "postJson", "queryState",
+    "openFileBlame", "openFileHistory", "openRegisterModal", "openRepoWorkspace", "writeInstruction", "queryState",
     "refreshOverview", "registerRepo", "renderAutomationDialog", "renderRepoBoard", "renderWorkspace",
     "saveEditor", "savePushPolicy", "saveRemote", "saveSshKey", "searchFiles", "selectTab", "setEditorMode",
     "setFilterOpen", "showToast", "startAllRepoAutomation", "startRepoAutomation", "state", "submitCommit",
@@ -32,7 +32,7 @@
       filterCommitFiles, hideAutomationOverlay, invalidateRevisionViews, jumpToFileLine, loadChangeDiff,
       loadCommitList, loadRepos, loadWorkspace, moveFileFinderSelection, openBranchDialog, openCommit,
       openDirectory, openEditor, openFile, openFileBlame, openFileHistory, openRegisterModal,
-      openRepoWorkspace, postJson, queryState, refreshOverview, registerRepo, renderAutomationDialog,
+      openRepoWorkspace, writeInstruction, queryState, refreshOverview, registerRepo, renderAutomationDialog,
       renderRepoBoard, renderWorkspace, saveEditor, savePushPolicy, saveRemote, saveSshKey, searchFiles,
       selectTab, setEditorMode, setFilterOpen, showToast, startAllRepoAutomation, startRepoAutomation, state,
       submitCommit, submitGitCredential, switchBranch, switchRepoMode, syncRegisterPlacement, syncRepo,
@@ -370,7 +370,7 @@
     elements.reload.addEventListener("click", async () => {
       elements.reload.disabled = true;
       try {
-        await postJson("/api/resource-index/refresh", {
+        await writeInstruction("RefreshResourceIndex", {
           adapters: ["resource_registry"],
           wait: true,
           timeout: 45,

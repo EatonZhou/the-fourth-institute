@@ -37,6 +37,16 @@
     }
     return sharedSources.get(name);
   }
+  async function execute(name, args, options) {
+    try {
+      return await window.PortalInstructionClient.execute(name, args, options);
+    } catch (error) {
+      if (typeof error.details?.reason === "string" && error.details.reason.startsWith("projection.")) {
+        error.code = error.details.reason;
+      }
+      throw error;
+    }
+  }
   const request = (...args) => PortalProjections.request(...args);
   function failure(error) {
     const value = { error: error.message, code: error.code || "projection.request_failed" };
@@ -124,7 +134,7 @@
   const displayObject = object => ({ ...object, status: statuses[object.status], source: object.source || "缺少依据" });
   const fail = (code, message) => Object.assign(new Error(message), { code: `projection.${code}` });
   async function feedbackPresentation(record, object, payload) {
-    const target = await request("facade", { id: record.app.workbench_id, preview: record.preview, panel: record.panelId });
+    const target = await execute("GetWorkbenchFacade", { workbench_id: record.app.workbench_id, preview: record.preview, panel: record.panelId });
     const resolve = address => request("resource", { id: record.app.workbench_id, operation: "resolve", arguments: { address } });
     const [recipient, subject] = await Promise.all([
       resolve(target.resident_id), payload.subject ? null : resolve(object.ref),
@@ -194,7 +204,7 @@
     for (let offset = 0; offset < Math.max(1, unique.length); offset += OBSERVE_BATCH_SIZE) {
       if (!isCurrent()) throw fail("cancelled", "观察请求已失效");
       const batch = unique.slice(offset, offset + OBSERVE_BATCH_SIZE);
-      const result = await request("observe", { id: record.app.workbench_id, preview: record.preview, refs: batch });
+      const result = await execute("ObserveWorkbenchReferences", { workbench_id: record.app.workbench_id, preview: record.preview, refs: batch });
       if (!isCurrent()) throw fail("cancelled", "观察请求已失效");
       if (!Array.isArray(result.references) || result.references.length !== batch.length
         || result.references.some((item, index) => item.ref !== batch[index])) throw fail("references", "观察响应未包含完整引用");
@@ -427,7 +437,7 @@
     let content, disposed = false, visible = false;
     const mountAbort = new AbortController();
     const ready = (async () => {
-      const current = app || await request(`detail?id=${encodeURIComponent(projectionId)}&published=true`);
+      const current = app || await execute("GetWorkbenchDefinition", {workbench_id: projectionId, published: true});
       if (disposed) return;
       title.textContent = regionTitle || current.title;
       const packageEntry = source?.startsWith("package:") ? source.slice(8).trim() : null;
@@ -461,7 +471,7 @@
   });
   function pageController(app, options) {
     const objects = new Map();
-    const readObject = value => request("object", { id: app.workbench_id, preview: !!options.preview, object: value });
+    const readObject = value => execute("ResolveWorkbenchObject", { workbench_id: app.workbench_id, preview: !!options.preview, object: value });
     const rememberObject = object => {
       if (objects.has(object.ref) && objects.get(object.ref).status !== object.status) throw fail("status_conflict", "同一对象在各功能区的状态必须一致");
       objects.set(object.ref, object);
@@ -487,7 +497,7 @@
         if (app.release_scope === "packaging" && panelId === "packaging" && !workbench?.getPanel(id)) {
           // A release-only entry does not preload ordinary conversation data.
           // Explicit navigation still uses the existing facade authorization.
-          return request("facade", { id: app.workbench_id, panel: panelId }).then(target => {
+          return execute("GetWorkbenchFacade", { workbench_id: app.workbench_id, panel: panelId }).then(target => {
             if (!/^resident_[a-zA-Z0-9]+$/.test(target.resident_id || "")) throw fail("resident_unbound", "发布团队绑定不可用");
             return window.PortalNav.openPage(`/lineage?resident=${encodeURIComponent(target.resident_id)}`);
           });
@@ -547,11 +557,11 @@
       },
       async context(submittedTarget, panelId = "") {
         feedbackGuard?.();
-        const target = await request("facade", { id: app.workbench_id, preview: !!options.preview, panel: panelId });
+        const target = await execute("GetWorkbenchFacade", { workbench_id: app.workbench_id, preview: !!options.preview, panel: panelId });
         feedbackGuard?.();
         if (submittedTarget?.resident_id !== target.resident_id || submittedTarget?.lineage_id !== target.lineage_id) throw fail("resident_unbound", "门面绑定已变化，请重新打开工作台");
         if (panelId) {
-          const state = await request(`state?id=${encodeURIComponent(app.workbench_id)}&panel=${encodeURIComponent(panelId)}`);
+          const state = await execute("GetWorkbenchPanelState", {workbench_id: app.workbench_id, panel: panelId});
           return { context_text: JSON.stringify({ workbench_id: app.workbench_id, panel: panelId, saved_state: state }) };
         }
         const object = feedbackContext?.object || api.current();
@@ -569,7 +579,7 @@
         if (feedbackContext) throw fail("feedback_busy", "正在发送上一条反馈");
         await api.object(object);
         guard();
-        await request("facade", { id: app.workbench_id, preview: !!options.preview, panel: record.panelId });
+        await execute("GetWorkbenchFacade", { workbench_id: app.workbench_id, preview: !!options.preview, panel: record.panelId });
         guard();
         const chat = owner(chatId(record.panelId))?.getPanel(chatId(record.panelId));
         if (!chat) throw fail("resident_unbound", "工作台没有门面对话");
@@ -585,7 +595,7 @@
     return api;
   }
   async function readFacade(id, preview = false) {
-    try { return { target: await request("facade", { id, preview }) }; }
+    try { return { target: await execute("GetWorkbenchFacade", { workbench_id: id, preview }) }; }
     catch (error) { return { error }; }
   }
   async function open(root, id, options = {}) {
@@ -598,7 +608,7 @@
       checkActive();
       // The revision declares whether a conversation exists. Do not preload a
       // stale facade for a page which has intentionally removed its Chat.
-      const app = await request(`detail?id=${encodeURIComponent(id)}&published=true${options.region === "packaging" ? "&panel=packaging" : ""}`);
+      const app = await execute("GetWorkbenchDefinition", {workbench_id: id, published: true, panel: options.region === "packaging" ? "packaging" : ""});
       checkActive();
       if (app.builtin && !app.manifest && !app.html) return { app, destroy() {} };
       const facade = (!options.region && app.manifest?.chat ? readFacade(id) : Promise.resolve(null)).then(result => {
@@ -666,7 +676,7 @@
     const regionChats = await Promise.all(regions.filter(item => item.chat).map(async item => {
       const panelId = `chat-${item.id}`;
       try {
-        const target = await request("facade", { id: app.workbench_id, preview: !!options.preview, panel: item.id });
+        const target = await execute("GetWorkbenchFacade", { workbench_id: app.workbench_id, preview: !!options.preview, panel: item.id });
         const binding = app.bindings[item.chat.binding];
         if (target.resident_id !== binding?.residents?.facade || target.lineage_id !== binding?.lineage_id) throw fail("resident_unbound", "分栏门面绑定已变化，请刷新");
         return { id: panelId, type: "chat", title: `${item.title} · ${window.PortalI18n.t("团队对话")}`, closable: false,
@@ -895,14 +905,14 @@
         if (Object.hasOwn(payload, "value")) {
           record.stateWrites = (record.stateWrites || 0) + 1;
           try {
-            reply.result = await request("state", { id: app.workbench_id, panel: record.page ? record.panelId : "", value: payload.value });
+            reply.result = await execute("SaveWorkbenchPanelState", {workbench_id: app.workbench_id, panel: record.page ? record.panelId : "", value: payload.value}, {idempotencyKey: globalThis.PortalUIPrimitives.randomUUID()});
             record.stateSaveFailed = false;
           } catch (error) { record.stateSaveFailed = true; throw error; }
           finally { record.stateWrites--; }
-        } else reply.result = await request(`state?id=${encodeURIComponent(app.workbench_id)}&panel=${encodeURIComponent(record.page ? record.panelId : "")}`);
+        } else reply.result = await execute("GetWorkbenchPanelState", {workbench_id: app.workbench_id, panel: record.page ? record.panelId : ""});
       }
       else if (message.method === "resource") reply.result = await request("resource", { id: app.workbench_id, operation: payload.operation, arguments: payload.arguments });
-      else if (message.method === "directories") reply.result = await request("directories", { id: app.workbench_id, arguments: payload.arguments });
+      else if (message.method === "directories") reply.result = await execute("BrowseWorkbenchDirectories", {...payload.arguments, workbench_id: app.workbench_id});
       else if (message.method === "release") {
         // A bounded business service, never an arbitrary URL/ISA proxy. The
         // service owns authorization and the config/run idempotency ledger.

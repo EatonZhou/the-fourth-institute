@@ -27,7 +27,7 @@ from management_common.operation.identity import operation_identity_scope
 from management_common.principal.principal_core import OperationIdentity
 from management_common.projection_receipts import CommittedProjectionError, collect_projection_failures
 
-from . import slow_call_profile
+from . import page_admission, slow_call_profile
 from .authorization_contract import Unresolved
 from .catalog import declaration as declaration_for, instruction_catalog
 from .contracts import (
@@ -345,6 +345,7 @@ class InstructionKernel:
             instruction_id = new_instruction_id(self.owner)
         try:
             declaration = self._resolve(call, streaming=False)
+            page_admission.require(declaration, call, context)
         except Exception as exc:
             return failed_result(instruction_id, call.instruction, normalize_error(exc))
         invocation = Invocation(declaration, call, context, instruction_id)
@@ -667,6 +668,7 @@ class InstructionKernel:
         # Observe its setup without wrapping iteration or retaining its frames.
         with slow_call_profile.track(self.owner, call.instruction, scope="stream_setup"):
             declaration = self._resolve(call, streaming=True)
+            page_admission.require(declaration, call, context)
             instruction_id = new_instruction_id(self.owner)
             self._authorize_call(declaration, call, context, instruction_id=instruction_id)
             invocation = Invocation(declaration, call, context, instruction_id)

@@ -2,7 +2,6 @@
 window.PortalResourceFavorites ??= (() => {
   "use strict";
 
-  const endpoint = "/api/resources/favorites";
   const knowledgeTypes = new Set(window.PortalResourceRoutes.routes
     .filter(route => route.detail_kind === "knowledge").map(route => route.resource_type));
   const isKnowledge = address => knowledgeTypes.has(window.PortalResourceChips.resourceTypeFromAddress(address));
@@ -39,7 +38,7 @@ window.PortalResourceFavorites ??= (() => {
   async function refresh() {
     if (loading) return loading;
     const current = ++revision;
-    loading = window.PortalAPI.get(endpoint).then(payload => {
+    loading = window.PortalInstructionClient.execute("ListResourceFavorites").then(payload => {
       if (current !== revision) return;
       items = payload.items || []; loaded = true; error = "";
     }).catch(failure => {
@@ -57,7 +56,7 @@ window.PortalResourceFavorites ??= (() => {
     pending.add(address); syncButtons();
     const owner = identity;
     try {
-      const result = await window.PortalAPI.post(endpoint, { address, favorite });
+      const result = await window.PortalInstructionClient.execute("SetResourceFavorite", { address, favorite }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
       if (owner !== identity) return;
       // Invalidate earlier list reads; only server-committed state is shown.
       revision++; loading = null;
@@ -102,7 +101,7 @@ window.PortalResourceFavorites ??= (() => {
 
   async function open(address) {
     const owner = identity;
-    const reference = await window.PortalAPI.get(`/api/resources/reference?${new URLSearchParams({ address })}`);
+    const reference = await window.PortalInstructionClient.execute("GetResourceReference", { address });
     if (owner !== identity) return;
     if (window.PortalResourceChips?.resourceSupportsPreview(address)
       && await window.PortalPreview?.request({ resourceAddress: address, title: reference.title, source: "resource", mode: "new-tab" })) return;

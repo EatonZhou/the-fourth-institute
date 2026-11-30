@@ -21,7 +21,12 @@ def _operation(name, description, args, result, *, mutates=False):
 MEDIA = (R("media", "any", "固定修订与档位的状态；尚无记录时为 null。"),)
 NEW_REVISION = (R("revision", "integer", replay=True), R("reference", "object", "新修订的引用"))
 
+PACKAGE = (R("address", max_length=2048), R("sha256", max_length=64))
+REFERENCE = (R("reference", "object", "固定版本的汇报引用"),)
+
 DECLARATIONS = (
+    _operation("ResolveExplanationReport", "解析固定解释包对应的可读汇报版本。", PACKAGE, REFERENCE),
+    _operation("RegisterExplanationReport", "为固定解释包登记汇报并返回版本引用。", PACKAGE, REFERENCE, mutates=True),
     _operation("GetReportByOrigin", "按调用者的既有来源绑定打开固定汇报。", (R("origin_key", max_length=200),),
                (R("report", "object"),)),
     _operation("ValidateReportSources", "复核固定版本的来源访问与变化。", (REPORT, REVISION), (R("validation", "object"),)),

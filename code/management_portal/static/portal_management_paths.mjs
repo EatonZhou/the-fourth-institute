@@ -52,9 +52,7 @@ export default (function () {
 
     async function measure(name, cell) {
       try {
-        const response = await fetch(`/api/admin/paths/usage?name=${encodeURIComponent(name)}`, {credentials: "same-origin"});
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || t("无法计算占用大小"));
+        const {administration: result} = await window.PortalInstructionClient.execute("MeasurePortalDataDirectory", {name}, {timeoutMs: 0});
         cell.textContent = `${t("占用")} ${formatBytes(result.size)}`;
       } catch (error) {
         cell.textContent = error.message;
@@ -91,9 +89,7 @@ export default (function () {
       if (read) return;
       read = true;
       try {
-        const response = await fetch("/api/admin/paths", {credentials: "same-origin"});
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || t("无法读取数据目录"));
+        const {administration: result} = await window.PortalInstructionClient.execute("GetPortalDataDirectories", {}, {timeoutMs: 0});
         rootLine.replaceChildren();
         element("span", `${t("实例根目录")}：`, rootLine);
         element("code", result.root.path, rootLine);
@@ -121,9 +117,7 @@ export default (function () {
     async function follow() {
       if (panelState.destroyed) return;
       try {
-        const response = await fetch("/api/admin/paths/operation", {credentials: "same-origin"});
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error);
+        const {administration: result} = await window.PortalInstructionClient.execute("GetPortalInstanceOperation", {}, {timeoutMs: 0});
         if (showOperation(result.operation)) {
           setTimeout(follow, 2000);
           return;
@@ -144,12 +138,9 @@ export default (function () {
       list.querySelectorAll("button").forEach(button => { button.disabled = true; });
       status.textContent = t("正在启动独立的移动任务…");
       try {
-        const response = await fetch("/api/admin/paths", {
-          method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({area: item.name, target}),
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || t("无法启动区域移动"));
+        const {administration: result} = await window.PortalInstructionClient.execute(
+          "SubmitPortalDataAreaMove", {area: item.name, target}, {timeoutMs: 0},
+        );
         showOperation(result.operation);
         setTimeout(follow, 2000);
       } catch (error) {
@@ -162,9 +153,8 @@ export default (function () {
     // A move started earlier, from this page or another, is still followed.
     void (async () => {
       try {
-        const response = await fetch("/api/admin/paths/operation", {credentials: "same-origin"});
-        const result = await response.json();
-        const record = response.ok ? result.operation : null;
+        const {administration} = await window.PortalInstructionClient.execute("GetPortalInstanceOperation", {}, {timeoutMs: 0});
+        const record = administration.operation;
         if (["queued", "running"].includes(record?.status) && showOperation(record)) {
           moving = true;
           setTimeout(follow, 2000);

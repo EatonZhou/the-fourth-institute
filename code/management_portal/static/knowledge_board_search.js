@@ -24,15 +24,8 @@ async function resolveExactKnowledgeQuery(value) {
   state.exactQuery.status = "loading";
   renderAll();
   try {
-    const result = await knowledgeApi.requestResult(
-      `/knowledge/api/item?kb_id=${encodeURIComponent(query)}`,
-      { cache: "no-store", detectLoginRedirect: false },
-    );
+    const item = await window.PortalInstructionClient.execute("GetKnowledgeItem", { kb_id: query });
     if (seq !== state.exactQuery.seq) return;
-    if (!result.response.ok) {
-      throw new Error(result.response.status === 404 ? "未找到这个 Resource ID" : `查询失败（HTTP ${result.response.status}）`);
-    }
-    const item = knowledgeApi.requireJson(result);
     if (!item?.kb_id) throw new Error("服务返回了无效的知识条目");
     if (state.deletedKnowledgeIds.has(item.kb_id)) return;
     const existing = (state.raw?.items || []).filter(entry => entry.kb_id !== item.kb_id);
@@ -42,7 +35,7 @@ async function resolveExactKnowledgeQuery(value) {
     renderAll();
   } catch (error) {
     if (seq !== state.exactQuery.seq) return;
-    state.exactQuery = { seq, id: query, status: "error", error: error.message || String(error) };
+    state.exactQuery = { seq, id: query, status: "error", error: error.status === 404 ? "未找到这个 Resource ID" : error.message || String(error) };
     renderAll();
   }
 }
@@ -54,27 +47,14 @@ function activeSemanticSearchHasResults() {
 
 function initSemanticSearch() {
   if (state.semanticSearch) return state.semanticSearch;
-  const client = {
-    get: path => knowledgeApi.request(path, { cache: "no-store" }),
-    post: (path, body) => knowledgeApi.request(path, {
-      method: "POST",
-      body: JSON.stringify(body || {}),
-    }),
-  };
   state.semanticSearch = window.PortalSemanticSearch.create({
     input: el.q,
     button: el.semanticBtn,
     panel: el.semanticPanel,
     identity: el.semanticIdentity,
-    client,
+    operations: window.PortalSemanticSearch.catalogOperations("knowledge"),
     initialActiveId: state.activeSemanticSearchId,
     projectionScope: "knowledge",
-    urls: {
-      list: "/knowledge/api/semantic-searches",
-      start: "/knowledge/api/semantic-search/start",
-      refresh: "/knowledge/api/semantic-search/refresh",
-      delete: "/knowledge/api/semantic-search/delete",
-    },
     identityOptions: {
       titleId: "knowledgeSemanticSearchTitle",
       idId: "knowledgeSemanticSearchId",

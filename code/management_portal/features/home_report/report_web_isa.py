@@ -89,7 +89,17 @@ def replay(inv, receipt):
     return {"media": service.status(identifier, revision, inv.caller, quality=inv.argument("quality", "medium"))}
 
 
+def explanation_report(inv, *, register=False):
+    from .explanations import ExplanationReports
+
+    reports = ExplanationReports(ReportStore())
+    package = {key: inv.argument(key) for key in ("address", "sha256")}
+    return (reports.register if register else reports.lookup)(package, inv.caller)
+
+
 HANDLERS = {
+    "ResolveExplanationReport": explanation_report,
+    "RegisterExplanationReport": lambda inv: explanation_report(inv, register=True),
     "GetReportByOrigin": origin, "ValidateReportSources": validate, "RefreshReportRevision": refresh,
     "AttachReportPresentation": attach, "SubmitReportReview": submit_review, "GetReportMedia": media,
     "StartReportMedia": media, "CancelReportMedia": media,
@@ -97,3 +107,4 @@ HANDLERS = {
 HANDLERS = {name: page_operation(operation) for name, operation in HANDLERS.items()}
 REPLAY_VIEWS = dict.fromkeys(("RefreshReportRevision", "AttachReportPresentation", "SubmitReportReview",
                               "StartReportMedia", "CancelReportMedia"), page_operation(replay))
+REPLAY_VIEWS["RegisterExplanationReport"] = page_operation(lambda inv, refs: explanation_report(inv))

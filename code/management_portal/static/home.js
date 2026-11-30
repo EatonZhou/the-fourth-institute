@@ -246,10 +246,7 @@ function agentStatusNeedsFollowup(data = agentStatusData) {
 function ensureAgentStatusRefresh() {
   if (agentStatusRefresh) return agentStatusRefresh;
   const fetchAgentStatus = ({ force = false } = {}) => {
-    const path = force ? "/api/agent-status/refresh" : "/api/agent-status";
-    return force
-      ? homeApi.request(path, { method: "POST" })
-      : homeApi.get(path);
+    return window.PortalInstructionClient.execute(force ? "RefreshAgentStatusSummary" : "GetAgentStatusSummary");
   };
   agentStatusRefresh = window.PortalRefreshCoordinator.create({
     key: () => `home-agent-status:${portalUsername || "anonymous"}`,

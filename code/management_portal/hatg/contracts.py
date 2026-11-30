@@ -295,6 +295,8 @@ class InstructionContext:
     def from_payload(cls, payload: Any) -> "InstructionContext":
         if not isinstance(payload, Mapping):
             raise invalid("调用上下文必须是对象")
+        if "page_access" in payload:
+            raise InstructionError("instruction.forbidden", "页面登录资格不能通过调用上下文传递")
         return cls(
             caller=str(payload.get("caller") or ""),
             entry=str(payload.get("entry") or ""),

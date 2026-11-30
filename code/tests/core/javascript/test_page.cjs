@@ -147,9 +147,12 @@ function runRecord(state) {
       }
       if (url.pathname === '/api/instructions/execute') {
         const call = request.postDataJSON();
+        if (call.instruction === 'GetNativeWorkbench') {
+          assert.deepEqual(call.arguments, {name: 'test'});
+          return json({status: 'committed', result: { workbench: { bindings: { main: { lineage_id: 'lineage_8794980b1bb7', residents: { facade: 'resident_ffffffffffff' } } } } }});
+        }
         if (call.instruction === 'ResolveResource') return json({status: 'committed', result: {resource: {title: `名字 ${call.arguments.address.slice(-4)}`}}});
       }
-      if (url.pathname === '/api/workbenches/native') return json({ workbench: { bindings: { main: { lineage_id: 'lineage_8794980b1bb7', residents: { facade: 'resident_ffffffffffff' } } } } });
       return json({ error: `unexpected ${url.pathname}` }, 500);
     });
     const calls = operation => posts.filter(([, call]) => call.operation === operation).map(([, call]) => call.arguments);

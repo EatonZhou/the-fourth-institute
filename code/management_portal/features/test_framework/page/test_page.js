@@ -189,7 +189,7 @@ export function mountNativeView(host, {openLive} = {}) {
 
     async function readTeam() {
       try {
-        const result = await window.PortalAPI.get("/api/workbenches/native?name=test");
+        const result = await window.PortalInstructionClient.execute("GetNativeWorkbench", {name: "test"});
         const binding = result?.workbench?.bindings?.main || {};
         const residentId = String(binding.residents?.facade || "");
         team = residentId ? { resident_id: residentId, lineage_id: String(binding.lineage_id || ""), title: t("测试团队") } : null;

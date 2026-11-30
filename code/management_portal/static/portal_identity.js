@@ -149,7 +149,7 @@
         if (!force && isFresh) return preferences();
 
         const requestRevision = preferencesRevision;
-        const payload = await window.PortalAPI.get("/api/preferences", { cache: "no-store" });
+        const payload = await window.PortalInstructionClient.execute("GetPortalPreferences");
         if (requestRevision !== preferencesRevision) return preferences();
         return updatePreferences(payload?.preferences || {});
       })
@@ -172,10 +172,10 @@
     pendingPreferencePatch = {};
     pendingPreferenceWaiters = [];
     pendingPreferenceKeepalive = false;
-    preferenceSavePromise = window.PortalAPI.post(
-      "/api/preferences",
+    preferenceSavePromise = window.PortalInstructionClient.execute(
+      "UpdatePortalPreferences",
       { preferences: patch },
-      { keepalive },
+      { keepalive, idempotencyKey: window.PortalUIPrimitives.randomUUID() },
     )
       .then(result => {
         const saved = updatePreferences(result?.preferences || mergeObjects(preferences(), patch));
@@ -210,26 +210,22 @@
   }
 
   function listUIAssociations(namespace) {
-    const query = new URLSearchParams({ namespace: String(namespace || "").trim() });
-    return window.PortalAPI.get(
-      `/api/ui-state/associations?${query.toString()}`,
-      { cache: "no-store" },
-    );
+    return window.PortalInstructionClient.execute("ListUIAssociations", { namespace: String(namespace || "").trim() });
   }
 
   function putUIAssociation(namespace, key, value = {}) {
-    return window.PortalAPI.post("/api/ui-state/associations/put", {
+    return window.PortalInstructionClient.execute("PutUIAssociation", {
       namespace,
       key,
       value,
-    });
+    }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
   }
 
   function removeUIAssociation(namespace, key) {
-    return window.PortalAPI.post("/api/ui-state/associations/remove", {
+    return window.PortalInstructionClient.execute("RemoveUIAssociation", {
       namespace,
       key,
-    });
+    }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
   }
 
   function clear() {

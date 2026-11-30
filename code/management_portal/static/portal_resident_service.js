@@ -504,51 +504,27 @@
   }
 
   function createClient(options = {}) {
-    const configuredApi = options.api || null;
-    const transport = method => {
-      const api = configuredApi || window.PortalAPI;
-      if (typeof api?.[method] !== "function") {
-        throw new TypeError(`PortalResidentService requires PortalAPI.${method}`);
-      }
-      return api;
-    };
-
     // Instructions page with cursor/next_cursor; the conversation views keep calling it next_page_token.
     const pageTokenOf = result => {
       if (!result || typeof result !== "object") return result;
       const { next_cursor: nextCursor, ...rest } = result;
       return { ...rest, next_page_token: String(nextCursor || "") };
     };
-    const query = values => {
-      const params = new URLSearchParams();
-      for (const [key, value] of Object.entries(values || {})) {
-        if (value === undefined || value === null || value === "") continue;
-        if (Array.isArray(value)) value.forEach(item => params.append(key, String(item)));
-        else params.set(key, String(value));
-      }
-      return params.toString();
-    };
-    const get = (path, values = null, readObservation = null) => {
-      const suffix = values ? query(values) : "";
-      const residentId = path.startsWith("/api/agent-workbench/residents/") ? values?.id || values?.resident_id
-        : path === "/api/agent-workbench/agent-runtime-catalog" ? values?.resident_id : "";
-      const observed = ["/api/agent-workbench/residents/projection", "/api/agent-workbench/residents/navigation-target"].includes(path);
-      const state = observed ? readState(residentId) : null;
-      const attemptId = observed ? `resident-read-${++readSequence}` : null;
+    const observedRead = (instruction, residentId, path, readObservation) => {
+      const state = readState(residentId);
+      const attemptId = `resident-read-${++readSequence}`;
       let transportId = null;
       const record = (phase, extra = {}) => {
-        if (observed) recordResidentRead({ phase, resident_id: residentId, path, attempt_id: attemptId,
+        recordResidentRead({ phase, resident_id: residentId, path, attempt_id: attemptId,
           transport_id: transportId, observation: projectionReadObservation(readObservation),
           lifecycle: lifecycleOf(state), ...extra });
       };
       const operation = () => {
-        if (observed) { transportId = globalThis.PortalUIPrimitives.randomUUID(); record("request_started"); }
-        return transport("get").get(`${path}${suffix ? `?${suffix}` : ""}`, {
-          cache: "no-store", ...(observed ? { headers: { "X-Portal-Request-ID": transportId } } : {}),
+        return executeInstruction(instruction, { resident_id: residentId }, {
+          onDispatch(id) { transportId = id; record("request_started"); },
         });
       };
-      const result = residentId ? readResident(residentId, operation) : operation();
-      if (!observed) return result;
+      const result = readResident(residentId, operation);
       return result.then(value => { record("request_resolved"); return value; }, error => {
         record(transportId ? "request_rejected" : "read_blocked", {
           error_code: /^[a-z][a-z0-9_.-]{1,95}$/.test(error?.code || "") ? error.code : null,
@@ -557,8 +533,6 @@
         throw error;
       });
     };
-    const post = (path, payload = {}) => transport("post").post(path, payload);
-    const residentPath = suffix => `/api/agent-workbench/residents${suffix || ""}`;
     // Mutations use ISA; application workflows compose the owning instructions.
     const executeInstruction = options.execute
       || ((name, args = {}, controls = {}) => window.PortalInstructionClient.execute(name, args, controls));
@@ -588,9 +562,9 @@
       const result = await execute("GetResident", { resident_id: residentId });
       return { ...(result?.resident || {}), resident_id: residentId, lineage_id: result?.resident?.lineage_id || lineageId };
     };
-    const sessionRestartOptions = residentId => get(residentPath("/session-restart-options"), { id: required(residentId, "resident_id") });
+    const sessionRestartOptions = residentId => execute("GetResidentRestartOptions", { resident_id: required(residentId, "resident_id") });
     const client = {
-      ...createSessionRestarts(configuredApi, execute, sessionRestartOptions),
+      ...createSessionRestarts(options.api, execute, sessionRestartOptions),
       ...createWorkspaceFiles(execute),
       // A question is answered by number; an approval or elicitation, or a cancel, answers with its action.
       // `action: "status"` reads whether that reply reached the waiting turn.
@@ -609,15 +583,15 @@
           : {answers: payload.answers || {}};
         return execute("AnswerResidentRequest", {...target, ...response}, key);
       },
-      list(values = {}) { return get(residentPath(""), values); },
-      shortcuts() { return get(residentPath("/shortcuts")); },
+      list() { return execute("GetResidentSidebar"); },
+      shortcuts() { return execute("GetResidentShortcuts"); },
       activeAgents() {
-        return get("/api/agent-status/active-agents");
+        return execute("GetActiveAgentOverview");
       },
       // What any signed-in viewer may see of a Resident: its avatar, and the
       // name when it is a User's personal assistant entry ({avatar, title?}).
       publicIdentity(residentId) {
-        return get("/api/account/avatar", { principal: required(residentId, "resident_id") });
+        return execute("GetDisplayAvatar", { kind: "principal", id: required(residentId, "resident_id") });
       },
       // The live-update subscription for activeAgents(): Resident events and
       // changes to the active-agents projection, shared by every view of it.
@@ -643,21 +617,18 @@
         return new Set(runs.map(run => String(run?.lineage_id || "").trim()).filter(Boolean));
       },
       navigationTarget(residentId) {
-        return get(residentPath("/navigation-target"), { id: required(residentId, "resident_id") });
+        return observedRead("GetResidentNavigationTarget", required(residentId, "resident_id"), "/api/agent-workbench/residents/navigation-target");
       },
-      projection({ residentId, lineageId = "", readObservation = null } = {}) {
-        return get(residentPath("/projection"), {
-          id: required(residentId, "resident_id"),
-          lineage_id: lineageId,
-        }, readObservation);
+      projection({ residentId, readObservation = null } = {}) {
+        return observedRead("GetResidentChatProjection", required(residentId, "resident_id"), "/api/agent-workbench/residents/projection", readObservation);
       },
       runtimeAccounts() { return execute("ListProviderAccounts", {}); },
       runtimeSettings(residentId) {
         return execute("GetResidentSettings", { resident_id: required(residentId, "resident_id") });
       },
       runtimeCatalog({ residentId = "", backend = "", accountId = "" } = {}) {
-        return get("/api/agent-workbench/agent-runtime-catalog", {
-          resident_id: residentId, backend, account_id: accountId,
+        return execute("GetResidentRuntimeCatalog", {
+          ...(residentId && { resident_id: residentId }), ...(backend && { backend }), ...(accountId && { account_id: accountId }),
         });
       },
       updateRuntimeSettings(residentId, changes, idempotencyKey, expectedRevision) {
@@ -939,7 +910,7 @@
       async updateWatchboard(action, payload) {
         if (!new Set(["add", "remove"]).has(action)) throw new TypeError("unsupported watchboard action");
         const residentId = required(payload.resident_id, "resident_id");
-        const current = await get(residentPath("/watchboard"), { id: residentId });
+        const current = await execute("GetResidentWatchboard", { resident_id: residentId });
         const plan = current.watchboard?.installation;
         if (!plan) throw new Error("This Watchboard is managed by its infrastructure service");
         if (action === "add") {
@@ -986,7 +957,7 @@
         };
       },
       forwardTargets({ scopeId = "", lineageId = "", residentId = "", preferredLineageId = "" } = {}) {
-        return get(residentPath("/forward-targets"), {
+        return execute("ListResidentForwardTargets", {
           scope_id: String(scopeId || "").trim(),
           lineage_id: String(lineageId || "").trim(),
           resident_id: String(residentId || "").trim(),
@@ -1017,7 +988,7 @@
         return execute("ClearContext", { resident_id: required(payload.resident_id, "resident_id") }, keyed(payload, "context-clear"));
       },
       async watchboard(residentId) {
-        const response = await get(residentPath("/watchboard"), { id: required(residentId, "resident_id") });
+        const response = await execute("GetResidentWatchboard", { resident_id: required(residentId, "resident_id") });
         const board = response.watchboard;
         if (board?.execution_model !== "lineage" || !board.enabled) return response;
         const lineageId = board.lineage_id;
@@ -1059,11 +1030,12 @@
         return client.watchboard(payload.resident_id);
       },
       watchboardApplication(payload) {
-        return post(residentPath("/watchboard-application"), payload);
+        const {resident_id, application_id, operation, args} = payload;
+        return execute("RunWatchboardApplicationAction", {resident_id, application_id, operation, args}, keyed(payload, "watchboard-action"));
       },
       async runWatchboard(payload) {
         const residentId = required(payload.resident_id, "resident_id");
-        const current = await get(residentPath("/watchboard"), {id: residentId});
+        const current = await execute("GetResidentWatchboard", {resident_id: residentId});
         const board = current.watchboard;
         const command = board?.commands?.find(item => item.id === payload.command_id);
         if (!command?.event_source_id) throw new Error("Watchboard command is not installed");

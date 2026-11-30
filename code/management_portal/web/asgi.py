@@ -484,12 +484,16 @@ async def instruction_execute(request: Request, caller: str, entry: str):
         call = InstructionCall.from_payload(payload)
         from management_common.principal.principal_core import actor_principal
         execution_id = _execution_id(request, entry) if actor_principal(caller).kind == "resident" else ""
+        scope = getattr(_http_request(request), "instruction_scope", "instruction")
+        declaration = routing.declaration_for(call.instruction, scope=scope)
+        admission = None
+        if declaration.page_access:
+            admission = await asyncio.to_thread(http_auth.verify_page_admission, _http_request(request),
+                                                caller, entry, call, declaration.page_access)
         context = InstructionContext(
             caller=caller, entry=entry, execution_id=execution_id,
             resource_lifecycle_id=request.headers.get("X-Portal-Resource-Lifecycle", ""),
         )
-        scope = getattr(_http_request(request), "instruction_scope", "instruction")
-        declaration = routing.declaration_for(call.instruction, scope=scope)
     except InstructionError as exc:
         name = str(payload.get("instruction") or "") if isinstance(payload, dict) else ""
         return JSONResponse(failed_result(new_instruction_id("entry"), name, exc).to_payload(),
@@ -503,7 +507,9 @@ async def instruction_execute(request: Request, caller: str, entry: str):
         loop = asyncio.get_running_loop()
 
         def execute():
-            return routing.execute(call, context, scope=scope)
+            from management_portal.hatg.page_admission import bind
+            with bind(admission):
+                return routing.execute(call, context, scope=scope)
 
         try:
             result = await loop.run_in_executor(executor, execute)
@@ -549,9 +555,11 @@ async def instruction_execute(request: Request, caller: str, entry: str):
 
         def pump() -> None:
             try:
-                for batch in routing.stream(call, context, cancellation=cancellation):
-                    if not publish(("batch", batch)):
-                        return
+                from management_portal.hatg.page_admission import bind
+                with bind(admission):
+                    for batch in routing.stream(call, context, cancellation=cancellation):
+                        if not publish(("batch", batch)):
+                            return
                 publish(("end", None))
             except Exception as exc:  # noqa: BLE001
                 if not stop.is_set():

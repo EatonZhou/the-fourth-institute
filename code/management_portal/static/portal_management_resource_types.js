@@ -158,7 +158,9 @@ export async function mount(root, {me} = {}) {
         title: t("放弃未保存的标签修改？"), confirmLabel: t("重新读取"),
       })) return;
       if (destroyed) return;
-      tagBinding = await window.PortalAPI.get("/api/management/knowledge-tags", {signal: tagAbort.signal, cache: "no-store"});
+      ({administration: tagBinding} = await window.PortalInstructionClient.execute(
+        "GetKnowledgeTagsBinding", {}, {signal: tagAbort.signal},
+      ));
       if (destroyed) return;
       const result = await tagCall("ReadResource", {address: tagBinding.resource_id});
       if (destroyed) return;

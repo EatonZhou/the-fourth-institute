@@ -298,10 +298,10 @@ window.PortalManagementPanel ??= (function () {
     let busy = false, destroyed = false;
     const requests = new AbortController();
     const request = async (payload) => {
-      const response = await fetch("/api/admin/network", { credentials: "same-origin", signal: requests.signal,
-        ...(payload ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)} : {}) });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(typeof data.error === "string" ? t(data.error) : t(payload ? "无法保存代理设置，请重试" : "无法读取网络设置，请重试。"));
+      const {administration: data} = await window.PortalInstructionClient.execute(
+        payload ? "UpdatePortalNetworkProxy" : "GetPortalNetworkSettings", payload || {},
+        {signal: requests.signal, timeoutMs: 0},
+      );
       if (!["local", "remote"].includes(data.access?.mode)
         || !Number.isInteger(data.access?.port) || !Array.isArray(data.access?.urls)
         || !data.access.urls.every(item => typeof item === "string")

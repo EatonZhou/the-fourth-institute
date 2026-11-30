@@ -3,7 +3,6 @@
 
   if (window.top !== window || window.PortalConversationStore) return;
 
-  const API_URL = "/api/agent-conversations";
   const SNAPSHOT_SCHEMA_VERSION = 7;
   const SNAPSHOT_STORAGE_PREFIX = window.PortalCompatibility.identifier("conversation_snapshot");
   const RECENT_STORAGE_PREFIX = window.PortalCompatibility.identifier("conversation_recent");
@@ -615,8 +614,6 @@
     return payload;
   }
 
-  const readClient = `mailbox-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  let readSequence = 0;
   function noteTargetRead(residentId, reason) {
     const reasons = state.targetReadReasons.get(residentId) || new Set();
     reasons.add(reason);
@@ -625,8 +622,8 @@
 
   // Content-free provenance of an actual HTTP attempt. Cache joins emit no
   // receipt; errors keep the same identity and still propagate to their owner.
-  async function readIndexResource(url, reader, reasons) {
-    const transportId = `${readClient}-${++readSequence}`;
+  async function readIndexResource(args, reader, reasons) {
+    let transportId = null;
     const record = (outcome, payload, error) => {
       try {
         window.dispatchEvent(new CustomEvent("portal:conversation-read", { detail: {
@@ -638,7 +635,7 @@
       } catch (_) { /* Observation must never change a business result. */ }
     };
     try {
-      const payload = await window.PortalAPI.get(url, { headers: { "X-Portal-Request-ID": transportId } });
+      const payload = await window.PortalInstructionClient.execute("GetConversationIndexPage", args, { onDispatch(id) { transportId = id; } });
       record("returned", payload, null);
       return payload;
     } catch (error) {
@@ -648,7 +645,7 @@
   }
 
   function fetchIndex() {
-    const fetch = () => readIndexResource(API_URL, "index", ["index_refresh"]);
+    const fetch = () => readIndexResource({}, "index", ["index_refresh"]);
     if (!sharedFetcher) return fetch();
     return sharedFetcher.fetch("agent-conversations:snapshot", fetch, {
       maxAgeMs: 0,
@@ -810,7 +807,7 @@
     const pageToken = state.nextPageToken;
     if (!pageToken) return Promise.resolve(null);
     const actorRevision = state.actorRevision;
-    const request = readIndexResource(`${API_URL}?page_token=${encodeURIComponent(pageToken)}`, "page", ["pagination"])
+    const request = readIndexResource({page_token: pageToken}, "page", ["pagination"])
       .then(payload => {
         if (actorRevision !== state.actorRevision || pageToken !== state.nextPageToken) return null;
         state.loadedPageTokens.add(pageToken);
@@ -964,7 +961,7 @@
     const reasons = [...(state.targetReadReasons.get(exact) || ["cursor_reconciliation"])];
     state.targetReadReasons.delete(exact);
     let applied = false;
-    const promise = readIndexResource(`${API_URL}?resident=${encodeURIComponent(exact)}`, "resident", reasons)
+    const promise = readIndexResource({resident_id: exact}, "resident", reasons)
       .then(payload => {
         if (actorRevision !== state.actorRevision) {
           applied = true;
@@ -1141,7 +1138,7 @@
     await window.PortalIdentity?.load?.();
     const actorRevision = state.actorRevision;
     // A node Menu only needs this conversation, not every Mailbox page and badge.
-    const payload = await readIndexResource(`${API_URL}?resident=${encodeURIComponent(exact)}`, "pin", ["pin_menu"]);
+    const payload = await readIndexResource({resident_id: exact}, "pin", ["pin_menu"]);
     if (actorRevision !== state.actorRevision) return null;
     if (payload?.error) throw new Error(payload.error);
     if (payload?.target_state !== "present") throw new Error(window.PortalI18n.t("没有访问权限"));

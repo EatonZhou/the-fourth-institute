@@ -29,15 +29,24 @@ async function run(engine, name) {
     };
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
-      if (url.pathname === '/api/admin/network') {
-        if (route.request().method() === 'POST') {
-          const payload = route.request().postDataJSON(); posts.push(payload);
-          if (fail) return route.fulfill({status: 409, json: {error: '代理设置已被修改，请重新读取后再保存'}});
+      if (url.pathname === '/api/instructions/execute') {
+        const {instruction, arguments: payload} = route.request().postDataJSON();
+        if (instruction === 'GetPortalAccessControl') {
+          return route.fulfill({json: {status: 'committed', result: {administration: {users: [], audit: []}}}});
+        }
+        if (instruction === 'GetPortalInstanceOperation') {
+          return route.fulfill({json: {status: 'committed', result: {administration: {operation: null}}}});
+        }
+        if (instruction === 'UpdatePortalNetworkProxy') {
+          posts.push(payload);
+          if (fail) return route.fulfill({status: 409, json: {
+            status: 'failed', error: {code: 'instruction.version_conflict', message: '代理设置已被修改，请重新读取后再保存'},
+          }});
           assert.equal(payload.expected_revision, state.revision);
           state = {...state, proxy: payload.proxy || state.proxy,
             proxy_source: payload.proxy ? 'saved' : 'environment', revision: String(Number(state.revision) + 1)};
-        }
-        return route.fulfill({json: state});
+        } else assert.equal(instruction, 'GetPortalNetworkSettings');
+        return route.fulfill({json: {status: 'committed', result: {administration: state}}});
       }
       if (url.pathname === '/static/portal_user_enrollment.js') return route.fulfill({contentType: 'text/javascript',
         body: 'export function mountEnrollment(){return {destroy(){},isBusy(){return false},hasUnsavedChanges(){return false}}}'});
@@ -51,12 +60,17 @@ async function run(engine, name) {
     await page.goto('http://network-test.invalid/');
     await page.evaluate(() => {
       const tag = (strings, ...values) => strings.reduce((text, part, i) => text + part + (values[i] ?? ''), '');
-      window.PortalI18n = {t: text => text, html: tag, text: tag};
+      window.PortalI18n = {t: text => text, html: tag, text: tag, message: text => text};
       window.PortalUIPrimitives = {escapeHtml: value => String(value)};
       window.PortalIdentity = {passwordRequirements: 'Password requirements'};
       window.PortalUI = {createDialogController: () => ({open(){}, close(){}, destroy(){}})};
-      window.PortalAPI = {get: async () => ({users: [], audit: []})};
+      window.PortalAPI = {requestResult: async (url, options) => {
+        const response = await fetch(url, {method: options.method, headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(options.body), signal: options.signal});
+        return {response, payload: await response.json()};
+      }};
     });
+    await page.addScriptTag({url: '/static/portal_instruction_client.js'});
     for (const filename of PORTAL_MANAGEMENT_SCRIPTS) await page.addScriptTag({url: `/static/${filename}`});
     await page.evaluate(async () => {
       window.panel = await window.PortalManagementPanel.mount(document.querySelector('#host'), {

@@ -120,7 +120,7 @@ window.PortalManagementUsers ??= (function () {
     const loadAccess = async (preferredUsername = "", discardUser = "") => {
       saveUserDraft();
       if (discardUser) userDrafts.delete(discardUser);
-      const access = await window.PortalAPI.get("/api/admin/access-control");
+      const {administration: access} = await window.PortalInstructionClient.execute("GetPortalAccessControl");
       if (panelState.destroyed) return;
       state.access = access;
       $("password-reset-status").textContent = state.access.password_reset?.email_configured

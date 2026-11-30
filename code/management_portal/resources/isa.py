@@ -1174,7 +1174,28 @@ def correct_resource_lifecycle_association(inv):
     return correct(inv, _service())
 
 
+def catalog_record(inv):
+    resource_id = inv.argument("resource_id").strip()
+    if not resource_id or "/" in resource_id:
+        raise invalid("resource_id required")
+    return _service().get(resource_id, actor=inv.caller)
+
+
+def refresh_resource_index(inv):
+    adapters = inv.argument("adapters", [])
+    if not isinstance(adapters, list) or any(not isinstance(name, str) or not name.strip() for name in adapters):
+        raise invalid("adapters 必须是适配器名称列表")
+    return _service().refresh(adapters=adapters, path="", wait=inv.argument("wait", False),
+                              timeout=inv.argument("timeout", 180))
+
+
 HANDLERS = {
+    "QueryResourceCatalog": lambda inv: _service().query(actor=inv.caller, **inv.arguments),
+    "SuggestCatalogResources": lambda inv: _service().suggest(actor=inv.caller, q=inv.argument("q", ""),
+        resource_type=inv.argument("resource_type", ""), limit=min(inv.argument("limit", 30), 100)),
+    "GetCatalogRecord": catalog_record,
+    "GetResourceIndexStatus": lambda inv: _service().status(),
+    "RefreshResourceIndex": refresh_resource_index,
     'CorrectResourceLifecycleAssociation': correct_resource_lifecycle_association,
     "CreateWorkspace": lambda inv: directory_isa.create_workspace(inv, _service()),
     "RegisterWorkspace": lambda inv: directory_isa.create_workspace(inv, _service()),

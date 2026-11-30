@@ -624,7 +624,7 @@
       renderAccountDetails();
       try {
         const scope = executionAccounts(currentAgentStatusData()).find(item => item.account_id === accountId)?.details_scope;
-        const snapshot = await homeApi.get(`/api/agent-status/account-residents?account_id=${encodeURIComponent(accountId)}${scope === "model_api" ? "&account_scope=model_api" : ""}`, { signal: details.abort.signal });
+        const snapshot = await window.PortalInstructionClient.execute("GetAccountResidentOverview", { account_id: accountId, account_scope: scope === "model_api" ? scope : "execution" }, { signal: details.abort.signal });
         if (version !== details.requestVersion || accountDetails !== details || !details.popover.isOpen()) return;
         if (snapshot?.account_id !== accountId || (scope === "model_api" && snapshot.account_scope !== scope)) throw new Error("账号详情响应不匹配，请刷新重试");
         details.snapshot = snapshot;

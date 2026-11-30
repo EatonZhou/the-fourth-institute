@@ -3,6 +3,13 @@ from urllib.parse import parse_qs
 
 from management_portal import permission_system; from management_portal.web import http_responses
 
+def discover(provider):
+    from management_portal.execution.accounts import directory_discovery
+    from management_portal.execution.accounts.registrations import registrations
+
+    excluded = [(row.get("config") or {}).get("account_dir") for row in registrations()]
+    return directory_discovery.discover(provider, excluded=[path for path in excluded if path])
+
 
 def account_directories(request, parsed, actor):
     # Keep the exact existing registration policy, including custom denies.
@@ -16,9 +23,7 @@ def account_directories(request, parsed, actor):
         from management_portal.execution.accounts import directory_discovery as directories
         action = query.get('action', [''])[0]
         if action == 'discover' and set(query) <= {'action', 'provider'}:
-            from management_portal.execution.accounts.registrations import registrations
-            excluded = [(row.get('config') or {}).get('account_dir') for row in registrations()]
-            result = directories.discover(query.get('provider', [''])[0], excluded=[path for path in excluded if path])
+            result = discover(query.get('provider', [''])[0])
         elif action == 'browse' and set(query) <= {'action', 'path', 'limit', 'cursor'}:
             limit = query.get('limit', [None])[0]
             if limit is not None and (len(limit) > 3 or not limit.isascii() or not limit.isdecimal()):

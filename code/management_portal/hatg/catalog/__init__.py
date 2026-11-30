@@ -14,10 +14,11 @@ from ..entry_ports import entry_ports
 from ..lineage_versions import DEFINITION_MUTATIONS, VERSION_DESCRIPTION
 
 from ..declarations import CATEGORIES, InstructionDeclaration, merge
+from . import administration
 from . import (
     blackboard, conversation, environment, family, family_internal, function_block, isa, lineage_definition,
     lineage_run, lineage_state, mailbox, organization, permission, resident, resident_execution,
-    resource, directory, user, script_run, template,
+    resource, directory, native_views, user, script_run, template,
 )
 
 
@@ -42,6 +43,7 @@ def _catalog() -> dict[str, InstructionDeclaration]:
     catalog = merge(
         resource.DECLARATIONS,
         directory.DECLARATIONS,
+        native_views.DECLARATIONS,
         user.DECLARATIONS,
         resident.declarations(entry_ports().native_providers()),
         conversation.DECLARATIONS,
@@ -59,6 +61,7 @@ def _catalog() -> dict[str, InstructionDeclaration]:
         organization.DECLARATIONS,
         permission.DECLARATIONS,
         environment.DECLARATIONS,
+        administration.DECLARATIONS,
         isa.DECLARATIONS,
         *(module.DECLARATIONS for module in feature_instructions()),
         *(module.DECLARATIONS for _, module in contributions("tools.declarations")),

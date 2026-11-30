@@ -28,9 +28,10 @@ async function check(name) {
     toast: (message, kind) => toasts.push({message, kind})};
   w.PortalSite = {setTitle() {}};
   w.PortalFormControls = {bindFilterDropdown: () => ({open() {}, close() {}})};
-  w.PortalAPI = {get: url => {
-    const id = url.startsWith('/api/resource-index/query?') ? 'list' : decodeURIComponent(url.split('/').at(-1));
-    assert.ok(pending.has(id), 'unexpected request: ' + url);
+  w.PortalInstructionClient = {execute: (name, args) => {
+    assert.ok(['QueryResourceCatalog', 'GetCatalogRecord'].includes(name), name);
+    const id = name === 'QueryResourceCatalog' ? 'list' : args.resource_id;
+    assert.ok(pending.has(id), 'unexpected request: ' + id);
     return pending.get(id).promise;
   }};
   w.PortalComponentRecovery = {create: options => ({

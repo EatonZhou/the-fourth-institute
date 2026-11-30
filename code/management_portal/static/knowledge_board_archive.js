@@ -56,7 +56,7 @@ async function loadArchiveJobs(options = {}) {
   const selectFirst = options.selectFirst !== false;
   let payload;
   try {
-    payload = await knowledgeApi.request("/knowledge/api/archive/jobs?limit=30", { cache: "no-store" });
+    payload = await window.PortalInstructionClient.execute("ListKnowledgeArchives", { limit: 30 });
   } catch (error) {
     state.archive.jobs = [];
     setArchiveCurrent(null);
@@ -80,7 +80,7 @@ async function loadArchiveJob(archiveId) {
   state.archive.candidateSaveTimer = null;
   state.archive.candidateDirty = false;
   state.archive.candidateSaving = false;
-  const payload = await knowledgeApi.request(`/knowledge/api/archive/job?id=${encodeURIComponent(archiveId)}`, { cache: "no-store" });
+  const payload = await window.PortalInstructionClient.execute("GetKnowledgeArchive", { archive_id: archiveId });
   state.archive.currentId = payload.job?.archive_id || archiveId;
   setArchiveCurrent(payload);
   renderArchiveJobs();
@@ -324,10 +324,7 @@ async function createArchiveJob() {
   state.archive.localStatus = "正在创建归档任务，等待 KnowledgeArchiveAgent 返回…";
   renderArchiveWorkspace();
   try {
-    const data = await knowledgeApi.request("/knowledge/api/archive/create", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
+    const data = await window.PortalInstructionClient.execute("CreateKnowledgeArchive", payload, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
     setArchiveCurrent(data);
     state.archive.currentId = data.job?.archive_id || "";
     state.archive.inputCollapsed = false;
@@ -390,10 +387,7 @@ async function saveArchiveCandidates(options = {}) {
   state.archive.candidateSaving = true;
   if (!options.silent) renderArchiveWorkspace();
   try {
-    const updated = await knowledgeApi.request("/knowledge/api/archive/candidates", {
-      method: "POST",
-      body: JSON.stringify({ archive_id: data.job.archive_id, candidates }),
-    });
+    const updated = await window.PortalInstructionClient.execute("UpdateArchiveCandidates", { archive_id: data.job.archive_id, candidates }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
     setArchiveCurrent(updated);
     state.archive.candidateDirty = false;
   } finally {
@@ -437,10 +431,7 @@ async function clearArchiveWorkspace() {
   })) return;
   const archiveId = data?.job?.archive_id || state.archive.currentId || "";
   if (archiveId) {
-    await knowledgeApi.request("/knowledge/api/archive/delete", {
-      method: "POST",
-      body: JSON.stringify({ archive_id: archiveId }),
-    });
+    await window.PortalInstructionClient.execute("DeleteKnowledgeArchive", { archive_id: archiveId }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
   }
   resetArchiveWorkspaceLocal();
   await loadArchiveJobs({ selectFirst: false });
@@ -450,23 +441,17 @@ async function generateArchiveDrafts() {
   const data = archiveCurrent();
   if (!data?.job?.archive_id) return;
   if (archivePlanCompletedWithoutCandidates()) {
-    const updated = await knowledgeApi.request("/knowledge/api/archive/chat", {
-      method: "POST",
-      body: JSON.stringify({
+    const updated = await window.PortalInstructionClient.execute("SendKnowledgeArchiveMessage", {
         archive_id: data.job.archive_id,
         content: "请重新检查原始材料，重新生成 archive_plan.json。优先提取真正有长期价值、与项目推进相关、且不重复已有知识库内容的候选条目；如果仍然没有值得归档的内容，请明确说明原因。",
-      }),
-    });
+      }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
     setArchiveCurrent(updated);
     renderArchiveWorkspace();
     scheduleArchiveRefresh();
     return;
   }
   await saveArchiveCandidates();
-  const updated = await knowledgeApi.request("/knowledge/api/archive/drafts", {
-    method: "POST",
-    body: JSON.stringify({ archive_id: data.job.archive_id }),
-  });
+  const updated = await window.PortalInstructionClient.execute("GenerateArchiveDrafts", { archive_id: data.job.archive_id }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
   setArchiveCurrent(updated);
   state.archive.inputCollapsed = true;
   renderArchiveWorkspace();
@@ -476,14 +461,11 @@ async function generateArchiveDrafts() {
 async function saveArchiveDraftContent(draftId, content) {
   const data = archiveCurrent();
   if (!data?.job?.archive_id || !draftId) return;
-  const updated = await knowledgeApi.request("/knowledge/api/archive/draft/save", {
-    method: "POST",
-    body: JSON.stringify({
+  const updated = await window.PortalInstructionClient.execute("SaveArchiveDraft", {
       archive_id: data.job.archive_id,
       draft_id: draftId,
       content,
-    }),
-  });
+    }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
   setArchiveCurrent(updated);
   renderArchiveWorkspace();
   scheduleArchiveRefresh();
@@ -503,10 +485,7 @@ async function applyArchiveDrafts() {
       .filter(Boolean);
     if (!draftIds.length) {
       if (archivePlanCompletedWithoutCandidates()) {
-        await knowledgeApi.request("/knowledge/api/archive/delete", {
-          method: "POST",
-          body: JSON.stringify({ archive_id: data.job.archive_id }),
-        });
+        await window.PortalInstructionClient.execute("DeleteKnowledgeArchive", { archive_id: data.job.archive_id }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
         resetArchiveWorkspaceLocal();
         await loadArchiveJobs({ selectFirst: false });
         return;
@@ -515,15 +494,9 @@ async function applyArchiveDrafts() {
       return;
     }
   }
-  await knowledgeApi.request("/knowledge/api/archive/apply", {
-    method: "POST",
-    body: JSON.stringify({ archive_id: data.job.archive_id, draft_ids: draftIds }),
-  });
+  await window.PortalInstructionClient.execute("ApplyArchiveDrafts", { archive_id: data.job.archive_id, draft_ids: draftIds }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
   await loadIndex({ refresh: true });
-  await knowledgeApi.request("/knowledge/api/archive/delete", {
-    method: "POST",
-    body: JSON.stringify({ archive_id: data.job.archive_id }),
-  });
+  await window.PortalInstructionClient.execute("DeleteKnowledgeArchive", { archive_id: data.job.archive_id }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
   resetArchiveWorkspaceLocal();
   await loadArchiveJobs({ selectFirst: false });
 }

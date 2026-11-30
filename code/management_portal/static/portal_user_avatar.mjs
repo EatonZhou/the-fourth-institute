@@ -30,7 +30,7 @@ export default (() => {
     const cached = portraits.get(principal);
     if (cached && Date.now() - cached.at < FRESH_MS) return cached.promise;
     const entry = {at: Date.now(), promise: null, avatar: cached?.avatar};
-    entry.promise = window.PortalAPI.get(`/api/account/avatar?principal=${encodeURIComponent(principal)}`)
+    entry.promise = window.PortalInstructionClient.execute("GetDisplayAvatar", { kind: "principal", id: principal })
       .then(result => {
         entry.avatar = result?.avatar || null;
         return entry.avatar;

@@ -393,9 +393,7 @@
         hiddenInterval: 300000,
         pauseWhenHidden: false,
         initialDelay: 300000,
-        fetch: ({force = false, signal} = {}) => force
-          ? homeApi.request("/api/agent-status/usage/refresh", {method: "POST", signal})
-          : homeApi.get("/api/agent-status/usage", {signal}),
+        fetch: ({force = false, signal} = {}) => window.PortalInstructionClient.execute("GetAgentUsageSummary", { refresh: force }, { signal }),
         apply: acceptUsageSnapshot,
         onError: error => {
           usageError = error?.message || String(error);

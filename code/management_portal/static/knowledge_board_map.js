@@ -165,13 +165,7 @@ async function loadKnowledgeGraph({ refresh = false } = {}) {
     el.knowledgeMapSub.textContent = window.PortalI18n.t("正在加载图谱…");
   }
   try {
-    const path = `/knowledge/api/graph${refresh ? "?refresh=1" : ""}`;
-    const result = await knowledgeApi.requestResult(path, {
-      cache: "no-store",
-      detectLoginRedirect: false,
-    });
-    if (!result.response.ok) throw new Error(`HTTP ${result.response.status}`);
-    const payload = knowledgeApi.requireJson(result);
+    const payload = await window.PortalInstructionClient.execute("GetKnowledgeGraph", { refresh });
     if (seq !== state.knowledgeMap.requestSeq) return;
     state.knowledgeMap.graph = {
       ...payload,

@@ -90,7 +90,14 @@ def owner_socket(owner: str) -> Path:
 def request_params(call: InstructionCall, context: InstructionContext) -> dict[str, Any]:
     """The call and its entry context; the owner checks the caller's own permissions."""
 
-    return {"call": call.to_payload(), **_context_params(context)}
+    from .page_admission import current
+
+    params = {"call": call.to_payload(), **_context_params(context)}
+    admission = current(call, context)
+    if admission is not None:
+        # A lookup hint for the receiver. Never send session authority or credentials.
+        params["page_principal_lineage"] = admission.lineage_id
+    return params
 
 
 def _context_params(context: InstructionContext) -> dict[str, Any]:
@@ -346,16 +353,28 @@ def serve(
 
         scope = params.get("scope", "instruction")
         target = declaration(call.instruction, scope=scope)
+        admission = None
+        if target.page_access:
+            if (owner != "resource" or target.owner_for(call.arguments) != owner or target.page_access != "principal"
+                    or context.entry not in {"web", "cli"} or not isinstance(params.get("page_principal_lineage"), str)):
+                raise InstructionError("instruction.forbidden", "此入口不能建立页面登录资格")
+            from .page_admission import resource_principal
+            admission = resource_principal(verified_caller, params["page_principal_lineage"], call, context)
+
     except Exception as exc:  # noqa: BLE001
         write_line(failure(exc))
         return
     if not target.streaming:
-        result = execute_local(call, context, owner=owner, scope=scope, instruction_id=params.get("instruction_id", ""))
+        from .page_admission import bind
+        with bind(admission):
+            result = execute_local(call, context, owner=owner, scope=scope, instruction_id=params.get("instruction_id", ""))
         write_line({"id": request_id, "ok": True, "result": result.to_payload()})
         return
     try:
-        for batch in stream_local(call, context, owner=owner):
-            write_line({"id": request_id, "ok": True, "batch": batch})
+        from .page_admission import bind
+        with bind(admission):
+            for batch in stream_local(call, context, owner=owner):
+                write_line({"id": request_id, "ok": True, "batch": batch})
     except (BrokenPipeError, ConnectionResetError):
         return
     except Exception as exc:  # noqa: BLE001

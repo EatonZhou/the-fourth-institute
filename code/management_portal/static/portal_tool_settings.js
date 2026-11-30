@@ -116,7 +116,7 @@
       content.replaceChildren(); notice("正在加载工具设置…"); update();
       try {
         const [result, catalog] = await read(signal => Promise.all([
-          window.PortalAPI.get(`/api/tool-settings?resident_id=${encodeURIComponent(selected)}`, {signal}),
+          window.PortalInstructionClient.execute("GetResidentToolSettings", {resident_id: selected}, {signal}),
           window.PortalToolClient.list({signal}),
         ]));
         if (!current(epoch)) return;
@@ -382,7 +382,7 @@
       saving = true; failedSave = false; render(); notice("正在保存…");
       try {
         // Writes complete even if the panel is destroyed. Never cancel a submitted CAS.
-        const result = await window.PortalAPI.request("/api/tool-settings", {method: "PUT", body: {resident_id: id, expected_revision: data.resident.settings_revision, capability_config: snapshot}});
+        const result = await window.PortalInstructionClient.execute("UpdateResidentSettings", {resident_id: id, expected_revision: data.resident.settings_revision, changes: {capability_config: snapshot}}, { idempotencyKey: window.PortalUIPrimitives.randomUUID() });
         window.PortalResidentProjection?.invalidate?.(id);
         window.PortalResidentRuntimeController?.invalidate?.(id);
         if (sourceId !== id) window.PortalResidentProjection?.invalidate?.(sourceId);

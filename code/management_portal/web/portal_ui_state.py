@@ -137,3 +137,8 @@ def get_portal_ui_state_store() -> PortalUIStateStore:
             if _STORE is None:
                 _STORE = PortalUIStateStore()
     return _STORE
+
+
+def require_mutable_namespace(namespace):
+    if str(namespace or '').strip() == 'paper.conversations':
+        raise PermissionError('Paper conversation references require the controlled migration API')

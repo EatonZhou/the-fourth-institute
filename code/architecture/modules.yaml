@@ -2247,6 +2247,8 @@ modules:
   instruction_owners: []
   code_paths:
   - management_portal/features/repo/feature.py
+  - management_portal/features/repo/tool_declarations.py
+  - management_portal/features/repo/tool_handlers.py
   - management_portal/features/deliverable_archive/feature.py
   - management_portal/features/article/feature.py
   - config/resource-types/_registry.json
@@ -3192,6 +3194,9 @@ modules:
   - management_portal/features/paper/summaries.py
   - management_portal/features/paper/summary_input.py
   - management_portal/features/paper/tool_declarations.py
+  - management_portal/features/paper/page_access.py
+  - management_portal/features/paper/page_tools.py
+  - management_portal/features/paper/reader_tools.py
   - management_portal/features/paper/tools.py
   - management_portal/features/paper/translation_binding.py
   - management_portal/features/paper/translation_cache.py
@@ -3203,6 +3208,9 @@ modules:
   - management_portal/features/wall/backend.py
   - management_portal/features/wall/documents.py
   - management_portal/features/wall/feature.py
+  - management_portal/features/wall/replay_views.py
+  - management_portal/features/wall/tool_handlers.py
+  - management_portal/features/wall/tools.py
   - management_portal/features/wall/http.py
   - management_portal/features/wall/release_documents.py
   - management_portal/features/wall/residents.py
@@ -4158,6 +4166,11 @@ modules:
   - tests/core/permission_system/test_paper_catalog_permissions.py
   - tests/support/frontend_fixture_paths.cjs
   - management_portal/features/test_framework/feature.py
+  - management_portal/features/test_framework/instructions.py
+  - management_portal/features/test_framework/run_instructions.py
+  - management_portal/features/test_framework/run_web_isa.py
+  - management_portal/features/test_framework/tool_auth.py
+  - management_portal/features/test_framework/web_isa.py
   - management_portal/features/test_framework/TAU_SAMPLES.md
   - management_portal/features/test_framework/__init__.py
   - management_portal/features/test_framework/api.py
@@ -7451,6 +7464,8 @@ modules:
   - management_portal/execution/usage/token_usage_snapshot_cache.py
   - management_portal/features/home_report/explanation_instructions.py
   - management_portal/features/home_report/explanation_web_isa.py
+  - management_portal/features/home_report/report_instructions.py
+  - management_portal/features/home_report/report_web_isa.py
   - management_portal/features/home_report/explanations.py
   - management_portal/features/home_report/exports.py
   - management_portal/features/home_report/feature.py

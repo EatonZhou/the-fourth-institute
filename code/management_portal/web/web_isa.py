@@ -786,7 +786,13 @@ def get_device_status(inv: Invocation) -> dict[str, Any]:
     return {**result, "devices": devices}
 
 
+from . import native_knowledge_isa
+from .native_view_isa import HANDLERS as NATIVE_VIEW_HANDLERS
+
+
 HANDLERS = {
+    **NATIVE_VIEW_HANDLERS,
+    **native_knowledge_isa.HANDLERS,
     "CreateUserInvitation": user_invitation,
     "ListUserInvitations": user_invitation,
     "RevokeUserInvitation": user_invitation,
@@ -847,15 +853,18 @@ def version_of(inv: Invocation, object_id: str) -> Any:
 def binding() -> OwnerBinding:
     # The installed features' Web instruction handlers (``web.instructions``) join the core ones.
     modules = [module for _, module in feature_contributions.contributions("web.instructions")]
-    handlers = {**HANDLERS, **{name: handler for module in modules
+    from . import admin_isa
+
+    handlers = {**HANDLERS, **admin_isa.HANDLERS, **{name: handler for module in modules
                                for name, handler in module.HANDLERS.items()}}
     replay_views = {name: view for module in modules for name, view in getattr(module, "REPLAY_VIEWS", {}).items()}
+    replay_views.update(native_knowledge_isa.REPLAY_VIEWS)
     return OwnerBinding(owner="web", handlers=handlers, replay_views=replay_views, streams={"WatchMailbox": watch_inbox}, version_of=version_of, recover_projections=recover_projections)
 
 
 def build_kernel() -> InstructionKernel:
-    from management_portal.permission_system import authorize_instruction
+    from .admin_isa import authorize
     from management_common.portal.database import portal_database
     from management_portal.hatg.store import ExecutionStore
 
-    return InstructionKernel(binding(), authorizer=authorize_instruction, store=ExecutionStore(portal_database(schema="web_instructions")))
+    return InstructionKernel(binding(), authorizer=authorize, store=ExecutionStore(portal_database(schema="web_instructions")))

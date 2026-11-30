@@ -18,12 +18,12 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.exposeFunction('recordClick', hit => clicks.push(hit));
     await page.route('**/*', route => {
       const name = new URL(route.request().url()).pathname;
-      if (name === '/api/navigation/pages') {
-        assert.match(route.request().headers()['x-portal-request-id'], /^[a-f0-9]{32}$/);
+      if (name === '/api/instructions/execute' && route.request().postDataJSON().instruction === 'ListNavigationPages') {
+        assert.match(route.request().headers()['x-portal-request-id'], /^[a-z0-9-]+$/);
         pageCatalogRequests++;
         return pageCatalogRequests === 1
           ? route.fulfill({status: 401, json: {error: 'Authentication required'}})
-          : route.fulfill({json: {paths: ['/development']}});
+          : route.fulfill({json: {status: 'committed', result: {paths: ['/development']}}});
       }
       if (name === '/static/portal_resource_routes.js') return route.fulfill({
         body: fs.readFileSync(process.env.PORTAL_TEST_RESOURCE_ROUTES), contentType: 'text/javascript'});
@@ -34,15 +34,16 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     const setup = async (username = "") => {
       await page.goto('http://navigation.fixture.invalid/development');
       for (const name of ['portal_design_system', 'portal_themes', ...PORTAL_COMPONENTS_STYLES]) await page.addStyleTag({url: `/static/${name}.css`});
-      for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_api', 'portal_ui_primitives', 'portal_overlay', 'portal_theme']) await page.addScriptTag({url: `/static/${name}.js`});
+      for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_api', 'portal_instruction_client', 'portal_ui_primitives', 'portal_overlay', 'portal_theme']) await page.addScriptTag({url: `/static/${name}.js`});
       await page.evaluate(username => {
         window.catalogReplies = [];
         window.typeReplies = [];
-        const get = window.PortalAPI.get;
-        window.PortalAPI.get = (path, options) => path === '/api/navigation/pages'
-          ? get(path, options)
-          : new Promise(resolve => catalogReplies.push(resolve));
-        window.PortalInstructionClient = {execute: () => new Promise(resolve => typeReplies.push(resolve))};
+        const {execute} = window.PortalInstructionClient;
+        window.PortalInstructionClient = {execute: (name, ...args) => {
+          if (name === 'ListNavigationPages') return execute(name, ...args);
+          if (name === 'ListWorkbenchEntries') return new Promise(resolve => catalogReplies.push(resolve));
+          return new Promise(resolve => typeReplies.push(resolve));
+        }};
         window.PortalIdentity = {peek: () => ({username}), load: async () => ({username})};
         window.PortalCompatibility = {...window.PortalCompatibility,
           identifier: () => 'application/x-portal-nav-fixture'};

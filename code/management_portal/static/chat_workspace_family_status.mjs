@@ -401,7 +401,7 @@ export default (() => {
         if (quotaBlocked) return;
         if (quotaRequest) return quotaRequest;
         // Home owns quota sampling and freshness. Reads here reuse its cached summary.
-        quotaRequest = window.PortalAPI.get("/api/agent-status").then(summary => {
+        quotaRequest = window.PortalInstructionClient.execute("GetAgentStatusSummary").then(summary => {
           if (disposed) return;
           accounts = summary.accounts || []; quotaError = ""; render();
         }).catch(error => {
