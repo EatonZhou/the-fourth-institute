@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import sys
+import json
+import time
 import threading
-import traceback
+from ..invariant_locks import sample_lock_stack
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -30,14 +31,16 @@ def _thread_lock(lineage_id: str) -> threading.RLock:
 @contextmanager
 def _thread_authority(lineage_id: str) -> Iterator[None]:
     lock = _thread_lock(lineage_id)
+    started = time.monotonic()
     if not lock.acquire(timeout=_WAIT_DIAGNOSTIC_SECONDS):
         with _LOCKS_GUARD:
             owner = _OWNERS.get(lineage_id)
-        frame = sys._current_frames().get(owner)
-        _LOGGER.warning(
-            "Lineage execution authority waiting: lineage_id=%s owner_thread_id=%s owner_stack=%s",
-            lineage_id, owner, "".join(traceback.format_stack(frame, limit=32)) if frame else "unavailable",
-        )
+        event = {"lineage_id": lineage_id, "owner_thread_id": owner,
+                 "wait_seconds": round(time.monotonic() - started, 6)}
+        stack = sample_lock_stack("execution_authority", owner) if owner else ""
+        if stack:
+            event["owner_stack"] = stack
+        _LOGGER.warning("Lineage execution authority waiting: %s", json.dumps(event))
         lock.acquire()
     try:
         with _LOCKS_GUARD:

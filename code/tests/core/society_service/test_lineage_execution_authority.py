@@ -49,6 +49,8 @@ def test_wait_reports_holder_stack_without_releasing_authority(tmp_path, monkeyp
     """等待执行权过久时日志报告持有者线程和调用栈，执行权不被强行释放"""
     monkeypatch.setattr(authority, "_WAIT_DIAGNOSTIC_SECONDS", 0.01)
     holder_entered, release_holder, logged, contender_entered = (Event() for _ in range(4))
+    from management_portal.society_service import invariant_locks
+    monkeypatch.setattr(invariant_locks, "_NEXT_STACK_SAMPLE", {})
     warning = authority._LOGGER.warning
 
     def report(*args):

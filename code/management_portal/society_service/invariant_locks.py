@@ -20,6 +20,10 @@ _ROOT_PROVIDER: Callable[[], Path] = lambda: portal_path("features") / "lineage_
 _SCOPE_LOCAL = threading.local()
 _LOCKS_GUARD = threading.Lock()
 _METRICS_GUARD = threading.Lock()
+# Limit stack formatting per process and diagnostic phase, independently of Resident count.
+_NEXT_STACK_SAMPLE: dict[str, float] = {}
+_STACK_SAMPLE_INTERVAL = 60.0
+
 _METRICS: dict[str, Any] = {
     "acquisition_count": 0,
     "contended_count": 0,
@@ -132,7 +136,22 @@ def _thread_stack(thread_id: int) -> str:
     return "" if frame is None else "".join(traceback.format_stack(frame, limit=24))[-12000:]
 
 
+def sample_lock_stack(phase: str, thread_id: int) -> str:
+    """Reserve the sample before reading frames so concurrent waiters cannot all sample."""
+    with _METRICS_GUARD:
+        now = time.monotonic()
+        if now < _NEXT_STACK_SAMPLE.get(phase, 0.0):
+            return ""
+        _NEXT_STACK_SAMPLE[phase] = now + _STACK_SAMPLE_INTERVAL
+    return _thread_stack(thread_id)
+
+
 def _record_slow_event(event: dict[str, Any]) -> None:
+    waiting = event["phase"] == "file_wait"
+    key = "waiting" if waiting else "owner"
+    stack = sample_lock_stack(event["phase"], event[key + "_thread_id"])
+    if stack:
+        event[key + "_stack"] = stack
     with _METRICS_GUARD:
         recent = list(_METRICS["recent_slow_events"])
         recent.append(event)
@@ -207,7 +226,6 @@ def _invariant_scope(scope_id: str, *, operation: str = "") -> Iterator[None]:
             "waiting_thread_id": threading.get_ident(),
             "owner_thread_id": record.owner_thread_id,
             "owner_operation": record.owner_operation,
-            "owner_stack": _thread_stack(record.owner_thread_id),
         })
     wait_seconds = time.monotonic() - wait_started
     with _METRICS_GUARD:
@@ -241,9 +259,6 @@ def _invariant_scope(scope_id: str, *, operation: str = "") -> Iterator[None]:
                     "operation": operation,
                     "wait_seconds": round(flock_wait, 6),
                     "waiting_thread_id": threading.get_ident(),
-                    "waiting_stack": "".join(
-                        traceback.format_stack(limit=24)
-                    )[-12000:],
                 })
             record.owner_thread_id = threading.get_ident()
             record.owner_operation = operation
@@ -284,9 +299,6 @@ def _invariant_scope(scope_id: str, *, operation: str = "") -> Iterator[None]:
         finally:
             record.lock.release()
         if slow_hold_event is not None:
-            slow_hold_event["owner_stack"] = "".join(
-                traceback.format_stack(limit=24)
-            )[-12000:]
             _record_slow_event(slow_hold_event)
         if frames:
             frames[-1].extend(callbacks)

@@ -551,19 +551,24 @@ def test_execution_work_and_conversation_scopes_do_not_form_a_lock_convoy(
 
 def test_slow_hold_diagnostics_and_all_deferred_effects_run_after_unlock(
     tmp_path,
-    monkeypatch,
+    monkeypatch, capsys,
 ) -> None:
     """慢锁诊断与后续副作用在解锁后全部执行"""
     monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
-    monkeypatch.setattr(invariant_locks, "_SLOW_SECONDS", 0.001)
+    from types import SimpleNamespace
+    import json
+
+    monkeypatch.setattr(invariant_locks, "configuration", lambda: SimpleNamespace(society_slow_lock_seconds=0.1))
+    monkeypatch.setattr(invariant_locks, "_NEXT_STACK_SAMPLE", {})
     diagnostic_lock_states: list[bool] = []
     effects: list[str] = []
+    capture = invariant_locks._thread_stack
 
-    monkeypatch.setattr(
-        invariant_locks,
-        "_record_slow_event",
-        lambda _event: diagnostic_lock_states.append(invariant_locks.lock_held()),
-    )
+    def observe_capture(thread_id):
+        diagnostic_lock_states.append(invariant_locks.lock_held())
+        return capture(thread_id)
+
+    monkeypatch.setattr(invariant_locks, "_thread_stack", observe_capture)
 
     def fail_first() -> None:
         assert not invariant_locks.lock_held()
@@ -578,7 +583,14 @@ def test_slow_hold_diagnostics_and_all_deferred_effects_run_after_unlock(
         with invariant_locks.resident_lock("resident_bbbbbbbbbbbb"):
             invariant_locks.defer_until_state_unlock(fail_first)
             invariant_locks.defer_until_state_unlock(finish_second)
-            time.sleep(0.005)
+            time.sleep(0.12)
 
+    with invariant_locks.resident_lock("resident_bbbbbbbbbbbb", operation="second-hold"):
+        time.sleep(0.12)
+    events = [json.loads(line.split(": ", 1)[1]) for line in capsys.readouterr().err.splitlines()
+              if line.startswith("SocietyService slow invariant lock: ")]
+    assert [event["phase"] for event in events] == ["hold", "hold"]
+    assert events[0]["owner_stack"] and "owner_stack" not in events[1]
+    assert events[1]["operation"] == "second-hold" and events[1]["hold_seconds"] >= 0.1
     assert effects == ["first", "second"]
     assert diagnostic_lock_states == [False]
