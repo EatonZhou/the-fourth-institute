@@ -207,3 +207,15 @@ def initialize_agent_data(connection: Any) -> None:
         "INSERT INTO agent_store_meta(key, value) VALUES ('schema', %s)",
         (AGENT_DATA_SCHEMA,),
     )
+
+
+def install_harness_execution_facts(connection: Any) -> None:
+    """Expose the execution identity and status used by Harness in one read-only join."""
+    if connection.execute(
+        "SELECT to_regclass(current_schema() || '.harness_execution_facts') AS relation"
+    ).fetchone()["relation"] is None:
+        connection.execute("""
+            CREATE VIEW harness_execution_facts AS
+            WITH facts AS (SELECT execution_id, actor_ref, agent_id, status FROM executions)
+            SELECT execution_id, actor_ref, agent_id, status FROM facts
+        """)

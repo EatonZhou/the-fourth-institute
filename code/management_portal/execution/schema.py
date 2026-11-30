@@ -8,7 +8,7 @@ from .accounts import registrations as account_registrations
 from .accounts.login import LoginSessionStore
 from .accounts.observation_store import AccountObservationStore
 from .accounts.usage_store import AccountUsageStore
-from .agent_data.data_tables import initialize_agent_data
+from .agent_data.data_tables import initialize_agent_data, install_harness_execution_facts
 from .harness.auto_policy import HarnessAutoPolicyStateStore
 from .harness.effectiveness import HarnessEffectivenessStore
 from .harness.evolution import HarnessEvolutionStore
@@ -27,6 +27,7 @@ def install_execution_schema() -> None:
         ExecutionSettings.install_tables(connection)
     with portal_database(schema="agent").install_schema() as connection:
         initialize_agent_data(connection)
+        install_harness_execution_facts(connection)
     HarnessAutoPolicyStateStore().install()
     HarnessEvolutionStore().install()
     with portal_database(schema="harness_effectiveness").install_schema() as connection:

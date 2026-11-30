@@ -169,7 +169,7 @@ def load_outcomes(*, since: float, until: float | None = None, provider: str = "
             " o.signals_json, o.production_plan_json, o.recorded_at, a.actor_ref, a.agent_id,"
             " a.status AS execution_status"
             " FROM harness_observations o"
-            f" LEFT JOIN {agent}.executions a ON a.execution_id = o.execution_id"
+            f" LEFT JOIN {agent}.harness_execution_facts a ON a.execution_id = o.execution_id"
             " WHERE " + " AND ".join(clauses),
             values,
         ).fetchall()
@@ -850,27 +850,9 @@ def sample_for_review(
 
 
 def _review_packet(turn: TurnOutcome) -> dict[str, Any] | None:
-    agent = _database_schema("agent")
-    database = portal_database(schema="agent")
-    with database.read() as connection:
-        segments = connection.execute(
-            f"SELECT s.segment_type, s.content_type, p.body AS content, s.metadata_json, COALESCE(s.finished_at,s.started_at) AS created_at FROM {agent}.segments s JOIN {agent}.payloads p ON p.payload_ref=s.content_ref"
-            " WHERE s.execution_id=%s AND s.segment_type IN ('input', 'model') ORDER BY s.finished_at NULLS LAST",
-            (turn.execution_id,),
-        ).fetchall()
-        execution = connection.execute(
-            f"SELECT agent_id, started_at, finished_at FROM {agent}.executions WHERE execution_id=%s",
-            (turn.execution_id,),
-        ).fetchone()
-        following = None
-        if execution is not None and str(execution["finished_at"] or ""):
-            following = connection.execute(
-                f"SELECT e.execution_id, e.started_at, p.body AS content FROM {agent}.executions e"
-                f" JOIN {agent}.segments s ON s.execution_id = e.execution_id AND s.segment_type = 'input'"
-                f" JOIN {agent}.payloads p ON p.payload_ref=s.content_ref"
-                " WHERE e.agent_id=%s AND e.started_at > %s ORDER BY e.started_at LIMIT 1",
-                (str(execution["agent_id"]), str(execution["started_at"])),
-            ).fetchone()
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
+
+    segments, execution, following = get_agent_data_store().harness_review_evidence(turn.execution_id)
     request = ""
     answers: list[str] = []
     for segment in segments:

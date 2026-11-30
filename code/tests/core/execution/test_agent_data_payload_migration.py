@@ -26,3 +26,22 @@ def test_review_reads_payload_body_and_following_input():
     assert packet["answer"].startswith("answer " * 100)
     assert packet["next_message"] == "follow up"
     assert packet["next_message_after_seconds"] == 30
+
+
+def test_harness_execution_facts_are_read_only_and_reflect_current_status():
+    data = AgentDataStore()
+    data.ensure_agent("harness-owner")
+    data.begin_execution(execution_id="harness-snapshot", agent_id="harness-owner",
+                         actor_ref="resident", provider="codex", started_at="2026-10-11T18:00:00Z")
+    data.finish_execution("harness-snapshot", status="completed", finished_at="2026-10-11T18:01:00Z")
+    with data.database.read() as connection:
+        view = connection.execute(
+            "SELECT is_updatable, is_insertable_into FROM information_schema.views "
+            "WHERE table_schema=current_schema() AND table_name='harness_execution_facts'"
+        ).fetchone()
+        row = connection.execute(
+            "SELECT actor_ref, agent_id, status FROM harness_execution_facts WHERE execution_id=%s",
+            ("harness-snapshot",),
+        ).fetchone()
+    assert dict(view) == {"is_updatable": "NO", "is_insertable_into": "NO"}
+    assert dict(row) == {"actor_ref": "resident", "agent_id": "harness-owner", "status": "completed"}

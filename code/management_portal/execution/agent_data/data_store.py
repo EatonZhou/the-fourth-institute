@@ -812,6 +812,31 @@ class AgentDataStore:
             "database": self.database.display_name,
         }
 
+    def harness_review_evidence(self, execution_id: str):
+        """Read messages, execution timestamps and the following input for one review."""
+        with self.database.read() as connection:
+            segments = connection.execute(
+                "SELECT s.segment_type, s.content_type, p.body AS content, s.metadata_json,"
+                " COALESCE(s.finished_at,s.started_at) AS created_at"
+                " FROM segments s JOIN payloads p ON p.payload_ref=s.content_ref"
+                " WHERE s.execution_id=%s AND s.segment_type IN ('input', 'model') ORDER BY s.finished_at NULLS LAST",
+                (execution_id,),
+            ).fetchall()
+            execution = connection.execute(
+                "SELECT agent_id, started_at, finished_at FROM executions WHERE execution_id=%s",
+                (execution_id,),
+            ).fetchone()
+            following = None
+            if execution is not None and str(execution["finished_at"] or ""):
+                following = connection.execute(
+                    "SELECT e.execution_id, e.started_at, p.body AS content FROM executions e"
+                    " JOIN segments s ON s.execution_id = e.execution_id AND s.segment_type = 'input'"
+                    " JOIN payloads p ON p.payload_ref=s.content_ref"
+                    " WHERE e.agent_id=%s AND e.started_at > %s ORDER BY e.started_at LIMIT 1",
+                    (str(execution["agent_id"]), str(execution["started_at"])),
+                ).fetchone()
+        return segments, execution, following
+
 
 _STORE: AgentDataStore | None = None
 _STORE_LOCK = threading.Lock()
