@@ -249,3 +249,44 @@ def test_recovery_compaction_settings_come_from_the_saved_initial_plan():
     observation["checkpoint_json"] = None
     row = PostgresRow(tuple(observation), tuple(observation.values()))
     assert turn_calls_from_rows(row, usage, []).compaction == {}
+
+
+def test_collects_usage_and_compactions_from_owner_views():
+    """离线采集从已完成的执行读回调用、压缩时刻与计划，重复采集不会重写。"""
+    from management_portal.execution.agent_data.data_store import AgentDataStore
+    from management_portal.execution.contracts import ExecutionRequest
+    from management_portal.execution.harness.auto_policy import AdaptiveHarnessDecision
+    from management_portal.execution.harness.effectiveness import HarnessEffectivenessStore
+    from tests.support.execution_token_usage_test_support import WORKER_ID, _scheduler
+
+    scheduler = _scheduler()
+    request = ExecutionRequest.new(actor="resident", prompt="summarize", provider="codex",
+                                   service_type="agent_session", operation="turn")
+    eid = request.execution_id
+    scheduler.submit(request)
+    claim = scheduler.claim(worker_id=WORKER_ID, capabilities=["agent_session:codex"])
+    lease = {"worker_id": WORKER_ID, "claim_token": claim["claim_token"]}
+    scheduler.start(eid, **lease)
+    policy = {"enabled": True, "policy_threshold_percent": 65, "max_context_tokens": 200000}
+    scheduler.checkpoint(eid, checkpoint={"harness_plan": {"features": {"early_context_compaction": policy}}}, **lease)
+    scheduler.record_token_usage_delta(eid, event_id="call", usage={"last": {"inputTokens": 100, "cachedInputTokens": 30}}, **lease)
+    data = AgentDataStore()
+    agent_id = data.execution(eid)["agent_id"]
+    at = "2026-10-11T18:00:30Z"
+    data.put_segment(segment_type="compaction", content="compacted", execution_id=eid, started_at=at, finished_at=at)
+    data.finish_execution(eid, status="completed", finished_at=at)
+    observations = HarnessEffectivenessStore()
+    try:
+        decision = AdaptiveHarnessDecision(scope="offline", turn_index=1, features={}, signals={}, reasons={},
+                                           feedback_scope_available=False, execution_id=eid, provider="codex")
+        observations.record_turn(decision=decision, details={"status": "completed"}, result={})
+        observations.flush()
+        assert offline.collect_turn_calls()["collected"] == 1
+        turn, = offline.load_turn_calls(since=0)
+        assert (turn.execution_id, turn.agent_id) == (eid, agent_id)
+        assert [call[1:] for call in turn.calls] == [(100, 30)]
+        assert turn.compactions == (offline.parse_time(at),)
+        assert turn.compaction["threshold_percent"] == 65
+        assert offline.collect_turn_calls()["collected"] == 0
+    finally:
+        observations.close()

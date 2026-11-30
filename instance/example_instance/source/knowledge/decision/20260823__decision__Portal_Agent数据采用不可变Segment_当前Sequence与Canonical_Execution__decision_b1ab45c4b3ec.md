@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-23'
 version:
-  number: 107
+  number: 108
   created_at: "2026-08-23"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T05:51:52Z"
+  updated_at: "2026-11-30T06:51:24Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -278,3 +278,5 @@ AgentData、HarnessEffectiveness 和 Scheduler 只在完全空库创建基本表
 Society 的 ConversationHistory 通过签名 Execution RPC `agent_data.chat_read` 读取 AgentData 对话记录。Society 校验身份、可见范围和分页游标，并组合本地输入状态。Execution 仅分派明确列出的八种历史读取，使用 AgentData 原有排序和分页查询。返回值保留记录、序号和下一页边界。
 
 Harness 在一个 PostgreSQL 查询快照中把效果观察与 AgentData 发布的只读视图 `harness_execution_facts` 关联。视图只提供执行 ID、发起者、Agent 和状态，由 Execution 安装。评审包的请求、回答与下一条输入由 AgentData 在自己的读取接口内查询原始内容和时间。
+
+离线回放采集通过 AgentData 的只读视图 `harness_compaction_events` 读取压缩时刻，通过 Scheduler 的只读视图 `harness_call_facts` 读取逐次用量和检查点中的 Harness 计划。采集在同一只读快照中选择已完成的执行并读取这些事实，在写入前再次检查记录策略。

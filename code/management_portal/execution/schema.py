@@ -12,7 +12,7 @@ from .agent_data.data_tables import initialize_agent_data, install_harness_execu
 from .harness.auto_policy import HarnessAutoPolicyStateStore
 from .harness.effectiveness import HarnessEffectivenessStore
 from .harness.evolution import HarnessEvolutionStore
-from .scheduler.schema import initialize_execution_store
+from .scheduler.schema import initialize_execution_store, install_harness_call_facts
 from .service_settings import ExecutionSettings
 
 
@@ -24,6 +24,7 @@ def install_execution_schema() -> None:
     AccountUsageStore().install()
     with portal_database(schema="execution_runtime").install_schema() as connection:
         initialize_execution_store(connection)
+        install_harness_call_facts(connection)
         ExecutionSettings.install_tables(connection)
     with portal_database(schema="agent").install_schema() as connection:
         initialize_agent_data(connection)

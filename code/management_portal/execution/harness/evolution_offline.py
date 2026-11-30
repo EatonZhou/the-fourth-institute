@@ -248,16 +248,16 @@ def collect_turn_calls(
     execution = _database_schema("execution_runtime")
     evolution = _database_schema(EVOLUTION_SCHEMA_NAME)
     database = portal_database(schema=EVOLUTION_SCHEMA_NAME)
-    with database.read() as connection:
+    with database.snapshot() as connection:
         observations = connection.execute(
             "SELECT o.execution_id, o.provider, o.load_family, o.signals_json,"
-            " o.action_outcomes_json, o.recorded_at, a.agent_id, a.actor_ref, e.checkpoint_json"
+            " o.action_outcomes_json, o.recorded_at, a.agent_id, a.actor_ref,"
+            " jsonb_build_object('harness_plan', e.harness_plan) AS checkpoint_json"
             f" FROM {effectiveness}.harness_observations o"
-            f" JOIN {agent}.executions a ON a.execution_id = o.execution_id"
-            f" LEFT JOIN {execution}.executions e ON e.execution_id = o.execution_id"
+            f" JOIN {agent}.harness_execution_facts a ON a.execution_id = o.execution_id"
+            f" JOIN LATERAL (SELECT harness_plan FROM {execution}.harness_call_facts"
+            " WHERE execution_id = o.execution_id LIMIT 1) e ON TRUE"
             f" WHERE o.recorded_at >= %s AND a.status IN {TERMINAL_STATUS_SQL}"
-            f" AND EXISTS (SELECT 1 FROM {execution}.execution_token_usage_events u"
-            "  WHERE u.execution_id = o.execution_id)"
             f" AND NOT EXISTS (SELECT 1 FROM {evolution}.harness_turn_calls t"
             "  WHERE t.execution_id = o.execution_id)"
             " ORDER BY o.recorded_at LIMIT %s",
@@ -273,17 +273,17 @@ def collect_turn_calls(
         if ids:
             for row in connection.execute(
                 "SELECT execution_id, occurred_at, usage_json"
-                f" FROM {execution}.execution_token_usage_events"
+                f" FROM {execution}.harness_call_facts"
                 " WHERE execution_id = ANY(%s) ORDER BY occurred_at",
                 (ids,),
             ).fetchall():
                 usage[str(row["execution_id"])].append(row)
             for row in connection.execute(
-                f"SELECT execution_id, COALESCE(finished_at,started_at) AS created_at FROM {agent}.segments"
-                " WHERE execution_id = ANY(%s) AND segment_type = 'compaction'",
+                f"SELECT execution_id, occurred_at FROM {agent}.harness_compaction_events"
+                " WHERE execution_id = ANY(%s)",
                 (ids,),
             ).fetchall():
-                segments[str(row["execution_id"])].append(row["created_at"])
+                segments[str(row["execution_id"])].append(row["occurred_at"])
     turns = [
         turn for turn in (
             turn_calls_from_rows(row, usage[str(row["execution_id"])], segments[str(row["execution_id"])])

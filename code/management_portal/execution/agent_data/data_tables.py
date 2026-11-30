@@ -219,3 +219,14 @@ def install_harness_execution_facts(connection: Any) -> None:
             WITH facts AS (SELECT execution_id, actor_ref, agent_id, status FROM executions)
             SELECT execution_id, actor_ref, agent_id, status FROM facts
         """)
+    if connection.execute(
+        "SELECT to_regclass(current_schema() || '.harness_compaction_events') AS relation"
+    ).fetchone()["relation"] is None:
+        connection.execute("""
+            CREATE VIEW harness_compaction_events AS
+            WITH events AS (
+                SELECT execution_id, COALESCE(finished_at, started_at) AS occurred_at
+                FROM segments WHERE segment_type = 'compaction'
+            )
+            SELECT execution_id, occurred_at FROM events
+        """)
