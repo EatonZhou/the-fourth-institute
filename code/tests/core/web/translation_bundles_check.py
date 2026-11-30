@@ -30,9 +30,24 @@ def run():
             assert all(b'Feature only' not in value for value in pruned.values())
             zh = next(value for path,value in pruned.items() if path.name.startswith('core.zh-CN'))
             assert '登录'.encode() in zh and '保存'.encode() not in zh
+        # A public template and its imported module use two core
+        # words. Other installed words belong only in their owner catalogs.
+        template = root/'management_portal/web/templates/login.html'
+        template.parent.mkdir(parents=True)
+        template.write_text('<script type="module" src="/static/login.mjs"></script>Login')
+        module = root/'management_portal/static/login.mjs'
+        module.parent.mkdir(parents=True)
+        module.write_text('import "./form.mjs";')
+        (module.parent/'form.mjs').write_text('export const label = "保存";')
         with patch.object(bundles,'catalog_paths',return_value=[core,feature]):
             installed = bundles.outputs(root)
-            assert any(b'Feature only' in value for value in installed.values())
+            catalog = json.loads(installed[root/'management_portal/static/portal_translation_manifest.json'])['catalogs']
+            def payload(scope, language):
+                return installed[root/'management_portal'/catalog[scope][language].removeprefix('/')]
+            assert b'Save' in payload('public', 'en')
+            assert '登录'.encode() in payload('public', 'zh-CN')
+            assert b'Feature only' not in payload('public', 'en')
+            assert b'Feature only' in payload('feature', 'en')
         for path, content in installed.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)

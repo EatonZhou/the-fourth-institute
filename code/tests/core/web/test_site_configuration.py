@@ -85,7 +85,8 @@ def test_anonymous_web_response_uses_reader_and_escapes_display_name(configured_
     <a data-portal-site-name>Portal</a><p>User content</p></body></html>'''
     result = http_documents._serve_bytes(None,200,doc,'text/html').decode()
     assert 'not-in-bootstrap' not in result
-    assert result.count('</script>') == 1
+    assert result.count('<script id="portalSiteScript">') == 1
+    assert html.unescape(re.search(r'<a data-portal-site-name>(.*?)</a>', result, re.S).group(1)) == name
     assert html.unescape(re.search(r'<title[^>]*>(.*?)</title>',result,re.S).group(1)) == 'Login — '+name
     assert '<script>bad()</script>' not in result
     assert '<p>User content</p>' in result

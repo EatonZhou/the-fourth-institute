@@ -275,10 +275,9 @@
   document.documentElement.lang = locale();
   function mount() {
     window.PortalI18n.renderStatic();
-    // Only explicit public headers own a top-level picker. Authenticated
-    // navigation can mount later and keeps its picker inside the user menu.
-    const header = document.querySelector(".portalNavTop[data-portal-public-language]");
-    if (header && !header.querySelector("[data-portal-language]")) header.insertAdjacentHTML("beforeend", window.PortalI18n.picker());
+    // Public pages declare a picker in their header or next to a standalone form.
+    const slot = document.querySelector("[data-portal-public-language]");
+    if (slot && !slot.querySelector("[data-portal-language]")) slot.insertAdjacentHTML("beforeend", window.PortalI18n.picker());
     document.querySelectorAll("select[data-portal-language]").forEach(select => { select.value = pickerValue(); });
   }
   document.addEventListener("change", async event => {
