@@ -8,6 +8,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from unittest import mock
+
 import pytest
 
 from management_portal.resources import tool_store
@@ -40,6 +42,9 @@ def test_all_declarations_idempotent_refresh_and_retired_identity(monkeypatch):
         assert record["mount"] == {"type": "builtin", "name": record["name"]}
         assert tool_store.get_tool_by_key(key) == record
         assert tool_store.builtin_tool_id(key) == record["resource_id"]
+        # Repeated resolution on the installed database uses the same identity cache.
+        with mock.patch.object(tool_store, "get_tool_by_key", side_effect=AssertionError("duplicate lookup")):
+            assert tool_store.builtin_tool_id(key) == record["resource_id"]
     assert set(first["builtin:pulse"]["capabilities"]) == {"GetPulse", "PublishPulseItem", "UnpublishPulseItem"}
     audit = tool_store.get_tool_store().documents("tool_versions")
     assert install_portal_tools(module_definitions()) == first

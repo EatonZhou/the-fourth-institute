@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from management_common.location_records import located_record
 from management_common.json_columns import json_text
 import json
-from management_common.portal.database import portal_database
+from .registry_store import get_registry_store
 
 TABLES = {'tool': 'tool_records', 'tool_versions': 'tool_revisions'}
 FENCE = 'registry_tool_collections_retired'
@@ -34,7 +34,7 @@ def initialize(connection, schema):
 
 
 def install_tool_storage():
-    db = portal_database(schema='resource_registry')
+    db = get_registry_store().database
     with db.install_schema() as c:
         # No startup conversion or empty-target fallback for an installed legacy DB.
         for kind in sorted(TABLES):
@@ -109,16 +109,18 @@ class ToolStore:
         install_tool_storage()
 
     @property
-    def database(self):return portal_database(schema='resource_registry')
+    def database(self):
+        return get_registry_store().database
 
     @contextmanager
     def writer(self, *kinds):
         names = sorted(set(kinds))
         if not names or set(names)-TABLES.keys():raise ValueError('Unknown Tool collection')
-        with self.database.transaction() as c:
+        database = self.database
+        with database.transaction() as c:
             for kind in names:
-                c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',(self.database.schema+':registry:'+kind,))
-            yield ToolWriter(c,self.database.schema,names)
+                c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',(database.schema+':registry:'+kind,))
+            yield ToolWriter(c,database.schema,names)
 
     def get(self, kind, identity):
         with self.database.read_current() as c:return ToolWriter(c,self.database.schema,TABLES).get(kind,identity)
