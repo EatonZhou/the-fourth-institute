@@ -13,6 +13,7 @@ from management_common.terminal_status import TERMINAL_STATUSES, canonical_statu
 from .data_projection_state import ExecutionProjection, input_message_id
 from .data_store import AgentDataStore, stable_segment_id, utc_now
 from ..message_projection import provider_agent_message_phase
+from ..providers.catalog import AGENT_PROVIDERS
 from ..providers.reasoning import ProviderReasoning, provider_reasoning
 
 
@@ -234,10 +235,11 @@ class OutputCapture:
         self, projection: ExecutionProjection, *, execution_id: str, provider: str, params: Mapping[str, Any],
         turn_id: str, created_at: str,
     ) -> None:
-        """Keep the receipt of the Provider request that started a Codex turn or review."""
+        """Persist a request accepted by a Provider that supplies method receipts."""
+        definition = AGENT_PROVIDERS.declaration(provider)
         rpc_method = str(params.get("rpcMethod") or "")
         thread_id = str(params.get("threadId") or "")
-        if provider != "codex" or rpc_method not in {"turn/start", "review/start"} or not thread_id or not turn_id:
+        if not definition or rpc_method not in definition.request_receipt_methods or not thread_id or not turn_id:
             return
         receipt_id = stable_segment_id("provider-request", execution_id, thread_id, turn_id, rpc_method)
         try:
