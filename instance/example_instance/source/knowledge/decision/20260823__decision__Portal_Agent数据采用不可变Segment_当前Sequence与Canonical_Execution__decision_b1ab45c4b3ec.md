@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-23'
 version:
-  number: 105
+  number: 106
   created_at: "2026-08-23"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:39Z"
+  updated_at: "2026-11-30T05:47:08Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -274,3 +274,5 @@ AgentData、HarnessEffectiveness 和 Scheduler 只在完全空库创建基本表
 ## 保全准备与当前轨迹
 
 保全准备可先创建独立不可变 Segment 和操作收据，不立即使它成为原 Agent 轨迹成员。原生历史的权威冻结边界在准入时作为一个 compaction 引用接入原 Agent，引用附加与提交凭据原子完成。导入成功后沿原 Agent 的 context_received 记录实际送达窗口，后续 Fork 和上下文读取继续沿原身份解释；不创建临时 Agent 或把准备轨迹作为第二份当前历史。失败的准备可能保留不可变片段或收据，其退役沿 AgentData 保留合同处理，不能连带删除旧消息。
+
+Society 的 ConversationHistory 通过签名 Execution RPC `agent_data.chat_read` 读取 AgentData 对话记录。Society 校验身份、可见范围和分页游标，并组合本地输入状态。Execution 仅分派明确列出的八种历史读取，使用 AgentData 原有排序和分页查询。返回值保留记录、序号和下一页边界。

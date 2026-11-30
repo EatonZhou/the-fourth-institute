@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from management_portal.execution.agent_data.data_store import AgentDataStore, get_agent_data_store
+from ..execution_client import read_agent_chat
 
 from .conversation_activity import ConversationActivity
 from .conversation_events import ConversationEvents
@@ -31,14 +32,17 @@ class ResidentConversationRepository:
     interface and serves every method from the component that owns it.
     """
 
-    def __init__(self, state_store: LineageDataStore, agent_data: AgentDataStore) -> None:
+    def __init__(self, state_store: LineageDataStore, agent_data: AgentDataStore, *, read_chat=None) -> None:
         self.state_store = state_store
         self.agent_data = agent_data
         self.events = ConversationEvents(state_store, agent_data, self)
         self.messages = ConversationMessages(state_store, agent_data, self.events)
         self.inputs = ConversationInputs(state_store, agent_data, self.events, self.messages)
         self.projection = ConversationProjection(state_store, agent_data, self.events, self.messages, self.inputs, self)
-        self.history = ConversationHistory(state_store, agent_data, self.messages, self.inputs)
+        if read_chat is None:
+            def read_chat(method, *args, **kwargs):
+                return getattr(agent_data, method)(*args, **kwargs)
+        self.history = ConversationHistory(state_store, read_chat, self.messages, self.inputs)
         self.activity = ConversationActivity(state_store, agent_data)
 
     # Event log
@@ -426,7 +430,7 @@ def get_repository() -> ResidentConversationRepository:
     with _REPOSITORIES_LOCK:
         repository = _REPOSITORIES.get(key)
         if repository is None:
-            repository = ResidentConversationRepository(state_store, agent_data)
+            repository = ResidentConversationRepository(state_store, agent_data, read_chat=read_agent_chat)
             _REPOSITORIES[key] = repository
         return repository
 

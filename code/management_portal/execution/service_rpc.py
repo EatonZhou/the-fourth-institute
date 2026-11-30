@@ -108,6 +108,25 @@ def agent_data_schema_marker(server: Any, _params: dict[str, Any]) -> str:
     return server.agent_data.health()["schema"]
 
 
+_AGENT_DATA_CHAT_READS = frozenset({
+    "read_chat_messages", "chat_replies", "latest_chat_message", "chat_message",
+    "read_chat_messages_many", "read_chat_messages_through_turn",
+    "read_chat_message_page", "read_input_history",
+})
+
+
+def agent_data_chat_read(server: Any, params: dict[str, Any]) -> Any:
+    """Execute one allowlisted, read-only Chat query at the AgentData owner."""
+    method = required(params, "method")
+    if method not in _AGENT_DATA_CHAT_READS:
+        raise ValueError("Unsupported AgentData Chat read")
+    args = params.get("args", [])
+    kwargs = params.get("kwargs", {})
+    if not isinstance(args, list) or not isinstance(kwargs, dict):
+        raise ValueError("AgentData Chat read arguments must be a list and object")
+    return getattr(server.agent_data, method)(*args, **kwargs)
+
+
 def _capabilities(params: dict[str, Any]) -> list[str]:
     return [str(item) for item in params.get("capabilities") or [] if str(item)]
 
@@ -668,6 +687,7 @@ RPC_HANDLERS: dict[str, RpcHandler] = {
     "agent_data.initialization_session_fact": agent_data_initialization_session_fact,
     "agent_data.reset_context": agent_data_reset_context,
     "agent_data.schema_marker": agent_data_schema_marker,
+    "agent_data.chat_read": agent_data_chat_read,
     "accounts.usage": account_usage,
     "accounts.list": list_accounts,
     "accounts.resolve": resolve_account,

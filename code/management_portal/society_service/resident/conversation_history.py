@@ -6,8 +6,6 @@ from typing import Any
 
 from management_common.async_questions import visible_message_input_ids
 
-from management_portal.execution.agent_data.data_store import AgentDataStore
-
 from .conversation_inputs import ConversationInputs
 from .conversation_messages import ConversationMessages
 from .conversation_records import DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT, message_from_storage, required_resident_id
@@ -20,19 +18,19 @@ class ConversationHistory:
     def __init__(
         self,
         state_store: LineageDataStore,
-        agent_data: AgentDataStore,
+        read_chat,
         messages: ConversationMessages,
         inputs: ConversationInputs,
     ) -> None:
         self.state_store = state_store
-        self.agent_data = agent_data
+        self.read_chat = read_chat
         self.messages = messages
         self.inputs = inputs
 
     def read_messages(self, resident_id: object, *, limit: int = 0) -> list[dict[str, Any]]:
         return [
             message_from_storage(message)
-            for message in self.agent_data.read_chat_messages(
+            for message in self.read_chat("read_chat_messages",
                 required_resident_id(resident_id),
                 limit=limit,
             )
@@ -50,7 +48,7 @@ class ConversationHistory:
 
         return [
             message_from_storage(message)
-            for message in self.agent_data.chat_replies(
+            for message in self.read_chat("chat_replies",
                 required_resident_id(resident_id),
                 str(message_id or "").strip(),
                 until_message_id=str(until_message_id or "").strip(),
@@ -65,10 +63,10 @@ class ConversationHistory:
         role: str = "",
     ) -> dict[str, Any] | None:
         stream_id = required_resident_id(resident_id)
-        stored = self.agent_data.latest_chat_message(stream_id, role=role)
+        stored = self.read_chat("latest_chat_message", stream_id, role=role)
         if stored is not None and stored.get("grouped_into_message_id"):
             # A group's members come just before it: the group is the newest message.
-            stored = self.agent_data.chat_message(stream_id, str(stored["grouped_into_message_id"])) or stored
+            stored = self.read_chat("chat_message", stream_id, str(stored["grouped_into_message_id"])) or stored
         return message_from_storage(stored) if stored is not None else None
 
     def public_messages(
@@ -83,11 +81,11 @@ class ConversationHistory:
         """``public_messages`` of several Residents in one read."""
         ids = [required_resident_id(resident_id) for resident_id in resident_ids]
         return {stream_id: [message_from_storage(message) for message in stored]
-                for stream_id, stored in self.agent_data.read_chat_messages_many(ids, limit=limit).items()}
+                for stream_id, stored in self.read_chat("read_chat_messages_many", ids, limit=limit).items()}
 
     def messages_before_input(self, resident_id: str, message_id: str, *, limit: int) -> list[dict]:
         """Bound history to a durable input identity and the current context reset."""
-        return [message_from_storage(message) for message in self.agent_data.read_chat_messages_through_turn(
+        return [message_from_storage(message) for message in self.read_chat("read_chat_messages_through_turn",
             required_resident_id(resident_id), [message_id], limit=limit, include_turn=False,
         )]
 
@@ -100,7 +98,7 @@ class ConversationHistory:
     ) -> list[dict[str, Any]]:
         return [
             message_from_storage(message)
-            for message in self.agent_data.read_chat_messages_through_turn(
+            for message in self.read_chat("read_chat_messages_through_turn",
                 required_resident_id(resident_id),
                 message_ids,
                 limit=limit,
@@ -122,7 +120,7 @@ class ConversationHistory:
             raise ValueError("Invalid Conversation page token") from exc
         if before_ordinal <= 0:
             raise ValueError("Invalid Conversation page token")
-        page = self.agent_data.read_chat_message_page(
+        page = self.read_chat("read_chat_message_page",
             stream_id,
             before_ordinal=before_ordinal,
             limit=safe_limit,
@@ -161,7 +159,7 @@ class ConversationHistory:
                 raise ValueError("Invalid input page token") from exc
             if before_ordinal <= 0:
                 raise ValueError("Invalid input page token")
-        page = self.agent_data.read_input_history(
+        page = self.read_chat("read_input_history",
             stream_id, str(sender or ""), before_ordinal=before_ordinal, limit=safe_limit,
         )
         next_boundary = page.get("next_before_ordinal")
@@ -198,7 +196,7 @@ class ConversationHistory:
         def conversations():
             for start in range(0, len(requested), 50):
                 batch = requested[start:start + 50]
-                histories = self.agent_data.read_chat_messages_many(batch)
+                histories = self.read_chat("read_chat_messages_many", batch)
                 for stream_id in batch:
                     yield stream_id, histories[stream_id]
 

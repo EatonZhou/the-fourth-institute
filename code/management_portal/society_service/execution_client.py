@@ -66,6 +66,13 @@ def fork_inheritance(agent_id: str, *, include_compaction: bool = False) -> dict
     })
 
 
+def read_agent_chat(method: str, *args: Any, **kwargs: Any) -> Any:
+    """Read Chat through the signed Execution service. The owner validates the method."""
+    return service().client.request("agent_data.chat_read", {
+        "method": method, "args": list(args), "kwargs": kwargs,
+    })
+
+
 def agent_context_snapshot(agent_id: str, **kwargs: Any) -> dict[str, Any]:
     from management_portal.execution.agent_data.data_store import get_agent_data_store
     return get_agent_data_store().agent_context_snapshot(agent_id, **kwargs)
