@@ -5,6 +5,9 @@
 // inline code / bold / em / del / links.
 (function (global) {
   "use strict";
+  // Pages load this classic script by tag and Chat modules import it again;
+  // one renderer owns the page's math enhancer.
+  if (global.MD) return;
 
   function esc(s) {
     return global.PortalUIPrimitives.escapeHtml(s);
