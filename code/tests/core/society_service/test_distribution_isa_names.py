@@ -121,6 +121,37 @@ def test_definition_export_retains_family_context_and_duty_prompts():
         source.definition_rows({'lineage_fixture'})
 
 
+def test_legacy_resident_release_view_preserves_dependents_without_exporting_executor(primitive_store):
+    from management_portal.society_service.lineage import aggregate, lifecycle, release_snapshot
+
+    lifecycle.create_lineage({"title": "Owner view upgrade", "nodes": [_worker(WORK_A)], "edges": [],
+                              "program": {"components": [], "wires": []}}, ACTOR)
+    store = aggregate.lineage_catalog_store().state_store
+    db = store.database
+    schema = release_snapshot._view_schema(db.schema)
+    view = sql.Identifier(schema, "lineage_resident_nodes")
+    source = sql.Identifier(db.schema, "lineage_resident_nodes")
+    dependent = sql.Identifier(schema, "earlier_reader")
+    with db.transaction() as conn:
+        assert "operator_executor_json" not in release_snapshot.STRUCTURE_COLUMNS["lineage_resident_nodes"]
+        # Recreate the output shape present before ports replaced resident operators.
+        conn.execute(sql.SQL("CREATE OR REPLACE VIEW {} WITH (security_invoker=true) AS "
+                             "SELECT node_id, origin_seed_id, '{{}}'::jsonb AS operator_executor_json FROM {}")
+                     .format(view, source))
+        conn.execute(sql.SQL("CREATE VIEW {} AS SELECT operator_executor_json FROM {}").format(dependent, view))
+        assert conn.execute(sql.SQL("SELECT operator_executor_json AS value FROM {} WHERE node_id=%s")
+                            .format(view), (WORK_A,)).fetchone()["value"] == {}
+        # No relation needs to be dropped, even while a previous SQL reader references this view.
+        for _ in range(2):
+            release_snapshot.install(conn, db.schema)
+        definition = conn.execute("SELECT pg_get_viewdef(to_regclass(%s)) AS body",
+                                  (view.as_string(conn.raw),)).fetchone()["body"]
+        assert "NULL::jsonb AS operator_executor_json" in definition
+        assert conn.execute(sql.SQL("SELECT operator_executor_json AS value FROM {}").format(dependent)).fetchall()
+        assert conn.execute(sql.SQL("SELECT operator_executor_json AS value FROM {} WHERE node_id=%s")
+                            .format(view), (WORK_A,)).fetchone()["value"] is None
+
+
 def test_graph_snapshot_is_read_only_restores_search_path_and_keeps_facade_members(primitive_store, monkeypatch):
     from management_portal.society_service import facade_members, state_store; from management_portal.society_service.lineage import aggregate as lineage_aggregate, lifecycle as lineage_lifecycle
 

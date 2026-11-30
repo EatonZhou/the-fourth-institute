@@ -64,8 +64,19 @@ def install(connection, lineage_schema: str) -> None:
     }}
     sources = {_structure_view(table, columns): table for table, columns in STRUCTURE_COLUMNS.items()}
     for view, columns in views.items():
+        projection = sql.SQL(", ").join(map(sql.Identifier, columns))
+        if view == "lineage_resident_nodes" and connection.execute("""
+            SELECT 1 FROM pg_attribute a
+            JOIN pg_class v ON v.oid=a.attrelid
+            JOIN pg_namespace n ON n.oid=v.relnamespace
+            WHERE n.nspname=%s AND v.relname=%s AND v.relkind='v'
+              AND a.attname='operator_executor_json' AND NOT a.attisdropped
+        """, (schema, view)).fetchone():
+            # PostgreSQL preserves a view's row type, ACL and dependents on replacement.
+            # An upgraded view keeps the retired slot empty for existing SQL readers.
+            projection += sql.SQL(", NULL::jsonb AS operator_executor_json")
         select = sql.SQL("SELECT {} FROM {}").format(
-            sql.SQL(", ").join(map(sql.Identifier, columns)),
+            projection,
             sql.Identifier(lineage_schema, sources.get(view, view)),
         )
         _install_view(connection, schema, view, select)
