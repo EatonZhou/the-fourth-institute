@@ -8,6 +8,8 @@ import asyncio
 from pathlib import Path
 
 from management_common.frontend_assets import prepare
+from management_common.runtime_configuration import configuration
+from management_common.service_launch_environment import record_dev_web_start
 
 import uvicorn
 
@@ -21,6 +23,9 @@ class PortalWebServer(uvicorn.Server):
     async def startup(self, sockets=None) -> None:
         self.event_loop = asyncio.get_running_loop()
         await super().startup(sockets=sockets)
+        runtime = configuration()
+        if self.started and runtime.component == 'dev-web':
+            record_dev_web_start(runtime.manifest, runtime.build_id)
         from ..society_service.memory_profile import start
         start()
         recover = contribution("web.paper_recovery")

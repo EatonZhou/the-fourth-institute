@@ -59,7 +59,7 @@ def test_launch_uses_selected_code_python_and_manifest_port(instance):
         assert env['PORTAL_INSTANCE_ROOT'] == str(instance.root)
 
 
-def test_build_identity_is_read_from_the_release_generation_at_process_start(instance):
+def test_build_identity_is_read_from_the_release_generation_at_process_start(instance, monkeypatch):
     """Release 组件的构建标识取自激活写入的 generation.env，缺省时不设置；Dev Web 取 Dev 工作树 HEAD"""
     generation = instance.deployment_runtime('release') / 'generation.env'
     assert 'PORTAL_BUILD_ID' not in instance_runtime.clean_environment(instance, component='web')
@@ -73,7 +73,20 @@ def test_build_identity_is_read_from_the_release_generation_at_process_start(ins
     for args in (('init', '-q'), ('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x')):
         subprocess.run(['git', *args], cwd=code, check=True)
     head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=code, capture_output=True, text=True, check=True).stdout.strip()
-    assert instance_runtime.clean_environment(instance, component='dev-web')['PORTAL_BUILD_ID'] == 'dev-' + head[:12]
+    build = instance_runtime.clean_environment(instance, component='dev-web')['PORTAL_BUILD_ID']
+    assert build == 'dev-' + head[:12]
+
+    # A later publication may advance HEAD after the service acquired its
+    # environment and before the server finishes binding its listener.
+    from management_common.service_launch_environment import active_dev_web_commit, record_dev_web_start
+    subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+                    'commit', '-q', '--allow-empty', '-m', 'next'], cwd=code, check=True)
+    assert active_dev_web_commit(instance) == ''
+    record_dev_web_start(instance, build)
+    assert active_dev_web_commit(instance) == head
+    from management_common.process import observation
+    monkeypatch.setattr(observation, 'process_is_alive', lambda _owner: False)
+    assert active_dev_web_commit(instance) == ''
 
 
 def test_service_environment_does_not_inherit_another_instance(instance, monkeypatch):

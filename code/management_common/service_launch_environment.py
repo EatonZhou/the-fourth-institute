@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -12,6 +15,50 @@ from management_common.instance.manifest import InstanceManifest
 from management_common.runtime_configuration import launch_environment
 from management_common.secret_environment import secret_environment
 from management_common.service.components import BUILD_IDENTITY_COMPONENTS
+
+
+def record_dev_web_start(instance: InstanceManifest, build_id: str) -> None:
+    """Record the launcher's revision once the Dev Web listener has started."""
+    from management_common.file.permissions import atomic_write_private_bytes
+    from management_common.process.observation import process_identity
+
+    match = re.fullmatch(r'dev-([0-9a-f]{12})', build_id)
+    if not instance.development_enabled or not match:
+        return
+    code = instance.code_root('dev').resolve()
+    try:
+        commit = subprocess.check_output(
+            ['git', 'rev-parse', '--verify', match[1] + '^{commit}'],
+            cwd=code, stderr=subprocess.DEVNULL, text=True, timeout=10,
+        ).strip()
+        if not commit.startswith(match[1]):
+            return
+        receipt = {'commit': commit, 'code_root': str(code), 'process': process_identity()}
+        atomic_write_private_bytes(instance.deployment_runtime('dev') / 'web-start.json',
+                                   json.dumps(receipt).encode('utf-8'))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        logging.getLogger(__name__).warning('Could not record Dev Web launch revision', exc_info=True)
+
+
+def active_dev_web_commit(instance: InstanceManifest) -> str:
+    """Read the local launch receipt for this instance and source directory."""
+    from management_common.file.permissions import read_private_bytes
+    from management_common.process.observation import process_is_alive
+
+    if not instance.development_enabled:
+        return ''
+    try:
+        receipt = json.loads(read_private_bytes(instance.deployment_runtime('dev') / 'web-start.json'))
+        if not isinstance(receipt, dict) or receipt.get('code_root') != str(instance.code_root('dev').resolve()):
+            return ''
+        commit, process = receipt.get('commit'), receipt.get('process')
+        if not isinstance(commit, str) or not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', commit):
+            return ''
+        if isinstance(process, dict) and process.get('pid') and process_is_alive(process):
+            return commit
+    except (OSError, ValueError):
+        pass
+    return ''
 
 
 def build_identity(instance: InstanceManifest, component: str) -> str:
