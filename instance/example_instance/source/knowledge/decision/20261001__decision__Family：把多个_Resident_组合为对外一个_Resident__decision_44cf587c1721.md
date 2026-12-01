@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-01'
 version:
-  number: 176
+  number: 177
   created_at: "2026-10-01"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-11-30T04:31:31Z"
+  updated_at: "2026-12-01T04:07:41Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_2e9ea0072551"
 importance: 8
 ai_generated: false
 links:
@@ -56,7 +56,7 @@ metaness: 3
 
 Family 把同一 Lineage 中的业务 Resident 组合成一个对外入口：门面保存外部请求，Router 选择承接者，成员完成实际工作，Steward 维护分工、记忆、积压与恢复。平台维护转交关系和运行保障，使请求、执行结果与故障都能回到原入口。
 
-Family 是一种特殊 Function Block，不新增执行主体层级。门面、Router、Steward、成员各有 Resident 身份；门面不运行模型。正式资源地址为 `family_…`，内部块键 `family_id=fbi_…` 保留为图中的局部身份。
+Family 是一种特殊 Function Block，不新增执行主体层级。门面、Router、Steward、成员各有 Resident 身份；门面不运行模型。生命周期指令的回执用 `family_id` 标识正式资源（`family_…`），兼容字段 `resource_id` 与它相同。`function_block_id` 是画布区块键（`fbi_…`）。在指定 Lineage 内操作已有 Family 时，`family_id` 参数兼容这两种标识。
 
 ## 专题与权威边界
 
@@ -113,6 +113,8 @@ CreateResident/ForkResident 优先遵循显式 family_id；否则成员或 Stewa
 | `Unfamilize` | 是 | 解除组合，保留业务成员、子 Family 与普通工作流 | 对 `lineage_id` 有 @contributor |
 | `DeleteFamily` | 是 | 删除整个 Family 及内部业务对象 | 对 `lineage_id` 有 @admin |
 
+`Familize` 可直接设置 `route_threshold`（0 至 100）和 `review_interval_seconds`（正整数）。既有调用可在 `parameters` 中传这两项；同一项在两处提供时必须相等。画布位置可用 `canvas` 对象，也可用顶层 `near_resident_id`、`placement`、`x`、`y`。两种位置写法互斥。
+
 权限由当前启用方案判定，表中默认规则不替代实际核权。通用 UpdateFunctionBlock 对 Family 只改坐标，不能绕开专用生命周期指令改角色。
 
 Family 模块按稳定 element_key 维护生成结构，未变化组件保留 ID；普通工作流使用 workflow: 键，名册同步不把它们当作生成对象重建。用户编辑的 Event 参数和指南/prompt 保留，模板拥有的结构与脚本仍由模板协调；精确字段归属见工作流专题。
@@ -123,7 +125,7 @@ UpdateFamily.add_element_ids/remove_element_ids 处理当前 Lineage 的普通�
 
 收纳不改变 Event、Effect、连线 ID、业务配置、游标、暂停状态和执行目标。外部入口与内部工作流的界线按结构范围确定：范围外指向新增成员的入口改接门面，范围内显式执行目标保留；即使连线存放在别的块也依语义判断。不得为 Familize 重建缺失工作流或把业务 Effect 的执行者换成门面。
 
-auto_migrate 与 auto_migrate_priority 保留在 Family 的版本化配置中，不改变成员关系或结构。转交与开始执行读取持久 intake。实际 Provider 用量失败的处理依据执行者设置及原失败回执，见[记忆、队列与故障恢复](/resource/knowledge?item=decision_a64b3ea2c3c5)。
+转交与开始执行读取持久接单状态。已观测的 Provider 使用错误由执行服务按当前账号设置处理。
 
 ## 个人聊天偏好
 
@@ -132,7 +134,7 @@ auto_migrate 与 auto_migrate_priority 保留在 Family 的版本化配置中，
 | `GetFamilyChatPreferences` | 否 | 读取调用者本人在该门面的 Solo 与 Mute 设置 | 对 `resident_id` 有 @viewer |
 | `UpdateFamilyChatPreferences` | 是 | 切换 Solo 对话，或用 Mute 隐藏成员往来并排除后续自动路由 | 对 `resident_id` 有 @viewer |
 
-两条指令的 `resident_id` 是 Family 门面，只读写实际调用者自己的偏好；门面 @viewer 即可管理。Solo 决定当前对话对象与视图；Mute 隐藏该成员关联的门面请求、进度、问题卡片和回复，并排除后续自动路由与自动延续，不改变 Mailbox 消息或未读通知。不提供独立 Exclude。两项设置不改变在途工作、名册、原消息、权限或其他用户。返回 muted_member_ids、solo_member_id，修改 control 为 mute 或 solo。Solo 优先，退出后恢复 Mute 过滤。Solo 代理头部与退出入口、问题卡片、显式引用及旧 Mute/Exclude 合并和历史快照迁移见[消息路由与对外对话](/resource/knowledge?item=decision_9ad68dd077d4)。
+两条指令的 `resident_id` 是 Family 门面，只读写实际调用者自己的偏好；门面 @viewer 即可管理。Solo 决定当前对话对象与视图；Mute 隐藏该成员关联的门面请求、进度、问题卡片和回复，并排除后续自动路由与自动延续，不改变 Mailbox 消息或未读通知。不提供独立 Exclude。两项设置不改变在途工作、名册、原消息、权限或其他用户。`family_chat_preferences` 和准入时冻结的 `family_chat_inputs` 都用 `muted_member_ids` 保存静音成员。返回 muted_member_ids、solo_member_id，修改 control 为 mute 或 solo。Solo 优先，退出后恢复 Mute 过滤。Solo 代理头部与退出入口、问题卡片、显式引用及旧 Mute/Exclude 合并和历史快照迁移见[消息路由与对外对话](/resource/knowledge?item=decision_9ad68dd077d4)。
 
 ## 工作派发的权限范围
 
@@ -168,14 +170,14 @@ Steward 的管理能力来自权限模板对当前 Family 所在 Lineage 的授�
 | Resident 输入终态、执行与输出 | Resident/Execution 领域 |
 | 时间层摘要与覆盖 | Resident 摘要领域；Family 内按角色分工写入 |
 | 账号准入、Session 迁移 | Execution 与 Restart/lifecycle |
-| Family 恢复、额度复核与升级记录 | Family 监督领域 |
+| Family 恢复、审查与通知 | Society 的逐输入职责与限期通知表 |
 | 用户个人的 Solo／Mute 设置，及按原输入冻结的 Mute／Solo 路由约束（旧私有列仅作迁移和历史快照兼容） | family_chat_preferences、family_chat_inputs |
 
-families 的 family_id 与 function_block_id 相同，resource_id 是持久的正式资源身份。family_residents 保存 member/facade/router/steward；普通 Resident 更新不能覆写归属。完整图和 Family 专表在同一事务更新，读取时附加只读 function_blocks[].family 投影，不在普通块配置里再存一份名册。
+存储表 families 的 family_id 是内部区块键，与 function_block_id 相同。表中 resource_id 是生命周期指令作为 family_id 返回的正式资源身份。family_residents 保存 member/facade/router/steward；普通 Resident 更新不能覆写归属。完整图和 Family 专表在同一事务更新，读取时附加只读 function_blocks[].family 投影，不在普通块配置里再存一份名册。
 
 投影包含角色、成员、标题、目标、阈值、回顾周期、previous_leader_id、human_familizer_id、lineage_scope、resource_id，以及私人 Family 的 AMA 与历史分界。route_threshold 默认 60（0–100），review_interval_seconds 默认 86400 且为正；具体 Event/prompt 用户配置以运行图为准。普通 Family 的回顾周期只驱动业务活动门控检查，无新增业务不会派发 Steward 模型任务；个人助手保留其对话活动门控。活动与意图协议见 decision_a64b3ea2c3c5。读取专表列出列名，避免在线加列改变长连接预备查询的结果类型。
 
-Family 的正式资源类型为 family，归属当前 Lineage 并投影 Project；迁移保持 resource_id，权限关系随 Lineage 移动。ResolveResource/ReadResource/SearchResources 从当前业务事实投影，索引不能覆盖真实名册或生命周期。family_id 块键只在指定 Lineage 中匹配，不能借此访问别的 Family。
+Family 的正式资源类型为 family，归属当前 Lineage 并投影 Project；迁移保持 resource_id，权限关系随 Lineage 移动。ResolveResource/ReadResource/SearchResources 从当前业务事实投影，索引不能覆盖真实名册或生命周期。兼容输入的 fbi_… 块键只在指定 Lineage 中匹配，不能借此访问别的 Family。
 
 创建、重命名与名册变更发布同一资源描述符；Unfamilize 或删除 Lineage 保存删除墓碑并撤下有效发现。现存资源可周期对账重建。对账只用扫描结果确定待处理的身份，发布前重新读取这些 Family 的当前事实；并发变更或行锁冲突时有限重读重试，持续繁忙留给下一轮对账，不持有领域状态锁等待资源 RPC。重读后已删除的 Family 不再作为活跃对象发布，其他失败保留错误诊断。删除投影按提交回执重试；同一删除时间的墓碑内容必须稳定，不能事后改写再当同次删除重放。描述符、发现摘要和 UI 均不是第二套权威状态。
 
@@ -192,7 +194,7 @@ Family 的正式资源类型为 family，归属当前 Lineage 并投影 Project�
 
 | 指令名 | arguments 参数名 |
 | --- | --- |
-| `Familize` | `lineage_id`、`resident_ids`、`scope`、`title`、`goal`、`parameters`、`resident_settings`、`near_resident_id`、`placement`、`x`、`y` |
+| `Familize` | `lineage_id`、`resident_ids`、`scope`、`title`、`goal`、`route_threshold`、`review_interval_seconds`、`canvas`、`parameters`、`resident_settings`、`near_resident_id`、`placement`、`x`、`y` |
 | `Unfamilize` | `lineage_id`、`family_id`、`successor_resident_id`、`rewire_to_resident_id` |
 | `DeleteFamily` | `lineage_id`、`family_id` |
 | `UpdateFamily` | `lineage_id`、`family_id`、`add_member_ids`、`remove_member_ids`、`add_element_ids`、`remove_element_ids`、`title`、`goal`、`route_threshold`、`review_interval_seconds` |
@@ -202,10 +204,10 @@ Family 的正式资源类型为 family，归属当前 Lineage 并投影 Project�
 
 ## G0：独立周期组织回顾职责（2026-11-18）
 
-普通 Family 可将“周期组织回顾”模板施加到自己的 Steward。首次施加接管原有回顾定时器、检查 Effect、活动记录 Effect 和两条路由，保留对象 ID，并封装为 Steward 持有的子职责（父块成员键 duty:review）。member_done 仍由 Family 维护，供摘要检查和回顾共同引用；独立化后空名册也保留共享源的身份，只更新成员监听。仅首次安装绑定活动路由，后续同步不补回用户删掉的职责内容。
+普通 Family 可将“周期组织回顾”模板施加到自己的 Steward。职责保存周期、指南和提示词。业务活动在 Society 的持久职责表登记，到期后读取当前 Steward 的接单及忙闲状态。
 
 families.independent_duties 是独立管理范围的权威记录，目前支持 review；加列默认空数组，不自动迁移已有 Family。职责撤下后 review 标记保留，成员变化、结构同步及重启不会重建回顾结构；再次施加显式重新安装。`notify_periodic_review_task` 脚本对已独立化但无任务配置的 Family 结束且不投递，review 任务不再回落到内置提示词；既有投递沿原消息 ID 继续，重新安装后的检查得到原受理回执而不重复投递。
 
-独立职责仍沿用业务活动水位、空闲门控及受限的门面执行身份。嵌套职责的 Effect 只在本 Family、对应触发及参数匹配时取得该身份。UpdateFamily 的周期更新定位现有职责定时器；已撤下时不恢复结构。Unfamilize 清理这条职责及其内部元素，保留普通工作流的既有展开语义。
+独立回顾使用所属 Family 的活动水位与门面身份。编辑相关字段后，由所属 Family 的定义写事务更新生效的职责策略。
 
 本切片的可复用 family_duty 模板保存周期、指南和含事实占位符的触发提示词，施加时根据目标 Steward 绑定所属普通 Family；不接受个人 AMA Family。自定义结构、脚本或附加职责记忆不静默压缩进该配方，保存时明确拒绝；它们仍可作为实例编辑。完整角色模板待 Router 与 Steward 的真实职责范围稳定后确定。

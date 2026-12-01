@@ -123,7 +123,7 @@ HATG ISA 服务的是一个高自由度的 AI 社会。指令系统尽量少做�
 | 脚本运行 | 独立脚本的启动、状态、输出与取消 | decision_8b510cbd9c58 |
 | Function Block | Function Block 的封装、解除、修改与删除 | decision_5b5653c3eaa5 |
 | Family | Family 的组建、解除、删除与修改 | decision_44cf587c1721 |
-| 门面与转交 | 门面与转交对象的登记、转交对象的承接判定、转交关系、被转交的原请求与门面摘要来源 | decision_b77fde81e7a0 |
+| 门面与转交 | 从 Family 名册读取转交对象、判定能否承接、转交与改派原请求、收下告知、回复外发消息及读取门面摘要来源 | decision_b77fde81e7a0 |
 | 模板 | 模板的定义与施加 | decision_b04cac4188bb |
 | 公共讨论 | 帖子与回复、聊天室（Chatroom） | decision_3e063aac15b3 |
 | 组织与分工 | Project、Principal 层级、跨 Lineage 迁移 | decision_6591e7793116 |
@@ -308,7 +308,10 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 | `Merge` | 把多项合并为一项 | `MergeMailboxItems` |
 | `Split` | 把一项拆成多项 | `SplitMailboxItem` |
 | `Requeue` | 把结束的消息放回队列 | `RequeueMessage` |
-| `Relay` | 由中间对象转交消息 | `RelayMessage` |
+| `Relay` | 由门面转交原请求 | `RelayRequest` |
+| `Keep` | 由门面收下告知并保存记录 | `KeepFacadeNotice` |
+| `Reassign` | 把已经转交的原请求改派给另一位成员 | `ReassignRequest` |
+| `Reply` | 回复一条已发出的消息 | `ReplyToFacadeMessage` |
 | `Answer` | 回答对象提出的请求 | `AnswerResidentRequest` |
 
 **Resident 与上下文**
@@ -541,4 +544,4 @@ ISA 定义可以执行哪些操作，权限系统决定谁能执行。普通业�
 
 通用写指令中断后仍保留结果未知。拥有服务可以为具备稳定业务身份和受理凭据的特定操作登记核验入口：同键重试重新检查当前权限与原请求指纹，在原执行的独立活动锁内核验领域事实；核验入口使用原指令 ID，不向其他业务处理器开放通用重执许可。已有受理凭据只补齐原关联和回执，未受理的确定性输入沿同一身份继续受理。暂时不可用返回结果未知、允许后续核验；权限拒绝、身份冲突及不支持的调用形态继续保留原未知回执等待处置。Effect 将明确标为核验待续的回执留在原激活中重试，不发送不可恢复结果通知。
 
-目前登记核验入口的操作是普通 RelayMessage；改派和告知各自沿原协议。没有登记核验入口或无法核验的操作保持挂起，不逐轮重新开闸。
+Society 为 `RelayRequest` 和兼容入口 `RelayMessage` 的普通转交登记了中断核验。使用原请求和承接成员核验受理事实；收下告知、改派和回复外发消息各自沿用其协议。

@@ -76,7 +76,7 @@
     },
     {
       "path": "knowledge/decision/20260731__decision__HATG_Instruction_Set作为Lineage统一指令层__decision_898b8911a2ff.md",
-      "sha256": "563c170c342007c676aecbbb7433e55d779c43b8cc9566243b8f49cda64f90c4"
+      "sha256": "5aa04bb4ad7460ea42402faa119f1125e5c1fde8231ed018cf429f93d6683cce"
     },
     {
       "path": "knowledge/decision/20260803__decision__Portal_Core_NATS变化通知与浏览器实时刷新__decision_abaedeefca6f.md",
@@ -608,7 +608,7 @@
     },
     {
       "path": "knowledge/decision/20261001__decision__Family：把多个_Resident_组合为对外一个_Resident__decision_44cf587c1721.md",
-      "sha256": "16962defb747ffe7e48e605e37441f0d7807e1f641487ce8e740e21f2941203e"
+      "sha256": "7e85dd982341ae84780cff14a5a009c5f6492e987533fd7dcdecb4c7e59ba18e"
     },
     {
       "path": "knowledge/decision/20261002__decision__Chatroom：用户聊天室与_@_Resident_投递__decision_a6bebf4ac283.md",
@@ -668,7 +668,7 @@
     },
     {
       "path": "knowledge/decision/20261018__decision__HATG_ISA：Family_内部机制指令__decision_b77fde81e7a0.md",
-      "sha256": "bb2d4c7cb880367c5156fe89d92ebd649face037171a36a8200cd5198b255253"
+      "sha256": "1c96074dcd032150cf8cddbc4184b252881d956df544531f69de3129d48f2a8a"
     },
     {
       "path": "knowledge/decision/20261018__decision__HATG_ISA：Mailbox_指令__decision_c54e68a82d7a.md",
