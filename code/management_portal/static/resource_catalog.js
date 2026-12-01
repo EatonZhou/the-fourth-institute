@@ -491,14 +491,10 @@
       .toLowerCase();
   }
 
-  const hardwareSimulationSkills = new Map([
-    ["rtl_simulation_server", "icws-rtl-simulation"],
-    ["asic_backend_server", "ust-acf3234-postlayout"],
-    ["fpga_board_host", "fpga-board-simulation"],
-  ]);
+  const hardwareSimulationKinds = new Set(["rtl_simulation_server", "asic_backend_server", "fpga_board_host"]);
 
   function isHardwareSimulationDevice(record) {
-    return hardwareSimulationSkills.has(deviceKind(record));
+    return hardwareSimulationKinds.has(deviceKind(record));
   }
 
   function deviceKindLabel(record) {
@@ -1491,8 +1487,7 @@
       attrs.location,
     ].filter(Boolean).join(" · ");
     const metrics = deviceDetailMetrics(detailRecord);
-    const hardwareSkill = hardwareSimulationSkills.get(deviceKind(detailRecord));
-    const showObservation = !hardwareSkill || Boolean(attrs.observed_at);
+    const showObservation = !isHardwareSimulationDevice(detailRecord) || Boolean(attrs.observed_at);
 
     renderResourceDetailIdentity(detailRecord, "device");
     destroyDetailWorkbench();
@@ -1509,7 +1504,6 @@
             </span>` : ""}
           </div>
           <p>${esc(detailRecord.summary || attrs.description || attrs.model || window.PortalI18n.t("已注册设备"))}</p>
-          ${hardwareSkill ? window.PortalI18n.html`<a class="portalButton" href="/resource/skill?q=${esc(encodeURIComponent(hardwareSkill))}">查看登录与操作 Skill</a>` : ""}
           ${context ? window.PortalI18n.html`<div class="deviceDetailHeroMeta"><small>${esc(context)}</small></div>` : ""}
         </div>
         ${showObservation ? window.PortalI18n.html`<div class="deviceDetailObserved">
