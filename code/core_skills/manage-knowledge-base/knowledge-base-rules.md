@@ -62,7 +62,7 @@ links:
 - `version` 是条目的版本审计真相。创建时 `number` 为 1，两个时间相同，`created_by` 与 `updated_by` 相同；User 记录请求或确认创建的人，Agent 记录实际执行写入的稳定 Resident/Agent ID。某一方确实不存在或无法从执行上下文确定时使用空字符串；Agent 一栏只写稳定的 Resident/Agent ID，session/thread ID 不属于该栏。
 - 正式修改会保留 `version.created_at` 和 `version.created_by`，由服务递增 `number` 并记录实际修改时间与操作者。调用者回读核对这些结果，不手动伪造审计。时间使用 ISO-8601 UTC。
 - 不在通用 YAML 顶层添加 `updated_at`、`created_by`、`updated_by`、`aliases`、`tags`、`title`、`authors`、`year`、`venue`、`url` 等自定义字段；版本审计字段只放在 `version` 中。
-- `status` 的可用值按目标提供者判断；历史记录中的状态枚举只对记录它的类型成立。普通知识可用 `obsolete` 标记已过时；状态只提交接口支持的取值，Plan 实施完成时也一样。
+- `status` 的可用值按目标提供者判断；历史记录中的状态枚举只对记录它的类型成立。普通知识可用 `obsolete` 标记已过时。Plan 的 `status` 取 `implemented`（已实现，经负责人确认后设置，同时从 `IMPROVE.md` 移出）或 `obsolete`（已过时），省略表示进行中；其余状态只提交接口支持的取值。
 - 待办的完整结构见 `./archive-todo-item.md`。
 
 ## 抽象层级 metaness
