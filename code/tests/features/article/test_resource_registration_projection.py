@@ -132,6 +132,8 @@ def test_registry_change_reads_only_changed_document(resource_type):
         "article": article_registry.ARTICLE_COLLECTION,
         "device": resource_index_registries.device_identity_backend.DEVICE_COLLECTION,
     }[resource_type]
+    from management_portal.resources import device_store
+
     registry = mock.Mock()
     registry.get.return_value = dict(document)
     validator = {
@@ -140,8 +142,14 @@ def test_registry_change_reads_only_changed_document(resource_type):
         "device": (resource_index_registries.device_identity_backend, "_normalize_record"),
     }[resource_type]
     with mock.patch.object(resource_index_registries, "get_registry_store", return_value=registry), \
+         mock.patch.object(device_store, "get", return_value=dict(document)) as get_device, \
          mock.patch.object(*validator, return_value=dict(document)), \
          mock.patch.object(resource_index_registries.device_identity_backend, "load_device_observations", return_value={}):
         changes = adapter.scan_changes([registry_change_key(collection, resource_id)], [], {})
-    registry.get.assert_called_once_with(collection, resource_id)
+    if resource_type == "device":
+        get_device.assert_called_once_with(resource_id)
+        registry.get.assert_not_called()
+    else:
+        registry.get.assert_called_once_with(collection, resource_id)
+        get_device.assert_not_called()
     assert [record["resource_id"] for record in changes.upserts] == [resource_id]
