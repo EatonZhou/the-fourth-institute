@@ -342,7 +342,7 @@ def test_the_router_hands_a_quoted_members_message_back_without_its_model():
     quote = {'message_id': 'msg_' + '2' * 16, 'author_id': FACADE, 'text': '已修好'}
     outcome, calls = _route({'direct_member_id': 'resident_bbbbbbbbbbbb'}, quote)
     assert outcome.status == 'succeeded'
-    assert [name for name, _ in calls] == ['GetRelayContext', 'CheckRelayTarget', 'RelayMessage']
+    assert [name for name, _ in calls] == ['GetRelayContext', 'CheckRelayTarget', 'RelayRequest']
     assert calls[-1][1]['member_id'] == 'resident_bbbbbbbbbbbb'
     assert calls[-1][1]['message_id'] == MESSAGE_ID
     assert outcome.outputs['target'] == 'resident_bbbbbbbbbbbb' and outcome.outputs['confidence'] == 100

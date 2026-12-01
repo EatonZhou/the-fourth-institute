@@ -47,6 +47,7 @@ def scopes(identities, monkeypatch):
            CHILD:{'lineage_id':CHILD,'project_id':'Old','leader_resident_id':LEADER,'principal_hierarchy':{'level':'lineage','scope_id':'Old'}},
            PERSONAL:{'lineage_id':PERSONAL,'project_id':'','leader_resident_id':USER,'lineage_membership':'personal','principal_hierarchy':{'level':'user','scope_id':'Old'}}}
     with store.database.transaction() as c:
+        workspaces.cleanup.lock(c)
         from management_portal.society_service.directory_owner import record_resident_directory,record_lineage_directory
         from management_common.directory.dependencies import prepare_write
         prepare_write(c)

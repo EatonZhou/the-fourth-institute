@@ -185,7 +185,7 @@ def test_recovered_request_routes_once_despite_low_quota(quota_family):
     link = family_facade.relay_links(find_resident(f.facade))[f.message]
     assert repo.message(f.member, link['message_id'])['author_id'] == ACTOR
     assert route() == result
-    assert calls == ['CheckRelayTarget', 'RelayMessage'] * 2
+    assert calls == ['CheckRelayTarget', 'RelayRequest'] * 2
 
 
 def test_withdrawal_after_saved_recovery_intent_wins(family, failed_route, monkeypatch):

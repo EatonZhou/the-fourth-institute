@@ -165,13 +165,29 @@ def test_tau_creation_records_family_wire_before_fixture_isolation(lineage, char
              if e["kind"] == "wire" and e["key"].startswith("watch_")
              and e["key"].endswith(f":{fixture}")]
     owned.sort()
-    assert len(owned) == 5
+    assert fixture in block["family"]["members"]
+    assert owned == []
     old_edges = {e["id"] for e in before["program"]["wires"]}
     assert {e["id"] for e in created["program"]["wires"]} == old_edges | set(owned)
     ok("UpdateFamily", {"lineage_id": lineage, "family_id": family["family_id"],
                         "remove_member_ids": [fixture]})
     isolated = graph(lineage)
     assert {e["id"] for e in isolated["program"]["wires"]} == old_edges
+    isolated_block = next(b for b in isolated["function_blocks"] if b["id"] == block["id"])
+    assert fixture not in isolated_block["family"]["members"]
+    # Reconstruct the retired member watch on a copy to check the reader used
+    # for historical Lineages, including its missing-wire diagnostic.
+    from copy import deepcopy
+    legacy = deepcopy(created)
+    legacy_block = next(b for b in legacy["function_blocks"] if b["id"] == block["id"])
+    source_id = "event_source_000000000099"
+    wire_id = "wire_000000000099"
+    legacy["program"]["components"].append({"id": source_id, "kind": "event_source",
+                                           "config": {"event_type": "resident.work_finished"}})
+    legacy["program"]["wires"].append({"id": wire_id, "kind": "watch", "source": source_id,
+                                      "source_port": "watch", "target": fixture})
+    legacy_block["elements"].extend([{"kind": "component", "key": "member_done", "id": source_id},
+                                     {"kind": "wire", "key": "watch_member_done:" + fixture, "id": wire_id}])
     helper = (Path(__file__).parents[3] / 'management_portal/features/test_framework/tau_hatg_view_evidence.js')
     script = """
 const assert=require('node:assert/strict'), fs=require('node:fs');
@@ -180,11 +196,12 @@ const data=JSON.parse(fs.readFileSync(0,'utf8'));
 assert.deepEqual(read(data.created,{residentId:data.fixture}),data.owned);
 assert.deepEqual(read(data.isolated,{residentId:data.fixture}),[]);
 assert.throws(()=>read(data.created,{residentId:'resident_absent'}),/Complete formal/);
-data.created.program.wires=data.created.program.wires.filter(w=>!data.owned.includes(w.id));
-assert.throws(()=>read(data.created,{residentId:data.fixture}),/missing from formal graph/);
+assert.deepEqual(read(data.legacy,{residentId:data.fixture}),[data.wire_id]);
+data.legacy.program.wires=data.legacy.program.wires.filter(w=>w.id!==data.wire_id);
+assert.throws(()=>read(data.legacy,{residentId:data.fixture}),/missing from formal graph/);
 """
     result = subprocess.run(["node", "-e", script, str(helper)],
-        input=json.dumps(dict(created=created, isolated=isolated, fixture=fixture, owned=owned)),
+        input=json.dumps(dict(created=created, isolated=isolated, fixture=fixture, owned=owned, legacy=legacy, wire_id=wire_id)),
         capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
 

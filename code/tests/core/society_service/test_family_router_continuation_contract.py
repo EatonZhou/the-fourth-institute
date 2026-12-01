@@ -29,7 +29,7 @@ def test_relay_preserves_positive_continuation_in_both_admission_paths(scope, va
         assert facts == packet
         assert outcome.outputs['state'] == 'waiting_for_steward'
         return
-    relayed = _call(calls, "RelayMessage")
+    relayed = _call(calls, "RelayRequest")
     if value is True:
         assert relayed["continue_previous"] is True
     else:

@@ -27,17 +27,25 @@ def test_reconcile_replaces_generated_wires_that_lost_their_keys():
                         "route_threshold": 60, "review_interval_seconds": 86400}}
     body = {"lineage_id": "lineage_000000000001", "program": {}, "function_blocks": [block]}
     reconcile_in_body(body, block, "CASE-A")
-    member_watches = sum(w["kind"] == "watch" and w["target"] in members for w in body["program"]["wires"])
-    assert member_watches >= len(members)
-    for element in block["elements"]:
-        if element["key"].startswith("watch_"):
-            element["key"] = None
+    # A migrated Family can have both a keyless facade watch that must be
+    # rebuilt and obsolete completion watches that must disappear.
+    source_id = "event_source_cccccccccccc"
+    body["program"]["components"].append({"id": source_id, "kind": "event_source",
+                                         "config": {"event_type": "resident.work_finished"}})
+    block["elements"].append({"id": source_id, "key": "member_done", "kind": "component"})
+    for index, member in enumerate(members):
+        wid = f"wire_{index:012x}"
+        body["program"]["wires"].append({"id": wid, "kind": "watch", "source": source_id,
+                                        "source_port": "watch", "target": member})
+        block["elements"].append({"id": wid, "key": None, "kind": "wire"})
+    next(e for e in block["elements"] if e["key"] == "watch_facade")["key"] = None
     keyless = {e["id"] for e in block["elements"] if e["key"] is None}
     assert keyless and all(w["kind"] == "watch" for w in body["program"]["wires"] if w["id"] in keyless)
     reconcile_in_body(body, block, "CASE-A")
     wire_ids = {w["id"] for w in body["program"]["wires"]}
     assert not keyless & wire_ids
-    assert sum(w["kind"] == "watch" and w["target"] in members for w in body["program"]["wires"]) == member_watches
+    assert [w["target"] for w in body["program"]["wires"] if w["kind"] == "watch"] == [block["family"]["facade"]]
+    assert source_id not in {c["id"] for c in body["program"]["components"]}
     assert {e["id"] for e in block["elements"] if e["kind"] == "wire"} == wire_ids
 
 

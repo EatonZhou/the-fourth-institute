@@ -42,7 +42,7 @@ def run_route(branch, status, *, cancelled=False, denied=False):
             return CallResult(True, {"status": status, "reason": "没有可用账号", "remaining_percent": 3})
         if request.instruction == "DeliverMessage":
             return CallResult(True, {"message_id": request.arguments["message"]["message_id"]})
-        if request.instruction == "RelayMessage":
+        if request.instruction == "RelayRequest":
             return CallResult(True, {"status": "relayed"})
         raise AssertionError(request.instruction)
 
@@ -63,7 +63,7 @@ def test_addressed_request_checks_gate_before_relay_or_steward(branch, status):
     assert result.outputs["reason"] == REASONS[branch]
     assert len(calls) == 3
     if status in {"ready", "unknown"}:
-        assert calls[2] == ("RelayMessage", {
+        assert calls[2] == ("RelayRequest", {
             "resident_id": FACADE, "message_id": MESSAGE, "member_id": MEMBER})
         assert result.outputs["state"] == "relayed"
     else:

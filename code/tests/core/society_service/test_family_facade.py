@@ -359,7 +359,11 @@ def test_relay_closes_the_facade_message_and_projects_the_member(facade, monkeyp
     assert waiting["relay"] == {"state": family_facade.ROUTING_STATE}
     # The facade's own state shows the Router still choosing a member for the waiting message.
     assert snapshot["state"]["work_phase"] == family_facade.ROUTING_PHASE
-    assert snapshot["family_facade"]["family_id"] == "fbi_family0001"
+    from management_portal.society_service.state_store import get_lineage_data_store
+    with get_lineage_data_store().database.read() as connection:
+        family = connection.execute("SELECT resource_id FROM families WHERE family_id=%s",
+                                    (facade["family"]["family_id"],)).fetchone()
+    assert snapshot["family_facade"]["family_id"] == family["resource_id"]
 
 
 @pytest.mark.parametrize("scope_kind", ["lineage_scope", "resident_lock"])
