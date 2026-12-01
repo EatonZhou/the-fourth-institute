@@ -1878,6 +1878,7 @@ modules:
   - management_portal/society_service/runtime/__init__.py
   - management_portal/society_service/runtime/contracts.py
   - management_portal/society_service/runtime/ports.py
+  - management_portal/society_service/seed_exploration.py
   - management_portal/society_service/seed_state_marker.py
   - management_portal/society_service/server.py
   - management_portal/society_service/startup.py
@@ -2466,7 +2467,7 @@ modules:
   - management_portal/society_service/templates/__init__.py
   - management_portal/society_service/templates/builtins.py
   - management_portal/society_service/templates/duty_capture.py
-  - management_portal/society_service/templates/explore.py
+  - management_portal/society_service/templates/embed_migration.py
   - management_portal/society_service/templates/familize.py
   - management_portal/society_service/templates/family_duty_sources.py
   - management_portal/society_service/templates/family_graph.py
@@ -2479,7 +2480,6 @@ modules:
   - management_portal/society_service/templates/registry.py
   - management_portal/society_service/templates/role.py
   - management_portal/society_service/templates/role_recipes.py
-  - management_portal/society_service/templates/script.py
   - management_portal/society_service/templates/store.py
   - management_portal/society_service/templates/structure.py
   - management_portal/society_service/templates/structure_layout.py
@@ -3579,6 +3579,7 @@ modules:
   - management_portal/static/projection_libraries/sync.py
   - management_portal/static/projection_sdk.js
   - management_portal/static/resident_projection.js
+  - management_portal/static/template_information.js
   - management_portal/static/template_store.css
   - management_portal/static/template_store.js
   - management_portal/static/template_store.mjs
@@ -5816,6 +5817,7 @@ modules:
   - tests/core/society_service/test_family_reply_routing.py
   - tests/core/society_service/test_family_requeue_schema.py
   - tests/core/society_service/test_family_result_archive.py
+  - tests/core/society_service/test_embedded_workshop_templates.py
   - tests/core/society_service/test_family_review_duty.py
   - tests/core/society_service/test_family_role_templates.py
   - tests/core/society_service/test_family_route_restore.py
