@@ -9,6 +9,7 @@ from management_portal.society_service.resident import catalog as resident_catal
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 from management_portal.society_service.resident import execution_work as resident_execution_work
 from management_portal.society_service.domain_ports import execution_port
+import json
 from pathlib import Path
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -59,7 +60,12 @@ def _restart_domain(
     source_provider: str = "codex",
     source_route: str = "zero",
 ) -> tuple[dict, list[dict], list[dict]]:
-    # Claude's default route reads its registration from the isolated test database.
+    # These restart cases omit the account and use the fixture's registered Claude API route.
+    instance = load_instance()
+    site = instance.site_settings()
+    defaults = site.setdefault('deployment', {}).setdefault('providers', {}).setdefault('default_routes', {})
+    defaults['claude'] = DEEPSEEK_PRIMARY['id']
+    (instance.root / 'site.json').write_text(json.dumps(site), encoding='utf-8')
     register_apis(DEEPSEEK_PRIMARY)
     configuration = ExecutionStub()
     monkeypatch.setattr(resident_restart_domain, "resolve_account_configuration", configuration.resolve_account)
