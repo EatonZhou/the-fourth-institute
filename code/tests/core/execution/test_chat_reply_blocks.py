@@ -56,13 +56,11 @@ def test_finished_subagent_card_stays_with_the_latest_delivered_input(delivered_
     assert event["payload"]["message"]["display_reply_to_message_id"] == appended
 
 
-def test_facade_injected_page_gets_its_reply_without_loading_original(team, delivered_work, monkeypatch):
+def test_facade_injected_page_gets_its_reply_without_loading_original(team, delivered_work):
     rid, repo, store, head, appended, execution, _ = delivered_work
     facade = team.source
-    monkeypatch.setattr(family_facade, "relay_links", lambda _: {
-        "msg_facade_head": {"resident_id": rid, "message_id": head},
-        "msg_facade_append": {"resident_id": rid, "message_id": appended},
-    })
+    family_facade.record_relay_link(facade, "msg_facade_head", rid, head)
+    family_facade.record_relay_link(facade, "msg_facade_append", rid, appended)
     repo.append_message(rid, {"message_id": "msg_correction", "role": "agent", "author_id": rid,
         "reply_to_message_id": head, "execution_id": execution,
         "content_parts": [{"type": "text", "text": "correction result"}]})
@@ -90,16 +88,14 @@ def test_request_blocks_browser():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_delivered_collaboration_keeps_user_reply_block(team, delivered_work, monkeypatch):
+def test_delivered_collaboration_keeps_user_reply_block(team, delivered_work):
     """A live reply and later results stay under the user request after a colleague arrives."""
     from management_portal.execution.appended_input_projection import materialize_delivered_input
     from management_portal.execution.contracts import ExecutionInputControl
     rid, repo, store, head, appended, execution, turn = delivered_work
     colleague = 'resident_abcdefabcdef'
     facade = team.source
-    monkeypatch.setattr(family_facade, 'relay_links', lambda _: {
-        'msg_facade_user': {'resident_id': rid, 'message_id': appended},
-    })
+    family_facade.record_relay_link(facade, 'msg_facade_user', rid, appended)
     request = {'message_id': 'msg_facade_user', 'role': 'user', 'author_id': 'CASE-A'}
 
     def output(identity):
@@ -182,7 +178,7 @@ def test_runtime_exchange_keeps_trace_position_without_owning_work(delivered_wor
     assert repo.message(rid, 'fast2')['conversation_context'] == {'request_message_id': primary}
 
 
-def test_facade_direct_question_answer_injected_in_same_execution(team, delivered_work, monkeypatch):
+def test_facade_direct_question_answer_injected_in_same_execution(team, delivered_work):
     from management_common.async_questions import question_message_parts
     from management_portal.execution.appended_input_projection import materialize_delivered_input
     from management_portal.execution.contracts import ExecutionInputControl
@@ -192,8 +188,7 @@ def test_facade_direct_question_answer_injected_in_same_execution(team, delivere
     facade = team.source
     request = {'message_id': 'msg_external_request', 'role': 'user',
                'author_id': repo.message(rid, appended)['author_id']}
-    monkeypatch.setattr(family_facade, 'relay_links', lambda _: {
-        request['message_id']: {'resident_id': rid, 'message_id': appended}})
+    family_facade.record_relay_link(facade, request['message_id'], rid, appended)
     question_id = 'msg_direct_question'
     parts = question_message_parts('', [{'question_index': 0, 'title': 'Scope?', 'options': ['One']}],
                                    rid, question_id)
