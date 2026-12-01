@@ -1,15 +1,25 @@
 """
 :module: platform.core
 """
-from management_common.runtime_configuration import configuration
-from tests.support.runtime_configuration_support import configure_runtime, configure_option
+from tests.support.runtime_configuration_support import configure_runtime
+from tests.support.security_http_support import session_headers, session_resolver
 import json
 import hashlib
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
-from management_portal.web import script_groups
+from management_portal.web import http_auth, script_groups
 from management_portal.web.page_bootstrap import inject_page_bootstrap
+
+
+TRANSLATION_SCRIPTS = ("/static/portal_translation_manifest.js", "/static/portal_translation_loader.js")
+
+
+def authenticated_request():
+    request = SimpleNamespace(headers=session_headers())
+    http_auth.bind_request_identity(request, session_resolver("playwright"))
+    return request
 
 
 def versioned(source):
@@ -52,7 +62,6 @@ def test_bootstrap_escapes_manifest_and_does_not_instrument_unrelated_html():
 
 def test_declared_eager_workbenches_are_included_in_manifest(monkeypatch):
     """Lineage、论文和文章页声明的工作台根节点列入启动检查清单"""
-    from types import SimpleNamespace
     from management_portal.web import http_auth, http_documents, http_responses
 
     monkeypatch.setattr(http_auth, '_get_request_actor', lambda handler: '')
@@ -74,42 +83,40 @@ def test_declared_eager_workbenches_are_included_in_manifest(monkeypatch):
 
 def test_html_response_injects_after_versioning_without_changing_identity_or_cache_policy(monkeypatch):
     """HTML 响应在资源加版本号后注入启动脚本，身份引导顺序和缓存策略不变"""
-    from management_portal.web import serve_management_portal as portal
-    from management_portal.web import http_auth, http_documents, http_instance, http_responses, user_preferences
+    from management_portal.web import http_documents, http_responses, user_preferences
 
     configure_runtime(build_id='boot-contract')
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda handler: "playwright")
+    request = authenticated_request()
     monkeypatch.setattr(user_preferences, "_portal_user_preferences", lambda username: {})
     monkeypatch.setattr(http_responses, "_serve_payload", lambda *args, **kwargs: (args, kwargs))
     html = b'''<html><head><script src="/static/portal_theme.js"></script>
       <script src="/static/portal_identity.js"></script></head>
       <body><header data-portal-site-header></header></body></html>'''
-    args, options = http_documents._serve_bytes(None, 200, html, "text/html", cache_control="private, no-cache")
+    args, options = http_documents._serve_bytes(request, 200, html, "text/html", cache_control="private, no-cache")
     result = args[2].decode()
     config = json.loads(re.search(r'\}\s*\)\((\{.*?\})\);</script>', result).group(1))
-    assert config["assets"] == [versioned(source) for source in ("/static/portal_theme.js", "/static/portal_identity.js")]
+    assert config["assets"] == [versioned(source) for source in (*TRANSLATION_SCRIPTS, "/static/portal_theme.js", "/static/portal_identity.js")]
     assert result.index('id="portalPageBootScript"') < result.index('__PORTAL_IDENTITY_BOOTSTRAP__')
     assert result.index('__PORTAL_IDENTITY_BOOTSTRAP__') < result.index('src="/static/portal_identity.js')
     assert options["cache_control"] == "private, no-cache"
-    args, _ = http_documents._serve_bytes(None, 200, b'{}', "application/json")
+    args, _ = http_documents._serve_bytes(request, 200, b'{}', "application/json")
     assert args[2] == b'{}'
 
 
 def test_html_response_expands_script_groups_before_versioning(monkeypatch):
     """HTML 响应先展开页面写的脚本组，组内脚本与其他脚本一样带版本号并列入启动清单"""
-    from management_portal.web import script_groups, serve_management_portal as portal
-    from management_portal.web import http_auth, http_documents, http_instance, http_responses, user_preferences
+    from management_portal.web import http_documents, http_responses, user_preferences
 
     configure_runtime(build_id='group-contract')
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda handler: "playwright")
+    request = authenticated_request()
     monkeypatch.setattr(user_preferences, "_portal_user_preferences", lambda username: {})
     monkeypatch.setattr(http_responses, "_serve_payload", lambda *args, **kwargs: (args, kwargs))
     html = b'''<html><head><script src="/static/portal_theme.js"></script>
       <script data-portal-script-group="chat-workspace"></script></head>
       <body><header data-portal-site-header></header></body></html>'''
-    args, _ = http_documents._serve_bytes(None, 200, html, "text/html")
+    args, _ = http_documents._serve_bytes(request, 200, html, "text/html")
     result = args[2].decode()
     config = json.loads(re.search(r'\}\s*\)\((\{.*?\})\);</script>', result).group(1))
     assert config["assets"] == [versioned(source) for source in (
-        "/static/portal_theme.js", *script_groups.scripts("chat-workspace"))]
+        *TRANSLATION_SCRIPTS, "/static/portal_theme.js", *script_groups.scripts("chat-workspace"))]
     assert "data-portal-script-group" not in result
