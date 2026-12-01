@@ -96,7 +96,7 @@ high 请求由 Portal 在实际负责 Resident 自己的直接 Family 中确保�
 接到高质量页面或视频制作请求后，作者在开始创作前执行：
 
 ```bash
-python /opt/tfi/the-fourth-institute-dev/code/scripts/submit_explanation_review.py \
+python "${code_root}/scripts/submit_explanation_review.py" \
   --resident-id '<自己的ResidentID>' --prepare page --quality high \
   --task '<本次理解任务>'
 ```

@@ -7,24 +7,34 @@ window.PortalResidentMenuIdentity ??= (() => {
   // The Resident's portrait and avatar editor.
 
   const DEPENDENCIES = Object.freeze([
-    "$id", "menuState", "nodeMenuNotice",
+    "$id", "menuState", "nodeMenuNotice", "renderNodeSettingsIntake",
   ]);
 
   function createIdentity(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalResidentMenuIdentity is missing: ${missing.join(", ")}`);
     const {
-      $id, menuState, nodeMenuNotice,
+      $id, menuState, nodeMenuNotice, renderNodeSettingsIntake,
     } = dependencies;
 
     async function loadNodeMenuIdentity(context) {
+      const intakeRevision = context.intakeRevision;
       try {
         const [projection, identity] = await Promise.all([
-          window.PortalResidentService.projection({residentId: context.residentId}),
+          window.PortalResidentService.projection({residentId: context.residentId}).then(projection => {
+            if (menuState.nodeMenuContext === context) {
+              context.canSetIntake = projection.allows?.SetIntakeOpen === true;
+              renderNodeSettingsIntake(context.node);
+            }
+            return projection;
+          }),
           window.PortalInstructionClient.execute("GetResident", {resident_id: context.residentId}),
         ]);
         if (menuState.nodeMenuContext !== context) return;
+        const intakeState = context.node.intake_state;
         context.node = {...context.node, ...identity.resident};
+        if (context.intakeBusy || context.intakeRevision !== intakeRevision) context.node.intake_state = intakeState;
+        renderNodeSettingsIntake(context.node);
         context.canEditIdentity = projection.allows?.UpdateResident === true;
         $id("nodeMenuName").textContent = context.node.title || context.residentId;
         $id("nodeSettingsName").value = context.node.title || "";
@@ -36,8 +46,6 @@ window.PortalResidentMenuIdentity ??= (() => {
         $id("nodeDescriptionEdit").disabled = !context.canEditIdentity;
         $id("nodeDescriptionText").textContent = context.node.description || "—";
         $id("removeNodeBtn").disabled = projection.allows?.ApplyLineageChanges !== true;
-        $id("nodeSettingsIntakeToggle").disabled = projection.allows?.SetIntakeOpen !== true;
-        context.canSetIntake = projection.allows?.SetIntakeOpen === true;
         await mountNodeMenuAvatar(context);
       } catch (error) {
         if (menuState.nodeMenuContext === context) nodeMenuNotice(error.message, () => loadNodeMenuIdentity(context));

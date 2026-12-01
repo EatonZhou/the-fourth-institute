@@ -216,7 +216,7 @@ export default (() => {
 
     const {
       disposeNodeMenu, confirmIdentityLeave, leaveNodeMenu, nodeMenuNotice, nodeSettingsNode, openNodeSettingsModal, removeResident,
-      removeDeletedResidents, submitNodeSettings, updateIntake,
+      removeDeletedResidents, submitNodeSettings, updateIntake, renderNodeSettingsIntake,
     } = PortalResidentMenuResident.createResident({
       $id, changed, dialog, disposeFamilySettings: (...args) => disposeFamilySettings(...args), disposeNodeEditor,
       disposeNodeHarness, disposeNodeMailbox, leaveNodeEditor,
@@ -241,7 +241,7 @@ export default (() => {
     } = PortalResidentMenuGroup.createGroup({ $id, esc, leaveNodeMenu, menuState, modal, open });
 
     const { loadNodeMenuIdentity } = PortalResidentMenuIdentity.createIdentity({
-      $id, menuState, nodeMenuNotice,
+      $id, menuState, nodeMenuNotice, renderNodeSettingsIntake,
     });
 
     const { loadNodeJournal } = PortalResidentMenuJournal.createJournal({ $id, esc, menuState });

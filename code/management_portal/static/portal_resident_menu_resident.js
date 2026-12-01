@@ -225,15 +225,29 @@ window.PortalResidentMenuResident ??= (() => {
     async function updateIntake(node) {
       const context = menuState.nodeMenuContext;
       if (!context?.canSetIntake || context.intakeBusy) return;
+      const open = nodeIntakeState(node) === "closed";
       context.intakeBusy = true;
+      context.intakeRevision = (context.intakeRevision || 0) + 1;
+      nodeMenuNotice("");
       renderNodeSettingsIntake(node);
+      let result;
       try {
-        const result = await window.PortalResidentService.setIntake({resident_id: context.residentId, open: nodeIntakeState(node) === "closed"});
+        result = await window.PortalResidentService.setIntake({resident_id: context.residentId, open});
         if (menuState.nodeMenuContext !== context) return;
-        context.node = {...context.node, intake_state: result.current};
-        await changed({type: "intake", residentId: context.residentId, lineageId: context.lineageId, result});
-      } catch (error) { if (menuState.nodeMenuContext === context) nodeMenuNotice(error.message); }
+        const failure = result?.failed?.find(item => item.resident_id === context.residentId);
+        if (failure) throw new Error(failure.error || window.PortalI18n.t("接单状态切换失败。"));
+        if (!result?.changed_resident_ids?.includes(context.residentId)
+            && !result?.unchanged_resident_ids?.includes(context.residentId)) {
+          throw new Error(window.PortalI18n.t("服务器未确认接单状态，请重新打开菜单核对。"));
+        }
+        context.node = {...context.node, intake_state: open ? "open" : "closed"};
+      } catch (error) {
+        if (menuState.nodeMenuContext === context) nodeMenuNotice(error.message);
+        return;
+      }
       finally { if (menuState.nodeMenuContext === context) { context.intakeBusy = false; renderNodeSettingsIntake(context.node); } }
+      void changed({type: "intake", residentId: context.residentId, lineageId: context.lineageId, result})
+        .catch(error => { if (menuState.nodeMenuContext === context) nodeMenuNotice(error.message); });
     }
 
     async function removeResident(node) {
@@ -265,7 +279,7 @@ window.PortalResidentMenuResident ??= (() => {
 
     return {
       disposeNodeMenu, confirmIdentityLeave, leaveNodeMenu, nodeMenuNotice, nodeSettingsNode, openNodeSettingsModal, removeResident,
-      removeDeletedResidents, submitNodeSettings, updateIntake,
+      removeDeletedResidents, submitNodeSettings, updateIntake, renderNodeSettingsIntake,
     };
   }
 
