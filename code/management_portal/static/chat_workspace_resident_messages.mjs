@@ -30,6 +30,7 @@ export default (() => {
         const solo = policy?.solo_member_id;
         const relay = message.relay;
         if (['weixin', 'telegram'].includes(relay.request_channel?.kind)) return true;
+        if (solo && (relay.solo_member_id || relay.resident_id)) return (relay.solo_member_id || relay.resident_id) === solo;
         const members = new Set((snapshot.family_facade.members || []).map(member => member.resident_id));
         const owner = [...(relay.via || []).map(member => member.resident_id), relay.resident_id].find(id => members.has(id) || id === solo);
         return !owner || (solo ? owner === solo : !(policy?.muted_member_ids || []).includes(owner));
@@ -156,7 +157,7 @@ export default (() => {
     // the members open from one 改派 item, beside it, like a bookmark folder's.
     function familyReassignMenuItems(item, family) {
       const current = String(item?.relay?.resident_id || "");
-      if (messageRole(item) !== "human" || !current) return "";
+      if (messageRole(item) !== "human" || !current || item.relay.solo_member_id) return "";
       const members = (Array.isArray(family?.members) ? family.members : [])
         .filter(member => member?.resident_id && member.resident_id !== current)
         .map(member => window.PortalI18n.html`<button type="button" role="menuitem" data-portal-message-action="family-reassign" data-family-member="${escapeHtml(member.resident_id)}">${escapeHtml(member.title || member.resident_id)}</button>`)
@@ -185,7 +186,7 @@ export default (() => {
         ? window.PortalI18n.html`<a class="messageMetaLink" href="${escapeHtml(href)}" data-family-reply-source title="在成员对话中定位这条回复">${label}</a>`
         : label;
       const chain = [...(reply.via || []).map(member => member.resident_id), residentId];
-      return window.PortalI18n.html`<div class="familyRelay familyReply" data-family-reply-member="${escapeHtml(residentId)}"><div class="familyRelayStatus">${sourceLink}<span data-family-reply-controls data-family-reply-chain="${escapeHtml(JSON.stringify(chain))}" hidden></span></div></div>`;
+      return window.PortalI18n.html`<div class="familyRelay familyReply" data-family-reply-member="${escapeHtml(residentId)}"><div class="familyRelayStatus">${sourceLink}<span data-family-reply-controls data-speaker-title="${escapeHtml(title)}" data-family-reply-chain="${escapeHtml(JSON.stringify(chain))}" hidden></span></div></div>`;
     }
 
     // Infos delivered with a request were read as one input with it: shown inside it, collapsed (concept_43c793b4f3ab).
@@ -335,17 +336,18 @@ export default (() => {
           running: "steward 正在评估成员额度与任务强度",
         })[status.review_task_state] || "等待 steward 核对成员额度";
       } else if (state === "delivering") {
-        label = `正在交给 ${member}`;
+        label = status.solo_member_id ? "发送中" : `正在交给 ${member}`;
       } else if (state === "queued") {
         const ahead = Number(status.ahead);
         const place = status.ahead === undefined || !Number.isFinite(ahead) ? "" : ahead > 0 ? `（前面还有 ${ahead} 条）` : "（下一条处理）";
         label = status.held === true ? `已交给 ${member} · 已暂存` : phaseLabel ? `已交给 ${member} · ${phaseLabel}` : `已交给 ${member} · 排队中${place}`;
+        if (status.solo_member_id) label = status.held ? "已暂存" : phaseLabel || `排队中${place}`;
         if (status.held === true) body = window.PortalI18n.html`<div class="paneNote">暂存期间后续等待请求可先执行；请先在承接成员的队列中恢复，再立即注入。正在执行的工作不受影响。</div>`;
         // Disputing the Router's choice names the member that should take it, and why.
         actions = (status.held === true ? "" : button("family-request-inject", "立即注入",
           status.resident_id && status.message_id ? "" : "等待确认承接成员的排队消息",
           "当前工作可接收时立即注入，否则排到下一轮；暂停接单时仍会等待"))
-          + button("family-request-correct", "纠正 Router") + button("family-request-withdraw", "撤回");
+          + (status.solo_member_id ? "" : button("family-request-correct", "纠正 Router")) + button("family-request-withdraw", "撤回");
       } else if (state === "running") {
         label = stopping ? `${member} · ${RUNTIME_PHASE_STATUS.stopping.label}` : phaseLabel ? `${member} · ${phaseLabel}` : `${member} 运行中`;
         actions = stopping ? "" : button("family-request-stop", "停止");

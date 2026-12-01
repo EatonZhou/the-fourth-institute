@@ -58,9 +58,34 @@ def routing_policy(c, facade_id, author_id, message_id):
     return read_policy(c, facade_id, author_id)
 
 
-def capture(c, facade_id, author_id, message_id):
+def solo_hop(c, facade_id, target):
+    """Walk live business membership upwards from the selected speaker."""
+    from .relay_reference import MAX_RELAY_HOPS
+    row = c.execute("""
+        WITH RECURSIVE path(child, parent, depth) AS (
+            SELECT %s::text, %s::text, 0
+            UNION ALL
+            SELECT path.parent, facade.resident_id, path.depth + 1 FROM path
+            JOIN family_residents member ON member.resident_id=path.parent AND member.role='member'
+            JOIN families f ON f.family_id=member.family_id AND f.deleted_at IS NULL
+            JOIN family_residents facade ON facade.family_id=f.family_id AND facade.role='facade'
+            WHERE path.depth < %s
+        ) SELECT child FROM path WHERE parent=%s AND depth>0 ORDER BY depth LIMIT 1
+    """, (target, target, MAX_RELAY_HOPS, facade_id)).fetchone()
+    return row['child'] if row else ''
+
+
+def capture(c, facade_id, author_id, message_id, *, relay_source=None, require_speaker=False):
     """The author's policy frozen for one request: written the first time, read after that."""
     value = read_policy(c, facade_id, author_id)
+    if relay_source:
+        upstream = read_snapshot(c, *relay_source)
+        if upstream and upstream['solo_member_id'] and upstream['solo_member_id'] != facade_id:
+            value = upstream
+    if require_speaker and value['solo_member_id'] and c.execute(
+            "SELECT 1 FROM family_residents WHERE role='facade' AND resident_id=%s",
+            (value['solo_member_id'],)).fetchone():
+        raise ValueError('以前的 Solo 选择指向团队门面。请选择一位回复成员，或退出 Solo 后发送。')
     c.execute('INSERT INTO family_chat_inputs(facade_id,message_id,muted_member_ids,solo_member_id) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',
               (facade_id, message_id, value['muted_member_ids'], value['solo_member_id']))
     return read_snapshot(c, facade_id, message_id)

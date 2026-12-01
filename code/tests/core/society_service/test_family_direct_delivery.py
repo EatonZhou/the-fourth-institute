@@ -24,8 +24,9 @@ def test_solo_delivers_before_any_arrival_automation_and_replays_once(family_cha
         from tests.support.isa_test_support import ok
         inner = ok('Familize', {'lineage_id': facade['lineage_id'], 'resident_ids': [member]})
         target = inner['facade_resident_id']
-        family_chat_preferences.change(target, ACTOR, member, 'solo', True)
-    family_chat_preferences.change(facade['resident_id'], ACTOR, target, 'solo', True)
+        with pytest.raises(ValueError, match='实际对话成员'):
+            family_chat_preferences.change(facade['resident_id'], ACTOR, target, 'solo', True)
+    family_chat_preferences.change(facade['resident_id'], ACTOR, member, 'solo', True)
     monkeypatch.setattr(family_quota.execution_port, 'service', lambda: Mock(accounts=lambda: {'accounts': []}))
     repository = resident_conversation_stream.get_repository()
     observed = []

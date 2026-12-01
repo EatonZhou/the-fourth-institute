@@ -910,7 +910,9 @@ def _deliver_to_facade(
     replayed = existing_resident_delivery(record_id, facade_item)
     if not replayed:
         with _input_commit(request) as connection:
-            family_chat_storage.capture(connection, record_id, facade_message["author_id"], facade_message_id)
+            family_chat_storage.capture(connection, record_id, facade_message["author_id"], facade_message_id,
+                                        relay_source=_accepted_relay_source(request),
+                                        require_speaker=not resident_domain_port.is_personal_mobile_message(record, facade_message))
             resident_lifecycle_domain.accept_resident_user_message(request.resident_id, facade_message)
             family_recovery.register(record, facade_message)
             resident_conversation_stream.get_repository().set_input_state(

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import copy
+from management_common.async_questions import answered_set
+from management_common.resident_handoff_cards import selected_card
 from typing import Any, Mapping
 
 from .. import personal_history
@@ -251,6 +253,18 @@ def project_messages(
             result.append(shown)
             if key[1]:
                 shared_replies[key] = shown
+    if message_ids:
+        with get_lineage_data_store().database.read() as c:
+            solos = {row['message_id']: row['solo_member_id'] for row in c.execute(
+                "SELECT message_id,solo_member_id FROM family_chat_inputs i "
+                "WHERE facade_id=%s AND message_id=ANY(%s) AND solo_member_id<>'' AND NOT EXISTS "
+                "(SELECT 1 FROM family_residents r WHERE r.role='facade' AND r.resident_id=i.solo_member_id)", (facade_id, message_ids)
+            ).fetchall()}
+        for message in result:
+            if (isinstance(message, dict) and message.get('relay') and message.get('message_id') in solos
+                    and not answered_set(message) and not selected_card(message)
+                    and not resident_domain_port.is_personal_mobile_message(facade, message)):
+                message['relay']['solo_member_id'] = solos[message['message_id']]
     for message in result:
         if message.get('relay') and resident_domain_port.is_personal_mobile_message(facade, message):
             message['relay']['request_channel'] = message['origin']['channel']

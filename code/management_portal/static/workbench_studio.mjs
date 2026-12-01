@@ -93,40 +93,43 @@ export default (() => {
     }
     return teams;
   }
-  async function catalog(previous = directory?.snapshot()) {
+  let catalogRevision = 0;
+  function mountCatalog() {
+    content.replaceChildren();
+    return PortalWorkbenchCatalog.mount(content, {
+      onRefresh: catalog,
+      onFavorite: async (id, favorite) => (await write("SetWorkbenchFavorite", { workbench_id: id, favorite })).favorites,
+    });
+  }
+  async function catalog() {
     document.body.classList.add("is-catalog");
-    directory?.destroy(); directory = null;
-    showError(null);
-    content.setAttribute("aria-busy", "true");
-    content.innerHTML = window.PortalUIPrimitives.asyncStateHtml({ state: "loading", title: window.PortalI18n.t("正在加载工作台…"), message: "" });
+    if (!directory) directory = mountCatalog();
+    const revision = ++catalogRevision;
+    const current = () => !disposed && revision === catalogRevision;
+    const favoriteVersion = directory.beginRead();
     try {
-      // One directory read shows the cards. Built-in entries are listed as the server marks
-      // them active; their binding checks stay on the pages that use them.
       const result = await read("ListWorkbenchEntries");
-      if (disposed) return;
-      content.replaceChildren();
-      // 投影工坊 is the designer behind "创建工作台"; its settings open from the create page.
+      if (!current()) return;
       const workbenches = result.workbenches.filter(item => !item.builtin || (item.native && item.builtin !== "studio"));
-      const mountedDirectory = directory = PortalWorkbenchCatalog.mount(content, {
-        workbenches, favorites: result.favorites, initialState: previous, onRefresh: state => catalog(state),
-        onFavorite: async (id, favorite) => (await write("SetWorkbenchFavorite", { workbench_id: id, favorite })).favorites,
-      });
-      void catalogTeams(workbenches).then(teams => { if (!disposed && directory === mountedDirectory) directory.setTeams(teams); });
+      directory.setEntries(workbenches, result.favorites, favoriteVersion);
+      void catalogTeams(workbenches).then(teams => { if (current()) directory.setTeams(teams); });
     } catch (error) {
-      if (disposed) return;
-      content.innerHTML = window.PortalI18n.html`<div class="workbenchCatalogEmpty" role="alert">
-        <h2>暂时无法加载工作台</h2><p>未能加载完整目录，请重试。</p>
-        <button class="portalButton is-primary" id="retryWorkbenchCatalog" type="button">重新加载</button>
-        <details class="workbenchCatalogErrorDetails"><summary>错误详情</summary><pre>${escape(error.message)}</pre></details>
-      </div>`;
-      element("retryWorkbenchCatalog").addEventListener("click", async event => {
-        event.currentTarget.disabled = true;
-        await catalog();
-        content.querySelector('input[type="search"], #retryWorkbenchCatalog')?.focus();
-      });
-    } finally {
-      content.removeAttribute("aria-busy");
+      if (!current()) return;
+      if ([401, 403].includes(error.status)) {
+        directory.destroy();
+        directory = mountCatalog();
+      }
+      directory.failRead(error);
     }
+  }
+  function resetCatalog() {
+    if (!directory || disposed) return;
+    directory.destroy();
+    directory = null;
+    void catalog();
+  }
+  for (const event of ["portal:identity-changed", "portal:permissions-changed"]) {
+    window.addEventListener(event, resetCatalog, { signal: viewAbort.signal });
   }
   async function editor() {
     document.body.classList.add("is-editor");

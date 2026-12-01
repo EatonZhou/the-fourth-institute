@@ -14,13 +14,13 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
       escapeHtml, footerTime, sessionRestartActive,
     } = dependencies;
 
-    function memberMixHtml(id, title, policy, busy = false) {
+    function memberMixHtml(id, title, policy, busy = false, soloId = id, soloTitle = title) {
       const solo = policy?.solo_member_id || '';
       const muted = (policy?.muted_member_ids || []).includes(id);
       return `<span class="familyMemberMix" aria-busy="${busy}">${[
         ['mute', 'M', muted, 'Mute：在此门面隐藏此成员的请求、进度与回复，并排除后续自动路由；Mailbox 通知不变'],
-        ['solo', 'S', solo === id, 'Solo：通过门面单独与此成员对话，显示该成员，即使已 Mute；退出后恢复 Mute 设置'],
-      ].map(([mode, label, active, hint]) => `<button type="button" class="familyMemberMixButton" data-family-mix="${mode}" data-member="${escapeHtml(id)}" aria-label="${escapeHtml(`${title || id} · ${hint}`)}" title="${escapeHtml(hint)}" aria-pressed="${active}" ${!policy || busy ? 'disabled' : ''}>${label}</button>`).join('')}</span>`;
+        ['solo', 'S', solo === soloId, 'Solo：通过门面单独与此成员对话，显示该成员，即使已 Mute；退出后恢复 Mute 设置'],
+      ].map(([mode, label, active, hint]) => `<button type="button" class="familyMemberMixButton" data-family-mix="${mode}" data-member="${escapeHtml(mode === 'solo' ? soloId : id)}" aria-label="${escapeHtml(`${(mode === 'solo' ? soloTitle : title) || id} · ${hint}`)}" title="${escapeHtml(hint)}" aria-pressed="${active}" ${!policy || busy || (mode === 'solo' && !soloId) ? 'disabled' : ''}>${label}</button>`).join('')}</span>`;
     }
 
     // One in-flight write and one confirmed policy per Family across all mounts.
@@ -128,9 +128,9 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
       return {state, release: state.subscribe(render)};
     }
 
-    function renderMemberMix(root, id, title, state) {
+    function renderMemberMix(root, id, title, state, speaker, speakerTitle) {
       const template = document.createElement('template');
-      template.innerHTML = memberMixHtml(id, title, state.policy, state.busy);
+      template.innerHTML = memberMixHtml(id, title, state.policy, state.busy, speaker, speakerTitle);
       const next = template.content.firstElementChild;
       const current = root.querySelector('.familyMemberMix');
       if (!current || current.querySelector('button')?.dataset.member !== id) {
@@ -157,13 +157,13 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
         const members = new Map((family?.members || []).map(member => [member.resident_id, member]));
         const policy = mix.state.policy;
         const solo = policy?.solo_member_id;
-        const name = members.get(solo)?.title || solo;
+        const name = members.get(solo)?.title || policy?.solo_member_title || solo;
         for (const slot of root.querySelectorAll('[data-family-solo]')) {
           slot.hidden = !solo;
           if (!solo) { slot.replaceChildren(); continue; }
           // Keep the exit button stable across projection and preference reads.
           if (!slot.firstElementChild) slot.innerHTML = '<span></span><button type="button" class="portalButton is-compact" data-family-mix="solo" aria-pressed="true">退出 Solo</button>';
-          slot.firstElementChild.textContent = `→ ${name} · Solo${members.has(solo) ? '' : '（成员已离开，请退出）'}`;
+          slot.firstElementChild.textContent = `→ ${name} · Solo${members.has(solo) || policy?.solo_member_title ? '' : '（成员已离开，请退出）'}`;
           slot.title = `${family?.title || 'Family 门面'} → ${name} · Solo 单独对话`;
           const exit = slot.querySelector('button');
           exit.dataset.member = solo;
@@ -172,7 +172,8 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
         }
         for (const slot of root.querySelectorAll('[data-family-reply-controls]')) {
           const member = JSON.parse(slot.dataset.familyReplyChain).map(id => members.get(id)).find(Boolean);
-          if (member) renderMemberMix(slot, member.resident_id, member.title, mix.state);
+          if (member) renderMemberMix(slot, member.resident_id, member.title, mix.state,
+            slot.closest("[data-family-reply-member]").dataset.familyReplyMember, slot.dataset.speakerTitle);
           slot.hidden = !member || !mix.state.policy;
         }
       }
@@ -370,12 +371,12 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
           const taskText = (task?.content_parts || []).filter(p => p.type === "text").map(p => p.text).join("\n");
           const week = (q.windows || []).find(w => w.window === "seven_day" || w.window_duration_mins === 10080);
           const reset = week?.resets_at ? footerTime(typeof week.resets_at === "number" ? new Date(week.resets_at * 1000).toISOString() : week.resets_at) : "未知";
-          const mix = row.role === 'member' ? memberMixHtml(id, row.title, chatPolicy, mixBusy) : '';
+          const mix = row.role === 'member' ? memberMixHtml(id, row.title, chatPolicy, mixBusy, facade && chatPolicy?.solo_member_id !== id ? '' : id) : '';
           const href = `/lineage?${new URLSearchParams({ resident: id, lineage: family.lineage_id || "", open_chat: "1" })}`;
           const work = window.PortalI18n.html`<div class="familyStatusWork" data-working="${working(row)}">${escapeHtml(label(row))}</div>${queue ? window.PortalI18n.html`<div class="familyStatusQueue">排队 ${queue}</div>` : ""}`;
           return window.PortalI18n.html`<tr data-family-status-row="${escapeHtml(id)}"><td data-label="节点"><div class="familyMemberIdentity"><a class="messageMetaLink familyStatusName" href="${escapeHtml(href)}" title="${escapeHtml(row.title || id)}">${escapeHtml(row.title || id)}</a><button type="button" class="portalButton is-quiet familyStatusDetailsToggle" data-family-status-detail="${escapeHtml(id)}" title="${escapeHtml(label(row))} · 展开工作详情" aria-label="${escapeHtml(row.title || id)} · 工作详情" aria-expanded="${row.expanded ? "true" : "false"}">···</button></div></td><td data-label="backend">${facade ? window.PortalI18n.html`<span class="familyStatusFacade">Family 门面</span>` : window.PortalI18n.html`<button type="button" class="portalButton is-quiet familyStatusAccount" data-family-status-settings="${escapeHtml(id)}" aria-haspopup="dialog" title="${escapeHtml(window.PortalI18n.text`${row.title || id} · 成员运行设置`)}" ${!canEditRuntime(row) && row.runtime?.state().canRestart !== true || row.settingsLoading || migration(row) ? "disabled" : ""}><span><span>${escapeHtml(`${backend} · ${accountLabel}`)}</span>${canEditRuntime(row) || d.runtime_settings ? window.PortalI18n.html`<span class="familyStatusRuntime"><span>${escapeHtml(row.settingsLoading ? window.PortalI18n.t("读取设置…") : runtimeLabel(row))}</span></span>` : ""}</span><span aria-hidden="true">▾</span></button>`}</td><td data-label="周剩余" title="${escapeHtml(facade ? window.PortalI18n.t("门面无独立模型 Session") : (remain === null ? q.fresh === false ? window.PortalI18n.t("观测过期，待刷新") : window.PortalI18n.t("无有效周额度观测") : window.PortalI18n.text`周额度重置：${reset}`))}"><span class="familyStatusQuotaValue">${facade ? "—" : remain === null ? q.currency && q.fresh === true ? escapeHtml(`${q.remaining_balance} ${q.currency}`) : window.PortalI18n.t("未知") : `${remain.toFixed(0)}%`}</span>${remain !== null ? window.PortalI18n.html`<span class="familyStatusQuotaTrack" aria-hidden="true"><span style="width:${remain}%"></span></span>` : ""}</td><td data-label="工作状态">${work}<button class="portalButton is-compact familyStatusIntake" role="switch" aria-checked="${closed ? "false" : "true"}" aria-label="${escapeHtml(window.PortalI18n.text`${row.title || id}接单`)}" aria-description="${escapeHtml(window.PortalI18n.t("关闭接单只暂停后续任务，当前工作继续"))}" data-portal-tooltip-opt-out="1" data-family-status-intake="${escapeHtml(id)}" ${!knownIntake || d.allows?.SetIntakeOpen !== true || migration(row) || row.intakeBusy ? "disabled" : ""}><span aria-hidden="true" class="familyIntakeTrack"></span><span>${knownIntake ? snap.state.intake_state : window.PortalI18n.t("未知")}</span></button></td><td data-label="门面展示">${mix || "—"}</td></tr>${row.expanded ? window.PortalI18n.html`<tr data-family-status-detail-row="${escapeHtml(id)}"><td colspan="5" class="familyStatusDetails"><dl>${!facade && gate.text ? `<dt>${escapeHtml(window.PortalI18n.t("执行保护"))}</dt><dd>${escapeHtml(gate.text)}</dd>` : ""}<dt>工作状态</dt><dd>${escapeHtml(label(row))}${queue ? ` · 排队 ${queue}` : ""}</dd><dt>职责</dt><dd>${escapeHtml(d.resident?.description || window.PortalI18n.t("未填写"))}</dd><dt>模型</dt><dd>${escapeHtml(facade ? window.PortalI18n.t("门面无独立模型 Session") : [settings.model, settings.reasoning_effort].filter(Boolean).join(" · ") || window.PortalI18n.t("默认"))}</dd><dt>当前任务</dt><dd>${escapeHtml(taskText.slice(0, 800) || window.PortalI18n.t("无当前任务"))}</dd><dt>开始处理</dt><dd>${escapeHtml(footerTime(task?.activated_at || task?.created_at) || "—")}</dd><dt>最近活动</dt><dd>${escapeHtml(footerTime(snap.messages?.at(-1)?.created_at) || "—")}</dd><dt>周额度重置</dt><dd>${escapeHtml(reset)}</dd>${error ? window.PortalI18n.html`<dt>错误</dt><dd>${escapeHtml(typeof error === "string" ? error : JSON.stringify(error))}</dd>` : ""}</dl><a class="messageMetaLink" href="/lineage?${escapeHtml(new URLSearchParams({ lineage: family.lineage_id || "", resident: id }).toString())}">在画布定位</a></td></tr>` : ""}`;
         };
-        const missingSolo = chatPolicy?.solo_member_id && !rows.has(chatPolicy.solo_member_id);
+        const missingSolo = chatPolicy?.solo_member_id && !rows.has(chatPolicy.solo_member_id) && !chatPolicy.solo_member_title;
         const soloNotice = missingSolo ? `<p class="paneNote">Solo 成员已离开 <button type="button" class="portalButton is-compact" data-family-mix="solo" data-member="${escapeHtml(chatPolicy.solo_member_id)}" aria-pressed="true" ${mixBusy ? 'disabled' : ''}>取消 Solo</button></p>` : '';
         const table = values => window.PortalI18n.html`<table><thead><tr><th scope="col">节点</th><th scope="col">backend</th><th scope="col">周剩余</th><th scope="col">工作状态</th><th scope="col">静音 / 对话</th></tr></thead><tbody>${values.map(rowHtml).join("")}</tbody></table>`;
         // Preserve keyboard focus and detail expansion during live refresh.

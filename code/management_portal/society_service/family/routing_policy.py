@@ -172,7 +172,8 @@ def direct_member(facade, message, *, projection=False):
     if quoted and (answered_set(message) or selected_card(message)):
         return quoted
     if policy['solo_member_id']:
-        return policy['solo_member_id']  # Invalid/departed Solo fails; never silently route elsewhere.
+        from .chat_preferences import solo_route
+        return solo_route(facade, policy['solo_member_id'])  # Invalid/departed Solo fails; never silently route elsewhere.
     if quoted:
         return quoted
     continued = continued_member(facade, message)

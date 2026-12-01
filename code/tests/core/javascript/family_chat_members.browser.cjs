@@ -193,6 +193,8 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         family_reply: {resident_id: 'member_0', title: '架构与实现', message_id: 'original_reply', request_message_id: 'request_0'}},
       {id: 'reply_nested', role: 'agent', content: '嵌套成员回复。',
         family_reply: {resident_id: 'nested', title: '内部成员', via: [{resident_id: 'member_1'}], request_message_id: 'request_1'}},
+      {id: 'sibling_reply', role: 'agent', content: '同一团队另一位成员。',
+        family_reply: {resident_id: 'sibling', title: '第二位成员', via: [{resident_id:'member_1'}], request_message_id: 'request_other'}},
       {id: 'reply_left', role: 'agent', content: '已离开的成员。',
         family_reply: {resident_id: 'former', title: '已离开', request_message_id: 'request_2'}},
     ]));
@@ -221,7 +223,14 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await button('member_0', 'solo', footer).click(); await pressed('member_0', 'solo', false, footer);
     assert.equal(await footer.locator('[data-family-reply-source] + [data-family-reply-controls]').count(), 1, 'M/S immediately follow attribution');
     assert.equal(await page.locator('[data-family-reply-member="former"] button').count(), 0);
-    assert.equal(await page.locator('[data-family-reply-member="nested"] [data-member="member_1"]').count(), 2, 'nested replies control M/S on their direct Family member');
+    assert.equal(await page.locator('[data-family-reply-member="nested"] [data-family-mix="solo"][data-member="nested"]').count(), 1);
+    assert.equal(await page.locator('[data-family-reply-member="nested"] [data-family-mix="mute"][data-member="member_1"]').count(), 1);
+    const nestedFooter = page.locator('[data-family-reply-member="nested"]');
+    await button('nested', 'solo', nestedFooter).click();
+    await pressed('nested', 'solo', true, nestedFooter);
+    await pressed('sibling', 'solo', false, page.locator('[data-family-reply-member="sibling"]'));
+    await button('nested', 'solo', nestedFooter).click();
+    await pressed('nested', 'solo', false, nestedFooter);
     await button('member_0', 'mute', footer).click(); await pressed('member_0', 'mute', false, footer);
     await page.evaluate(() => { failNext = true; });
     await button('member_0', 'solo', footer).click(); await pressed('member_0', 'solo', false, footer);

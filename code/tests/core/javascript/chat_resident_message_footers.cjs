@@ -172,6 +172,9 @@ function requestProgress() {
   const queued = progress({ state: 'queued', ahead: 2, resident_id: 'resident_m', message_id: 'mm' });
   assert.equal(words(queued.querySelector('.familyRequestLabel')), '已交给 Member · 排队中（前面还有 2 条）');
   assert.deepEqual(actions(queued), ['family-request-inject', 'family-request-correct', 'family-request-withdraw']);
+  const solo = progress({ state: 'queued', ahead: 2, resident_id: 'resident_m', message_id: 'mm', solo_member_id: 'resident_m' });
+  assert.equal(words(solo.querySelector('.familyRequestLabel')), '排队中（前面还有 2 条）');
+  assert.deepEqual(actions(solo), ['family-request-inject', 'family-request-withdraw']);
   assert.equal(queued.dataset.requestResident, 'resident_m');
   assert.deepEqual([queued.dataset.messageKey, queued.dataset.messageAfterOf], ['k', 'a']);
   assert.equal(queued.querySelector('[data-family-request-source]').getAttribute('href'), '/lineage?resident=resident_m&open_chat=1');

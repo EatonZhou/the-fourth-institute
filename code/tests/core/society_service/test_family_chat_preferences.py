@@ -79,7 +79,7 @@ def test_unrelayed_status_matches_frozen_solo_target(family_chat, solo_at_admiss
     assert relay['state'] == ('delivering' if solo_at_admission else 'routing')
     assert before['state']['work_phase'] == ('family_waiting' if solo_at_admission else 'family_routing')
     if solo_at_admission:
-        assert relay['resident_id'] == m
+        assert relay['resident_id'] == relay['solo_member_id'] == m
     p.change(f['resident_id'], ACTOR, m, 'solo', not solo_at_admission)
     after = shown()
     assert after['messages'][0]['relay'] == relay

@@ -35,6 +35,14 @@ def get(facade_id, actor):
         from ..lineage import graph_state as lineage_graph_state
         result['solo_notice_token'] = lineage_graph_state.read_cell(
             target.record['lineage_id'], _solo_notice_key(facade_id, actor))['value'] or ''
+    return _with_nested_title(target.record, result)
+
+
+def _with_nested_title(facade, result):
+    from .roster import member_view
+    solo = result["solo_member_id"]
+    if solo and solo_route(facade, solo) != solo:
+        result["solo_member_title"] = member_view(solo)["title"] or solo
     return result
 
 
@@ -45,7 +53,13 @@ def change(facade_id, actor, member_id, control, enabled):
         raise ValueError('目标必须是 Family 门面')
     if control not in {'mute', 'solo'} or type(enabled) is not bool:
         raise ValueError('control 必须为 mute 或 solo，enabled 必须为布尔值')
-    if member_id not in family_facade.family_member_ids(target.record):
+    direct = member_id in family_facade.family_member_ids(target.record)
+    if control == 'solo' and enabled:
+        with _db().read() as c:
+            if c.execute("SELECT 1 FROM family_residents WHERE resident_id=%s AND role='facade'", (member_id,)).fetchone():
+                raise ValueError('Solo 请选择实际对话成员')
+            direct = direct or bool(family_chat_storage.solo_hop(c, facade_id, member_id))
+    if not direct:
         # Stale personal settings can always be cleared, never enabled for a nonmember.
         policy = read(target.record, actor)
         selected = policy['solo_member_id'] == member_id if control == 'solo' else member_id in policy['muted_member_ids']
@@ -76,14 +90,20 @@ def change(facade_id, actor, member_id, control, enabled):
         return {'muted_member_ids': muted, 'solo_member_id': solo}
     result = _db().write(write)
     changes.resident_changed(facade_id)
-    return result
+    return _with_nested_title(target.record, result)
 
 
 def allowed(facade, policy):
     from . import facade as family_facade
     members = family_facade.family_members(facade)
     solo = policy.get('solo_member_id')
-    return [m for m in members if m == solo] if solo else [m for m in members if m not in policy.get('muted_member_ids', [])]
+    hop = solo_route(facade, solo) if solo else None
+    return [m for m in members if m == hop] if solo else [m for m in members if m not in policy.get('muted_member_ids', [])]
+
+
+def solo_route(facade, solo):
+    with _db().read() as c:
+        return family_chat_storage.solo_hop(c, facade['resident_id'], solo) or solo
 
 
 def validate_target(facade, message, member_id):
@@ -97,7 +117,7 @@ def validate_target(facade, message, member_id):
     if (answered_set(message) or selected_card(message)) and quoted == member_id:
         return
     solo = policy['solo_member_id']
-    if (solo and member_id != solo) or (not solo and member_id in policy['muted_member_ids'] and quoted != member_id):
+    if (solo and member_id != solo_route(facade, solo)) or (not solo and member_id in policy['muted_member_ids'] and quoted != member_id):
         raise ValueError('该成员不在发送者的 Solo/Mute 路由范围内')
 
 
@@ -112,9 +132,11 @@ def filter_messages(facade, actor, messages):
     def visible(message):
         if resident_domain_port.is_personal_mobile_message(facade, message):
             return True
-        relay = message.get('family_reply') or message.get('relay') or message.get('family_history') or {}
+        relay = message.get('family_reply') or message.get('relay') or message.get('family_context') or message.get('family_history') or {}
         if (relay.get('request_channel') or {}).get('kind') in {'weixin', 'telegram'}:
             return True
+        if solo and (relay.get('solo_member_id') or relay.get('resident_id')):
+            return (relay.get('solo_member_id') or relay['resident_id']) == solo
         chain = [item.get('resident_id') for item in relay.get('via', [])] + [relay.get('resident_id'), (message.get('origin', {}).get('initiated_by') or {}).get('id')]
         owner = next((rid for rid in chain if rid in members or rid == solo), '')
         if not owner:
