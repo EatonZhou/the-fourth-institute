@@ -17,10 +17,6 @@ from tests.support.family_reassign_test_support import family, delivery_resident
 from tests.support.family_quota_test_support import quota_family, team, owners, ACTOR  # noqa: F401
 
 
-
-
-
-
 def _relay(family, root, *, actor="sample_admin", **extra):
     return run("RelayMessage", {"resident_id": family["facade"], "message_id": root,
         "member_id": family["right"], "reason": "Router 复核已核定目标", **extra}, actor=actor)
@@ -45,18 +41,7 @@ def test_failed_route_can_be_kept_as_notice_without_reopening(family, failed_rou
     assert [n["message_id"] for n in family_facade.kept_notices(_record(family))].count(root) == 1
 
 
-@pytest.mark.parametrize('envelope', ['current', 'legacy', 'empty'])
-def test_failed_route_restores_original_once_with_failure_audit(family, failed_route, monkeypatch, envelope):
-    from management_portal.society_service.family import chat_storage as family_chat_storage
-    capture = family_chat_storage.capture
-    if envelope != 'current':
-        def older_owner(*args):
-            policy = capture(*args)
-            if envelope == 'empty':
-                assert policy == {'muted_member_ids': [], 'solo_member_id': ''}
-                return {}
-            return {'excluded_member_ids': policy['muted_member_ids'], 'solo_member_id': policy['solo_member_id']}
-        monkeypatch.setattr(family_chat_storage, 'capture', older_owner)
+def test_failed_route_restores_original_once_with_failure_audit(family, failed_route):
     root, repo = failed_route
     before = repo.message(family["facade"], root)
     failure = repo.input_state(family["facade"], root)
@@ -87,11 +72,10 @@ def test_failed_route_restores_original_once_with_failure_audit(family, failed_r
         "member_id": family["wrong"]}).raise_for_error()["message_id"] == reassigned["message_id"]
 
 
-@pytest.mark.parametrize('key', ['excluded_member_ids', 'muted_member_ids'])
-def test_routing_envelope_compatibility_keeps_exclusion_guard(family, failed_route, monkeypatch, key):
+def test_muted_member_is_excluded_from_relay(family, failed_route, monkeypatch):
     from management_portal.society_service.family import chat_storage as family_chat_storage
     root, repo = failed_route
-    monkeypatch.setattr(family_chat_storage, 'capture', lambda *_: {key: [family['right']], 'solo_member_id': ''})
+    monkeypatch.setattr(family_chat_storage, 'capture', lambda *_: {'muted_member_ids': [family['right']], 'solo_member_id': ''})
     _requeue(family, root).raise_for_error()
     assert _relay(family, root).status == 'failed'
     assert repo.input_state(family['facade'], root)['state'] == 'queued'
@@ -274,14 +258,3 @@ def test_own_steward_can_recover_without_being_original_author(family, failed_ro
     assert restored["status"] == "relayed"
     assert repo.message(family["right"], restored["message_id"])["author_id"] == "sample_admin"
     assert repo.message(family['right'], restored['message_id'])['origin']['initiated_by']['id'] == family['steward']
-
-
-def test_shipped_recovery_guides_upgrade_but_custom_guides_remain():
-    from management_portal.society_service.family import tasks as family_tasks
-    for trigger, previous in (("route_review", family_tasks._PRE_DIRECT_RECOVERY_ROUTE_REVIEW_GUIDE),
-                              ("recovery", family_tasks._PRE_DIRECT_RECOVERY_GUIDE)):
-        assert family_tasks.saved_fields(trigger, {"guide": previous}) == {}
-        guide = family_tasks.TASKS[trigger][3]
-        assert 'RequeueMessage' in guide and 'RelayMessage' in guide
-        assert 'recover=true' not in guide and 'RelayFamilyMessage' not in guide
-        assert family_tasks.saved_fields(trigger, {"guide": "custom"}) == {"guide": "custom"}

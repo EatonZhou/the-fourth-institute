@@ -8,13 +8,13 @@ from unittest.mock import Mock
 import pytest
 
 from tests.support.personal_assistant_test_support import personal, future_creation_store, charters  # noqa: F401
-from management_portal.society_service import personal_phone_assistant as phone; from management_portal.society_service.resident import record_domain as records, runtime_domain as resident_runtime_domain, protocol as resident_protocol, intake_domain as resident_intake_domain, conversation_stream as resident_conversation_stream; from management_portal.society_service.family import facade as family_facade, chat_preferences as prefs, quota as family_quota
+from management_portal.society_service import personal_phone_assistant as phone; from management_portal.society_service.resident import record_domain as records, runtime_domain as resident_runtime_domain, protocol as resident_protocol, intake_domain as resident_intake_domain, conversation_stream as resident_conversation_stream; from management_portal.society_service.family import facade as family_facade, chat_preferences as prefs, role_intake as family_quota
 REAL_DELIVER = resident_protocol.deliver_resident_input
 REAL_INTAKE = resident_intake_domain.deliver_resident_message_content
 
 
 @pytest.mark.parametrize("with_phone", [False, True])
-def test_family_projection_reads_text_creation_receipts(personal, with_phone):
+def test_family_projection_reads_text_creation_receipts(personal, with_phone, monkeypatch):
     """Current creation receipts preserve Family projection and conversation identity."""
     from management_portal.society_service.lineage import aggregate as lineage_aggregate
     from management_portal.society_service.state_store import get_lineage_data_store
@@ -25,6 +25,10 @@ def test_family_projection_reads_text_creation_receipts(personal, with_phone):
     graph = lineage_aggregate.read_lineage(facade['lineage_id'], actor='newcomer')
     family = next(block['family'] for block in graph['function_blocks'] if block.get('family'))
     assert family.get('phone_assistant_id') == phone_id
+    monkeypatch.setattr(phone, 'ensure', lambda *args: pytest.fail('Chat read tried to provision a Resident'))
+    message = {'message_id': 'msg_mobile', 'author_id': 'newcomer', 'origin': {'channel': {'kind': 'weixin'}}}
+    current = records.find_resident(entry['resident_id'])
+    assert family_facade.direct_member(current, message, projection=True) == (phone_id or '')
     snapshot = resident_protocol.get_resident_conversation_snapshot(
         facade['resident_id'], 'newcomer', history_limit=1)
     assert snapshot['resident']['resident_id'] == facade['resident_id']

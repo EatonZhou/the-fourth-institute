@@ -160,7 +160,7 @@ def test_reviewer_protocol_uses_real_owner_and_read_is_not_provisioning(future_c
 def test_failure_recovery_port_keeps_pending_cas_and_definitive_settlement(team, monkeypatch):
     from tests.support.resident_work_recovery_test_support import _failed, _record
     from management_portal.society_service.resident import work_recovery as recovery
-    from management_portal.society_service.family import quota as family_quota; from management_portal.society_service.resident import restart_domain as resident_restart_domain
+    from management_portal.society_service.family import role_intake as family_quota; from management_portal.society_service.resident import restart_domain as resident_restart_domain
     rid, mid = _failed(team, monkeypatch, "You've hit your weekly limit")
     record = _record(rid)
     record["execution_settings"]["auto_switch_on_quota"] = True

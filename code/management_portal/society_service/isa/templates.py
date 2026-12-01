@@ -48,7 +48,7 @@ def update(inv, *, operation):
 
 
 def apply(inv, *, operation):
-    return _call(
+    result = _call(
         operation,
         inv.argument("lineage_id"),
         inv.argument("template_id"),
@@ -58,6 +58,9 @@ def apply(inv, *, operation):
         title=inv.argument("title") or "",
         resident_settings=inv.argument("resident_settings"),
     )
+    if result.get("function_block_id") and result.get("resource_id", "").startswith("family_"):
+        return {**result, "family_id": result["resource_id"]}
+    return result
 
 
 HANDLERS = {

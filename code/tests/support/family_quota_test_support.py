@@ -1,6 +1,7 @@
 """Shared test fixtures for family quota."""
 
 from __future__ import annotations
+from tests.support.family_test_support import set_test_members
 from tests.support.family_test_support import set_role
 from types import SimpleNamespace
 import pytest
@@ -38,8 +39,7 @@ def quota_family(team, monkeypatch):
     resident_input_queue_domain.commit_resident_intake_state(_record(steward_id), "closed")
     set_role(facade_id, family_id="fbi_test", actor=ACTOR)
     set_role(steward_id, role="steward", family_id="fbi_test", actor=ACTOR)
-    from tests.support.isa_test_support import ok
-    ok("UpdateFacadeMembers", {"resident_id": facade_id, "member_ids": [member_id, steward_id]}, actor=ACTOR)
+    set_test_members(facade_id, [member_id, steward_id])
     resident_input_queue_domain.commit_resident_intake_state(_record(facade_id), "open")
     monkeypatch.setattr(family_facade, "family_steward_id", lambda _: steward_id)
     monkeypatch.setattr(family_facade, "family_member_ids", lambda _: {member_id})

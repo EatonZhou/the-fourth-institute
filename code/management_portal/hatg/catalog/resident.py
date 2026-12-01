@@ -219,7 +219,7 @@ def declarations(native_providers: tuple[str, ...]) -> tuple[D, ...]:
         _d("UpdateFacadeSummary", FIXED, "本 Family Steward 汇总门面摘要。", (
             R("resident_id", description="门面 Resident"),
             R("summary", "object", "九个语义字段组成的门面摘要"),
-            R("source_versions", "object", "GetFacadeSummaryInputs 返回的来源版本"),
+            R("source_versions", "object", "GetFacadeSummaryStatus 返回的来源版本"),
         ), WORK_SUMMARY_RESULT, mutates=True, target="resident_id"),
         _d("GetResidentSettings", ON_RESIDENT, "读取目标 Resident 的汇报策略、运行设置、Prompt 注入配置、能力和生效状态及各自版本。Family 门面的运行设置仅在可读取 Router 时返回。",
            (R("resident_id", description="要读取设置的 Resident"),), (

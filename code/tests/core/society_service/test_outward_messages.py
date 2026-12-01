@@ -11,6 +11,7 @@ its Family as the outermost facade that holds it but not the recipient
 """
 
 from __future__ import annotations
+from tests.support.family_test_support import set_test_members
 from tests.support.family_test_support import set_role, mock_family_rosters
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -634,8 +635,7 @@ def test_an_upload_crosses_real_nested_family_relays(nested_upload_route, monkey
         targets = [] if mutation == "revoked" else [
             rid for rid in family_facade.relay_target_ids(find_resident(outer)) if rid != inner
         ]
-        run("UpdateFacadeMembers", {"resident_id": facade, "member_ids": targets},
-            actor="roster-editor").raise_for_error()
+        set_test_members(facade, targets)
     elif mutation in {"foreign-upload", "changed-original", "deleted-original", "changed-author"}:
         message = repo.message
         altered = deepcopy(inner_message if mutation == "foreign-upload" else original)

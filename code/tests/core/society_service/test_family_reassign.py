@@ -34,8 +34,8 @@ def _state(resident_id, message_id):
 
 
 def _reassign(family, request, member, actor="sample_admin", reason="这是 steward 设计，应交给 family 设计"):
-    return run("RelayMessage", {"resident_id": family["facade"], "message_id": request, "member_id": member,
-                                "reassign": True, "reason": reason}, actor=actor)
+    return run("ReassignRequest", {"resident_id": family["facade"], "message_id": request, "member_id": member,
+                                "reason": reason}, actor=actor)
 
 
 def test_a_reassigned_request_moves_to_the_named_member_and_leaves_a_correction(family):
@@ -61,7 +61,7 @@ def test_a_reassigned_request_moves_to_the_named_member_and_leaves_a_correction(
     assert link["resident_id"] == right and link["message_id"] == result["message_id"]
     assert [(item["resident_id"], item["state"]) for item in link["reassigned_from"]] == [(wrong, "queued")]
     # The next routing reads the correction; the steward hears of it.
-    stored = lineage_graph_state.read_cell(_find_resident(facade)["lineage_id"], family_reassign.corrections_key(facade))
+    stored = lineage_graph_state.read_cell(_find_resident(facade)["lineage_id"], family_reassign.corrections_key(_find_resident(facade)["family"]["family_id"]))
     [correction] = stored["value"]
     assert correction["request_message_id"] == request and correction["request"] == "steward 的行动逻辑可以再优化"
     assert correction["from"] == {"resident_id": wrong, "title": "Delivery receipt"}
@@ -91,7 +91,7 @@ def test_a_request_can_move_again_and_the_corrections_keep_the_latest(family, mo
     monkeypatch.setattr(family_reassign, "MAX_CORRECTIONS", 2)
     other = family["ask"]("权限页")
     _reassign(family, other, right).raise_for_error()
-    stored = lineage_graph_state.read_cell(_find_resident(facade)["lineage_id"], family_reassign.corrections_key(facade))
+    stored = lineage_graph_state.read_cell(_find_resident(facade)["lineage_id"], family_reassign.corrections_key(_find_resident(facade)["family"]["family_id"]))
     assert [item["request"] for item in stored["value"]] == ["登录页 500 了", "权限页"]
 
 
@@ -195,7 +195,7 @@ def test_accepted_delivery_is_not_repeated_after_a_lost_response(family, monkeyp
     second = _reassign(family, root, family["right"]).raise_for_error()
     assert first == second and first["message_id"] == saved["message_id"]
     record = _find_resident(family["facade"])
-    corrections = lineage_graph_state.read_cell(record["lineage_id"], family_reassign.corrections_key(family["facade"]))["value"]
+    corrections = lineage_graph_state.read_cell(record["lineage_id"], family_reassign.corrections_key(record["family"]["family_id"]))["value"]
     assert len(corrections) == 1 and len(family["told"]) == 1
 
 
@@ -366,7 +366,7 @@ def test_steward_note_and_correction_are_idempotent_when_its_receipt_is_lost(fam
     notes = resident_held_infos.peek(_find_resident(family["steward"]))
     assert [message["message_id"] for message in notes] == [sent[0]]
     record = _find_resident(family["facade"])
-    entries = lineage_graph_state.read_cell(record["lineage_id"], family_reassign.corrections_key(family["facade"]))["value"]
+    entries = lineage_graph_state.read_cell(record["lineage_id"], family_reassign.corrections_key(record["family"]["family_id"]))["value"]
     assert len(entries) == 1
 
 
@@ -429,3 +429,22 @@ def test_facade_only_author_can_reassign_to_private_member_without_direct_visibi
             resident_queue_control_domain.cancel_reassignment_input(family["facade"], source, holder, copy, "sample_admin")
     assert _state(family["right"], result["message_id"]) == "queued"
     assert not resident_access.resident_visible_to_actor(_find_resident(family["right"]), "sample_admin")
+
+
+def test_failed_handoff_rejects_depleted_target_before_changing_holder(family, monkeypatch):
+    from types import SimpleNamespace
+    from management_portal.society_service.domain_ports import execution_port
+    from management_portal.society_service.resident import account_policy
+
+    request = family["ask"]("retry this request")
+    facade = _find_resident(family["facade"])
+    link = family_facade.relay_links(facade)[request]
+    repo = resident_conversation_stream.get_repository()
+    repo.set_input_state(link["resident_id"], link["message_id"], "failed", error={"message": "quota"})
+    account = {"quota_reserve": {"fresh": True, "remaining": 0}}
+    monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": [account]}))
+    monkeypatch.setattr(account_policy, "resident_account", lambda record, accounts: accounts[0])
+    result = _reassign(family, request, family["right"])
+    assert result.status == "failed" and "额度已耗尽" in result.error["message"]
+    assert family_facade.relay_links(facade)[request] == link
+    assert _state(link["resident_id"], link["message_id"]) == "failed"

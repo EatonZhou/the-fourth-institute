@@ -351,7 +351,7 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
         existing = facts.lineage_family(lineage)
         if existing:
             family = existing["family"]
-            return result("Lineage 已有 Family", family_id=existing["id"], resource_id=family["resource_id"], function_block_ids=[existing["id"]],
+            return result("Lineage 已有 Family", family_id=existing["id"], resource_id=family["resource_id"], function_block_id=existing["id"], function_block_ids=[existing["id"]],
                 **{role + "_resident_id": family[role] for role in ("facade", "steward", "router")},
                 member_resident_ids=family["members"], leader_resident_id=lineage.get("leader_resident_id", ""),
                 rewired_wire_ids=[])
@@ -471,7 +471,7 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
                 message_id=message_id, business_ref="duty/family-organization",
                 task_trigger="organization",
             )
-    return result(f"已创建 Family「{title}」", **outcome, resource_id=block["family"]["resource_id"], function_block_ids=[block["id"]],
+    return result(f"已创建 Family「{title}」", **outcome, resource_id=block["family"]["resource_id"], function_block_id=block["id"], function_block_ids=[block["id"]],
         facade_resident_id=roles["facade"], steward_resident_id=roles["steward"], router_resident_id=roles["router"],
         member_resident_ids=members, leader_resident_id=view.get("leader_resident_id", ""),
         created={"resident_ids": list(roles.values()),
@@ -482,8 +482,16 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
 def update_family(lineage_id: str, family_id: str, actor: str, *, add_member_ids=(), remove_member_ids=(),
                   title=None, goal=None, route_threshold=None, review_interval_seconds=None,
                   add_element_ids=(), remove_element_ids=(), _initial_completions=None) -> dict:
-    _, selected = facts.read_family(lineage_id, family_id, actor)
+    original, selected = facts.read_family(lineage_id, family_id, actor)
     family_id = selected["id"]
+    from ..lineage.definition_versions import PRECONDITIONS
+    preconditions = PRECONDITIONS.get()
+    members_only = bool(add_member_ids or remove_member_ids) and not (
+        add_element_ids or remove_element_ids or any(value is not None for value in
+            (title, goal, route_threshold, review_interval_seconds))
+    )
+    if preconditions and members_only:
+        preconditions.membership = (family_id, tuple(_selection(original, [*add_member_ids, *remove_member_ids])))
     def edit(body):
         block = facts.family_block(body, family_id)
         family = block["family"]
@@ -518,17 +526,19 @@ def update_family(lineage_id: str, family_id: str, actor: str, *, add_member_ids
             (title, goal, route_threshold, review_interval_seconds)))
         if not ownership_only:
             reconcile_in_body(body, block, actor)
-            if review_interval_seconds is not None:
-                from ..family.definition import family_elements
-                event_id = next((e["id"] for e in family_elements(body, block) if e.get("key") == "periodic_review"), None)
-                event = next((c for c in body["program"]["components"] if c["id"] == event_id), None)
-                if event:
-                    event["config"]["interval_seconds"] = max(86400, review_interval_seconds) if family.get("personal_ama_id") else review_interval_seconds
         rewired = _rewire(body, actually_added, family["facade"], block)
         return {"family_id": family_id, "rewired_wire_ids": rewired, "added": sorted(actually_added),
                 "removed": sorted(actually_removed)}
-    view, outcome = _lineage_graph_edits().commit_lineage_edit(lineage_id, actor, edit, reason="UpdateFamily：更新 Family",
-        initial_completions=_initial_completions)
+    from ..errors import LineageConflictError
+    from ..lineage.definition_merge import ConcurrentChangeConflict
+    for attempt in range(3):
+        try:
+            view, outcome = _lineage_graph_edits().commit_lineage_edit(
+                lineage_id, actor, edit, reason="UpdateFamily：更新 Family", initial_completions=_initial_completions)
+            break
+        except LineageConflictError as exc:
+            if not members_only or attempt == 2 or not isinstance(exc.__cause__, ConcurrentChangeConflict):
+                raise
     block = facts.family_block(view, family_id)
     family = block["family"]
     if title is not None:
@@ -700,8 +710,7 @@ class FamilizeKind:
                 "persistent": True, "roles": [{**copy.deepcopy(role), **settings[role["key"]]} for role in RESIDENT_ROLES]}
 
     def application_parameters(self, template: dict) -> list[dict]:
-        return [copy.deepcopy(p) for p in template["parameters"]
-                if p["name"] not in {"auto_migrate", "auto_migrate_priority"}]
+        return copy.deepcopy(template["parameters"])
 
     def editor(self) -> dict:
         return {"resident_roles": copy.deepcopy(RESIDENT_ROLES), "fields": [{"name": "role_templates", "type": "json", "label": "角色模板引用"}, {"name": "goal", "type": "text", "label": "共同目标"},

@@ -4,6 +4,7 @@
 :importance: P1
 :design: decision_9ad68dd077d4
 """
+from tests.support.family_test_support import set_test_members
 import hashlib
 
 import pytest
@@ -36,9 +37,8 @@ def chat():
     set_role(STEWARD, family_id='fbi_mute_outer', role='steward')
     set_role(INNER, family_id='fbi_mute_inner')
     set_role(LEAF, family_id='fbi_mute_inner', role='member')
-    from tests.support.isa_test_support import ok
-    ok('UpdateFacadeMembers', {'resident_id': OUTER, 'member_ids': [INNER, SIBLING, STEWARD]}, actor=ALICE)
-    ok('UpdateFacadeMembers', {'resident_id': INNER, 'member_ids': [LEAF]}, actor=ALICE)
+    set_test_members(OUTER, [INNER, SIBLING, STEWARD])
+    set_test_members(INNER, [LEAF])
     for actor in (ALICE, BOB, RESIDENT_VIEWER):
         reads.delete_actor(actor)
     return resident_conversation_stream.get_repository()

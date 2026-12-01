@@ -9,6 +9,7 @@ import copy
 import json
 
 from management_common.actor_identity import same_actor
+from .message_facts import message_time, text_parts
 from . import facade as family_facade; from ..resident import conversation_stream as resident_conversation_stream
 from ..state_store import get_lineage_data_store
 
@@ -18,8 +19,7 @@ REPLY_CHARS = 16000
 
 
 def _text(message, limit):
-    value = "\n".join(str(part.get("text") or "") for part in message.get("content_parts") or []
-                      if isinstance(part, dict) and part.get("type") == "text")
+    value = "\n".join(text_parts(message))
     return {"text": value[:limit], "truncated": len(value) > limit}
 
 
@@ -40,10 +40,10 @@ def _candidate(facade, message):
     if mid not in rounds:
         return None
     relay, replies = rounds[mid]
-    arrived = family_facade._moment(message.get('created_at'))
+    arrived = message_time(message.get('created_at'))
     reply = next((item for item in reversed(replies)
                   if item.get('role') == 'agent' and _text(item, 1)['text'].strip()
-                  and arrived is not None and (moment := family_facade._moment(item.get('created_at'))) is not None
+                  and arrived is not None and (moment := message_time(item.get('created_at'))) is not None
                   and moment <= arrived), None)
     # Do not leap over a queued, unanswered or otherwise unsuitable last turn.
     if reply is None or relay.get('state') != 'completed':
@@ -59,11 +59,11 @@ def previous_round(facade, message):
     """Capture once, including an empty candidate; later arrivals cannot replace it."""
     store = get_lineage_data_store().family_relays
     key = message['message_id']
-    state = store.get(facade['lineage_id'], facade['resident_id'])
+    state = store.get(facade['lineage_id'], facade['resident_id'], messages=[key])
     if key in (state.get('continuations') or {}):
         return copy.deepcopy(state['continuations'][key]['previous_round'])
     candidate = _candidate(facade, message)
-    with store.transaction(facade['lineage_id'], facade['resident_id']) as ledger:
+    with store.transaction(facade['lineage_id'], facade['resident_id'], messages=[key]) as ledger:
         entry = ledger.setdefault('continuations', {}).setdefault(key, {'previous_round': candidate})
         return copy.deepcopy(entry['previous_round'])
 
@@ -74,7 +74,7 @@ def decide(facade, message, continue_previous=False):
     key = message['message_id']
     if continue_previous:
         previous_round(facade, message)
-    with store.transaction(facade['lineage_id'], facade['resident_id']) as ledger:
+    with store.transaction(facade['lineage_id'], facade['resident_id'], messages=[key]) as ledger:
         entries = ledger.setdefault('continuations', {})
         if key not in entries:
             # Direct paths and older Router inputs have no implicit predecessor.
@@ -99,7 +99,7 @@ def background(source):
         facade = resident_record_domain.find_resident(facade_id)
         if not family_facade.is_facade(facade):
             continue
-        state = get_lineage_data_store().family_relays.get(facade['lineage_id'], facade_id)
+        state = get_lineage_data_store().family_relays.get(facade['lineage_id'], facade_id, messages=[mid])
         entry = (state.get('continuations') or {}).get(mid) or {}
         prior = entry.get('previous_round')
         if entry.get('continue_previous') is not True or not prior:

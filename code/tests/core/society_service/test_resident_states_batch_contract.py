@@ -54,14 +54,14 @@ def test_state_batch_resolves_each_residents_backend_capabilities(monkeypatch, a
 
 
 def test_membership_projection_reads_generic_facades_and_expires_between_requests(monkeypatch):
-    """状态读取沿权威转交表识别通用门面，下一次读取重新判断成员"""
+    """状态读取按 Family 角色识别门面，下一次读取重新判断成员"""
     facade_id, member_id = 'resident_111111111111', 'resident_222222222222'
     records = [{'facade_id': facade_id, 'member_id': member_id}]
     calls = []
 
     def execute(statement, params):
         calls.append(params[0])
-        assert 'facade_id=ANY(%s)' in statement
+        assert 'facade.resident_id = ANY(%s)' in statement
         return SimpleNamespace(fetchall=lambda: list(records))
 
     monkeypatch.setattr(family_facade, 'get_lineage_data_store', lambda: SimpleNamespace(
@@ -75,10 +75,14 @@ def test_membership_projection_reads_generic_facades_and_expires_between_request
         family_facade.relay_target_ids(facade).clear()
         assert family_facade.relay_target_ids(facade) == [member_id]
         assert calls == [ids]
+    records[0]['member_id'] = None
+    with family_facade.membership_projection(ids):
+        assert family_facade.is_facade(facade)
+        assert family_facade.relay_target_ids(facade) == []
     records.clear()
     with family_facade.membership_projection(ids):
         assert not family_facade.is_facade(facade)
-    assert calls == [ids, ids]
+    assert calls == [ids, ids, ids]
 
 
 @pytest.mark.parametrize('size', [1, 106])
@@ -101,7 +105,7 @@ def test_state_batch_reuses_visible_records_for_family_and_controls(monkeypatch,
     membership_reads = []
 
     def read_memberships(statement, params):
-        assert 'FROM facade_members' in statement
+        assert 'FROM family_residents facade' in statement
         membership_reads.append(params[0])
         return SimpleNamespace(fetchall=lambda: [])
 
@@ -349,7 +353,7 @@ def test_nested_activity_batches_facade_checks_and_counts_shared_worker_once(mon
 
     def rosters(connection, ids):
         reads.append(set(ids))
-        return {rid: members.get(rid, []) for rid in ids}
+        return {rid: members[rid] for rid in ids if rid in members}
 
     store = SimpleNamespace(database=SimpleNamespace(read=lambda: nullcontext(None)),
                             resident_identity_records=lambda ids: [records[rid] for rid in ids])

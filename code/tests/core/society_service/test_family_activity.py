@@ -59,7 +59,8 @@ def family(facade, monkeypatch):
         return []
     monkeypatch.setattr(family_facade.facade_members, 'read', relay_targets)
     monkeypatch.setattr(family_facade.facade_members, 'read_many', lambda conn, ids: {
-        item: relay_targets(conn, item) for item in ids})
+        item: relay_targets(conn, item) for item in ids if any(
+            block['family']['facade'] == item for block in definition['function_blocks'])})
     mock_family_rosters(monkeypatch, lambda: definition['function_blocks'])
     return facade, repo, instance, definition
 

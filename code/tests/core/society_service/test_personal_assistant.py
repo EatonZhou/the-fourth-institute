@@ -56,7 +56,7 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
     assert principal_hierarchy_domain.ensure_personal_assistant("newcomer", ama["resident_id"], "newcomer") == assistant
     # Background recovery must accept the same unconfigured installation as
     # registration, without abandoning other Residents' accepted work.
-    from management_portal.society_service.family import quota as family_quota; from management_portal.society_service.resident import domain as resident_domain
+    from management_portal.society_service.family import role_intake as family_quota; from management_portal.society_service.resident import domain as resident_domain
     from management_portal.society_service.coordinator import LineageCoordinator
     starts = []
     monkeypatch.setattr(resident_execution_domain, "start_resident_continuation", lambda record, cid:
@@ -114,12 +114,10 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
     assert coordinator.snapshot()["last_error"] == ""
     assert starts[-1][0] == family["steward"]
     assert resident_execution_work.read(steward)["user_message_id"] == job["user_message_id"]
-    assert not family_quota.role_migration(steward).get("account_wait")
     # The worker binds the previously unconfigured role to the registered account.
     # The API identifier in the Resident is a provider, not a native account route.
     resident_execution_domain.bind_before_execution(steward, "newcomer")
     bound = resident_catalog.get_catalog().get(family["steward"])
-    assert not family_quota.role_migration(bound).get("account_wait")
     assert resident_execution_work.read(bound)["user_message_id"] == job["user_message_id"]
 
 
@@ -145,7 +143,7 @@ def test_personal_initialization_is_private_and_resumable(personal):
     assert again == assistant
     assert lineage_reads.get_lineage(assistant["lineage_id"], "newcomer")["revision"] == graph["revision"]
     assert principal_hierarchy_domain.ensure_personal_ama("newcomer", "newcomer")["resident_id"] == ama["resident_id"]
-    assert lineage_graph_state.read_cell(assistant["lineage_id"], personal_assistant.preferences_key(assistant["resident_id"]))["value"] == {"preferences": [], "my_teams": []}
+    assert lineage_graph_state.read_cell(assistant["lineage_id"], personal_assistant.preferences_key(resident_catalog.get_catalog().get(assistant["resident_id"])["family"]["family_id"]))["value"] == {"preferences": [], "my_teams": []}
     from management_portal.society_service.resident_context.source import LineageResidentSource
     assert not LineageResidentSource().external_resident_ids([ama["resident_id"], family["facade"], family["router"], family["steward"]])
 
@@ -347,7 +345,7 @@ def test_preference_updates_survive_login_and_router_reads_them(personal):
     from tests.support.family_router_script_test_support import _run, MEMBERS, ROUTER, FACADE
     from management_portal.society_service.family.definition import FAMILY_ROUTER_SCRIPT
     ama, assistant = personal
-    key = personal_assistant.preferences_key(assistant["resident_id"])
+    key = personal_assistant.preferences_key(resident_catalog.get_catalog().get(assistant["resident_id"])["family"]["family_id"])
     preference = {"preferences": [{"topic": "代码", "resident_id": "resident_ffffffffffff"}], "my_teams": []}
     lineage_graph_state.update_cell(assistant["lineage_id"], key, preference)
     principal_hierarchy_domain.ensure_personal_assistant("newcomer", ama["resident_id"], "newcomer")

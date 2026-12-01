@@ -94,6 +94,11 @@ class ConversationEvents:
             'INSERT INTO conversation_events(resident_id, cursor, event_type, subject_id, occurred_at, payload_json) VALUES (%s, %s, %s, %s, %s, %s)',
             (resident_id, cursor, event_type, subject_id, occurred_at, compact_json(event["payload"])),
         )
+        from ..family import maintenance_store
+        if event_type == INPUT_STATE_CHANGED and subject_id:
+            maintenance_store.observe(connection, resident_id, subject_id, payload["input_state"]["state"], cursor)
+        elif event_type == QUEUE_CHANGED:
+            maintenance_store.observe_queue(connection, resident_id, payload["queue"]["items"])
         from . import unread as resident_unread
         resident_unread.project_event(self.repository, connection, event)
         return event
@@ -189,12 +194,14 @@ class ConversationEvents:
 
         return self.state_store.database.write(delete)
 
-    def retire_missing_arrival(self, resident_id: str, message_id: str, cursor: int) -> None:
+    def retire_missing_arrival(self, resident_id: str, message_id: str, cursor: int | None) -> None:
         """Retire only the missing occurrence whose input subsequently reached a terminal state."""
         with self.state_store.database.transaction() as connection:
             connection.execute("""
                 UPDATE conversation_events arrival SET routing_obsolete=TRUE
-                WHERE arrival.resident_id=%s AND arrival.subject_id=%s AND arrival.cursor=%s
+                WHERE arrival.resident_id=%s AND arrival.subject_id=%s
+                  AND (%s::bigint IS NULL OR arrival.cursor=%s)
+                  AND arrival.payload_json #>> '{input_state,state}' IN ('queued','running')
                   AND arrival.event_type=%s AND NOT arrival.routing_obsolete
                   AND NOT EXISTS (SELECT 1 FROM resident_mailbox m
                                   WHERE m.resident_id=arrival.resident_id AND m.message_id=arrival.subject_id)
@@ -202,7 +209,7 @@ class ConversationEvents:
                               WHERE terminal.resident_id=arrival.resident_id AND terminal.subject_id=arrival.subject_id
                                 AND terminal.event_type=arrival.event_type AND terminal.cursor>arrival.cursor
                                 AND terminal.payload_json #>> '{input_state,state}' = ANY(%s))
-            """, (resident_id, message_id, cursor, INPUT_STATE_CHANGED, sorted(TERMINAL_INPUT_STATES)))
+            """, (resident_id, message_id, cursor, cursor, INPUT_STATE_CHANGED, sorted(TERMINAL_INPUT_STATES)))
 
     def events_after(
         self,

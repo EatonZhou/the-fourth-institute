@@ -1,5 +1,6 @@
 """Shared test fixtures for family mailbox projection."""
 
+from tests.support.family_test_support import set_test_members
 from copy import deepcopy
 from types import SimpleNamespace
 import uuid
@@ -18,8 +19,7 @@ def grouped_family(team):
     facade_id = team.source["resident_id"]
     set_role(facade_id, family_id="fbi_85089d425601", actor=ACTOR)
     set_role(member_id, family_id="fbi_85089d425601", role="member", actor=ACTOR)
-    from tests.support.isa_test_support import ok
-    ok('UpdateFacadeMembers', {'resident_id': facade_id, 'member_ids': [member_id]}, actor=ACTOR)
+    set_test_members(facade_id, [member_id])
     facade = resident_record_domain.find_resident(facade_id)
     repository = resident_conversation_stream.get_repository()
     requests = []
@@ -90,8 +90,7 @@ def _nest(case):
     outer_id = outer["resident_id"]
     set_role(outer_id, family_id="fbi_85089d425602", actor=ACTOR)
     set_role(inner_id, family_id="fbi_85089d425602", role="member", actor=ACTOR)
-    from tests.support.isa_test_support import ok
-    ok('UpdateFacadeMembers', {'resident_id': outer_id, 'member_ids': [inner_id]}, actor=ACTOR)
+    set_test_members(outer_id, [inner_id])
     requests = []
     for inner in case.requests:
         message = {**deepcopy(inner), "message_id": "msg_" + uuid.uuid4().hex}

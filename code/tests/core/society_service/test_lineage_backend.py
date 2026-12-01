@@ -160,6 +160,8 @@ def test_owner_cannot_move_lineage_back_to_no_project(
     assert lineage_reads.list_lineages("sample_admin")["lineages"][0][
         "project_id"
     ] == "project_robotcompany"
+    from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
+    assert FamilyResourceProjectionWorker().reconcile() == 1
     assert projected_projects[-1] == "project_robotcompany"
 
     with pytest.raises(ValueError, match="必须属于 Project"):
@@ -176,6 +178,7 @@ def test_owner_cannot_move_lineage_back_to_no_project(
     assert lineage_state._lineage_dir(lineage_id) == project_folder
     assert project_folder.exists()
     assert (project_folder / "LINEAGE.md").read_text(encoding="utf-8") == "keep me\n"
+    assert FamilyResourceProjectionWorker().reconcile() == 0
     assert projected_projects[-1] == "project_robotcompany"
 
 def test_create_lineage_in_project_binds_canonical_entry(

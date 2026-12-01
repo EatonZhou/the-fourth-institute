@@ -15,7 +15,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_common.projection_receipts import CommittedProjectionError
 from management_portal.society_service.lineage import domain as lineage_domain, state as lineage_state, reads as lineage_reads, lifecycle as lineage_lifecycle, graph_edits as lineage_graph_edits, program_occurrences as lineage_program_occurrences, program_effect_execution as lineage_program_effect_execution; from management_portal.society_service import domain_ports, invariant_locks; from management_portal.society_service.resident import access as resident_access
 from tests.support.resident_lifecycle_operations_test_support import operations
 from tests.support import society_service_test_support as lineage_test_support
@@ -182,18 +181,18 @@ def test_projection_failure_keeps_committed_definition_and_can_rebuild(lineage_s
 
     monkeypatch.setattr(lineage_state, '_sync_lineage_resource_identity', failing_projection)
     candidate = {**created, 'description': 'committed before projection error'}
-    with pytest.raises(CommittedProjectionError) as failure:
-        lineage_graph_edits.update_lineage(created['lineage_id'], {'expected_revision': created['revision'], 'lineage': candidate}, 'sample_admin')
-    assert failure.value.details['domain_committed'] is True
-    assert failure.value.details['recovery'] == 'projection_only'
-    assert failure.value.details['committed_revision'] == created['revision'] + 1
-    assert isinstance(failure.value.__cause__, OSError)
-    assert 'retry projection' in str(failure.value.__cause__)
+    from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
+    lineage_graph_edits.update_lineage(created['lineage_id'], {'expected_revision': created['revision'], 'lineage': candidate}, 'sample_admin')
+    worker = FamilyResourceProjectionWorker()
+    with pytest.raises(OSError, match='helper10 resource projection unavailable'):
+        worker.reconcile()
     committed = lineage_aggregate.read_lineage_state(created['lineage_id'])
     assert committed['revision'] == created['revision'] + 1
     assert committed['description'] == candidate['description']
     monkeypatch.setattr(lineage_state, '_sync_lineage_resource_identity', original)
-    original(committed)
+    store = lineage_aggregate.lineage_catalog_store().state_store
+    store.database.write(lambda c: c.execute("UPDATE collaboration_projection_work SET available_at=now()"))
+    assert worker.reconcile() == 1
     assert lineage_reads.get_lineage(created['lineage_id'], 'sample_admin')['description'] == candidate['description']
 
 

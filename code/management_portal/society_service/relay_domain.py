@@ -9,42 +9,10 @@ from management_common.principal.principal_core import OperationIdentity
 from management_common.resident_handoff_cards import selected_card
 from management_portal.hatg.contracts import InstructionError
 
-from . import facade_members, invariant_locks; from .family import facade as family_facade; from .resident import access as resident_access
+from . import invariant_locks; from .family import facade as family_facade; from .resident import access as resident_access
 from .resident import conversation_stream as resident_conversation_stream, record_domain as resident_record_domain
 from .domain_ports import resident_domain_port
 from .state_store import get_lineage_data_store
-
-
-def update_facade_members(resident_id, member_ids, actor):
-    from management_portal import permission_system
-    from . import changes
-
-    facade = resident_record_domain.resolve_resident_runtime_target(
-        resident_id, actor, require_visible=True,
-    ).record
-    if not resident_access.can_manage(facade, actor):
-        raise PermissionError("只有门面管理者可以设置转交成员")
-    targets = facade_members.normalize(resident_id, member_ids)
-
-    def write(connection):
-        previous = set(facade_members.read(connection, resident_id))
-        for member_id in targets:
-            if member_id in previous:
-                continue
-            target = resident_record_domain.find_resident_for_admission(member_id)
-            if not target or target.get("deleted_at"):
-                raise KeyError("转交成员不存在")
-            # An independent registration delegates message intake. It cannot
-            # grant an authority the registering caller does not hold.
-            if not (resident_access.resident_deliverable_to_actor(target, actor)
-                    and permission_system.allows(actor, "DeliverMessage", {"resident_id": member_id})):
-                raise PermissionError("需要对新增转交成员具有投递权限")
-        return facade_members.replace(connection, resident_id, targets)
-
-    with resident_record_domain.state_lock(resident_id):
-        members = get_lineage_data_store().database.write(write)
-    changes.resident_changed(resident_id)
-    return {"resident_id": resident_id, "member_ids": members}
 
 
 def visible_facade(resident_id, actor):
@@ -59,7 +27,11 @@ def visible_facade(resident_id, actor):
 
 def check_target(resident_id, member_id, actor):
     """Read the target's intake without changing either."""
-    return target_status(visible_facade(resident_id, actor), member_id)
+    facade = visible_facade(resident_id, actor)
+    with family_facade.membership_projection([resident_id]):
+        if not family_facade.is_relay_target(facade, member_id):
+            return _readiness("unavailable", "not_member")
+        return target_status(facade, member_id)
 
 
 def target_status(facade, member_id):
@@ -129,7 +101,7 @@ def _relay_owned(resident_id, message_id, member_id, actor, *, continue_previous
     current = repository.input_state(*source)["state"]
     if current == "cancelled":
         return {"status": "withdrawn", "member_id": member_id}
-    link = family_facade.relay_links(facade).get(message_id)
+    link = family_facade.relay_links(facade, [message_id]).get(message_id)
     if link:
         if link["resident_id"] != member_id:
             raise ValueError("该门面请求已有其他承接成员")
@@ -147,16 +119,21 @@ def _relay_owned(resident_id, message_id, member_id, actor, *, continue_previous
     envelope = {"role": "user", "message_id": delivered_id, "content_parts": message["content_parts"]}
     ledger = get_lineage_data_store().family_relays
     lineage_id = facade["lineage_id"]
-    pending = (ledger.get(lineage_id, resident_id).get("pending_deliveries") or {}).get(message_id)
+    pending = (ledger.get(lineage_id, resident_id, messages=[message_id]).get("pending_deliveries") or {}).get(message_id)
     if pending and pending["member_id"] != member_id:
         raise ValueError("原请求已有待确认的转交目标，请按原目标重试")
     initiator = pending["initiated_by"] if pending else actor
     with operation_identity_scope(OperationIdentity.for_actor(author, initiated_by=initiator)):
         candidate = resident_domain_port.preflight_resident_input(member_id, author, envelope, business_ref=mark)
         if not resident_domain_port.existing_resident_delivery(member_id, candidate):
+            if answered_set(message):
+                from .resident.questions import prepare_question_answer
+                target = resident_record_domain.find_resident_for_admission(member_id)
+                prepare_question_answer(member_id, envelope, repository, relay_source=source,
+                                        facade=target if family_facade.is_facade(target) else None)
             family_chat_preferences.validate_target(facade, message, member_id)
             family_continuation.decide(facade, message, continue_previous)
-            with ledger.transaction(lineage_id, resident_id) as state:
+            with ledger.transaction(lineage_id, resident_id, messages=[message_id]) as state:
                 state.setdefault("pending_deliveries", {}).setdefault(message_id, {
                     "member_id": member_id, "message_id": delivered_id,
                     "initiated_by": actor, "reason": str(reason or "").strip(),
@@ -179,7 +156,7 @@ def _relay_owned(resident_id, message_id, member_id, actor, *, continue_previous
                     )
             except Exception as exc:
                 if getattr(exc, "commit_state", None) == "not_committed":
-                    with ledger.transaction(lineage_id, resident_id) as state:
+                    with ledger.transaction(lineage_id, resident_id, messages=[message_id]) as state:
                         state["pending_deliveries"].pop(message_id, None)
                 raise
             delivered_id = str(result.get("message_id") or delivered_id)
@@ -207,7 +184,7 @@ def requeue_failed(resident_id, message_id, actor):
         state = repository.input_state(resident_id, message_id)
         if state["state"] == "cancelled":
             raise MailboxConflict("原请求已经取消，不能放回路由队列")
-        link = family_facade.relay_links(facade).get(message_id)
+        link = family_facade.relay_links(facade, [message_id]).get(message_id)
         if link or state["state"] != "failed":
             return {
                 "resident_id": resident_id, "message_id": message_id,

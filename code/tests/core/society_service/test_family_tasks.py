@@ -18,17 +18,10 @@ from management_portal.society_service.resident import conversation_stream as re
 from management_portal.society_service.resident.record_domain import find_resident as _find_resident
 from management_portal.society_service.templates import familize
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
-from management_portal.society_service.family import task_dispatches as family_task_dispatches
 from tests.support.isa_test_support import ACTOR, ok
 from management_portal.society_service.family.definition import family_elements
 from tests.support.family_familize_test_support import lineage, charters, resident, graph, legacy_family
 from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
-
-
-
-
-
-
 
 
 def test_saved_guide_prompt_and_event_survive_roster_sync(configured_family, monkeypatch):
@@ -53,8 +46,6 @@ def test_saved_guide_prompt_and_event_survive_roster_sync(configured_family, mon
                         "review_interval_seconds": 3600})
     refreshed, _ = family_tasks._guide_family(target)
     assert next(c for c in refreshed["program"]["components"] if c["id"] == ids["periodic_review"])["config"]["interval_seconds"] == 3600
-
-
 
 
 def test_router_task_keeps_sender_original_media_and_request_binding(configured_family):
@@ -300,45 +291,6 @@ def test_legacy_summary_replay_preserves_original_guide_version(configured_famil
     assert repository.message(family['steward'], newer['message_id'])['content_parts'] == [{'type': 'text', 'text': new_text}]
 
 
-@pytest.mark.parametrize("custom_guide,custom_prompt", [(False, False), (True, False), (False, True), (True, True)])
-def test_queue_default_migration_preserves_each_edited_field(legacy_family, custom_guide, custom_prompt):
-    body, block = legacy_family
-    wire_id = next(e["id"] for e in block["elements"] if e.get("key") == "notify_member_queue")
-    wire = next(w for w in body["program"]["wires"] if w["id"] == wire_id)
-    profiles = copy.deepcopy(wire["config"]["invoke_profiles"])
-    task = profiles["effect"]["arguments"]["family_tasks"]["value"]["queue"]
-    task["guide"] = "自定义队列处理" if custom_guide else family_tasks._OLD_QUEUE_GUIDE
-    task["prompt"] = "自定义任务 ${facts}" if custom_prompt else family_tasks._OLD_QUEUE_PROMPT
-    expected = {"guide": task["guide"] if custom_guide else family_tasks.TASKS["queue"][3],
-                "prompt": task["prompt"] if custom_prompt else family_tasks.defaults("notify_member_queue")["queue"]["prompt"]}
-    ok("ApplyLineageChanges", {"lineage_id": body["lineage_id"], "operations": [
-        {"op": "update", "kind": "wire", "id": wire_id, "changes": {"config.invoke_profiles": profiles}}]})
-    familize.sync_generated_structure(body["lineage_id"])
-    current, current_block = family_tasks._guide_family(_find_resident(block["family"]["steward"]))
-    projected = family_tasks.configured(current, current_block)["queue"]
-    stored = next(w for w in current["program"]["wires"] if w["id"] == wire_id)["config"]["invoke_profiles"]["effect"]["arguments"]["family_tasks"]["value"]["queue"]
-    assert {k: projected[k] for k in expected} == expected
-    assert {k: stored[k] for k in expected} == expected
-
-
-@pytest.mark.parametrize("custom", [False, True])
-def test_recovery_default_migration_preserves_edits(legacy_family, custom):
-    body, block = legacy_family
-    wire_id = next(e["id"] for e in block["elements"] if e.get("key") == "recheck_recovery")
-    wire = next(w for w in body["program"]["wires"] if w["id"] == wire_id)
-    profiles = copy.deepcopy(wire["config"]["invoke_profiles"])
-    task = profiles["effect"]["arguments"]["family_tasks"]["value"]["recovery"]
-    original = "人工编辑恢复指南" if custom else family_tasks._OLD_RECOVERY_GUIDE
-    task["guide"] = original
-    ok("ApplyLineageChanges", {"lineage_id": body["lineage_id"], "operations": [
-        {"op": "update", "kind": "wire", "id": wire_id, "changes": {"config.invoke_profiles": profiles}}]})
-    familize.sync_generated_structure(body["lineage_id"])
-    current, current_block = family_tasks._guide_family(_find_resident(block["family"]["steward"]))
-    guide = family_tasks.configured(current, current_block)["recovery"]["guide"]
-    assert guide == (original if custom else family_tasks.TASKS["recovery"][3])
-    assert next(w for w in current["program"]["wires"] if w["id"] == wire_id)["config"]["invoke_profiles"]["effect"]["arguments"]["family_tasks"]["value"]["recovery"]["guide"] == guide
-
-
 def test_first_turn_has_guide_and_later_turns_only_have_a_readable_reference(configured_family):
     _, block = configured_family
     rid = block["family"]["router"]
@@ -358,9 +310,9 @@ def test_roster_sync_deletes_generated_quota_watch_and_keeps_task_templates(conf
     legacy = "event_source_legacyquota"
     body["program"]["components"].append({"id": legacy, "kind": "event_source", "config": {"event_type": "resident.account_quota_low"}})
     block["elements"].append({"id": legacy, "kind": "component", "key": "role_account_quota"})
-    availability = next(e["id"] for e in family_elements(body, block) if e["key"] == "role_availability")
+    route_effect = next(e["id"] for e in family_elements(body, block) if e["key"] == "route_relay")
     for key, kind, target in [("watch_role_account_quota:" + block["family"]["router"], "watch", block["family"]["router"]),
-                              ("check_role_quota", "route", availability)]:
+                              ("check_role_quota", "route", route_effect)]:
         wid = "wire_legacy" + kind
         wire = copy.deepcopy(next(w for w in body["program"]["wires"] if w["kind"] == kind))
         wire.update(id=wid, source=legacy, target=target)
@@ -434,63 +386,3 @@ def test_sync_deletes_automatic_progress_and_steward_summary_watch(legacy_family
     assert 'old_batch' in prompt and 'GetFacadeSummaryInputs' in prompt
     assert 'PublishFamilyProgress' not in prompt
     assert familize.sync_generated_structure(body["lineage_id"])["status"] == "unchanged"
-
-
-@pytest.mark.parametrize("trigger", ["queue", "review", "summary"])
-@pytest.mark.parametrize("custom", [False, True])
-def test_unified_summary_default_migration_preserves_custom_guides(trigger, custom):
-    old = getattr(family_tasks, "_PRE_UNIFIED_" + trigger.upper() + "_GUIDE")
-    saved = {"guide": "自定义" if custom else old, "prompt": "自定义任务 ${facts}"}
-    result = family_tasks.saved_fields(trigger, saved)
-    assert (result.get("guide") == "自定义") if custom else ("guide" not in result)
-    assert result["prompt"] == saved["prompt"]
-    if trigger == "summary":
-        assert "prompt" not in family_tasks.saved_fields(trigger, {"prompt": family_tasks._PRE_UNIFIED_SUMMARY_PROMPT})
-
-
-def test_quota_guide_preserves_context_and_migrates_only_shipped_defaults(configured_family):
-    _, block = configured_family
-    for old in (family_tasks._PRE_SUBSCRIPTION_QUOTA_GUIDE, family_tasks._PRE_PRESERVE_QUOTA_GUIDE,
-                "用 CheckRelayTarget 核对原选成员的接单状态。接单开放时用 RelayMessage 转交原请求。成员关闭接单时保留原请求，按职责寻找已开放接单的成员。"):
-        assert family_tasks.saved_fields('quota', {'guide': old}) == {}
-    custom = {'guide': '保留人工额度处理指南', 'prompt': '人工任务 ${facts}'}
-    assert family_tasks.saved_fields('quota', custom) == custom
-    steward = _find_resident(block['family']['steward'])
-    guide = family_tasks.configured(*family_tasks._guide_family(steward))['quota']['guide']
-    assert 'CheckRelayTarget' in guide and 'RelayMessage' in guide
-    assert '是否撤回' in guide and '已有副本只核验回执' in guide
-    assert '成员关闭接单时保留原请求' in guide
-    assert 'RestartSession' not in guide and 'context_strategy=compact' not in guide
-    prompt = family_tasks.render(steward, 'quota', {})
-    path, version, rendered = family_tasks.guide(steward)
-    assert path in prompt and version in prompt
-    assert guide in rendered
-
-def test_mute_limits_router_facts_and_solo_skips_model(configured_family, monkeypatch):
-    from management_portal.society_service.family import chat_preferences as p, quota as family_quota, task_dispatches as family_task_dispatches
-    _, block = configured_family
-    f = block['family']; facade = _find_resident(f['facade']); a, b = f['members']
-    deliveries = []
-    monkeypatch.setattr(family_task_dispatches, 'deliver', lambda facade, target, trigger, facts, actor, **kw: deliveries.append(facts) or {'message_id':'sent'})
-    def message(mid):
-        msg = resident_input_queue_domain.build_message('user', 'test', ACTOR, message_id=mid)
-        resident_conversation_stream.get_repository().accept_user_message(f['facade'], msg)
-        return msg
-    p.change(f['facade'], ACTOR, a, 'mute', True)
-    assert p.allowed(facade, p.read(facade, ACTOR)) == [b]
-    mid = 'msg_0000000000000221'; message(mid)
-    family_task_dispatches.dispatch(f['facade'], 'route', f['facade'], source_message_id=mid)
-    assert deliveries[0]['routing']['members'] == [b]
-    p.change(f['facade'], ACTOR, b, 'solo', True)
-    mid2 = 'msg_0000000000000222'; message(mid2)
-    relays = []
-    monkeypatch.setattr(family_quota, 'relay_message', lambda *args: relays.append(args) or {'status':'relayed', 'message_id':'original-copy'})
-    result = family_task_dispatches.dispatch(f['facade'], 'route', f['facade'], source_message_id=mid2)
-    assert result['status'] == 'relayed' and relays[0][2] == b
-    assert len(deliveries) == 1
-    p.change(f['facade'], ACTOR, b, 'mute', True)
-    assert p.read(facade, ACTOR)['solo_member_id'] == b
-    p.change(f['facade'], ACTOR, b, 'solo', False)
-    mid3 = 'msg_0000000000000223'; message(mid3)
-    with pytest.raises(ValueError, match='所有成员已 Mute'):
-        family_task_dispatches.dispatch(f['facade'], 'route', f['facade'], source_message_id=mid3)

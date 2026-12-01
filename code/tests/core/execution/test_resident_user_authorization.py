@@ -315,6 +315,11 @@ def family_chain(active, *, depth=2, original=None):
     from management_portal.society_service.family.facade import relay_mark
     previous_resident, previous_id = active.resident, MESSAGE
     first_message = deepcopy(active.job["input_message"])
+    from tests.support.society_service_test_support import publish_registered_lineage_members
+    lineage = active.repository.state_store.lineage_definition(active.record["lineage_id"])
+    publish_registered_lineage_members({**lineage, "nodes": [
+        {"id": "resident_" + str(i + 3) * 12} for i in range(depth)
+    ]})
     for index in range(depth):
         facade = "resident_" + str(index + 3) * 12
         source_id = "msg_" + str(index + 3) * 32

@@ -5,6 +5,7 @@
 :profiles: local.fixture
 :risk: no-external-side-effects
 """
+from tests.support.family_test_support import set_test_members
 from copy import deepcopy
 from uuid import uuid4
 
@@ -74,7 +75,7 @@ def test_definition_export_normalizes_text_and_json_without_mutating_snapshot():
 def test_definition_export_retains_family_context_and_duty_prompts():
     from management_portal.society_service.family import definition as family_definition, tasks as family_tasks
 
-    script = family_definition.FAMILY_SUMMARY_ROLLUP_SCRIPT
+    script = "output status=unchanged"
     graph = {
         "lineage_id": "lineage_fixture",
         "program": {
@@ -111,7 +112,7 @@ def test_definition_export_retains_family_context_and_duty_prompts():
     source.current_definitions = lambda ids: {'lineage_fixture': deepcopy(graph)}
     result = source.definition_rows({'lineage_fixture'})
     config = result['lineage', 'lineage_components'][0]['config_json']
-    assert config['script'] == family_definition.FAMILY_SUMMARY_ROLLUP_SCRIPT
+    assert config['script'] == script
     assert config['script_draft'] == records['lineage_components'][0]['config_json']['script_draft']
     duty = result['lineage', 'function_block_duties'][0]
     assert duty == records['function_block_duties'][0]
@@ -153,16 +154,20 @@ def test_legacy_resident_release_view_preserves_dependents_without_exporting_exe
 
 
 def test_graph_snapshot_is_read_only_restores_search_path_and_keeps_facade_members(primitive_store, monkeypatch):
-    from management_portal.society_service import facade_members, state_store; from management_portal.society_service.lineage import aggregate as lineage_aggregate, lifecycle as lineage_lifecycle
+    from management_portal.society_service import state_store; from management_portal.society_service.lineage import aggregate as lineage_aggregate, lifecycle as lineage_lifecycle
 
+    from tests.support.family_test_support import set_role
+    router, steward = 'resident_cccccccccccc', 'resident_dddddddddddd'
     created = lineage_lifecycle.create_lineage({
-        'title': 'Snapshot owner', 'nodes': [_worker(WORK_A), _worker(WORK_B)], 'edges': [],
+        'title': 'Snapshot owner', 'nodes': [_worker(rid) for rid in (WORK_A, WORK_B, router, steward)], 'edges': [],
         'program': {'components': [{'id': 'effect_012345abcdef', 'kind': 'effect',
                                   'config': {'script': 'output status="ready"', 'endpoints': []}}], 'wires': []},
     }, ACTOR)
     identity = created['lineage_id']
     store = lineage_aggregate.lineage_catalog_store().state_store
-    store.database.write(lambda connection: facade_members.replace(connection, WORK_A, [WORK_B]))
+    set_test_members(WORK_A, [WORK_B])
+    for rid, role in ((router, 'router'), (steward, 'steward')):
+        set_role(rid, family_id='fbi_aaaaaaaaaaaa', role=role)
 
     def forbidden(*args, **kwargs):
         raise AssertionError('export must not initialize a catalog or store')
@@ -179,7 +184,9 @@ def test_graph_snapshot_is_read_only_restores_search_path_and_keeps_facade_membe
             source.current_definitions({'lineage_missing'})
         assert connection.execute('SHOW search_path').fetchone()['search_path'] == path
         result = source.definition_rows({identity})
-        assert result['lineage', 'facade_members'] == [{'facade_id': WORK_A, 'member_id': WORK_B}]
+        assert {(r['role'], r['resident_id']) for r in result['lineage', 'family_residents']} == {
+            ('facade', WORK_A), ('member', WORK_B), ('router', router), ('steward', steward)}
+        assert ('lineage', 'facade_members') not in result
         assert source.current_definitions({identity})[identity] == before
         assert connection.execute('SHOW search_path').fetchone()['search_path'] == path
 

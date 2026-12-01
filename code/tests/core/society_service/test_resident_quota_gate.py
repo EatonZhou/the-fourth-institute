@@ -203,8 +203,6 @@ def test_family_facade_uses_live_role_health_not_its_retained_account(catalog, s
     facade, router, steward = populate(3, routes=[('codex', 'one'), ('codex', 'two'), ('codex', 'two')])
     for rid, role in ((facade, 'facade'), (router, 'router'), (steward, 'steward')):
         set_role(rid, family_id='fbi_quota_gate', role=role, actor=ACTOR)
-    from management_portal.society_service import facade_members
-    resident_catalog.get_catalog().state_store.database.write(lambda c: facade_members.replace(c, facade, [router, steward]))
     queried = []
     def quota_states(bindings):
         queried.append(dict(bindings))
@@ -246,8 +244,6 @@ def test_family_role_unknown_quota_is_not_projected_as_healthy(catalog, monkeypa
     facade, router = populate(2, routes=[('codex', 'one')])
     set_role(facade, family_id='fbi_missing_role', actor=ACTOR)
     set_role(router, family_id='fbi_missing_role', role='router', actor=ACTOR)
-    from management_portal.society_service import facade_members
-    resident_catalog.get_catalog().state_store.database.write(lambda c: facade_members.replace(c, facade, [router]))
     def unavailable(_bindings):
         raise OSError('execution service unavailable')
     monkeypatch.setattr(execution_port, 'service', lambda: SimpleNamespace(binding_quota_states=unavailable))

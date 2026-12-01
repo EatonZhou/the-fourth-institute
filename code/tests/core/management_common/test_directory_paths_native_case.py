@@ -385,3 +385,14 @@ def test_large_non_ascii_directory_probes_only_useful_entry(empty_root, monkeypa
     monkeypatch.setattr(Path, 'lstat', lookup)
     assert paths._existing_directory_case_sensitive(empty_root)
     assert lookups == ['员工Foo', '员工fOO']
+
+
+def test_fork_scope_reuses_directory_case_probe_and_next_operation_rechecks(tmp_path, monkeypatch):
+    probes = []
+    monkeypatch.setattr(paths, '_existing_directory_case_sensitive', lambda p: probes.append(p) or True)
+    with paths.case_probe_scope():
+        for _ in range(10):
+            assert paths._directory_case_sensitive(tmp_path)
+    with paths.case_probe_scope():
+        assert paths._directory_case_sensitive(tmp_path)
+    assert probes == [tmp_path, tmp_path]

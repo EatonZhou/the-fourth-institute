@@ -10,6 +10,8 @@ member receives points at its own message (decision_44cf587c1721).
 """
 
 from __future__ import annotations
+from management_portal.society_service import relay_domain
+from tests.support.family_test_support import set_test_members
 from tests.support.quote_replies_test_support import _register, _say, _stored, _text
 from tests.support.family_test_support import set_role
 
@@ -156,7 +158,7 @@ def family(delivery_resident, monkeypatch):
     member = delivery_resident["resident_id"]
     facade = _register("Family 门面")["resident_id"]
     set_role(facade, family_id="fbi_quote00001", actor="sample_admin")
-    run('UpdateFacadeMembers', {'resident_id': facade, 'member_ids': [member]}, actor='sample_admin').raise_for_error()
+    set_test_members(facade, [member])
     members = {member}
     monkeypatch.setattr(family_facade, "family_member_ids", lambda record: set(members))
     monkeypatch.setattr(family_facade, "family_members", lambda record: [
@@ -206,7 +208,7 @@ def test_a_facade_request_quotes_a_member_reply_shown_there_as_the_familys(famil
 def test_a_quote_of_a_members_message_goes_straight_back_to_that_member(family, monkeypatch):
     """引用成员的回复或成员发出的消息时，请求直接交回该成员
 
-    门面收到的消息引用成员的回复或成员以门面发出的消息时，到达事件带 quoted_member_id；引用门面中的请求（包括发送者自己的）、成员已离开 Family、在回收站或读不了附件时不带，按常规路由。
+    门面收到的消息引用成员的回复或成员以门面发出的消息时，到达事件带 direct_member_id；引用门面中的请求（包括发送者自己的）、成员已离开 Family、在回收站或读不了附件时不带，按常规路由。
 
     :module: lineage.team
     :importance: P1
@@ -234,9 +236,9 @@ def test_a_quote_of_a_members_message_goes_straight_back_to_that_member(family, 
     asked = ask("第三次", quote="msg_00000000000001d1")
     repository = resident_conversation_stream.get_repository()
     arrival = lineage_message_events.arrival_details(repository, facade, asked, "sample_admin", record)
-    assert arrival["quoted_member_id"] == member
+    assert arrival["direct_member_id"] == member
     event = lineage_message_events.arrival_event("source_1", facade, {**arrival, "occurred_at": "2026-10-06T02:00:00Z"})
-    assert event.payload["quoted_member_id"] == member
+    assert event.payload["direct_member_id"] == member
 
     # A deleted member, gone from the Family, or not reading the request's images is passed over.
     with monkeypatch.context() as patched:
@@ -244,7 +246,7 @@ def test_a_quote_of_a_members_message_goes_straight_back_to_that_member(family, 
         patched.setattr(resident_record_domain, "find_resident_for_admission", lambda rid: None if rid == member else find(rid))
         assert routed("msg_00000000000001d1") == ""
     family["members"].clear()
-    run('UpdateFacadeMembers', {'resident_id': facade, 'member_ids': []}, actor='sample_admin').raise_for_error()
+    set_test_members(facade, [])
     # Re-evaluate the already accepted quote after membership changes. A new
     # quote of a departed member's hidden reply must be rejected at admission.
     assert family_facade.quoted_member(record, _stored(facade, asked)) == ''
@@ -252,7 +254,7 @@ def test_a_quote_of_a_members_message_goes_straight_back_to_that_member(family, 
         **_text('接着说'), 'quote': {'message_id': 'msg_00000000000001d1'}}}, actor='sample_admin')
     assert refused.status == 'failed' and '被引用的消息不在' in refused.error['message']
     family["members"].add(member)
-    run('UpdateFacadeMembers', {'resident_id': facade, 'member_ids': [member]}, actor='sample_admin').raise_for_error()
+    set_test_members(facade, [member])
 
     image = {"type": "image", "media_type": "image", "upload_id": "upl_x", "name": "shot.png"}
     message = {**_stored(facade, ask("看图", quote="msg_00000000000001d1")), "content_parts": [image]}
@@ -330,7 +332,7 @@ def test_the_copy_a_member_receives_quotes_its_own_message_or_keeps_the_excerpt(
 
 def _route(payload: dict, quote: dict | None = None):
     from tests.support.family_router_script_test_support import _ask
-    return _ask(quoted=payload.get('quoted_member_id', ''), quote=quote,
+    return _ask(quoted=payload.get('direct_member_id', ''), quote=quote,
                 parts=[{'type': 'text', 'text': '接着说'}])
 
 
@@ -338,7 +340,7 @@ def test_the_router_hands_a_quoted_members_message_back_without_its_model():
     """引用成员的请求直接经目标检查转交；其余请求保留引用交给 Router。"""
     from tests.support.family_router_script_test_support import _assert_router_request, FACADE, MESSAGE_ID, ROUTER
     quote = {'message_id': 'msg_' + '2' * 16, 'author_id': FACADE, 'text': '已修好'}
-    outcome, calls = _route({'quoted_member_id': 'resident_bbbbbbbbbbbb'}, quote)
+    outcome, calls = _route({'direct_member_id': 'resident_bbbbbbbbbbbb'}, quote)
     assert outcome.status == 'succeeded'
     assert [name for name, _ in calls] == ['GetRelayContext', 'CheckRelayTarget', 'RelayMessage']
     assert calls[-1][1]['member_id'] == 'resident_bbbbbbbbbbbb'
@@ -392,11 +394,11 @@ def test_questions_a_member_asks_on_the_facade_are_answered_back_to_that_member(
     assert stored["quote"]["message_id"] == "msg_00000000000001d2"
     assert family_facade.quoted_member(record, stored) == member
     # The Router relays it: the member takes the copy under the set's answer ID, quoting its own questions.
-    from management_portal.society_service.family import quota as family_quota
+    from management_portal.society_service.family import role_intake as family_quota
 
     monkeypatch.setattr(family_facade, "validate_relay", lambda ref, actor: family_facade.parse_relay_mark(ref))
     monkeypatch.setattr(family_quota.execution_port, "service", lambda: type("S", (), {"accounts": lambda self: {}})())
-    relayed = family_quota.relay_message(facade, answered, member, "sample_admin")
+    relayed = relay_domain.relay_message(facade, answered, member, "sample_admin")
     assert relayed == {"status": "relayed", "member_id": member, "message_id": answered}
     copy = _stored(member, answered)
     assert copy["quote"]["message_id"] == "msg_00000000000001d2"

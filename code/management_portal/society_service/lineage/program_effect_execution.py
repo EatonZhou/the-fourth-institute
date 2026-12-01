@@ -37,38 +37,7 @@ class ProgramEffectAuthority(Protocol):
 # it: look whether the brief it sent is still in the Router's context.
 FAMILY_ROUTER_CALLS = frozenset({"GetInputState"})
 FAMILY_STATE_CALLS = frozenset({"GetSharedState", "UpdateSharedState"})
-FAMILY_POLICY_CELLS = {
-    "review_activity": "review", "notify_periodic_review_task": "review",
-    "recovery_check": "recovery", "role_availability": "availability",
-    "route_relay": "routing",
-}
-
-
-def _managed_ledger_writer(lineage, effect_id, source):
-    """Match a generated role, its exact stock script and its own cell."""
-    from ..family import definition as family_definition, familize as family_familize, ledger_retention as family_ledger_retention, recovery_effects as family_recovery_effects, review_effects as family_review_effects
-
-    versions = {
-        "recovery_check": ("recovery", family_recovery_effects.RECOVERY),
-        "review_activity": ("review", family_review_effects.RECORD_ACTIVITY),
-        "notify_periodic_review_task": ("review", family_review_effects.NOTICE),
-    }
-    old_role = family_ledger_retention.legacy_role(source)
-    if not old_role and all(source != script for _, script in versions.values()):
-        return None
-    block = family_familize.component_family(lineage, effect_id)
-    if not block:
-        return None
-    role = next((element.get("key") for element in family_definition.family_elements(lineage, block)
-                 if element["id"] == effect_id), "")
-    if role not in versions:
-        return None
-    kind, script = versions[role]
-    if source != script and old_role != role:
-        return None
-    members = set(family_familize.member_ids(block))
-    members.update(family_familize.role_of(block, name) for name in ("facade", "router", "steward"))
-    return script, f"family.{block['id']}.{kind}", kind, members
+FAMILY_POLICY_CELLS = {"route_relay": "routing"}
 
 
 def _family_note_context(
@@ -78,7 +47,7 @@ def _family_note_context(
     """Bind generated Family calls to the particular role, event and request they serve."""
     from management_common.actor_identity import same_actor
 
-    from ..family import definition as family_definition, facade as family_facade, familize as family_familize, ledger_retention as family_ledger_retention, recovery_effects as family_recovery_effects; from ..resident import conversation_stream as resident_conversation_stream
+    from ..family import definition as family_definition, facade as family_facade, familize as family_familize; from ..resident import conversation_stream as resident_conversation_stream
 
     if context.entry != "lineage" or not isinstance(arguments, dict):
         return context
@@ -107,47 +76,7 @@ def _family_note_context(
         old_scope = family_familize.facade_for_family_state(lineage, effect_id, cell)
         return replace(context, caller=old_scope) if old_scope else context
 
-    if key in {"role_availability", "recovery_check"}:
-        role_ids = {roles["steward"], roles["router"]} - {""}
-        recovery = key == "recovery_check" and any(
-            item.get("id") == effect_id and (
-                (source := str((item.get("config") or {}).get("script") or "")) == family_recovery_effects.RECOVERY
-                or family_ledger_retention.legacy_role(source) == "recovery_check"
-            )
-            for item in (lineage.get("program") or {}).get("components", [])
-        )
-        if instruction == "ListResidentStates":
-            targets = arguments.get("resident_ids")
-            permitted = role_ids | {facade} | (members if recovery else set())
-            if isinstance(targets, list) and targets and set(targets) <= permitted:
-                return replace(context, caller=facade)
-        if key == "role_availability" and instruction == "SetIntakeOpen" and arguments.get("open") is True:
-            targets = arguments.get("resident_ids")
-            if isinstance(targets, list) and targets and set(targets) <= role_ids:
-                return replace(context, caller=facade)
-        if key == "recovery_check" and instruction == "GetInputState" and resident_id in role_ids | {facade}:
-            return replace(context, caller=facade)
-        if recovery and instruction == "GetInputState" and resident_id in members:
-            return replace(context, caller=facade)
-        if (recovery and instruction == "GetTriggerPath" and arguments.get("lineage_id") == lineage_id
-                and event_payload.get("trigger_path_id") == arguments.get("trigger_path_id")):
-            return replace(context, caller=facade)
-        creator = (block.get("family") or {}).get("human_familizer_id")
-        if (recovery and creator and instruction == "CreateNotification" and arguments.get("lineage_id") == lineage_id
-                and arguments.get("recipients") == [creator]
-                and str(arguments.get("notification_id") or "").startswith("family-recovery:")):
-            return replace(context, caller=facade)
-
-    if key == "review_activity" and event_type == "resident.work_finished" and subject in members:
-        if instruction == "GetInputState" and resident_id == subject and arguments.get("message_id") == message_id:
-            return replace(context, caller=facade)
-    if key in {"notify_periodic_review_task", "review_personal_activity"} and event_type == "time.reached":
-        if instruction == "ListResidentStates" and arguments.get("resident_ids") in ([facade], [roles["steward"]]):
-            return replace(context, caller=facade)
-        if instruction == "GetInputState" and resident_id == roles["steward"]:
-            return replace(context, caller=facade)
-
-    if instruction == "RelayMessage" and key == "router":
+    if instruction in {"RelayMessage", "RelayRequest"} and key == "router":
         direct = family_facade.facade_for_arrival_call(
             lineage, effect_id, instruction, arguments, event, context.caller, lineage_id=lineage_id,
         )
@@ -155,7 +84,7 @@ def _family_note_context(
 
     if (key == "route_relay" and event_type == "resident.work_finished"
             and subject == roles["router"] and resident_id == facade
-            and instruction in {"RelayMessage", "CheckRelayTarget"}):
+            and instruction in {"RelayMessage", "RelayRequest", "KeepFacadeNotice", "CheckRelayTarget"}):
         ref = str(event_payload.get("input_business_ref") or "")
         source = family_facade.parse_relay_mark(ref.removeprefix("family-route/"))
         if not ref.startswith("family-route/") or not source or source[0] != facade:
@@ -165,7 +94,7 @@ def _family_note_context(
         if (not input_message or not same_actor(input_message.get("author_id"), facade)
                 or repository.message_business_ref(subject, message_id) != ref):
             return context
-        if (instruction == "RelayMessage"
+        if (instruction in {"RelayMessage", "RelayRequest", "KeepFacadeNotice"}
                 and (arguments.get("message_id") != source[1] or arguments.get("reassign") is not None
                      or arguments.get("reply_to_message_id") is not None)):
             return context
@@ -188,7 +117,7 @@ def _family_note_context(
         if (current.get("deleted_at") or current.get("lineage_id") != lineage_id
                 or role.get("role") != "facade" or role.get("family_id") != block["id"]):
             return context
-        if instruction == "GetFacadeSummaryInputs" and resident_id == facade:
+        if instruction in {"GetFacadeSummaryInputs", "GetFacadeSummaryStatus"} and resident_id == facade:
             return replace(context, caller=facade)
         if (instruction == "ListResidentStates" and arguments.get("resident_ids") == [roles["steward"]]
                 and roles["steward"]):
@@ -443,7 +372,6 @@ class _EffectRun:
         self.activation_key = effect_idempotency_key(self.lineage_id, effect_id, invocation)
         self.registrations: list[dict[str, Any]] = []
         self.journal: dict[str, Any] = {}
-        self.family_ledger: tuple[str, str, str, set[str]] | None = None
         self.journal_open = False
         self.calls: dict[str, dict[str, Any]] = {}
         self.sequence = 0
@@ -513,15 +441,6 @@ class _EffectRun:
         validate_effect_route(self.effect_id, self.event.payload.get("route_path"))
         definition = effect_definition(self.plan, self.effect_id)
         script_text = str(definition["script"])
-        self.family_ledger = _managed_ledger_writer(self.lineage, self.effect_id, script_text)
-        if self.family_ledger is not None:
-            managed_script = self.family_ledger[0]
-            if managed_script != script_text:
-                previous = lineage_effect_script_journal.load(self.lineage_id, self.activation_key)
-                if previous.get("script_sha") == hashlib.sha256(script_text.encode("utf-8")).hexdigest():
-                    self.family_ledger = None
-                else:
-                    script_text = managed_script
         script = _parsed_script(script_text)
         event = self.event
         from .event_dispatch_rules import _program_event_delivery_profile
@@ -623,17 +542,6 @@ class _EffectRun:
 
         try:
             arguments = prepare_call_arguments(request.instruction, request.arguments, self.invocation)
-            if self.family_ledger and request.instruction == "UpdateSharedState":
-                _, cell, kind, members = self.family_ledger
-                if (arguments.get("lineage_id") == self.lineage_id and arguments.get("key") == cell
-                        and "expected_value" in arguments):
-                    from ..family import ledger_retention as family_ledger_retention
-
-                    value = arguments["value"]
-                    arguments["value"] = (
-                        family_ledger_retention.compact_recovery(value, arguments["expected_value"], self.event.occurred_at)
-                        if kind == "recovery" else family_ledger_retention.compact_review(value, members)
-                    )
             # The activation freezes its policy before any call can be accepted.
             # Reclaiming it after a wire edit must not change an existing input.
             if (request.instruction in DELIVERY_INTENT_INSTRUCTIONS and arguments.get("resident_id")

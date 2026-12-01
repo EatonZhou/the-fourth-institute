@@ -308,10 +308,9 @@ def _rename_resident_title_record(resident_id: str, actor: str, title: str | Non
             return record
         if title_changed and (record.get("family") or {}).get("role") == "facade":
             from ..family import storage as family_storage
-            retitled = resident_catalog.get_catalog().state_store.database.write(
+            resident_catalog.get_catalog().state_store.database.write(
                 lambda connection: family_storage.rename_facade(connection, resident_id, next_title)
             )
-            _publish_family_retitle(retitled)
         if description_changed:
             record["description"] = description
         renamed = _set_resident_title_locked(
@@ -321,27 +320,6 @@ def _rename_resident_title_record(resident_id: str, actor: str, title: str | Non
         )
         _announce_family_retitle(resident_id, previous_title, str(renamed.get("title") or ""), actor_id)
         return renamed
-
-
-def _publish_family_retitle(resource_ids: list[str]) -> None:
-    """Once the rename commits, the Families' descriptors carry the new title."""
-
-    if not resource_ids:
-        return
-
-    def publish() -> None:
-        from ..errors import ResourceProjectionConflict
-        from ..resource_client import sync_families
-
-        try:
-            sync_families(resource_ids)
-        except Exception as exc:  # The reconciliation worker republishes from the domain.
-            if ResourceProjectionConflict.matches(exc):
-                logging.getLogger(__name__).warning("Family descriptor publication deferred for %s", resource_ids)
-            else:
-                logging.getLogger(__name__).exception("Family descriptor publication for %s failed", resource_ids)
-
-    invariant_locks.defer_until_state_unlock(publish)
 
 
 def _announce_family_retitle(resident_id: str, previous: str, title: str, actor: str) -> None:

@@ -276,6 +276,6 @@ def ensure_personal_assistant(username: str, ama_id: str, actor: str) -> dict[st
         # Publication can fail after the graph committed. Retry it,
         # keeping the original roles and migration boundary.
         lineage_state._publish_lineage_resource_projection(lineage_id, None, actor=actor)
-        key = personal_assistant.preferences_key(family["facade"])
+        key = personal_assistant.preferences_key(block["id"])
         lineage_graph_state.update_cell(lineage_id, key, {"preferences": [], "my_teams": []}, expected_value=None)
         return {"resident_id": family["facade"], "lineage_id": lineage_id, "family_id": family["resource_id"]}

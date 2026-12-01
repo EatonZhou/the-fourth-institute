@@ -30,6 +30,7 @@ class LineageCoordinator:
         recover_terminals: Callable[[str], list[dict[str, Any]]] | None = None,
         housekeeping: Callable[[], Any] | None = None,
         observe_quota_intake: Callable[[], Any] | None = None,
+        family_maintenance: Callable[[], Any] | None = None,
         housekeeping_seconds: float = 300.0,
         recovery_seconds: float = 30.0,
         lifecycle_ready: Callable[[], list[str]] | None = None,
@@ -60,6 +61,7 @@ class LineageCoordinator:
         self._recover_terminals = recover_terminals
         self._terminals_recovered = False
         self._observe_quota_intake = observe_quota_intake
+        self._family_maintenance = family_maintenance
         self._housekeeping = housekeeping
         self._housekeeping_seconds = max(
             60.0,
@@ -711,6 +713,8 @@ class LineageCoordinator:
                         self._record_error(exc)
                 next_lifecycle = now + 1.0
             if now >= next_recovery:
+                if self._timer_owner and self._family_maintenance is not None:
+                    self._submit(("maintenance", "family-inputs"), self._family_maintenance)
                 if self._timer_owner and self._observe_quota_intake is not None:
                     self._submit(("maintenance", "quota-intake"), self._observe_quota_intake)
                 self._submit(("maintenance", "recover"), self._recover)

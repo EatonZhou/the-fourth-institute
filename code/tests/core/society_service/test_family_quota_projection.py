@@ -39,7 +39,7 @@ def view(monkeypatch):
         return ['worker'] if rid in {'facade', 'inner'} else []
     def rosters(connection, ids):
         membership_batches.append(set(ids))
-        return {rid: roster(rid) for rid in ids}
+        return {rid: roster(rid) for rid in ids if roster(rid)}
     monkeypatch.setattr(projection.family_facade.facade_members, 'read_many', rosters)
     monkeypatch.setattr(projection.family_facade.facade_members, 'read', lambda connection, rid: roster(rid))
     monkeypatch.setattr(projection.family_task_receipts, 'task_targets', lambda lineage, fid, mids: [task for task in tasks
@@ -49,7 +49,7 @@ def view(monkeypatch):
         assert actions == ('RestartSession',)
         return {'RestartSession': record['resident_id'] not in denied}
     monkeypatch.setattr(projection.resident_access, 'resident_allows', restart_permission)
-    monkeypatch.setattr(projection.family_quota, 'auto_migration_enabled', lambda record: False)
+    monkeypatch.setattr(projection.role_intake, 'auto_migration_enabled', lambda record: False)
     def project(snapshots, *, resident_records):
         queried.append(set(snapshots))
         return {rid: {'state': {'execution_gate': gates.get(rid, {'state': 'closed', 'reason': 'quota_used_up'})}}

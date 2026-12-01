@@ -128,7 +128,7 @@ def test_apply_review_and_reject_missing_handoff_before_creating_lineage_objects
     assert 'recruit' in str(failed.error)
     family=ok('Familize',{'lineage_id':lineage,'resident_ids':[member]})
     body=graph(lineage)
-    parent=next(block for block in body['function_blocks'] if block['id']==family['family_id'])
+    parent=next(block for block in body['function_blocks'] if block['id']==family['function_block_id'])
     installed=next(duty for role in family_roles.role_blocks(body,parent) for duty in family_roles.duties(body,role)
                    if duty['duty']['parameters']['family_task']=='review')
     review=templates['family_review']['template_id']

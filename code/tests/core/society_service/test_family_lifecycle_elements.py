@@ -99,7 +99,7 @@ def test_delete_family_aborts_if_contents_change_while_stopping(lineage, charter
     result = run("DeleteFamily", {"lineage_id": lineage, "family_id": family["family_id"]})
     assert result.error["code"] == "instruction.conflict"
     view = graph(lineage)
-    block = next(b for b in view["function_blocks"] if b["id"] == family["family_id"])
+    block = next(b for b in view["function_blocks"] if b["id"] == family["function_block_id"])
     assert set(block["family"]["members"]) == {first, added}
     assert len(view["nodes"]) == 5
 
@@ -135,11 +135,11 @@ def test_tau_fixture_isolation_preserves_existing_family_policy_and_members(line
     ok("UpdateFamily", {"lineage_id": lineage, "family_id": family["family_id"],
                         "route_threshold": 73})
     before = graph(lineage)
-    original = deepcopy(next(b for b in before["function_blocks"] if b["id"] == family["family_id"]))
+    original = deepcopy(next(b for b in before["function_blocks"] if b["id"] == family["function_block_id"]))
     ok("UpdateFamily", {"lineage_id": lineage, "family_id": family["family_id"],
                         "remove_member_ids": [fixture]})
     after = graph(lineage)
-    remaining = next(b for b in after["function_blocks"] if b["id"] == family["family_id"])
+    remaining = next(b for b in after["function_blocks"] if b["id"] == family["function_block_id"])
     expected = deepcopy(original["family"])
     expected["members"] = [rid for rid in expected["members"] if rid != fixture]
     assert remaining["family"] == expected
@@ -160,7 +160,7 @@ def test_tau_creation_records_family_wire_before_fixture_isolation(lineage, char
     before = graph(lineage)
     fixture = resident(lineage, "New fixture")
     created = graph(lineage)
-    block = next(b for b in created["function_blocks"] if b["id"] == family["family_id"])
+    block = next(b for b in created["function_blocks"] if b["id"] == family["function_block_id"])
     owned = [e["id"] for e in family_elements(created, block)
              if e["kind"] == "wire" and e["key"].startswith("watch_")
              and e["key"].endswith(f":{fixture}")]
@@ -189,45 +189,6 @@ assert.throws(()=>read(data.created,{residentId:data.fixture}),/missing from for
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize('default_migration', [True, False])
-def test_legacy_family_template_omits_migration_before_first_delivery(lineage, charters, monkeypatch, default_migration):
-    """历史 Family 模板的换号设置不会再出现在表单和首次投递中。"""
-    from management_portal.society_service import templates; from management_portal.society_service.resident import intake_domain as resident_intake_domain
-    import json
-    from pathlib import Path
-    import subprocess
-
-    source = next(t for t in templates.list_templates() if t["builtin_key"] == "family")
-    source = ok("UpdateTemplate", {"template_id": source["template_id"], "parameters": [],
-        "description": "Edited Family policy", "body": {**source["body"], "auto_migrate": default_migration}})["template"]
-    assert source["parameters"] == []
-    parameter = next((p for p in source.get("application_parameters", []) if p["name"] == "auto_migrate"), None)
-    assert parameter is None
-    script = Path(__file__).resolve().parents[1] / 'javascript/tau_family_creation.cjs'
-    form = subprocess.run(['node', str(script)], input=json.dumps(source),
-                          capture_output=True, text=True, timeout=30)
-    assert form.returncode == 0, form.stderr
-    parameters = json.loads(form.stdout)
-    assert parameters == {}
-    member = resident(lineage, "Fixture member")
-    deliveries = []
-    def delivery(resident_id, actor, content, **options):
-        families = [b["family"] for b in graph(lineage)["function_blocks"] if b.get("family")]
-        assert families and all("auto_migrate" not in f for f in families)
-        deliveries.append(resident_id)
-        return {}
-    monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", delivery)
-    applied = ok("ApplyTemplate", {"lineage_id": lineage, "template_id": source["template_id"],
-                                  "parameters": parameters,
-                                  "target": {"kind": "selection", "resident_ids": [member]}})
-    assert applied["steward_resident_id"] in deliveries
-    stored = templates.get(source["template_id"])
-    assert stored["version"] == source["version"]
-    assert stored["body"] == source["body"]
-    assert stored["application_parameters"] == source["application_parameters"]
-    ok("Unfamilize", {"lineage_id": lineage, "family_id": applied["family_id"]})
-
-
 def test_external_wire_in_another_block_rewires_and_new_member_joins(lineage, charters):
     """Family 重接外部连线并为新成员补齐监听连线"""
     first, second = resident(lineage, "First"), resident(lineage, "Second")
@@ -238,7 +199,7 @@ def test_external_wire_in_another_block_rewires_and_new_member_joins(lineage, ch
     assert next(w for w in graph(lineage)["program"]["wires"] if w["id"] == wire)["target"] == family["facade_resident_id"]
     added = ok("CreateResident", {"lineage_id": lineage, "family_id": family["family_id"], "title": "New member"})["resident_id"]
     view = graph(lineage)
-    block = next(b for b in view["function_blocks"] if b["id"] == family["family_id"])
+    block = next(b for b in view["function_blocks"] if b["id"] == family["function_block_id"])
     assert added in block["family"]["members"]
     def member_listeners(resident_id):
         return {e["key"].split(":")[0] for e in family_elements(view, block)
@@ -383,7 +344,7 @@ def test_unfamilize_rejects_role_replacement_at_commit_boundary(lineage, charter
 
     def replace_before_edit(lineage_id, actor, edit, **kwargs):
         def changed(body):
-            block = next(b for b in body["function_blocks"] if b["id"] == family["family_id"])
+            block = next(b for b in body["function_blocks"] if b["id"] == family["function_block_id"])
             block["family"]["steward"] = replacement
             for element in block["elements"]:
                 if element.get("key") == "steward":

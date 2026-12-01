@@ -2470,17 +2470,6 @@
         "streaming": false
       },
       {
-        "instruction": "UpdateFacadeMembers",
-        "category": "family_internal",
-        "category_title": "Family 内部机制",
-        "discovery_group": "internal",
-        "owner": "lineage",
-        "owner_title": "SocietyService",
-        "description": "整体替换门面的转交对象。空集合取消门面身份。",
-        "mutates": true,
-        "streaming": false
-      },
-      {
         "instruction": "UpdateFacadeSummary",
         "category": "resident",
         "category_title": "Resident",
@@ -16394,49 +16383,6 @@
           }
         ],
         "target": "resource_id"
-      },
-      "UpdateFacadeMembers": {
-        "instruction": "UpdateFacadeMembers",
-        "category": "family_internal",
-        "category_title": "Family 内部机制",
-        "discovery_group": "internal",
-        "owner": "lineage",
-        "owner_title": "SocietyService",
-        "description": "整体替换门面的转交对象。空集合取消门面身份。",
-        "mutates": true,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "resident_id",
-            "type": "string",
-            "required": true,
-            "description": "门面 Resident"
-          },
-          {
-            "name": "member_ids",
-            "type": "array",
-            "required": true,
-            "description": "新的转交对象集合",
-            "items": {
-              "type": "string"
-            }
-          }
-        ],
-        "result": [
-          {
-            "name": "resident_id",
-            "type": "string",
-            "required": true,
-            "description": "门面 Resident"
-          },
-          {
-            "name": "member_ids",
-            "type": "array",
-            "required": true,
-            "description": "保存后的转交对象集合"
-          }
-        ],
-        "target": "resident_id"
       },
       "UpdateFacadeSummary": {
         "instruction": "UpdateFacadeSummary",

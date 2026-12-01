@@ -24,6 +24,14 @@ def is_mobile(facade, message):
                 ((message.get('origin') or {}).get('channel') or {}).get('kind') in {'weixin', 'telegram'})
 
 
+def existing_member(facade):
+    from .family.facade import family_member_ids
+    store = lineage_aggregate.lineage_catalog_store().state_store
+    receipt = store.resident_creation_operations.get(facade['lineage_id'], creation_key(facade['family']['family_id']))
+    rid = receipt.get('resident_id')
+    return rid if rid and rid in family_member_ids(facade) else ''
+
+
 def ensure(facade, actor):
     """Use the same creation and roster owners as Steward, with a durable creation receipt."""
     from .resident.runtime_domain import read_resident_runtime_settings
@@ -31,11 +39,8 @@ def ensure(facade, actor):
     lineage_id = facade['lineage_id']
     family_id = facade['family']['family_id']
     store = lineage_aggregate.lineage_catalog_store().state_store
-    receipt = store.resident_creation_operations.get(lineage_id, creation_key(family_id))
-    if receipt.get('resident_id'):
-        from .family.facade import family_member_ids
-        if receipt['resident_id'] in family_member_ids(facade):
-            return receipt['resident_id']
+    if existing := existing_member(facade):
+        return existing
     key = int.from_bytes(hashlib.sha256(f'{store.database.schema}:phone:{family_id}'.encode()).digest()[:8],
                          'big', signed=True)
     with store.database.advisory_lock(key):

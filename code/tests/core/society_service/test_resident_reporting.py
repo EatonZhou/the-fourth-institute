@@ -87,12 +87,10 @@ def test_each_later_input_and_scoped_input_receives_current_policy(resident_reco
 def test_facade_only_permissions_and_actual_relay_member(team, monkeypatch):
     from tests.support.family_test_support import set_role
     from tests.support.cross_owner_storage_test_support import ACTOR
-    from management_portal.society_service import facade_members; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream
+    from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream
     facade, member = team.source["resident_id"], team.target["resident_id"]
     set_role(facade, family_id="fbi_reporting", actor=ACTOR)
     set_role(member, family_id="fbi_reporting", role="member", actor=ACTOR)
-    resident_catalog.get_catalog().state_store.database.write(
-        lambda connection: facade_members.replace(connection, facade, [member]))
     # The caller has no independent access to any possible Router settings.
     original = resident_access.has_resident_workspace_authority
     monkeypatch.setattr(resident_access, "has_resident_workspace_authority",
@@ -216,12 +214,10 @@ def test_exact_temporary_ama_loan_does_not_require_router_access(team, monkeypat
     from tests.support.permission_test_support import enable, Fact
     from tests.support.isa_test_support import run
     from management_portal.permission_system import temporary
-    from management_portal.society_service import facade_members; from management_portal.society_service.resident import catalog as resident_catalog
+    from management_portal.society_service.resident import catalog as resident_catalog
     facade, router = team.source["resident_id"], team.target["resident_id"]
     set_role(facade, family_id="fbi_reporting_loan", actor="CASE-A")
     set_role(router, family_id="fbi_reporting_loan", role="router", actor="CASE-A")
-    resident_catalog.get_catalog().state_store.database.write(
-        lambda connection: facade_members.replace(connection, facade, [router]))
     for rid in (facade, router):
         record = records.find_resident(rid)
         record["personal_owner_id"] = "report-owner"
@@ -258,13 +254,11 @@ def test_facade_reporting_and_router_runtime_use_independent_permissions(team, m
     from tests.support.family_test_support import set_role
     from tests.support.permission_test_support import enable, Fact
     from tests.support.isa_test_support import run
-    from management_portal.society_service import facade_members; from management_portal.society_service.resident import catalog as resident_catalog
+    from management_portal.society_service.resident import catalog as resident_catalog
 
     facade, router = team.source["resident_id"], team.target["resident_id"]
     set_role(facade, family_id="fbi_reporting_access", actor="CASE-A")
     set_role(router, family_id="fbi_reporting_access", role="router", actor="CASE-A")
-    resident_catalog.get_catalog().state_store.database.write(
-        lambda connection: facade_members.replace(connection, facade, [router]))
     permissions = enable(monkeypatch)
     permissions.users("report-viewer", "report-writer", "router-author", category="intern")
     permissions.place(Fact("resident", facade), Fact("resident", router))

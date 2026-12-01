@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ..family import direct_delivery as family_direct_delivery, quality_reviewers as family_quality_reviewers, quota as family_quota; from . import directory_domain as resident_directory_domain, execution_domain as resident_execution_domain, fork_domain as resident_fork_domain, intake_domain as resident_intake_domain, lifecycle_domain as resident_lifecycle_domain, lifecycle_steps_domain as resident_lifecycle_steps_domain, lineage as resident_lineage, management_domain as resident_management_domain, media_domain as resident_media_domain, record_domain as resident_record_domain, registration_domain as resident_registration_domain, restart_domain as resident_restart_domain, workspace_domain as resident_workspace_domain
+from ..family import direct_delivery as family_direct_delivery, quality_reviewers as family_quality_reviewers, role_intake; from . import directory_domain as resident_directory_domain, execution_domain as resident_execution_domain, fork_domain as resident_fork_domain, intake_domain as resident_intake_domain, lifecycle_domain as resident_lifecycle_domain, lifecycle_steps_domain as resident_lifecycle_steps_domain, lineage as resident_lineage, management_domain as resident_management_domain, media_domain as resident_media_domain, record_domain as resident_record_domain, registration_domain as resident_registration_domain, restart_domain as resident_restart_domain, workspace_domain as resident_workspace_domain
 
 
 class ResidentDomainHost:
@@ -32,22 +32,28 @@ class ResidentDomainHost:
         return personal_phone_assistant.is_mobile(facade, message)
 
     @staticmethod
+    def personal_mobile_member(facade):
+        from .. import personal_phone_assistant
+        return personal_phone_assistant.existing_member(facade)
+
+    @staticmethod
     def ensure_personal_mobile_member(facade, actor):
         from .. import personal_phone_assistant
         return personal_phone_assistant.ensure(facade, actor)
 
     @staticmethod
     def relay_family_message(*args, **kwargs):
-        return family_quota.relay_message(*args, **kwargs)
+        from ..relay_domain import relay_message
+        return relay_message(*args, **kwargs)
 
     @staticmethod
     def publish_quota_switch(record, gate, before):
-        return family_quota._publish_quota_switch(record, gate, before)
+        return role_intake._publish_quota_switch(record, gate, before)
 
     _delegates = {
         name: module
         for module, names in (
-            (family_quota, (
+            (role_intake, (
                 "reserve_candidate",
                 "auto_migration_enabled", "auto_migration_priority",
                 "quota_switch_state", "quota_switch_policy", "definitive_migration_failure",

@@ -1,11 +1,12 @@
 """Shared test fixtures for prepared family approval."""
 
+from tests.support.family_test_support import set_test_members
 import pytest
 from management_common.async_questions import CREDENTIAL_APPROVE, question_message_parts
 from management_portal import society_service
 from management_portal.execution.service import ExecutionService
 from management_portal.permission_system.facts import Fact
-from management_portal.society_service import contracts, facade_members, server; from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, domain as resident_domain, input_queue_domain as resident_input_queue_domain, protocol as resident_protocol
+from management_portal.society_service import contracts, server; from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, domain as resident_domain, input_queue_domain as resident_input_queue_domain, protocol as resident_protocol
 from management_portal.society_service.transport import SocietyServiceClient
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.support.family_test_support import set_role
@@ -31,9 +32,9 @@ def approval(delivery_resident, monkeypatch, request):
     set_role(facade_id, family_id="fbi_family0001", actor="sample_admin")
     set_role(worker_id, family_id="fbi_family0001", role="member", actor="sample_admin")
     with get_lineage_data_store().database.transaction() as connection:
-        facade_members.replace(connection, facade_id, [nested_id or worker_id])
+        set_test_members(facade_id, [nested_id or worker_id])
         if nested_id:
-            facade_members.replace(connection, nested_id, [worker_id])
+            set_test_members(nested_id, [worker_id])
     repo = resident_conversation_stream.get_repository()
     user = "family-approval-user"
     permissions = enable(monkeypatch)

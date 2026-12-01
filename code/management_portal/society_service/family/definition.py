@@ -1,9 +1,9 @@
 """Family graph facts, event sources and scripts."""
 from __future__ import annotations
 
-import secrets
-from . import recovery_effects as family_recovery_effects, review_effects as family_review_effects, roles as family_roles
+from . import roles as family_roles
 from .roles import REVIEW_ELEMENT_KEYS
+from .relay_reference import MAX_RELAY_HOPS, MESSAGE_SEPARATOR, RESIDENT_ID_LENGTH, ROUTE_PREFIX, script_slice
 
 FAMILY_KEY = "family"
 REVIEW_DUTY = "review"
@@ -40,46 +40,12 @@ def review_task(body, parent):
     block = find_review_duty(body, parent)
     if not block:
         return None
-    wid = next((e['id'] for e in block['elements'] if e.get('key') == 'notify_periodic_review'), None)
-    wire = next((w for w in body['program']['wires'] if w['id'] == wid), {})
-    return wire.get('config', {}).get('invoke_profiles', {}).get('effect', {}).get('arguments', {}).get('family_tasks', {}).get('value', {}).get(REVIEW_DUTY)
+    return block['duty'].get('parameters', {}).get('review_task')
 
 
 def family_elements(body, parent):
     review = _direct_review_duty(body, parent)
     return [*parent.get("elements", []), *family_roles.elements(body, parent), *(review["elements"] if review else [])]
-
-
-def bind_review_activity(body, parent):
-    """Bind the review duty to the Family's shared completion event on installation."""
-    block = find_review_duty(body, parent)
-    if block is None:
-        return
-    source = next((e["id"] for e in parent["elements"] if e.get("key") == "member_done"), None)
-    target = next((e["id"] for e in block["elements"] if e.get("key") == "review_activity"), None)
-    if not source or not target:
-        return
-    wires = body["program"]["wires"]
-    if any(w["source"] == source and w["target"] == target for w in wires):
-        return
-    # A vanished shared source also deletes its wire. Replace its stale membership.
-    block["elements"] = [e for e in block["elements"] if e.get("key") != "record_review_activity"]
-    wire_id = "wire_" + secrets.token_hex(6)
-    arguments = family_review_effects.bindings(body["lineage_id"], parent["id"], parent["family"])
-    wires.append({"id": wire_id, "kind": "route", "source": source, "target": target,
-                  "config": {"invoke_profiles": {"effect": {"arguments": arguments}}}})
-    block["elements"].append({"id": wire_id, "kind": "wire", "key": "record_review_activity"})
-
-
-# One Event Source per kind of member fact watches every member; the
-# "事件主体" line of the Event names the member it is about.  A member's
-# context filling up needs nobody: its Provider compacts it.
-FAMILY_MEMBER_SIGNALS = (
-    ("member_queue", "成员队列积压",
-     # Two waiting requests already call for a look; the source fires above the threshold.
-     {"event_type": "resident.queue_pressure_exceeded", "pressure_metric": "queue_length",
-      "queue_length_threshold": 1}),
-)
 
 
 # The Family Router (decision_44cf587c1721) is a Resident with two Effects
@@ -96,7 +62,7 @@ FAMILY_MEMBER_SIGNALS = (
 
 FAMILY_ROUTER_SCRIPT = r'''facade="${event.payload.resident_id}"
 mid="${event.payload.message_id}"
-if [ "${event.payload.relay_depth}" -ge 4 ]; then
+if [ "${event.payload.relay_depth}" -ge ''' + str(MAX_RELAY_HOPS) + r''' ]; then
   fail "经过的门面数超过上限"
 fi
 # The triggering Event fixes the identity of this routing attempt. The
@@ -113,14 +79,6 @@ fi
 # as a Router choice. The relay owner retains the original request's author.
 chosen="${event.payload.direct_member_id}"
 reason="按发送者的直连目标转交"
-if [ -z "$chosen" ]; then
-  chosen="${event.payload.quoted_member_id}"
-  reason="引用了这个成员的消息，直接交回"
-fi
-if [ -z "$chosen" ]; then
-  chosen="${event.payload.continued_member_id}"
-  reason="同一 Resident 接着发来的请求，交给承接它上一条请求的成员"
-fi
 if [ -n "$chosen" ]; then
   target_state=$(CheckRelayTarget resident_id="$facade" member_id="$chosen")
   review_ref="family-review/$facade/message/$mid"
@@ -134,11 +92,11 @@ if [ -n "$chosen" ]; then
   if [ "${target_state.status}" != "ready" ] && [ "${target_state.status}" != "unknown" ]; then
     fail "成员状态不可转交"
   fi
-  relayed=$(RelayMessage resident_id="$facade" message_id="$mid" member_id="$chosen")
+  relayed=$(RelayRequest resident_id="$facade" message_id="$mid" member_id="$chosen")
   output target="$chosen" state="${relayed.status}" confidence:=100 reason="$reason"
   exit
 fi
-ref="family-route/$facade/message/$mid"
+ref="''' + ROUTE_PREFIX + '$facade' + MESSAGE_SEPARATOR + r'''$mid"
 dispatch_id="msg_d066000000000001${event.id:6}"
 facts:={"facade":${facade},"message_id":${mid},"sender":${context.request.author_id},"content":${context.request.content_parts},"quote":${context.request.quote}}
 brief="根据原请求选择承接者。按需用 GetRelayContext 读取当前候选。\n${facts}"
@@ -147,16 +105,17 @@ output router="${arguments.router}" request_message_id="${asked.message_id}"'''
 
 # A Router completion starts its own path. Resolve the original request from
 # the immutable business reference on the Router's accepted input message.
-FAMILY_ROUTE_RELAY_SCRIPT = r'''ref="${event.payload.input_business_ref}"
-if [ "${ref:0:13}" != "family-route/" ]; then
+_SEPARATOR_START = len(ROUTE_PREFIX) + RESIDENT_ID_LENGTH
+FAMILY_ROUTE_RELAY_SCRIPT = f'''ref="${{event.payload.input_business_ref}}"
+if [ "{script_slice('ref', 0, len(ROUTE_PREFIX))}" != "{ROUTE_PREFIX}" ]; then
   fail "Router 输入缺少 Family 请求引用"
 fi
-if [ "${ref:34:9}" != "/message/" ]; then
+if [ "{script_slice('ref', _SEPARATOR_START, len(MESSAGE_SEPARATOR))}" != "{MESSAGE_SEPARATOR}" ]; then
   fail "Router 输入的 Family 请求引用无效"
 fi
-facade="${ref:13:21}"
-mid="${ref:43}"
-review_ref="family-review/$facade/message/$mid"
+facade="{script_slice('ref', len(ROUTE_PREFIX), RESIDENT_ID_LENGTH)}"
+mid="{script_slice('ref', _SEPARATOR_START + len(MESSAGE_SEPARATOR))}"
+''' + r'''review_ref="family-review/$facade/message/$mid"
 review_id="msg_d066000000000002${event.id:6}"
 recruit_id="msg_d066000000000003${event.id:6}"
 raw_facts="${packet.message.data}"
@@ -177,7 +136,7 @@ if [ "${packet.message.data.disposition}" = "notice" ]; then
     fail "notice 不能同时声明 continue_previous"
   fi
   # A result report or plain notice: the facade keeps it and no member works on it.
-  kept=$(RelayMessage resident_id="$facade" message_id="$mid" notice:=true reason="${packet.message.text}")
+  kept=$(KeepFacadeNotice resident_id="$facade" message_id="$mid" reason="${packet.message.text}")
   output state="${kept.status}" disposition="notice" reason="${packet.message.text}"
   exit
 fi
@@ -187,21 +146,13 @@ if [ -z "$target" ]; then
   DeliverMessage resident_id="${arguments.steward}" business_ref="$review_ref" message:={"message_id":${review_id},"content_parts":[{"type":"text","text":${brief}}]}
   fail "Family Router 输出格式或字段无效：缺少 message.data.target"
 fi
-chosen=""
-if [ "$target" = "${arguments.steward}" ]; then
-  chosen="$target"
-fi
-for member in ${arguments.members}; do
-  if [ "$member" = "$target" ]; then
-    chosen="$member"
-  fi
-done
-if [ -z "$chosen" ]; then
+chosen="$target"
+target_state=$(CheckRelayTarget resident_id="$facade" member_id="$chosen")
+if [ "${target_state.reason}" = "not_member" ]; then
   brief="复核 Family 路由。门面 $facade 原请求 $mid。Router 所选成员已不在名册。"
   DeliverMessage resident_id="${arguments.steward}" business_ref="$review_ref" message:={"message_id":${review_id},"content_parts":[{"type":"text","text":${brief}}]}
-  fail "Family Router 选择的成员不在当前名册中"
+  fail "无法核验 Family 转交目标"
 fi
-target_state=$(CheckRelayTarget resident_id="$facade" member_id="$chosen")
 if [ "${packet.message.data.scope}" = "out" ] || [ "${target_state.status}" = "unavailable" ]; then
   # No member's duties cover it: the steward decides whether a new member takes it.
   gap="${packet.message.data.gap}"
@@ -221,9 +172,9 @@ if [ "${target_state.status}" != "ready" ] && [ "${target_state.status}" != "unk
   exit
 fi
 if [ "$continuation_type" = '[true]' ]; then
-  relayed=$(RelayMessage resident_id="$facade" message_id="$mid" member_id="$chosen" continue_previous:=true)
+  relayed=$(RelayRequest resident_id="$facade" message_id="$mid" member_id="$chosen" continue_previous:=true)
 else
-  relayed=$(RelayMessage resident_id="$facade" message_id="$mid" member_id="$chosen")
+  relayed=$(RelayRequest resident_id="$facade" message_id="$mid" member_id="$chosen")
 fi
 if [ "${relayed.status}" = "withdrawn" ]; then
   # Stopped while the Router was choosing: nobody gets it, and there is nothing to review.
@@ -239,95 +190,3 @@ if [ "$confidence" -lt "${arguments.threshold}" ]; then
   DeliverMessage resident_id="${arguments.steward}" business_ref="$review_ref" message:={"message_id":${review_id},"content_parts":[{"type":"text","text":${brief}}]}
 fi
 output target="$chosen" confidence="$confidence" reason="${packet.message.text}"'''
-
-
-FAMILY_SUMMARY_ROLLUP_SCRIPT = r'''state=$(ListResidentStates resident_ids:=[${arguments.steward}] include_viewer_state:=false)
-if [ "${state.states.0.state.work_state}" != "idle" ]; then
-  output status="busy"
-  exit
-fi
-if [ "${state.states.0.state.queued_count}" -gt 0 ]; then
-  output status="busy"
-  exit
-fi
-inputs=$(GetFacadeSummaryInputs resident_id="${arguments.facade}" overview_only:=true)
-if [ "${inputs.needs_update}" != "true" ]; then
-  output status="unchanged"
-  exit
-fi
-if [ -n "${inputs.notification_delivery.resident_id}" ]; then
-  if [ "${inputs.notification_delivery.resident_id}" != "${arguments.steward}" ]; then
-    fail "摘要任务目标与当前 Family Steward 不一致"
-  fi
-  if [ "${inputs.notification_delivery.status}" = "accepted" ]; then
-    output status="already_accepted" message_id="${inputs.notification.message_id}"
-    exit
-  fi
-  if [ "${inputs.notification_delivery.status}" != "unsubmitted" ]; then
-    fail "摘要任务的固定消息 ID 缺少匹配的受理证据"
-  fi
-fi
-if sent=$(DeliverMessage resident_id="${arguments.steward}" business_ref="duty/family-work-summary" message:=${inputs.notification}); then
-  output status="requested" message_id="${sent.message_id}"
-  exit
-fi
-confirmed=$(GetFacadeSummaryInputs resident_id="${arguments.facade}" overview_only:=true)
-if [ "${confirmed.notification.message_id}" = "${inputs.notification.message_id}" ] && [ "${confirmed.notification_delivery.resident_id}" = "${arguments.steward}" ] && [ "${confirmed.notification_delivery.status}" = "accepted" ]; then
-  output status="already_accepted" message_id="${inputs.notification.message_id}"
-  exit
-fi
-fail "摘要任务投递未获同一批次的受理回执，详情见 DeliverMessage 回执"'''
-
-FAMILY_SUMMARY_CHECK_SCRIPT = r'''member="${event.subject_resident_id}"
-mid="${event.payload.message_id}"
-if [ -z "$member" ] || [ -z "$mid" ]; then
-  output status="skipped"
-  exit
-fi
-written=$(GetResidentSummaries resident_ids:=[${member}] include_maintenance:=true)
-for missing in ${written.summaries.0.missing_message_ids}; do
-  if [ "$missing" = "$mid" ]; then
-    if [ -z "${written.summaries.0.reminder.message_id}" ]; then
-      output status="reminder_pending"
-      exit
-    fi
-    sent=$(DeliverMessage resident_id="$member" business_ref="duty/work-summary-reminder" activation_policy="attach_to_next" message:=${written.summaries.0.reminder})
-    output status="reminder_attached" message_id="${sent.message_id}"
-    exit
-  fi
-done
-if [ "${written.summaries.0.consolidation.due}" != "true" ]; then
-  output status="covered"
-  exit
-fi
-''' + FAMILY_SUMMARY_ROLLUP_SCRIPT
-
-
-FAMILY_ROLE_AVAILABILITY_SCRIPT = r'''facade=$(ListResidentStates resident_ids:=[${arguments.facade}] include_viewer_state:=false)
-if [ "${facade.states.0.state.intake_state}" != "open" ]; then
-  output status="paused"
-  exit
-fi
-for role in ${arguments.roles}; do
-  state=$(ListResidentStates resident_ids:=[$role] include_viewer_state:=false)
-  if [ "${state.states.0.state.intake_state}" = "closed" ]; then
-    output status="paused" role="$role"
-    exit
-  fi
-done
-output status="checked"'''
-
-
-FAMILY_QUEUE_NOTICE_SCRIPT = r'''member="${event.subject_resident_id}"
-if [ -z "$member" ]; then
-  output status="skipped"
-  exit
-fi
-notice_id="msg_d066000000000006${event.id:6}"
-brief="Family 门面 ${arguments.facade}，成员 $member 的队列压力为 ${event.payload.pressure_value}。${arguments.family_tasks.queue.prompt}\n${arguments.family_tasks.queue.guide}"
-sent=$(DeliverMessage resident_id="${arguments.steward}" business_ref="duty/family-queue" message:={"message_id":${notice_id},"content_parts":[{"type":"text","text":${brief}}]})
-output status="requested" message_id="${sent.message_id}"'''
-
-
-# Fingerprints identify entire shipped scripts in the current definition
-# migration. A customized script is diagnosed by the caller and left intact.

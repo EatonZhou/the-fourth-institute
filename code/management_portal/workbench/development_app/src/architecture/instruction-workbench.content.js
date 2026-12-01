@@ -131,7 +131,7 @@ export const lessons = {
     ], 'management_portal/hatg/catalog/family_internal.py'),
   RelayMessage: lesson('转交原请求，怎样保留作者与回复归属？', '通用门面把已存在的原消息交给成员，保留内容、附件、原作者及关联。策略由工作流表达，转交回执不代表任务完成。', 'queue',
     {resident_id:'接待原消息的门面。', message_id:'门面上已有的原消息 ID。', member_id:'门面登记的承接成员。', notice:'布尔值；由门面收下告知，不与指定成员、改派或延续同用。', continue_previous:'是否附带已核定的上一轮背景。', reassign:'明确要求改派，不与延续同用。', reason:'转交或改派的理由。', reply_to_message_id:'回复门面外发消息时指定原消息，保留回复归属。', message:'回复分支的正文或附件 content_parts；转交已有原请求时不重写原文。'}, [
-      request('RelayMessage', {resident_id:'resident_facade',message_id:'msg_original',member_id:'resident_member'}, 'relay', '转交原消息', ['原作者提交 msg_original', '门面已通过 UpdateFacadeMembers 登记承接成员'], ['成员收到关联消息', '原作者、附件和内容保持'], {status:'relayed',member_id:'resident_member',message_id:'msg_member'}, '不把原文复制成一个新作者任务。重复调用沿原请求关联处理，业务完成仍需读取成员实际结果。'),
+      request('RelayMessage', {resident_id:'resident_facade',message_id:'msg_original',member_id:'resident_member'}, 'relay', '转交原消息', ['原作者提交 msg_original', '门面已在 Family 名册中登记承接成员'], ['成员收到关联消息', '原作者、附件和内容保持'], {status:'relayed',member_id:'resident_member',message_id:'msg_member'}, '不把原文复制成一个新作者任务。重复调用沿原请求关联处理，业务完成仍需读取成员实际结果。'),
       request('RelayMessage', {resident_id:'resident_facade',message_id:'msg_original',member_id:'resident_other',reassign:true,reason:'原成员不可用，工作流选择另一成员'}, 'reassign', '工作流决定改派', ['已读取原请求与转交关系', '候选成员属于该门面'], ['按原请求关系改派', '来源和回复关联继续保留'], {status:'relayed',member_id:'resident_other',message_id:'msg_other'}, '可用性检查与共享状态共同支持工作流判断；ISA 不内置固定额度阈值或复核角色。'),
     ], 'management_portal/hatg/catalog/family_internal.py'),
   MoveLineageObjects: lesson('迁移成员，会换掉它的身份和会话吗？', '通过 object_ids 选择一个或多个对象迁入目标 Lineage。迁移保留身份、会话与运行游标，并核对选区和外部关系。', 'graph',

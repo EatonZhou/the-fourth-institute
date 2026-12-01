@@ -11,7 +11,7 @@ from tests.support.family_familize_test_support import lineage, charters, future
 def configured_family(lineage, charters):
     result = ok("Familize", {"lineage_id": lineage, "resident_ids": [resident(lineage, "A"), resident(lineage, "B")]})
     body = graph(lineage)
-    block = next(b for b in body["function_blocks"] if b["id"] == result["family_id"])
+    block = next(b for b in body["function_blocks"] if b["id"] == result["function_block_id"])
     return body, block
 
 

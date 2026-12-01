@@ -4,6 +4,7 @@
 own executable structure and editable guides; role records only retain
 identities and source versions.
 """
+from contextlib import contextmanager
 from copy import deepcopy
 import secrets
 
@@ -106,9 +107,22 @@ def assemble(body, parent, sources, actor, organization=()):
         install_organization_duty(body,parent,source,actor)
 
 
-def reconcile(body, parent, actor, generate, *, installing=False):
+@contextmanager
+def bound_duties(body, parent, *, installing=False):
     """Refresh roster references in installed duties, never reinstall a missing one."""
+    if not (parent["family"].get("role_bindings") or parent["family"].get("duty_bindings")):
+        yield
+        return
     roles = {b['role']['key']: b for b in role_blocks(body, parent)}
+    steward = roles.get("steward")
+    if steward:
+        retired = steward["role"]["duties"].pop("quota", None)
+        if retired:
+            duty = next((item for item in body["function_blocks"] if item["id"] == retired), None)
+            steward["elements"] = [item for item in steward["elements"] if item["id"] != retired]
+            if duty:
+                steward["elements"].extend(duty["elements"])
+                body["function_blocks"].remove(duty)
     owned = {(key, name): duty for key, role in roles.items() for duty in duties(body, role)
              for name, bid in role['role']['duties'].items() if bid == duty['id']}
     owned.update({('organization',name):duty for name,bid in parent['family'].get('duty_bindings',{}).items()
@@ -132,7 +146,7 @@ def reconcile(body, parent, actor, generate, *, installing=False):
     authored = {i['id']: deepcopy(i) for collection in ('components', 'wires')
                 for i in body['program'][collection] if i['id'] in tracked_ids}
     parent['elements'].extend(tracked)
-    generate(body, parent, actor)
+    yield
     for collection in ('components', 'wires'):
         for item in body['program'][collection]:
             old = authored.get(item['id'])

@@ -14,6 +14,7 @@ from management_portal.hatg.contracts import InstructionError
 @dataclass
 class Preconditions:
     expected: dict[str, Any]
+    membership: tuple[str, tuple[str, ...]] | None = None
     checked_transactions: dict[str, str] = field(default_factory=dict)
 
 
@@ -46,7 +47,15 @@ def check_definition_version(connection: Any, lineage_id: str) -> None:
     ).fetchone()
     revision = int(current["revision"]) if current else 0
     expected = context.expected[lineage_id]
-    if current is None or str(expected) != str(revision):
+    matches = current is not None and str(expected) == str(revision)
+    if not matches and current and context.membership and str(expected).isdecimal() and int(expected) < revision:
+        family_id, touched = context.membership
+        latest = connection.execute("""
+            SELECT max(revision) AS revision FROM family_membership_versions
+            WHERE family_id=%s AND resident_id=ANY(%s)
+        """, (family_id, ['', *touched])).fetchone()['revision']
+        matches = latest is not None and int(expected) >= latest
+    if not matches:
         raise InstructionError("instruction.conflict", "Lineage 定义已变化，请重新读取 GetLineage", details={
             "object_id": lineage_id, "expected_version": expected, "current_version": revision,
         })

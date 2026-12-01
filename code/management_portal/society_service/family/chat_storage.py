@@ -6,8 +6,8 @@
 from management_common.actor_identity import canonical_actor_id
 
 COLUMNS = {
-    'family_chat_preferences': ('facade_id', 'actor', 'muted_member_ids', 'excluded_member_ids', 'solo_member_id'),
-    'family_chat_inputs': ('facade_id', 'message_id', 'excluded_member_ids', 'solo_member_id'),
+    'family_chat_preferences': ('facade_id', 'actor', 'muted_member_ids', 'solo_member_id'),
+    'family_chat_inputs': ('facade_id', 'message_id', 'muted_member_ids', 'solo_member_id'),
 }
 
 
@@ -15,32 +15,52 @@ def create_schema(c):
     c.execute("""CREATE TABLE family_chat_preferences (
         facade_id TEXT NOT NULL REFERENCES residents(resident_id) ON DELETE CASCADE,
         actor TEXT NOT NULL, muted_member_ids TEXT[] NOT NULL DEFAULT '{}',
-        excluded_member_ids TEXT[] NOT NULL DEFAULT '{}',
         solo_member_id TEXT NOT NULL DEFAULT '', PRIMARY KEY(facade_id,actor))""")
     c.execute("""CREATE TABLE family_chat_inputs (
         facade_id TEXT NOT NULL REFERENCES residents(resident_id) ON DELETE CASCADE,
-        message_id TEXT NOT NULL, excluded_member_ids TEXT[] NOT NULL DEFAULT '{}',
+        message_id TEXT NOT NULL, muted_member_ids TEXT[] NOT NULL DEFAULT '{}',
         solo_member_id TEXT NOT NULL DEFAULT '', PRIMARY KEY(facade_id,message_id))""")
 
 
+def migrate_mute_columns(connection):
+    old = {row['table_name'] for row in connection.execute("""
+        SELECT table_name FROM information_schema.columns WHERE table_schema=current_schema()
+        AND table_name IN ('family_chat_inputs','family_chat_preferences')
+        AND column_name='excluded_member_ids'
+    """)}
+    if 'family_chat_preferences' in old:
+        connection.execute("""UPDATE family_chat_preferences SET muted_member_ids=ARRAY(
+            SELECT DISTINCT member FROM unnest(muted_member_ids || excluded_member_ids) member
+            ORDER BY member) WHERE cardinality(excluded_member_ids)>0""")
+        connection.execute('ALTER TABLE family_chat_preferences DROP COLUMN excluded_member_ids')
+    if 'family_chat_inputs' in old:
+        connection.execute('ALTER TABLE family_chat_inputs RENAME COLUMN excluded_member_ids TO muted_member_ids')
+
+
 def read_policy(c, facade_id, actor):
-    row = c.execute('SELECT muted_member_ids,excluded_member_ids,solo_member_id FROM family_chat_preferences WHERE facade_id=%s AND actor=%s',
+    row = c.execute('SELECT muted_member_ids,solo_member_id FROM family_chat_preferences WHERE facade_id=%s AND actor=%s',
                     (facade_id, canonical_actor_id(actor))).fetchone()
-    return {'muted_member_ids': sorted(set(row['muted_member_ids']) | set(row['excluded_member_ids'])),
+    return {'muted_member_ids': sorted(row['muted_member_ids']),
             'solo_member_id': row['solo_member_id']} if row else {'muted_member_ids': [], 'solo_member_id': ''}
 
 
 def read_snapshot(c, facade_id, message_id):
     """Read an admitted routing policy without creating a snapshot."""
-    row = c.execute('SELECT excluded_member_ids,solo_member_id FROM family_chat_inputs WHERE facade_id=%s AND message_id=%s',
+    row = c.execute('SELECT muted_member_ids,solo_member_id FROM family_chat_inputs WHERE facade_id=%s AND message_id=%s',
                     (facade_id, message_id)).fetchone()
-    return {'muted_member_ids': list(row['excluded_member_ids']), 'solo_member_id': row['solo_member_id']} if row else None
+    return {'muted_member_ids': list(row['muted_member_ids']), 'solo_member_id': row['solo_member_id']} if row else None
+
+
+def routing_policy(c, facade_id, author_id, message_id):
+    snapshot = read_snapshot(c, facade_id, message_id)
+    if snapshot is not None:
+        return snapshot
+    return read_policy(c, facade_id, author_id)
 
 
 def capture(c, facade_id, author_id, message_id):
     """The author's policy frozen for one request: written the first time, read after that."""
     value = read_policy(c, facade_id, author_id)
-    c.execute('INSERT INTO family_chat_inputs(facade_id,message_id,excluded_member_ids,solo_member_id) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',
+    c.execute('INSERT INTO family_chat_inputs(facade_id,message_id,muted_member_ids,solo_member_id) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',
               (facade_id, message_id, value['muted_member_ids'], value['solo_member_id']))
-    # The private legacy column retains immutable admitted routing snapshots.
     return read_snapshot(c, facade_id, message_id)

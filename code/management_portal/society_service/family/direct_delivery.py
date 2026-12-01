@@ -17,7 +17,7 @@ def deliver(record, message_id, actor):
     repository = resident_conversation_stream.get_repository()
     if repository.input_state(rid, message_id).get('state') != 'queued':
         return
-    if message_id in family_facade.relay_links(record):
+    if message_id in family_facade.relay_links(record, [message_id]):
         return
     message = repository.message(rid, message_id)
     if not message:

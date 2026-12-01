@@ -2,6 +2,7 @@
 
 :module: lineage.family
 """
+from tests.support.family_test_support import set_test_members
 from copy import deepcopy
 
 import pytest
@@ -11,7 +12,6 @@ from management_portal.execution.transport import ExecutionResponseUnknown
 from management_portal.society_service import facade_members, outward_messages, relay_domain; from management_portal.society_service.family import facade as family_facade, routing_context as family_routing_context, storage as family_storage; from management_portal.society_service.lineage import message_events as lineage_message_events; from management_portal.society_service.resident import account_policy as resident_account_policy, conversation_stream as resident_conversation_stream, domain as resident_domain, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain
 from management_portal.society_service.resident.mailbox import MailboxConflict
 from management_portal.society_service.state_store import get_lineage_data_store
-from tests.support.family_test_support import set_role
 from tests.support.isa_test_support import run
 from tests.support.permission_test_support import Fact, permissions  # noqa: F401
 from tests.support.resident_execution_test_support import input_delivery, resident_record  # noqa: F401
@@ -33,58 +33,6 @@ def team(input_delivery):
         "nodes": [{"id": MEMBER, "title": "Member"}, {"id": SPARE, "title": "Spare"}],
     }, actor=ACTOR)
     return input_delivery["resident_id"], store
-
-
-def test_replace_is_atomic_and_rejects_cycles(team):
-    facade, store = team
-    assert relay_domain.update_facade_members(facade, [SPARE, MEMBER, MEMBER], ACTOR) == {
-        "resident_id": facade, "member_ids": [MEMBER, SPARE],
-    }
-    with pytest.raises(ValueError, match="闭环"):
-        store.database.write(lambda c: facade_members.replace(c, MEMBER, [facade]))
-    with pytest.raises(ValueError, match="自己"):
-        relay_domain.update_facade_members(facade, [facade], ACTOR)
-    with store.database.read() as connection:
-        assert facade_members.read(connection, MEMBER) == []
-        assert facade_members.read(connection, facade) == [MEMBER, SPARE]
-    assert relay_domain.update_facade_members(facade, [], ACTOR)["member_ids"] == []
-    assert not family_facade.is_facade({"resident_id": facade})
-
-
-def test_replace_many_moves_targets_between_facades_atomically(team):
-    facade, store = team
-    store.database.write(lambda c: facade_members.replace_many(c, {
-        facade: [MEMBER],
-        MEMBER: [SPARE],
-    }))
-    with store.database.transaction() as connection:
-        assert facade_members.replace_many(connection, {
-            facade: [SPARE],
-            MEMBER: [facade],
-        }) == {facade: [SPARE], MEMBER: [facade]}
-        assert facade_members.read_many(connection, [facade, MEMBER]) == {
-            facade: [SPARE], MEMBER: [facade],
-        }
-    with store.database.read() as connection:
-        assert facade_members.read_many(connection, [facade, MEMBER]) == {
-            facade: [SPARE], MEMBER: [facade],
-        }
-
-
-def test_legacy_family_backfill_does_not_revive_empty_registry(team):
-    facade, store = team
-    for resident_id, role in [(facade, "facade"), (MEMBER, "member"), (SPARE, "steward")]:
-        set_role(resident_id, family_id="fbi_family0001", role=role, actor=ACTOR)
-
-    def migrate(connection):
-        connection.execute("DROP TABLE facade_members")
-        facade_members.ensure_schema(connection)
-        assert facade_members.read(connection, facade) == [MEMBER, SPARE]
-        facade_members.replace(connection, facade, [])
-        facade_members.ensure_schema(connection)
-        assert facade_members.read(connection, facade) == []
-
-    store.database.write(migrate)
 
 
 def test_family_roster_change_and_facade_replacement_share_a_transaction(team):
@@ -122,7 +70,7 @@ def _request(facade, text):
 
 def test_generic_relay_keeps_the_real_author_content_and_receipt(team):
     facade, store = team
-    store.database.write(lambda c: facade_members.replace(c, facade, [MEMBER, SPARE]))
+    set_test_members(facade, [MEMBER, SPARE])
     source = _request(facade, "这是原始消息")
     repository = resident_conversation_stream.get_repository()
     original = deepcopy(repository.message(facade, source))
@@ -145,7 +93,7 @@ def test_generic_relay_keeps_the_real_author_content_and_receipt(team):
 
 def test_requeue_reopens_only_the_failed_original(team, monkeypatch):
     facade, store = team
-    store.database.write(lambda c: facade_members.replace(c, facade, [MEMBER]))
+    set_test_members(facade, [MEMBER])
     message_id = _request(facade, "重开这条原请求")
     repository = resident_conversation_stream.get_repository()
     original = deepcopy(repository.message(facade, message_id))
@@ -180,7 +128,7 @@ def test_requeue_reopens_only_the_failed_original(team, monkeypatch):
 
 def test_uncertain_relay_cannot_open_another_holder(team, monkeypatch):
     facade, store = team
-    store.database.write(lambda c: facade_members.replace(c, facade, [MEMBER, SPARE]))
+    set_test_members(facade, [MEMBER, SPARE])
     message_id = _request(facade, "核对转交回执")
     original_delivery = outward_messages.deliver_to_resident
 
@@ -201,7 +149,7 @@ def test_uncertain_relay_cannot_open_another_holder(team, monkeypatch):
 @pytest.mark.parametrize("permission_mode", [False, True], ids=["source", "message-permission"])
 def test_relay_reply_uses_received_source_and_retains_message_only_permission(team, request, permission_mode):
     facade, store = team
-    store.database.write(lambda c: facade_members.replace(c, facade, [MEMBER]))
+    set_test_members(facade, [MEMBER])
     if permission_mode:
         permission_fixture = request.getfixturevalue("permissions")
         permission_fixture.place(Fact("resident", facade), Fact("resident", SPARE))
@@ -237,7 +185,7 @@ def test_relay_reply_uses_received_source_and_retains_message_only_permission(te
 
 def test_check_target_checks_membership_and_lifecycle_without_account_queries(team, monkeypatch):
     facade, store = team
-    store.database.write(lambda c: facade_members.replace(c, facade, [MEMBER]))
+    set_test_members(facade, [MEMBER])
     from management_portal.society_service.domain_ports import execution_port
     monkeypatch.setattr(execution_port, "service", lambda: pytest.fail("target checks must not read quotas"))
     assert relay_domain.check_target(facade, MEMBER, ACTOR)["status"] == "ready"
@@ -253,7 +201,7 @@ def test_check_target_checks_membership_and_lifecycle_without_account_queries(te
 
 def test_resolve_binds_review_reply_to_the_failed_request(team):
     facade, store = team
-    store.database.write(lambda c: facade_members.replace(c, facade, [MEMBER]))
+    set_test_members(facade, [MEMBER])
     message_id = _request(facade, "请核对旧请求")
     repository = resident_conversation_stream.get_repository()
     repository.set_input_state(facade, message_id, "failed")

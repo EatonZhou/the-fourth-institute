@@ -1,6 +1,8 @@
 """Filesystem boundaries shared by directory creation, moves and cleanup."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import os
 from pathlib import Path
 import re
@@ -214,12 +216,23 @@ def _location_key(path, case_sensitive):
     return tuple(result)
 
 
+_case_probes = ContextVar("directory_case_probes", default=None)
+
+
+@contextmanager
+def case_probe_scope():
+    """Reuse native lookups while one operation creates and binds directories."""
+    token = _case_probes.set({})
+    try:
+        yield
+    finally:
+        _case_probes.reset(token)
+
+
 def _directory_case_sensitive(path: Path) -> bool:
     """Read the actual directory/volume policy without creating probe files.
 
-    Do not cache across calls: mounts and Windows/Linux directory flags can
-    change. Unsupported filesystems must provide observable entry evidence;
-    otherwise report that the case rule cannot be determined.
+    Cache successful probes by directory identity and change time.
     """
     requested = path
     while True:
@@ -233,7 +246,14 @@ def _directory_case_sensitive(path: Path) -> bool:
             raise OSError('Cannot find an existing directory for: ' + str(path))
         path = path.parent
 
-    sensitive = _existing_directory_case_sensitive(path)
+    cache = _case_probes.get()
+    if cache is None:
+        sensitive = _existing_directory_case_sensitive(path)
+    else:
+        key = (path, status.st_dev, status.st_ino, status.st_ctime_ns)
+        if key not in cache:
+            cache[key] = _existing_directory_case_sensitive(path)
+        sensitive = cache[key]
     if os.name == 'nt' and sensitive and str(path) != str(requested):
         # Windows creation APIs / WSL versions differ in flag inheritance.
         raise OSError('Cannot determine case policy below a missing Windows directory: ' + str(requested))

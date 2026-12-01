@@ -12,7 +12,7 @@ from .family_duty_sources import DUTY_NAMES
 def trigger_label(key):
     return {'route':'事件','queue':'条件','summary':'定时／交接自摘要登记提醒',
             'review':'定时','organization':'事件','info_forward':'收到告知',
-            'recruit':'交接自路由','route_review':'交接自路由','quota':'交接自路由',
+            'recruit':'交接自路由','route_review':'交接自路由',
             'recovery':'事件／定时'}.get(key, '事件')
 
 
@@ -162,7 +162,7 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
                 runtime_owners[key]=original[0]+'_resident'
             else:
                 runtime_owners.pop(key,None)
-    organization_keys={'summary_check','check_summary','role_intake','role_availability','check_role_intake','recheck_role_availability'}
+    organization_keys={'summary_check','check_summary'}
     if role_key=='steward':
         shared=[key for key in organization_keys if key in visible or any(w['key']==key for w in graph['wires'])]
         if shared:
@@ -177,7 +177,7 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
         for item in resident['duties']:
             name_duty(item)
             item['trigger'] = trigger_label(item['key'])
-            if item['key'] in {'recruit','route_review','quota','info_forward'}:
+            if item['key'] in {'recruit','route_review','info_forward'}:
                 from management_portal.hatg.catalog import instruction_catalog
 
                 catalog=instruction_catalog()
@@ -189,9 +189,8 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
     if not role_key and not duty:
         organization_duties = [
             {'key':'summary_registration','title':'成员做完一轮而没有登记工作摘要时，提醒该成员补登记',
-             'trigger':'事件／条件','members':['member_done','summary_check','check_summary']},
-            {'key':'role_intake_assurance','title':'门面开放期间 Router 或 Steward 关闭接单时，自动重新打开，保证门面请求始终有人承接',
-             'trigger':'事件／定时','members':['role_intake','watch_role_intake','role_availability','check_role_intake','recovery_timer','recheck_role_availability']},
+             'trigger':'成员完成业务输入','members':[]},
+
         ]
         from ..family.roles import organization_duties as installed_organization_duties
         installed={record['duty']['parameters']['family_task']:record for record in installed_organization_duties(body,parent)}
@@ -201,11 +200,9 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
                 item.update(title=record['title'],template_id=record['template_id'],
                             members=[keys[e['id']] for e in record['elements'] if e['id'] in keys])
             name_duty(item)
-            prefixes=('watch_member_done:',) if item['key']=='summary_registration' else ('watch_role_intake:',)
+            prefixes=('watch_member_done:',)
             item['members'] = [k for k in all_keys if k in item['members'] or k.startswith(prefixes)]
             for key in item['members']:
-                if key=='recovery_timer':
-                    continue  # one shared timer, also referenced by recovery
                 owners[key]='facade_resident'
                 for resident in residents.values():
                     resident['members'] = [m for m in resident['members'] if m != key]

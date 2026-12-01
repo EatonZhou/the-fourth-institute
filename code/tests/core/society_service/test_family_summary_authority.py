@@ -43,7 +43,7 @@ def maintenance(monkeypatch):
 
 
 def bind(m, **overrides):
-    values = dict(lineage=m.view, effect_id=EFFECT, instruction="GetFacadeSummaryInputs",
+    values = dict(lineage=m.view, effect_id=EFFECT, instruction="GetFacadeSummaryStatus",
                   arguments=m.args, context=m.context, lineage_id=LINEAGE, event=m.event)
     values.update(overrides)
     return _family_note_context(**values)
@@ -112,7 +112,7 @@ def test_summary_capability_does_not_bypass_other_authorization(maintenance, cha
         from management_portal.hatg.catalog import declaration
         from management_portal.hatg.contracts import InstructionError
         with pytest.raises(InstructionError, match='不接受参数'):
-            declaration('GetFacadeSummaryInputs').validate_arguments(m.args)
+            declaration('GetFacadeSummaryStatus').validate_arguments(m.args)
         return
     assert bind(m, **overrides).caller == EXTERNAL
 
@@ -162,7 +162,7 @@ def test_generated_script_dispatches_real_isa_once_without_lending_initiator_per
         facts = {
             "GetResidentSummaries": {"summaries": [{"missing_message_ids": [], "consolidation": {"due": True}}]},
             "ListResidentStates": {"states": [{"state": {"work_state": "idle", "queued_count": 0}}]},
-            "GetFacadeSummaryInputs": {"needs_update": True, "notification": notification},
+            "GetFacadeSummaryStatus": {"needs_update": True, "notification": notification},
         }
         return lineage_effect_script.CallResult(True, facts[request.instruction])
 

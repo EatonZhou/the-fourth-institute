@@ -556,7 +556,10 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         from .domain_ports import resident_terminal_port
 
         resident_terminal_port.bind(self._report_resident_terminal)
+        from .family import maintenance, maintenance_store
+
         def housekeeping() -> None:
+            get_lineage_data_store().database.write(maintenance_store.expire)
             event_projection.prune_execution_activity(
                 older_than_epoch=(
                     time.time()
@@ -569,6 +572,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                 older_than=delivered_before.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             )
             from .graph import paths as trigger_paths
+            get_lineage_data_store().family_relays.prune()
             trigger_paths.prune_finished(time_budget_seconds=2.0)
             from . import user_pending_questions
             # Once per store: a background thread of this service runs it to the end.
@@ -583,6 +587,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         from .resident_quota_intake import QuotaIntakeObserver
 
         self.coordinator = LineageCoordinator(
+            family_maintenance=maintenance.drain,
             observe_quota_intake=QuotaIntakeObserver(),
             resume_residents=lambda: _domain_module(
                 "resident"

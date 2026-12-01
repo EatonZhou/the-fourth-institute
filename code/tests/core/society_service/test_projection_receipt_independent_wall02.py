@@ -24,85 +24,35 @@ def test_projection_retry_and_a_concurrent_commit_publish_in_order_and_end_curre
 
     Publications of one Lineage are serialized; the last one carries the current state."""
 
+    from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
     before, request, _records = projection_fixture
-    original_projection = lineage_state._sync_lineage_resource_identity
-    notifications = []
-    monkeypatch.setattr(changes, "lineage_changed", lambda *args, **kwargs: notifications.append(kwargs))
+    original_sync = lineage_state._sync_lineage_resource_identity
+    paused, release = threading.Event(), threading.Event()
+    published = []
+    revision = before["revision"] + 1
 
-    def unavailable(_projection):
-        raise OSError("isolated initial projection failure")
-
-    monkeypatch.setattr(lineage_state, "_sync_lineage_resource_identity", unavailable)
-    initial = submit(request)
-    assert initial.error["code"] == "instruction.projection_pending"
-    committed_revision = initial.error["details"]["projection_failures"][0]["committed_revision"]
-    assert committed_revision == before["revision"] + 1
-    instruction_id = initial.error["details"]["instruction_id"]
-    initial_record = execution_record(instruction_id)
-    notifications_after_commit = len(notifications)
-    snapshot_read = threading.Event()
-    allow_old_publish = threading.Event()
-    newer_committed = threading.Event()
-    projections = []
-    original_publish = lineage_state._publish_lineage_resource_projection
-
-    def observe_publish(lineage_id, revision, **kwargs):
-        if revision is not None and revision > committed_revision:
-            newer_committed.set()
-        return original_publish(lineage_id, revision, **kwargs)
-
-    def delayed_projection(projection):
+    def publish(projection):
         assert not invariant_locks.lock_held()
-        if projection["revision"] == committed_revision:
-            snapshot_read.set()
-            assert allow_old_publish.wait(5), "fixture must release the delayed old projection"
-        original_projection(projection)
-        projections.append(copy.deepcopy(projection))
+        if projection["revision"] == revision:
+            paused.set()
+            assert release.wait(10)
+        original_sync(projection)
+        published.append(projection["revision"])
 
-    monkeypatch.setattr(lineage_state, "_sync_lineage_resource_identity", delayed_projection)
-    monkeypatch.setattr(lineage_state, "_publish_lineage_resource_projection", observe_publish)
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        recovery = executor.submit(submit, copy.deepcopy(request))
+    monkeypatch.setattr(lineage_state, "_sync_lineage_resource_identity", publish)
+    submit(request).raise_for_error()
+    worker = FamilyResourceProjectionWorker()
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        publication = executor.submit(worker.reconcile)
         try:
-            assert snapshot_read.wait(5), "retry must first read and authorize its old snapshot"
-            newer_request = {
-                **request,
-                "idempotency_key": "wall02-newer-commit-during-projection-recovery",
-                "description": "newer committed while projection retry waits",
-            }
-            normal_commit = executor.submit(submit, newer_request)
-            assert newer_committed.wait(5), "the domain commit must not wait for a slow external projection"
-            assert lineage_aggregate.read_lineage_state(before["lineage_id"])["revision"] == committed_revision + 1
-            assert projections == []
+            assert paused.wait(10)
+            submit({**request, "idempotency_key": "newer", "description": "newer"}).raise_for_error()
+            assert lineage_aggregate.read_lineage_state(before["lineage_id"])["revision"] == revision + 1
+            assert published == []
         finally:
-            allow_old_publish.set()
-        recovered = recovery.result(timeout=5)
-        assert recovered.status == "committed" and recovered.replayed, recovered
-        normal_commit.result(timeout=5).raise_for_error()
-        newer = lineage_aggregate.read_lineage_state(before["lineage_id"])
-
-    # The retry published the snapshot it read; the newer commit's publication
-    # waited for it and then published the newer state.
-    assert [projection["revision"] for projection in projections] == [committed_revision, newer["revision"]]
-    assert execution_record(instruction_id)["references"] == initial_record["references"]
-    assert submit(request).status == "committed"
-    current = lineage_aggregate.read_lineage_state(before["lineage_id"])
-    assert current["revision"] == newer["revision"]
-    assert current["description"] == newer["description"]
-    assert len(notifications) == notifications_after_commit + 1
-    receipt = execution_record(instruction_id)
-    assert receipt["status"] == "committed"
-    assert receipt.get("error") is None
-    observed = {
-        "original_committed_revision": committed_revision,
-        "current_domain_revision": current["revision"],
-        "published_projection_revisions": [projection["revision"] for projection in projections],
-        "last_projection_description": projections[-1]["description"],
-        "current_domain_description": current["description"],
-        "receipt_status": receipt["status"],
-        "receipt_error": receipt.get("error"),
-        "domain_or_notifications_repeated_by_retry": False,
-    }
-    record_property("projection_race_observation", json.dumps(observed, ensure_ascii=False))
-    assert projections[-1]["revision"] == current["revision"], json.dumps(observed, ensure_ascii=False)
-    assert projections[-1]["description"] == current["description"]
+            release.set()
+        assert publication.result(timeout=10) == 1
+    assert worker.reconcile() == 1
+    assert published == [revision, revision + 1]
+    assert submit(request).replayed
+    assert worker.reconcile() == 0

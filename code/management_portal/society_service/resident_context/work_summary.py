@@ -230,7 +230,7 @@ def update_facade_summary(actor: str, resident_id: str, summary: Any, source_ver
     if resident_id not in roles["facade"] or actor not in roles["steward"] or not family_facade.is_facade(facade):
         raise PermissionError("门面工作摘要只能由本 Family 的 Steward 写入")
     if not isinstance(source_versions, dict) or not source_versions:
-        raise ValueError("门面汇总必须保存 GetFacadeSummaryInputs 返回的 source_versions")
+        raise ValueError("门面汇总必须保存 GetFacadeSummaryStatus 返回的 source_versions")
     return resident_context().store.write_work_summary(
         resident_id, actor, validate_summary(summary), [], source_versions,
     )
@@ -319,7 +319,7 @@ def get_facade_summary_inputs(actor: str, resident_id: str, *, overview_only: bo
                 "notification": {
                     "message_id": message_id,
                     "content_parts": [{"type": "text", "text":
-                        f"门面 {resident_id} 有摘要维护待办。先用 GetFacadeSummaryInputs overview_only=true 查看；"
+                        f"门面 {resident_id} 有摘要维护待办。先用 GetFacadeSummaryStatus overview_only=true 查看；"
                         "对 consolidation_due 按需读取 GetResidentSummaries include_maintenance=true，"
                         "用 UpdateResidentSummaryConsolidation 归纳阶段与长期层，"
                         "在 consolidated_message_ids 中列出已纳入的 pending_message_ids，保留未决事项和项目记录入口。"

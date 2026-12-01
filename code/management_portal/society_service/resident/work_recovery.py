@@ -194,9 +194,9 @@ def _notify_steward_blocked(record: Mapping[str, Any], message_id: str, reason: 
         return
     if recovery_entry(record, message_id).get("owner_notified"):
         return
-    from ..family.owners import recipients
+    from ..family.owners import recovery_recipients
     message = resident_conversation_stream.get_repository().message(str(record["resident_id"]), message_id)
-    owners = recipients(record, message=message or {}, creator_only=True)
+    owners = recovery_recipients(record, message or {})
     if owners:
         lineage_human_notifications.create_notification(
             str(record["lineage_id"]), title=f"请恢复 Family 角色：{record.get('title') or record['resident_id']}",

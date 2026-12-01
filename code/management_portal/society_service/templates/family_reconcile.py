@@ -6,8 +6,8 @@ import secrets
 from typing import Mapping
 
 from management_common.actor_identity import canonical_actor_id
-from ..family import familize as facts, recovery_effects as family_recovery_effects, review_duty as family_review_duty, review_effects as family_review_effects, role_composition as family_role_composition, tasks as family_tasks; from .. import personal_assistant
-from ..family.definition import FAMILY_MEMBER_SIGNALS, FAMILY_ROUTER_SCRIPT, FAMILY_ROUTE_RELAY_SCRIPT, FAMILY_SUMMARY_CHECK_SCRIPT, FAMILY_SUMMARY_ROLLUP_SCRIPT, FAMILY_ROLE_AVAILABILITY_SCRIPT, FAMILY_QUEUE_NOTICE_SCRIPT, has_independent_review
+from ..family import familize as facts, review_duty as family_review_duty, role_composition as family_role_composition, tasks as family_tasks; from .. import personal_assistant
+from ..family.definition import FAMILY_ROUTER_SCRIPT, FAMILY_ROUTE_RELAY_SCRIPT
 from .registry import TemplateError
 
 
@@ -46,8 +46,6 @@ RESIDENT_ROLES = [
 
 
 def values(values: Mapping) -> dict:
-    # Older persisted recipes include these two retired Family parameters.
-    values = {k: v for k, v in values.items() if k not in {"auto_migrate", "auto_migrate_priority"}}
     unknown = set(values) - {"goal", "route_threshold", "review_interval_seconds"}
     if unknown:
         raise TemplateError("未知 Family 参数：" + "、".join(sorted(unknown)))
@@ -105,17 +103,32 @@ def install_review(body, steward, actor, template):
 
 
 def reconcile_in_body(body: dict, block: dict, actor: str, *, installing=False) -> None:
-    if block['family'].get('role_bindings') or block['family'].get('duty_bindings'):
-        family_role_composition.reconcile(body, block, actor, _reconcile_legacy_in_body, installing=installing)
-    else:
-        _reconcile_legacy_in_body(body, block, actor)
+    family = block["family"]
+    if not family.get("role_bindings"):
+        old_timer = next((e["id"] for e in block["elements"] if e.get("key") == "periodic_review"), None)
+        if old_timer:
+            interval = next((c["config"].get("interval_seconds") for c in body["program"]["components"]
+                             if c["id"] == old_timer), None)
+            if interval:
+                family["review_interval_seconds"] = interval
+    previous_tasks = family_tasks.configured(body, block)
+    family_review_duty.adopt(body, block)
+    with family_role_composition.bound_duties(body, block, installing=installing):
+        _reconcile_family_program(body, block, actor)
+    current = family_tasks.configured(body, block)
+    overrides = {key: value for key, value in previous_tasks.items() if key in current
+                 and family_tasks.saved_fields(value) != family_tasks.saved_fields(current[key])}
+    if overrides:
+        route_id = next(e["id"] for e in family_tasks.task_elements(body, block) if e.get("key") == "route")
+        route = next(w for w in body["program"]["wires"] if w["id"] == route_id)
+        args = route["config"]["invoke_profiles"]["effect"]["arguments"]
+        args.setdefault("family_tasks", {"value": {}})["value"].update(overrides)
 
 
-def _reconcile_legacy_in_body(body: dict, block: dict, actor: str) -> None:
+def _reconcile_family_program(body: dict, block: dict, actor: str) -> None:
     """Reconcile generated components and wires by local key; preserve their IDs."""
     family = block["family"]
     personal = bool(family.get("personal_ama_id"))
-    members, facade, steward, router = (family[k] for k in ("members", "facade", "steward", "router"))
     elements = block.setdefault("elements", [])
     previous = {e.get("key"): e for e in elements if facts.is_generated(e)}
     generated = []
@@ -145,7 +158,7 @@ def _reconcile_legacy_in_body(body: dict, block: dict, actor: str) -> None:
             saved = next((p.get("arguments", {}).get("family_tasks", {}).get("value", {})
                           for p in old_profiles.values() if "family_tasks" in p.get("arguments", {})), {})
             for trigger, task in tasks.items():
-                task.update(family_tasks.saved_fields(trigger, saved.get(trigger, {})))
+                task.update(family_tasks.saved_fields(saved.get(trigger, {})))
             profile = next(iter(fields["config"]["invoke_profiles"].values()))
             profile.setdefault("arguments", {})["family_tasks"] = {"value": tasks}
         item.update(fields)
@@ -166,133 +179,21 @@ def _reconcile_legacy_in_body(body: dict, block: dict, actor: str) -> None:
     block["elements"] = [e for e in elements if not facts.is_generated(e)] + generated
 
 
-def declare_family_program(body, block, output):
+def declare_family_program(body, block, put):
     """Declare builtin recipe data. Ordinary runtime assembly consumes the templates."""
     family = block['family']
     personal = bool(family.get('personal_ama_id'))
-    members, facade, steward, router = (family[k] for k in ('members', 'facade', 'steward', 'router'))
-    ids = {}
+    facade, steward, router = (family[k] for k in ('facade', 'steward', 'router'))
 
-    def put(key, kind, **fields):
-        identity = output(key, kind, **fields)
-        ids[key] = identity
-        return identity
-
-    def notify(key, source):
-        effect = put(key + "_task", "effect", title="派发 Family 工作", config={"script":
-            FAMILY_QUEUE_NOTICE_SCRIPT,
-            "endpoints": []})
-        put(key, "route", source=source, target=effect, config={
-            "invoke_profiles": {"effect": {"arguments": {"facade": {"value": facade},
-                "steward": {"value": steward}}}}, "unavailable_policy": "latest"})
-
-    for key, title, config in FAMILY_MEMBER_SIGNALS:
-        # An empty Family has no business-member subject. Reconciliation deletes
-        # these signals until a member joins, including graphs from older versions.
-        if not members:
-            continue
-        source = put(key, "event_source", title=title, config=config)
-        for member in members:
-            put(f"watch_{key}:{member}", "watch", source=source, target=member, config={})
-        notify("notify_" + key, source)
-    if members or has_independent_review(family):
-        done = put("member_done", "event_source", title="工作摘要覆盖检查", config={"event_type": "resident.work_finished"})
-        for member in members:
-            put(f"watch_member_done:{member}", "watch", source=done, target=member, config={})
-        check = put("summary_check", "effect", title="检查本轮摘要", config={"script": FAMILY_SUMMARY_CHECK_SCRIPT, "endpoints": []})
-        put("check_summary", "route", source=done, target=check, config={"invoke_profiles": {"effect": {
-            "arguments": {"facade": {"value": facade}, "steward": {"value": steward}}}}})
-    summary_timer = put("memory_timer" if personal else "summary_timer", "event_source", title="每小时检查摘要维护", config={
-        "event_type": "time.reached", "schedule_mode": "recurring", "recurrence_kind": "interval",
-        "interval_seconds": 3600, "misfire_policy": "coalesce_latest", "overlap_policy": "drop"})
-    rollup = put("memory_rollup" if personal else "summary_rollup", "effect", title="按需归纳工作摘要", config={"script": FAMILY_SUMMARY_ROLLUP_SCRIPT, "endpoints": []})
-    put("request_memory" if personal else "request_summary", "route", source=summary_timer, target=rollup, config={"invoke_profiles": {"effect": {
-        "arguments": {"facade": {"value": facade}, "steward": {"value": steward}}}}})
-    if personal or not has_independent_review(family):
-        review = put("periodic_review", "event_source", title="周期回顾", config={
-            "event_type": "time.reached", "schedule_mode": "recurring", "recurrence_kind": "interval",
-            "interval_seconds": max(86400, family["review_interval_seconds"]) if personal else family["review_interval_seconds"],
-            "misfire_policy": "coalesce_latest", "overlap_policy": "drop"})
-        if personal:
-            review_args = {"lineage_id": body["lineage_id"], "steward": steward, "facade": facade,
-                           "activity_key": "family_activity_" + facade, "review_key": "family_review_" + facade}
-            activity = put("personal_activity", "event_source", title="个人对话活动", config={"event_type": "resident.message_received"})
-            for member in [facade, *members]:
-                put("watch_personal_activity:" + member, "watch", source=activity, target=member, config={})
-            for key, source, script in (("record_personal_activity", activity, personal_assistant.ACTIVITY_SCRIPT),
-                                        ("review_personal_activity", review, personal_assistant.REVIEW_SCRIPT)):
-                check = put(key, "effect", title="个人助手活动回顾", config={"script": script, "endpoints": []})
-                put("invoke_" + key, "route", source=source, target=check, config={"invoke_profiles": {"effect": {
-                    "arguments": {k: {"value": v} for k, v in review_args.items()}}}})
-        else:
-            review_args = family_review_effects.bindings(body["lineage_id"], block["id"], family)
-            gated = put("notify_periodic_review_task", "effect", title="按业务活动检查组织回顾", config={
-                "script": family_review_effects.NOTICE,
-                "endpoints": []})
-            put("notify_periodic_review", "route", source=review, target=gated, config={
-                "invoke_profiles": {"effect": {"arguments": review_args}}, "unavailable_policy": "latest"})
-            if members:
-                activity = put("review_activity", "effect", title="记录已完成业务活动", config={
-                    "script": family_review_effects.RECORD_ACTIVITY,
-                    "endpoints": []})
-                put("record_review_activity", "route", source=ids["member_done"], target=activity, config={
-                    "invoke_profiles": {"effect": {"arguments": review_args}}})
     inbox = put("facade_inbox", "event_source", title="门面收到消息", config={"event_type": "resident.message_received"})
     put("watch_facade", "watch", source=inbox, target=facade, config={})
     effect = put("router", "effect", title="Family Router", config={"script": FAMILY_ROUTER_SCRIPT, "endpoints": []})
     relay = put("route_relay", "effect", title="转交所选成员", config={"script": FAMILY_ROUTE_RELAY_SCRIPT, "endpoints": []})
-    arguments = {"members": members, "router": router, "steward": steward, "lineage_id": body.get("lineage_id") or body.get("id"),
-                 "corrections_key": "family_corrections_" + facade,
-                 "family": family["title"], "goal": family["goal"],
-                 "preferences_key": personal_assistant.preferences_key(facade) if personal else "",
-                 }
+    arguments = {"router": router, "steward": steward}
     put("route", "route", source=inbox, target=effect, config={"parallel": True, "invoke_profiles": {"effect": {
         "arguments": {key: {"value": value} for key, value in arguments.items()}}}})
     # Each Router choice is a request of its own: one still waiting to be relayed
     # must not make the wire drop the next one.
     put("relay", "route", source=router, target=relay, config={"parallel": True, "invoke_profiles": {"effect": {"arguments": {
-        "prompt": {"value": ""}, "members": {"value": members}, "steward": {"value": steward},
+        "steward": {"value": steward},
         "threshold": {"value": family["route_threshold"]}}}}})
-    recovery = put("recovery_check", "effect", title="核验 Family 故障恢复", config={
-        "script": family_recovery_effects.RECOVERY, "endpoints": []})
-
-    def recovery_route(key, source):
-        arguments = family_recovery_effects.bindings(body.get("lineage_id") or body.get("id"), block["id"], family)
-        put(key, "route", source=source, target=recovery,
-            config={"invoke_profiles": {"effect": {"arguments": arguments}}})
-
-    failed = put("member_failed", "event_source", title="成员或 steward 工作失败", config={"event_type": "resident.work_failed"})
-    for member in [*members, router, steward]:
-        put(f"watch_member_failed:{member}", "watch", source=failed, target=member, config={})
-    recovery_route("notify_member_failed", failed)
-    arrived = put("recovery_arrival", "event_source", title="成员收到消息后检查接单阻塞", config={"event_type": "resident.message_received"})
-    for member in [*members, router, steward]:
-        put(f"watch_recovery_arrival:{member}", "watch", source=arrived, target=member, config={})
-    recovery_route("check_intake_blocked", arrived)
-    # A distinct source avoids suppressing a completion as caused by its own failure source.
-    recovered = put("recovery_finished", "event_source", title="恢复完成后核验", config={"event_type": "resident.work_finished"})
-    for member in [*members, router, steward]:
-        put(f"watch_recovery_finished:{member}", "watch", source=recovered, target=member, config={})
-    recovery_route("verify_recovery", recovered)
-    for key, target, event_type in (("router_failed", effect, "effect.failed"), ("relay_failed", relay, "effect.failed"),
-                                   ("route_failed", ids["route"], "event.delivery_failed"),
-                                   ("delivery_failed", ids["relay"], "event.delivery_failed")):
-        source = put(key, "event_source", title="Family 触发失败", config={"event_type": event_type})
-        put("watch_" + key, "watch", source=source, target=target, config={})
-        recovery_route("recover_" + key, source)
-    # A fallback only: arrival, failure and intake Events detect promptly, so
-    # five minutes bounds the delay without a Trigger Path every minute.
-    timer = put("recovery_timer", "event_source", title="待恢复任务复查", config={
-        "event_type": "time.reached", "schedule_mode": "recurring", "recurrence_kind": "interval",
-        "interval_seconds": 300, "misfire_policy": "coalesce_latest", "overlap_policy": "drop"})
-    recovery_route("recheck_recovery", timer)
-    availability = put("role_availability", "effect", title="保障 Router／Steward 可接单", config={
-        "script": FAMILY_ROLE_AVAILABILITY_SCRIPT,
-        "endpoints": []})
-    intake = put("role_intake", "event_source", title="Router／Steward 接单状态变化", config={
-        "event_type": "resident.state_changed", "state_domain": "intake"})
-    for member in (router, steward):
-        put(f"watch_role_intake:{member}", "watch", source=intake, target=member, config={})
-    for key, source in (("check_role_intake", intake), ("recheck_role_availability", timer)):
-        put(key, "route", source=source, target=availability, config={"invoke_profiles": {"effect": {"arguments": {
-            "facade": {"value": facade}, "roles": {"value": [router, steward]}}}}})

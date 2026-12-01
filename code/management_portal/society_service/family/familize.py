@@ -79,12 +79,6 @@ def facade_for_internal_note(
     return ""
 
 
-# The Family's own State Cells: the routing guide the steward writes, the
-# reassignment corrections the platform appends, and the record of what the
-# Router Resident has been told (decision_44cf587c1721).
-FAMILY_STATE_PREFIXES = ("family_corrections_", "family_preferences_", "family_activity_", "family_review_")
-
-
 def facade_for_family_state(lineage: Mapping[str, Any], component_id: str, key: str) -> str:
     """The facade a Family component's read or write of its own State Cells is made as.
 
@@ -96,7 +90,9 @@ def facade_for_family_state(lineage: Mapping[str, Any], component_id: str, key: 
 
     block = component_family(lineage, component_id)
     facade = role_of(block, "facade") if block else ""
-    return facade if facade and key in {prefix + facade for prefix in FAMILY_STATE_PREFIXES} else ""
+    return facade if facade and key in {
+        f"family.{block['id']}.{name}" for name in ("corrections", "preferences", "personal_activity", "personal_review")
+    } else ""
 
 
 def component_family(lineage: Mapping[str, Any], component_id: str) -> dict[str, Any] | None:

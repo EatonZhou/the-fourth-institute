@@ -3,12 +3,13 @@
 :module: spec.design-governance
 :importance: P2
 """
+from management_portal.society_service import relay_domain
 from unittest.mock import MagicMock
 
 import pytest
 
 from management_portal.hatg.catalog import declaration
-from management_portal.society_service.family import facade as family_facade, quota as family_quota; from management_portal.society_service import transport
+from management_portal.society_service.family import facade as family_facade, role_intake as family_quota; from management_portal.society_service import transport
 from management_portal.society_service.errors import SocietyServiceBusy, SocietyServiceUnavailable
 from tests.support.family_quota_test_support import quota_family, owners, team, ACTOR, _account, _record  # noqa: F401
 from tests.support.rpc_test_support import socket_rpc_authenticator
@@ -18,19 +19,6 @@ def test_required_shared_state_accepts_empty_json_string():
     """共享状态必填值接受空 JSON 字符串"""
     declaration("UpdateSharedState").validate_arguments({"lineage_id": "lineage_123456789012", "key": "x", "value": ""})
     declaration("UpdateSharedState").validate_arguments({"lineage_id": "lineage_123456789012", "key": "x", "expected_value": "", "value": "next"})
-
-
-@pytest.mark.parametrize("flag", ["quota_reviewed", "scope_reviewed"])
-def test_review_with_reason_requires_this_familys_steward(quota_family, flag):
-    """Family 审查即使提供理由仍要求本组 steward 身份"""
-    f = quota_family
-    if flag == "scope_reviewed":
-        f.accounts[0] = _account("one", 90)
-    family_quota.relay_message(f.facade, f.message, f.member, ACTOR,
-                              scope_gap="数据库" if flag == "scope_reviewed" else "")
-    with pytest.raises(PermissionError, match="steward"):
-        family_quota.relay_message(f.facade, f.message, f.member, ACTOR,
-                                  reason="给出理由仍不能代替 steward", **{flag: True})
 
 
 @pytest.mark.parametrize("stage,error", [("connect", TimeoutError("full backlog")),
@@ -71,7 +59,7 @@ def test_withdrawal_during_delivery_keeps_request_cancelled(quota_family, monkey
 
     monkeypatch.setattr(outward_messages, "deliver_to_resident", withdraw_then_deliver)
     with pytest.raises(PermissionError, match="来源已撤回"):
-        family_quota.relay_message(f.facade, f.message, f.member, ACTOR)
+        relay_domain.relay_message(f.facade, f.message, f.member, ACTOR)
     assert f.message not in family_facade.relay_links(_record(f.facade))
     repo = resident_conversation_stream.get_repository()
     assert repo.input_state(f.facade, f.message)["state"] == "cancelled"
@@ -79,28 +67,3 @@ def test_withdrawal_during_delivery_keeps_request_cancelled(quota_family, monkey
     assert repo.message(f.member, delivered) is None
     with pytest.raises(KeyError):
         repo.input_state(f.member, delivered)
-
-
-def test_scope_notice_retries_after_external_failure_without_open_transaction(quota_family, monkeypatch):
-    """范围通知在事务外发送且失败后使用同一消息重试
-
-    :module: platform.core"""
-    f = quota_family
-    f.accounts[0] = _account("one", 90)
-    notify = family_facade.tell_steward
-    attempts = []
-
-    def interrupted(**kwargs):
-        connection = family_quota.get_lineage_data_store().database._current_connection()
-        assert connection is None or not connection.in_transaction
-        attempts.append(kwargs["message_id"])
-        if len(attempts) == 1:
-            raise OSError("notice service interrupted")
-        return notify(**kwargs)
-
-    monkeypatch.setattr(family_facade, "tell_steward", interrupted)
-    with pytest.raises(OSError, match="interrupted"):
-        family_quota.relay_message(f.facade, f.message, f.member, ACTOR, scope_gap="数据库")
-    result = family_quota.relay_message(f.facade, f.message, f.member, ACTOR, scope_gap="数据库")
-    assert result["status"] == "waiting_for_steward"
-    assert attempts == [result["steward_message_id"], result["steward_message_id"]]

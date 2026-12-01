@@ -95,13 +95,6 @@ def test_isa_rejects_non_boolean_values(real_family, monkeypatch, value):
     assert result.status == 'failed' and 'continue_previous' in result.error['message']
 
 
-def test_old_default_migrates_but_custom_route_guide_and_prompt_survive():
-    assert family_tasks.saved_fields("route", {"guide": family_tasks._PRE_CONTINUATION_ROUTE_GUIDE}) == {}
-    assert family_tasks.saved_fields("route", {"guide": family_tasks._PRE_ON_DEMAND_ROUTE_GUIDE}) == {}
-    custom = {"guide": "用户定制", "prompt": "自定义任务 ${facts}"}
-    assert family_tasks.saved_fields("route", custom) == custom
-
-
 def test_custom_and_already_running_router_follow_versioned_guide(monkeypatch, tmp_path):
     from management_portal.society_service.resident import record_domain as resident_record_domain
     record = {"family": {"role": "router"}, "lineage_id": "lineage_test"}

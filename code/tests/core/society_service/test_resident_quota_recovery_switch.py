@@ -11,7 +11,7 @@ from tests.support.resident_quota_recovery_switch_test_support import exhausted
 from types import SimpleNamespace
 
 
-from management_portal.society_service.family import quota as family_quota; from management_portal.society_service.resident import record_domain as records, restart_domain as restart, work_recovery as recovery
+from management_portal.society_service.family import role_intake as family_quota; from management_portal.society_service.resident import record_domain as records, restart_domain as restart, work_recovery as recovery
 from management_portal.society_service.domain_ports import execution_port
 from tests.support.cross_owner_storage_test_support import ACTOR
 from tests.support.resident_mailbox_requeue_test_support import _record

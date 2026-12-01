@@ -170,6 +170,10 @@ def test_lineage_page_delete_uses_resident_aggregate_delete(
     ]
     _write_resident_facts(records)
 
+    relay_store = resident_catalog.get_catalog().state_store.family_relays
+    relay_store.register_continue(LINEAGE_ID, ROOT_ID, "queued")
+    relay_store.register_continue(LINEAGE_ID, PEER_ID, "pending")
+
     from management_portal.execution.agent_data.data_store import get_agent_data_store
     agents = {record["resident_id"]: get_agent_data_store().agent(record["resident_id"]) for record in records}
 
@@ -181,6 +185,8 @@ def test_lineage_page_delete_uses_resident_aggregate_delete(
         with changes.collect_changes() as recorded_changes:
             result = lineage_lifecycle.delete_lineage(LINEAGE_ID, "sample_admin")
 
+    assert not relay_store.get(LINEAGE_ID, ROOT_ID)
+    assert not relay_store.get(LINEAGE_ID, PEER_ID)
     assert resident_lineage.all() == []
     assert result["deleted_resident_ids"] == [ROOT_ID, PEER_ID]
     assert folder.exists(), "Filesystem cleanup follows the identity commit"
@@ -283,7 +289,14 @@ def test_nonleader_resident_delete_removes_its_lineage_projection(
     lineage_lifecycle.update_lineage_metadata(LINEAGE_ID, {
         "expected_revision": before["revision"],
     }, "sample_admin")
+    relays = resident_catalog.get_catalog().state_store.family_relays
+    relays.register_continue(LINEAGE_ID, PEER_ID, "continue")
+    with relays.transaction(LINEAGE_ID, ROOT_ID) as ledger:
+        ledger["links"] = {"abandoned": {"resident_id": PEER_ID, "message_id": "m"}}
+        ledger["continuations"] = {"unrelated": {"previous_round": None}}
     result = _delete_member(PEER_ID, actor)
+    assert not relays.get(LINEAGE_ID, PEER_ID)
+    assert relays.get(LINEAGE_ID, ROOT_ID) == {"continuations": {"unrelated": {"previous_round": None}}}
 
     lineage = lineage_aggregate.read_lineage(LINEAGE_ID, actor="sample_admin")
     assert [node["id"] for node in lineage["nodes"]] == [ROOT_ID]

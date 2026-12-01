@@ -92,66 +92,31 @@ def execution_record(instruction_id):
     return routing.kernel_for("lineage", required=True).store.get(instruction_id)
 
 
+from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
+from tests.support.hatg_projection_receipts_test_support import synchronous_projection_receipts  # noqa: F401
+
+
 def test_a_commit_covered_by_a_newer_publication_does_not_publish_again(fence_fixture, monkeypatch):
     """已被更新发布覆盖的提交不再重复发布
 
     验证一次提交的发布开始前更新的提交已经发布了当前状态时，这次提交不再发布，也不报告投影待确认。
     """
     before, request, _service, _mutations, notifications = fence_fixture
-    original_publish = lineage_state._publish_lineage_resource_projection
-    original_sync = lineage_state._sync_lineage_resource_identity
-    old_committed = threading.Event()
-    release_old = threading.Event()
+    submit(request).raise_for_error()
+    submit({**request, "idempotency_key": "newer", "changes": {"description": "newer"}}).raise_for_error()
     projected = []
-    original_revision = before["revision"] + 1
-    notification_count = len(notifications)
-
-    def pause_normal(lineage_id, revision, **kwargs):
-        assert not invariant_locks.lock_held()
-        if revision == original_revision:
-            old_committed.set()
-            assert release_old.wait(5)
-        return original_publish(lineage_id, revision, **kwargs)
-
-    def observe_sync(projection):
-        original_sync(projection)
-        projected.append(projection["revision"])
-
-    monkeypatch.setattr(lineage_state, "_publish_lineage_resource_projection", pause_normal)
-    monkeypatch.setattr(lineage_state, "_sync_lineage_resource_identity", observe_sync)
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        first = executor.submit(submit, copy.deepcopy(request))
-        try:
-            if not old_committed.wait(5):
-                first.result(timeout=5)
-                pytest.fail("original projection never reached publication")
-            current = lineage_aggregate.read_lineage_state(before["lineage_id"])
-            assert current["revision"] == original_revision
-            next_request = {
-                **request,
-                "idempotency_key": "fence-newer",
-                "changes": {"description": "newer committed description"},
-            }
-            assert submit(next_request).status == "committed"
-            newer = lineage_aggregate.read_lineage_state(before["lineage_id"])
-            assert projected == [newer["revision"]]
-        finally:
-            release_old.set()
-        covered = first.result(timeout=5)
-    # The newer commit's publication carried the newer state; the older
-    # commit's own publication found it covered and published nothing.
-    assert covered.status == "committed", covered
-    assert projected == [newer["revision"]]
-    replay = submit(request)
-    assert replay.status == "committed" and replay.replayed
-    assert projected == [newer["revision"]]
-    assert lineage_aggregate.read_lineage_state(before["lineage_id"])["revision"] == newer["revision"]
-    assert len(notifications) == notification_count + 2
+    monkeypatch.setattr(lineage_state, "_sync_lineage_resource_identity",
+                        lambda projection: projected.append(projection["revision"]))
+    worker = FamilyResourceProjectionWorker()
+    assert worker.reconcile() == 1
+    assert submit(request).replayed
+    assert worker.reconcile() == 0
+    assert projected == [before["revision"] + 2]
 
 
 @pytest.mark.parametrize("change_phase", ["before_sync", "after_sync"])
 def test_recovery_publishes_the_committed_revision_outside_the_lock_once(
-    fence_fixture, monkeypatch, change_phase,
+    fence_fixture, monkeypatch, change_phase, synchronous_projection_receipts,
 ):
     """投影恢复在锁外只发布一次已提交修订，重放不再发布"""
     before, request, service, mutations, notifications = fence_fixture
@@ -211,6 +176,7 @@ def test_canonical_title_update_reaches_resources_and_replay_is_silent(fence_fix
     lineage_id = before["lineage_id"]
     request["changes"] = {"title": "New canonical title"}
     submit(request).raise_for_error()
+    assert FamilyResourceProjectionWorker().reconcile() == 1
     canonical = lineage_aggregate.read_lineage_state(lineage_id)
     assert canonical["revision"] == before["revision"] + 1
     assert canonical["title"] == "New canonical title"
@@ -234,24 +200,7 @@ def test_lineage_publications_keep_current_metadata(fence_fixture, monkeypatch):
 
     # A Lineage title change reaches ResourceService even when a later
     # commit's publication runs before the change's own publication.
-    original_publish = lineage_state._publish_lineage_resource_projection
-    title_change_committed, release = threading.Event(), threading.Event()
-    title_revision = lineage_aggregate.read_lineage_state(lineage_id)["revision"] + 1
-
-    def hold_title_change(target, revision, **kwargs):
-        if revision == title_revision:
-            title_change_committed.set()
-            assert release.wait(5)
-        return original_publish(target, revision, **kwargs)
-
-    monkeypatch.setattr(lineage_state, "_publish_lineage_resource_projection", hold_title_change)
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        change = executor.submit(submit, {**request, "idempotency_key": "title", "changes": {"title": "Later published title"}})
-        try:
-            assert title_change_committed.wait(5)
-            submit({**request, "idempotency_key": "later", "changes": {"description": "later"}}).raise_for_error()
-            assert title() == "Later published title"
-        finally:
-            release.set()
-        change.result(timeout=5).raise_for_error()
+    submit({**request, "idempotency_key": "title", "changes": {"title": "Later published title"}}).raise_for_error()
+    submit({**request, "idempotency_key": "later", "changes": {"description": "later"}}).raise_for_error()
+    assert FamilyResourceProjectionWorker().reconcile() == 1
     assert title() == "Later published title"

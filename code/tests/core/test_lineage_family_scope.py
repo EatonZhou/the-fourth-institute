@@ -76,7 +76,7 @@ def test_create_lineage_familize_option(lineage, charters, enabled):
     view = graph(created['lineage_id'])
     if enabled:
         family = scoped(created['lineage_id'])
-        assert family['id'] == made['family_id']
+        assert family['id'] == made['function_block_id']
         assert family['family']['goal'] == '共同目标'
         assert len(view['nodes']) == 3
     else:

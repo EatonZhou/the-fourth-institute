@@ -425,6 +425,8 @@ class ResidentRecords:
                     'WHERE resident_id=%s',
                     (record['deleted_at'], record.get('deleted_by') or None, record.get('project_id') or None, rid),
                 )
+                from ..family import relay_storage
+                relay_storage.purge_resident(connection, rid)
                 connection.execute('DELETE FROM resident_workspace_bindings WHERE resident_id=%s', (rid,))
                 connection.execute('DELETE FROM resident_workspace_transfers WHERE resident_id=%s', (rid,))
             return list(dict.fromkeys(workspace_paths))

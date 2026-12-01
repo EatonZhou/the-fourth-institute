@@ -17,7 +17,7 @@ def templates():
 
 def current(lid, fid):
     body = graph(lid)
-    return body, next(b for b in body['function_blocks'] if b['id'] == fid)
+    return body, next(b for b in body['function_blocks'] if fid in {b['id'], b.get('family', {}).get('resource_id')})
 
 
 def test_roles_are_real_single_resident_compositions_and_shared_delivery_is_singular(lineage, charters):
@@ -29,6 +29,8 @@ def test_roles_are_real_single_resident_compositions_and_shared_delivery_is_sing
         assert source['body']['memories'][0]['level'] == 'session'
     f = ok('Familize', {'lineage_id': lineage, 'resident_ids': [resident(lineage, 'Member')]})
     body, parent = current(lineage, f['family_id'])
+    assert f['family_id'] == parent['family']['resource_id']
+    assert f['function_block_id'] == parent['id']
     roles = family_roles.role_blocks(body, parent)
     assert {r['role']['key'] for r in roles} == {'router', 'steward'}
     for role in roles:
@@ -41,6 +43,7 @@ def test_roles_are_real_single_resident_compositions_and_shared_delivery_is_sing
     assert next(e for e in family_elements(body, parent) if e.get('key') == 'relay')['kind'] == 'wire'
     configured = family_tasks.configured(body, parent)
     assert {'route', 'recruit', 'route_review', 'review', 'recovery'} <= configured.keys()
+    assert 'quota' not in configured and 'progress' not in configured
     assert 'GetRelayContext' in configured['route']['guide']
     assert not any('family_tasks' in p.get('arguments', {}) for w in body['program']['wires'] for p in w.get('config', {}).get('invoke_profiles', {}).values())
     assert run('DeleteFunctionBlock', {'lineage_id': lineage, 'function_block_id': roles[0]['id']}).error

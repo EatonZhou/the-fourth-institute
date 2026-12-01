@@ -90,7 +90,7 @@ def binding() -> OwnerBinding:
         streams=_streams(),
         record_scope=record_scope,
         recover_projections=recover_projections,
-        recover_interrupted={"RelayMessage": recover_relay},
+        recover_interrupted={"RelayMessage": recover_relay, "RelayRequest": recover_relay},
         authorization_arguments=authorization_arguments,
     )
 

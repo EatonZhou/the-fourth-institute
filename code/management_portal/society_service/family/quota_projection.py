@@ -3,7 +3,7 @@
 Only durable relays, admission reviews and accepted role tasks identify owners.
 Reading never chooses a member, captures routing preferences or starts work.
 """
-from . import facade as family_facade, quota as family_quota, task_receipts as family_task_receipts; from ..resident import access as resident_access, conversation_stream as resident_conversation_stream, execution_gate as resident_execution_gate, mailbox as resident_mailbox, record_domain as resident_record_domain, catalog as resident_catalog
+from . import facade as family_facade, role_intake, task_receipts as family_task_receipts; from ..resident import access as resident_access, conversation_stream as resident_conversation_stream, execution_gate as resident_execution_gate, mailbox as resident_mailbox, record_domain as resident_record_domain, catalog as resident_catalog
 
 
 def _unfinished(state):
@@ -104,9 +104,9 @@ def quota_switch(record, actor):
     targets = []
     for rid, target in visible.items():
         gate = snapshots[rid]['state']['execution_gate']
-        if gate.get('state') != 'closed' or gate.get('reason') not in family_quota.QUOTA_REASONS:
+        if gate.get('state') != 'closed' or gate.get('reason') not in role_intake.QUOTA_REASONS:
             continue
-        value = family_quota.quota_switch_state(target, execution_gate=gate)
+        value = role_intake.quota_switch_state(target, execution_gate=gate)
         role = (target.get('family') or {}).get('role') or 'member'
         targets.append({**value, "target_resident_id": rid,
                         "target_title": target.get('title') or rid, "target_role": role,

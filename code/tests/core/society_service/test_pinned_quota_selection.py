@@ -47,13 +47,13 @@ def test_scope_and_evidence_are_required():
 
 
 def test_fixed_switch_does_not_use_site_priority(monkeypatch):
-    from management_portal.society_service.family.quota import auto_migration_priority
+    from management_portal.society_service.family.role_intake import auto_migration_priority
     assert auto_migration_priority({"execution_settings": {
         "auto_switch_on_quota": True, "account_selection": "fixed", "quota_switch_strategy":"same_provider_model"}}) == []
 
 
 def test_legacy_fixed_true_has_no_emergency_order(monkeypatch):
-    from management_portal.society_service.family import quota as family_quota; from management_portal.society_service.resident import default_backend as resident_default_backend
+    from management_portal.society_service.family import role_intake as family_quota; from management_portal.society_service.resident import default_backend as resident_default_backend
     monkeypatch.setattr(resident_default_backend,'selection_priority',lambda record:['legacy-site-order'])
     for strategy in ({},{'quota_switch_strategy':'legacy'}):
         record={'execution_settings':{'auto_switch_on_quota':True,'account_selection':'fixed',**strategy}}

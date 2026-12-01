@@ -60,7 +60,7 @@ def test_rollup_delivers_the_read_owners_message_without_rendering_a_second_one(
     notification = {"message_id": ROLLUP, "content_parts": [{"type": "text", "text": "本次摘要材料"}]}
     results = {
         "ListResidentStates": {"states": [{"state": {"work_state": "idle", "queued_count": 0}}]},
-        "GetFacadeSummaryInputs": {"needs_update": True, "notification": notification},
+        "GetFacadeSummaryStatus": {"needs_update": True, "notification": notification},
         "DeliverMessage": {"message_id": ROLLUP},
     }
     outcome, calls = run(family_definition.FAMILY_SUMMARY_ROLLUP_SCRIPT, results)
@@ -103,9 +103,9 @@ def test_open_target_continues_relay_and_closed_target_triggers_arrangement():
     packet = {"message": {"data": {"target": MEMBER, "confidence": 90, "scope": "in",
                                     "continue_previous": True}}}
     script = family_definition.FAMILY_ROUTE_RELAY_SCRIPT
-    for status, wanted in (("ready", "RelayMessage"), ("unavailable", "DeliverMessage")):
+    for status, wanted in (("ready", "RelayRequest"), ("unavailable", "DeliverMessage")):
         results = {"CheckRelayTarget": {"status": status, "remaining_percent": 3},
-                   "RelayMessage": {"status": "relayed"}, "DeliverMessage": {"message_id": ROLLUP}}
+                   "RelayRequest": {"status": "relayed"}, "DeliverMessage": {"message_id": ROLLUP}}
         output, calls = run(script, results, event=event, packet=packet)
         assert calls[0] == ("CheckRelayTarget", {"resident_id": FACADE, "member_id": MEMBER})
         assert [name for name, _ in calls] == ["CheckRelayTarget", wanted]
@@ -115,68 +115,6 @@ def test_open_target_continues_relay_and_closed_target_triggers_arrangement():
         else:
             assert output["state"] == "waiting_for_steward"
             assert calls[1][1]["resident_id"] == STEWARD
-
-
-def test_only_a_complete_stock_guide_is_adopted():
-    old = family_tasks.TASKS["queue"][3].replace("RelayMessage(", "RelayFamilyMessage(")
-    assert family_tasks.saved_fields("queue", {"guide": old}) == {}
-    edited = old + "请把整合队列保持到下周。"
-    assert family_tasks.saved_fields("queue", {"guide": edited}) == {"guide": edited}
-
-
-_OLD_TASK_SUFFIX = "\n${facts}\n指南：${guide_path}（${guide_version}）"
-_OLD_SUMMARY_GUIDE_HEAD = (
-    "用 GetFamilySummaryInputs(resident_id=facade, overview_only=true) 找到待归纳成员，再按需读取"
-    "GetResidentSummaries(include_maintenance=true)。仅业务成员记录近期事实；Router 和 Steward 不维护自身摘要。"
-    "Steward 归纳业务成员阶段与长期层；用 UpdateResidentWorkSummary 的 consolidation 和 expected_revision 提交，覆盖已归纳片段。"
-)
-_OLD_SUMMARY_GUIDE_TAIL = (
-    "归纳后重读 GetFamilySummaryInputs；facade_needs_update 为真时，用返回的 expected_revision、"
-    "source_versions 和九字段 summary 调用 UpdateResidentWorkSummary 更新门面。版本冲突后重读重算；"
-    "材料未变不写入，不按输入批次另发简报，不群发。"
-)
-
-
-@pytest.mark.parametrize(("trigger", "field", "value", "digest"), [
-    ("route", "prompt", "为原请求选择承接成员，输出 route packet。" + _OLD_TASK_SUFFIX,
-     "64bfcbadd36e19f53f87bc621fd037e1ce58ef065d073595d7e59ae9d4ff95d2"),
-    ("summary", "prompt", "按需归纳业务成员摘要并更新 Family 门面，在总预算内保留有效认知。" + _OLD_TASK_SUFFIX,
-     "cf48802dec533aac5ab7491cf3c1469a37a1173316167850583eaf330ff733c9"),
-    ("summary", "guide", _OLD_SUMMARY_GUIDE_HEAD +
-     "所有层与字段共用总字数预算；保留未完成承诺、阻塞、重要约束及来源。项目长记录独立保存，"
-     "摘要只留当前结论与入口。达到预算时重写取舍，不按时间删除未解决事项。" + _OLD_SUMMARY_GUIDE_TAIL,
-     "e78bfbfb5fabdbbd74e69f4bcda2b60d0f4a45014fba49e85f0e34a91b6d677f"),
-    ("summary", "guide", _OLD_SUMMARY_GUIDE_HEAD +
-     "各层篇幅参考值只用于凝练提醒，不限制保存；保留未完成承诺、阻塞、重要约束及来源。项目长记录独立保存，"
-     "摘要只留当前结论与入口。篇幅较长时归纳重写，不为满足参考值删除未解决事项。" + _OLD_SUMMARY_GUIDE_TAIL,
-     "8055e241411b6a1fa20a051f304cf2014442a4253dd1df12a529073b1b3c9b23"),
-])
-def test_historical_stock_bindings_match_only_complete_values(trigger, field, value, digest):
-    import hashlib
-
-
-    assert hashlib.sha256(value.encode()).hexdigest() == digest
-    assert family_tasks.saved_fields(trigger, {field: value}) == {}
-    edited = {field: value + "\n补充一项自定义约束。"}
-    assert family_tasks.saved_fields(trigger, edited) == edited
-    other_trigger = "route" if trigger == "summary" else "summary"
-    assert family_tasks.saved_fields(other_trigger, {field: value}) == {field: value}
-
-
-def test_family_default_summary_uses_message_watermark_and_keeps_recent_layer():
-    for trigger, legacy, current in (
-        ("summary", family_tasks._VERSIONED_SUMMARY_GUIDE, "consolidated_message_ids"),
-        ("progress", family_tasks._VERSIONED_PROGRESS_GUIDE, "source_versions"),
-    ):
-        route = family_tasks.TASKS[trigger][0]
-        default = family_tasks.defaults(route)[trigger]["guide"]
-        assert "expected_revision" in legacy
-        assert family_tasks.saved_fields(trigger, {"guide": legacy}) == {}
-        assert current in default
-        assert "expected_revision" not in default
-    summary = family_tasks.defaults("request_summary")["summary"]["guide"]
-    assert "pending_message_ids" in summary
-    assert "近期层由成员本人维护" in summary
 
 
 def test_normal_startup_never_runs_explicit_migration(monkeypatch):

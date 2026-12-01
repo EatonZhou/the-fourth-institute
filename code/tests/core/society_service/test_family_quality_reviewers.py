@@ -22,7 +22,7 @@ def test_nonfamily_real_lifecycle_concurrency_and_idempotency(lineage, charters)
     result = results[0]
     assert result["reviewer_id"] == result["reviewers"]["page"]
     assert len(set(result["reviewers"].values())) == 2
-    block = next(b for b in graph(lineage)["function_blocks"] if b["id"] == result["family_id"])
+    block = next(b for b in graph(lineage)["function_blocks"] if b["id"] == result["function_block_id"])
     assert set(block["family"]["members"]) == {responsible, *result["reviewers"].values()}
     for kind, rid in result["reviewers"].items():
         record = find_resident(rid)

@@ -6,7 +6,7 @@ import pytest
 
 from management_portal.hatg import routing
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
-from management_portal.society_service.family import facade as family_facade, quota as family_quota; from management_portal.society_service import outward_messages
+from management_portal.society_service.family import facade as family_facade, role_intake as family_quota; from management_portal.society_service import outward_messages
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, message_contract as resident_message_contract
 from management_portal.society_service.resident.record_domain import find_resident
 from tests.support.family_quota_test_support import quota_family, team, owners, ACTOR, _account  # noqa: F401

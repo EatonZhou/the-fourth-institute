@@ -29,7 +29,7 @@ def resolve(resident_id, message_id, review_message_id, actor, *, reason):
         if previous["state"] == "cancelled":
             raise ValueError("原请求已经取消")
         store = get_lineage_data_store()
-        with store.family_relays.transaction(facade["lineage_id"], resident_id) as ledger:
+        with store.family_relays.transaction(facade["lineage_id"], resident_id, messages=[message_id]) as ledger:
             links = ledger.setdefault("links", {})
             link = links.get(message_id)
             if link:

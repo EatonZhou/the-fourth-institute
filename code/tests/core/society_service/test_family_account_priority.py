@@ -38,11 +38,6 @@ def test_priority_same_kind_and_unavailable_accounts():
     assert pick(['claude_two', 'kimi_one'])==codex
 
 
-def test_old_family_recipe_discards_switch_options():
-    config = _values({'auto_migrate_priority': ['codex:subscription_login'], 'auto_migrate': True})
-    assert 'auto_migrate' not in config and 'auto_migrate_priority' not in config
-
-
 def test_family_custom_order_appends_subscriptions_without_new_billing_kinds():
     source = account('codex', 'source', remaining=0)
     claude = account('claude', 'preferred', remaining=0)
@@ -88,7 +83,7 @@ from tests.support.family_familize_test_support import lineage, charters, reside
 
 
 def test_family_updates_expose_no_account_switch_policy(lineage, charters):
-    from management_portal.society_service.family.quota import auto_migration_priority
+    from management_portal.society_service.family.role_intake import auto_migration_priority
     from management_portal.society_service.resident.record_domain import find_resident
     member = resident(lineage, 'Member')
     result = ok('Familize', {'lineage_id': lineage, 'resident_ids': [member]})

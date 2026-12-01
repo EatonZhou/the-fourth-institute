@@ -82,7 +82,7 @@ def _ask(relay_depth: int = 0, *, failing: dict | None = None, parts: list | Non
         "GetRelayContext": {"request": message},
         "CheckRelayTarget": {"status": "ready"},
         "UpdateSharedState": lambda arguments: {"key": arguments["key"], "value": arguments["value"], "changed": True},
-        "RelayMessage": {"status": "relayed"},
+        "RelayRequest": {"status": "relayed"},
     }
     inputs = {
         "arguments": {
@@ -91,7 +91,7 @@ def _ask(relay_depth: int = 0, *, failing: dict | None = None, parts: list | Non
             "context_key": f"family_router_context_{FACADE}", "family": "登录 Family", "goal": goal,
         },
         "event": {"id": "event_0123456789abcdef", "payload": {"resident_id": FACADE, "message_id": MESSAGE_ID, "relay_depth": relay_depth,
-                              "quoted_member_id": quoted, "continued_member_id": continued}},
+                              "direct_member_id": quoted or continued}},
         "packet": {},
         "endpoint": {},
     }
@@ -102,8 +102,9 @@ def _relay(payload: dict, *, prompt: str = "负责登录", threshold: int = 60, 
     results = {
         "GetMessage": {"message": {"content_parts": PARTS, "author_id": "CASE-A"}},
         "DeliverMessage": {"message_id": "msg_" + "3" * 16},
-        "CheckRelayTarget": {"status": "ready"},
-        "RelayMessage": {"status": relay_status},
+        "CheckRelayTarget": lambda args: ({"status": "ready"} if args["member_id"] in [*MEMBERS, STEWARD]
+                                           else {"status": "unavailable", "reason": "not_member"}),
+        "RelayRequest": {"status": relay_status},
     }
     inputs = {
         "arguments": {"members": MEMBERS, "steward": STEWARD, "threshold": threshold},

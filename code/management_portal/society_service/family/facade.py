@@ -18,15 +18,17 @@ import copy
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from management_common.actor_identity import canonical_actor_id, same_actor
-from management_common.async_questions import answered_set, question_answer_id, question_set
+from management_common.async_questions import answered_set
 from management_common.clock import utc_now_iso
 from management_portal.execution.chat.position_index import RELAYED_COPY_PATTERN
 
 from .. import facade_members; from . import familize as family_familize, storage as family_storage; from ..resident import conversation_stream as resident_conversation_stream, lineage as resident_lineage, mailbox as resident_mailbox
+from . import question_projection
+from .message_facts import message_time, text_parts
+from .relay_reference import MAX_RELAY_HOPS
 from ..input_progress import event_input_ids, input_progress
 from ..domain_ports import resident_domain_port
 from ..state_store import get_lineage_data_store
@@ -34,7 +36,6 @@ from ..state_store import get_lineage_data_store
 # AgentData leaves these copies out of the Mailbox activity it keeps.
 RELAY_REF = re.compile(RELAYED_COPY_PATTERN)
 RESIDENT_REF = re.compile(r"^resident_[0-9a-f]{12}$")
-MAX_PROJECTED_REPLIES = 20
 
 
 def facade_configuration(record: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -46,10 +47,14 @@ def facade_configuration(record: Mapping[str, Any] | None) -> dict[str, Any]:
 
 
 def is_facade(record: Mapping[str, Any] | None) -> bool:
-    return bool(record and not record.get("deleted_at") and relay_target_ids(record))
+    if not record or record.get("deleted_at"):
+        return False
+    facade_id = record.get("resident_id")
+    with membership_projection([facade_id]):
+        return _membership_projection.get()[facade_id] is not None
 
 
-_membership_projection: ContextVar[dict[str, list[str]] | None] = ContextVar("facade_membership_projection", default=None)
+_membership_projection: ContextVar[dict[str, list[str] | None] | None] = ContextVar("facade_membership_projection", default=None)
 
 
 @contextmanager
@@ -64,7 +69,8 @@ def membership_projection(resident_ids):
         missing = list(dict.fromkeys(resident_id for resident_id in resident_ids if resident_id not in rosters))
         if missing:
             with get_lineage_data_store().database.read() as connection:
-                rosters.update(facade_members.read_many(connection, missing))
+                current = facade_members.read_many(connection, missing)
+                rosters.update((rid, current.get(rid)) for rid in missing)
         yield
     finally:
         if token is not None:
@@ -77,7 +83,7 @@ def relay_target_ids(facade: Mapping[str, Any]) -> list[str]:
         return []
     rosters = _membership_projection.get()
     if rosters is not None and facade_id in rosters:
-        return list(rosters[facade_id])
+        return list(rosters[facade_id] or ())
     with get_lineage_data_store().database.read() as connection:
         return facade_members.read(connection, facade_id)
 
@@ -204,6 +210,7 @@ def chat_presentation(facade: Mapping[str, Any]) -> dict[str, Any]:
         }
     with get_lineage_data_store().database.read() as connection:
         roster = family_storage.roles_of(connection, family_id)
+        public_id = connection.execute("SELECT resource_id FROM families WHERE family_id=%s", (family_id,)).fetchone()["resource_id"]
     from ..resident import catalog as resident_catalog
     from .owners import recipients
     role_ids = roster["router"] + roster["steward"]
@@ -213,14 +220,14 @@ def chat_presentation(facade: Mapping[str, Any]) -> dict[str, Any]:
     for role in ("router", "steward"):
         for resident_id in roster[role] or [""]:
             record = role_records.get(resident_id) or {}
-            from .quota import role_availability
+            from .role_intake import role_availability
             availability = (role_availability(record)
                             if record else {"status": "unavailable", "reason": "角色不存在"})
             roles.append({"resident_id": resident_id, "title": str(record.get("title") or resident_id or role), "role": role,
                           "availability": availability})
     roles.extend({**member, "role": "member"} for member in members)
     return {
-        "family_id": family_id,
+        "family_id": public_id,
         "title": str(facade.get("title") or resident_lineage.resident_id(facade)),
         "members": members,
         "nodes": roles,
@@ -291,11 +298,7 @@ def forward_info(facade: Mapping[str, Any], message: Mapping[str, Any], actor: s
     steward_id = family_steward_id(facade)
     facade_id = str(facade.get("resident_id") or "")
     info_id = str(message.get("message_id") or "")
-    text = "\n".join(
-        str(part.get("text") or "")
-        for part in message.get("content_parts") or []
-        if isinstance(part, Mapping) and part.get("type") == "text" and part.get("text")
-    ).strip()
+    text = "\n".join(filter(None, text_parts(message))).strip()
     if not steward_id or not facade_id or not info_id or not text:
         return None
     forward_id = info_forward_message_id(facade_id, info_id)
@@ -429,7 +432,7 @@ def complete_relay(source: tuple[str, str], member_id: str, member_message_id: s
 def record_relay_link(facade: Mapping[str, Any], message_id: str, member_id: str, member_message_id: str) -> None:
     """Persist the verified link in the caller's admission transaction without publishing Chat."""
     store = get_lineage_data_store()
-    with store.family_relays.transaction(resident_lineage.lineage_id(facade), resident_lineage.resident_id(facade)) as state:
+    with store.family_relays.transaction(resident_lineage.lineage_id(facade), resident_lineage.resident_id(facade), messages=[message_id]) as state:
         links = state.setdefault("links", {})
         links.setdefault(message_id, {
             "resident_id": member_id, "message_id": member_message_id, "relayed_at": utc_now_iso(),
@@ -493,9 +496,9 @@ def keep_notice(facade_id: str, message_id: str, actor: str, reason: str = "") -
         current = repository.input_state(facade_id, message_id).get("state")
         if current == "cancelled":
             return {"status": "withdrawn", "message_id": message_id}
-        if message_id in relay_links(facade):
+        if message_id in relay_links(facade, [message_id]):
             raise ValueError("该门面请求已经转交成员")
-        with store.family_relays.transaction(lineage_id, facade_id) as state:
+        with store.family_relays.transaction(lineage_id, facade_id, sections=["notices"]) as state:
             notices = state.setdefault("notices", {})
             if current not in {"queued", "failed"} and message_id not in notices:
                 raise ValueError("门面请求已结束或正在执行，不能作为告知收下")
@@ -514,21 +517,20 @@ def keep_notice(facade_id: str, message_id: str, actor: str, reason: str = "") -
 
 
 def kept_notice(facade: Mapping[str, Any], message_id: str) -> bool:
-    state = get_lineage_data_store().family_relays.get(resident_lineage.lineage_id(facade), resident_lineage.resident_id(facade))
+    state = get_lineage_data_store().family_relays.get(resident_lineage.lineage_id(facade), resident_lineage.resident_id(facade), sections=["notices"], messages=[message_id])
     return message_id in (state.get("notices") or {})
 
 
 def kept_notices(facade: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The notices the facade kept, oldest first, each with its text."""
 
-    state = get_lineage_data_store().family_relays.get(resident_lineage.lineage_id(facade), resident_lineage.resident_id(facade))
+    state = get_lineage_data_store().family_relays.get(resident_lineage.lineage_id(facade), resident_lineage.resident_id(facade), sections=["notices"])
     facade_id = resident_lineage.resident_id(facade)
     repository = resident_conversation_stream.get_repository()
     kept = []
     for message_id, entry in sorted((state.get("notices") or {}).items(), key=lambda item: str(item[1].get("kept_at") or "")):
         message = repository.message(facade_id, message_id) or {}
-        text = "\n".join(str(part.get("text") or "") for part in message.get("content_parts") or []
-                         if isinstance(part, Mapping) and part.get("type") == "text").strip()
+        text = "\n".join(text_parts(message)).strip()
         kept.append({"message_id": message_id, **dict(entry), "text": text})
     return kept
 
@@ -565,13 +567,14 @@ def relayed_outcomes(request_ids: Mapping[str, list[str]]) -> dict[str, dict[str
     has finished (decision_44cf587c1721).  The newest relays are checked.
     """
 
-    records = get_lineage_data_store().family_relays.by_keys(list(request_ids))
+    records = get_lineage_data_store().family_relays.links_for({
+        owner: list(mids)[-MAX_ACTIVITY_LINKS:] for owner, mids in request_ids.items()
+    })
     repository = resident_conversation_stream.get_repository()
     # Many requests pass the same facades and members: read each Resident once.
-    relays = _RelayBatch({})
     outcomes: dict[str, dict[str, Any]] = {}
-    for facade_id, state in records.items():
-        links = state.get("links") if isinstance(state.get("links"), Mapping) else {}
+    for facade_id, links in records.items():
+        batch = _RelayBatch(links)
         carried: dict[tuple[str, str], str] = {}
         by_member: dict[str, list[str]] = {}
         for request_id in list(request_ids.get(facade_id) or [])[-MAX_ACTIVITY_LINKS:]:
@@ -579,9 +582,7 @@ def relayed_outcomes(request_ids: Mapping[str, list[str]]) -> dict[str, dict[str
             if not isinstance(link, Mapping):
                 continue
             # A nested Family's request is answered by the member that does the work.
-            _, (member_id, member_message_id) = relays.holder(
-                str(link.get("resident_id") or ""), str(link.get("message_id") or ""),
-            )
+            _, (member_id, member_message_id) = batch.holders[str(request_id)]
             if member_id and member_message_id:
                 carried[(member_id, member_message_id)] = str(request_id)
                 by_member.setdefault(member_id, []).append(member_message_id)
@@ -610,15 +611,13 @@ def relay_source_of(member_id: str, member_message_id: str) -> tuple[str, str] |
     facade = resident_record_domain.find_resident_for_admission(source[0])
     if not is_facade(facade):
         return None
-    link = relay_links(facade).get(source[1]) or {}
+    link = relay_links(facade, [source[1]]).get(source[1]) or {}
     if link.get("resident_id") != member_id or link.get("message_id") != member_message_id:
         return None
     return source
 
 
 MAX_ACTIVITY_LINKS = 20
-# A message passes at most this many facades; the Family Router refuses deeper relays.
-MAX_RELAY_HOPS = 4
 
 
 def relay_sources_of(member_id: str, member_message_id: str) -> list[tuple[str, str]]:
@@ -651,13 +650,39 @@ def relay_holder(resident_id: str, message_id: str) -> tuple[list[str], tuple[st
 class _RelayBatch:
     """Relay graph facts for one projection; each Resident is read once."""
 
-    def __init__(self, links: Mapping[str, Mapping[str, Any]]) -> None:
+    def __init__(self, links: Mapping[str, Mapping[str, Any]], *, via=()) -> None:
         self.records: dict[str, dict[str, Any]] = {}
-        self.links: dict[str, dict[str, Any]] = {}
-        self.holders = {
-            message_id: self.holder(str(link.get("resident_id") or ""), str(link.get("message_id") or ""))
-            for message_id, link in links.items()
-        }
+        self.links: dict[tuple[str, str], dict[str, Any]] = {}
+        self.holders = self.resolve_many(links, via)
+
+    def resolve_many(self, links, via):
+        from ..resident import catalog as resident_catalog
+        holders = {mid: (list(via), (str(link.get("resident_id") or ""), str(link.get("message_id") or "")))
+                   for mid, link in links.items()}
+        active = dict(holders)
+        for _ in range(MAX_RELAY_HOPS - len(via)):
+            if not active:
+                break
+            owners = {owner for _, (owner, _) in active.values()}
+            missing = owners - self.records.keys()
+            if missing:
+                rows = resident_catalog.get_catalog().get_identity_records(missing)
+                self.records.update({owner: {} for owner in missing})
+                self.records.update({row["resident_id"]: row for row in rows})
+            requested = {}
+            with membership_projection(owners):
+                for via, (owner, message) in active.values():
+                    if owner not in via and is_facade(self.records[owner]):
+                        requested.setdefault(owner, set()).add(message)
+            edges = get_lineage_data_store().family_relays.links_for(requested) if requested else {}
+            following = {}
+            for mid, (via, (owner, message)) in active.items():
+                link = edges.get(owner, {}).get(message) or {}
+                if link.get("resident_id") and link.get("message_id"):
+                    following[mid] = ([*via, owner], (link["resident_id"], link["message_id"]))
+            holders.update(following)
+            active = following
+        return holders
 
     def record(self, resident_id: str) -> dict[str, Any]:
         from ..resident import record_domain as resident_record_domain
@@ -675,9 +700,9 @@ class _RelayBatch:
             record = self.record(current[0])
             if not is_facade(record):
                 break
-            if current[0] not in self.links:
-                self.links[current[0]] = relay_links(record)
-            link = self.links[current[0]].get(current[1]) or {}
+            if current not in self.links:
+                self.links[current] = relay_links(record, [current[1]]).get(current[1], {})
+            link = self.links[current]
             if not link.get("resident_id") or not link.get("message_id") or current[0] in via:
                 break
             via.append(current[0])
@@ -698,9 +723,7 @@ def relay_activity(facade_id: str) -> dict[str, Any] | None:
     facade = resident_record_domain.find_resident(facade_id)
     if not is_facade(facade):
         return None
-    links = sorted(
-        relay_links(facade).items(), key=lambda item: str(item[1].get("relayed_at") or ""), reverse=True,
-    )[:MAX_ACTIVITY_LINKS]
+    links = get_lineage_data_store().family_relays.recent_links(facade_id, MAX_ACTIVITY_LINKS)
     repository = resident_conversation_stream.get_repository()
     batch = _RelayBatch(dict(links))
     states = resident_mailbox.InputProjection(
@@ -723,7 +746,7 @@ def withdraw_request(facade: Mapping[str, Any], message_id: str, actor: str, *, 
     """Withdraw a facade request no member has yet: being routed, waiting for members or for its quota review.
 
     Its sender or a facade owner withdraws it; the Router's later choice then
-    relays nothing (family_quota.relay_message reports it withdrawn).
+    relays nothing (relay_domain.relay_message reports it withdrawn).
     """
 
     from ..resident import record_domain as resident_record_domain
@@ -734,7 +757,7 @@ def withdraw_request(facade: Mapping[str, Any], message_id: str, actor: str, *, 
         message = repository.message(facade_id, message_id)
         if not message or message.get("role") != "user":
             raise KeyError("queue item not found")
-        if message_id in relay_links(facade):
+        if message_id in relay_links(facade, [message_id]):
             raise ValueError("这条请求已经交给成员，请刷新后在成员处撤回或停止")
         if str(repository.input_state(facade_id, message_id).get("state") or "") != "queued":
             raise ValueError("这条请求已经结束，不能再撤回")
@@ -743,8 +766,8 @@ def withdraw_request(facade: Mapping[str, Any], message_id: str, actor: str, *, 
         repository.set_input_state(facade_id, message_id, "cancelled", updated_at=utc_now_iso())
 
 
-def relay_links(facade: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    state = get_lineage_data_store().family_relays.get(resident_lineage.lineage_id(facade), resident_lineage.resident_id(facade))
+def relay_links(facade: Mapping[str, Any], message_ids=None) -> dict[str, dict[str, Any]]:
+    state = get_lineage_data_store().family_relays.get(resident_lineage.lineage_id(facade), resident_lineage.resident_id(facade), sections=["links"], messages=message_ids)
     return {
         str(key): dict(value)
         for key, value in (state.get("links") or {}).items()
@@ -820,33 +843,14 @@ ROUTING_STATE = "routing"
 INFO_MARKS = ("held_info", "released_with", "held_info_steward")
 
 
-def _pending_review_views(facade, review_candidates, held, repository):
-    from ..resident import message_contract as resident_message_contract; from ..graph import paths as trigger_paths
+def _pending_review_views(facade, review_candidates):
+    from ..graph import paths as trigger_paths
 
     facade_id = resident_lineage.resident_id(facade)
     family_id = facade_configuration(facade).get("family_id")
     views = trigger_paths.family_review_progress(
         resident_lineage.lineage_id(facade), family_id, facade_id, review_candidates,
     ) if review_candidates and family_id else {}
-    reviews, scopes = held.get("requests") or {}, held.get("scope_requests") or {}
-    notices = {}
-    for mid in review_candidates:
-        if (scopes.get(mid) or {}).get("status") == "waiting":
-            views[mid] = {"state": "scope_review"}
-        elif (review := reviews.get(mid) or {}).get("status") == "waiting":
-            views[mid] = {"state": "quota_review", "resident_id": review["member_id"],
-                          "quota_remaining_percent": review.get("quota_remaining_percent"),
-                          "steward_message_id": resident_message_contract.derived_message_identity(
-                              "family-quota-review", facade_id, mid)}
-        if view := views.get(mid):
-            notice = view.pop("steward_message_id", None)
-            if notice and view["state"] == "quota_review":
-                notices[mid] = notice
-    steward = family_steward_id(facade) if notices else ""
-    if steward:
-        observed = repository.input_statuses_by_id([(steward, notice) for notice in notices.values()])
-        for mid, notice in notices.items():
-            views[mid]["review_task_state"] = observed.get((steward, notice), {}).get("state", "")
     return views
 
 
@@ -862,10 +866,10 @@ def project_messages(
     """
 
     facade_id = resident_lineage.resident_id(facade)
-    links = relay_links(facade)
-    held = get_lineage_data_store().family_quota_reviews.by_keys([facade_id]).get(facade_id, {})
+    message_ids = [str(m["message_id"]) for m in messages if isinstance(m, dict) and m.get("message_id")]
+    links = relay_links(facade, message_ids)
     from . import recovery as family_recovery
-    recoveries = family_recovery.records(facade)
+    recoveries = family_recovery.records(facade, message_ids)
     repository = resident_conversation_stream.get_repository()
     states = dict(input_states or {})
     unlinked = [(facade_id, str(message["message_id"])) for message in messages
@@ -885,8 +889,13 @@ def project_messages(
     review_candidates = [m["message_id"] for m in messages if isinstance(m, dict) and m.get("role") == "user"
                          and states.get(m.get("message_id")) == "queued" and m["message_id"] not in links
                          and m["message_id"] not in recoveries and not any(m.get(mark) for mark in INFO_MARKS)]
-    review_views = _pending_review_views(facade, review_candidates, held, repository)
+    review_views = _pending_review_views(facade, review_candidates)
     projected = _relay_views(selected, repository, members)
+    by_worker = {}
+    for relay, replies in projected.values():
+        for reply in replies:
+            by_worker.setdefault(relay["resident_id"], {})[reply["message_id"]] = copy.deepcopy(reply)
+    _reply_controls(repository, by_worker)
     result: list[Any] = []
     shared_replies: dict[tuple[str, str], dict[str, Any]] = {}
     for message in messages:
@@ -912,7 +921,7 @@ def project_messages(
                     message["relay"] = review_views[message_id]
                 elif _unavailable_handoff(facade, message):
                     message["relay"] = {"state": "failed", "error": {"message": "原卡片的发出成员已不可用，未重新路由"}}
-                elif direct := direct_member(facade, message):
+                elif direct := direct_member(facade, message, projection=True):
                     # Match dispatch's frozen author policy, including Solo and
                     # question ownership, rather than announcing Router work.
                     message["relay"] = {"state": "delivering", "resident_id": direct, **_member_view(direct)}
@@ -939,7 +948,7 @@ def project_messages(
                 if channel:
                     (existing.get('family_context') or existing['family_reply'])['request_channel'] = channel
                 continue
-            shown = _facade_reply(facade_id, reply, relay, message_id, channel=channel)
+            shown = _facade_reply(facade_id, by_worker[key[0]][key[1]], relay, message_id, channel=channel, controls_ready=True)
             result.append(shown)
             if key[1]:
                 shared_replies[key] = shown
@@ -981,7 +990,7 @@ def relayed_rounds(facade: Mapping[str, Any], message_ids: list[str]) -> dict[st
     Requests not relayed yet are left out.
     """
 
-    links = relay_links(facade)
+    links = relay_links(facade, message_ids)
     repository = resident_conversation_stream.get_repository()
     return _relay_views({message_id: links[message_id] for message_id in message_ids if message_id in links}, repository)
 
@@ -1003,9 +1012,8 @@ def _project_runtime(
 
     base = dict(snapshot.get("state") or {})
     repository = resident_conversation_stream.get_repository()
-    links = relay_links(facade)
     waiting: tuple[str, str, str] | None = None
-    recent = dict(sorted(links.items(), key=lambda item: str(item[1].get("relayed_at") or ""), reverse=True)[:MAX_ACTIVITY_LINKS])
+    recent = get_lineage_data_store().family_relays.recent_links(facade["resident_id"], MAX_ACTIVITY_LINKS)
     batch = _RelayBatch(recent)
     states = resident_mailbox.InputProjection(
         [holder for _, holder in batch.holders.values()], repository).states()
@@ -1044,7 +1052,9 @@ def _project_runtime(
             **base, "work_state": "queued", "work_phase": WAITING_PHASE, "active_message_id": facade_message_id,
             "family_member": {"resident_id": member_id, **_member_view(member_id)},
         }, "activities": []}
-    unrelayed = [message_id for message_id, state in input_states.items() if state == "queued" and message_id not in links]
+    queued = [mid for mid, state in input_states.items() if state == "queued"]
+    routed = relay_links(facade, queued) if queued else {}
+    unrelayed = [mid for mid in queued if mid not in routed]
     if not unrelayed:
         return {}
     relays = {str(message.get("message_id") or ""): message.get("relay") or {}
@@ -1061,7 +1071,7 @@ def _project_runtime(
     }, "activities": []}
 
 
-def projected_reply(facade: Mapping[str, Any], message_id: str) -> dict[str, Any] | None:
+def projected_reply(facade: Mapping[str, Any], message_id: str, *, current_member_only: bool = False) -> dict[str, Any] | None:
     """A member message shown in the facade Conversation, as shown there, looked up by its message ID."""
 
     from .. import personal_history
@@ -1069,7 +1079,7 @@ def projected_reply(facade: Mapping[str, Any], message_id: str) -> dict[str, Any
     if historical is not None:
         return historical
     found = relayed_reply(facade, message_id)
-    if found is None:
+    if found is None or (current_member_only and not is_relay_target(facade, found["member_id"])):
         return None
     worker_id = found["worker_id"]
     relay = {"resident_id": worker_id, "title": _member_view(worker_id).get("title", ""),
@@ -1077,59 +1087,6 @@ def projected_reply(facade: Mapping[str, Any], message_id: str) -> dict[str, Any
     source = resident_conversation_stream.get_repository().message(facade['resident_id'], found['request_message_id']) or {}
     channel = source.get('origin', {}).get('channel') if resident_domain_port.is_personal_mobile_message(facade, source) else None
     return _facade_reply(resident_lineage.resident_id(facade), found["reply"], relay, found["request_message_id"], channel=channel)
-
-
-def _reply_input(reply):
-    reply = reply or {}
-    return str((reply.get("conversation_context") or {}).get("request_message_id")
-               or reply.get("display_reply_to_message_id") or reply.get("reply_to_message_id") or "")
-
-
-def _direct_answer(owner, answer, question, request):
-    """A direct continuation belongs to the same sender and the exact question's answer slot."""
-    card = question_set(question)
-    return bool(card and answer and request and request.get("role") == "user"
-                and answer.get("role") == "user" and not answer.get("business_ref")
-                and answer.get("author_id") and answer["author_id"] == request.get("author_id")
-                and answer.get("message_id") == card.get("answer_message_id") == question_answer_id(owner, question["message_id"])
-                and answered_set(answer) == question["message_id"])
-
-
-def _include_question_replies(rounds, repository):
-    # A direct answer has its own display block on the worker. Only its
-    # verified question edge can extend a projected request into that block.
-    pending = [(key, reply) for key, value in rounds.items() for reply in value["replies"]
-               if question_set(reply)]
-    visited = set()
-    while pending:
-        candidates = []
-        for key, question in pending:
-            slot = (key[0], question_set(question)["answer_message_id"])
-            if (key, slot) not in visited:
-                visited.add((key, slot))
-                candidates.append((key, question, slot, (key[0], _reply_input(question))))
-        if not candidates:
-            break
-        stored = repository.messages.stored_messages_many(
-            list(dict.fromkeys(identity for _, _, slot, parent in candidates for identity in (slot, parent))))
-        verified = [(key, slot) for key, question, slot, parent in candidates
-                    if _direct_answer(key[0], stored.get(slot), question, stored.get(parent))]
-        blocks = repository.reply_blocks(list(dict.fromkeys(slot for _, slot in verified)),
-                                         limit=MAX_PROJECTED_REPLIES) if verified else {}
-        pending = []
-        for key, slot in verified:
-            replies = rounds[key]["replies"]
-            seen = {reply["message_id"] for reply in replies}
-            for reply in blocks[slot]["replies"]:
-                if reply["message_id"] not in seen:
-                    replies.append(reply)
-                    seen.add(reply["message_id"])
-                    if question_set(reply):
-                        pending.append((key, reply))
-            # The existing facade page keeps the latest replies in trace order.
-            if len(replies) > MAX_PROJECTED_REPLIES:
-                replies.sort(key=lambda item: (item.get("conversation_position") or {}).get("ordinal", 0))
-                del replies[:-MAX_PROJECTED_REPLIES]
 
 
 class _ReplyLookup:
@@ -1151,7 +1108,7 @@ class _ReplyLookup:
         self.load_many([(owner, identity) for owner, messages in by_owner.items() for identity in messages])
         # The replies often belong to the same input. Read those inputs once.
         self.load_many([(owner, parent) for owner, identities in by_owner.items() for identity in identities
-                        if (parent := _reply_input(self.message(owner, identity)))])
+                        if (parent := question_projection.reply_input(self.message(owner, identity)))])
         parents = [(owner, self.request_for(owner, self.message(owner, identity)))
                    for owner, messages in by_owner.items() for identity in messages]
         parent_keys = [(owner, identity) for owner, identity in parents if identity]
@@ -1176,10 +1133,11 @@ class _ReplyLookup:
         with get_lineage_data_store().database.read() as connection:
             rows = connection.execute(
                 "SELECT requested.resident_id,requested.message_id,"
-                "relay.relay_json #> ARRAY['links',requested.message_id] AS link "
+                "relay.value AS link "
                 "FROM unnest(%s::text[],%s::text[],%s::text[]) "
                 "requested(lineage_id,resident_id,message_id) "
-                "JOIN family_relays relay USING(lineage_id,resident_id)",
+                "JOIN family_relay_entries relay USING(lineage_id,resident_id,message_id) "
+                "WHERE relay.section='links' AND relay.expires_at>now()",
                 tuple(list(column) for column in zip(*wanted)),
             ).fetchall()
         for row in rows:
@@ -1203,7 +1161,7 @@ class _ReplyLookup:
         return message_from_storage(stored) if stored is not None else None
 
     def request_for(self, owner, reply):
-        identity = _reply_input(reply)
+        identity = question_projection.reply_input(reply)
         seen = set()
         while identity and identity not in seen:
             seen.add(identity)
@@ -1212,8 +1170,8 @@ class _ReplyLookup:
             if not source or (self.messages.get((owner, identity)) or {}).get("business_ref"):
                 break
             question = self.message(owner, source)
-            parent = _reply_input(question)
-            if not parent or not _direct_answer(owner, answer, question, self.message(owner, parent)):
+            parent = question_projection.reply_input(question)
+            if not parent or not question_projection.direct_answer(owner, answer, question, self.message(owner, parent)):
                 break
             identity = parent
         return identity
@@ -1422,8 +1380,8 @@ def _carries_relay_mark(resident_id: str, message_id: str) -> bool:
         parent = ""
         if source := answered_set(message):
             question = repository.message(resident_id, source)
-            parent = _reply_input(question)
-            if not parent or not _direct_answer(resident_id, message, question, repository.message(resident_id, parent)):
+            parent = question_projection.reply_input(question)
+            if not parent or not question_projection.direct_answer(resident_id, message, question, repository.message(resident_id, parent)):
                 return False
         if len(_UNMARKED) >= _UNMARKED_LIMIT:
             _UNMARKED.pop(next(iter(_UNMARKED)))
@@ -1440,21 +1398,19 @@ def _relay_views(
         return {}
     batch = _RelayBatch(links)
     rounds = resident_mailbox.InputProjection(
-        [holder for _, holder in batch.holders.values()], repository).rounds(limit=MAX_PROJECTED_REPLIES)
-    _include_question_replies(rounds, repository)
+        [holder for _, holder in batch.holders.values()], repository).rounds(limit=question_projection.MAX_PROJECTED_REPLIES)
+    question_projection.include_replies(rounds, repository)
     # A leaf in this relay graph may itself be a facade awaiting admission,
     # rather than a worker with executable input. Read those ledgers together
     # so outer conversations expose the real wait without replaying routing.
     waiting_facades = {rid for _, (rid, mid) in batch.holders.values()
                        if is_facade(batch.record(rid))
                        and rounds[(rid, mid)]["input_state"].get("state") == "queued"}
-    waiting_reviews = (get_lineage_data_store().family_quota_reviews.by_keys(waiting_facades)
-                       if waiting_facades else {})
     waiting_inputs = {}
     for _, (rid, mid) in batch.holders.values():
         if rid in waiting_facades and rounds[(rid, mid)]["input_state"].get("state") == "queued":
             waiting_inputs.setdefault(rid, set()).add(mid)
-    pending_reviews = {rid: _pending_review_views(batch.record(rid), mids, waiting_reviews.get(rid, {}), repository)
+    pending_reviews = {rid: _pending_review_views(batch.record(rid), mids)
                        for rid, mids in waiting_inputs.items()}
     hold_targets = {(rid, str(rounds[(rid, mid)]["input_state"].get("grouped_into_message_id") or mid))
                     for _, (rid, mid) in batch.holders.values()
@@ -1494,32 +1450,44 @@ def _relay_views(
     return result
 
 
+def _reply_controls(repository, by_worker):
+    """Resolve controls against the original worker before projecting facade authorship."""
+    selections, questions = {}, {}
+    for worker, replies in by_worker.items():
+        repository.tool_status_messages(list(replies.values()), resident_id=worker)
+        for mid, reply in replies.items():
+            for part in reply.get("content_parts") or []:
+                if isinstance(part, dict) and part.get("type") == "resident_handoff_cards":
+                    for card in part["cards"]:
+                        selections.setdefault((worker, card["selection_message_id"]), []).append(card)
+                if isinstance(part, dict) and part.get("type") == "async_questions":
+                    questions.setdefault((worker, mid), []).append(part)
+    if selections:
+        submitted = repository.messages.stored_messages_many(list(selections))
+        for key, cards in selections.items():
+            for card in cards:
+                card["submitted"] = key in submitted
+    if questions:
+        states = repository.question_set_states(list(questions), include_withdrawn=True)
+        for key, parts in questions.items():
+            state = states.get(key, "expired")
+            if state != "open":
+                for part in parts:
+                    part["state"] = state
+
+
 def _facade_reply(
     facade_id: str,
     reply: Mapping[str, Any],
     relay: Mapping[str, Any],
     request_message_id: str,
-    *, channel: Mapping[str, str] | None = None,
+    *, channel: Mapping[str, str] | None = None, controls_ready=False,
 ) -> dict[str, Any]:
     projected = copy.deepcopy(dict(reply))
-    # Interactive requests belong to the worker's execution, including their
-    # answered/expired state. Project that state before changing authorship.
-    resident_conversation_stream.get_repository().tool_status_messages(
-        [projected], resident_id=str(relay.get("resident_id") or ""),
-    )
-    for part in projected.get("content_parts") or []:
-        if isinstance(part, dict) and part.get("type") == "resident_handoff_cards":
-            repository = resident_conversation_stream.get_repository()
-            for card in part["cards"]:
-                card["submitted"] = repository.message(str(relay.get("resident_id") or ""), card["selection_message_id"]) is not None
-        if isinstance(part, dict) and part.get("type") == "async_questions":
-            # The facade shows the member's set as the member has it: open
-            # until the member's Conversation holds its answer.
-            key = (str(relay["resident_id"]), str(reply["message_id"]))
-            states = resident_conversation_stream.get_repository().question_set_states([key], include_withdrawn=True)
-            state = states.get(key, "expired")
-            if state != "open":
-                part["state"] = state
+    if not controls_ready:
+        _reply_controls(resident_conversation_stream.get_repository(), {
+            relay["resident_id"]: {reply["message_id"]: projected},
+        })
     origin = dict(projected.get("origin") or {})
     origin["sender"] = {"kind": "resident", "id": facade_id}
     projected.update(
@@ -1666,13 +1634,13 @@ def continued_member(facade: Mapping[str, Any], message: Mapping[str, Any] | Non
     members = family_member_ids(facade)
     if not RESIDENT_REF.fullmatch(author_id) or author_id in members | {family_steward_id(facade)}:
         return ""
-    arrived = _moment(message.get("created_at"))
+    arrived = message_time(message.get("created_at"))
     if arrived is None:
         return ""
     message_id = str(message.get("message_id") or "")
     recent = sorted(
         ((moment, source_id, link) for source_id, link in relay_links(facade).items()
-         if source_id != message_id and (moment := _moment(link.get("relayed_at"))) is not None
+         if source_id != message_id and (moment := message_time(link.get("relayed_at"))) is not None
          and 0 <= (arrived - moment).total_seconds() <= CONTINUATION_SECONDS),
         key=lambda item: item[0], reverse=True,
     )
@@ -1692,10 +1660,7 @@ def routing_snapshot(facade, message):
     from ..state_store import get_lineage_data_store
     snapshot = get_lineage_data_store().database.write(lambda c: family_chat_storage.capture(
         c, facade['resident_id'], message.get('author_id', ''), message['message_id']))
-    # A process already holding the previous storage owner can still return
-    # its excluded_member_ids envelope during a shared-code activation. This
-    # is the frozen routing fact, not today's mutable notification preference.
-    muted = snapshot.get('muted_member_ids', snapshot.get('excluded_member_ids', []))
+    muted = snapshot['muted_member_ids']
     solo = snapshot.get('solo_member_id', '')
     if (not isinstance(muted, list) or any(not isinstance(m, str) or not m for m in muted)
             or not isinstance(solo, str)):
@@ -1708,7 +1673,7 @@ def _unavailable_handoff(facade, message):
     return bool(selected_card(message)) and not quoted_member(facade, message)
 
 
-def direct_member(facade, message):
+def direct_member(facade, message, *, projection=False):
     """The member selected by Solo, an explicit quote or continuation; "" for the Router."""
     from management_common.async_questions import answered_set
     from management_common.resident_handoff_cards import selected_card
@@ -1716,9 +1681,17 @@ def direct_member(facade, message):
     if selected_card(message) and not quoted:
         raise ValueError("原卡片的发出成员已不可用，未重新路由")
     if resident_domain_port.is_personal_mobile_message(facade, message):
+        if projection:
+            return quoted or resident_domain_port.personal_mobile_member(facade)
         phone = resident_domain_port.ensure_personal_mobile_member(facade, message['author_id'])
         return quoted or phone
-    policy = routing_snapshot(facade, message)
+    if projection:
+        from . import chat_storage
+        from ..state_store import get_lineage_data_store
+        with get_lineage_data_store().database.read() as connection:
+            policy = chat_storage.routing_policy(connection, facade['resident_id'], message.get('author_id', ''), message['message_id'])
+    else:
+        policy = routing_snapshot(facade, message)
     # Answer cards keep their original execution's reply path.
     if quoted and (answered_set(message) or selected_card(message)):
         return quoted
@@ -1728,14 +1701,6 @@ def direct_member(facade, message):
         return quoted
     continued = continued_member(facade, message)
     return continued if continued not in policy['muted_member_ids'] else ''
-
-
-def _moment(value: object) -> datetime | None:
-    try:
-        moment = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
 def _can_take(member_id: str, message: Mapping[str, Any]) -> bool:
@@ -1763,7 +1728,7 @@ def facade_for_arrival_call(lineage, component_id, instruction, arguments, event
     """
     from ..resident import record_domain as resident_record_domain
 
-    if (instruction != "RelayMessage" or event is None or event.type != "resident.message_received"
+    if (instruction not in {"RelayMessage", "RelayRequest"} or event is None or event.type != "resident.message_received"
             or set(arguments) != {"resident_id", "message_id", "member_id"}):
         return ""
     message_id = arguments["message_id"]
@@ -1788,13 +1753,7 @@ def facade_for_arrival_call(lineage, component_id, instruction, arguments, event
             or not same_actor(message.get("author_id"), caller)):
         return ""
     direct = direct_member(facade, message)
-    if payload.get("direct_member_id"):
-        return facade_id if direct == arguments["member_id"] == payload["direct_member_id"] else ""
-    quoted = quoted_member(facade, message)
-    if quoted and quoted == direct:
-        return facade_id if quoted == arguments["member_id"] == payload.get("quoted_member_id") else ""
-    continued = continued_member(facade, message)
-    return facade_id if continued and continued == direct == arguments["member_id"] == payload.get("continued_member_id") else ""
+    return facade_id if direct and direct == arguments["member_id"] == payload.get("direct_member_id") else ""
 
 
 def announce_member_retitle(resident_id: str, previous: str, title: str, actor: str) -> bool:
