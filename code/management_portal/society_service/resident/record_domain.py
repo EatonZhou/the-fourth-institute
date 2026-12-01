@@ -331,6 +331,10 @@ def _runtime_error_code(message: str) -> str:
     from management_portal.execution.providers.failures import is_outcome_unknown, is_usage_limit_failure
 
     text = str(message or "").casefold()
+    if text.splitlines()[:1] == ["deadlock detected"]:
+        return "database_deadlock"
+    if text.startswith("codex history exceeds the import budget ("):
+        return "history_import_budget"
     if is_outcome_unknown(message):
         return "provider_outcome_unknown"
     # Persisted failures may predate structured transport codes. Only the
@@ -398,6 +402,10 @@ def runtime_failure_summary(
     code = str(details.get("code") or _runtime_error_code(message)).strip().lower()
     from management_portal.execution.providers.failures import is_outcome_unknown
 
+    if code in {"unknown", "network", "timeout"}:
+        inferred = _runtime_error_code(message)
+        if inferred in {"database_deadlock", "history_import_budget"}:
+            code = inferred
     if is_outcome_unknown(message):
         code = "provider_outcome_unknown"
     if code in {"network", "timeout", "unknown"} and folded.startswith("executionservice "):
@@ -420,6 +428,8 @@ def runtime_failure_summary(
         "configuration": "Codex 配置加载失败",
         "rate_limit": "模型服务达到速率限制",
         "timeout": "执行超时",
+        "database_deadlock": "数据库事务发生死锁",
+        "history_import_budget": "导入的历史超过 Codex 上下文预算，请缩短历史或使用新会话",
         "database_lock_timeout": "数据库锁等待超时",
         "permission": "执行权限不足",
         "network": "模型后端连接中断",
