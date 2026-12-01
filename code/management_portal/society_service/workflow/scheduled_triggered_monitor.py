@@ -34,7 +34,7 @@ RECENT_RUNS = 10
 # Runs read per Resident to count consecutive failures and find the last success.
 RUN_SCAN = 50
 # Each row's buttons, each asking only its own instruction (decision_b820faf42218 §3.1).
-LINEAGE_ACTIONS = ("ApplyLineageChanges", "SetComponentPaused", "TriggerEvent", "CancelScriptRun")
+LINEAGE_ACTIONS = ("SetComponentPaused", "TriggerEvent", "CancelScriptRun")
 RESIDENT_ACTIONS = ("UpdateResidentSettings", "CancelInput")
 
 
@@ -374,7 +374,13 @@ def get_scheduled_triggered_status(actor: str, *, read: Callable[..., dict[str, 
                 raise KeyError("Lineage monitor definition missing from batch read")
             definition = definitions[lineage_id]
             rows = _lineage_rows(definition, reader, now)
+            if not rows:
+                return rows, None
             on_lineage = permission_system.allows_each(actor, LINEAGE_ACTIONS, {"lineage_id": lineage_id})
+            # The Home form edits just one component in this Lineage.
+            on_lineage["ApplyLineageChanges"] = permission_system.allows_elements(
+                actor, [("ApplyLineageChanges:update_component", lineage_id)],
+            )
             for row in rows:
                 resident_id = stripped_text(row.get("resident_id"))
                 on_resident = (permission_system.allows_each(actor, RESIDENT_ACTIONS, {"resident_id": resident_id})

@@ -68,6 +68,37 @@ def test_denied_and_missing_definitions_do_not_hide_authorized_neighbor(monkeypa
         denied: 'not readable', BROKEN: 'deleted during discovery'}
 
 
+def test_home_schedule_edit_checks_the_single_component_operation(permissions, monkeypatch):
+    """Home 显示的修改定时权限随当前主体对该 Lineage 的组件更新授权变化。"""
+    from management_portal.society_service.isa.definition import lineage_changes_permission_arguments
+
+    caller = 'resident_0123456789ab'
+    listing = SimpleNamespace(
+        list_lineages=lambda actor: {'lineages': [{'lineage_id': LINEAGE}]},
+        get_lineage_monitor_definitions=lambda ids, actor: {'definitions': {LINEAGE: lineage()}},
+    )
+    monkeypatch.setattr(monitor, 'get_society_service', lambda: SimpleNamespace(lineage=listing))
+    source = lineage()['program']['components'][0]
+    arguments = lineage_changes_permission_arguments({
+        'lineage_id': LINEAGE, 'operations': [{
+            'op': 'update', 'kind': 'component', 'id': source['id'],
+            'changes': {'config': {**source['config'], 'interval_seconds': 300}},
+        }],
+    })
+
+    def assert_button(allowed):
+        assert permission_system.allows(caller, 'ApplyLineageChanges', arguments) is allowed
+        row, = monitor.get_scheduled_triggered_status(caller, read=Reads())['items']
+        assert row['allows']['ApplyLineageChanges'] is allowed
+
+    permissions.grant(caller, LINEAGE, '@viewer')
+    edit = permissions.grant(caller, LINEAGE, '@contributor')
+    assert_button(True)
+    permissions.implementation.manage('DeletePermissionEntry', {'entry_ids': [edit.entry_id]},
+                                      actor='portal', enforce=False)
+    assert_button(False)
+
+
 def test_batch_reuses_read_only_snapshot_but_checks_each_definition(monkeypatch):
     """批量读取监控定义共用一个只读快照，但逐个检查权限并去重
 
