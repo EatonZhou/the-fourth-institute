@@ -204,3 +204,23 @@
 .templateBindingInfo dd { margin:0; overflow-wrap:anywhere; }
 .templateResidentOverlay .residentMenuMeta { overflow-wrap:anywhere; }
 .templateResidentOverlay .templateField textarea { width:100%; box-sizing:border-box; }
+
+.templateDutySummary[popover] {
+  position:fixed; inset:auto; margin:0; box-sizing:border-box;
+  inline-size:max-content; max-inline-size:min(28rem,calc(100vw - 16px));
+  max-block-size:calc(100dvh - 16px); padding:12px; overflow:auto; overscroll-behavior:contain;
+  border:1px solid var(--border); border-radius:var(--portal-radius-lg,12px);
+  color:var(--text); background-color:Canvas; background-color:rgb(from var(--panel) r g b / 1);
+  box-shadow:var(--portal-shadow-popover,0 8px 24px #0003);
+  font:normal var(--menu-control-font-size,13px)/1.5 var(--portal-font,sans-serif); text-align:start;
+}
+.templateDutySummary ol { margin:6px 0; padding:0; list-style:none; counter-reset:duty; }
+.templateDutySummary li {
+  display:grid; grid-template-columns:2ch minmax(0,1fr); align-items:baseline; gap:8px;
+  margin:4px 0; counter-increment:duty; overflow-wrap:anywhere;
+}
+.templateDutySummary li::before { content:counter(duty) "."; text-align:end; color:var(--muted); }
+.templateDutySummary li .portalButton {
+  display:block; width:100%; min-width:0; height:auto; padding:3px 4px;
+  font:inherit; text-align:start; white-space:normal; overflow-wrap:anywhere;
+}

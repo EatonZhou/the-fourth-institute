@@ -666,10 +666,10 @@ export const LineageTemplateGraph = (() => {
         if (content !== next) {
           dutySummary.innerHTML=next;
           content=next;
-        dutySummary.querySelector('[data-summary-menu]').onclick=()=>{hide();onOpenResident(nodeId);};
-        dutySummary.querySelectorAll('[data-summary-duty]').forEach(button=>button.onclick=()=>{
-          hide();onOpenDuty(nodeId,button.dataset.summaryDuty);
-        });
+          dutySummary.querySelector('[data-summary-menu]').onclick=()=>{hide();onOpenResident(nodeId);};
+          dutySummary.querySelectorAll('[data-summary-duty]').forEach(button=>button.onclick=()=>{
+            hide();onOpenDuty(nodeId,button.dataset.summaryDuty);
+          });
         }
       };
       const popover = bindDutySummaryPopover(element, dutySummary, renderContent, () => !canvas.matches(':active'));
@@ -709,7 +709,18 @@ export const LineageTemplateGraph = (() => {
         const node=currentNodesById.get(element.dataset.nodeId);
         element.classList.toggle('is-template-binding',!!node?._template_binding);
         element.classList.toggle('is-template-external',!!node?._template_external && !node?._template_binding);
-        if(node?._template_menu){element.tabIndex=0;element.setAttribute('aria-label',`${node.title} · ${t('模板 Resident 菜单')}`);element.removeAttribute('title');element.querySelectorAll('[title],button,[role=button]').forEach(n=>{n.removeAttribute('title');n.dataset.portalTooltipOptOut='1';n.removeAttribute('data-portal-tooltip');});summaryCards.add(element);if(!summaryBindings.has(element))summaryBindings.set(element,bindDutySummary(element,node.id));summaryBindings.get(element).refresh();}
+        if (!node?._template_menu) return;
+        element.tabIndex = 0;
+        element.setAttribute('aria-label', `${node.title} · ${t('模板 Resident 菜单')}`);
+        element.removeAttribute('title');
+        for (const control of element.querySelectorAll('[title],button,[role=button]')) {
+          control.removeAttribute('title');
+          control.dataset.portalTooltipOptOut = '1';
+          control.removeAttribute('data-portal-tooltip');
+        }
+        summaryCards.add(element);
+        if (!summaryBindings.has(element)) summaryBindings.set(element, bindDutySummary(element, node.id));
+        summaryBindings.get(element).refresh();
       });
       for (const [element,binding] of summaryBindings) {if(!summaryCards.has(element)){binding.destroy();summaryBindings.delete(element);}}
       canvas.querySelectorAll('[data-node-open-menu]').forEach(button=>{button.dataset.templateResidentMenu=button.dataset.nodeOpenMenu;});
