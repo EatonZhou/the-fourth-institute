@@ -198,13 +198,13 @@ def arrival_details(
             return None
     message = repository.message(subject_id, message_id)
     if message is None:
-        # A push has no log cursor. Recovery may also translate the input to
-        # a different message. In both cases the store can retire only the
-        # missing message's arrivals superseded by a later terminal receipt.
-        repository.retire_missing_arrival(subject_id, message_id, event_cursor if original_id == message_id else None)
-        LOGGER.warning("Skipping message arrival without a stored message: resident=%s message=%s occurrence=%s",
-                       subject_id, message_id, occurrence_id)
-        return None
+        message, retired = repository.retire_missing_arrival(
+            subject_id, original_id, event_cursor, payload_message_id=message_id)
+        if retired:
+            LOGGER.warning("Retired message arrival without a stored message: resident=%s message=%s occurrence=%s",
+                           subject_id, message_id, occurrence_id)
+        if message is None:
+            return None
     author_id = str(message.get("author_id") or "")
     details = {
         "message_id": message_id,

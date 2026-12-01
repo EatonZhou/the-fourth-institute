@@ -118,9 +118,11 @@ def test_empty_lineage_family_has_stable_resource_id_and_follows_lineage_deletio
     assert get_resource_service().resolve(made["resource_id"], actor="sample_admin")["exists"] is False
     # The Family record itself is deleted, not left live under a deleted Lineage.
     with get_lineage_data_store().database.read() as connection:
-        row = connection.execute("SELECT deleted_at FROM families WHERE resource_id=%s", (made["resource_id"],)).fetchone()
         roster = connection.execute("SELECT count(*) AS n FROM family_residents WHERE family_id=%s", (made["function_block_id"],)).fetchone()
-    assert row["deleted_at"] is not None and roster["n"] == 0
+    assert roster["n"] == 0
+    drain()
+    with get_lineage_data_store().database.read() as connection:
+        assert not connection.execute("SELECT 1 FROM families WHERE resource_id=%s", (made["resource_id"],)).fetchone()
 
 
 def test_family_domain_projection_rejects_stale_live_resource(lineage, charters):

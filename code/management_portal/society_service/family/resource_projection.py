@@ -9,6 +9,7 @@ from uuid import uuid4
 def install(connection):
     if connection.execute("""SELECT to_regclass(quote_ident(current_schema()) ||
         '.collaboration_projection_work') AS existing""").fetchone()['existing']:
+        _queue_existing_tombstones(connection)
         return
     connection.execute("""CREATE TABLE collaboration_projection_work (
         resource_id text PRIMARY KEY, lease_token text NOT NULL DEFAULT '',
@@ -18,6 +19,18 @@ def install(connection):
     connection.execute("""INSERT INTO collaboration_projection_work(resource_id)
         SELECT f.resource_id FROM families f JOIN lineages l USING(lineage_id)
         WHERE f.deleted_at IS NULL AND l.deleted_at IS NULL""")
+    _queue_existing_tombstones(connection)
+
+
+def _queue_existing_tombstones(connection):
+    migrated = connection.execute("""INSERT INTO lineage_meta(key,value)
+        VALUES ('family_tombstone_publication','ready') ON CONFLICT DO NOTHING RETURNING key""").fetchone()
+    if migrated:
+        from .storage import purge_published_tombstones
+        purge_published_tombstones(connection)
+        connection.execute("""INSERT INTO collaboration_projection_work(resource_id)
+            SELECT resource_id FROM families WHERE deleted_at IS NOT NULL ORDER BY resource_id
+            ON CONFLICT DO NOTHING""")
 
 
 def enqueue(connection, resource_id):

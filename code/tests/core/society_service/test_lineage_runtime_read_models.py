@@ -138,11 +138,11 @@ def test_retired_arrival_leaves_history_and_later_routing_retries_intact(tmp_pat
         return [event["cursor"] for event in repository.events_after(RESIDENT, 0, arrivals_only=routing)["events"]]
 
     first = record("queued")
-    repository.retire_missing_arrival(RESIDENT, message_id, first)
-    assert cursors(routing=True) == [first]
+    assert repository.retire_missing_arrival(RESIDENT, message_id, first, payload_message_id=message_id) == (None, True)
+    assert cursors(routing=True) == []
     cancelled = record("cancelled")
     retry = record("queued", routing_retry=True)
-    repository.retire_missing_arrival(RESIDENT, message_id, None)
+    assert repository.retire_missing_arrival(RESIDENT, message_id, first, payload_message_id=message_id) == (None, False)
     assert cursors(routing=True) == [cancelled, retry]
     assert cursors(routing=False) == [first, cancelled, retry]
 

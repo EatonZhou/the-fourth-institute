@@ -194,22 +194,21 @@ class ConversationEvents:
 
         return self.state_store.database.write(delete)
 
-    def retire_missing_arrival(self, resident_id: str, message_id: str, cursor: int | None) -> None:
-        """Retire only the missing occurrence whose input subsequently reached a terminal state."""
-        with self.state_store.database.transaction() as connection:
-            connection.execute("""
-                UPDATE conversation_events arrival SET routing_obsolete=TRUE
-                WHERE arrival.resident_id=%s AND arrival.subject_id=%s
-                  AND (%s::bigint IS NULL OR arrival.cursor=%s)
-                  AND arrival.payload_json #>> '{input_state,state}' IN ('queued','running')
-                  AND arrival.event_type=%s AND NOT arrival.routing_obsolete
-                  AND NOT EXISTS (SELECT 1 FROM resident_mailbox m
-                                  WHERE m.resident_id=arrival.resident_id AND m.message_id=arrival.subject_id)
-                  AND EXISTS (SELECT 1 FROM conversation_events terminal
-                              WHERE terminal.resident_id=arrival.resident_id AND terminal.subject_id=arrival.subject_id
-                                AND terminal.event_type=arrival.event_type AND terminal.cursor>arrival.cursor
-                                AND terminal.payload_json #>> '{input_state,state}' = ANY(%s))
-            """, (resident_id, message_id, cursor, cursor, INPUT_STATE_CHANGED, sorted(TERMINAL_INPUT_STATES)))
+    def retire_missing_arrival(self, resident_id: str, occurrence_message_id: str, cursor: int | None,
+                              *, payload_message_id: str) -> tuple[dict | None, bool]:
+        """Retire the source occurrence after rechecking its payload under the admission lock."""
+        with self.protocol_scope(resident_id), self.state_store.database.transaction() as connection:
+            recovered = self.repository.message(resident_id, payload_message_id)
+            if recovered is not None:
+                return recovered, False
+            retired = connection.execute("""
+                UPDATE conversation_events SET routing_obsolete=TRUE
+                WHERE resident_id=%s AND subject_id=%s
+                  AND (%s::bigint IS NULL OR cursor=%s)
+                  AND payload_json #>> '{input_state,state}' IN ('queued','running')
+                  AND event_type=%s AND NOT routing_obsolete
+            """, (resident_id, occurrence_message_id, cursor, cursor, INPUT_STATE_CHANGED))
+            return None, bool(retired.rowcount)
 
     def events_after(
         self,

@@ -76,8 +76,10 @@ class ResidentConversationRepository:
     ) -> dict[str, Any]:
         return self.events.events_after(resident_id, after_cursor, limit=limit, arrivals_only=arrivals_only)
 
-    def retire_missing_arrival(self, resident_id: str, message_id: str, cursor: int | None) -> None:
-        self.events.retire_missing_arrival(resident_id, message_id, cursor)
+    def retire_missing_arrival(self, resident_id: str, occurrence_message_id: str, cursor: int | None,
+                              *, payload_message_id: str) -> tuple[dict | None, bool]:
+        return self.events.retire_missing_arrival(resident_id, occurrence_message_id, cursor,
+                                                 payload_message_id=payload_message_id)
 
     def hydrate_events(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return self.events.hydrate_events(events)
@@ -126,6 +128,9 @@ class ResidentConversationRepository:
 
     def tool_status_messages(self, messages: list[dict[str, Any]], *, resident_id: str) -> list[dict[str, Any]]:
         return self.messages.tool_status_messages(messages, resident_id=resident_id)
+
+    def project_tool_statuses(self, replies):
+        self.messages.project_tool_statuses(replies)
 
     def message(self, resident_id: object, message_id: object) -> dict[str, Any] | None:
         return self.messages.message(resident_id, message_id)

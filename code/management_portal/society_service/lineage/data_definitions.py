@@ -430,11 +430,13 @@ class LineageDefinitions:
             connection.execute('UPDATE lineages SET deleted_at=%s,deleted_by=%s WHERE lineage_id=%s AND deleted_at IS NULL', (deleted_at,deleted_by,lineage_id))
             from ..family import relay_storage
             relay_storage.purge_lineage(connection, lineage_id)
-            connection.execute("""DELETE FROM collaboration_projection_work WHERE resource_id=%s
-                OR resource_id IN (SELECT resource_id FROM families WHERE lineage_id=%s AND deleted_at IS NULL)""",
-                (lineage_id, lineage_id))
-            # The Lineage's Families go with it, as when their Function Blocks are removed.
+            connection.execute("DELETE FROM collaboration_projection_work WHERE resource_id=%s", (lineage_id,))
             family_storage.store_program(connection, lineage_id, {"function_blocks": []}, deleted_at)
+            # The deletion intent can contain a graph already detached from its Families.
+            # Keep each tombstone publishable independently of that graph snapshot.
+            connection.execute("""INSERT INTO collaboration_projection_work(resource_id)
+                SELECT resource_id FROM families WHERE lineage_id=%s ORDER BY resource_id
+                ON CONFLICT(resource_id) DO UPDATE SET lease_token='',available_at=now()""", (lineage_id,))
             for path in connection.execute(
                 "SELECT trigger_path_id FROM trigger_paths WHERE lineage_id=%s AND status='active' ORDER BY trigger_path_id",
                 (lineage_id,),

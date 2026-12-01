@@ -150,8 +150,9 @@ class _Conversation:
     def state_snapshots(self, resident_ids):
         return self.state_repository.state_snapshots(resident_ids)
 
-    def retire_missing_arrival(self, resident_id, message_id, cursor):
+    def retire_missing_arrival(self, resident_id, message_id, cursor, *, payload_message_id):
         self.missing_occurrences.append((resident_id, message_id, cursor))
+        return None, True
 
     def events_after(self, resident_id, after_cursor, *, limit=500, arrivals_only=False):
         after = int(after_cursor)
@@ -277,7 +278,7 @@ def test_missing_recovery_payload_is_not_pushed(monkeypatch):
 
     facade = {"resident_id": WORK_A}
     repository = SimpleNamespace(input_state=Mock(return_value={"state": "queued"}), message=Mock(return_value=None),
-                                 retire_missing_arrival=Mock())
+                                 retire_missing_arrival=Mock(return_value=(None, True)))
     monkeypatch.setattr(events.resident_conversation_stream, "get_repository", lambda: repository)
     monkeypatch.setattr(events, "_facade_record", lambda _: facade)
     monkeypatch.setattr(family_facade, "family_members", lambda _: [WORK_B])
@@ -292,7 +293,7 @@ def test_missing_recovery_payload_is_not_pushed(monkeypatch):
     assert events.dispatch_arrival({"event_sources": {"event_source_inbox": source}}, ACTOR,
                                    WORK_A, "msg_recovery", dispatch) == []
     repository.message.assert_called_once_with(WORK_A, "msg_missing_original")
-    repository.retire_missing_arrival.assert_called_once_with(WORK_A, "msg_missing_original", None)
+    repository.retire_missing_arrival.assert_called_once_with(WORK_A, "msg_recovery", None, payload_message_id="msg_missing_original")
     route.assert_not_called()
     dispatch.assert_not_called()
 

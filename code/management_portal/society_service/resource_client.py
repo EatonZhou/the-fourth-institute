@@ -417,7 +417,12 @@ def sync_families(resource_ids: Iterable[str], *, include_deleted: bool = False)
         with get_lineage_data_store().database.snapshot() as connection:
             families = family_storage.resource_records(connection, resource_ids=ids)
         try:
-            return _sync_many(_family_resource_projection(family) for family in families if include_deleted or not family['deleted_at'])
+            resources = _sync_many(_family_resource_projection(family) for family in families
+                                   if include_deleted or not family['deleted_at'])
+            if any(family['deleted_at'] for family in families) and include_deleted:
+                with get_lineage_data_store().database.transaction() as connection:
+                    family_storage.confirm_deletions(connection, [item["descriptor"] for item in resources])
+            return resources
         except Exception as exc:
             if not ResourceProjectionConflict.matches(exc) or attempt == 2:
                 raise
