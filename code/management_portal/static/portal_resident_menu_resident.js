@@ -1,4 +1,7 @@
 // Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalResidentMenuFrame = window.PortalResidentMenuFrame;
+
 window.PortalResidentMenuResident ??= (() => {
   "use strict";
 
@@ -39,7 +42,7 @@ window.PortalResidentMenuResident ??= (() => {
         ? window.PortalI18n.t("当前工作不会中断；新消息只进入 queue，切回 OPEN 后恢复执行。")
         : window.PortalI18n.t("空闲时会立即执行新消息；设为 CLOSED 后，新消息只进入 queue。");
       const button = $id("nodeSettingsIntakeToggle");
-      button.disabled = busy || menuState.nodeMenuContext?.canSetIntake === false;
+      button.disabled = busy || menuState.nodeMenuContext?.canSetIntake !== true;
       button.setAttribute("role", "switch");
       button.setAttribute("aria-busy", String(busy));
       button.setAttribute("aria-checked", String(intakeState === "open"));
@@ -67,6 +70,7 @@ window.PortalResidentMenuResident ??= (() => {
       const family = (menuState.lineage.function_blocks || []).find(block => block.family?.facade === nodeResidentId(node)) || null;
       disposeNodeMenu(Boolean(family));
       menuState.nodeMenuContext = { residentId: nodeResidentId(node), lineageId: menuState.lineage.lineage_id, node, busy: false };
+      PortalResidentMenuFrame.fillIdentity($id("nodeSettingsModal"), nodeResidentId(node), node, menuState.lineage);
       menuState.nodeMenuContext.family = family;
       $id("nodeMenuSession").hidden = Boolean(menuState.nodeMenuContext.family);
       $id("nodeMenuFamilySettings").hidden = !menuState.nodeMenuContext.family;
@@ -293,4 +297,5 @@ window.PortalResidentMenuResident ??= (() => {
   }
 
   return Object.freeze({ createResident, dependencies: DEPENDENCIES });
+})();
 })();

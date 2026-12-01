@@ -48,6 +48,48 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
       window.PortalMailboxAlerts = {mount() {}};
     });
     await page.addScriptTag({url: '/static/portal_nav.js'});
+    let releaseHost;
+    const delayedHost = new Promise(resolve => { releaseHost = resolve; });
+    await page.route('**/portal_resident_menu_host.mjs', async route => {
+      await delayedHost;
+      await route.fallback();
+    });
+    await page.evaluate(async () => {
+      const {PortalHatgResidentDialogs: factory} = await import('/static/hatg_resident_dialogs.js');
+      const dependencies = Object.fromEntries(factory.dependencies.map(key => [key, () => {}]));
+      const nodes = ['first', 'second', 'third'].map(id => ({id, title: 'Resident ' + id, accessible: true}));
+      const canvas = factory.createResidentDialogs({...dependencies,
+        displayNodeById: id => nodes.find(node => node.id === id), nodeResidentId: node => node.id,
+        nodeIntakeState: () => 'closed', state: {lineage: {lineage_id: 'fixture', nodes}},
+      });
+      for (const node of nodes) {
+        const button = document.createElement('button');
+        button.id = 'open-' + node.id;
+        button.onclick = () => { window.canvasOpen = canvas.openNodeSettingsModal(node); };
+        document.body.append(button);
+      }
+    });
+    await page.click('#open-first');
+    const modal = page.locator('#nodeSettingsModal');
+    await modal.waitFor({state: 'visible'});
+    assert.equal(await modal.locator('#nodeMenuName').textContent(), 'Resident first');
+    assert.equal(await modal.locator('#nodeIdentityTab').isVisible(), true);
+    assert.equal(await modal.locator('#nodeMenuAvatar').isVisible(), true);
+    assert.ok(await modal.locator('#nodeSettingsIntakeToggle').evaluate(button => !!button.closest('[inert]')));
+    await page.locator('#open-second').evaluate(button => button.click());
+    await page.waitForFunction(() => document.querySelector('#nodeMenuName')?.textContent === 'Resident second');
+    await modal.locator('[data-portal-detail-close]').click();
+    await modal.waitFor({state: 'hidden'});
+    await page.click('#open-third');
+    await modal.waitFor({state: 'visible'});
+    await page.evaluate(() => { window.coldRail = document.querySelector('.residentMenuNavigation'); });
+    releaseHost();
+    await page.evaluate(() => canvasOpen.then(() => null));
+    assert.ok(await page.evaluate(() => coldRail === document.querySelector('.residentMenuNavigation')));
+    assert.equal(await modal.locator('#nodeMenuName').textContent(), 'Resident third');
+    assert.equal(await modal.locator('#nodeSettingsIntakeToggle').isDisabled(), true);
+    await modal.locator('[data-portal-detail-close]').click();
+    await modal.waitFor({state: 'hidden'});
     const result = await page.evaluate(async () => {
       const unloaded = !window.PortalResidentMenu && !window.PortalResidentMenuMemory;
       const opening = PortalNav.openResidentMenu({

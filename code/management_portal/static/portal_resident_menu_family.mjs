@@ -1,3 +1,4 @@
+import PortalResidentMenuFrame from "./portal_resident_menu_frame.mjs";
 // @classic PortalResidentMenuFamily
 export default (() => {
   "use strict";
@@ -37,14 +38,7 @@ export default (() => {
       disposeFamilySettings();
       mountedResidentId = context.residentId;
       const root = $id("nodeMenuFamilySettings");
-      root.innerHTML = window.PortalI18n.html`<p class="paneNote">在这里查看和调整 Family 内部成员的工作状态、Backend、账号与接单设置。</p>
-        <div class="residentMenuMembersHeader"><strong>成员</strong><button class="portalButton is-compact" type="button" data-family-add aria-expanded="false" aria-controls="familyMemberPicker">＋ 添加成员</button></div>
-        <div id="familyMemberPicker" class="residentMenuMemberPicker" hidden></div>
-        <div data-family-members></div>
-        <div class="residentMenuFamilyActions">
-          <section><div><strong>Unfamilize · 保留成员</strong><p>解除组合，保留成员、子 Family 和业务工作流；移除门面、Router、Steward 与自动生成的协作结构。</p></div><button class="portalButton" type="button" data-family-action="unfamilize">Unfamilize</button></section>
-          <section><div><strong>删除整个 Family</strong><p>停止并删除门面及内部所有成员、子 Family 和工作流，移除 Session；所属目录及其嵌套对象按资源归属永久删除，共享目录中的其他文件保留；绑定同步解除。对话和运行轨迹保留。</p></div><button class="portalButton is-danger" type="button" data-family-action="delete">删除整个 Family</button></section>
-        </div>`;
+      PortalResidentMenuFrame.fillFamily(root);
       familySettingsView = window.PortalChatWorkspace.mountFamilyStatus(context.residentId, root.querySelector("[data-family-members]"));
       root.querySelector("[data-family-add]").addEventListener("click", () => openFamilyMemberPicker(menuState.nodeMenuContext));
       root.querySelectorAll("[data-family-action]").forEach(button => button.addEventListener("click", () => changeFamily(button.dataset.familyAction)));

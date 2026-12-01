@@ -883,19 +883,61 @@
     pendingResidentMenu?.abort();
     const request = new AbortController();
     pendingResidentMenu = request;
+    let frame;
+    const discard = () => {
+      if (!frame) return;
+      const {modal, dialog, hooks} = frame;
+      frame = null;
+      hooks.onClose = null;
+      dialog.close({force: true});
+      dialog.destroy();
+      modal.remove();
+    };
     const cancelColdOpen = event => {
       if (event.key === "Escape") request.abort();
     };
     try {
+      request.signal.addEventListener("abort", discard, {once: true});
       document.addEventListener("keydown", cancelColdOpen);
-      await loadResidentMenu();
+      const residentId = options.residentId || options.principalId || options.node?.resident_id;
+      const host = loadResidentMenu();
+      if (residentId && !options.group && (!options.tab || options.tab === "identity") &&
+          !document.getElementById("nodeSettingsModal")) {
+        const shell = Promise.all([
+          import("/static/portal_resident_menu_frame.mjs"), loadDetailSurfaceAssets(),
+          loadNavigationStyle("/static/portal_resident_menu.css"),
+        ]).then(([{default: layout}]) => {
+          if (request.signal.aborted || document.getElementById("nodeSettingsModal")) return;
+          frame = layout.create();
+          frame.hooks.onClose = () => request.abort();
+          frame.modal.querySelector(".nodeSettingsBody").inert = true;
+          frame.modal.querySelector(".residentMenuIdentity").inert = true;
+          const cached = window.PortalResidentProjection?.peek?.(residentId);
+          const resident = options.node || cached?.resident;
+          layout.fillIdentity(frame.modal, residentId, resident, options.lineage);
+          const family = cached?.family_facade || options.lineage?.function_blocks?.some(block => block.family?.facade === residentId);
+          if (family) {
+            const panel = frame.modal.querySelector("#nodeMenuFamilySettings");
+            layout.fillFamily(panel);
+            panel.hidden = false;
+          }
+          frame.modal.querySelector("#removeNodeBtn").hidden = !resident || Boolean(family);
+          frame.dialog.open();
+        });
+        await Promise.all([host, shell]);
+      } else await host;
       document.removeEventListener("keydown", cancelColdOpen);
       if (request.signal.aborted) return null;
-      return await residentMenuModule.open(options, request.signal);
+      const opening = residentMenuModule.open(options, request.signal, frame);
+      frame = null; // The menu now owns the same dialog, including its close handler.
+      return await opening;
     } catch (error) {
       if (!request.signal.aborted) window.PortalUI.toast(error.message || window.PortalI18n.t("无法打开 Resident Menu"), "error");
+      request.abort();
       return null;
     } finally {
+      discard();
+      request.signal.removeEventListener("abort", discard);
       document.removeEventListener("keydown", cancelColdOpen);
       if (pendingResidentMenu === request) pendingResidentMenu = null;
     }

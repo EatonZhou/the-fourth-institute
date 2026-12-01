@@ -1,3 +1,4 @@
+import PortalResidentMenuFrame from "./portal_resident_menu_frame.mjs";
 import PortalDetailSurface from "./portal_detail_surface.mjs";
 import PortalResidentMenuTabs from "./portal_resident_menu_tabs.mjs";
 import PortalResidentMenuResident from "./portal_resident_menu_resident.mjs";
@@ -99,79 +100,8 @@ export default (() => {
   // call.
 
 
-  function createMenu() {
-    const host = document.createElement("div");
-    const menu = PortalDetailSurface.menu;
-    const groups = [
-      ["身份", [["identity", "基本信息", "Identity"], ["details", "权限", "Details"]]],
-      ["配置", [["display", "运行", "Display"], ["reporting", "指令与汇报", "Reporting"],
-        ["tools", "工具与 Skill", "Tools"], ["harness", "Prompt 与 Harness", "Harness"]]],
-      ["工作", [["duties", "职责", "Duties"], ["memory", "记忆", "Memory"], ["mailbox", "Mailbox", "Mailbox"]]],
-    ];
-    const tabs = groups.map(([label, entries]) => window.PortalI18n.html`
-      <div class="nodeSettingsTabGroup" role="group" aria-label="${window.PortalI18n.t(label)}">
-        <span class="nodeSettingsTabGroupLabel" aria-hidden="true">${window.PortalI18n.t(label)}</span>
-        ${menu.tabs(entries.map(([key, label, stem]) => ({
-          key, label, id: `node${stem}Tab`, panel: `node${stem}Panel`,
-        })), { attribute: "data-resident-tab", active: "identity" })}
-      </div>`).join("");
-    host.innerHTML = menu.frame({
-      titleId: "nodeSettingsTitle", overlayId: "nodeSettingsModal", surfaceClass: "nodeSettingsSurface",
-      identity: menu.identity({
-        portrait: '<div class="residentMenuPortrait" id="nodeMenuPortrait"></div>',
-        name: window.PortalI18n.html`<strong id="nodeMenuName"></strong><button class="portalButton is-icon is-quiet" id="nodeMenuRename" type="button" aria-label="重命名" data-portal-icon="edit"></button>`,
-        meta: window.PortalI18n.html`<div class="residentMenuMeta">
-                <div class="residentMenuIdRow"><code id="nodeResidentIdentityReadout"></code><section id="nodeSettingsIntake"><span>接单状态</span><button class="portalButton is-compact residentMenuToggle" id="nodeSettingsIntakeToggle" type="button" aria-label="切换接单状态"><span id="nodeSettingsIntakeState">OPEN</span></button><span id="nodeSettingsIntakeHint" class="residentMenuIntakeHint"></span></section></div>
-                <div class="residentMenuLineage"><span id="nodeLineageIdentityReadout"></span><button class="portalButton is-compact" id="transferNodeBtn" type="button" aria-expanded="false" aria-controls="nodeTransferFields">移动</button></div>
-              </div>`,
-      }),
-      body: menu.layout({
-        layoutClass: "nodeSettingsBody", panelsClass: "nodeSettingsPanels",
-        rail: window.PortalI18n.html`<nav class="nodeSettingsTabs residentMenuNavigation" aria-label="菜单分栏">
-          ${menu.rail({ label: "模块中的部件", tabs: "", className: "residentMenuGroupTabs", attributes: 'id="nodeMenuGroupTabs" hidden' })}
-          ${menu.rail({ label: "节点设置分栏", tabs, className: "nodeSettingsResidentTabs" })}
-        </nav>`,
-        panels: window.PortalI18n.html`
-        <div class="residentMenuGroupPanel" id="nodeMenuGroupPanel" role="tabpanel" hidden></div>
-        <p id="nodeMenuStatus" role="status" hidden></p>
-        <section id="nodeDutiesPanel" class="nodeDutiesPanel" role="tabpanel" aria-labelledby="nodeDutiesTab" hidden><div id="nodeDutiesRows" aria-live="polite"></div></section>
-        <section id="nodeMemoryPanel" class="nodeDutiesPanel" role="tabpanel" aria-labelledby="nodeMemoryTab" hidden><h3>工作摘要</h3><div id="nodeJournalRows" aria-live="polite"></div><button class="portalButton" type="button" id="nodeJournalRetry" hidden>重试</button><h3>进入上下文的内容</h3><div id="nodeMemoryRows" aria-live="polite"></div></section>
-        <section id="nodeHarnessPanel" class="nodeHarnessPanel" role="tabpanel" aria-labelledby="nodeHarnessTab" hidden><div id="nodeHarnessContent"></div></section>
-        <section id="nodeToolsPanel" role="tabpanel" aria-labelledby="nodeToolsTab" hidden><div id="nodeToolsEditor"></div><section id="nodeMenuExtensions" aria-label="扩展" hidden></section></section>
-        <section id="nodeDetailsPanel" role="tabpanel" aria-labelledby="nodeDetailsTab" hidden></section>
-        <section id="nodeMailboxPanel" class="nodeMailboxPanel" role="tabpanel" aria-labelledby="nodeMailboxTab" hidden></section>
-        <section id="nodeIdentityPanel" role="tabpanel" aria-labelledby="nodeIdentityTab">
-          <div id="nodeMenuFamilySettings" hidden></div>
-          <section id="nodeMenuAvatar" aria-label="Resident avatar"></section>
-          <div class="menuRow residentMenuDescription" id="nodeDescriptionReadout">
-            <div class="menuRowCopy"><strong>说明</strong><p id="nodeDescriptionText"></p></div>
-            <button class="portalButton is-compact" id="nodeDescriptionEdit" type="button" disabled>编辑</button>
-          </div>
-          <form id="nodeSettingsForm" class="nodeSettingsForm" hidden>
-            <div id="nodeMenuRenameFields">
-              <label><span id="nodeSettingsNameLabel">Resident 名称</span><input id="nodeSettingsName" maxlength="120" required autocomplete="off" /></label>
-              <label><span>说明</span><textarea id="nodeSettingsDescription" rows="4" maxlength="8000" readonly></textarea></label>
-              <button id="nodeIdentitySave" class="portalButton is-primary" type="submit">保存</button>
-              <button class="portalButton" type="button" id="nodeMenuRenameCancel">取消</button>
-            </div>
-          </form>
-          <p class="residentMenuSaveStatus" id="nodeIdentitySaveStatus" role="status" hidden></p>
-          <div id="nodeTransferFields" hidden><p>转移保留 Resident 身份与会话，并迁移自有 Workspace。未保存的名称不会提交。</p><p id="nodeTransferFamily" hidden></p><label class="portalField"><span>目标 Lineage</span><select id="nodeTransferTarget" disabled><option value="">加载中…</option></select></label><p id="nodeTransferStatus" role="status"></p><button class="portalButton is-primary" id="nodeTransferConfirmBtn" type="button" disabled>确认转移</button></div>
-          <section class="menuRow residentMenuDanger"><button class="portalButton is-compact is-danger" id="removeNodeBtn" type="button">删除节点</button></section>
-        </section>
-        <section id="nodeDisplayPanel" role="tabpanel" aria-labelledby="nodeDisplayTab" hidden>
-          <section id="nodeMenuRuntime" aria-label="运行设置"><p>正在读取运行设置…</p></section>
-          <div class="residentMenuSession" id="nodeMenuSession"><span>Session ID</span><code id="nodeMenuSessionId" role="status">读取中…</code><button class="portalButton is-icon is-quiet" id="nodeMenuCopySession" type="button" aria-label="复制 Session ID" title="复制当前后端会话的完整 Session ID" data-portal-icon="copy" disabled></button></div>
-        </section>
-        <section id="nodeReportingPanel" role="tabpanel" aria-labelledby="nodeReportingTab" hidden>
-          <section id="nodeMenuPrompt" aria-label="业务指令"></section>
-          <section id="nodeMenuReporting" aria-label="汇报设置"></section>
-        </section>
-        `,
-      }),
-    });
-    const modal = host.firstElementChild;
-    document.body.append(modal);
+  function createMenu(frame = PortalResidentMenuFrame.create()) {
+    const {modal, dialog, hooks} = frame;
     let loading = false;
     function setLoading(value) {
       loading = value;
@@ -182,14 +112,11 @@ export default (() => {
 
     function fillPendingIdentity(residentId, resident, family) {
       const node = {...resident, id: residentId};
-      $id("nodeMenuName").textContent = resident?.title || residentId;
-      $id("nodeMenuPortrait").textContent = (resident?.title || "R").slice(0, 1);
-      $id("nodeResidentIdentityReadout").textContent = residentId;
-      $id("nodeLineageIdentityReadout").textContent = menuState.lineage?.title || resident?.lineage_id || "";
+      PortalResidentMenuFrame.fillIdentity(modal, residentId, resident, menuState.lineage);
       renderNodeSettingsIntake(node);
       if (!resident?.intake_state) $id("nodeSettingsIntakeState").textContent = "—";
       $id("nodeDescriptionText").textContent = resident?.description || "—";
-      $id("nodeDescriptionReadout").hidden = !resident;
+      $id("nodeDescriptionReadout").hidden = false;
       $id("removeNodeBtn").hidden = !resident || Boolean(family);
       $id("nodeMenuFamilySettings").hidden = !family;
       if (family) renderFamilySettings({residentId});
@@ -210,17 +137,13 @@ export default (() => {
     };
     // The dialog controller exists before the parts, which open and close it;
     // it calls them only when the Menu opens or closes.
-    const dialog = window.PortalUI.createDialogController({
-      modal, openClass: "portalDialogOpen", backdropClose: true, escapeClose: true,
-      onOpen: () => { modal.hidden = false; },
-      beforeClose: () => {
-        const context = menuState.nodeMenuContext;
-        if (loading) return true;
-        void leaveNodeMenu().then(allowed => { if (allowed && context === menuState.nodeMenuContext) dialog.close({force: true}); });
-        return false;
-      },
-      onClose: () => { openSequence++; openingResidentId = ""; modal.hidden = true; disposeGroupPanel(); disposeNodeMailbox(); disposeNodeHarness(); disposeNodeEditor(); disposeNodeMenu(); menuState.nodeTransferContext = null; },
-    });
+    hooks.beforeClose = () => {
+      const context = menuState.nodeMenuContext;
+      if (loading) return true;
+      void leaveNodeMenu().then(allowed => { if (allowed && context === menuState.nodeMenuContext) dialog.close({force: true}); });
+      return false;
+    };
+    hooks.onClose = () => { openSequence++; openingResidentId = ""; modal.hidden = true; disposeGroupPanel(); disposeNodeMailbox(); disposeNodeHarness(); disposeNodeEditor(); disposeNodeMenu(); menuState.nodeTransferContext = null; };
 
     const {
       disposeNodeEditor, disposeNodeHarness, disposeNodeMailbox, leaveNodeEditor, moveNodeSettingsTab,
@@ -353,20 +276,20 @@ export default (() => {
     };
   }
 
-  async function open(options = {}, signal) {
+  async function open(options = {}, signal, frame) {
     const sequence = ++openSequence;
     const isCurrent = () => sequence === openSequence && !signal?.aborted;
     openingResidentId = String(options.residentId || options.principalId || nodeResidentId(options.node)).trim();
     const active = (options.group?.tabs || []).find(tab => tab.key === options.group.active);
     if (active && !active.residentId) {
       if (!options.lineage) throw new TypeError("lineage is required");
-      instance ||= createMenu();
+      instance ||= createMenu(frame);
       if (!await instance.open({...options, node: null}, isCurrent)) return null;
       return instance;
     }
     const residentId = String(options.residentId || options.principalId || nodeResidentId(options.node));
     if (!residentId) throw new TypeError("residentId is required");
-    instance ||= createMenu();
+    instance ||= createMenu(frame);
     const cached = window.PortalResidentProjection?.peek?.(residentId);
     const knownNode = options.node || cached?.resident;
     if ((!knownNode || !options.lineage) && !await instance.waiting(residentId, isCurrent, knownNode, cached?.family_facade, options)) return null;

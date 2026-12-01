@@ -23,7 +23,6 @@ window.PortalResidentMenuEvents ??= (() => {
       toast, updateIntake,
     } = dependencies;
 
-    $id("nodeSettingsModal").querySelector("[data-portal-detail-close]").addEventListener("click", () => dialog.close());
     $id("nodeSettingsForm").addEventListener("submit", submitNodeSettings);
     $id("nodeMenuGroupTabs").addEventListener("click", event => {
       const button = event.target.closest("[data-group-tab]");
