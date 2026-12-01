@@ -31,7 +31,6 @@ def test_content_fixture_is_in_area_and_cleanup_reaches_wall_owner(tmp_path, mon
     """WALL 夹具落在 features 区域，先注销产品再删文件，证据仍在 runtime"""
     from management_common.instance.locations import current_instance
     from management_portal.features.test_framework import tau_fixture_paths
-    from management_portal.features import registry as portal_features
     root = tmp_path / 'run'; root.mkdir()
     content = tau_fixture_paths.prepare_content(root)
     assert content.is_relative_to(current_instance().area('features'))
@@ -44,7 +43,7 @@ def test_content_fixture_is_in_area_and_cleanup_reaches_wall_owner(tmp_path, mon
         assert repo.is_dir()
         calls.append(path)
         return {'projects': ['sample'] if path == content else [], 'items': 0}, []
-    monkeypatch.setattr(portal_features, 'contributions', lambda name: [('wall', release)])
+    monkeypatch.setattr(tau_fixtures, 'contributions', lambda name: [('wall', release)] if name == 'test.fixtures' else [])
     result = tau_fixtures.cleanup(root)
     assert calls == [root.resolve(), content]
     assert result['projects'] == ['sample']
@@ -569,13 +568,12 @@ def test_wall_registration_records_case_scope_and_retries_do_not_adopt_existing(
 
 def test_fixture_owner_stops_background_before_sealing(tmp_path, monkeypatch):
     from management_common.resource.lifecycle import LifecycleStore
-    from management_portal.features import registry as portal_features
     sample = tmp_path / 'fixtures'; sample.mkdir()
     phases = []
     monkeypatch.setattr(LifecycleStore, 'seal', lambda *a, **kw: phases.append('seal'))
     def stop(*args, **kw):
         phases.append('stop'); return {}, []
-    monkeypatch.setattr(portal_features, 'contributions', lambda _: [('wall', stop)])
+    monkeypatch.setattr(tau_fixtures, 'contributions', lambda name: [('wall', stop)] if name == 'test.fixtures' else [])
     tau_fixtures.cleanup(tmp_path)
     assert phases == ['stop', 'seal']
 

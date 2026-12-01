@@ -6,18 +6,23 @@
 import json
 from pathlib import Path
 import pytest
-from management_common.instance_seed import inventory, SQL
+from management_common.instance_seed import digest, inventory, SOURCE, SQL
 from tests.fixtures.published_seed import published_seed
 
 @pytest.fixture
 def seed():
-    with published_seed(Path(__file__).resolve().parents[3]) as root:
+    with published_seed() as root:
         yield root
 
 
 def test_seed_designs_preserve_formal_bodies(seed):
     decisions = list((seed / 'data/projects/AI员工/knowledge_base/decision').glob('*.md'))
-    assert len(decisions) == 192
+    fixture = Path(__file__).resolve().parents[4] / SOURCE / 'fixture.json'
+    declared = json.loads(fixture.read_text(encoding='utf-8'))['knowledge']
+    expected = {Path(row['path']).name: row['sha256'] for row in declared
+                if row['path'].startswith('knowledge/decision/')}
+    assert expected
+    assert {path.name: digest(path.read_bytes()) for path in decisions} == expected
     text = '\n'.join(p.read_text() for p in decisions)
     for obsolete in ('retired_identities', 'retired_identity_boundary',
                      'resident_workspace_retirement', 'PORTAL_PULSE_ROOT', ':lifecycle: retired'):

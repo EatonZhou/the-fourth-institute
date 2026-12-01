@@ -3,7 +3,6 @@
 :module: workflow.project
 """
 import json
-from pathlib import Path
 
 import pytest
 
@@ -14,7 +13,7 @@ from scripts import tfi_seed_selection as selection
 def generated_seed():
     from tests.fixtures.published_seed import published_seed
     global SEED
-    with published_seed(Path(__file__).resolve().parents[3]) as SEED:
+    with published_seed() as SEED:
         yield
 
 

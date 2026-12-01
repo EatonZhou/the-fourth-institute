@@ -14,18 +14,22 @@ import tempfile
 
 
 @contextmanager
-def published_seed(repository):
+def published_seed(repository=Path(__file__).resolve().parents[3]):
     repository = Path(repository)
     relative = 'instance/example_instance/seed'
     override = os.environ.get('TFI_EXAMPLE_SEED')
-    if override or not (repository / '.git').exists():
-        if override:
-            seed = Path(override)
-        else:
-            from management_common.instance_seed import prepare
-            seed = prepare(repository)
-        print(json.dumps({'seed_source': str(seed), 'kind': 'explicit' if override else 'distribution'}))
+    if override:
+        seed = Path(override)
+        print(json.dumps({'seed_source': str(seed), 'kind': 'explicit'}))
         yield seed
+        return
+    if not (repository / '.git').exists():
+        from management_common.instance_seed import SOURCE, build
+        if (repository / SOURCE).is_dir():
+            with tempfile.TemporaryDirectory(prefix='published-seed-') as temporary:
+                yield build(repository, Path(temporary) / 'seed')
+        else:
+            yield repository / relative
         return
     commit = subprocess.check_output(
         ['git', '-C', str(repository), 'rev-parse', '--verify', 'HEAD'], text=True).strip()

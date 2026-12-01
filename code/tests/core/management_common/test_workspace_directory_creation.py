@@ -263,7 +263,7 @@ def test_creation_checks_owner_permission_before_touching_directory(resource_wor
 
 def test_directory_instruction_descriptions_are_translated():
     from management_portal.hatg.catalog import instruction_catalog
-    from management_portal.web.localization import translate_message
+    from management_portal.web.localization import catalog as translations
 
     catalog = instruction_catalog()
     assert 'AdoptWorkspace' not in catalog
@@ -272,7 +272,7 @@ def test_directory_instruction_descriptions_are_translated():
         descriptions = [declaration.description, *(field.description for field in declaration.parameters),
                         *(field.description for field in declaration.result)]
         for description in descriptions:
-            assert translate_message(description, 'en') != description, (name, description)
+            assert translations()[description]['en'] != description, (name, description)
     for name in ('ReadResource', 'ResolveResource'):
         description = catalog[name].parameter_map['address'].description
-        assert translate_message(description, 'en') != description
+        assert translations()[description]['en'] != description
