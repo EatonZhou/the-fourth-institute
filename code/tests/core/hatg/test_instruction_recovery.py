@@ -262,11 +262,11 @@ def delayed_activity_disconnect(owner, monkeypatch):
             discard(connection)
             assert connection.closed
 
-        monkeypatch.setattr(database, '_discard_lock_connection', close_busy_backend)
-        try:
+        # Restore normal connection disposal before the gate is released.
+        # Owner teardown also discards idle sessions from the lock pool.
+        with monkeypatch.context() as active:
+            active.setattr(database, '_discard_lock_connection', close_busy_backend)
             yield
-        finally:
-            gate.execute('SELECT pg_advisory_unlock(%s)', (gate_key,))
 
 
 def test_authorized_query_settles_fresh_owner_exit_without_repeating_business(owner, monkeypatch, delayed_activity_disconnect):
