@@ -936,13 +936,43 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
             'findings': findings, 'external_references': external_references}
 
 
-def working_state(repo, listed=50):
-    """Report only: linked worktrees and untracked paths of this checkout.
+def checkout_paths(root, *, modified):
+    """Read paths relative to the checkout root. Keep staged deletions visible."""
+    try:
+        status = subprocess.check_output(
+            ['git', '-C', str(root), 'status', '--porcelain=v1', '--no-renames',
+             '-z', '--untracked-files=all'], stderr=subprocess.PIPE)
+    except (OSError, subprocess.CalledProcessError):
+        return {'available': False}
+    untracked, changes = [], []
+    for entry in os.fsdecode(status).split('\0'):
+        if not entry:
+            continue
+        path = entry[3:]
+        if entry.startswith('?? '):
+            untracked.append(path)
+        elif modified:
+            file = root / path
+            row = {'path': path, 'status': entry[:2], 'mtime_ns': None}
+            try:
+                stat = file.lstat()
+                row['mtime_ns'] = stat.st_mtime_ns
+                import pwd
+                owner = pwd.getpwuid(stat.st_uid).pw_name
+                if re.fullmatch(r'resident_[0-9a-f]{12}', owner):
+                    row['resident_id'] = owner
+            except (ImportError, KeyError, OSError):
+                pass
+            changes.append(row)
+    result = {'available': True, 'untracked_paths': sorted(untracked),
+              'untracked_count': len(untracked)}
+    if modified:
+        result.update(modified_paths=changes, modified_count=len(changes))
+    return result
 
-    The checkout pair (branches ``dev`` and ``main``) is expected; every other
-    linked worktree and every untracked path outside .gitignore is listed so a
-    growing count is visible. Nothing here is a deviation and nothing blocks.
-    """
+
+def working_state(repo):
+    """Observe both deployment checkouts independently of audit findings."""
     try:
         listing = repo.git('worktree', 'list', '--porcelain', '-z')
         status = repo.git('status', '--porcelain', '-z', '--untracked-files=normal')
@@ -961,16 +991,22 @@ def working_state(repo, listed=50):
         entries.append(current)
     expected = {'refs/heads/dev', 'refs/heads/main'}
     extra = [e for e in entries if e.get('branch') not in expected]
+    checkouts = {}
+    for e in entries:
+        if e.get('branch') in expected:
+            dev = e['branch'] == 'refs/heads/dev'
+            checkouts['dev' if dev else 'release'] = checkout_paths(Path(e['worktree']), modified=dev)
     root = str(repo.root.resolve())
     untracked = sorted(field[3:] for field in status.split('\0') if field.startswith('?? '))
     return {
+        **checkouts,
         'worktrees': {
             'total': len(entries), 'extra': len(extra),
             'prunable': sum('prunable' in e for e in entries),
             'inside_checkout': sum(str(Path(e['worktree']).resolve()).startswith(root + os.sep) for e in extra),
-            'extra_paths': sorted(e['worktree'] for e in extra)[:listed],
+            'extra_paths': sorted(e['worktree'] for e in extra),
         },
-        'untracked': {'count': len(untracked), 'paths': untracked[:listed]},
+        'untracked': {'count': len(untracked), 'paths': untracked},
     }
 
 

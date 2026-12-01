@@ -779,8 +779,18 @@ def test_working_state_lists_extra_worktrees_and_untracked_paths(tmp_path):
     git('worktree', 'add', '--detach', str(tmp_path / 'candidate'))
     (repo_dir / 'stray').mkdir()
     (repo_dir / 'stray/file.txt').write_text('y')
+    release = tmp_path / 'release'
+    git('worktree', 'add', '-b', 'main', str(release))
+    (release / 'release-only').touch()
+    (repo_dir / 'tracked.txt').write_text('changed')
     state = check.working_state(check.Repository(repo_dir))
-    assert state['worktrees']['total'] == 2
+    assert state['worktrees']['total'] == 3
     assert state['worktrees']['extra'] == 1
     assert state['worktrees']['extra_paths'] == [str(tmp_path / 'candidate')]
     assert state['untracked']['paths'] == ['stray/']
+
+    assert state['dev']['untracked_paths'] == ['stray/file.txt']
+    assert state['release']['untracked_paths'] == ['release-only']
+    row, = state['dev']['modified_paths']
+    assert (row['path'], row['status'], row['mtime_ns']) == (
+        'tracked.txt', ' M', (repo_dir / 'tracked.txt').stat().st_mtime_ns)
