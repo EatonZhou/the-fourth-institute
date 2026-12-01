@@ -540,7 +540,6 @@ modules:
   - management_portal/static/portal_document_statistics.mjs
   - management_portal/static/portal_events.js
   - management_portal/static/portal_feature_modules.js
-  - management_portal/static/portal_native_workspace_foundation.mjs
   - management_portal/static/portal_file_preview.css
   - management_portal/static/portal_file_preview.js
   - management_portal/static/portal_file_tree.js
@@ -2168,7 +2167,6 @@ modules:
   - management_portal/hatg/receipt_schema.py
   - management_portal/hatg/store.py
   - scripts/portal_user.py
-  - management_common/portal/instruction_events.py
   - scripts/resident_hatg_instruction.py
   designs: []
   layer: entry
