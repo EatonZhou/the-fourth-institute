@@ -8,6 +8,16 @@ class AntigravityOptions(NativeOptions):
     shared_shell_server = True
     default_permission_preset = "full-access"
 
+    def reconcile(self, definition, route, settings):
+        # An empty selection follows this ACP session. A saved ID is user intent.
+        return {**settings, "model": settings.get("model") or "", "reasoning_effort": ""}
+
+    def validate_updates(self, definition, route, current, updates):
+        self.validate_requested_fields(definition, updates)
+        if updates.get("model"):
+            definition.validate_settings(route, updates["model"])
+        return dict(updates)
+
     def prepare_session_reset(self, read_binding, route, settings):
         from . import cli as antigravity_cli
 

@@ -202,6 +202,10 @@ def test_explicit_backend_auto_does_not_inherit_site_backend_order(monkeypatch):
     assert result["backend"] == "antigravity"
     assert result["backend_route_id"] == "gemini"
     assert result["runtime_settings"]["model"] == "gemini-flash"
+    del record["execution_settings"]["model"]
+    result = defaults.configuration(record, {})
+    assert result["backend_route_id"] == "gemini"
+    assert result["runtime_settings"]["model"] == ""
 
 
 def test_role_auto_keeps_explicit_cross_backend_policy(monkeypatch):

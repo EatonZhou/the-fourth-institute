@@ -150,6 +150,19 @@ const ui = w.PortalHatgResidentDialogs.createResidentDialogs(deps);
     assert.equal($id('nodeSubmitBtn').disabled,false);
     await ui.submitNodeForm({preventDefault(){}});
     assert.equal(submitted.account_id,'a');
+    const native = {backend:'antigravity', recommended_route:'one', runtime_settings:['model'],
+      runtime_capabilities:{session_model_default:true},
+      routes:[{label:'one', backend_route_id:'one', models:['m'], default_model:'m'}]};
+    state.agentBackendCatalog.backends.push(native);
+    backend.add(new w.Option('Antigravity','antigravity'));
+    backend.value='antigravity';ui.renderNodeProviderFields(change);
+    assert.equal($id('nodeModelSelect').value,'');
+    assert.equal($id('nodeSubmitBtn').disabled,false);
+    await ui.submitNodeForm({preventDefault(){}});
+    assert.equal(submitted.settings.model,'');
+    $id('nodeModelSelect').value='m';ui.renderNodeProviderFields();
+    await ui.submitNodeForm({preventDefault(){}});
+    assert.equal(submitted.settings.model,'m');
     state.nodeSubmitBusy=true;ui.renderNodeProviderFields();
     assert.equal($id('nodeSubmitBtn').disabled,true,'catalog refresh cannot enable a second write');
     assert.equal($id('nodeForm').getAttribute('aria-busy'),'true');

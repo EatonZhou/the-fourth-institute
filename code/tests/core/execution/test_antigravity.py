@@ -130,6 +130,45 @@ def test_catalog_reads_snapshots_without_starting_acp(agent, monkeypatch):
     assert not (agent / "requests.jsonl").exists()
 
 
+def test_session_model_default_and_explicit_recovery(agent, monkeypatch):
+    from management_portal.execution.providers.catalog import AGENT_PROVIDERS
+    from management_portal.execution.providers.antigravity.cli_backend import AntigravityModelUnavailable
+
+    definition = AGENT_PROVIDERS["antigravity"]
+    adapter = definition.runtime_adapter()
+    saved = accounts.save_catalog("antigravity_one", {
+        "models": {"currentModelId": "retired", "availableModels": [{"modelId": "retired"}]},
+    }, {"promptCapabilities": {"image": True}})
+    assert definition.runtime_capabilities()["session_model_default"]
+    assert adapter.validate_updates(definition, "one", {}, {"model": ""}) == {"model": ""}
+    with pytest.raises(ValueError, match="permission preset"):
+        adapter.validate_updates(definition, "one", {}, {"permission_preset": "unknown"})
+    with monkeypatch.context() as clock:
+        clock.setattr(accounts.time, "time", lambda: saved["observed_at"] + 301)
+        expired = accounts.catalog("one")
+        assert expired["models"] == [] and expired["default_model"] == ""
+        assert expired["capabilities"]["media"] is True
+    assert not (agent / "requests.jsonl").exists()
+    inv = invocation(agent)
+    inv.request.runtime_options["model"] = adapter.reconcile(definition, "one", {})["model"]
+    assert inv.request.runtime_options["model"] == ""
+    result = AntigravityBackend().execute(inv, context()[0])
+    assert result.output["model"] == "gemini-test"
+
+    inv = invocation(agent, sid=result.backend_session_id)
+    inv.request.runtime_options["model"] = adapter.reconcile(definition, "one", {"model": "retired"})["model"]
+    assert inv.request.runtime_options["model"] == "retired"
+    start = len(requests(agent))
+    with pytest.raises(AntigravityModelUnavailable, match="retired") as refused:
+        AntigravityBackend().execute(inv, context()[0])
+    assert refused.value.error_code == "provider_model_unavailable"
+    assert [row["method"] for row in requests(agent)[start:]] == ["initialize", "session/load", "session/close"]
+    settings = adapter.validate_updates(definition, "one", {"model": "retired"}, {"model": "gemini-test"})
+    inv.request.runtime_options.update(settings)
+    recovered = AntigravityBackend().execute(inv, context()[0])
+    assert (recovered.backend_session_id, recovered.output["model"]) == (result.backend_session_id, "gemini-test")
+
+
 @pytest.mark.parametrize("legacy", [False, True])
 def test_orchestrator_selects_only_account_advertised_variants(agent, monkeypatch, legacy):
     from management_portal.society_service.resident import session_backend_domain as commands

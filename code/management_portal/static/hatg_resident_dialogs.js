@@ -80,18 +80,20 @@ export const PortalHatgResidentDialogs = (() => {
         $id("nodeFormError").hidden = false;
         $id("nodeSubmitBtn").disabled = true;
       });
-      const previousModel = nodeCreationChoice?.model || model.value;
+      const sessionDefault = definition.runtime_capabilities?.session_model_default === true;
+      const previousModel = nodeCreationChoice?.model ?? (changedBackend && sessionDefault ? "" : model.value);
       if (Array.isArray(catalog?.models)) nodeCreationChoice = null;
       const models = catalog?.models || [];
       model.replaceChildren(...models.map(item => new Option(item, item)));
-      model.value = models.includes(previousModel) ? previousModel : catalog?.default_model || "";
+      if (sessionDefault) model.prepend(new Option(window.PortalI18n.t("自动使用账号默认模型"), ""));
+      model.value = models.includes(previousModel) ? previousModel : sessionDefault ? "" : catalog?.default_model || "";
       window.PortalLineageCatalogs.populateCreationEfforts(effort, catalog, model.value);
       route.closest("[data-node-provider-setting]").hidden = !route.required;
       for (const input of [model, effort]) {
         const enabled = fields.includes(input === model ? "model" : "reasoning_effort");
         input.closest("[data-node-provider-setting]").hidden = !enabled;
         input.disabled = !enabled;
-        input.required = enabled && input !== effort;
+        input.required = enabled && input !== effort && !sessionDefault;
       }
       const tier = $id("nodeServiceTierInput");
       window.PortalLineageCatalogs.populateServiceTiers(tier, catalog, model.value, fields);
@@ -103,7 +105,7 @@ export const PortalHatgResidentDialogs = (() => {
       status.textContent = window.PortalI18n.t("正在加载…");
       if (!state.nodeSubmitBusy) {
         $id("nodeFormError").hidden = true;
-        if (selected && fields.includes("model") && !state.nodeCatalogPending && !model.value) {
+        if (selected && model.required && !state.nodeCatalogPending && !model.value) {
           $id("nodeFormError").textContent = window.PortalI18n.t("没有可用模型");
           $id("nodeFormError").hidden = false;
         }

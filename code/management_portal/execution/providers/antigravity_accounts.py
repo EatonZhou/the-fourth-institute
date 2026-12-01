@@ -94,7 +94,14 @@ def catalog_snapshot(route=""):
 
 def catalog(route=""):
     """Discovery is carried by execution or an admitted quota read, never a page read."""
-    return catalog_snapshot(route)
+    snapshot = catalog_snapshot(route)
+    if not snapshot:
+        return {}
+    observed = snapshot.get("observed_at")
+    expires_at = observed + 300 if isinstance(observed, (int, float)) else 0
+    if time.time() < expires_at:
+        return {**snapshot, "expires_at": expires_at}
+    return {**snapshot, "models": [], "default_model": "", "model_labels": {}, "expires_at": expires_at}
 
 
 def routes():

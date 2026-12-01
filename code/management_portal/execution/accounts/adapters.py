@@ -511,6 +511,9 @@ class ConfiguredAccounts:
 class AntigravityAccounts(ConfiguredAccounts):
     """Native authentication and the read-only ACP quota command."""
 
+    def catalog(self, account):
+        return {"models": [], "expires_at": 0, **super().catalog(account)}
+
     @staticmethod
     def read_subscription_profile(account, accounts):
         from management_portal.execution.providers.antigravity_accounts import read_subscription

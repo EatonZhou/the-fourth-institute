@@ -54,6 +54,13 @@ def has_session_binding(binding):
     return any(binding.get(key) for key in ("backend_route_id", "backend_session_id", "provider_session_ref"))
 
 
+def selection_default(account):
+    definition = AGENT_PROVIDERS.declaration(account.get("provider", ""))
+    if definition and definition.session_model_default:
+        return ""
+    return (account.get("selection_catalog") or {}).get("default_model", "")
+
+
 def configuration(record, binding):
     if has_session_binding(binding):
         return None
@@ -89,7 +96,7 @@ def configuration(record, binding):
         samples = observations()
         source = next((r for r in registrations(backend) if r["route_id"] == configured["backend_route_id"]), {})
         sample = next((a for a in samples if a["account_id"] == source.get("account_id")), {})
-        model = runtime.get("model") or (sample.get("selection_catalog") or {}).get("default_model", "")
+        model = runtime.get("model") or selection_default(sample)
         if priority:
             ordered = priority_candidates(samples, priority, source=source, model=model,
                                           effort=runtime.get("reasoning_effort", ""))
@@ -97,7 +104,7 @@ def configuration(record, binding):
                 raise DefaultAccountUnavailable("No enabled compatible backend in the configured order is available")
             chosen = ordered[0]
             if not model or not compatible(chosen, source):
-                model = (chosen.get("selection_catalog") or {}).get("default_model", "")
+                model = selection_default(chosen)
                 runtime.pop("reasoning_effort", None)
             configured.update(backend=chosen["provider"], backend_route_id=chosen["backend_route_id"])
             runtime.update(model=model, account_selection="auto")

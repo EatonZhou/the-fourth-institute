@@ -209,11 +209,15 @@ class AccountMonitor:
             if not passive:
                 try:
                     native = self.accounts.runtime_catalog(account.account_id)
-                    catalog = {"fresh": True, "checked_at": time.time(),
+                    now = time.time()
+                    catalog = {"fresh": True, "checked_at": now,
                                "models": [m if isinstance(m, str) else m["id"] for m in native.get("models", []) if isinstance(m, str) or m.get("enabled", True)],
                                "efforts_by_model": native.get("efforts_by_model", {}), "default_model": native.get("default_model", ""),
                                "default_efforts_by_model": native.get("default_efforts_by_model", {}),
                                "default_reasoning_effort": native.get("default_reasoning_effort", "")}
+                    if "expires_at" in native:
+                        catalog.update(fresh=now < native["expires_at"], expires_at=native["expires_at"],
+                                       checked_at=native.get("observed_at"))
                 except Exception as error:
                     # Catalog exceptions may contain credentials or URLs. Keep
                     # the failure observable without retaining their raw text.
@@ -424,6 +428,9 @@ class AccountMonitor:
             settings = partitions.get(account.capacity_key) or {}
             sample = samples.get(account.account_id) or {"status": "loading", "refreshing": True, "rate_limits": []}
             sample = {**sample, 'subscription': deepcopy(profiles.get(account.account_id) or {})}
+            catalog = sample.get("selection_catalog") or {}
+            if "expires_at" in catalog and time.time() >= catalog["expires_at"]:
+                sample["selection_catalog"] = {**catalog, "fresh": False, "models": [], "default_model": ""}
             # Raw observations feed the scheduler. Its configured quota_reserve
             # is the single public interpretation of the account's threshold.
             sample.pop("quota", None)

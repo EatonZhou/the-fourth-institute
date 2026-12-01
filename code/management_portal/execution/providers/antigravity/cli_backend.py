@@ -27,6 +27,11 @@ from ...native.tool_events import tool_started, tool_completed
 from ..failures import ProviderOutcomeUnknown
 
 
+class AntigravityModelUnavailable(ValueError):
+    error_code = "provider_model_unavailable"
+    error_details = {"retryable": False}
+
+
 def _raw_turn_usage(raw):
     """Normalize ACP session/prompt usage into Portal's canonical token usage."""
     if not isinstance(raw, dict):
@@ -304,7 +309,10 @@ class AntigravityCliBackend:
             models = accounts.save_catalog(account["account_id"], opened, capabilities)
             model = str(request.runtime_options.get("model") or models["default_model"])
             if model not in models["models"]:
-                raise ValueError("The selected model is no longer offered by this Antigravity account")
+                raise AntigravityModelUnavailable(
+                    f"The selected model {model!r} is no longer offered by this Antigravity account. "
+                    "Select an available model or the account default, then try again."
+                )
             antigravity_cli.configure_session(client, session_id, opened, model, request.runtime_options.get("collaboration_mode") or "default")
             yield client, session_id, model
 

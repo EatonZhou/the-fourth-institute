@@ -55,6 +55,7 @@ class AgentProvider:
     session_commands: tuple[str, ...] = ()
     native_questions: bool = False
     local_catalog: bool = True
+    session_model_default: bool = False
     # The Provider's Backend, as ``module.Class`` (``build_backend``).
     adapter: str = ""
     runtime_package: str = ""
@@ -282,7 +283,8 @@ class AgentProvider:
         return getattr(import_module(module), name)
 
     def runtime_capabilities(self) -> dict[str, Any]:
-        return {**self.runtime_adapter().capabilities(self), "native_questions": self.native_questions}
+        return {**self.runtime_adapter().capabilities(self), "native_questions": self.native_questions,
+                "session_model_default": self.session_model_default}
 
     def backend_class(self):
         module, _, name = self.adapter.rpartition(".")
@@ -310,8 +312,8 @@ class AgentProvider:
 
     def validate_settings(self, route: str, model: str, effort: str = "") -> tuple[str, str]:
         catalog = self.catalog(route)
-        model = model or catalog["default_model"]
-        if model not in catalog["models"]:
+        model = model or catalog.get("default_model", "")
+        if model not in catalog.get("models", ()):
             raise ValueError(f"Model {model!r} is not enabled for {self.label}")
         if effort and effort not in catalog.get("efforts_by_model", {}).get(model, []):
             raise ValueError(f"Effort {effort!r} is not supported for {model!r}")
@@ -347,7 +349,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                       ("model", "permissions", "collaboration_mode"), 'management_portal.execution.providers.antigravity_accounts',
                       account_kinds=('subscription_login',),
                       active_turn_input=True, media=True,
-                      account_adapter="AntigravityAccounts",
+                      account_adapter="AntigravityAccounts", session_model_default=True,
                       adapter='management_portal.execution.providers.antigravity.cli_backend.AntigravityCliBackend',
                       options_adapter='management_portal.execution.providers.antigravity.backend.AntigravityOptions',
                       initial_instructions_transport="system_instructions", system_context_every_turn=True,

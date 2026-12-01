@@ -4,6 +4,7 @@
 from management_common.runtime_configuration import configuration
 from tests.support.runtime_configuration_support import configure_runtime, configure_option
 from types import SimpleNamespace
+import time
 from unittest.mock import Mock
 
 import pytest
@@ -573,6 +574,18 @@ def test_account_monitor_publishes_model_compatibility_and_rejects_failed_catalo
     assert snapshot['selection_catalog']['models'] == ['shared']
     assert snapshot['selection_catalog']['efforts_by_model'] == {'shared': ['high']}
     assert snapshot['quota_reserve']['fresh'] is True
+    observed_at = time.time() - 10
+    expires_at = observed_at + 300
+    monkeypatch.setattr(accounts, 'runtime_catalog', lambda _: {
+        'models': ['shared'], 'default_model': 'shared', 'observed_at': observed_at, 'expires_at': expires_at})
+    monitor._refresh_account(account, force=True)
+    catalog = monitor.snapshot()['accounts'][0]['selection_catalog']
+    assert catalog['fresh'] and catalog['checked_at'] == observed_at
+    with monkeypatch.context() as clock:
+        clock.setattr(time, 'time', lambda: expires_at)
+        catalog = monitor.snapshot()['accounts'][0]['selection_catalog']
+        assert not catalog['fresh'] and catalog['models'] == [] and catalog['default_model'] == ''
+
     def unavailable(_):
         raise ValueError('catalog unavailable')
     monkeypatch.setattr(accounts, 'runtime_catalog', unavailable)
