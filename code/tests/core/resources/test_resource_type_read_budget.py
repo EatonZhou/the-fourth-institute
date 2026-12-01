@@ -27,13 +27,13 @@ def test_type_listing_batches_state_reads_and_next_call_sees_changes(
         monkeypatch.setattr(store, 'rows', rows)
         first = isa.list_resource_types(None)
         assert len(first['types']) == len(service.resource_types.identity.declarations)
-        assert rows.call_count == 2
+        assert rows.call_count == 1
         record_property('list_resource_types_state_reads', rows.call_count)
         record_property('installed_types', sum(row['installed'] for row in first['types']))
         service.resource_types.update('device', False, expected_version=0, actor='fixture')
         rows.reset_mock()
         second = isa.list_resource_types(None)
-        assert rows.call_count == 2
+        assert rows.call_count == 1
         device = next(row for row in second['types'] if row['type'] == 'device')
         assert device['enabled'] is False and device['version'] == 1
         assert next(row for row in first['types'] if row['type'] == 'device')['version'] == 0
@@ -41,10 +41,11 @@ def test_type_listing_batches_state_reads_and_next_call_sees_changes(
 
 
 def test_capabilities_validate_current_installation_after_providers_loaded(
-    isolated_portal_case,
+    isolated_portal_case, monkeypatch,
 ):
     with isolated_portal_case():
         service = ResourceService(index_provider=SimpleNamespace(supports_type=lambda kind: False))
+        monkeypatch.setattr(service.resource_types.store, 'rows', Mock(side_effect=AssertionError('unused registration state')))
         original_units = service.resource_types.units
         service.resource_types.units = frozenset({'core'})
         assert service.capabilities('device')['resource_type'] == 'device'

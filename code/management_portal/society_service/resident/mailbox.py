@@ -181,14 +181,13 @@ def assembled_prompt(items: list[Mapping[str, Any]], messages: Mapping[str, Mapp
 def expand(queue: list[dict[str, Any]], message_ids: list[str]) -> list[dict[str, Any]]:
     """Selected top-level items; a selected group contributes its members, in order."""
 
-    by_id = {str(item.get("user_message_id") or ""): item for item in queue}
-    missing = [item for item in message_ids if item not in by_id]
+    positions = {str(item.get("user_message_id") or ""): index for index, item in enumerate(queue)}
+    missing = [item for item in message_ids if item not in positions]
     if missing:
         raise MailboxConflict("这些消息已不在等待队列中：" + "、".join(missing))
-    ordered = sorted(message_ids, key=lambda item: queue.index(by_id[item]))
     members: list[dict[str, Any]] = []
-    for message_id in ordered:
-        item = by_id[message_id]
+    for index in sorted(positions[message_id] for message_id in message_ids):
+        item = queue[index]
         if (is_group_item(item) and item.get("retry_of_execution_id")
                 and not any(member.get("retry_of_execution_id") == item["retry_of_execution_id"]
                             for member in item["mailbox_members"])):

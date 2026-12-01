@@ -14,11 +14,13 @@ from management_portal.web.http_timing import timed_call
 SCHEMA = "tfi.portal.agent-conversation-index.v1"
 
 
-def section_of(entry: dict[str, Any]) -> str:
+def section_of(entry: dict[str, Any], *, conversation_prefixes: tuple[str, ...] | None = None) -> str:
     """The index owns whether opening an item leads to a replyable Chat."""
-    conversation = entry.get("kind") in {"resident-main", "resident"} or str(entry.get("key") or "").startswith(
-        mailbox_sources.conversation_prefixes())
-    return "conversation" if conversation else "notification"
+    if entry.get("kind") in {"resident-main", "resident"}:
+        return "conversation"
+    if conversation_prefixes is None:
+        conversation_prefixes = mailbox_sources.conversation_prefixes()
+    return "conversation" if str(entry.get("key") or "").startswith(conversation_prefixes) else "notification"
 
 
 def section_of_key(key: str) -> str:
@@ -26,14 +28,13 @@ def section_of_key(key: str) -> str:
 
 
 def summarize_entries(entries: list[dict[str, Any]]) -> dict[str, Any]:
-    return {
-        "unread_count": sum(bool(entry.get("attention_unread", entry.get("unread"))) for entry in entries),
-        "sections": {
-            section: {"count": sum(section_of(entry) == section for entry in entries),
-                      "unread_count": sum(section_of(entry) == section and bool(entry.get("attention_unread", entry.get("unread"))) for entry in entries)}
-            for section in ("conversation", "notification")
-        },
-    }
+    sections = {section: {"count": 0, "unread_count": 0} for section in ("conversation", "notification")}
+    prefixes = mailbox_sources.conversation_prefixes()
+    for entry in entries:
+        section = sections[section_of(entry, conversation_prefixes=prefixes)]
+        section["count"] += 1
+        section["unread_count"] += bool(entry.get("attention_unread", entry.get("unread")))
+    return {"unread_count": sum(section["unread_count"] for section in sections.values()), "sections": sections}
 
 
 def canonical_resident_cursor(actor: str, resident_id: str) -> int:
@@ -48,12 +49,13 @@ def canonical_resident_cursor(actor: str, resident_id: str) -> int:
 
 def normalized_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     normalized_by_key: dict[str, dict[str, Any]] = {}
+    prefixes = mailbox_sources.conversation_prefixes()
     for raw_entry in entries:
         key = str(raw_entry.get("key") or "")
         if not key:
             continue
         entry = dict(raw_entry)
-        entry["section"] = section_of(entry)
+        entry["section"] = section_of(entry, conversation_prefixes=prefixes)
         # The time stays the one the list was paged by; it already counts the completion.
         if entry.get("completion_signature") and not marker_order(entry["completion_signature"])[2]:
             entry["completion_signature"] = ""
@@ -173,11 +175,12 @@ def decorate_entries(
     read_state: object,
 ) -> dict[str, Any]:
     public_entries: list[dict[str, Any]] = []
+    prefixes = mailbox_sources.conversation_prefixes()
     own_read_state = mailbox_sources.own_read_state_prefixes()
     for raw in entries:
         entry = dict(raw)
         row = conversation_read_state.row(read_state, str(entry.get("key") or ""))
-        entry["section"] = section_of(entry)
+        entry["section"] = section_of(entry, conversation_prefixes=prefixes)
         entry["pinned"] = entry["section"] == "conversation" and row["pinned"]
         # "清除全部" hides a conversation until its activity passes the clear.
         if not entry["pinned"] and row["dismissed_through"] and (

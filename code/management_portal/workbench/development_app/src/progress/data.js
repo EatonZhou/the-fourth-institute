@@ -22,23 +22,24 @@ async function readModules(resources, ref) {
       yaml.metadata?.content_sha256 !== text.hash
     )
       return { modules: [] };
-    const lines = text.text.split("\n"),
-      modules = [];
-    array(yaml.data?.modules).forEach((m, i) => {
-      if (array(yaml.data.modules).filter((x) => x.id === m.id).length !== 1)
-        return;
-      const n = lines.findIndex(
-        (l) =>
-          /^\s*-?\s*id:\s*/.test(l) &&
-          l
-            .replace(/^\s*-?\s*id:\s*/, "")
-            .replace(/["']/g, "")
-            .trim() === m.id,
-      );
-      if (n >= 0)
+    const records = array(yaml.data?.modules);
+    const counts = new Map();
+    for (const { id } of records) counts.set(id, (counts.get(id) || 0) + 1);
+    const firstLine = new Map();
+    const idPrefix = /^\s*-?\s*id:\s*/;
+    text.text.split("\n").forEach((line, index) => {
+      const match = idPrefix.exec(line);
+      if (!match) return;
+      const id = line.slice(match[0].length).replace(/["']/g, "").trim();
+      if (!firstLine.has(id)) firstLine.set(id, index + 1);
+    });
+    const modules = [];
+    records.forEach((m, i) => {
+      const line = firstLine.get(m.id);
+      if (line && counts.get(m.id) === 1)
         modules.push({
           ...m,
-          ref: ref + "#L" + (n + 1),
+          ref: ref + "#L" + line,
           source: ref,
           json_pointer: `/modules/${i}`,
           observed_at: new Date().toISOString(),

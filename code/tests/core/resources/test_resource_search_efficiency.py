@@ -60,3 +60,26 @@ def test_store_keeps_page_permission_revalidation(monkeypatch):
     assert store._with_current_capabilities(page, 'reader')[0]['capabilities']['read']
     assert not store._with_current_capabilities(page, 'reader')[0]['capabilities']['read']
     assert checker.call_count == 2
+
+
+def test_keyword_exact_score_and_unrequested_metadata_stop_at_the_match():
+    class Unused(list):
+        def __iter__(self):
+            raise AssertionError("unrequested metadata was scanned")
+
+    class Terms(list):
+        def __iter__(self):
+            yield "unrelated"
+            yield "Needle"
+            raise AssertionError("scoring continued past the maximum")
+
+    row = {**record(), 'facets': Unused(['skill']), 'attributes': {'project_ids': Unused(['P'])},
+           'search_terms': Terms()}
+    query = ResourceQuery(q='needle')
+    early = search.prefilter_query_candidates([row], query)
+    scores = {}
+    assert search.filter_query_candidates(early, query, scores=scores) == [row]
+    assert scores[id(row)] == 1000
+    # Summary-only words still cannot select an item or short-circuit scoring.
+    other = {**record(title='resource'), 'summary': 'Needle', 'search_terms': ['Needle', 'Needle suffix']}
+    assert 0 < search._score(other, 'needle') < 1000

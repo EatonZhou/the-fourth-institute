@@ -217,12 +217,13 @@ def _tag_records(checkout: Path) -> list[dict[str, Any]]:
     return records
 
 
+def _remote_names(checkout: Path) -> list[str]:
+    return [name.strip() for name in _git(checkout, "remote").splitlines() if name.strip()]
+
+
 def _remote_records(checkout: Path) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
-    for name in _git(checkout, "remote", allowed_returncodes=(0,)).splitlines():
-        clean_name = name.strip()
-        if not clean_name:
-            continue
+    for clean_name in _remote_names(checkout):
         fetch_url = _git(
             checkout,
             "remote",
@@ -262,7 +263,7 @@ def _working_path_modified_at(checkout: Path, relative_path: str) -> str:
     return datetime.fromtimestamp(modified_at).astimezone().isoformat()
 
 
-def _status_payload(checkout: Path, *, current_directory_only: bool = False) -> dict[str, Any]:
+def _status_payload(checkout: Path, *, current_directory_only: bool = False, include_modified_at: bool = True) -> dict[str, Any]:
     args = [
         "status",
         "--porcelain=v1",
@@ -314,7 +315,7 @@ def _status_payload(checkout: Path, *, current_directory_only: bool = False) -> 
                 "ignored": ignored,
                 "conflicted": conflicted,
                 "label": _status_label(code),
-                "modified_at": _working_path_modified_at(checkout, path),
+                **({"modified_at": _working_path_modified_at(checkout, path)} if include_modified_at else {}),
             }
         )
 
@@ -360,17 +361,9 @@ def _status_label(code: str) -> str:
     return value or "变更"
 
 
-def _push_remote_name(
-    checkout: Path,
-    remotes: list[dict[str, Any]],
-) -> str:
-    if not remotes:
+def _push_remote_name(checkout: Path, remote_names: list[str]) -> str:
+    if not remote_names:
         return ""
-    remote_names = {
-        stripped_text(item.get("name"))
-        for item in remotes
-        if stripped_text(item.get("name"))
-    }
     upstream = _git(
         checkout,
         "rev-parse",
@@ -384,7 +377,7 @@ def _push_remote_name(
         return upstream_remote
     if "origin" in remote_names:
         return "origin"
-    return stripped_text(remotes[0].get("name"))
+    return remote_names[0]
 
 
 def _default_branch(checkout: Path, remotes: list[dict[str, Any]]) -> str:

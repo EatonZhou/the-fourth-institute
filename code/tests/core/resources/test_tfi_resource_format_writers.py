@@ -522,7 +522,7 @@ def test_repo_writer_responses_and_clean_retry(tmp_path, monkeypatch):
     repo_id = "repo_0123456789ab"
     monkeypatch.setattr(prw_workspace, "_checkout", lambda value: ({"id": repo_id}, tmp_path))
     monkeypatch.setattr(prw_workspace, "_status_payload", lambda checkout: {"dirty": False, "conflict_count": 0})
-    monkeypatch.setattr(prw_workspace, "_remote_records", lambda checkout: [])
+    monkeypatch.setattr(prw_workspace, "_remote_names", lambda checkout: [])
     monkeypatch.setattr(prw_network, "_checkout", lambda value: ({"id": repo_id}, tmp_path))
     monkeypatch.setattr(prw_network, "_remote_records", lambda checkout: [])
     monkeypatch.setattr(prw_workspace, "_branch_name", lambda checkout: "main")

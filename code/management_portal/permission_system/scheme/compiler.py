@@ -338,11 +338,20 @@ def _tree(name: str, value: Any, errors: _Errors) -> tuple[Tree | None, dict[str
 
 
 def declared_decisions() -> dict[str, tuple[DecisionSlot, ...]]:
-    """instruction -> its declared decision slots, for every instruction this Portal installs."""
+    """All installed decisions, for compiling or publishing a scheme."""
     from management_portal.tools.tool_contracts import permission_catalog
+    from ..operation_elements import decision_slots
 
-    from ..operation_elements import decisions
-    return decisions({name: declaration.decides for name, declaration in permission_catalog().items()})
+    catalog = permission_catalog()
+    return {name: decision_slots(name, catalog) for name in catalog}
+
+
+def declared_decision(name: str) -> tuple[DecisionSlot, ...] | None:
+    """Look up the installed slots for a single instruction at authorization time."""
+    from management_portal.tools.tool_contracts import permission_catalog
+    from ..operation_elements import decision_slots
+
+    return decision_slots(name, permission_catalog())
 
 
 # What a slot judges is declared with the instruction; a scheme only classifies its element.

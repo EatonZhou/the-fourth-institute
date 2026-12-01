@@ -97,6 +97,7 @@ def test_dirty_documents_and_decisions_do_not_change_generation_or_merge(databas
     dirty['ReadResource'] = (Fixed(),)
     dirty['UnpublishedOperation'] = (Fixed(),)
     monkeypatch.setattr(repository, 'declared_decisions', lambda: dirty)
+    monkeypatch.setattr(repository, 'declared_decision', dirty.get)
     monkeypatch.setattr(repository, 'builtin_documents', lambda: (_ for _ in ()).throw(AssertionError('disk read')))
     restarted = PARPermissions(Store(database))
     assert restarted.schemes.get('default')['rules'] == schemes.get('default')['rules']
@@ -120,12 +121,28 @@ def test_dirty_documents_and_decisions_do_not_change_generation_or_merge(databas
         assert not restarted.passes('reader', name, {})
 
 
-def test_jsonb_roundtrip_keeps_all_published_decision_shapes(database):
+def test_jsonb_roundtrip_keeps_all_published_decision_shapes(database, monkeypatch):
+    from management_portal.tools import tool_contracts
+
     store = Store(database)
     seed(store)
     owner = repository.Schemes(store)
-    for name in repository.declared_decisions():
+    installed = repository.declared_decisions()
+    class LookupOnly(dict):
+        def items(self):
+            pytest.fail("a single authorization must not enumerate the instruction catalog")
+        def __iter__(self):
+            pytest.fail("a single authorization must not enumerate the instruction catalog")
+
+    catalog = LookupOnly(tool_contracts.permission_catalog())
+    monkeypatch.setattr(tool_contracts, 'permission_catalog', lambda: catalog)
+    for name, expected in installed.items():
+        assert repository.declared_decision(name) == expected
         owner.require_current_declaration(name)
+    del catalog['ApplyLineageChanges']
+    assert repository.declared_decision('GetLineageChangesPreview') == catalog['GetLineageChangesPreview'].decides
+    with pytest.raises(PermissionError, match='not published'):
+        owner.require_current_declaration('ApplyLineageChanges')
 
 
 def test_source_merge_failure_rolls_back_edits_and_retries(database, monkeypatch):

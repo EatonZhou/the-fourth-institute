@@ -23,7 +23,7 @@ from typing import Any
 from ..engine.store import DEFAULT_SCHEME, Store
 from management_portal.hatg.declarations import DecisionSlot, decision_elements
 
-from .compiler import CompiledScheme, SchemeError, compile_scheme, declared_decisions
+from .compiler import CompiledScheme, SchemeError, compile_scheme, declared_decision, declared_decisions
 
 BUILTIN_DIRECTORY = Path(__file__).with_name("builtin")
 LOGGER = logging.getLogger(__name__)
@@ -178,7 +178,7 @@ class Schemes:
     def require_current_declaration(self, name):
         # A dirty/new instruction must never execute using an old decision shape.
         published = self.declarations().get(name)
-        current = declared_decisions().get(name)
+        current = declared_decision(name)
         if published is None or current is None or [s.to_dict() for s in published] != [s.to_dict() for s in current]:
             raise PermissionError(f"Instruction decision slots are not published: {name}")
 

@@ -24,6 +24,16 @@ ACCOUNT_CHECK_DEADLINE_SQL = f"""
 """
 
 
+# Queue scans need routing, account selection and binding fields. The worker
+# receives the full request only after it has successfully claimed a row.
+SCHEDULING_REQUEST_SQL = """jsonb_build_object(
+    'execution_id', execution_id, 'service_type', request_json->'service_type',
+    'operation', request_json->'operation', 'provider', request_json->'provider',
+    'runtime_options', request_json->'runtime_options',
+    'session', jsonb_build_object('backend_route_id', request_json #> '{session,backend_route_id}',
+                                  'binding_id', request_json #> '{session,binding_id}'))"""
+
+
 class ClaimFenced(OperationError, PermissionError):
     code = "execution.claim_lost"
     http_status = 403

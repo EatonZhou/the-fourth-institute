@@ -60,6 +60,14 @@
     return Math.max(team && Number(team.queued || 0) ? 0.6 : 0, recent * 0.7);
   }
 
+  function favoriteOrder(ids) {
+    const ranks = new Map();
+    for (const id of ids) {
+      if (!ranks.has(id)) ranks.set(id, ranks.size);
+    }
+    return ranks;
+  }
+
   function mount(root, options = {}) {
     if (!(root instanceof Element)) throw new TypeError('Workbench catalog requires a root element');
     mounted.get(root)?.destroy();
@@ -81,15 +89,15 @@
     let teams = new Map();
     let teamsRead = false;
     // Starred workbench IDs in the order they were starred; they lead the directory.
-    let favorites = (Array.isArray(options.favorites) ? options.favorites : []).map(String);
-    let confirmedFavorites = favorites.slice();
+    let confirmedFavorites = (Array.isArray(options.favorites) ? options.favorites : []).map(String);
+    let favoriteRanks = favoriteOrder(confirmedFavorites);
     const favoriteQueue = [];
     let savingFavorite = false;
     let destroyed = false;
     const container = document.createElement('div');
     container.className = 'workbenchCatalog';
 
-    const starred = item => favorites.includes(item.workbench_id);
+    const starred = item => favoriteRanks.has(item.workbench_id);
     // A workbench of several Projects stays in its first Project's group, unless the filter names another.
     const groupKey = item => {
       if (starred(item)) return FAVORITE_GROUP;
@@ -293,7 +301,7 @@
         return a[0] - b[0] || a[1] - b[1] || left[0].localeCompare(right[0]);
       });
       for (const [key, entries] of ordered) {
-        if (key === FAVORITE_GROUP) entries.sort((left, right) => favorites.indexOf(left.workbench_id) - favorites.indexOf(right.workbench_id));
+        if (key === FAVORITE_GROUP) entries.sort((left, right) => favoriteRanks.get(left.workbench_id) - favoriteRanks.get(right.workbench_id));
         else entries.sort((left, right) => updatedAt(right) - updatedAt(left) || String(left.title || '').localeCompare(String(right.title || '')));
       }
       const node = container.querySelector('[data-workbench-groups]');
@@ -347,7 +355,7 @@
     }
 
     function renderFavorites() {
-      favorites = favoriteQueue.reduce(applyFavorite, confirmedFavorites);
+      favoriteRanks = favoriteOrder(favoriteQueue.reduce(applyFavorite, confirmedFavorites));
       renderResults();
     }
 
@@ -381,7 +389,7 @@
     function toggleFavorite(id) {
       if (destroyed) return;
       favoriteVersion++;
-      favoriteQueue.push({ id, favorite: !favorites.includes(id) });
+      favoriteQueue.push({ id, favorite: !favoriteRanks.has(id) });
       renderFavorites();
       // The clicked card moves between groups; retain its star focus without scrolling.
       container.querySelector(`[data-workbench-favorite="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
@@ -450,7 +458,7 @@
         teamsRead = false;
         if (version === favoriteVersion && !savingFavorite) {
           confirmedFavorites = (savedFavorites || []).map(String);
-          favorites = confirmedFavorites.slice();
+          favoriteRanks = favoriteOrder(confirmedFavorites);
         }
         container.querySelector('[data-workbench-filter="project"]').innerHTML = projectOptionsHtml();
         const publish = container.querySelector('[data-workbench-filter="publish"]');

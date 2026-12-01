@@ -12,16 +12,20 @@ LINEAGE_OPERATIONS = (
 )
 
 
-def decisions(declared):
-    result = dict(declared)
-    if "ApplyLineageChanges" in result:
-        result["ApplyLineageChanges"] = tuple(On(name, "resident" if name == "delete_resident.resident_id"
-                                                  else "lineage", optional=True) for name in LINEAGE_OPERATIONS)
-        if "GetLineageChangesPreview" in result:
-            result["GetLineageChangesPreview"] = result["ApplyLineageChanges"]
-    if "RelayMessage" in result:
-        result["RelayMessage"] = (On("relay", "resident", optional=True), On("reply", "resident", optional=True))
-    return result
+_LINEAGE_SLOTS = tuple(On(name, "resident" if name == "delete_resident.resident_id" else "lineage", optional=True)
+                       for name in LINEAGE_OPERATIONS)
+_RELAY_SLOTS = (On("relay", "resident", optional=True), On("reply", "resident", optional=True))
+
+
+def decision_slots(name, catalog):
+    declaration = catalog.get(name)
+    if declaration is None:
+        return None
+    if name == "ApplyLineageChanges" or (name == "GetLineageChangesPreview" and "ApplyLineageChanges" in catalog):
+        return _LINEAGE_SLOTS
+    if name == "RelayMessage":
+        return _RELAY_SLOTS
+    return declaration.decides
 
 
 def arguments(instruction, values):

@@ -38,11 +38,18 @@ ARTICLE_INCLUDE_COMMANDS = ("input", "include", "subfile")
 _BIB_ENTRY_START = re.compile(r"(?im)^[ \t]*@(?P<type>[A-Za-z]+)\s*\{\s*(?P<key>[^,\s]+)\s*,")
 
 
-def _text_line_column(text: str, offset: int) -> tuple[int, int]:
-    bounded = max(0, min(int(offset), len(text)))
-    line = text.count("\n", 0, bounded) + 1
-    line_start = text.rfind("\n", 0, bounded) + 1
-    return line, bounded - line_start + 1
+def _located_matches(text: str, matches: Iterable[re.Match[str]]):
+    """Locate ordered matches without rescanning the prefix for each command."""
+    previous = line_start = 0
+    line = 1
+    for match in matches:
+        offset = match.start()
+        breaks = text.count("\n", previous, offset)
+        if breaks:
+            line += breaks
+            line_start = text.rfind("\n", previous, offset) + 1
+        yield match, line, offset - line_start + 1
+        previous = offset
 
 
 def _tex_command_arguments(
@@ -57,11 +64,11 @@ def _tex_command_arguments(
         rf"\\(?P<command>{names})\*?{optional}\s*\{{",
         re.IGNORECASE,
     )
-    for match in pattern.finditer(text):
+    for match, line, column in _located_matches(text, pattern.finditer(text)):
         argument = article_tex._balanced_argument(text, match.end() - 1)
         if argument is None:
             continue
-        yield match.group("command"), argument[0], match.start(), argument[1]
+        yield match.group("command"), argument[0], line, column
 
 
 def _resolved_article_reference(
@@ -146,16 +153,14 @@ def _semantic_source_paths(tree: dict[str, Any]) -> list[str]:
 
 def _reachable_documents(primary: str, include_targets: dict[str, list[str]]) -> list[str]:
     """The files the primary file includes, transitively, in breadth-first order."""
-    reachable: list[str] = []
-    pending = [primary] if primary else []
-    seen: set[str] = set()
-    while pending:
-        current = pending.pop(0)
-        if current in seen:
-            continue
-        seen.add(current)
-        reachable.append(current)
-        pending.extend(include_targets.get(current, []))
+    reachable = [primary] if primary else []
+    seen = set(reachable)
+    # Appending unseen children while visiting the list preserves breadth-first order.
+    for document in reachable:
+        for child in include_targets.get(document, ()):
+            if child not in seen:
+                reachable.append(child)
+                seen.add(child)
     return reachable
 
 
@@ -201,10 +206,9 @@ class _ArticleSemanticIndex:
 
     def _add_bibliography(self, relative: str, clean: str) -> int:
         starts = list(_BIB_ENTRY_START.finditer(clean))
-        for index, match in enumerate(starts):
+        for index, (match, line, column) in enumerate(_located_matches(clean, starts)):
             end = starts[index + 1].start() if index + 1 < len(starts) else len(clean)
             block = clean[match.end() : end]
-            line, column = _text_line_column(clean, match.start())
             self.bibliography.append({
                 "kind": "bib_entry",
                 "entry_type": match.group("type").casefold(),
@@ -221,28 +225,26 @@ class _ArticleSemanticIndex:
     def _add_latex(self, document: dict[str, Any], path: Path, clean: str) -> None:
         relative = document["path"]
         document["heading_count"] = self._add_headings(relative, clean)
+        labels_before = len(self.labels)
         self._add_labels(relative, clean)
-        document["label_count"] = sum(1 for item in self.labels if item["path"] == relative)
+        document["label_count"] = len(self.labels) - labels_before
         self._add_keys(self.references, "reference", relative, clean, ARTICLE_REFERENCE_COMMANDS)
+        citations_before = len(self.citations)
         self._add_keys(self.citations, "citation", relative, clean, ARTICLE_CITATION_COMMANDS)
-        document["citation_count"] = sum(
-            1 for item in self.citations if item["path"] == relative
-        )
+        document["citation_count"] = len(self.citations) - citations_before
+        figures_before = len(self.figures)
         self._add_targets(self.figures, "figure", path, relative, clean, ("includegraphics",),
                           suffixes=ARTICLE_FIGURE_SUFFIXES, with_command=False)
-        document["figure_count"] = sum(
-            1 for item in self.figures if item["path"] == relative
-        )
+        document["figure_count"] = len(self.figures) - figures_before
         self._add_targets(self.includes, "include", path, relative, clean, ARTICLE_INCLUDE_COMMANDS,
                           suffixes=(".tex",), with_command=True)
 
     def _add_headings(self, relative: str, clean: str) -> int:
         macros = article_tex._tex_macros(clean)
         count = 0
-        for command, argument, offset, _end in _tex_command_arguments(
+        for command, argument, line, column in _tex_command_arguments(
             clean, ARTICLE_SEMANTIC_TEX_COMMAND_LEVELS
         ):
-            line, column = _text_line_column(clean, offset)
             self.headings.append({
                 "kind": "heading",
                 "command": command.casefold(),
@@ -257,10 +259,9 @@ class _ArticleSemanticIndex:
         return count
 
     def _add_labels(self, relative: str, clean: str) -> None:
-        for _command, argument, offset, _end in _tex_command_arguments(
+        for _command, argument, line, column in _tex_command_arguments(
             clean, ("label",), optional_arguments=False
         ):
-            line, column = _text_line_column(clean, offset)
             key = argument.strip()
             if not key:
                 continue
@@ -277,8 +278,7 @@ class _ArticleSemanticIndex:
         self, items: list[dict[str, Any]], kind: str, relative: str, clean: str, commands: Iterable[str],
     ) -> None:
         """Each key a command names (``\\cite{a, b}`` names two)."""
-        for command, argument, offset, _end in _tex_command_arguments(clean, commands):
-            line, column = _text_line_column(clean, offset)
+        for command, argument, line, column in _tex_command_arguments(clean, commands):
             for key in (part.strip() for part in argument.split(",")):
                 if not key:
                     continue
@@ -297,8 +297,7 @@ class _ArticleSemanticIndex:
         commands: Iterable[str], *, suffixes: Iterable[str], with_command: bool,
     ) -> None:
         """The files commands refer to, resolved inside the article root."""
-        for command, argument, offset, _end in _tex_command_arguments(clean, commands):
-            line, column = _text_line_column(clean, offset)
+        for command, argument, line, column in _tex_command_arguments(clean, commands):
             resolved, exists = _resolved_article_reference(
                 self.article_root,
                 path,

@@ -262,6 +262,7 @@ export default (() => {
       || (event?.type === "portal:events-ready" && detail.snapshot_required !== false)
       || ids(detail.resource_projection_snapshots).length > 0
       || (ids(detail.domains).includes("resource") && resources.length === 0);
+    if (!snapshot && !targets.size) return;
     for (const record of active.values()) {
       if (!record.visible || !record.refs?.length) continue;
       if (!snapshot && !record.references?.some(item => targets.has(item.root_id))) continue;

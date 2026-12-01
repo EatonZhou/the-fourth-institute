@@ -9,7 +9,7 @@ from management_common.database.time import epoch_seconds, instant
 
 from ..contracts import execution_timestamp
 from .capacity import ActiveRequests, SchedulerCapacity, capacity_settings, record_dispatch_row
-from .rows import json_object
+from .rows import SCHEDULING_REQUEST_SQL, json_object
 from ..providers.activation import admitting_providers
 
 
@@ -113,42 +113,38 @@ class Admission:
         rows: list[Any],
     ) -> list[Any]:
         """Round-robin queued work across actors while preserving priority/FIFO."""
-        if not rows:
-            return []
-        last_dispatch = {
-            (int(row["priority"]), str(row["actor"])): (epoch_seconds(row["last_dispatched_at"]) or 0.0)
-            for row in connection.execute(
-                """
-                SELECT priority, actor, last_dispatched_at
-                FROM execution_actor_dispatch_state
-                """
-            ).fetchall()
-        }
+        if len(rows) < 2:
+            return list(rows)
         pending: dict[int, dict[str, deque[Any]]] = defaultdict(
             lambda: defaultdict(deque)
         )
         for row in rows:
             pending[int(row["priority"])][str(row["actor"])].append(row)
 
+        actors = {actor for queues in pending.values() for actor in queues}
+        last_dispatch = {
+            (int(row["priority"]), str(row["actor"])): (epoch_seconds(row["last_dispatched_at"]) or 0.0)
+            for row in connection.execute(
+                "SELECT priority, actor, last_dispatched_at FROM execution_actor_dispatch_state "
+                "WHERE priority = ANY(%s) AND actor = ANY(%s)",
+                (list(pending), list(actors)),
+            ).fetchall()
+        }
         ordered: list[Any] = []
-        virtual_dispatch = max(last_dispatch.values(), default=0.0)
         for priority in sorted(pending, reverse=True):
-            actor_queues = pending[priority]
-            while actor_queues:
-                actor = min(
-                    actor_queues,
-                    key=lambda candidate: (
-                        (priority, candidate) in last_dispatch,
-                        last_dispatch.get((priority, candidate), 0.0),
-                        str(actor_queues[candidate][0]["created_at"]),
-                        candidate,
-                    ),
-                )
-                ordered.append(actor_queues[actor].popleft())
-                virtual_dispatch += 1.0
-                last_dispatch[(priority, actor)] = virtual_dispatch
-                if not actor_queues[actor]:
-                    del actor_queues[actor]
+            queues = pending[priority]
+            # After dispatch an actor is newer than every actor still waiting.
+            rotation = deque(sorted(queues, key=lambda actor: (
+                (priority, actor) in last_dispatch,
+                last_dispatch.get((priority, actor), 0.0),
+                str(queues[actor][0]["created_at"]),
+                actor,
+            )))
+            while rotation:
+                actor = rotation.popleft()
+                ordered.append(queues[actor].popleft())
+                if queues[actor]:
+                    rotation.append(actor)
         return ordered
 
     def queued_execution_state(
@@ -173,12 +169,12 @@ class Admission:
         queue_position = 0
         now_epoch = admission["now"]
         queued_candidates = connection.execute(
-            "\n            SELECT execution_id, actor, priority, request_json, created_at\n            FROM executions\n            WHERE status = 'queued'\n              AND cancel_requested = '0'\n              AND available_at <= %s\n            ORDER BY priority DESC, created_at ASC\n            ",
+            f"\n            SELECT execution_id, actor, priority, {SCHEDULING_REQUEST_SQL} AS scheduling_request, created_at\n            FROM executions\n            WHERE status = 'queued'\n              AND cancel_requested = '0'\n              AND available_at <= %s\n            ORDER BY priority DESC, created_at ASC\n            ",
             (instant(now_epoch),),
         ).fetchall()
         eligible_candidates: list[Any] = []
         for candidate in queued_candidates:
-            candidate_request = json_object(candidate["request_json"])
+            candidate_request = candidate["scheduling_request"]
             candidate_session = (
                 candidate_request.get("session")
                 if isinstance(candidate_request.get("session"), dict)
@@ -197,8 +193,8 @@ class Admission:
             connection,
             eligible_candidates,
         ):
-            candidate_request = json_object(candidate["request_json"])
-            if self.capacity.capacity_key(candidate_request) != capacity_key:
+            candidate_request = candidate["scheduling_request"]
+            if self.capacity.capacity_key(json_object(candidate_request)) != capacity_key:
                 continue
             queue_position += 1
             if str(candidate["execution_id"]) == str(row["execution_id"]):

@@ -13,7 +13,7 @@ from management_portal.resources.git.checkout import RepoWorkspaceConflict, _che
 from management_portal.resources.git.git import GitAuthenticationRequired, GitOperationError, _git, _git_bytes, _redact_text
 from management_portal.features.repo.workspace_operations import commit_repo_changes, sync_repo
 from management_portal.features.repo.workspace_overview import _automation_status_payload
-from management_portal.resources.git.state import _branch_name, _push_remote_name, _remote_records, _status_payload
+from management_portal.resources.git.state import _branch_name, _push_remote_name, _remote_names, _status_payload
 
 
 MAX_COMMIT_CONTEXT_BYTES = 160 * 1024
@@ -165,9 +165,6 @@ def auto_commit_repo(
 ) -> dict[str, Any]:
     record, checkout = _checkout(repo_id)
     status = _status_payload(checkout)
-    remotes = _remote_records(checkout)
-    push_enabled = record.get("push_enabled") is not False
-    branch = _branch_name(checkout)
     if status["conflict_count"]:
         raise RepoWorkspaceConflict(
             "存在未解决的 Git 冲突，自动提交已停止。"
@@ -184,8 +181,12 @@ def auto_commit_repo(
                 repo_id,
                 record,
                 checkout,
+                status,
             ),
         }
+    remotes = _remote_names(checkout)
+    push_enabled = record.get("push_enabled") is not False
+    branch = _branch_name(checkout)
     if remotes and push_enabled and not branch:
         raise RepoWorkspaceConflict(
             "detached HEAD 状态不能自动 commit 并 push。"

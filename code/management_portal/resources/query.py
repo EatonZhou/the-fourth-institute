@@ -62,7 +62,7 @@ def _score(record: Mapping[str, Any], query: str) -> float:
         if term == summary and term not in identity_terms:
             continue
         if term == needle:
-            best = max(best, 1000.0)
+            return 1000.0
         elif term.startswith(needle):
             best = max(best, 700.0 - min(len(term), 300) * 0.01)
         else:
@@ -126,8 +126,7 @@ def _matches_query(
     resource_type = stripped_text(record.get("resource_type"))
     if query.resource_types and resource_type not in query.resource_types:
         return False
-    facets = {stripped_text(value) for value in record.get("facets") or ()}
-    if query.facets and not query.facets.issubset(facets):
+    if query.facets and not query.facets.issubset(stripped_text(value) for value in record.get("facets") or ()):
         return False
     attributes = (
         record.get("attributes")
@@ -137,12 +136,11 @@ def _matches_query(
     status = stripped_text(attributes.get("status"))
     if not query.statuses and status.casefold() == "deleted":
         return False
-    projects = {stripped_text(value) for value in attributes.get("project_ids") or ()}
-    if query.projects and not (query.projects & projects):
+    if query.projects and query.projects.isdisjoint(stripped_text(value) for value in attributes.get("project_ids") or ()):
         return False
     if query.statuses and status not in query.statuses:
         return False
-    if not _matches_filters(attributes, query):
+    if query.attribute_filters and not _matches_filters(attributes, query):
         return False
     return True
 
@@ -160,8 +158,7 @@ def prefilter_query_candidates(
             continue
         if query.resource_types and stripped_text(record.get("resource_type")) not in query.resource_types:
             continue
-        facets = {stripped_text(value) for value in record.get("facets") or ()}
-        if query.facets and not query.facets.issubset(facets):
+        if query.facets and not query.facets.issubset(stripped_text(value) for value in record.get("facets") or ()):
             continue
         if query.q and _score(record, query.q) <= 0:
             continue
@@ -206,7 +203,7 @@ def query_records(
     """
     mark = time.perf_counter()
     candidates = list(records)
-    exact_resource_id = _exact_resource_id(candidates, query)
+    exact_resource_id = _exact_resource_id(candidates, query) if _filtered_scores is None else ""
     access_policy = access_policy or ResourceAccessPolicy()
     readable = access_policy.readable_ids(
         [str(record.get("resource_id") or "") for record in candidates], actor=query.actor,

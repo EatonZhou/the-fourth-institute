@@ -22,6 +22,22 @@ def item(key, kind="resident", at="2026-10-13T00:00:00Z"):
     return {"key": key, "kind": kind, "updated_at": at}
 
 
+def test_summary_reads_feature_prefixes_once_for_the_whole_mailbox(monkeypatch):
+    from unittest.mock import Mock
+    prefixes = Mock(return_value=("room:",))
+    monkeypatch.setattr(mailbox_sources, "conversation_prefixes", prefixes)
+    summary = index.summarize_entries([
+        {**item("resident:one"), "unread": True, "attention_unread": False},
+        {**item("room:two", "feature"), "attention_unread": True},
+        {**item("post:three", "feature"), "unread": True},
+    ])
+    assert summary == {"unread_count": 2, "sections": {
+        "conversation": {"count": 2, "unread_count": 1},
+        "notification": {"count": 1, "unread_count": 1},
+    }}
+    prefixes.assert_called_once_with()
+
+
 def unread_flags(actor):
     return {key: row["unread"] for key, row in read_state.load(actor)["rows"].items()}
 

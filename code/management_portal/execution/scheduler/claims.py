@@ -11,7 +11,7 @@ from ..contracts import execution_timestamp
 from .admission import Admission, record_actor_dispatch
 from .capacity import ActiveRequests, SchedulerCapacity
 from .changes import SHARED_SCHEDULER_POLL_SECONDS, SchedulerChanges
-from .rows import ACCOUNT_CHECK_DEADLINE_SQL, json_object, row_payload
+from .rows import ACCOUNT_CHECK_DEADLINE_SQL, SCHEDULING_REQUEST_SQL, json_object, row_payload
 
 
 def _try_binding_claim(connection: Any, binding_id: str) -> bool:
@@ -117,8 +117,8 @@ class Claims:
                 (instant(now_epoch), execution_timestamp(), worker_id),
             )
             candidates = connection.execute(
-                """
-                SELECT execution_id, capability, actor, priority, request_json, created_at, checkpoint_json
+                f"""
+                SELECT execution_id, capability, actor, priority, {SCHEDULING_REQUEST_SQL} AS scheduling_request, created_at, checkpoint_json
                 FROM executions
                 WHERE status = 'queued' AND cancel_requested = '0'
                   AND capability = ANY(%s) AND available_at <= %s
@@ -137,7 +137,7 @@ class Claims:
             # A lost Worker's Provider work waiting to be interrupted makes no
             # model call: it passes capacity and dispatch pacing.
             interrupt_candidates: list[Any] = []
-            requests = {row["execution_id"]: json_object(row["request_json"]) for row in candidates}
+            requests = {row["execution_id"]: json_object(row["scheduling_request"]) for row in candidates}
             admission = self.admission.admission_snapshot(connection, list(requests.values()), now=now_epoch)
             blocked = set()
             for row in candidates:
@@ -194,7 +194,7 @@ class Claims:
                 }
             execution_id = str(candidate["execution_id"])
             capacity_key = self.capacity.capacity_key(requests[execution_id])
-            interrupt_only = any(candidate is option for option in interrupt_candidates)
+            interrupt_only = execution_id in interrupt_ids
             dispatch_state = (
                 {"interval_seconds": 0, "next_dispatch_at": 0} if interrupt_only
                 else self.capacity.reserve_capacity_dispatch(

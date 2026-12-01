@@ -10,7 +10,7 @@ from management_common.database.time import epoch_seconds, iso_time
 from ..contracts import TERMINAL_STATUSES, ExecutionSnapshot
 from .admission import Admission
 from .changes import SHARED_SCHEDULER_POLL_SECONDS, SchedulerChanges
-from .rows import json_object, row_payload
+from .rows import SCHEDULING_REQUEST_SQL, json_object, row_payload
 
 
 class SchedulerViews:
@@ -150,13 +150,7 @@ class SchedulerViews:
                 "SELECT execution_id,actor,status,cancel_requested,available_at,"
                 "checkpoint_json #>> '{abandoned,status}' AS abandoned_status,"
                 "CASE WHEN status='queued' THEN checkpoint_json END AS scheduling_checkpoint,"
-                "CASE WHEN status='queued' THEN jsonb_build_object("
-                "'execution_id',execution_id,"
-                "'service_type',request_json->'service_type',"
-                "'operation',request_json->'operation',"
-                "'provider',request_json->'provider',"
-                "'runtime_options',request_json->'runtime_options',"
-                "'session',request_json->'session') END AS scheduling_request "
+                f"CASE WHEN status='queued' THEN {SCHEDULING_REQUEST_SQL} END AS scheduling_request "
                 "FROM executions WHERE execution_id=ANY(%s)", (list(executions),),
             ).fetchall()
             rows = [row for row in rows if row['actor'] == executions[row['execution_id']]]

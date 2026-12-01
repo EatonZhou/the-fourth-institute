@@ -12,16 +12,18 @@ from management_portal.resources import resource_identity_backend
 from management_portal.resources.git.checkout import _checkout, _source_capabilities, _source_root
 from management_portal.resources.git.git import _git, _redact_text
 from management_portal.resources.git.network import _available_ssh_keys
-from management_portal.resources.git.state import _branch_name, _branch_records, _default_branch, _head_commit, _push_remote_name, _remote_records, _status_payload, _tag_records
+from management_portal.resources.git.state import _branch_name, _branch_records, _default_branch, _head_commit, _push_remote_name, _remote_names, _remote_records, _status_payload, _tag_records
 
 
 def _automation_status_payload(
     repo_id: str,
     record: dict[str, Any],
     checkout: Path,
+    status: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    status = _status_payload(checkout)
-    remotes = _remote_records(checkout)
+    if status is None:
+        status = _status_payload(checkout, include_modified_at=False)
+    remotes = _remote_names(checkout)
     branch = _branch_name(checkout)
     remote = _push_remote_name(checkout, remotes)
     push_enabled = record.get("push_enabled") is not False
@@ -50,11 +52,7 @@ def _automation_status_payload(
         "will_push": bool(remotes) and push_enabled,
         "remote_count": len(remotes),
         "remote": remote,
-        "remote_names": [
-            stripped_text(item.get("name"))
-            for item in remotes
-            if stripped_text(item.get("name"))
-        ],
+        "remote_names": remotes,
         "writable": writable,
         "actionable": dirty and not blocked_reason,
         "blocked_reason": blocked_reason,

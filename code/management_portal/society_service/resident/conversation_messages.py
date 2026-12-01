@@ -122,23 +122,22 @@ class ConversationMessages:
         message_id = str(public_input["message_id"])
         shown = self.agent_data.chat_message(stream_id, message_id)
         if shown is not None:
-            stored = shown
-        else:
-            # A member a delivered group consumed comes back only with that
-            # group (a requeued group) and waits under it, in its place, following
-            # the group until it ends, like the members of any delivered group.
-            group_id = self.agent_data.message_groups(stream_id, [message_id]).get(message_id, "")
-            members = _group_member_ids(self.agent_data.chat_message(stream_id, group_id) or {}) if group_id else []
-            position = members.index(message_id) if message_id in members else 0
-            with self.events.protocol_scope(stream_id), self.state_store.database.transaction() as connection:
-                stored, _inserted = self.state_store.mailbox_accept(
-                    stream_id, payload, group_id=group_id, position=position,
-                )
-                # Identity conflicts roll back both the acceptance and consumption.
-                self._validate_stored_message_identity(stored, public_input, metadata=message.get('metadata', {}))
-                from management_portal.resources.upload_consumption import consume_message
-                consume_message(message, owner_id=stream_id, connection=connection)
-        return self._validate_stored_message_identity(stored, public_input, metadata=message.get('metadata', {}))
+            return self._validate_stored_message_identity(shown, public_input, metadata=message.get('metadata', {}))
+        # A member a delivered group consumed comes back only with that
+        # group (a requeued group) and waits under it, in its place, following
+        # the group until it ends, like the members of any delivered group.
+        group_id = self.agent_data.message_groups(stream_id, [message_id]).get(message_id, "")
+        members = _group_member_ids(self.agent_data.chat_message(stream_id, group_id) or {}) if group_id else []
+        position = members.index(message_id) if message_id in members else 0
+        with self.events.protocol_scope(stream_id), self.state_store.database.transaction() as connection:
+            stored, _inserted = self.state_store.mailbox_accept(
+                stream_id, payload, group_id=group_id, position=position,
+            )
+            # Identity conflicts roll back both the acceptance and consumption.
+            accepted = self._validate_stored_message_identity(stored, public_input, metadata=message.get('metadata', {}))
+            from management_portal.resources.upload_consumption import consume_message
+            consume_message(message, owner_id=stream_id, connection=connection)
+        return accepted
 
     def validate_message_identity(
         self,

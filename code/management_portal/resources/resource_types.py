@@ -108,23 +108,24 @@ class ResourceTypes:
         return frozenset(kind for kind, row in self.all().items() if row['enabled'])
 
     def require(self, kind: str, *, registration: bool = False) -> None:
-        row = self.get(kind)
-        self._require_state(kind, row, registration=registration)
+        self.require_many((kind,), registration=registration)
 
     def require_many(self, kinds: Iterable[str], *, registration: bool = False) -> None:
-        kinds = tuple(dict.fromkeys(kinds))
-        for kind in kinds:
-            self.identity.declaration(kind)
-        rows = self.all() if kinds else {}
-        for kind in kinds:
-            self._require_state(kind, rows[kind], registration=registration)
-
-    @staticmethod
-    def _require_state(kind: str, row: dict, *, registration: bool) -> None:
-        if not row['installed'] or (registration and not row['enabled']):
-            raise ResourceTypeError('resource_type.' + row['state'], f"{kind}: {row['state']}")
-        if registration and not row['registerable']:
-            raise ResourceTypeError('resource_type.not_registerable', f'{kind}: registration is disabled by declaration')
+        declarations = {kind: self.identity.declaration(kind) for kind in dict.fromkeys(kinds)}
+        if not declarations:
+            return
+        units = deployed_units() if self.units is None else self.units
+        # Existing resources remain resolvable when registration is disabled.
+        # Only registration consumes mutable enablement state.
+        rows = self.store.rows() if registration else {}
+        for kind, declaration in declarations.items():
+            if declaration['unit'] not in units:
+                raise ResourceTypeError('resource_type.not_installed', f'{kind}: not_installed')
+            if registration:
+                if not rows.get(kind, {}).get('enabled', declaration['enabled_by_default']):
+                    raise ResourceTypeError('resource_type.disabled', f'{kind}: disabled')
+                if not declaration['registerable']:
+                    raise ResourceTypeError('resource_type.not_registerable', f'{kind}: registration is disabled by declaration')
 
     def update(self, kind: str, enabled: bool, *, expected_version: int | None = None, actor: str) -> dict:
         self.require(kind)
