@@ -112,7 +112,8 @@ def test_registered_directories_store_area_references_and_reject_other_instances
     moved = tmp_path / "moved-projects"
     write_instance(instance.root, areas={"projects": moved})
     assert instance_locations.located_path(stored) == (moved / "AI员工" / "agents" / "lineage_123456abcdef").as_posix()
-    assert instance_locations.located_path("/srv/elsewhere") == "/srv/elsewhere"
+    outside = str(tmp_path / "elsewhere")
+    assert instance_locations.located_path(outside) == outside
 
 
 @pytest.mark.parametrize("path,expected", [

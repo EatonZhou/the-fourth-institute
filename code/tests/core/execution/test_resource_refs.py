@@ -33,11 +33,11 @@ def test_inline_resource_addresses_are_resolved_with_the_current_actor_contracts
     with subtests.test(contract='test_resource_extractor_ignores_noncanonical_codes'), isolated_portal_case() as case_path:
         assert extract_resource_addresses('repo_0123456789ab, repo_0123456789AB and repo_123.') == ['repo_0123456789ab']
     with subtests.test(contract='test_resource_extractor_only_discovers_addresses_in_natural_language'), isolated_portal_case() as case_path:
-        content = '\n'.join(['Natural language opens skill_111111111111.', 'python3 /share/Skills/tfi-unified-id/scripts/resource_id.py context resident_f4407a6779d5 --relative-to resident_cb5840e6a610 --actor sample_admin', '', 'Lineage 参考工作区：/test-instance/data/lineages/lineage_4d9182d0fa61/workspaces/workspace_4d9182d0fa61', '', 'service.query(article_222222222222);', '', 'Inline code stays `repo_333333333333`.', '', '```text', 'paper_444444444444', '```', '', 'Existing link stays [device_555555555555](https://example.test/device).', '', 'URL stays https://example.test/resource?id=document_666666666666.'])
+        content = '\n'.join(['Natural language opens skill_111111111111.', f'python3 {case_path.as_posix()}/skills/example/scripts/resource_id.py context resident_111111111111 --relative-to resident_222222222222 --actor sample_admin', '', f'Lineage 参考工作区：{case_path.as_posix()}/lineages/lineage_111111111111/workspaces/workspace_222222222222', '', 'service.query(article_222222222222);', '', 'Inline code stays `repo_333333333333`.', '', '```text', 'paper_444444444444', '```', '', 'Existing link stays [device_555555555555](https://example.test/device).', '', 'URL stays https://example.test/resource?id=document_666666666666.'])
         assert extract_resource_addresses(content) == ['skill_111111111111']
     with subtests.test(contract='test_ignored_inline_addresses_are_not_sent_to_resource_service'), isolated_portal_case() as case_path:
         service = _FakeResourceService()
-        refs = resolve_resource_references(content='工作区：/srv/portal/lineage_4d9182d0fa61/workspaces/workspace_4d9182d0fa61；请打开 article_abcdef012345。', actor='sample_admin', service=service)
+        refs = resolve_resource_references(content=f'工作区：{case_path.as_posix()}/lineage_111111111111/workspaces/workspace_222222222222；请打开 article_abcdef012345。', actor='sample_admin', service=service)
         assert [item['address'] for item in refs] == ['article_abcdef012345']
         assert service.calls == [('article_abcdef012345', 'sample_admin')]
     with subtests.test(contract='test_failed_reference_keeps_the_full_nested_address_as_its_title'), isolated_portal_case() as case_path:

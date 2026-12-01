@@ -19,28 +19,29 @@ from management_portal.society_service.lineage import event_claims as lineage_ev
 from management_portal.society_service.lineage.event_dispatch_rules import _program_event_delivery_profile
 
 # A task text written as one shell command.  It is still an ordinary task for the model.
-TASK = (
-    "后台计划 knowledge-archive-agent-health.timer 到期。请以当前 Resident 身份执行一次既有任务：\n"
-    "cd /share/Agents/KnowledgeArchiveAgent && exec /usr/bin/python3 bin/knowledge-archive health\n"
-    "核对命令退出码及结果，并报告成功、失败或阻塞原因。相同 Event ID 已执行过时不要再次运行。"
-)
+def _task(root):
+    return (
+        "后台计划 knowledge-archive-agent-health.timer 到期。请以当前 Resident 身份执行一次既有任务：\n"
+        f"cd {root / 'example-agent'} && exec /usr/bin/python3 bin/knowledge-archive health\n"
+        "核对命令退出码及结果，并报告成功、失败或阻塞原因。相同 Event ID 已执行过时不要再次运行。"
+    )
 
 
 def _route(prompt: str, **config: object) -> dict:
     return {"wire_id": "wire_1", "invocation": {"arguments": {"prompt": {"value": prompt}}}, "config": dict(config)}
 
 
-def test_every_delivery_is_a_model_turn_and_triggered_work_runs_fresh() -> None:
+def test_every_delivery_is_a_model_turn_and_triggered_work_runs_fresh(tmp_path) -> None:
     """定时触发的任务默认在独立会话中运行，连线可改为沿用 Resident 会话"""
     timer = lineage_primitives.make_event("time.reached", payload={})
     manual = lineage_primitives.make_event("manual.triggered", payload={})
 
     # Even the old one-command text is an ordinary task: no command profile.
-    assert _program_event_delivery_profile(timer, _route(TASK)) == {"isolated": True}
-    assert _program_event_delivery_profile(manual, _route(TASK)) == {}
-    assert _program_event_delivery_profile(manual, _route(TASK, context_policy="fresh")) == {"isolated": True}
+    assert _program_event_delivery_profile(timer, _route(_task(tmp_path))) == {"isolated": True}
+    assert _program_event_delivery_profile(manual, _route(_task(tmp_path))) == {}
+    assert _program_event_delivery_profile(manual, _route(_task(tmp_path), context_policy="fresh")) == {"isolated": True}
     # A wire can keep time and file work in the Resident's session.
-    assert _program_event_delivery_profile(timer, _route(TASK, context_policy="session")) == {}
+    assert _program_event_delivery_profile(timer, _route(_task(tmp_path), context_policy="session")) == {}
 
 
 def test_a_manual_trigger_waits_for_a_busy_target(monkeypatch) -> None:

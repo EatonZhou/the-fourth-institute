@@ -318,12 +318,12 @@ def test_real_isa_workflow_definition_and_durable_notification_delivery(primitiv
     assert notices[0]["title"] == "运行容量预警：数据库连接"
 
 
-def test_workflow_script_preserves_unicode_spaces_and_literal_path_through_interpreter():
+def test_workflow_script_preserves_unicode_spaces_and_literal_path_through_interpreter(tmp_path):
     """告警工作流通过解释器完整保留含特殊字符的路径"""
     from management_portal.society_service.lineage.primitives import EffectInvocation, make_event
     from tests.support.effect_script_support import lower_effect_call
 
-    path = '/share/Projects/AI员工/a folder/$literal "name"/portal_capacity_alerts.py'
+    path = f'{tmp_path.as_posix()}/示例项目/a folder/$literal "name"/portal_capacity_alerts.py'
     definition = alerts.workflow_operations(path, ["sample_admin"])[2]["value"]["config"]
     invocation = EffectInvocation(id="invoke_test", activation=make_event("manual.triggered"))
     call = lower_effect_call("lineage_test", "effect_test", definition, invocation)

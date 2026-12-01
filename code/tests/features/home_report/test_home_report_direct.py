@@ -133,15 +133,16 @@ class HomeReportTests(unittest.TestCase):
 
 class HomeReportSpeechTests(unittest.TestCase):
     def test_captions_omits_identifiers_and_addresses_without_changing_sources(self):
+        report_path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "report.json"
         report = {'target': {'kind': 'task'}, 'goal': 'decision_0123456789ab 的开场介绍',
                   'rows': [{'id':'original-id', 'title':'关系说明', 'status':'已有回复',
                             'body':'依据 decision_0123456789ab（workspace_0123456789ab/file/a.json）。[完整说明](https://example.test/a)已经更新。。',
-                            'next':'核对 /opt/tfi/data/report.json。'}]}
+                            'next':f'核对 {report_path.as_posix()}。'}]}
         before = json.dumps(report)
         speech = caption_text(report['rows'][0]['body']) + caption_text(report['rows'][0]['next'])
         self.assertNotIn('0123456789ab', speech)
         self.assertNotIn('https', speech)
-        self.assertNotIn('/opt/', speech)
+        self.assertNotIn(report_path.name, speech)
         self.assertNotIn('。。', speech)
         self.assertIn('完整说明已经更新。', speech)
         self.assertEqual(before, json.dumps(report))

@@ -151,19 +151,21 @@ def test_real_ordered_services_with_270_second_timeouts_stop_with_one_budget(tmp
 
 @pytest.mark.parametrize("output, owned", [
     ("LoadState=not-found\nTransient=no\nEnvironment=\n", True),
-    ("LoadState=loaded\nTransient=yes\nEnvironment=PORTAL_INSTANCE_ROOT=/srv/one PATH=/bin\n", True),
-    ("LoadState=loaded\nTransient=yes\nEnvironment=PORTAL_INSTANCE_ROOT=/srv/two\n", False),
-    ("LoadState=loaded\nTransient=no\nEnvironment=PORTAL_INSTANCE_ROOT=/srv/one\n", False),
+    ("LoadState=loaded\nTransient=yes\nEnvironment=PORTAL_INSTANCE_ROOT={root}/one PATH=/bin\n", True),
+    ("LoadState=loaded\nTransient=yes\nEnvironment=PORTAL_INSTANCE_ROOT={root}/two\n", False),
+    ("LoadState=loaded\nTransient=no\nEnvironment=PORTAL_INSTANCE_ROOT={root}/one\n", False),
 ])
-def test_instance_job_is_stopped_only_when_it_selects_the_same_instance(output, owned):
+def test_instance_job_is_stopped_only_when_it_selects_the_same_instance(output, owned, tmp_path):
+    instance_root = tmp_path / "one"
+    output = output.format(root=tmp_path.as_posix())
     def runner(command, **kwargs):
         assert command[:4] == ["systemctl", "--user", "show", "tfi-one-provider-activation.service"]
         return subprocess.CompletedProcess(command, 0, output, "")
     if owned:
-        shutdown.verify_job("tfi-one-provider-activation.service", Path("/srv/one"), runner=runner)
+        shutdown.verify_job("tfi-one-provider-activation.service", instance_root, runner=runner)
     else:
         with pytest.raises(ValueError, match="another instance"):
-            shutdown.verify_job("tfi-one-provider-activation.service", Path("/srv/one"), runner=runner)
+            shutdown.verify_job("tfi-one-provider-activation.service", instance_root, runner=runner)
 
 
 def test_registered_units_include_the_instance_job(tmp_path, monkeypatch):

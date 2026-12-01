@@ -109,15 +109,16 @@ class ResourceResolverPortalTests(unittest.TestCase):
 
     def test_repo_registry_records_are_searchable_by_bare_id(self) -> None:
         """仓库登记记录以裸 ID 进入索引，可按所属 Project 和远端地址搜索"""
+        checkout = Path(self.enterContext(tempfile.TemporaryDirectory())) / "example"
         record = {
             "id": "repo_0123456789ab",
             "name": "example",
             "ownership": "tfi",
             "project_ids": ["ExampleProject"],
-            "canonical_checkout": "/share/Projects/Example/src/example",
+            "canonical_checkout": str(checkout),
             "checkouts": [
                 {
-                    "path": "/share/Projects/Example/src/example",
+                    "path": str(checkout),
                     "role": "canonical",
                 }
             ],
@@ -145,15 +146,16 @@ class ResourceResolverPortalTests(unittest.TestCase):
 
     def test_article_registry_records_are_searchable_by_bare_id(self) -> None:
         """文章登记记录以裸 ID 进入索引，可按根目录路径搜索"""
+        article_root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "article"
         record = {
             "id": "article_0123456789ab",
             "title": "An Addressable Article",
             "project_ids": ["ExampleProject"],
-            "canonical_root": "/share/Projects/Example/article",
+            "canonical_root": str(article_root),
             "primary_file": "main.tex",
             "roots": [
                 {
-                    "path": "/share/Projects/Example/article",
+                    "path": str(article_root),
                     "role": "canonical",
                 }
             ],
@@ -173,7 +175,7 @@ class ResourceResolverPortalTests(unittest.TestCase):
         self.assertEqual(entries[0]["resource_id"], "article_0123456789ab")
         self.assertEqual(entries[0]["url"], "/resource/article?item=article_0123456789ab")
         self.assertIn(
-            "/share/Projects/Example/article",
+            str(article_root),
             entries[0]["search_terms"],
         )
         self.assertEqual(entries[0]["attributes"]["relations"], [])

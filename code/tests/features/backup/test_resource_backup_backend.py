@@ -197,7 +197,7 @@ def test_overview_normalizes_projection_and_never_exposes_secrets(
                     "tier": "critical",
                     "required": True,
                     "status": "ok",
-                    "paths": ["/share/Agents/_registry", "/share/Agents/_archive"],
+                    "paths": [str(tmp_path / "agents" / name) for name in ("_registry", "_archive")],
                     "latest_snapshot_at": "2026-07-30T06:00:00Z",
                 },
             },

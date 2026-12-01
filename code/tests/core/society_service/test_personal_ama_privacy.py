@@ -352,7 +352,7 @@ def test_a_personal_ama_folder_answers_only_to_that_ama(monkeypatch, isolated_po
         chat.parent.mkdir(parents=True)
         for path in (note, out, readme, shared, chat):
             path.write_text('# Text\n', encoding='utf-8')
-        # The canonical entry links to the folder, as under /share/Agents.
+        # The canonical entry links to the folder in the Agents area.
         (agents / AMA_LINEAGE).symlink_to(folder)
         lineage_folders(monkeypatch, agents)
         monkeypatch.setattr(workspace_domain, 'SHARED_COLLABORATION_ROOTS', (agents,))
@@ -383,7 +383,7 @@ def test_a_personal_ama_folder_answers_only_to_that_ama(monkeypatch, isolated_po
         assert found('admin') == {team, above}
 
         link = lambda target, actor: workspace_domain.get_workspace_link_file(str(target), actor)['allows']['UpdateWorkspaceFile']
-        # /share/Agents stays open to everyone outside the AMA's own folder.
+        # The remainder of the Agents area stays open to everyone.
         assert link(shared, 'admin') is True
         for target in (readme, chat):
             assert link(target, 'admin') is True

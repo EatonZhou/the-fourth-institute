@@ -25,11 +25,11 @@ def assets_job(monkeypatch, tmp_path):
     return paper, updates, refs, figures
 
 
-@pytest.mark.parametrize("missing_path", ["", "/share/Papers/not-present-audit-fixture.pdf"])
-def test_actual_missing_pdf_resolver_skips_automatic_extraction(assets_job, missing_path):
+@pytest.mark.parametrize("missing_path", ["", "not-present-audit-fixture.pdf"])
+def test_actual_missing_pdf_resolver_skips_automatic_extraction(assets_job, missing_path, tmp_path):
     """论文没有 PDF 或 PDF 文件不存在时，跳过参考文献和图片的自动提取"""
     paper, updates, refs, figures = assets_job
-    paper["pdf_path"] = missing_path
+    paper["pdf_path"] = str(tmp_path / missing_path) if missing_path else ""
     result = paper_assets._run_assets_job(paper["id"], actor="fixture", job_id="assets-fixture")
     assert result["skipped"] is True
     assert updates[-1]["status"] == "skipped"

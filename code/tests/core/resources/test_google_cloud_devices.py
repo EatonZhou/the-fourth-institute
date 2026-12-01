@@ -6,31 +6,31 @@ from types import SimpleNamespace
 import pytest
 
 @pytest.fixture(autouse=True)
-def manifest_programs(monkeypatch):
-    instance = SimpleNamespace(document={"dependencies": {"colab_cli": "/opt/colab", "rclone": "/opt/rclone", "drive_archive": "/opt/archive"}}, resolve=Path, site_settings=lambda: {})
+def manifest_programs(monkeypatch, tmp_path):
+    instance = SimpleNamespace(document={"dependencies": {"colab_cli": str(tmp_path / "colab"), "rclone": str(tmp_path / "rclone"), "drive_archive": str(tmp_path / "archive")}}, resolve=Path, site_settings=lambda: {})
     monkeypatch.setattr('management_common.instance.manifest.load', lambda: instance)
 
 
 from management_portal.resources import google_cloud_devices
 
 
-def test_colab_terminal_connects_to_named_existing_runtime(monkeypatch):
+def test_colab_terminal_connects_to_named_existing_runtime(monkeypatch, tmp_path):
     monkeypatch.setattr(google_cloud_devices, "settings", lambda: {
         "compute_device_id": "device_000000000001",
         "colab_session": "portal-colab",
-        "colab_cli": "/opt/colab",
+        "colab_cli": str(tmp_path / "colab"),
     })
-    monkeypatch.setattr(google_cloud_devices, "portal_path", lambda _: Path("/instance/secrets"))
+    monkeypatch.setattr(google_cloud_devices, "portal_path", lambda _: tmp_path / "secrets")
     monkeypatch.setattr(Path, "is_file", lambda _: True)
     command = google_cloud_devices.colab_ssh_command("device_000000000001", "bash", "-il")
     assert command[-8:] == [
-        "ssh", "-s", "portal-colab", "-i", "/instance/secrets/colab-cli/ssh-ed25519", "--", "bash", "-il",
+        "ssh", "-s", "portal-colab", "-i", str(tmp_path / "secrets/colab-cli/ssh-ed25519"), "--", "bash", "-il",
     ]
     assert not google_cloud_devices.colab_session("device_000000000002")
 
 
-def test_cloud_metrics_only_expose_public_numeric_fields(monkeypatch):
-    monkeypatch.setattr(google_cloud_devices, "portal_path", lambda _: Path("/instance/secrets"))
+def test_cloud_metrics_only_expose_public_numeric_fields(monkeypatch, tmp_path):
+    monkeypatch.setattr(google_cloud_devices, "portal_path", lambda _: tmp_path / "secrets")
     monkeypatch.setattr(Path, "is_file", lambda _: True)
     monkeypatch.setattr("management_common.transfer_network.resolve_route", lambda: "inherited")
     monkeypatch.setattr(google_cloud_devices, "_read", lambda command, **_: (
@@ -38,7 +38,7 @@ def test_cloud_metrics_only_expose_public_numeric_fields(monkeypatch):
         if command[-1] == "usage"
         else '{"total": 1000, "used": 4, "free": 994, "trashed": 2, "account": "private"}'
     ))
-    config = {"colab_cli": "/opt/colab", "rclone": "/opt/rclone"}
+    config = {"colab_cli": str(tmp_path / "colab"), "rclone": str(tmp_path / "rclone")}
     assert google_cloud_devices.read_status(config, "google_colab") == {
         "compute_units": 1072.88, "compute_units_per_hour": 0.08, "active_assignments": 1,
     }

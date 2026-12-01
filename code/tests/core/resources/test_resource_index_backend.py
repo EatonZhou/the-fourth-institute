@@ -1022,7 +1022,7 @@ def test_watch_tree_stops_at_the_declared_depth_contracts(tmp_path, subtests, is
         descriptors.put({**payload, 'title': 'After'})
         assert adapter.fingerprint() != fingerprint
         key = descriptors.change_key(resource_id)
-        changed = adapter.scan_changes([key, '/share/Projects/unrelated.md'], previous, state)
+        changed = adapter.scan_changes([key, str(tmp_path / 'unrelated.md')], previous, state)
         assert [item['title'] for item in changed.upserts] == ['After']
         assert changed.deletes == ()
         assert changed.source_state['last_incremental_path_count'] == 1

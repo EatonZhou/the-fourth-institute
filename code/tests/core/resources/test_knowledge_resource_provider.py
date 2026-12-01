@@ -247,7 +247,7 @@ def test_knowledge_mutations_forward_actor_and_address() -> None:
     )
 
 
-def test_skill_text_update_forwards_actor_to_skill_backend() -> None:
+def test_skill_text_update_forwards_actor_to_skill_backend(tmp_path) -> None:
     """skill 文本更新把调用者身份转给 skill 后端保存"""
     skill_id = "skill_0123456789ab"
     actor = "sample_reader"
@@ -260,7 +260,7 @@ def test_skill_text_update_forwards_actor_to_skill_backend() -> None:
                 "address": skill_id,
                 "type": "skill",
                 "project_ids": ["AI员工"],
-                "selected_path": "/share/Skills/example/SKILL.md",
+                "selected_path": str(tmp_path / "skills/example/SKILL.md"),
                 "selected_file_id": "primary",
             },
         ),
@@ -271,7 +271,7 @@ def test_skill_text_update_forwards_actor_to_skill_backend() -> None:
                 200,
                 {
                     "skill_id": skill_id,
-                    "path": "/share/Skills/example/SKILL.md",
+                    "path": str(tmp_path / "skills/example/SKILL.md"),
                     "mtime": 123,
                     "project_ids": ["AI员工"],
                     "version": "a" * 64,

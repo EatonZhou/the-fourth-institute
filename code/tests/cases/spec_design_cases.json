@@ -3162,7 +3162,7 @@
       ],
       "is_design_point": false,
       "design_refs": [
-        "/share/Projects/AI员工/agents/lineage_8794980b1bb7/residents/resident_7c2eadd4b668/workspace/plan6f5-b7-test-integration/base/code/SPEC.md"
+        "SPEC.md"
       ],
       "lifecycle": "active",
       "module": "workflow.wall",

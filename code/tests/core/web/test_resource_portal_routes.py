@@ -429,7 +429,7 @@ def test_resident_reference_reports_society_service_unavailable_contracts(subtes
     with subtests.test(contract='test_skill_detail_delete_route_refreshes_the_skill_resource'), isolated_portal_case() as case_path:
         server, thread, base = _server("CASE-A")
         skill_id = 'skill_0123456789ab'
-        deleted = {'deleted': True, 'resource_type': 'skill', 'skill_id': skill_id, 'kb_id': skill_id, 'path': '/share/Skills/example', 'cleanup_ids': ['cleanup_test']}
+        deleted = {'deleted': True, 'resource_type': 'skill', 'skill_id': skill_id, 'kb_id': skill_id, 'path': str(case_path / 'skills/example'), 'cleanup_ids': ['cleanup_test']}
         try:
             with _authenticated_resource_api(skill_id) as resource, mock.patch('management_portal.permission_system.allows', return_value=True), mock.patch.object(knowledge_backend, 'resolve_item_record', return_value={'type': 'skill'}) as resolve, mock.patch.object(knowledge_backend, 'delete_item', side_effect=AssertionError('HTTP must use synchronous resource unregistration')), mock.patch.object(web_resources, '_notify_resource_index') as notify:
                 resource.unregister.return_value = deleted

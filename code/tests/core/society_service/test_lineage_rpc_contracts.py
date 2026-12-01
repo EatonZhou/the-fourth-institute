@@ -230,15 +230,18 @@ def test_graph_contract_distinguishes_route_inputs_from_object_bindings(kind):
 @pytest.mark.parametrize("name,payload", [
     ("resident", {"resident_id": "resident_example", "lineage_id": "lineage_example", "title": "Example",
                   "project_id": "test", "provider": "codex", "account": "one",
-                  "workspaces": [{"workspace_id": "workspace_123456789abc", "path": "/share/Projects/test", "is_owned": False, "purpose": ""}]}),
+                  "workspaces": [{"workspace_id": "workspace_123456789abc", "is_owned": False, "purpose": ""}]}),
     ("message_counts", {"lineage_id": "lineage_example", "sessions": [
         {"resident_id": "resident_empty", "user_message_count": 0, "available": True},
         {"resident_id": "resident_unavailable", "user_message_count": 0, "available": False},
     ]}),
     ("lineage_graph", graph()),
 ])
-def test_public_results_are_checked_without_rewriting(name, payload):
+def test_public_results_are_checked_without_rewriting(name, payload, tmp_path):
     """合法的 resident、消息计数和 Lineage 图结果通过校验且不被改写，空结果被拒绝"""
+    payload = deepcopy(payload)
+    if name == "resident":
+        payload["workspaces"][0]["path"] = str(tmp_path / "project")
     original = deepcopy(payload)
     validate_result(name, payload)
     assert payload == original

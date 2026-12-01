@@ -80,7 +80,7 @@ def test_mixed_bundle_keeps_live_descriptor_and_shared_workspace(projection, tmp
         _lineage_definition(lineage_id=L, title='current canonical', updated_at=T1))
     live = resource_client._lineage_resource_projection(get_lineage_data_store().lineage_definition(L))
     from management_portal.resources.workspace.store import get_workspace_store
-    get_workspace_store().ensure(W, '/share/shared')
+    get_workspace_store().ensure(W, str(tmp_path / 'shared'))
     shared = projection.descriptors.get(W)
     projection.descriptors.put(descriptor(R, time=T0))
     result = projection.service.sync_collaboration_resources([
@@ -242,13 +242,13 @@ def test_same_second_deletion_still_rejects_independent_descriptor_edit(projecti
             domain_identity='society-service')
 
 
-def test_workspace_lifecycle_cannot_be_changed_by_resident_projection(projection):
+def test_workspace_lifecycle_cannot_be_changed_by_resident_projection(projection, tmp_path):
     """Resident 投影不能改变 Workspace 的生命周期
 
     :module: resident.identity"""
     from management_portal.resources.workspace.store import get_workspace_store
     workspaces = get_workspace_store()
-    workspaces.ensure(W, '/share/shared')
+    workspaces.ensure(W, str(tmp_path / 'shared'))
     before = workspaces.rows([W])
     with pytest.raises(ValueError, match='Workspace store'):
         projection.service.sync_collaboration_resources([

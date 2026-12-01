@@ -303,7 +303,7 @@ def test_register_resource_errors_through_the_real_resource_socket_use_the_isa_v
     assert not (checkout / ".git").exists()
 
 
-def test_register_resource_instruction_keeps_the_git_checkout_recovery_details():
+def test_register_resource_instruction_keeps_the_git_checkout_recovery_details(tmp_path):
     """RegisterResource 保留 Git 检出恢复所需详情"""
     from management_portal.hatg.contracts import InstructionError
     from management_portal.resources import isa as resource_isa
@@ -311,10 +311,10 @@ def test_register_resource_instruction_keeps_the_git_checkout_recovery_details()
     # The instruction error carries the same recoverable facts as the resource error contract.
     with pytest.raises(InstructionError) as raised:
         with resource_isa._registry_errors():
-            raise GitCheckoutRequired("/srv/candidate")
+            raise GitCheckoutRequired(str(tmp_path / "candidate"))
     assert raised.value.code == "instruction.conflict"
     assert raised.value.details["reason"] == "git_checkout_required"
-    assert raised.value.details["path"] == "/srv/candidate"
+    assert raised.value.details["path"] == str(tmp_path / "candidate")
     assert raised.value.details["can_initialize_git"] is True
 
 

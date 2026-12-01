@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from tests.support.scheduled_triggered_monitor_test_support import BROKEN, LINEAGE, NOW, RESIDENT, Reads, iso, lineage
 import copy
+import json
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -403,14 +404,14 @@ def test_monitor_definition_preserves_deletion_guard_and_read_rpc_contract(monke
 
 
 @pytest.mark.parametrize('effect_failed', [False, True])
-def test_failed_trigger_or_effect_is_unhealthy_before_any_script_run(effect_failed):
+def test_failed_trigger_or_effect_is_unhealthy_before_any_script_run(effect_failed, tmp_path):
     """触发投递或 Effect 失败时，即使还没有脚本运行也显示为错误
 
     :design-point:"""
     definition = lineage()
     effect_id = 'effect_0123456789ab'
     definition['program']['components'].append({'id': effect_id, 'kind': 'effect', 'title': 'Snapshot',
-        'config': {'script': 'run=$(RunScript path="/share/Agents/example/run.py" runtime=python)'}})
+        'config': {'script': f'run=$(RunScript path={json.dumps(str(tmp_path / "agents/example/run.py"))} runtime=python)'}})
     definition['program']['wires'][0]['target'] = effect_id
     if effect_failed:
         definition['program_effect_runtime'] = {effect_id: {'status': 'failed', 'error': 'RunScript 参数无效'}}

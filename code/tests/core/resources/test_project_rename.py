@@ -28,46 +28,51 @@ from management_portal.resources import isa as resource_isa
 from management_portal.society_service.project_domain import ProjectExecutionControl
 from tests.support.registry_support import write_projects
 
-SHARE = Path("/share")
-CHANGE = ProjectRename("ACLink", "ACLinkNext", SHARE / "Projects/ACLink", SHARE / "Projects/ACLinkNext", projects_root=SHARE / "Projects")
+@pytest.fixture
+def project_change(tmp_path):
+    projects = tmp_path / "Projects"
+    return ProjectRename("ACLink", "ACLinkNext", projects / "ACLink", projects / "ACLinkNext", projects_root=projects)
 
 
 @pytest.mark.parametrize(("before", "after"), [
-    ("/share/Projects/ACLink", "/share/Projects/ACLinkNext"),
-    ("cd /share/Projects/ACLink/src && make", "cd /share/Projects/ACLinkNext/src && make"),
-    ("见 `/share/Projects/ACLink`。", "见 `/share/Projects/ACLinkNext`。"),
-    ("目录 /share/Projects/ACLink.", "目录 /share/Projects/ACLinkNext."),
+    ("{projects}/ACLink", "{projects}/ACLinkNext"),
+    ("cd {projects}/ACLink/src && make", "cd {projects}/ACLinkNext/src && make"),
+    ("见 `{projects}/ACLink`。", "见 `{projects}/ACLinkNext`。"),
+    ("目录 {projects}/ACLink.", "目录 {projects}/ACLinkNext."),
     ("/Projects/ACLink", "/Projects/ACLinkNext"),
     ("projects:ACLink", "projects:ACLinkNext"),
     ("projects:ACLink/agents/lineage_a/residents/resident_b/workspace", "projects:ACLinkNext/agents/lineage_a/residents/resident_b/workspace"),
     ("projects:ACLink-Co-Kernel/x", "projects:ACLink-Co-Kernel/x"),
     ("projects:ACLink.md", "projects:ACLink.md"),
     ("features:projects:ACLink/x", "features:projects:ACLink/x"),
-    ("file:///share/Projects/ACLink/a.pdf", "file:///share/Projects/ACLinkNext/a.pdf"),
+    ("{projects_uri}/ACLink/a.pdf", "{projects_uri}/ACLinkNext/a.pdf"),
     # Other directories that start the same way, or contain the path.
-    ("/share/Projects/ACLink-Co-Kernel/x", "/share/Projects/ACLink-Co-Kernel/x"),
-    ("/share/Projects/ACLinkCoKernel", "/share/Projects/ACLinkCoKernel"),
-    ("/share/Projects/ACLink.md", "/share/Projects/ACLink.md"),
-    ("/data/share/Projects/ACLink/x", "/data/share/Projects/ACLink/x"),
-    ("/home/u/Projects/ACLink", "/home/u/Projects/ACLink"),
+    ("{projects}/ACLink-Co-Kernel/x", "{projects}/ACLink-Co-Kernel/x"),
+    ("{projects}/ACLinkCoKernel", "{projects}/ACLinkCoKernel"),
+    ("{projects}/ACLink.md", "{projects}/ACLink.md"),
+    ("{outside}{projects}/ACLink/x", "{outside}{projects}/ACLink/x"),
+    ("{outside}/home/Projects/ACLink", "{outside}/home/Projects/ACLink"),
 ])
-def test_paths_change_only_under_the_old_directory(before, after):
+def test_paths_change_only_under_the_old_directory(before, after, project_change):
     """Project 改名只改写旧目录下的路径
 
     旧目录的绝对路径与共享根相对路径改到新目录；名字以旧目录开头的其他目录、包含该路径的更长路径保持不变。
     """
-    assert Rewriter(CHANGE).value(before) == after
+    projects = project_change.projects_root
+    roots = {"projects": projects.as_posix(), "projects_uri": projects.as_uri(),
+             "outside": (projects.parent / "unrelated").as_posix()}
+    assert Rewriter(project_change).value(before.format(**roots)) == after.format(**roots)
 
 
-def test_only_owner_declared_json_fields_are_project_references():
+def test_only_owner_declared_json_fields_are_project_references(project_change):
     from management_portal.resources.project_rename import _registry_reference
     doc = {"project_ids": ["ACLink", "ACLinkCoKernel"], "title": "ACLink",
            "memberships": {"ACLink": "admin"}, "config": {"project_id": "ACLink"},
            "binding_id": "portal-chat:sample_admin:project:project:ACLink"}
-    after = _registry_reference("article", "any", doc, CHANGE)
+    after = _registry_reference("article", "any", doc, project_change)
     assert after == {**doc, "project_ids": ["ACLinkNext", "ACLinkCoKernel"]}
     for collection in ("repo", "ssh", "tool", "unknown"):
-        assert _registry_reference(collection, 'any', doc, CHANGE) == doc
+        assert _registry_reference(collection, 'any', doc, project_change) == doc
 
 
 def test_rename_is_a_declared_resource_instruction():
@@ -274,7 +279,7 @@ def test_invalid_targets_change_nothing(world, new_id, error):
 def test_an_existing_target_directory_blocks_the_rename(world):
     """目标目录已存在时拒绝 Project 改名
 
-    /share/Projects/<新 ID> 已存在时拒绝改名，不覆盖已有内容。
+    项目根目录中的 <新 ID> 已存在时拒绝改名，不覆盖已有内容。
 
     :importance: P2
     """

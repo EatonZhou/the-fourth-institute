@@ -656,17 +656,18 @@ def test_lineage_fragments_persist_edit_and_delete_with_lineage_revision(
     lineage_store: Path,
 ) -> None:
     """Lineage 片段随 revision 保存、编辑和删除，附件和创建时间保留，type 被去掉"""
+    image_path = str(lineage_store / "fragment-image.png")
     payload = sample_lineage_payload()
     payload["fragments"] = [{
         "id": "fragment_idea_01",
         "type": "idea",
-        "content": "先验证右下角入口是否足够自然。\n\n[image: /srv/fragment-image.png]",
+        "content": f"先验证右下角入口是否足够自然。\n\n[image: {image_path}]",
         "attachments": [{
             "id": "fragment-image-01",
             "file_id": "sample_admin/20260730/fragment-image.png",
             "kind": "image",
             "name": "fragment-image.png",
-            "path": "/srv/fragment-image.png",
+            "path": image_path,
             "preview_url": "/api/agent-workbench/chat-attachments/image?file_id=sample_admin/20260730/fragment-image.png",
             "content_type": "image/png",
             "size": 128,
@@ -676,13 +677,13 @@ def test_lineage_fragments_persist_edit_and_delete_with_lineage_revision(
 
     assert created["fragments"] == [{
         "id": "fragment_idea_01",
-        "content": "先验证右下角入口是否足够自然。\n\n[image: /srv/fragment-image.png]",
+        "content": f"先验证右下角入口是否足够自然。\n\n[image: {image_path}]",
         "attachments": [{
             "id": "fragment-image-01",
             "file_id": "sample_admin/20260730/fragment-image.png",
             "kind": "image",
             "name": "fragment-image.png",
-            "path": "/srv/fragment-image.png",
+            "path": image_path,
             "preview_url": "/api/agent-workbench/chat-attachments/image?file_id=sample_admin/20260730/fragment-image.png",
             "content_type": "image/png",
             "size": 128,
@@ -697,7 +698,7 @@ def test_lineage_fragments_persist_edit_and_delete_with_lineage_revision(
     edited_payload["fragments"] = [{
         **created["fragments"][0],
         "type": "plan",
-        "content": "先实现卡片编辑，再验证原文与图片拖放。\n\n[image: /srv/fragment-image.png]",
+        "content": f"先实现卡片编辑，再验证原文与图片拖放。\n\n[image: {image_path}]",
     }]
     edited = lineage_graph_edits.update_lineage(
         created["lineage_id"],
@@ -709,7 +710,7 @@ def test_lineage_fragments_persist_edit_and_delete_with_lineage_revision(
     )
     assert edited["revision"] == created["revision"] + 1
     assert "type" not in edited["fragments"][0]
-    assert edited["fragments"][0]["content"] == "先实现卡片编辑，再验证原文与图片拖放。\n\n[image: /srv/fragment-image.png]"
+    assert edited["fragments"][0]["content"] == f"先实现卡片编辑，再验证原文与图片拖放。\n\n[image: {image_path}]"
     assert edited["fragments"][0]["attachments"] == created["fragments"][0]["attachments"]
     assert edited["fragments"][0]["created_at"] == created["fragments"][0]["created_at"]
 

@@ -7,7 +7,7 @@ from management_portal.web import http_agent_workbench
 from io import BytesIO
 from types import SimpleNamespace
 from unittest import mock
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from management_portal.web import serve_management_portal
 from management_portal.web import http_auth, http_files, web_clients
@@ -85,6 +85,7 @@ def test_workbench_link_file_permission_denial_is_fixed_403_contracts(monkeypatc
             assert handler.status == 403
     with subtests.test(contract='test_shared_link_preview_skips_project_knowledge_metadata'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
+            skill_path = str(case_path / "skills/example/SKILL.md")
             metadata = mock.Mock(side_effect=AssertionError("shared files are not project items"))
             monkeypatch.setattr(
                 web_clients,
@@ -93,7 +94,7 @@ def test_workbench_link_file_permission_denial_is_fixed_403_contracts(monkeypatc
                     get_workspace_link_file=mock.Mock(
                         return_value={
                             "kind": "markdown",
-                            "path": "/share/Skills/example/SKILL.md",
+                            "path": skill_path,
                             "access_source": "shared",
                         }
                     ),
@@ -106,7 +107,7 @@ def test_workbench_link_file_permission_denial_is_fixed_403_contracts(monkeypatc
             )
             handler = _ResponseHarness()
 
-            serve_management_portal._AGENT_WORKBENCH_HTTP.get_link_file(handler, urlparse('/api/agent-workbench/link-file?path=/share/Skills/example/SKILL.md'), '')
+            serve_management_portal._AGENT_WORKBENCH_HTTP.get_link_file(handler, urlparse('/api/agent-workbench/link-file?' + urlencode({'path': skill_path})), '')
 
             assert handler.status == 200
             metadata.assert_not_called()

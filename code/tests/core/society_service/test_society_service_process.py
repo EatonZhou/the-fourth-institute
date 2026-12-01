@@ -308,14 +308,14 @@ def test_committed_execution_work_wakes_coordinator_across_client_boundary(
     assert resumed.wait(1), "a committed job must not wait for periodic recovery"
 
 
-def test_society_service_routes_reads_and_mutations(lineage_process):
+def test_society_service_routes_reads_and_mutations(lineage_process, tmp_path):
     """SocietyService 读操作不发布变更，取消服务输入后发布 Resident 身份变更"""
     client, publisher = lineage_process
 
     assert publisher.items == []
 
-    assert client.workspace.get_workspace_link_file("/share/example", "CASE-A") == {
-        "path": "/share/example",
+    assert client.workspace.get_workspace_link_file(str(tmp_path / "example"), "CASE-A") == {
+        "path": str(tmp_path / "example"),
         "actor": "CASE-A",
     }
     assert client.project.validate_project_deletion("example", "CASE-A") == {"project_id": "example", "actor": "CASE-A"}
@@ -594,7 +594,7 @@ def test_domain_binding_rejects_invalid_calls_before_state_access(
 
 
 @pytest.mark.parametrize("mode", ["local", "socket"])
-def test_domain_missing_key_preserves_original_arguments(lineage_process, monkeypatch, mode):
+def test_domain_missing_key_preserves_original_arguments(lineage_process, monkeypatch, mode, tmp_path):
     """领域处理函数抛出的 KeyError 经本地或 socket 调用后保留原始参数"""
     client, _publisher = lineage_process
 
@@ -604,13 +604,13 @@ def test_domain_missing_key_preserves_original_arguments(lineage_process, monkey
     monkeypatch.setattr(_WorkspaceDomain, "get_workspace_link_file", staticmethod(missing))
     domain = lineage_server._LocalDomain("workspace") if mode == "local" else client.workspace
     with pytest.raises(KeyError) as caught:
-        domain.get_workspace_link_file("/share/example", "CASE-A")
+        domain.get_workspace_link_file(str(tmp_path / "example"), "CASE-A")
     assert caught.value.args == ("workspace-file",)
     assert str(caught.value) == str(KeyError("workspace-file"))
 
 
 @pytest.mark.parametrize("mode", ["local", "socket"])
-def test_domain_dependency_error_contract_is_transport_independent(lineage_process, monkeypatch, mode):
+def test_domain_dependency_error_contract_is_transport_independent(lineage_process, monkeypatch, mode, tmp_path):
     """Workspace 领域依赖的 ResourceService 不可用时，本地和 socket 调用都报服务不可用"""
     client, _publisher = lineage_process
 
@@ -620,7 +620,7 @@ def test_domain_dependency_error_contract_is_transport_independent(lineage_proce
     monkeypatch.setattr(_WorkspaceDomain, "get_workspace_link_file", staticmethod(unavailable))
     domain = lineage_server._LocalDomain("workspace") if mode == "local" else client.workspace
     with pytest.raises(SocietyServiceUnavailable, match="resource dependency unavailable"):
-        domain.get_workspace_link_file("/share/example", "CASE-A")
+        domain.get_workspace_link_file(str(tmp_path / "example"), "CASE-A")
 
 
 @pytest.mark.parametrize(
@@ -725,7 +725,7 @@ def test_uncertain_mutation_timeout_is_not_retried(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("mode", ["local", "socket"])
-def test_domain_conflict_preserves_its_payload(lineage_process, monkeypatch, mode):
+def test_domain_conflict_preserves_its_payload(lineage_process, monkeypatch, mode, tmp_path):
     """领域冲突错误经 RPC 保留结构化细节
 
     验证 LineageConflictError 在本地调用和 socket RPC 中都保留 conflict 与 resource 细节。
@@ -739,7 +739,7 @@ def test_domain_conflict_preserves_its_payload(lineage_process, monkeypatch, mod
     monkeypatch.setattr(_WorkspaceDomain, "get_workspace_link_file", staticmethod(conflict))
     domain = lineage_server._LocalDomain("workspace") if mode == "local" else client.workspace
     with pytest.raises(LineageConflictError) as caught:
-        domain.get_workspace_link_file("/share/example", "CASE-A")
+        domain.get_workspace_link_file(str(tmp_path / "example"), "CASE-A")
     assert caught.value.payload == {"conflict": True, **payload}
     assert caught.value.conflict_details() == caught.value.payload
     assert publisher.items == []
