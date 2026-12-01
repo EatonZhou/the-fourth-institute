@@ -132,9 +132,14 @@ window.PortalWorkspaceSurfacePanelDocument ??= (() => {
       previewPanelState.navigationBusy = true;
       updateBackAction();
       try {
+        const revision = previewPanelState.requestRevision;
         const resource = await restoreNavigationResource(target);
-        const rendered = await openResource(resource, { recordHistory: false });
-        if (rendered) {
+        if (revision !== previewPanelState.requestRevision || target !== previewPanelState.navigationHistory.at(-1)) return null;
+        const adapter = previewPanelState.navigationAdapter;
+        const rendered = adapter?.openHistory && target.navigationAdapter === adapter.id
+          ? await adapter.openHistory(resource)
+          : await openResource(resource, { recordHistory: false });
+        if (rendered && target === previewPanelState.navigationHistory.at(-1)) {
           previewPanelState.navigationHistory.pop();
           notifyPersistence();
         }

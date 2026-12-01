@@ -44,6 +44,23 @@ export default (() => {
       if (!key) return { accepted: false, stale: false };
       const existing = documents.get(key);
       if (existing) {
+        if (request.revalidateExisting) {
+          // A history locator must still be readable before showing even a pinned tab.
+          const superseded = () => navigation !== documentTabsState.navigationSequence || documents.get(key) !== existing;
+          let payload;
+          try {
+            payload = await request.load();
+          } catch (error) {
+            if (superseded()) return { accepted: false, stale: true };
+            throw error;
+          }
+          if (superseded()) return { accepted: false, stale: true };
+          if (!payload) return { accepted: false, stale: false };
+          const snapshot = existing.session.snapshot();
+          if (!snapshot.editing && !snapshot.dirty && !snapshot.saving) {
+            existing.session.present(payload, { request, requestKey: key });
+          }
+        }
         if (request.mode === "new-tab") existing.pinned = true;
         if (!background) activate(key, { reason: "open-existing", request });
         if (request.reload === true) {

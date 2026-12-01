@@ -62,6 +62,65 @@ const server = http.createServer(async (request, response) => {
   response.setHeader('Content-Type', 'application/json');
   return response.end(JSON.stringify(data));
 });
+async function checkPreviewHistory(page) {
+  const residentId = 'resident_0123456789ab';
+  let responseStatus = 403;
+  const reads = [];
+  let waitForRead;
+  await page.route('**/api/instructions/execute', async route => {
+    const {instruction, arguments: args} = route.request().postDataJSON();
+    if (instruction !== 'ReadResource' || !args.address.startsWith(residentId + '/file/')) return route.fallback();
+    reads.push(args.address);
+    if (waitForRead) await waitForRead();
+    await route.fulfill({status: responseStatus, json: responseStatus === 403
+      ? {status: 'failed', error: {code: 'instruction.forbidden', message: 'access denied'}}
+      : {status: 'committed', result: {kind: 'markdown', text: 'fresh file from authorized read'}}});
+  });
+  const back = page.locator('#' + await page.evaluate(() => window.PortalWorkbench.get('lineage').getPanel('preview').ids.back));
+  const selected = page.locator('#agentPreviewTabs [role="tab"][aria-selected="true"]');
+  const openFile = async (name, mode) => {
+    await page.evaluate(({residentId, name, mode}) => {
+      const path = residentId + '/' + name;
+      const document = {source: 'resident', residentId, path, title: name, kind: 'markdown', content: name};
+      window.dispatchEvent(new CustomEvent('portal:open-agent-preview-document', {detail: {
+        key: 'resident:' + residentId + ':' + residentId + ':' + name, path, title: name,
+        residentId, sourceType: 'resident', mode, load: async () => document,
+      }}));
+    }, {residentId, name, mode});
+    await selected.filter({hasText: name}).waitFor();
+    await page.waitForFunction(name => document.getElementById('previewPath')?.textContent?.endsWith('/' + name), name);
+  };
+  await openFile('resident.md');
+  await openFile('README.md');
+  await back.click();
+  await page.waitForFunction(previewId => !document.getElementById(previewId).disabled, await back.getAttribute('id'));
+  assert.match(await selected.innerText(), /README\.md/);
+  assert.equal(await page.locator('#previewPath').textContent(), residentId + '/README.md');
+  responseStatus = 200;
+  await back.click();
+  await selected.filter({hasText: 'resident.md'}).waitFor();
+  await page.locator('#previewBox').getByText('fresh file from authorized read').first().waitFor();
+  assert.equal(await page.locator('#previewPath').textContent(), residentId + '/resident.md');
+  assert.ok(await back.isDisabled(), 'return consumes one history entry');
+  await openFile('README.md', 'new-tab');
+  await back.click();
+  await selected.filter({hasText: 'resident.md'}).waitFor();
+  assert.equal(await page.locator('#agentPreviewTabs [role="tab"]').count(), 2);
+  assert.deepEqual(reads, Array(3).fill(residentId + '/file/resident.md'));
+  await openFile('README.md');
+  let readStarted, releaseRead;
+  const started = new Promise(resolve => { readStarted = resolve; });
+  const release = new Promise(resolve => { releaseRead = resolve; });
+  waitForRead = () => { readStarted(); return release; };
+  await back.click();
+  await started;
+  await openFile('current.md');
+  releaseRead();
+  await page.waitForFunction(id => !document.getElementById(id).disabled, await back.getAttribute('id'));
+  assert.match(await selected.innerText(), /current\.md/);
+  assert.ok((await page.locator('#previewPath').textContent()).endsWith('/current.md'));
+}
+
 (async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch();
@@ -88,8 +147,12 @@ const server = http.createServer(async (request, response) => {
     await frontier.locator('#new').click();
     await frontier.locator('#editor[open]').waitFor();
     assert.equal(await page.evaluate(() => Boolean(window.define?.amd)), true);
+    await page.goto(`http://127.0.0.1:${server.address().port}/lineage?lineage=${team.lineage_id}`);
+    await page.waitForFunction(() => window.PortalLineageWorkbenchPreviewOpenHandler
+      && window.PortalWorkbench?.get('lineage')?.getPanel('preview')?.snapshot().documentTabs.length);
+    await checkPreviewHistory(page);
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ready:true, amd:true, openedEditorAfterReload:true, versionedModuleRequests:modules.length}));
+    console.log(JSON.stringify({ready:true, amd:true, openedEditorAfterReload:true, previewHistory:true, versionedModuleRequests:modules.length}));
   } finally {
     await browser.close();
     server.close();

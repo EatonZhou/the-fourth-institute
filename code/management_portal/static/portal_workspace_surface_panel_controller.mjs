@@ -80,7 +80,7 @@ export default (() => {
       createDocumentEditorTools,
       createPreviewSelectionController: createOwnedSelectionController,
       registerPreviewHost: registerOwnedPreviewHost,
-      setDocument(document) { return openResource({ document }); },
+      setDocument(document, navigation) { return openResource({ document }, navigation); },
       openResource,
       goBack,
       async canClose() {
@@ -101,7 +101,9 @@ export default (() => {
         if (!id || typeof adapter.serialize !== "function" || typeof adapter.restore !== "function") {
           throw new TypeError("Preview navigation adapter requires id, serialize, and restore");
         }
-        previewPanelState.navigationAdapter = Object.freeze({ id, serialize: adapter.serialize, restore: adapter.restore });
+        previewPanelState.navigationAdapter = Object.freeze({
+          id, serialize: adapter.serialize, restore: adapter.restore, openHistory: adapter.openHistory,
+        });
         previewPanelState.navigationHistory = normalizeNavigationHistory(previewPanelState.navigationHistory);
         const pending = previewPanelState.pendingBindingRestore;
         previewPanelState.pendingBindingRestore = null;
