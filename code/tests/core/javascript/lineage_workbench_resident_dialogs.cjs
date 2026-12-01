@@ -13,9 +13,9 @@ test('failed save keeps the draft and cancellation does not claim a pending writ
   const page = startWorkbenchPage({
     answers: {
       '/api/me': {username:'fixture'},
-      '/api/agent-workbench/residents': {ready:true,residents:[],lineages:[],principal_hierarchy:{projects:[],user_residents:[]}},
     },
     instructions: {
+      GetResidentSidebar: () => ({ready:true,residents:[],lineages:[],principal_hierarchy:{projects:[],user_residents:[]}}),
       GetResident: args => ({resident:{resident_id:args.resident_id,lineage_id:LINEAGE,title:'Fixture Member'}}),
       UpdateResident: args => {
         if (denied) throw Object.assign(new Error('fixture permission denied'),{code:'instruction.permission_denied'});
@@ -25,7 +25,7 @@ test('failed save keeps the draft and cancellation does not claim a pending writ
   });
   t.after(page.close);
   await page.until(()=>page.parts.PortalLineageWorkbenchResidentDialogs
-    && page.requests.some(r=>r.path==='/api/agent-workbench/residents'));
+    && page.requests.some(r=>r.body?.instruction==='GetResidentSidebar'));
   const {exports:dialogs} = page.parts.PortalLineageWorkbenchResidentDialogs;
   const fetch = page.window.fetch;
   let release, calls = 0;
@@ -65,9 +65,9 @@ test('the edit dialog saves a Resident name and refuses an empty one', async t =
   const page = startWorkbenchPage({
     answers: {
       '/api/me': { username: 'fixture' },
-      '/api/agent-workbench/residents': { ready: true, residents: [], lineages: [], principal_hierarchy: { projects: [], user_residents: [] } },
     },
     instructions: {
+      GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [], principal_hierarchy: { projects: [], user_residents: [] } }),
       GetResident: args => ({ resident: { resident_id: args.resident_id, lineage_id: LINEAGE, title: 'Fixture Member' } }),
       UpdateResident: args => ({ resident: { resident_id: args.resident_id, lineage_id: args.lineage_id, title: args.title } }),
     },
@@ -75,7 +75,7 @@ test('the edit dialog saves a Resident name and refuses an empty one', async t =
   t.after(page.close);
   const $ = id => page.document.getElementById(id);
   const updates = () => page.requests.filter(request => request.body?.instruction === 'UpdateResident');
-  const residentReads = () => page.requests.filter(request => request.path === '/api/agent-workbench/residents').length;
+  const residentReads = () => page.requests.filter(request => request.body?.instruction === 'GetResidentSidebar').length;
   const submit = () => $('residentEditForm').dispatchEvent(new page.window.Event('submit', { cancelable: true }));
   // Wait for the shared initial catalog load; sidebar consumers reuse it.
   await page.until(() => page.parts.PortalLineageWorkbenchResidentDialogs && residentReads() >= 1);

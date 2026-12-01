@@ -3,7 +3,6 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
 const {test} = require('node:test');
 const {babelParse, traverse} = require('./babel_parse.cjs');

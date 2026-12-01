@@ -1,11 +1,9 @@
+const { vmScript } = require('./hatg_module_vm.cjs');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
 
 const context = {window: {PortalI18n: {t: value => value}}, structuredClone};
-vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
-  '../../../management_portal/static/lineage_program.js'), 'utf8'), context);
+for (const file of ['portal_json.js', 'lineage_program.js']) vm.runInNewContext(vmScript(file), context);
 const program = context.window.PortalLineageProgram;
 const leader = {id: 'resident_aaaaaaaaaaaa', title: 'Ordinary Leader'};
 const dedicated = {id: 'resident_bbbbbbbbbbbb', operator_executor: {component_id: 'reducer_cccccccccccc'}};

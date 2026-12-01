@@ -93,7 +93,7 @@ module.exports=async function experience(page) {
     const box=await icon.boundingBox();await icon.press('ArrowDown');
     await page.mouse.move(box.x+18,box.y+18);await page.mouse.down();await page.mouse.move(-50,-50,{steps:5});await page.mouse.up();
     await page.waitForFunction(()=>{const root=document.getElementById('experienceCase'),area=root.querySelector('.workshopEditorContent > [data-page="body"]').getBoundingClientRect(),icon=root.querySelector('[data-workshop-assistant]').getBoundingClientRect();return Math.abs(icon.left-area.left-12)<1&&Math.abs(area.bottom-icon.bottom-12)<1;});await clean();
-    const destination=root.locator('[data-workshop-library] [data-template-id]').filter({hasText:'Parameterized loop'});
+    const destination=root.locator('[data-workshop-library] [data-template-id]').filter({hasText:'Parameterized timer'});
     await destination.focus();await destination.press('Enter');
     await page.waitForFunction(()=>exWorkshop.template().template_id===parameterRecipe);assert.equal(await undo.isDisabled(),true);await clean();
     // A second workshop has independent floating state and unsent input.
@@ -108,6 +108,14 @@ module.exports=async function experience(page) {
     await page.evaluate(()=>{exSecond.destroy();document.querySelector('#experienceSecond').remove();window.chatOptions=exOwnChatOptions;});
     await page.evaluate(async()=>{exPanel.hide();await exPanel.show();});
     assert.equal(await composer.evaluate(node=>node.value??node.textContent),'Unsent workshop input');
+    await page.evaluate(() => {
+      window.PortalConversationStore = {subscribe(listener) {
+        listener({entries: [], unreadCount: 0, loaded: true, ready: true});
+        return () => {};
+      }};
+    });
+    await page.addScriptTag({url:"/static/portal_mailbox_todos.js"});
+    await page.addScriptTag({url:"/static/portal_agent_inbox.js"});
     await page.evaluate(target=>{
       window.exInboxNav=PortalNav;window.PortalNav={...PortalNav,personalAssistantTarget:async()=>target,loadChatWorkspace:async()=>{}};
       PortalAgentInbox.destroy();PortalAgentInbox.mount();

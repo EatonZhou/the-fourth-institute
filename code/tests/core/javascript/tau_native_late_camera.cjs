@@ -9,7 +9,7 @@ module.exports = async ({page, releaseCatalog, errors}) => {
   await panel.locator('#graphFitBtn').click();
   await page.waitForFunction(()=>document.getElementById('hatgCanvas')?.dataset.zoom==='1.000');
   const before=await panel.locator('#hatgCanvas').getAttribute('data-zoom');
-  const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/agent-workbench/favorites');
+  const response=page.waitForResponse(r=>r.request().postDataJSON()?.instruction==='ListResourceFavorites');
   releaseCatalog();
   await response;
   // Delayed secondary catalogs complete the native Workbench initialization.

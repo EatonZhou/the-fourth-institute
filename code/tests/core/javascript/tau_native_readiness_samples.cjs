@@ -171,8 +171,6 @@ module.exports = async ({page, root, residentId, childId, sessionId, errors, req
   await form.getByRole('button', {name:'Cancel', exact:true}).click();
   await form.waitFor({state:'hidden'});
   // Use the actual command palette. Its empty status disappears on results.
-  await page.route('**/api/resources/reference?*', route=>route.fulfill({json:{
-    resource_id:residentId,resource_type:'resident',title:'Fixture Resident',address:residentId,url:'/r/'+residentId}}));
   await page.keyboard.press('Control+k');
   const search=page.getByRole('dialog',{name:'Portal search',exact:true});
   await search.waitFor({state:'visible'});

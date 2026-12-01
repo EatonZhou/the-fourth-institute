@@ -17,6 +17,7 @@ function page({identity, resolveResource, readRoot, language = 'zh-CN'} = {}) {
   const context = {
     URLSearchParams, performance: {getEntriesByType: () => []},
     state, usernameLabel: null, agentChatPanel: null, currentLineageActivityRail: () => null,
+    residentService: {shortcuts: async () => ({shortcuts: []})},
     PERSONAL_AMA_UI_NAMESPACE: 'personal-ama',
     document: {querySelector: () => null, querySelectorAll: () => []},
     unavailableResidentBindings: new Set(),
@@ -26,17 +27,18 @@ function page({identity, resolveResource, readRoot, language = 'zh-CN'} = {}) {
     consoleStateHtml: message => message,
     window: {
       location: {search: '?workspace=workspace_sample'},
+      PortalInstructionClient: {execute: async (name, args) => {
+        if (name === 'GetNavigationFavoriteStatuses') return {favorites: [], favorite_statuses: {}};
+        assert.equal(name, 'ResolveResource');
+        reads.push(args.address);
+        return resolveResource ? resolveResource() : {target: {exists:true,resource_type:'workspace'}, resource:{title:'Sample',attributes:{path:'/sample'}}};
+      }},
       PortalIdentity: {load: identity || (async () => ({username: 'viewer'})), listUIAssociations: async () => ({items: []})},
       PortalLineageCatalogs: {projectCatalog: async () => ({}), users: async () => [], agentBackends: async () => ({}), populateBackends() {}},
       PortalI18n: {t: text => require('../../../management_portal/static/portal_translations.json')[text]?.[language] || text,
         text: (parts, ...values) => parts.reduce((s, p, i) => s + p + (values[i] || ''), '')},
       PortalUI: {toast: message => errors.push(message)},
       PortalNavigation: {normalizeLineageView: value => value},
-    },
-    apiGet: async url => {
-      if (!url.startsWith('/api/resources/resolve')) return {};
-      reads.push(url);
-      return resolveResource ? resolveResource() : {exists: true, resource_type: 'workspace', record: {title: 'Sample', attributes: {path: '/sample'}}};
     },
     fetchResidentSidebarSnapshot: async () => ({}),
     waitForResidentSidebarProjection: async () => true,
@@ -83,7 +85,7 @@ test('a delayed Workspace resolution cannot override a later explicit sidebar ch
   const loading = p.load(); await tick();
   assert.equal(p.reads.length, 1);
   p.navigate('chatrooms');
-  response.resolve({exists: true, resource_type: 'workspace', record: {title: 'Sample', attributes: {path: '/sample'}}});
+  response.resolve({target: {exists: true, resource_type: 'workspace'}, resource: {title: 'Sample', attributes: {path: '/sample'}}});
   await loading;
   assert.deepEqual(p.errors, []);
   assert.equal(p.opened.length, 0);
@@ -95,7 +97,7 @@ test('failed Workspace resolution keeps the intent for an explicit refresh and r
   let attempt = 0;
   const p = page({resolveResource: async () => {
     if (++attempt === 1) throw Error('temporary read failure');
-    return {exists: true, resource_type: 'workspace', record: {title: 'Sample', attributes: {path: '/sample'}}};
+    return {target: {exists: true, resource_type: 'workspace'}, resource: {title: 'Sample', attributes: {path: '/sample'}}};
   }});
   await p.load();
   assert.equal(p.errors.length, 1); assert.match(p.errors[0], /temporary read failure/);
@@ -116,11 +118,11 @@ test('Workspace URL completion waits for the directory operation and does not st
 test('an obsolete resource response cannot overwrite the root selected by the newer load', async () => {
   const first = deferred(); let requests = 0;
   const p = page({resolveResource: () => ++requests === 1 ? first.promise : Promise.resolve({
-    exists: true, resource_type: 'workspace', record: {title: 'Current', attributes: {path: '/current'}},
+    target: {exists: true, resource_type: 'workspace'}, resource: {title: 'Current', attributes: {path: '/current'}},
   })});
   const obsolete = p.load(); await tick();
   await p.load();
-  first.resolve({exists: true, resource_type: 'workspace', record: {title: 'Old', attributes: {path: '/old'}}});
+  first.resolve({target: {exists: true, resource_type: 'workspace'}, resource: {title: 'Old', attributes: {path: '/old'}}});
   await obsolete;
   assert.deepEqual(p.errors, []);
   assert.equal(p.opened.length, 1);
@@ -129,7 +131,7 @@ test('an obsolete resource response cannot overwrite the root selected by the ne
 });
 
 test('an unavailable resource reports failure without fabricating a directory', async () => {
-  const p = page({resolveResource: async () => ({exists: false, resource_type: 'workspace'})});
+  const p = page({resolveResource: async () => ({target:{exists: false, resource_type: 'workspace'}})});
   await p.load();
   assert.equal(p.opened.length, 0);
   assert.equal(p.errors.length, 1);

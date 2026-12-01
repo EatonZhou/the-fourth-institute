@@ -1,10 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
+const { vmScript } = require('./hatg_module_vm.cjs');
 const { JSDOM } = require('jsdom');
-const root = path.resolve(__dirname, '../../..');
 function fixture(t) {
   const dom = new JSDOM('', {runScripts: 'outside-only', pretendToBeVisual: true});
   t.after(() => dom.window.close());
@@ -12,7 +10,7 @@ function fixture(t) {
   w.PortalI18n = {t: s => s};
   w.PortalEvents = {watchResident: () => () => {}};
   w.PortalIdentity = {username: () => 'fixture', load: async () => {}};
-  const load = (name, transform = s => s) => w.eval(transform(fs.readFileSync(path.join(root, `management_portal/static/${name}.js`), 'utf8')));
+  const load = (name, transform = s => s) => w.eval(transform(vmScript(name + '.js')));
   load('resident_protocol', s => s.replace('  window.PortalResidentProtocol =', '  window.TestClasses = { ResidentStore, ResidentStateProjection };\n  window.PortalResidentProtocol ='));
   return {w, load};
 }

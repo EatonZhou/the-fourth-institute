@@ -1,5 +1,5 @@
-const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const portal = path.resolve(__dirname, '../../../management_portal');

@@ -1,11 +1,9 @@
 const { vmScript } = require('./hatg_module_vm.cjs');
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 // Production controller contracts. The default sink does not emulate browser
 // layout, D3 DOM updates, hit testing or accessibility-tree construction.
 // component_runtime_dom.cjs reuses the AST bridge with real jsdom/D3 controls;
 // component_runtime_switch.spec.js retains native reload and physical input.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');

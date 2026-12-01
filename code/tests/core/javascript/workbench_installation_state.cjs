@@ -22,7 +22,7 @@ const lineageSource = source('lineage_workbench.js');
 const chatTargetsSource = source('lineage_workbench_chat_targets.js');
 function expression(text, predicate) {
   let selected;
-  traverse(parser.parse(text), {enter(p) { if (predicate(p.node)) { assert.equal(selected, undefined); selected = p.node; } }});
+  traverse(parser.parse(text, {sourceType:"unambiguous"}), {enter(p) { if (predicate(p.node)) { assert.equal(selected, undefined); selected = p.node; } }});
   assert.ok(selected, 'production node found');
   return text.slice(selected.start, selected.end);
 }

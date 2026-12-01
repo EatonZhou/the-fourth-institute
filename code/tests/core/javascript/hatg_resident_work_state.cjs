@@ -1,5 +1,5 @@
-const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // Production state subscription, HATG projection/renderer and D3 graph in Chromium.
@@ -7,7 +7,6 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const repo = path.resolve(__dirname, '../../..'), root = path.join(repo, 'management_portal/static');
 const {chromium} = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const {LINEAGE_GRAPH_SCRIPTS} = require('./lineage_graph_scripts.cjs');
 const {HATG_PANEL_STYLES} = require('./hatg_panel_styles.cjs');
 const report = {checks:[], errors:[], ok:false};
 (async () => {

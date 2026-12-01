@@ -1,8 +1,7 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { vmScript } = require('./hatg_module_vm.cjs');
 
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const {JSDOM} = require('jsdom');
 const dom = new JSDOM('<main id="workspace"></main>', {runScripts:'outside-only'});
@@ -13,12 +12,11 @@ w.PortalIdentity = {listUIAssociations:async()=>({items:[]})};
 w.PortalFileTree = {preserveViewport:(_root,render)=>render(),dispose(){},bindRows(){},rowHtml:()=>''};
 const reads=[];
 w.PortalFileLinks = {load:async target => { reads.push(target); return {kind:'directory',path:target,children:[]}; }};
-for (const name of ['portal_resident_service','portal_personal_workspaces']) {
- w.eval(fs.readFileSync(fixtureStaticPath(name+'.js'),'utf8'));
+for (const name of ['portal_resident_service','portal_personal_workspaces','hatg_workspace_projection']) {
+ w.eval(vmScript(name+'.js'));
 }
 w.PortalResidentService = {...w.PortalResidentService, listDirectory:async()=>({entries:[]})};
 (async()=>{
- const {PortalHatgWorkspaceProjection} = await import(require('node:url').pathToFileURL(fixtureStaticPath('hatg_workspace_projection.js')).href);
  for (const base of ['/native/project','C:/Users/测试/project','C:\\Users\\测试\\project','\\\\server\\share\\project']) {
   const sep=base.includes('\\')?'\\':'/';
   const lineage=base+sep+'lineage';
@@ -28,7 +26,7 @@ w.PortalResidentService = {...w.PortalResidentService, listDirectory:async()=>({
   const projection=await client.workspaces('resident_native');
   assert.equal(projection.resident_folder.path,folder.replaceAll('\\','/'));
   assert.equal(projection.lineage_folder.path,lineage.replaceAll('\\','/'));
-  assert.equal(PortalHatgWorkspaceProjection.workspaces(projection).length,1);
+  assert.equal(w.PortalHatgWorkspaceProjection.workspaces(projection).length,1);
   const root=w.document.getElementById('workspace');
   const panel=w.PortalPersonalWorkspaces.mount({root,onOpen(){}});
   await panel.load();

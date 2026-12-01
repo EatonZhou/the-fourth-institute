@@ -8,10 +8,22 @@ import time
 
 import pytest
 
+from tests.support.runtime_configuration_support import bind_child_database, child_database_environment
+
 from management_portal.features.paper import job_ownership as ownership, state_store as store
 
 
+@pytest.fixture
+def worker_context(monkeypatch):
+    environment = child_database_environment()
+    for key in ("TFI_PYTEST_CHILD_DATABASE_URL", "TFI_PYTEST_CHILD_DATABASE_NAMESPACE",
+                "TFI_PYTEST_CHILD_RESOURCE_SCHEMA"):
+        monkeypatch.setenv(key, environment[key])
+    return multiprocessing.get_context("spawn")
+
+
 def _race_worker(job_id, ready, start, release, events):
+    bind_child_database()
     ready.put(True)
     start.wait(20)
     def execute(identity):
@@ -22,6 +34,7 @@ def _race_worker(job_id, ready, start, release, events):
 
 
 def _stale_worker(job_id, ready, release, artifact):
+    bind_child_database()
     def execute(identity):
         ready.put(True)
         release.wait(20)
@@ -32,6 +45,7 @@ def _stale_worker(job_id, ready, release, artifact):
 
 
 def _new_worker(job_id):
+    bind_child_database()
     ownership.run(job_id, lambda identity: ownership.worker_write(identity, {"status": "done"}))
 
 
@@ -40,10 +54,10 @@ def _job(identity):
                                    "status": "queued", "created_at": time.time()})
 
 
-def test_two_processes_only_one_execution(isolated_portal_case):
+def test_two_processes_only_one_execution(isolated_portal_case, worker_context):
     with isolated_portal_case():
         _job("race")
-        ctx = multiprocessing.get_context("spawn")
+        ctx = worker_context
         ready, events, start, release = ctx.Queue(), ctx.Queue(), ctx.Event(), ctx.Event()
         processes = [ctx.Process(target=_race_worker, args=("race", ready, start, release, events)) for _ in range(2)]
         for process in processes: process.start()
@@ -67,10 +81,10 @@ def test_two_processes_only_one_execution(isolated_portal_case):
                 process.join(5)
 
 
-def test_expired_worker_cannot_overwrite_terminal_or_artifact(isolated_portal_case, tmp_path):
+def test_expired_worker_cannot_overwrite_terminal_or_artifact(isolated_portal_case, tmp_path, worker_context):
     with isolated_portal_case():
         _job("fence")
-        ctx = multiprocessing.get_context("spawn")
+        ctx = worker_context
         ready, release = ctx.Queue(), ctx.Event()
         artifact = tmp_path / "stale.md"
         old = ctx.Process(target=_stale_worker, args=("fence", ready, release, str(artifact)))

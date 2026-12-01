@@ -1,5 +1,5 @@
-const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // Real HATG markup, CSS, graph and navigation measurement, without business data.

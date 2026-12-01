@@ -1,4 +1,3 @@
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 (function toolboxTests() {
   const {test}=require('node:test');
   const assert=require('node:assert/strict');

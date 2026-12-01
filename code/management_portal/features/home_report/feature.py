@@ -2,6 +2,7 @@ FEATURE = {
     'key': 'home_report',
     'title': 'Persistent Reports',
     'order': 12,
+    'frontend': {'named_modules': {'report': 'home_report.js'}},
     'contributions': {
         'isa.instructions': 'management_portal.features.home_report.explanation_instructions',
         'web.instructions': 'management_portal.features.home_report.explanation_web_isa',

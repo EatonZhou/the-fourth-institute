@@ -1,5 +1,5 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { vmScript } = require('./hatg_module_vm.cjs');
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
@@ -19,9 +19,12 @@ const pending = new Map();
 const deferred = () => {let resolve, reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 const tick = async () => {for(let i=0;i<6;i++)await new Promise(resolve=>setImmediate(resolve));};
 w.PortalI18n = {t:String,text:(parts,...values)=>parts.reduce((out,p,i)=>out+p+(values[i]??''),'')};
-w.PortalAPI = {get:url=>{if(url.endsWith('/agent-backends')) return Promise.resolve(state.agentBackendCatalog);const id=new URL(url,'http://fixture').searchParams.get('account_id');return pending.get(id).promise;}};
+w.PortalInstructionClient = {execute: async (instruction, args) => {
+  assert.equal(instruction, 'GetResidentRuntimeCatalog');
+  return args.include_backends ? state.agentBackendCatalog : pending.get(args.account_id).promise;
+}};
 for (const name of ['portal_lineage_catalogs.js','hatg_resident_dialogs.js']) {
-  w.eval(fs.readFileSync(fixtureStaticPath(name),'utf8'));
+  w.eval(vmScript(name));
 }
 const deps = Object.fromEntries(w.PortalHatgResidentDialogs.dependencies.map(name=>[name,()=>{}]));
 const state = {lineage:{lineage_id:'fixture'},nodeRouteChosen:true,accountSelection:{},agentBackendCatalog:{backends:[{
@@ -51,7 +54,7 @@ const ui = w.PortalHatgResidentDialogs.createResidentDialogs(deps);
     $id('nodeTitleInput').value='Fixture';
     state.nodeRouteChosen=true; // User route changes below follow the normal change listener.
     for (const [file,id] of [['hatg-panel.html','nodeAccountSelection'],['lineage.html','residentAccountSelection']]) {
-      const document=new JSDOM(fs.readFileSync(path.resolve(__dirname,'../../../management_portal',file),'utf8'));
+      const document=new JSDOM(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/web/templates',file),'utf8'));
       assert.equal(document.window.document.getElementById(id).value,'fixed','fresh page uses manual account selection');
       document.window.close();
     }

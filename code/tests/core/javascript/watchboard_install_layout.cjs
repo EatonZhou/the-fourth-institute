@@ -1,11 +1,10 @@
-const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const {babelParse, traverse} = require('./babel_parse.cjs');
 const {workbenchModuleFiles} = require('./lineage_workbench_modules.cjs');
-const {LINEAGE_GRAPH_SCRIPTS} = require('./lineage_graph_scripts.cjs');
 const {HATG_PANEL_STYLES} = require('./hatg_panel_styles.cjs');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const root = path.resolve(__dirname, '../../../management_portal/static');

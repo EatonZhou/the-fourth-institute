@@ -4,12 +4,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
+const {staticPath} = require('../../../support/frontend_fixture_paths.cjs');
 const { STATIC, portalWorkspaceSurfaceScripts } = require("../../../core/javascript/portal_workspace_surface_scripts.cjs");
-const { chromium } = require(path.join(STATIC, '../test_framework/tau_runtime/node_modules/playwright'));
+const { chromium } = require(path.join(STATIC, '../features/test_framework/tau_runtime/node_modules/playwright'));
 const modules = ['portal_code_editor.js', 'portal_state.js', 'portal_text.js', 'portal_i18n.js', 'portal_ui_primitives.js', 'portal_ui.js',
   'portal_command_registry.js', ...portalWorkspaceSurfaceScripts(), 'article_workspace_documents.js',
   'article_workspace_syntax.js', 'article_workspace_monaco.js', 'article_workspace_events.js'];
-const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'utf8')
+const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/article_workspace.html'), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '')
   .replace('</body>', modules.map(n => `<script src="/static/${n}"></script>`).join('') + '</body>');
 
@@ -33,7 +34,7 @@ const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'ut
       res.writeHead(404); return res.end();
     }
     res.setHeader('Content-Type', rel.endsWith('.css') ? 'text/css' : 'text/javascript');
-    try { res.end(fs.readFileSync(path.join(STATIC, rel))); } catch { res.writeHead(404); res.end(); }
+    try { res.end(fs.readFileSync(staticPath(rel))); } catch { res.writeHead(404); res.end(); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {

@@ -15,20 +15,25 @@ test('both lists show Which Resident and the assistant facade, follow its title 
   const page = startWorkbenchPage({
     answers: {
       '/api/me': { username: 'fixture' },
-      '/api/agent-workbench/residents': { ready: true, lineages: [],
-        residents: [{ resident_id: AMA, title: 'Ask Me Anything', lineage_id: LINEAGE }],
-        recommendation_resident: { resident_id: RECOMMENDER, title: 'Recommender', lineage_id: 'lineage_bbbbbbbbbbbb' },
-        recommendation_status: 'available', principal_hierarchy: { projects: [], user_residents: [] } },
-      '/api/ui-state/associations': at => {
-        const namespace = at.searchParams.get('namespace');
+
+    },
+    instructions: {
+      ListUIAssociations: ({namespace}) => {
         if (namespace === 'lineage-workbench.personal-ama') return { items: [{ key: 'primary', value: { resident_id: AMA } }] };
         if (namespace !== 'lineage-workbench.personal-assistant' || !assistant.available) return { items: [] };
         return { items: [{ key: 'primary', value: { resident_id: assistant.resident_id, lineage_id: LINEAGE,
           family_id: FAMILY, presentation: { kind: 'personal-assistant' } } }] };
       },
-      '/api/agent-workbench/residents/navigation-target': at => ({ resident_id: at.searchParams.get('id'), lineage_id: LINEAGE }),
-    },
-    instructions: {
+      GetResidentNavigationTarget: ({resident_id}) => ({resident_id, lineage_id: LINEAGE}),
+      GetResidentShortcuts: () => ({
+        residents: [{resident_id: AMA, title: 'Ask Me Anything', lineage_id: LINEAGE}],
+        recommendation_resident: {resident_id: RECOMMENDER, title: 'Recommender', lineage_id: 'lineage_bbbbbbbbbbbb'},
+        recommendation_status: 'available',
+      }),
+      GetResidentSidebar: () => ({ ready: true, lineages: [],
+        residents: [{ resident_id: AMA, title: 'Ask Me Anything', lineage_id: LINEAGE }],
+        recommendation_resident: { resident_id: RECOMMENDER, title: 'Recommender', lineage_id: 'lineage_bbbbbbbbbbbb' },
+        recommendation_status: 'available', principal_hierarchy: { projects: [], user_residents: [] } }),
       GetLineage: args => {
         assert.equal(args.lineage_id, LINEAGE);
         if (assistant.denied) throw Object.assign(new Error('permission denied'), { code: 'permission.denied' });
@@ -77,12 +82,12 @@ test('a Project row keeps only its star and menu; opening and adding a Lineage l
     title: `Project ${digit}`, lineages: [], ...fields });
   const CHILD = { lineage_id: 'lineage_777777777777', project_id: 'project_333333333333', title: 'Child', resident_id: 'resident_777777777777',
     leader_resident_id: 'resident_777777777777', lineage_node_ids: ['resident_777777777777'] };
-  const page = startWorkbenchPage({ answers: {
-    '/api/me': { username: 'fixture' },
-    '/api/agent-workbench/residents': { ready: true, residents: [], lineages: [CHILD], principal_hierarchy: { user_residents: [], projects: [
+  const page = startWorkbenchPage({ instructions: {GetActiveAgentOverview: () => ({ running_runs: [{lineage_id: CHILD.lineage_id, status:'running'}],account_groups:[] }), GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [CHILD], principal_hierarchy: { user_residents: [], projects: [
       project('3', { accessible: true, resident_id: 'resident_555555555555', lineages: [CHILD] }),
-    ] } },
-    '/api/agent-status/active-agents': { running_runs: [{ lineage_id: CHILD.lineage_id, status: 'running' }], account_groups: [] },
+    ] } })}, answers: {
+    '/api/me': { username: 'fixture' },
+
+
   } });
   t.after(page.close);
   const doc = page.document;
@@ -122,13 +127,13 @@ test('a Project without its conversation is not shown as denied, and only a reac
   // Each Project has its own Lineage, so the default non-empty filter lists it.
   const project = (digit, fields) => ({ project_id: `project_${digit.repeat(12)}`, lineage_id: `lineage_${digit.repeat(12)}`,
     title: `Project ${digit}`, lineages: [], ...fields });
-  const page = startWorkbenchPage({ answers: {
-    '/api/me': { username: 'fixture' },
-    '/api/agent-workbench/residents': { ready: true, residents: [], lineages: [], principal_hierarchy: { user_residents: [], projects: [
+  const page = startWorkbenchPage({ instructions: {GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [], principal_hierarchy: { user_residents: [], projects: [
       project('1', { accessible: false, can_initialize: true, resident_id: '' }),
       project('2', { accessible: false, can_initialize: false, project_readable: false }),
       project('3', { accessible: true, resident_id: 'resident_555555555555' }),
-    ] } },
+    ] } })}, answers: {
+    '/api/me': { username: 'fixture' },
+
   } });
   t.after(page.close);
   const card = digit => page.document.querySelector(`#agentList [data-resident-project-group="lineage:project_${digit.repeat(12)}"]`);

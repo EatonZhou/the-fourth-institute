@@ -34,7 +34,11 @@ const runtimeState = () => ({work_state:'idle', ...(graphReadinessSamples ? {} :
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = [], requests = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.addInitScript(() => { window.PortalSite = { apply() {} }; });
+    await page.addInitScript(catalog => {
+      window.PortalSite = { apply() {} };
+      window.__PORTAL_LANGUAGE__ = document.cookie.match(/(?:^|; )portal_language=([^;]+)/)?.[1] || 'en';
+      window.__PORTAL_TRANSLATIONS__ = catalog;
+    }, JSON.parse(fs.readFileSync(fixtureStaticPath('portal_translations.json'), 'utf8')));
     await page.route('**/*', async route => {
       const req = route.request(), u = new URL(req.url());
       assert.equal(u.origin, origin);
@@ -55,10 +59,10 @@ const runtimeState = () => ({work_state:'idle', ...(graphReadinessSamples ? {} :
       const resident = makeResident(targetId);
       const nodes = [makeResident(residentId), ...(forked || graphReadinessSamples ? [makeResident(childId)] : [])];
       let result = {};
-      if (u.pathname === '/api/agent-workbench/favorites') await catalogGate;
+      if (body?.instruction === 'ListResourceFavorites') await catalogGate;
       if (u.pathname === '/api/me') result = { username: 'fixture', preferences:{appearance} };
-      if (u.pathname === '/api/preferences') {
-        if (req.method() === 'POST') appearance = {...appearance,...body.preferences?.appearance};
+      if (['GetPortalPreferences','UpdatePortalPreferences'].includes(body?.instruction)) {
+        if (body.instruction === 'UpdatePortalPreferences') appearance = {...appearance,...body.arguments.preferences?.appearance};
         result = {preferences:{appearance}};
       }
       if (body?.instruction === 'GetResidentSidebar') result = { ready: true, residents: nodes,
@@ -68,7 +72,7 @@ const runtimeState = () => ({work_state:'idle', ...(graphReadinessSamples ? {} :
       if (body?.instruction === 'GetResidentNavigationTarget') result = resident;
       if (body?.instruction === 'GetResidentChatProjection') result = { resident_id: targetId, lineage_id: lineageId, resident, provider_session: {id: sessionId},
         allows: {UpdateResident: readinessSamples && targetId === residentId},
-        family_facade: targetId === 'resident_444444444444' ? {family_id:'fbi_sample',title:'Sample Family',nodes:[makeResident(residentId)]} : {}, chat_workspace: {
+        family_facade: targetId === 'resident_444444444444' ? {family_id:'fbi_sample',title:'Sample Family',nodes:[makeResident(residentId)]} : null, chat_workspace: {
         schema: 'portal.chat_workspace.v3', target: { kind: 'resident', id: targetId, lineage_id: lineageId },
         title: resident.title, header: { title: resident.title, subtitle_parts: [
           { identity: 'resident', text: targetId, copy_value: targetId, copy_label: 'resident_id' },
@@ -84,6 +88,7 @@ const runtimeState = () => ({work_state:'idle', ...(graphReadinessSamples ? {} :
           return route.fulfill({contentType:'text/event-stream',body:'event: end\ndata: {}\n\n'});
         }
         if (!/^(Get|List|Search|Read)|^UpdateMailboxItem$/.test(body.instruction)
+            && !['PutUIAssociation','UpdatePortalPreferences'].includes(body.instruction)
             && !(readinessSamples && ['ForkResident','UpdateResident'].includes(body.instruction))
             && !(lineageCreationSamples && body.instruction === 'CreateLineage')) {
           errors.push(`Unexpected local instruction: ${body.instruction}`);
@@ -91,6 +96,9 @@ const runtimeState = () => ({work_state:'idle', ...(graphReadinessSamples ? {} :
         }
         if (body.instruction === 'UpdateMailboxItem') result = { item: { resident_id: residentId, unread: false, read_revision: 1 } };
         if (body.instruction === 'GetConversation') result = { resident, messages: [], queue: { items: [] }, controls: { can_send: true }, state: runtimeState() };
+        if (body.instruction === 'GetResourceReference' && body.arguments.address === residentId) {
+          result = {resource_id:residentId, resource_type:'resident', title:makeResident(residentId).title, address:residentId, url:'/r/'+residentId};
+        }
         if (body.instruction === 'GetResident') result = {resident};
         if (body.instruction === 'UpdateResident') {
           residentTitles.set(targetId,body.arguments.title);

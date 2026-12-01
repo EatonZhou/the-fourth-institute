@@ -1,6 +1,4 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const { readHatgModule } = require('./hatg_modules.cjs');
 // The Function Block Menu's overview and its recipient and status rows, with

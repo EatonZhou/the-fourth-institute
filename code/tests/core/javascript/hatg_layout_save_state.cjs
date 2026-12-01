@@ -1,13 +1,10 @@
 const { vmScript } = require('./hatg_module_vm.cjs');
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const { babelParse } = require('./babel_parse.cjs');
 const { findHatgFunction, hatgSources, overrideHatgFunctions, startHatgRuntime } = require('./hatg_modules.cjs');
-const { LINEAGE_GRAPH_SCRIPTS } = require('./lineage_graph_scripts.cjs');
 
 const staticRoot = path.resolve(__dirname, '../../../management_portal/static');
 const plain = value => JSON.parse(JSON.stringify(value));

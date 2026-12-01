@@ -147,9 +147,9 @@ def test_personal_roles_cannot_be_added_rebound_removed_or_created_as_shared(set
             runtime.check_binding_changes(current, changed, 'editor')
     with pytest.raises(ProjectionError, match='新建个人研究'):
         native.ensure('paper', actor='alice', resident_scope=SCOPE + '-new', create_role=True)
-    from management_portal.web.http_ui_state import UiStateHttp
+    from management_portal.web.portal_ui_state import require_mutable_namespace
     with pytest.raises(PermissionError):
-        UiStateHttp._check_mutable_namespace(conversations.NAMESPACE)
+        require_mutable_namespace(conversations.NAMESPACE)
 
 
 def test_non_paper_surface_keeps_deleted_reference_contract(setup, monkeypatch):

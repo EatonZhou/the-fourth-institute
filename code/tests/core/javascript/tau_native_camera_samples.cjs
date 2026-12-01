@@ -9,11 +9,11 @@ module.exports = async ({page, residentId, releaseGraph, errors}) => {
   await fit.waitFor({state:'visible'});
   const before={busy:await panel.getAttribute('aria-busy'),nodes:await panel.locator('[data-node-id]').count()};
   assert.deepEqual(before,{busy:'true',nodes:0});
-  const {readSessionLineageIdentity}=require('../../../management_portal/test_framework/tau_session_prerequisites');
+  const {readSessionLineageIdentity}=require('../../../management_portal/features/test_framework/tau_session_prerequisites');
   const mounting=await readSessionLineageIdentity(panel,{lineageId:'lineage_222222222222'});
   assert.equal(mounting.mount_loading,true);
   assert.equal(mounting.identity_ready,false);
-  const {readHatgViewSnapshot}=require('../../../management_portal/test_framework/tau_hatg_view_evidence');
+  const {readHatgViewSnapshot}=require('../../../management_portal/features/test_framework/tau_hatg_view_evidence');
   const busyGraph=await readHatgViewSnapshot(panel,{lineageId:'lineage_222222222222'});
   assert.equal(busyGraph.identity_ready,false);
   assert.equal(busyGraph.candidates[0].busy,true);

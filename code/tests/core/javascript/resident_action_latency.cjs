@@ -1,15 +1,15 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { vmScript } = require('./hatg_module_vm.cjs');
 
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
-const {babelParse} = require('./babel_parse.cjs');
+const {babelParse, traverse} = require('./babel_parse.cjs');
 const base = path.resolve(__dirname, '../../../management_portal/static');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => {resolve=a;reject=b;}); return {promise,resolve,reject}; };
 const traces = [];
 function moduleOwner(file, name, values, globals = {}) {
   const w = {PortalI18n: {t: String, text: (parts,...args) => parts.reduce((s,p,i)=>s+p+(args[i]??''),'')}, ...globals}; w.window=w;
-  vm.runInNewContext(fs.readFileSync(fixtureStaticPath(file),'utf8'),w);
+  vm.runInNewContext(vmScript(file),w);
   const owner=w[name];return owner[Object.keys(owner).find(k=>k.startsWith('create'))](Object.fromEntries(owner.dependencies.map(k=>[k, k in values?values[k]:(()=>{throw Error('unexpected port '+k);})])));
 }
 function service(execute) {
@@ -76,9 +76,10 @@ async function opening() {
     loadFolder:async()=>events.push('folder'),publishConversationSelection:()=>events.push('publish'),
   };
   const source=fs.readFileSync(path.join(base,'lineage_workbench_selection.js'),'utf8');
-  const iife=babelParse(source,'selection.js').program.body[0].expression.callee;
-  const factory=iife.body.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='createSelection');
-  const fn=factory.body.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='selectResident');
+  let fn;
+  traverse(babelParse(source,'selection.js'), {FunctionDeclaration(p) {
+    if (p.node.id.name === 'selectResident') { fn = p.node; p.stop(); }
+  }});
   vm.createContext(c);vm.runInContext(source.slice(fn.start,fn.end),c);
   const action=c.selectResident('R',{lineageId:'L',forceView:true,revealInGraph:true});await tick();
   assert.ok(events.includes('detail-start')&&events.includes('graph-start'),'Chat/detail and graph already start concurrently');

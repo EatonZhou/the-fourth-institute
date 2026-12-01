@@ -1,3 +1,4 @@
+const { vmScript } = require('./hatg_module_vm.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 // Real native forms/client/renderers with the ISA and catalog transport isolated.
 // This does not prove live authorization, scheduling or browser hit testing.
@@ -7,7 +8,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { randomUUID } = require('node:crypto');
 const { JSDOM } = require('jsdom');
-const { homeStatements } = require('./home_modules.cjs');
+const { babelParse, traverse } = require('./babel_parse.cjs');
 const { hatgSources, overrideHatgFunctions, startHatgRuntime } = require('./hatg_modules.cjs');
 const ROOT = path.resolve(__dirname, '../../..');
 const STATIC = path.join(ROOT, 'management_portal/static');
@@ -74,7 +75,7 @@ w.PortalInstructionClient = { execute: async (name, args, controls) => {
   }
   throw new Error(`Unexpected ISA ${name}`);
 } };
-for (const name of ['hatg_panel_features.js', 'hatg_panel_state.js', 'portal_society_service.js', 'lineage_program.js', 'lineage_element_fields.js', 'lineage_primitive_inspector.js']) vm.runInContext(read(name), context, { filename: name });
+for (const name of ['portal_json.js', 'hatg_panel_features.js', 'hatg_panel_state.js', 'portal_society_service.js', 'lineage_program.js', 'lineage_element_fields.js', 'lineage_primitive_inspector.js']) vm.runInContext(vmScript(name), context, { filename: name });
 const sources = overrideHatgFunctions(hatgSources(), {
   renderLineageSurface: '() => { if (state.selectedProgramObjectId) renderProgramInspector(); }',
   renderNodeProviderFields: '() => {}',
@@ -199,7 +200,10 @@ const submit = () => api.submitLineageForm({ preventDefault() {}, currentTarget:
   Object.assign(w, { esc: w.PortalUIPrimitives.escapeHtml, displayDateTime: String, scheduledTriggeredExpanded: new Set() });
   const names = new Set(['scheduledTriggeredAllows', 'scheduledTriggeredScheduleText', 'scheduledTriggeredNextAt', 'scheduledTriggeredWaitingForPlan', 'scheduledTriggeredItemId', 'scheduledTriggeredScriptStatus', 'scheduledTriggeredSourceState', 'scheduledTriggeredSourceHtml', 'scheduledTriggeredLineageHtml']);
   const declared = n => (n.type === 'FunctionDeclaration' ? [n.id] : n.type === 'VariableDeclaration' ? n.declarations.map(d => d.id) : []);
-  for (const { node: n, source } of homeStatements()) if (declared(n).some(id => names.has(id.name))) vm.runInContext(source, context);
+  const home = read('home_scheduled_triggered.js');
+  traverse(babelParse(home, 'home_scheduled_triggered.js'), {enter(p) {
+    if (declared(p.node).some(id => names.has(id.name))) vm.runInContext(home.slice(p.node.start,p.node.end), context);
+  }});
   const sourceRow = { component_id: 'event_source_123456789abc', event_type: 'time.reached', config: { schedule_mode: 'recurring', recurrence_kind: 'interval', interval_seconds: 60 }, runtime: { state: 'blocked', error: '<Access denied>', next_due_at: 'obsolete-due-time' } };
   const item = { lineage_id: server.lineage_id, resident_id: 'resident_test', health: 'error', sources: [sourceRow], problems: ['<Access denied>'], can_manage: true };
   const host = w.document.createElement('div');

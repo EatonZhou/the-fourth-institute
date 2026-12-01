@@ -4,18 +4,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
 const homeAction=require('./home_dialogue_controls.cjs');
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'../../../management_portal');
-// Serve the same expanded, versioned module graph that the Home document loads.
-const {execFileSync} = require('node:child_process');
-const html = execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', `
-from pathlib import Path
-from management_portal.web import frontend_manifest, script_groups
-from management_portal.web.http_static_files import _version_static_asset_urls
-from management_portal.web.page_bootstrap import inject_page_bootstrap
-
-template = Path("management_portal/web/templates/index.html")
-data = script_groups.expand_document(template.read_text()).encode()
-print(inject_page_bootstrap(frontend_manifest.inject(_version_static_asset_urls(data))).decode())
-`], {cwd:path.dirname(root), encoding:'utf8'});
+const html = require('./home_document_fixture.cjs')();
 const out=process.env.HOME_DIALOGUE_LAYOUT_EVIDENCE||'/tmp/home-dialogue-layout'; fs.mkdirSync(out,{recursive:true});
 const lineage='lineage_0123456789ab', calls=[];
 const frontier={schema:'tfi.exploration-frontier.v1',items:[{id:'seed',title:'Home 展开面板边界与编辑入口',line:'Home连续使用',

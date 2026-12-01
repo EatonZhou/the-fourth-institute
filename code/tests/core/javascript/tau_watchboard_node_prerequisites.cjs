@@ -4,7 +4,7 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const code=process.env.TAU_CODE_ROOT||path.resolve(__dirname,'../../..');
 const {chromium}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const {LINEAGE_GRAPH_SCRIPTS}=require(path.join(code,'tests/core/javascript/lineage_graph_scripts.cjs'));
+const {loadHatgModules}=require('./hatg_browser_modules.cjs');
 const {HATG_PANEL_STYLES}=require(path.join(code,'tests/core/javascript/hatg_panel_styles.cjs'));
 const {readWatchboardNodePrerequisites:read}=require(process.env.TAU_WATCHBOARD_NODE_MODULE||path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_watchboard_node_prerequisites"));
 async function nativeFrameEvidence(browser){
@@ -15,8 +15,11 @@ async function nativeFrameEvidence(browser){
     for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks'])
       await page.addStyleTag({content:fs.readFileSync(fixtureStaticPath(n+'.css'),'utf8')});
     await page.addStyleTag({content:'html,body{height:100%;margin:0} #lineage-hatg-panel{height:100%;width:100%}'});
-    for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','projection_libraries/portal-graph/1.0.0/geometry','vendor/d3/d3.v7.9.0.min',...LINEAGE_GRAPH_SCRIPTS])
+    for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives'])
       await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(n+'.js'),'utf8')});
+    await loadHatgModules(page, ['lineage_graph']);
+    assert.ok(requests.every(url => url.startsWith('http://hatg.fixture.invalid/static/')));
+    requests.length = 0;
     await page.evaluate(()=>{
       window.graph=PortalHatgGraph.createGraph({root:'#hatgCanvas',world:'#world',edgeLayer:'#edges',effectLayer:'#effects',labelLayer:'#labels',nodeLayer:'#nodes',scaleExtent:[.05,3.2]});
       graph.render({nodes:[{id:'resident_fixture',kind:'agent',title:'Local node',x:50,y:50}],edges:[],selectedId:'resident_fixture'});

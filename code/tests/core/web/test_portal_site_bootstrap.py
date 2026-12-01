@@ -52,17 +52,15 @@ def test_plain_preview_does_not_consume_site_configuration(monkeypatch):
 
 
 def test_real_reader_default_and_configured_name_reach_public_and_signed_in_shells(tmp_path, monkeypatch):
-    from pathlib import Path
-    from management_portal.web import serve_management_portal as portal
+    from management_portal.web import frontend_assets
     from management_portal.web import http_auth, http_documents, http_responses, user_preferences
 
     config = select_instance(monkeypatch, tmp_path / "instance", site={}).root / "site.json"
     monkeypatch.setattr(http_auth, "_get_session_username", lambda handler: handler)
     monkeypatch.setattr(user_preferences, "_portal_user_preferences", lambda username: {"appearance": {"language": "en"}})
     monkeypatch.setattr(http_responses, "_serve_payload", lambda *args, **kwargs: args[2])
-    root = Path(portal.__file__).parent
     for actor, page in (("", "login.html"), ("", "join.html"), ("someone", "index.html")):
-        source = (root / page).read_bytes()
+        source = frontend_assets.catalog().template(page).read_bytes()
         default = http_documents._serve_bytes(actor, 200, source, "text/html").decode()
         assert '"site_name": "TFI Portal"' in default
         assert 'id="portalSiteScript"' in default

@@ -3,7 +3,7 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
 
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
-const base=path.resolve(__dirname,'../../../management_portal'),out=process.env.TYPOGRAPHY_EVIDENCE;
+const base=path.resolve(__dirname,'../../../management_portal/web/templates'),out=process.env.TYPOGRAPHY_EVIDENCE;
 fs.mkdirSync(out,{recursive:true});
 (async()=>{
  const browser=await chromium.launch({headless:true});const rows=[];

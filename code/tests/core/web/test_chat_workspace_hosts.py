@@ -15,7 +15,7 @@ from management_portal.web import script_groups
 
 ROOT = Path(__file__).resolve().parents[3]
 ENTRY = "/static/portal_chat_workspace.js"
-CHAT_SCRIPT = re.compile(r"/static/(?:chat_workspace_[a-z_]+|portal_chat_workspace|portal_display_protocol|portal_ui_primitives)\.js")
+CHAT_SCRIPT = re.compile(r"/static/(?:chat_workspace_[a-z_]+|portal_chat_workspace|portal_display_protocol|portal_ui_primitives|portal_instruction_client)\.js")
 GROUP = script_groups.scripts("chat-workspace")
 
 
@@ -69,7 +69,9 @@ def test_chat_group_lists_every_module_once_before_the_entry_script():
     modules = {f"/static/{path.name}" for path in (ROOT / "management_portal/static").glob("chat_workspace_*.js")}
     assert GROUP[-1] == ENTRY
     assert len(set(GROUP)) == len(GROUP)
-    assert set(GROUP[:-1]) == modules | {"/static/portal_display_protocol.js", "/static/portal_ui_primitives.js"}
+    assert set(GROUP[:-1]) == modules | {
+        "/static/portal_display_protocol.js", "/static/portal_ui_primitives.js", "/static/portal_instruction_client.js",
+    }
 
 
 
@@ -83,10 +85,8 @@ def test_expanded_hosts_load_the_chat_group_in_order_like_its_placeholder(path):
     text = path.read_text(encoding="utf-8")
     scripts = chat_scripts(script_groups.expand_document(text))
     sources = [source for source, *_ in scripts]
-    shared = "/static/portal_ui_primitives.js"
-    assert sources.count(shared) == 1
-    assert sources.index(shared) < sources.index("/static/chat_workspace_harness_panel.js")
-    assert tuple(source for source in sources if source != shared) == tuple(source for source in GROUP if source != shared)
+    preloaded = [source for source, *_ in chat_scripts(text.split('data-portal-script-group="chat-workspace"', 1)[0])]
+    assert sources == [*preloaded, *(source for source in GROUP if source not in preloaded)]
     placeholder = re.search(r'<script\b[^>]*data-portal-script-group="chat-workspace"[^>]*>', text)
     loading = (bool(placeholder and " defer" in placeholder[0]), False)
     assert all(tuple(script[1:]) == loading for script in scripts)

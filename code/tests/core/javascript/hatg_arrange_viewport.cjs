@@ -1,5 +1,5 @@
-const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // Actual HATG fit options and D3 renderer, without live graph mutations.

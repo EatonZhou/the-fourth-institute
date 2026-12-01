@@ -10,13 +10,12 @@ const { startWorkbenchPage } = require('./lineage_workbench_modules.cjs');
 const ANSWERS = {
   '/api/me': { username: 'fixture' },
   '/lineage/api/service-status': { ready: true, state: 'ready' },
-  '/api/agent-workbench/residents': { ready: true, residents: [], lineages: [], principal_hierarchy: { user_residents: [], projects: [
-    { project_id: 'alpha', title: 'Alpha', lineage_id: 'lineage_aaaaaaaaaaaa', lineages: [] },
-  ] } },
 };
 
 test('the navigation slides out on rail hover and the pin docks it', async t => {
-  const page = startWorkbenchPage({ answers: ANSWERS, hover: true });
+  const page = startWorkbenchPage({ instructions: {GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [], principal_hierarchy: { user_residents: [], projects: [
+    { project_id: 'alpha', title: 'Alpha', lineage_id: 'lineage_aaaaaaaaaaaa', lineages: [] },
+  ] } })}, answers: ANSWERS, hover: true });
   t.after(page.close);
   const { document: doc, window: w } = page;
   const layout = page.parts.PortalLineageWorkbenchLayout;

@@ -3,7 +3,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { documentFixture, serverBoundary } = require('./route_message_limit_dom.cjs');
+const {openNativeModulePage} = require('./tau_native_module_page.cjs');
+const {serverBoundary} = require('./route_message_limit_dom.cjs');
 const source = path.resolve(__dirname, '../../..');
 const statics = path.join(source, 'management_portal/static');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
@@ -21,7 +22,7 @@ const setupLanguage = language => `window.PortalCompatibility={identifier:()=>"f
     const errors = [], requests = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('request', r => requests.push(r.url()));
-    await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }));
+    await openNativeModulePage(page, '<!doctype html><section id="programInspectorPanel"></section>');
     let index = 0;
     const prepare = async (expected = { max: 1, sent: 0, remaining: 1, reached: false }, language = 'original') => {
       const boundary = serverBoundary();
@@ -30,17 +31,32 @@ const setupLanguage = language => `window.PortalCompatibility={identifier:()=>"f
       Object.assign(graph.program_invoke_wire_runtime[wire.id], {
         max_messages: expected.max, sent_count: expected.sent, remaining_messages: expected.remaining, message_limit_reached: expected.reached,
       });
-      // Production HATG renderer/client produce the Inspector. Only server data
-      // is stubbed. Chromium measures this native DOM; no hand-written Inspector.
-      const fixture = await documentFixture(boundary, (name, code) => name === 'portal_text.js'
-        ? code + '\n' + setupLanguage(language) + '\n' + translator : code);
-      let html;
-      try { html = fixture.window.document.querySelector('#programInspectorPanel').outerHTML; }
-      finally { await fixture.close(); }
-      assert.ok(boundary.calls.every(c => ['GetLineage', 'GetLineageDiagnostics', 'ListPendingDeliveries'].includes(c.instruction)), 'no native mutation in isolated render');
-      await page.goto('https://route-evidence.fixture.invalid/' + (++index));
+      await page.reload();
       await page.addScriptTag({ content: textSource + '\n' + setupLanguage(language) + '\n' + translator });
-      await page.locator('body').evaluate((body, html) => { body.innerHTML = html; }, html);
+      await page.addScriptTag({url:'/static/portal_ui_primitives.js'});
+      await page.evaluate(async graph => {
+        const {PortalHatgGraphModel} = await import('/static/hatg_graph_model.js');
+        const {PortalHatgProgramInspector} = await import('/static/hatg_program_inspector.js');
+        const wire = graph.program.wires[0];
+        const viewWire = {...wire, type:wire.kind};
+        const state = {lineage:graph, selectedProgramObjectId:wire.id};
+        const strict = module => Object.fromEntries(module.dependencies.map(name => [name, () => {
+          throw new Error('Unexpected inspector fixture call: '+name);
+        }]));
+        const shared = {state, esc:PortalUIPrimitives.escapeHtml, clone:structuredClone};
+        const model = PortalHatgGraphModel.createGraphModel({...strict(PortalHatgGraphModel),...shared});
+        const inspector = PortalHatgProgramInspector.createProgramInspector({
+          ...strict(PortalHatgProgramInspector), ...shared, ...model,
+          isPacketOperatorComponent:PortalHatgGraphModel.isPacketOperatorComponent,
+          $id:id=>document.getElementById(id), displayedProgram:()=>graph.program,
+          definitionRevisions:new WeakMap(), displayProgramComponentById:()=>null,
+          displayProgramWireById:id=>id===wire.id ? viewWire : null,
+          programResourceAddressHtml:model.programResourceAddressHtml,
+          programExecutionExplanationHtml:()=>'', refreshFunctionBlockMenu:()=>{},
+          syncProgramLeaderGuidance:()=>{},
+        });
+        inspector.renderProgramInspector();
+      }, graph);
       const options = { actionId: 'save_' + index, lineageId: graph.lineage_id, wireId: wire.id,
         sourceId: wire.source, targetId: wire.target, expected };
       const data = {

@@ -1,6 +1,5 @@
+const { vmScript } = require('./hatg_module_vm.cjs');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
 const { STATIC } = require('./hatg_modules.cjs');
@@ -11,7 +10,7 @@ function load(...files) {
   };
   window.window = window;
   const context = vm.createContext(window);
-  for (const file of files) vm.runInContext(fs.readFileSync(path.join(STATIC, file), 'utf8'), context, { filename: file });
+  for (const file of ['portal_json.js', ...files]) vm.runInContext(vmScript(file), context, { filename: file });
   return context;
 }
 

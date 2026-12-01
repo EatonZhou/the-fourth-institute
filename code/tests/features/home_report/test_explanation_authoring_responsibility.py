@@ -384,7 +384,7 @@ def test_signed_browser_generates_for_bound_author_and_replays_once(authoring_ca
                 assert time.monotonic() < deadline
                 time.sleep(.02)
             with sync_playwright() as playwright, playwright.chromium.launch() as browser:
-                context = browser.new_context()
+                context = browser.new_context(locale="zh-CN")
                 context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin + "/") else route.abort())
                 context.add_cookies([{"url": origin, "name": authority.cookie_name,
                                       "value": authority.issue("newcomer", max_age=600)}])

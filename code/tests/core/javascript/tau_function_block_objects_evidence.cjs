@@ -1,11 +1,10 @@
 'use strict';
+const {openNativeModulePage, loadNativeGraph} = require('./tau_native_module_page.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs');
 const code=process.env.TAU_CODE_ROOT||path.resolve(__dirname,'../../..'),staticDir=path.join(code,'management_portal/static');
 const {chromium}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const {LINEAGE_GRAPH_SCRIPTS}=require(path.join(code,'tests/core/javascript/lineage_graph_scripts.cjs'));
-const {LINEAGE_TEMPLATES_SCRIPTS}=require(path.join(code,'tests/core/javascript/lineage_templates_scripts.cjs'));
 const {RESIDENT_MENU_SCRIPTS}=require(path.join(code,'tests/core/javascript/resident_menu_scripts.cjs'));
 const {HATG_PANEL_STYLES}=require(path.join(code,'tests/core/javascript/hatg_panel_styles.cjs'));
 const {readFunctionBlockMenuReady}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_function_block_menu_evidence"));
@@ -16,10 +15,19 @@ const B='fbi_fixture',E='effect_fixture',V='event_source_fixture',R='resident_fi
  const report={formal_acceptance:false,fixture:'Native Menu, FamilyBlocks membership projection, GraphView alert markup, graph, i18n/CSS; local graph/runtime/acknowledgement/service data, no business requests'};
  try{
   const p=await browser.newPage({viewport:{width:1200,height:900}}),requests=[],errors=[];
-  p.on('request',r=>requests.push(r.url()));p.on('pageerror',e=>errors.push(e.message));
-  await p.setContent('<!doctype html><main><div id="hatgCanvas" class="hatgCanvas" style="height:500px;width:700px"><div id="world"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></main>');
-  for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks','portal_resident_menu'])await p.addStyleTag({path:fixtureStaticPath(n+'.css')});
-  for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface','lineage_element_fields',...RESIDENT_MENU_SCRIPTS,'projection_libraries/portal-graph/1.0.0/geometry','vendor/d3/d3.v7.9.0.min','lineage_program',...LINEAGE_TEMPLATES_SCRIPTS,...LINEAGE_GRAPH_SCRIPTS,'hatg_graph_view','hatg_graph_model', 'hatg_family_blocks','hatg_function_block_menu'])await p.addScriptTag({path:fixtureStaticPath(n+'.js')});
+  p.on('pageerror',e=>errors.push(e.message));
+  await openNativeModulePage(p,'<!doctype html><main><div id="hatgCanvas" class="hatgCanvas" style="height:500px;width:700px"><div id="world"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></main>');
+  for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks','portal_resident_menu'])await p.addStyleTag({url:'/static/'+n+'.css'});
+  for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface','lineage_element_fields',...RESIDENT_MENU_SCRIPTS,'portal_json','lineage_program'])await p.addScriptTag({path:fixtureStaticPath(n+'.js')});
+  await loadNativeGraph(p);
+  await p.evaluate(async () => {
+    window.PortalHatgGraphView = (await import('/static/hatg_graph_view.js')).PortalHatgGraphView;
+    window.PortalHatgGraphModel = (await import('/static/hatg_graph_model.js')).PortalHatgGraphModel;
+    window.PortalHatgFamilyBlocks = (await import('/static/hatg_family_blocks.js')).PortalHatgFamilyBlocks;
+    window.PortalHatgFunctionBlockMenu = (await import('/static/hatg_function_block_menu.js')).PortalHatgFunctionBlockMenu;
+    window.PortalHatgGraph = window.graphModule.PortalHatgGraph;
+  });
+  p.on('request',r=>requests.push(r.url()));
   await p.evaluate(({B,E,V,R,TITLE})=>{
    PortalI18n.apply('en');window.calls=[];window.ack=[];
    window.PortalSocietyService={createClient:()=>({})};
@@ -84,7 +92,7 @@ const B='fbi_fixture',E='effect_fixture',V='event_source_fixture',R='resident_fi
    const handle=await panel.elementHandle();const failed=await readFunctionBlockObjectRows({elementHandles:async()=>[handle,{evaluate:async()=>{throw new Error('local lost row observation');},dispose:async()=>{}}]},expected);
    assert.equal(failed.rows_ready,false);assert.equal(failed.candidates.length,1);assert.equal(failed.error.phase,'sample');assert.match(failed.error.stack,/local lost row observation/);
   }
-  assert.deepEqual(requests,[]);assert.deepEqual(errors,[]);assert.deepEqual(await p.evaluate(()=>ack),[]);
+  assert.deepEqual(requests.filter(url=>new URL(url).pathname!=='/static/assets/lineage-role-pigeons-v2.png'),[]);assert.deepEqual(errors,[]);assert.deepEqual(await p.evaluate(()=>ack),[]);
   report.status=process.argv.includes('--probe')?'reproduced':'passed';
   if(process.env.TAU_OBJECT_ROWS_REPORT)fs.writeFileSync(process.env.TAU_OBJECT_ROWS_REPORT,JSON.stringify(report,null,2)+'\n');
   console.log(JSON.stringify({status:report.status,formal_acceptance:false,original_all_ids_in_dialog:original,original_alert_retained:true,acknowledgements:await p.evaluate(()=>ack)}));

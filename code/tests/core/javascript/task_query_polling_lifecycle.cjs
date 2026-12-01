@@ -5,7 +5,11 @@ const { SourceTextModule } = require('node:vm');
 const path = require('node:path');
 const {JSDOM} = require('jsdom');
 const tick = async () => { for (let i=0;i<4;i++) await new Promise(setImmediate); };
-const deferred = () => { let resolve; const promise=new Promise(r=>resolve=r); return {promise,resolve}; };
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return {promise, resolve, reject};
+}
 const code = path.resolve(__dirname, '../../../management_portal/static');
 
 async function check(name) {
@@ -63,16 +67,23 @@ async function check(name) {
     }
     w.PortalUIPrimitives={radioGroup:()=>({root:w.document.createElement('span')})};
     const mediaRead=deferred();let requests=0, validationReads=0;
-    const reply=(body,status=200)=>({ok:status<400,status,json:async()=>body});
     const snapshot={title:'Fixture',report_id:'report_123456789abc',revision:1,latest_revision:1,
       target:{kind:'project',id:'fixture'},version:'v1',quality:'low',warnings:[],sources:[],rows:[],counts:{},reasoning:{},
       media:{status:'pending',quality:'medium'}};
-    w.fetch=async url=>{
+    w.PortalInstructionClient={execute:async (instruction, args)=>{
+      assert.equal(instruction,'ResolveResource');
+      assert.equal(args.address,snapshot.report_id+'/revision/1');
       requests++;
-      if(url.includes('/media/'))return mediaRead.promise;
-      if(url.endsWith('/validate')){validationReads++;return name==='report-validation-hidden'?mediaRead.promise:reply({});}
-      return reply(snapshot);
-    };
+      return {target:{detail:snapshot}};
+    }};
+    w.PortalToolClient={execute:async (tool, action)=>{
+      assert.equal(tool,'builtin:home_report');
+      requests++;
+      if(action==='GetReportMedia')return {media:await mediaRead.promise};
+      assert.equal(action,'ValidateReportSources');
+      validationReads++;
+      return {validation:name==='report-validation-hidden'?await mediaRead.promise:{}};
+    }};
     const reportSource = path.join(code, '../features/home_report/static/home_report.js');
     const reportModule = new SourceTextModule(fs.readFileSync(reportSource, 'utf8'), {context: dom.getInternalVMContext()});
     await reportModule.link(() => { throw new Error('Unexpected report module dependency'); });
@@ -86,7 +97,8 @@ async function check(name) {
       w.document.dispatchEvent(new w.Event('visibilitychange'));
     }
     const status=Number(name.split('-')[1]);
-    mediaRead.resolve(Number.isFinite(status)?reply({error:'query denied'},status):reply({status:name==='report-terminal'?'cancelled':'pending'}));
+    if(Number.isFinite(status))mediaRead.reject(Object.assign(new Error('query denied'),{status}));
+    else mediaRead.resolve({status:name==='report-terminal'?'cancelled':'pending'});
     await tick();
     if(name==='report-terminal') {
       assert.equal([...timers.values()].some(t=>t.delay<20000),false,'terminal media stops task polling');

@@ -1,12 +1,10 @@
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { vmScript } = require('./hatg_module_vm.cjs');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const { babelParse } = require('./babel_parse.cjs');
 const { hatgSources, overrideHatgFunctions, startHatgRuntime } = require('./hatg_modules.cjs');
-const { LINEAGE_GRAPH_SCRIPTS } = require('./lineage_graph_scripts.cjs');
 
 const staticRoot = path.resolve(__dirname, '../../../management_portal/static');
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -56,10 +54,10 @@ function fixture() {
   context.window = context;
   for (const file of [
     'portal_state.js', 'hatg_panel_features.js', 'hatg_panel_state.js',
-    'projection_libraries/portal-graph/1.0.0/geometry.js', ...LINEAGE_GRAPH_SCRIPTS.map(name => `${name}.js`),
-    'lineage_program.js', 'portal_society_service.js',
+    'projection_libraries/portal-graph/1.0.0/geometry.js', ...require("./hatg_module_fixture.cjs").moduleClosure("/static/lineage_graph.js").filter(url => url.startsWith("/static/lineage_graph")).map(url => url.slice(8)),
+    'portal_json.js', 'lineage_program.js', 'portal_society_service.js',
   ]) {
-    const source = fs.readFileSync(fixtureStaticPath(file), 'utf8');
+    const source = vmScript(file);
     const program = file === 'portal_state.js' ? babelParse(source, file).program.body[0] : null;
     vm.runInContext(program ? source.slice(program.start, program.end) : source, context, { filename: file });
   }

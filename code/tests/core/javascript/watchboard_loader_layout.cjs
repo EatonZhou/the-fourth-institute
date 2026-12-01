@@ -1,12 +1,11 @@
-const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const code = process.env.TAU_CODE_ROOT || path.resolve(__dirname, '../../..');
 const {babelParse, traverse} = require(code + '/tests/core/javascript/babel_parse.cjs');
 const {workbenchModuleFiles} = require(code + '/tests/core/javascript/lineage_workbench_modules.cjs');
-const {LINEAGE_GRAPH_SCRIPTS} = require(code + '/tests/core/javascript/lineage_graph_scripts.cjs');
 const {HATG_PANEL_STYLES} = require(code + '/tests/core/javascript/hatg_panel_styles.cjs');
 const {chromium} = require(code + '/management_portal/features/test_framework/tau_runtime/node_modules/playwright');
 const root = path.join(code, 'management_portal/static');

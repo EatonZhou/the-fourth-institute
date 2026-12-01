@@ -5,16 +5,7 @@ const homeAction = require('./home_dialogue_controls.cjs');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http'), assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '../../../management_portal');
 const groups = JSON.parse(fs.readFileSync(path.join(root,'script_groups.json')));
-const {execFileSync} = require('node:child_process');
-const homeHtml = execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', [
-  'from management_portal.web.http_portal_pages import home_page',
-  'from management_portal.web.frontend_assets import ROOT',
-  'from management_portal.web import frontend_manifest, page_bootstrap, script_groups',
-  'from management_portal.web.http_static_files import _version_static_asset_urls',
-  'import sys',
-  'document = script_groups.expand_document(home_page(ROOT / "web").decode()).encode()',
-  'sys.stdout.buffer.write(page_bootstrap.inject_page_bootstrap(frontend_manifest.inject(_version_static_asset_urls(document))))',
-].join('\n')], {cwd:path.dirname(root),encoding:'utf8'});
+const homeHtml = require('./home_document_fixture.cjs')();
 const scripts = ['portal_state.js','portal_page_state.js','portal_text.js','portal_translations.js','portal_i18n.js','portal_ui_primitives.js',
   'portal_document_statistics.js','portal_preview_contract.js','portal_preview_runtime.js','portal_pdf_preview.js','portal_preview_renderers.js',
   ...groups['portal-workspace-surface'].map(x=>x.replace(/^\/static\//,'')),

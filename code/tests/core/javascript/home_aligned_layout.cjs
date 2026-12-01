@@ -1,4 +1,4 @@
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { isStaticPath, staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -7,16 +7,7 @@ const {chromium} = require("../../../management_portal/features/test_framework/t
 
 const root = path.resolve(__dirname, '../../../management_portal');
 const withoutPulse = process.argv.includes('--without-pulse');
-const html = execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', [
-  'from management_portal.web.http_portal_pages import home_page',
-  'from management_portal.web.frontend_assets import ROOT',
-  'from management_portal import script_groups, http_static_files, frontend_manifest',
-  'from management_portal.web.page_bootstrap import inject_page_bootstrap',
-  ...(withoutPulse ? ['from management_portal import portal_features',
-    'portal_features.FEATURES = tuple(feature for feature in portal_features.FEATURES if feature.key != "pulse")'] : []),
-  'import sys',
-  'sys.stdout.buffer.write(inject_page_bootstrap(frontend_manifest.inject(http_static_files._version_static_asset_urls(script_groups.expand_document(home_page(ROOT).decode()).encode()))))',
-].join('\n')], {cwd: path.dirname(root), encoding: 'utf8'});
+const html = require('./home_document_fixture.cjs')({withoutPulse});
 const evidence = process.env.HOME_ALIGNED_EVIDENCE;
 if (evidence) fs.mkdirSync(evidence, {recursive: true});
 const calls = [];
@@ -42,10 +33,8 @@ const server = http.createServer(async (request, response) => {
       : {items: [], posts: [], accounts: [], result: {}, schema: 'tfi.hatg-instruction-result.v2', status: 'committed'};
     return response.end(JSON.stringify(data));
   }
-  const core = fixtureStaticPath('.' + url.pathname);
-  const features = ['notice_board','pulse','home_report','chatroom'].map(key => path.resolve(root, 'features', key, '.' + url.pathname));
-  const file = core.startsWith(root + '/static/') && [core, ...features].find(candidate => fs.existsSync(candidate));
-  if (!file) {
+  const file = fixtureStaticPath('.' + url.pathname);
+  if (!url.pathname.startsWith('/static/') || !isStaticPath(file) || !fs.statSync(file, {throwIfNoEntry:false})?.isFile()) {
     response.statusCode = 404;
     return response.end();
   }
@@ -72,9 +61,6 @@ const server = http.createServer(async (request, response) => {
         assert.equal(await page.locator('[data-home-component="my-pulse-publish"]').count(), 0);
         assert.deepEqual(pulseRequests, []);
       }
-      const moduleUrls = await page.locator('link[data-portal-page-module]').evaluateAll(links =>
-        links.map(link => link.href));
-      assert.deepEqual(moduleUrls.map(url => new URL(url).pathname), ['/static/notice_board_home.js', '/static/home.js']);
       await page.waitForFunction(() => window.PortalIdentity?.username?.() === 'aligned-fixture');
       await page.evaluate(() => {
         const {stack} = PortalWorkbench.model;

@@ -1,5 +1,5 @@
+const { vmScript } = require('./hatg_module_vm.cjs');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '../../..');
 const graphGeometry = require(path.join(root, 'management_portal/static/projection_libraries/portal-graph/1.0.0/geometry.js'));
 const context = vm.createContext({});
 context.window = context;
-vm.runInContext(fs.readFileSync(path.join(root, 'management_portal/static/lineage_graph_viewport.js'), 'utf8'), context);
+vm.runInContext(vmScript('lineage_graph_viewport.js'), context);
 
 function fixture() {
   const canvas = { left: 100, top: 80, right: 1100, bottom: 780 };

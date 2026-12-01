@@ -75,16 +75,20 @@ load('markdown');
   assert.equal(residentFile.preview_url, metadata.preview_url);
 
   let localPreviewUrl = '/declared/local.pdf?v=1';
-  const apiGet = async url => {
-    const parsed = new URL(url, w.location);
-    assert.equal(parsed.pathname, '/api/agent-workbench/link-file');
-    return { path: parsed.searchParams.get('path'), kind: 'binary',
-      raw_url: '/local-original.pptx', preview_url: localPreviewUrl };
-  };
-  w.PortalAPI = { get: apiGet };
-  const source = w.PortalAgentPreviewSource.create({ apiGet, apiPost() {}, residentService: resident });
-  const lineageWrites=[];
-  w.PortalInstructionClient={execute:async(name,args,options)=>{lineageWrites.push({name,args,options});return {revision:8};}};
+  const source = w.PortalAgentPreviewSource.create({
+    apiGet: assert.fail, apiPost: assert.fail, residentService: resident,
+  });
+  const lineageWrites = [];
+  w.PortalInstructionClient = {execute: async (name, args, options) => {
+    if (name === 'ReadLinkedWorkspaceFile') {
+      assert.equal(args.path, '/slides.pptx');
+      assert.equal(args.meta_only, false);
+      return {path: args.path, kind: 'binary', raw_url: '/local-original.pptx', preview_url: localPreviewUrl};
+    }
+    assert.equal(name, 'ApplyLineageChanges');
+    lineageWrites.push({name, args, options});
+    return {revision: 8};
+  }};
   const dutyMemory={source:'lineage-duty-memory',kind:'markdown',editable:true,lineage_id:'lineage_0123456789ab',
     function_block_id:'fbi_0123456789ab',revision:7,content:'before'};
   assert.equal(source.canEdit(dutyMemory),true);

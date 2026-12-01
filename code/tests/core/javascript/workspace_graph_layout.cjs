@@ -1,5 +1,4 @@
 const { vmScript } = require('./hatg_module_vm.cjs');
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
