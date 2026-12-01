@@ -74,10 +74,6 @@ export const LineageTemplatesEditorPages = (() => {
         bodyPage.innerHTML = editorState.workshop ? '<div data-structure-content></div>' : `<p class="templateHelp">${esc(t('可以先在画布搭好结构，再用“存为模板”开始创作。'))}</p>
             <div class="templateStructureToolbar" role="group" aria-label="${esc(t('结构视图'))}">${[['graph', '图视图'], ['list', '列表视图'], ['json', 'JSON 视图']].map(([mode, label]) => `<button type="button" class="portalButton is-compact" data-structure-view="${mode}" aria-pressed="false">${esc(t(label))}</button>`).join('')}</div><div data-structure-content></div>`;
         showStructure(LineageTemplateGraph && PortalHatgGraph ? 'graph' : 'list');
-      } else if (draft.kind === 'script') {
-        bodyPage.innerHTML = `<label class="templateField"><span>${esc(t('Endpoints（每行一个）'))}</span><textarea data-endpoints rows="2">${esc((draft.body.endpoints || []).join('\n'))}</textarea></label><div class="templateCodeEditor" data-code-editor></div>`;
-        bodyPage.querySelector('[data-endpoints]').addEventListener('input', event => { draft.body.endpoints = event.target.value.split('\n').map(item => item.trim()).filter(Boolean); });
-        mountCode(bodyPage.querySelector('[data-code-editor]'), draft.body.script || '', 'shell');
       } else {
         bodyPage.innerHTML = (draft.editor?.fields || []).map(schema => field(schema, draft.body[schema.name] ?? schema.default, `data-body-field="${esc(schema.name)}" data-field-type="${esc(schema.type)}"`)).join('');
         if (!bodyPage.childElementCount) bodyPage.innerHTML = `<p class="templateHelp">${esc(t('此模块通过参数页配置施加时的默认值。'))}</p>`;
@@ -86,6 +82,7 @@ export const LineageTemplatesEditorPages = (() => {
 
     function renderRecipeGraph() {
       let projection = draft.editor.graph;
+      editorState.recipePresentation=()=>projection.body.presentation;
       const viewState = editorState.graphViews[draft.template_id || draft.kind] ||= {};
       for(const obsolete of ['expanded','dutyExpansion','dutyPositions','dutyLayout'])delete viewState[obsolete];
       let selectedDuty = viewState.selectedDuty || null;
@@ -96,7 +93,7 @@ export const LineageTemplatesEditorPages = (() => {
         <span data-recipe-breadcrumb></span>
         <button type="button" class="portalButton is-compact" data-duty-previous hidden>${esc(t('上一条'))}</button>
         <button type="button" class="portalButton is-compact" data-duty-next hidden>${esc(t('下一条'))}</button>
-        <button type="button" class="portalButton is-compact" data-duty-edit hidden>${esc(t('编辑职责模板'))}</button>
+        <button type="button" class="portalButton is-compact" data-duty-edit hidden>${esc(t('保存为独立职责'))}</button>
         <select data-recipe-select aria-label="${esc(t('选择图中元素'))}"><option value="">${esc(t('模板参数'))}</option>${rows().map(row => `<option value="${esc(row.key)}">${esc(row.title || row.key)}</option>`).join('')}</select>
         <button type="button" class="portalButton is-compact" data-recipe-parameters>${esc(t('参数'))}</button>
         </div><div class="templateGraphWorkspace is-workshop"><div class="templateGraphHost" data-template-graph></div><aside class="templateGraphInspector" data-graph-inspector hidden></aside></div></div>`;
@@ -185,7 +182,7 @@ export const LineageTemplatesEditorPages = (() => {
         breadcrumb.textContent=duty?`${metadata(owner).title} › ${duty.short_title || duty.title}`:'';
         back.hidden=previous.hidden=next.hidden=!duty;
         previous.disabled=index<=0;next.disabled=!duty||index===dutyRows(owner).length-1;
-        editDuty.hidden=!duty?.template_id || draft.builtin_key==='store_preview';
+        editDuty.hidden=!duty || !editorState.pinDuty || draft.builtin_key==='store_preview';
         select.hidden=!!duty;
         const byDuty=viewState.duties ||= {};
         const camera=duty?(byDuty[JSON.stringify([owner,duty.key])] ||= {}):viewState;
@@ -208,13 +205,7 @@ export const LineageTemplatesEditorPages = (() => {
         if(rows[index+offset])openDuty(selectedDuty.owner,rows[index+offset].key);
       }
       previous.onclick=()=>step(-1);next.onclick=()=>step(1);
-      editDuty.onclick=()=>{
-        const duty=activeDuty(),holder=metadata(selectedDuty.owner);
-        const roleId=holder?.source?.template_id;
-        const familyId=draft.kind==='familize'?draft.template_id:null;
-        editorState.openTemplate?.(duty.template_id,roleId||familyId
-          ?{roleId,familyId,roleKey:holder?.role_key,dutyId:duty.template_id}:null);
-      };
+      editDuty.onclick=()=>editorState.pinDuty?.(selectedDuty.owner,selectedDuty.key);
       select.addEventListener('change',()=>{
         const key=select.value;
         editorState.graph.select(key);

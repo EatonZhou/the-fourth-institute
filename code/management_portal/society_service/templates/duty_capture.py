@@ -9,17 +9,16 @@ def capture(lineage, block):
     from ..family.review_duty import capture as capture_review
     from ..lineage.state import _normalize_lineage_payload
     from .family_reconcile import install_review
-    from .registry import template_id
 
     current = _capture_installed_review(lineage, block, normalize=_normalize_lineage_payload)
     if current is not None:
         return current
 
-    review = capture_review(lineage, block, template_id=template_id("family_review"),
+    review = capture_review(lineage, block,
                             install_recipe=install_review, normalize=_normalize_lineage_payload)
     if review is not None:
         from .family_duty_sources import definitions
-        source=next(row for row in definitions() if row['builtin_key']=='family_review')
+        source=next(row for row in definitions('steward') if row['key']=='review')
         body=source['body']
         body['duty']['description']=review['description']
         body['duty']['memory']['prompt']=review['body']['guide']
@@ -105,6 +104,10 @@ def _capture_installed_review(lineage, block, *, normalize):
         raise TemplateError("职责来源不可用，无法无损捕获原参数声明") from exc
     if source["version"] != parameters["source"]["version"]:
         raise TemplateError("职责来源版本已变化，无法无损捕获原参数声明")
+    if key := parameters["source"].get("duty_key"):
+        source = next((entry for entry in source['body']['duties'] if entry['key'] == key), None)
+        if source is None:
+            raise TemplateError('职责来源已撤下，无法无损捕获原参数声明')
     specs = deepcopy(source["parameters"])
     arguments = deepcopy(parameters.get("family_arguments", {}))
     if not parameters.get("standalone_arguments"):

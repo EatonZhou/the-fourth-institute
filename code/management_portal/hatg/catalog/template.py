@@ -34,7 +34,7 @@ CONTENT = (
 TEMPLATE = (R("template", "object", "规范模板，含 behavior、editor 与本次施加参数说明 application_parameters"),)
 SCRIPT_REVIEW_TARGET = (
     R('template_id', description='候选脚本所在的模板 ID'),
-    R('effect_id', description='模板内候选脚本所属的 Effect 组件 key'),
+    R('effect_id', description='候选脚本的 Effect 组件 key；内嵌职责使用 职责key/组件key'),
     R('draft_hash', description='读取时取得的候选脚本草稿哈希'),
 )
 SCRIPT_REVIEW_RESULT = (R('template', 'object', '处理草稿后的模板及当前版本'),)

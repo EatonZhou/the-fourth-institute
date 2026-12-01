@@ -50,7 +50,7 @@ def install(body, parent, key, source, actor):
         parameters = {'source': {k: source[k] for k in ('template_id', 'version')}}
         if section == 'duties':
             parameters.update(family_task=name, prompt=item['prompt'], family_structure=item['structure'],
-                              source={k:item[k] for k in ('template_id','version')})
+                              source={**parameters['source'], 'duty_key': name}, short_title=item['short_title'])
             arguments=family.get('duty_arguments',{}).get(name,item['arguments'])
             if arguments:
                 parameters['family_arguments'] = arguments
@@ -100,11 +100,14 @@ def install_organization_duty(body, parent, source, actor, arguments=None):
     return _install_child(body,parent,parent,parent['family'].setdefault('duty_bindings',{}),source,actor,supplied)
 
 
-def assemble(body, parent, sources, actor, organization=()):
+def assemble(body, parent, sources, actor, organization=(), owner=None):
     for key, source in sources.items():
         install(body, parent, key, source, actor)
-    for source in organization:
-        install_organization_duty(body,parent,source,actor)
+    for entry in organization:
+        source = {**entry, 'template_id':(owner or {}).get('template_id', ''), 'version':(owner or {}).get('version', 1)}
+        child = install_organization_duty(body,parent,source,actor)
+        child['duty']['parameters']['source']['duty_key'] = entry['key']
+        child['duty']['parameters']['short_title'] = entry['title']
 
 
 @contextmanager

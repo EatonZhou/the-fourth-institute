@@ -17,7 +17,7 @@ export const PortalHatgProgramInspectorRender = (() => {
     "programTriggerPathObservationHtml", "programWireTargetHint", "programWireTargetLabel",
     "programWireTargetOptions", "programWireTargetPlaceholder", "publishLocation", "refreshFunctionBlockMenu",
     "renderControls", "renderEffectDiagnostics", "renderGraph", "resetProgramEventSource",
-    "saveProgramComponentFromInspector", "saveProgramWireFromInspector", "setSeedCandidateFork", "societyService",
+    "saveProgramComponentFromInspector", "saveProgramWireFromInspector", "generateCandidates", "setSeedCandidateFork", "societyService",
     "state", "syncManualProgramEventInspectorBusy", "syncProgramComponentSwitch", "syncProgramLeaderGuidance",
     "toast", "toggleProgramComponent",
   ]);
@@ -41,7 +41,7 @@ export const PortalHatgProgramInspectorRender = (() => {
       programTriggerPathObservationHtml, programWireTargetHint, programWireTargetLabel, programWireTargetOptions,
       programWireTargetPlaceholder, publishLocation, refreshFunctionBlockMenu, renderControls,
       renderEffectDiagnostics, renderGraph, resetProgramEventSource, saveProgramComponentFromInspector,
-      saveProgramWireFromInspector, setSeedCandidateFork, societyService, state, syncManualProgramEventInspectorBusy,
+      saveProgramWireFromInspector, generateCandidates, setSeedCandidateFork, societyService, state, syncManualProgramEventInspectorBusy,
       syncProgramComponentSwitch, syncProgramLeaderGuidance, toast, toggleProgramComponent,
     } = dependencies;
 
@@ -132,6 +132,11 @@ export const PortalHatgProgramInspectorRender = (() => {
           <label><span>候选摘要</span><textarea name="summary" maxlength="800" rows="5"${readonly ? " disabled" : ""}>${esc(config.summary || "")}</textarea></label>
           <label><span>候选文件</span><input name="artifact_path" maxlength="800" value="${esc(config.artifact_path || "")}" placeholder="相对 Lineage 目录的路径（可选）"${readonly ? " disabled" : ""}></label>
           ${seedCandidateForkFieldHtml(component, readonly)}
+          ${!readonly && candidateForkOf(component.id)?.source && (config.status || 'active') === 'active' ? `<fieldset data-seed-generation>
+            <legend>生成候选</legend><label>生成预设<select data-seed-preset><option value="idea">想法</option><option value="plan">方案</option></select></label>
+            <label>候选数量<input type="number" min="1" max="12" value="3" data-seed-count></label>
+            <label>任务说明<textarea rows="3" maxlength="8000" data-seed-task>请基于当前目标、已有材料和成果提出互有差异、可验证的候选想法。写清核心判断、所需证据、主要风险和最小验证步骤。你是为这次探索 Fork 出来的 Resident：只做发散与比较，把结果写进指定的候选文件，不改动已有的工作成果。</textarea></label>
+            <button type="button" class="portalButton" data-generate-candidates>生成候选</button></fieldset>` : ''}
           <dl class="programInspectorLifecycle"><div><dt>状态</dt><dd>${esc(config.status || "active")}</dd></div><div><dt>身份</dt><dd>Program component（尚非 Resident）</dd></div></dl>
           <p class="programInspectorNote">Seed 是 HATG Program 中的候选节点。Packet 可以流入这里；只有执行 PromoteSeed 指令后才会创建 Resident。</p>
           <div class="programInspectorActions" data-portal-inbox-avoid>
@@ -143,6 +148,17 @@ export const PortalHatgProgramInspectorRender = (() => {
           event.preventDefault();
           saveProgramComponentFromInspector(component.id, event.currentTarget, { onSaved }).catch(() => {});
         });
+        const generation = panel.querySelector('[data-seed-generation]');
+        if (generation) {
+          const task = generation.querySelector('[data-seed-task]');
+          generation.querySelector('[data-seed-preset]').onchange = event => {
+            if (task.value === task.defaultValue) {
+              task.defaultValue = event.target.value === 'plan' ? '请把当前方向展开为可比较、可执行的方案。写清执行步骤、依赖、产物、验收条件和失败后的调整入口；最后给出基于证据的选择建议。你是为这次探索 Fork 出来的 Resident：只做发散与比较，把结果写进指定的候选文件，不改动已有的工作成果。' : '请基于当前目标、已有材料和成果提出互有差异、可验证的候选想法。写清核心判断、所需证据、主要风险和最小验证步骤。你是为这次探索 Fork 出来的 Resident：只做发散与比较，把结果写进指定的候选文件，不改动已有的工作成果。';
+              task.value = task.defaultValue;
+            }
+          };
+          generation.querySelector('[data-generate-candidates]').onclick = () => generateCandidates(component.id, generation);
+        }
         panel.querySelector("[data-seed-candidate-fork]")?.addEventListener("change", event => {
           setSeedCandidateFork(component.id, event.currentTarget.value).catch(() => {});
         });

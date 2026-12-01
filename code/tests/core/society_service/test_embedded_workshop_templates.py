@@ -1,0 +1,165 @@
+"""Embedded duty ownership, independent pins and transactional Family role reordering.
+
+:module: platform.core
+"""
+
+from copy import deepcopy
+
+from tests.support.family_familize_test_support import lineage, charters, future_creation_store  # noqa: F401
+from tests.support.isa_test_support import ok, run
+
+
+def test_family_role_order_is_private_and_pin_is_independent(lineage):
+    catalog = {t["builtin_key"]: t for t in ok("ListTemplates")["templates"] if t["builtin_key"]}
+    family = catalog["family"]
+    steward = catalog["family_role_steward"]
+    keys = [d["key"] for d in steward["body"]["duties"]]
+    body = deepcopy(family["body"])
+    body["role_duty_orders"] = {"steward": {"version": steward["version"], "keys": keys[::-1]}}
+    template = {"kind": "familize", "title": "自定义 Family", "body": body}
+    preview = ok("GetTemplateCreatePreview", {"template": template})["template"]
+    projected = preview["editor"]["graph"]["body"]["presentation"]["residents"]["steward_resident"]["duties"]
+    assert [d["key"] for d in projected] == keys[::-1]
+    result = ok("CreateTemplate", {"template": template})["template"]
+    assert "role_duty_orders" not in result["body"]
+    assert result["body"]["role_templates"]["router"] == body["role_templates"]["router"]
+    new_steward = ok("GetTemplate", {"template_id": result["body"]["role_templates"]["steward"]})["template"]
+    assert new_steward["template_id"] != steward["template_id"]
+    assert [d["key"] for d in new_steward["body"]["duties"]] == keys[::-1]
+    assert ok("GetTemplate", {"template_id": steward["template_id"]})["template"]["body"] == steward["body"]
+    entry = new_steward["body"]["duties"][0]
+    origin = {
+        "template_id": new_steward["template_id"],
+        "duty_key": entry["key"],
+        "version": new_steward["version"],
+    }
+    pin = ok(
+        "CreateTemplate",
+        {
+            "template": {
+                "kind": "structure",
+                "targets": ["resident"],
+                "title": entry["title"],
+                "parameters": entry["parameters"],
+                "body": {**entry["body"], "source_duty": origin},
+            }
+        },
+    )["template"]
+    assert pin["body"]["source_duty"] == origin
+    pin["body"]["duty"]["description"] = "独立修改"
+    ok("UpdateTemplate", {"template_id": pin["template_id"], "template": {"body": pin["body"]}})
+    assert (
+        ok("GetTemplate", {"template_id": new_steward["template_id"]})["template"]["body"]["duties"][0]
+        == entry
+    )
+    body["role_duty_orders"]["steward"]["version"] -= 1
+    assert run("CreateTemplate", {"template": template}).error
+
+
+def test_publication_migrates_catalogue_and_applied_source_atomically(lineage, charters):
+    from psycopg.types.json import Jsonb
+    from management_common.portal.database import portal_database
+    from management_portal.society_service.templates import builtins, store
+    from management_portal.society_service.templates.registry import template_id
+    from tests.support.family_familize_test_support import graph, resident
+
+    role = ok("GetTemplate", {"template_id": template_id("family_role_router")})["template"]
+    applied = ok("Familize", {"lineage_id": lineage, "resident_ids": [resident(lineage, "Member")]})
+    before = graph(lineage)
+    block = next(
+        b
+        for b in before["function_blocks"]
+        if b.get("duty", {}).get("parameters", {}).get("family_task") == "route"
+    )
+    (entry,) = role["body"]["duties"]
+    old_id = template_id("family_duty_route")
+    old = {
+        **entry,
+        "template_id": old_id,
+        "kind": "structure",
+        "category": "apply",
+        "description": "",
+        "targets": ["resident"],
+        "builtin_key": "family_duty_route",
+    }
+    old.pop("key")
+    source = {k: deepcopy(role[k]) for k in (*store.CONTENT, "template_id", "builtin_key")}
+    source["body"]["duties"] = [old_id]
+    # Install a reference-form role and a duty with a local guide edit.
+    with store.database().transaction("templates") as connection:
+        rows = {r["template_id"]: r for r in store.read_rows(connection, "templates")}
+        for row in (source, old):
+            digest = store.content_hash(row)
+            rows[row["template_id"]] = {
+                **rows.get(row["template_id"], rows[role["template_id"]]),
+                **row,
+                "builtin_source": digest,
+            }
+            connection.execute(
+                "INSERT INTO builtin_template_sources VALUES (%s,%s,%s,%s) ON CONFLICT (builtin_key) "
+                "DO UPDATE SET declaration=excluded.declaration,content_hash=excluded.content_hash",
+                (row["builtin_key"], row["template_id"], Jsonb(row), digest),
+            )
+        rows[old_id]["body"] = deepcopy(old["body"])
+        rows[old_id]["body"]["duty"]["memory"]["prompt"] = "用户修改过的指南"
+        store._write(connection, rows.values())
+    old_params = {**block["duty"]["parameters"], "source": {"template_id": old_id, "version": 1}}
+    with portal_database(schema="lineage").transaction() as connection:
+        connection.execute(
+            "UPDATE function_blocks SET template_id=%s WHERE function_block_id=%s", (old_id, block["id"])
+        )
+        connection.execute(
+            "UPDATE function_block_duties SET parameters=%s WHERE function_block_id=%s",
+            (Jsonb(old_params), block["id"]),
+        )
+    report = {}
+    store.install_builtins(builtins.definitions(), migration_report=report)
+    assert report == {
+        "templates": [role["template_id"]],
+        "store_items": [],
+        "removed": [old_id],
+        "installed_sources": 1,
+    }
+    installed = store.get(role["template_id"])
+    assert installed["body"]["duties"][0]["body"]["duty"]["memory"]["prompt"] == "用户修改过的指南"
+    after = graph(lineage)
+    assert after["program"] == before["program"]
+    assert [b["id"] for b in after["function_blocks"]] == [b["id"] for b in before["function_blocks"]]
+    assert applied["function_block_id"] in {b["id"] for b in after["function_blocks"]}
+    actual = next(b for b in after["function_blocks"] if b["id"] == block["id"])
+    assert actual["duty"]["memory"] == block["duty"]["memory"]
+    assert actual["duty"]["parameters"]["source"] == {
+        "template_id": role["template_id"],
+        "duty_key": "route",
+        "version": installed["version"],
+    }
+    store.install_builtins(builtins.definitions(), migration_report=report)
+    assert report == {"templates": [], "store_items": [], "removed": [], "installed_sources": 0}
+    assert store.get(role["template_id"])["version"] == installed["version"]
+
+
+def test_review_effect_draft_inside_role(lineage):
+    router = next(t for t in ok("ListTemplates")["templates"] if t.get("builtin_key") == "family_role_router")
+    body = deepcopy(router["body"])
+    effect = next(c for c in body["duties"][0]["body"]["components"] if c["kind"] == "effect")
+    effect["config"]["script_draft"] = {"description": "返回候选结果", "script": 'output result="reviewed"'}
+    template = ok(
+        "CreateTemplate",
+        {"template": {"kind": "role", "title": "候选角色", "body": body, "parameters": router["parameters"]}},
+    )["template"]
+
+    def nested_effect(record):
+        return next(c for c in record["body"]["duties"][0]["body"]["components"] if c["key"] == effect["key"])
+
+    assert run("PublishTemplate", {"template_id": template["template_id"]}).error
+    confirmed = ok(
+        "ConfirmTemplateScript",
+        {
+            "template_id": template["template_id"],
+            "effect_id": f"route/{effect['key']}",
+            "draft_hash": nested_effect(template)["config"]["script_draft"]["hash"],
+        },
+        version=template["version"],
+    )["template"]
+    assert nested_effect(confirmed)["config"]["script"] == 'output result="reviewed"'
+    assert "script_draft" not in nested_effect(confirmed)["config"]

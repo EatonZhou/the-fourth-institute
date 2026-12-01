@@ -15,7 +15,15 @@ from tests.support.family_activity_review_test_support import team, configured_f
 
 
 def template():
-    return next(t for t in ok('ListTemplates', {})['templates'] if t.get('builtin_key') == 'family_review')
+    rows = ok('ListTemplates')['templates']
+    role = next(t for t in rows if t.get('builtin_key') == 'family_role_steward')
+    source = {'template_id':role['template_id'],'version':role['version'],'duty_key':'review'}
+    existing = next((t for t in rows if t['body'].get('source_duty') == source), None)
+    if existing:
+        return existing
+    entry = next(e for e in role['body']['duties'] if e['key'] == 'review')
+    return ok('CreateTemplate', {'template':{'kind':'structure','title':entry['title'],'targets':['resident'],
+              'parameters':entry['parameters'], 'body':{**entry['body'], 'source_duty':source}}})['template']
 
 
 def install(lid, steward, tid=None, *, preview=False, **options):

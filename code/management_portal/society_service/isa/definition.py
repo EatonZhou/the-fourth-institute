@@ -128,6 +128,13 @@ def _lineage_for_object(object_id: str, lineage_id: str = "") -> str:
 # -- candidate fork ----------------------------------------------------------------
 
 
+def generate_seed_candidates(inv: Invocation) -> dict[str, Any]:
+    from ..seed_exploration import generate
+    outcome = generate(inv.argument('lineage_id'), inv.argument('seed_id'), inv.argument('preset'),
+                    inv.argument('count'), inv.argument('task'), inv.caller)
+    return {key: outcome[key] for key in ('created','delivered','summary')}
+
+
 def create_candidate_fork(inv: Invocation) -> dict[str, Any]:
     seed_id = inv.argument("seed_id")
     result = lineage_branches().set_candidate_fork(
@@ -444,6 +451,7 @@ HANDLERS = {
     "UpdateLineageLayout": update_lineage_layout,
     "DeleteLineage": delete_lineage,
     "ListComponentTypes": list_component_types,
+    "GenerateSeedCandidates": generate_seed_candidates,
     "CreateCandidateFork": create_candidate_fork,
     "DeleteCandidateFork": delete_candidate_fork,
     "CreateWorkspaceHandoff": create_workspace_handoff,

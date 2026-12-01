@@ -31,19 +31,28 @@ fs.mkdirSync(folder,{recursive:true});
     await screenshot('blank-draft');
     const resolve=key=>page.evaluate(key=>catalog.find(row=>row.builtin_key===key).template_id,key);
     const open=async key=>page.evaluate(id=>workshop.openTemplate(id),await resolve(key));
-    const library=root.locator('[data-workshop-library]');
-    const dutyIds=await page.evaluate(()=>catalog.filter(row=>row.builtin_key && row.body?.organization?.task).map(row=>row.template_id));
-    const sortedTiles=await library.locator('[data-toolbox-group="duties"] [data-template-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.templateId));
-    assert.deepEqual(sortedTiles.slice(0,dutyIds.length).sort(),dutyIds.sort());
-    const routeCard=library.locator(`[data-template-id="${await resolve('family_duty_route')}"]`);
-    assert.equal(await routeCard.getAttribute('data-portal-tooltip'),'路由');
-    for(const task of ['recruit','route_review','info_forward']){
-      const id=await resolve('family_duty_'+task);
-      const preview=library.locator(`[data-template-id="${id}"] .templateThumbnail`);
-      await preview.locator('.templateThumbnailWire').first().waitFor({state:'attached'});
-      assert.ok(await preview.locator('.templateThumbnailNode circle').count());
-      if(task!=='info_forward')assert.ok(await preview.locator('.templateThumbnailNode rect').count());
+    await open('family_role_steward');
+    const info = root.locator('[data-workshop-info]');
+    const dialog = root.locator('.workshopInfoOverlay');
+    const duties = dialog.locator('li[data-duty]');
+    const keys = () => duties.evaluateAll(items => items.map(item => item.dataset.duty));
+    await info.click();
+    const initial = await keys();
+    assert.equal(initial.length, 8);
+    for (const action of ['down','remove']) {
+      await duties.first().locator(`[data-duty-action="${action}"]`).click();
+      const expected = action === 'down' ? [initial[1], initial[0], ...initial.slice(2)] : initial.slice(1);
+      assert.deepEqual(await keys(), expected);
+      await dialog.locator('[data-close-template-info]').click();
+      const undo = root.locator('[data-workshop-history="undo"]');
+      await undo.click();
+      await info.click();
+      assert.deepEqual(await keys(), initial);
     }
+    await dialog.locator('[data-close-template-info]').click();
+
+    const library=root.locator('[data-workshop-library]');
+    assert.equal(await page.evaluate(()=>catalog.filter(row=>row.builtin_key?.startsWith('family_duty_')).length),0);
     const router=await resolve('family_role_router');
     const tile=root.locator(`[data-workshop-library] [data-template-id="${router}"]`);
     await tile.locator('.templateThumbnailNode').first().waitFor({state:'attached'});
@@ -62,8 +71,8 @@ fs.mkdirSync(folder,{recursive:true});
       result[key]={path:await pathText.innerText(),titles};
       if(key === 'organization-summary_registration'){
         const duty = await page.evaluate(() => catalog.find(
-          row => row.builtin_key === 'family_duty_summary_registration'
-        ).body);
+          row => row.builtin_key === 'family'
+        ).body.duties.find(d=>d.key==='summary_registration').body);
         assert.equal(await pathText.innerText(), 'Family › 摘要登记提醒');
         assert.deepEqual(titles, duty.components.map(component => component.key));
       } else assert.ok(titles.length, key);
@@ -108,21 +117,13 @@ fs.mkdirSync(folder,{recursive:true});
     }
     assert.ok(await root.locator('.hatgEdge[data-source-id="route_relay"][data-target-id="member_resident"]').count());
     await root.locator('[data-duty-edit]').click();
-    await page.waitForFunction(()=>workshop.template().body.organization?.task==='route');
-    assert.equal(await root.locator('[data-replace-duty]').isVisible(),true);
-    await root.locator('[data-replace-duty]').click();
-    await page.waitForFunction(()=>workshop.template().kind==='role' && !workshop.template().builtin_key);
-    const replacement=await page.evaluate(async()=>({
-      role:workshop.template().template_id,
-      ref:workshop.template().body.duties[0],
-      source:(await execute('GetTemplate',{template_id:catalog.find(row=>row.builtin_key==='family_role_router').template_id})).template.body.duties[0],
-    }));
-    assert.notEqual(replacement.role,router);
-    assert.notEqual(replacement.ref,replacement.source);
+    await page.waitForFunction(async()=> (await execute('ListTemplates')).templates.some(t=>t.body.source_duty?.duty_key==='route'));
+    await page.waitForFunction(()=>!document.querySelector('[data-workshop-new]').disabled);
+    assert.equal(await page.evaluate(()=>workshop.template().template_id),router);
     await open('family_role_steward');
     const holder=root.locator('.hatgNode[data-node-id="steward_resident"]');
     await holder.hover();
-    const list=root.locator('.templateDutySummary:visible');
+    const list=page.locator('.templateDutySummary:visible');
     await list.locator('[data-summary-duty="queue"]').waitFor();
     await screenshot('steward-resident-duties');
     await list.locator('[data-summary-duty="queue"]').click();
@@ -148,16 +149,8 @@ fs.mkdirSync(folder,{recursive:true});
     await root.locator('.hatgNode[data-node-id="router_resident"]').hover();
     await root.locator('.templateDutySummary:visible [data-summary-duty="route"]').click();
     await root.locator('[data-duty-edit]').click();
-    await page.waitForFunction(()=>workshop.template().body.organization?.task==='route');
-    await root.locator('[data-replace-duty]').click();
-    await page.waitForFunction(id=>workshop.template().kind==='familize'&&workshop.template().template_id!==id,familyId);
-    const familyChain=await page.evaluate(async()=>{
-      const role=workshop.template().body.role_templates.router;
-      const ref=(await execute('GetTemplate',{template_id:role})).template.body.duties[0];
-      return {role,ref};
-    });
-    assert.notEqual(familyChain.role,router);
-    assert.notEqual(familyChain.ref,replacement.source);
+    await page.waitForFunction(async()=> (await execute('ListTemplates')).templates.filter(t=>t.body.source_duty?.duty_key==='route').length===2);
+    assert.equal(await page.evaluate(()=>workshop.template().template_id),familyId);
     fs.writeFileSync(path.join(folder,'paths.json'),JSON.stringify(result,null,2));
   }catch(error){
     await page.screenshot({path:path.join(folder,'failure.png')}).catch(()=>{});

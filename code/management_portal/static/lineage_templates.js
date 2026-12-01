@@ -81,7 +81,7 @@ export const LineageTemplates = (() => {
 
   // Builtins keep the pigeons the Function Block shelf gave them; any other template
   // or block takes one from its ID, so every copy of a template looks the same.
-  const PIGEONS = Object.freeze({ agent_loop: 0, expand_ideas: 2, revision_return: 3, family: 4, expand_plans: 34, progress_check: 35, fixed_reminder: 37, scheduled_work: 38 });
+  const PIGEONS = Object.freeze({ agent_loop: 0, revision_return: 3, family: 4, progress_check: 35, fixed_reminder: 37, scheduled_work: 38 });
 
   function pigeonPosition({ builtin_key: key = '', id = '' } = {}) {
     let index = PIGEONS[key];

@@ -549,6 +549,9 @@
     "CreateContextReset": {
       "a": "@admin"
     },
+    "GenerateSeedCandidates": {
+      "a": "@contributor"
+    },
     "CreateCandidateFork": {
       "a": "@contributor"
     },

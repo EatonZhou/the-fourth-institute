@@ -76,7 +76,27 @@ export const PortalHatgProgramInspectorSaving = (() => {
       return operations;
     }
 
-    // Set, replace or remove a Seed's candidate fork (CreateCandidateFork / DeleteCandidateFork).
+    async function generateCandidates(seedId, controls) {
+      const preset = controls.querySelector('[data-seed-preset]').value;
+      const task = controls.querySelector('[data-seed-task]').value.trim();
+      const count = controls.querySelector('[data-seed-count]').valueAsNumber;
+      if (!task || !Number.isInteger(count) || count < 1 || count > 12) {
+        toast('请填写任务说明，候选数量为 1–12', 'error');
+        return;
+      }
+      const button = controls.querySelector('[data-generate-candidates]');
+      button.disabled = true;
+      try {
+        const result = await executeHatgInstruction('GenerateSeedCandidates', {seed_id:seedId, preset, task, count});
+        if (result.lineage && state.lineage?.lineage_id === result.lineage.lineage_id) commitLineage(result.lineage);
+        toast('已派出探索者生成候选', 'success');
+      } catch (error) {
+        toast(error.message, 'error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
     async function setSeedCandidateFork(seedId, sourceResidentId) {
       if (!state.lineage) return;
       const seed = seedById(seedId);
@@ -482,7 +502,7 @@ export const PortalHatgProgramInspectorSaving = (() => {
 
     return {
       deleteProgramComponent, deleteProgramWire, saveProgramComponentFromInspector, saveProgramWireFromInspector,
-      setSeedCandidateFork,
+      generateCandidates, setSeedCandidateFork,
     };
   }
 

@@ -202,7 +202,7 @@ export const PortalHatgProgramInspector = (() => {
 
     const {
       deleteProgramComponent, deleteProgramWire, saveProgramComponentFromInspector, saveProgramWireFromInspector,
-      setSeedCandidateFork,
+      generateCandidates, setSeedCandidateFork,
     } = PortalHatgProgramInspectorSaving.createSaving({
       applyProgramMutation, canonicalProgramEndpointId, canonicalProgramResidentId, clone, commitLineage,
       definitionRevisions, displayProgramWireById, executeHatgInstruction, isPacketOperatorComponent, nodeById,
@@ -225,12 +225,12 @@ export const PortalHatgProgramInspector = (() => {
       programTriggerPathObservationHtml, programWireTargetHint, programWireTargetLabel, programWireTargetOptions,
       programWireTargetPlaceholder, publishLocation, refreshFunctionBlockMenu, renderControls,
       renderEffectDiagnostics, renderGraph, resetProgramEventSource, saveProgramComponentFromInspector,
-      saveProgramWireFromInspector, setSeedCandidateFork, societyService, state, syncManualProgramEventInspectorBusy,
+      saveProgramWireFromInspector, generateCandidates, setSeedCandidateFork, societyService, state, syncManualProgramEventInspectorBusy,
       syncProgramComponentSwitch, syncProgramLeaderGuidance, toast, toggleProgramComponent,
     });
 
     return Object.freeze({
-      renderProgramInspector, effectScriptLabel, setSeedCandidateFork,
+      renderProgramInspector, effectScriptLabel, generateCandidates, setSeedCandidateFork,
       saveProgramComponentFromInspector, emitManualProgramEvent, resetProgramEventSource,
     });
   }

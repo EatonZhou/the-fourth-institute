@@ -100,6 +100,7 @@ module.exports = async function checkWorkshopDirtyState(page) {
     await page.evaluate(()=>dirtyWorkshop.openTemplate(parameterRecipe));
     await waitForPreview(); await assertClean();
     await root.locator('[data-workshop-info]').click();
+    await root.getByText('编辑参数', {exact:true}).click();
     const parameter=root.locator('[data-parameter-field="default"]');
     await parameter.fill('5'); assert.equal(await page.evaluate(()=>dirtyWorkshop.dirty()),true);
     await parameter.fill('4'); await assertClean();

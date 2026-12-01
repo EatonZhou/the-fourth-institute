@@ -4,7 +4,7 @@ import re
 from string import Template
 
 from ..family.definition import FAMILY_ROUTER_SCRIPT, FAMILY_ROUTE_RELAY_SCRIPT
-from .registry import TemplateError, template_id
+from .registry import TemplateError
 
 ORDER = {
     'router': ('route',),
@@ -44,29 +44,25 @@ CONTEXT_KEYS = {*RESIDENTS,'members','family_id','lineage_id','family_title','go
                 'human_familizer_id','review_interval_seconds','route_threshold','recovery_members'}
 
 
-def builtin_key(task):
-    # Reuse the independently installed review's stable resource.
-    return 'family_review' if task == 'review' else 'family_duty_' + task
+def normalize_duties(entries, holder):
+    """Validate each declaration with the standalone structure template contract."""
+    from .kinds import normalize
 
-
-def references(holder):
-    return [template_id(builtin_key(task)) for task in ORDER[holder]]
-
-
-def resolve_organization(refs):
-    from .persistence import get_persisted
-    result, seen = [], set()
-    for identity in refs:
-        try:
-            item=get_persisted(identity)
-        except KeyError as error:
-            raise TemplateError('引用的组织职责模板不存在：'+identity) from error
-        metadata=item['body'].get('organization',{})
-        if item['kind']!='structure' or metadata.get('holder')!='organization' or metadata['task'] in seen:
-            raise TemplateError('组织职责引用必须指向不同的组织职责模板')
-        seen.add(metadata['task'])
-        result.append(item)
-    return result
+    if not isinstance(entries, list):
+        raise TemplateError('职责须为有序列表')
+    seen = set()
+    normalized = []
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry) != {'key', 'title', 'parameters', 'body'}:
+            raise TemplateError('职责需要 key、标题、参数与结构正文')
+        template = normalize({**entry, 'kind': 'structure', 'targets': ['resident']})
+        owner = template['body'].get('organization', {})
+        key = owner.get('task')
+        if not key or key != entry['key'] or key in seen or owner.get('holder') != holder:
+            raise TemplateError('职责 key 必须唯一并与持有者和工作场景一致')
+        seen.add(key)
+        normalized.append({field:template[field] for field in entry})
+    return normalized
 
 
 def task_owner(key):
@@ -130,25 +126,21 @@ def _body(holder, task, description, guide, prompt):
                                for effect,receiver,label in HANDOFFS]} if task=='route' else {})}}
 
 
-def definitions():
+def definitions(holder):
     from ..family.tasks import TASKS
     from .role_recipes import DUTY_TITLES
 
-    for holder, order in ORDER.items():
-        for task in order:
-            if task in TASKS:
-                title = DUTY_TITLES[task]
-                _, _, _, guide, objective = TASKS[task]
-                prompt = objective + '\n${facts}\n指南：${guide_path}（${guide_version}）'
-            else:
-                title, guide, prompt = ORGANIZATION_TITLES[task], '', ''
-            key = builtin_key(task)
-            draft=_body(holder,task,title,guide,prompt)
-            specs=[{'name':name,'type':kind,'default':default,'description':label}
-                   for name,kind,default,label in PARAMETERS.get(task,())]
-            yield {'template_id':template_id(key), 'builtin_key':key, 'kind':'structure','category':'structure',
-                   'title':DUTY_NAMES[task],'description':title,
-                   'targets':['resident'],'parameters':specs,'body':draft}
+    for task in ORDER[holder]:
+        if task in TASKS:
+            title = DUTY_TITLES[task]
+            _, _, _, guide, objective = TASKS[task]
+            prompt = objective + '\n${facts}\n指南：${guide_path}（${guide_version}）'
+        else:
+            title, guide, prompt = ORGANIZATION_TITLES[task], '', ''
+        draft=_body(holder,task,title,guide,prompt)
+        specs=[{'name':name,'type':kind,'default':default,'description':label}
+               for name,kind,default,label in PARAMETERS.get(task,())]
+        yield {'key':task, 'title':DUTY_NAMES[task], 'parameters':specs, 'body':draft}
 
 
 def family_choices(recipe, roles, organization):

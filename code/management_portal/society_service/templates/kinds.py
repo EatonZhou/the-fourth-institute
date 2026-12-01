@@ -24,9 +24,9 @@ def _load() -> None:
     global _loaded
     if _loaded:
         return
-    from . import explore, familize, prompt, role, script, structure
+    from . import familize, prompt, role, structure
 
-    for module in (prompt, structure, script, explore, familize, role):
+    for module in (prompt, structure, familize, role):
         register(module.KIND)
     _loaded = True
 
@@ -101,5 +101,9 @@ def normalize(raw: dict) -> dict:
     if kind.key == 'structure' and 'organization' in template['body']:
         from .family_duty_sources import CONTEXT_KEYS
         organization_keys = CONTEXT_KEYS
-    values.validate_references(template["body"], template["parameters"], roles, organization_keys)
+    reference_body = template["body"]
+    if kind.key in {"role", "familize"}:
+        # Each embedded structure already validated its own parameter and binding scope.
+        reference_body = {key:value for key,value in reference_body.items() if key != "duties"}
+    values.validate_references(reference_body, template["parameters"], roles, organization_keys)
     return template

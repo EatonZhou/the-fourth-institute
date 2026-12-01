@@ -1,4 +1,4 @@
-"""Organization-relative duties use shared template references and store snapshots.
+"""Organization-relative duties are embedded in independently versioned role and store snapshots.
 
 :module: lineage.family
 """
@@ -20,76 +20,34 @@ def payload(row):
     return {key:deepcopy(row[key]) for key in store.CONTENT}
 
 
-def test_ordered_references_and_atomic_store_bundle(lineage, users):
-    templates=catalog()
-    by_id={row['template_id']:row for row in templates.values()}
+def pin(role, key, actor):
+    item = next(d for d in role['body']['duties'] if d['key'] == key)
+    body = {**item['body'], 'source_duty':{'template_id':role['template_id'], 'duty_key':key, 'version':role['version']}}
+    return ok('CreateTemplate', {'template':{'kind':'structure','targets':['resident'],'title':item['title'],
+                                             'parameters':item['parameters'], 'body':body}}, actor=actor)['template']
+
+
+def test_ordered_embedded_duties_and_independent_marketplace_snapshots(lineage, users):
+    templates = catalog()
+    assert not any(key.startswith('family_duty_') or key == 'family_review' for key in templates)
     for holder in ('router','steward'):
-        role=templates['family_role_'+holder]
-        assert tuple(by_id[ref]['body']['organization']['task'] for ref in role['body']['duties'])==ORDER[holder]
-    assert templates['family_review']['kind']=='structure'
-    assert not any(row['kind']=='family_duty' for row in templates.values())
+        assert tuple(d['key'] for d in templates['family_role_'+holder]['body']['duties']) == ORDER[holder]
 
-    author,reader='store-author','store-reader'
-    duty=payload(templates['family_duty_route'])
-    duty['title']='独立路由职责'
-    copy=ok('CreateTemplate',{'template':duty},actor=author)['template']
-    own=ok('PublishTemplate',{'template_id':copy['template_id'],'release_note':'职责'},actor=author)['item']
-    standalone=ok('InstallStoreTemplate',{'store_id':own['store_id']},actor=reader)['template']
-    assert standalone['body']==copy['body']
-    assert standalone['template_id']!=copy['template_id']
-
-    role=payload(templates['family_role_router'])
-    role['title']='带职责的 Router'
-    role['body']['duties']=[copy['template_id']]
-    role=ok('CreateTemplate',{'template':role},actor=author)['template']
-    published=ok('PublishTemplate',{'template_id':role['template_id'],'release_note':'角色'},actor=author)['item']
-    duty['body']['duty']['description']='发布后修改'
-    ok('UpdateTemplate',{'template_id':copy['template_id'],'template':duty},actor=author)
-    installed=ok('InstallStoreTemplate',{'store_id':published['store_id']},actor=reader)['template']
-    ref,=installed['body']['duties']
-    assert ref==standalone['template_id']
-    child=ok('GetTemplate',{'template_id':ref},actor=reader)['template']
-    assert child['created_by']==reader
-    assert child['body']==copy['body']
-    installed_again=ok('InstallStoreTemplate',{'store_id':published['store_id']},actor=reader)['template']
-    assert installed_again['body']['duties']==[ref]
-    bundled=ok('InstallStoreTemplate',{'store_id':published['store_id']},actor='store-admin')['template']
-    bundled_ref,=bundled['body']['duties']
-    assert bundled_ref not in {ref,copy['template_id']}
-    assert ok('GetTemplate',{'template_id':bundled_ref},actor='store-admin')['template']['body']==copy['body']
-    from_bundle=ok('InstallStoreTemplate',{'store_id':own['store_id']},actor='store-admin')['template']
-    assert from_bundle['template_id']==bundled_ref
-
-
-def test_shared_marketplace_duties_keep_their_exact_version_across_role_installs(lineage, users):
-    templates=catalog()
     author, reader = 'store-author', 'store-reader'
-    duty = payload(templates['family_duty_route'])
-    source = ok('CreateTemplate',{'template':duty},actor=author)['template']
-    duty_id = source['template_id']
-    item_id = ok('PublishTemplate',{'template_id':duty_id},actor=author)['item']['store_id']
-    role = payload(templates['family_role_router'])
-    role['body']['duties'] = [duty_id]
-    role_items = []
-    for title in ('路由角色甲', '路由角色乙'):
-        role['title'] = title
-        first = ok('CreateTemplate',{'template':role},actor=author)['template']
-        role_items.append(ok('PublishTemplate',{'template_id':first['template_id']},actor=author)['item']['store_id'])
-
-    duty['title'] = '新版路由职责'
-    ok('UpdateTemplate',{'template_id':duty_id,'template':duty},actor=author)
-    current = ok('PublishTemplate',{'template_id':duty_id},actor=author)['item']
-    direct = ok('InstallStoreTemplate',{'store_id':item_id},actor=reader)['template']
-    first, second = (ok('InstallStoreTemplate',{'store_id':item},actor=reader)['template'] for item in role_items)
-    older, = first['body']['duties']
-    assert second['body']['duties']==[older]
-    assert older!=direct['template_id']
-    historical = ok('GetTemplate',{'template_id':older},actor=reader)['template']
-    assert historical['store_status']['store_id']==item_id
-    assert historical['store_status']['installed_version']<current['version']
-    latest = ok('GetTemplateStoreItem',{'store_id':item_id},actor=reader)['item']
-    assert latest['installed_template_id']==direct['template_id']
-    assert ok('InstallStoreTemplate',{'store_id':item_id},actor=reader)['template']['template_id']==direct['template_id']
+    role = ok('CreateTemplate', {'template':payload(templates['family_role_router'])}, actor=author)['template']
+    role_item = ok('PublishTemplate', {'template_id':role['template_id']}, actor=author)['item']
+    pinned = pin(role, 'route', author)
+    edit = deepcopy(pinned['body'])
+    edit['duty']['description'] = '独立修改'
+    ok('UpdateTemplate', {'template_id':pinned['template_id'], 'template':{'body':edit}}, actor=author)
+    pin_item = ok('PublishTemplate', {'template_id':pinned['template_id']}, actor=author)['item']
+    installed_role = ok('InstallStoreTemplate', {'store_id':role_item['store_id']}, actor=reader)['template']
+    assert installed_role['body'] == role['body']
+    again = ok('InstallStoreTemplate', {'store_id':role_item['store_id']}, actor=reader)['template']
+    assert again['template_id'] == installed_role['template_id']
+    installed_pin = ok('InstallStoreTemplate', {'store_id':pin_item['store_id']}, actor=reader)['template']
+    assert installed_pin['body'] == edit
+    assert installed_pin['created_by'] == reader
 
 
 def test_message_handoff_projection_follows_the_effect_invocation_binding(lineage):
@@ -120,8 +78,7 @@ def test_apply_review_and_reject_missing_handoff_before_creating_lineage_objects
     member=resident(lineage,'Member')
     recipe=payload(templates['family'])
     steward=payload(templates['family_role_steward'])
-    recruit=templates['family_duty_recruit']['template_id']
-    steward['body']['duties'].remove(recruit)
+    steward['body']['duties'] = [d for d in steward['body']['duties'] if d['key'] != 'recruit']
     incomplete=ok('CreateTemplate',{'template':steward})['template']
     recipe['body']['role_templates']['steward']=incomplete['template_id']
     failed=run('GetTemplateCreatePreview',{'template':recipe})
@@ -131,8 +88,11 @@ def test_apply_review_and_reject_missing_handoff_before_creating_lineage_objects
     parent=next(block for block in body['function_blocks'] if block['id']==family['function_block_id'])
     installed=next(duty for role in family_roles.role_blocks(body,parent) for duty in family_roles.duties(body,role)
                    if duty['duty']['parameters']['family_task']=='review')
-    review=templates['family_review']['template_id']
-    assert installed['template_id']==review
+    from tests.support.isa_test_support import ACTOR
+    role = templates['family_role_steward']
+    assert installed['template_id'] == role['template_id']
+    assert installed['duty']['parameters']['source']['duty_key'] == 'review'
+    review = pin(role, 'review', ACTOR)['template_id']
     args={'lineage_id':lineage,'template_id':review,'target':{'kind':'resident','resident_ids':[family['steward_resident_id']]}}
     assert run('GetTemplateApplyPreview',args).error
     ok('DeleteFunctionBlock',{'lineage_id':lineage,'function_block_id':installed['id']})

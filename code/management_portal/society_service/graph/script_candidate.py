@@ -122,8 +122,21 @@ def reconcile(items, previous, actor, *, key='id', reviewed_effect_id=None):
                 config[field] = deepcopy(old.get(field, '' if field == 'script' else []))
 
 
+def template_effects(template):
+    body = (template or {}).get('body', {})
+    for item in body.get('components', []):
+        yield item['key'], item
+    if (template or {}).get('kind') in {'role', 'familize'}:
+        for duty in body.get('duties', []):
+            if not isinstance(duty, dict) or not isinstance(duty.get('body'), dict) or not isinstance(duty.get('key'), str):
+                raise ValueError('职责需要 key 和结构正文')
+            for item in duty['body'].get('components', []):
+                yield f"{duty['key']}/{item['key']}", item
+
+
 def template_items(template):
-    return (template or {}).get('body', {}).get('components', [])
+    # reconcile mutates config in place; the key used for comparison is scoped.
+    return [{**item, 'key': key} for key, item in template_effects(template)]
 
 
 def require_publishable(template):

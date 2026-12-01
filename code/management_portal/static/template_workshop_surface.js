@@ -1,3 +1,4 @@
+import PortalWorkbench from "/static/portal_workbench.mjs";
 import { PortalHatgPanelBindings } from "/static/hatg_panel_bindings.js";
 
 export const TemplateWorkshopSurface = (() => {
@@ -6,21 +7,17 @@ export const TemplateWorkshopSurface = (() => {
     if (!library) return () => {};
     const shelf = library.querySelector('[data-workshop-library-items]');
     const separator = document.createElement('div');
-    separator.className = 'workshopLibrarySeparator';
-    separator.tabIndex = 0;
-    separator.setAttribute('role', 'separator');
+    separator.className = 'portalWorkbenchSplitHandle workshopLibrarySeparator';
+    separator.dataset.orientation = 'horizontal';
     separator.setAttribute('aria-label', window.PortalI18n.t('模板栏宽度'));
-    separator.setAttribute('aria-orientation', 'vertical');
     separator.setAttribute('aria-controls', shelf.id);
     library.after(separator);
 
     const identity = window.PortalIdentity?.username?.() || '';
-    const key = window.PortalState.storage.key('portal.workshop.library-width.' + JSON.stringify([identity, shelf.id]));
-    let preferred = null, drag = null;
-    try {
-      const stored = Number(localStorage.getItem(key));
-      if (Number.isFinite(stored) && stored > 0) preferred = stored;
-    } catch {}
+    const storage = window.PortalState.storage;
+    const key = 'portal.workshop.library-width.' + JSON.stringify([identity, shelf.id]);
+    const stored = Number(storage.readText(key));
+    let preferred = Number.isFinite(stored) && stored > 0 ? stored : null;
     const min = 84;
     const max = () => Math.max(min, Math.min(480, Math.floor(root.clientWidth / 2)));
     const clamp = value => Math.min(max(), Math.max(min, Math.round(value)));
@@ -33,39 +30,28 @@ export const TemplateWorkshopSurface = (() => {
       separator.setAttribute('aria-valuenow', width);
     }
     function save() {
-      try {
-        if (preferred === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, String(preferred));
-      } catch {}
+      if (preferred === null) storage.remove(key);
+      else storage.writeText(key, preferred);
     }
-    separator.addEventListener('keydown', event => {
-      if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
-      event.preventDefault();
-      preferred = clamp(current() + (event.key === 'ArrowRight' ? 16 : -16));
-      apply(); save();
-    }, {signal});
-    separator.addEventListener('dblclick', () => { preferred = null; apply(); save(); }, {signal});
-    separator.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || drag) return;
-      event.preventDefault();
-      separator.focus({preventScroll:true});
-      drag = {id:event.pointerId, start:event.clientX, width:current(), previous:preferred};
-      separator.setPointerCapture(event.pointerId);
-    }, {signal});
-    separator.addEventListener('pointermove', event => {
-      if (event.pointerId !== drag?.id || event.clientX === drag.start && preferred === drag.previous) return;
-      preferred = clamp(drag.width + event.clientX - drag.start);
-      apply();
-    }, {signal});
-    separator.addEventListener('pointerup', event => {
-      if (event.pointerId !== drag?.id) return;
-      drag = null; save();
-    }, {signal});
-    separator.addEventListener('lostpointercapture', event => {
-      if (event.pointerId !== drag?.id) return;
-      preferred = drag.previous; drag = null; apply();
-    }, {signal});
-    signal.addEventListener('abort', () => separator.remove(), {once:true});
+    const unbind = PortalWorkbench.layout.bindSplitter({
+      handle: separator, axis: 'x', min, max, keyboardStep: 16, keyboardShiftMultiplier: 1,
+      bodyClass: '', focusOnDrag:true, readSize: current, readContext: () => preferred,
+      disabled: event => event?.key === 'Home' || event?.key === 'End',
+      applySize(width) {
+        if (width !== current()) preferred = clamp(width);
+        apply();
+      },
+      onDone(_size, {event, start}) {
+        if (event.type === 'lostpointercapture' || event.type === 'pointercancel') {
+          preferred = start.context;
+          apply();
+        } else {
+          save();
+        }
+      },
+      reset() { preferred = null; apply(); save(); },
+    });
+    signal.addEventListener('abort', () => { unbind(); separator.remove(); }, {once:true});
     apply();
     return apply;
   }

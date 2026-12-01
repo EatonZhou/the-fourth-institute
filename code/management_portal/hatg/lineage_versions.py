@@ -2,7 +2,7 @@
 
 DEFINITION_MUTATIONS = frozenset({
     "UpdateLineage", "DeleteLineage", "ApplyLineageChanges",
-    "CreateCandidateFork", "DeleteCandidateFork", "CreateWorkspaceHandoff", "UpdateWorkspaceHandoff",
+    "GenerateSeedCandidates", "CreateCandidateFork", "DeleteCandidateFork", "CreateWorkspaceHandoff", "UpdateWorkspaceHandoff",
     "DeleteWorkspaceHandoff", "CreateResident", "UpdateResident",
     "ForkResident", "PromoteSeed", "MoveLineageObjects",
     "Functionalize", "Unfunctionalize", "UpdateFunctionBlock", "DeleteFunctionBlock", "MoveDuties",

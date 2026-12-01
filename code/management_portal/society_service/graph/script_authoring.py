@@ -2,7 +2,7 @@
 
 from management_portal.hatg.contracts import InstructionError
 
-from .script_candidate import review_config, template_items
+from .script_candidate import review_config, template_effects
 
 
 def review(inv, *, decision, template=False):
@@ -15,8 +15,8 @@ def review(inv, *, decision, template=False):
         current = body.get('version' if template else 'revision')
         if str(current) != str(version):
             raise InstructionError('instruction.conflict', '资源已变化，请重新读取')
-        items = template_items(body) if template else body['program']['components']
-        item = next((item for item in items if item.get('key' if template else 'id') == effect_id and item.get('kind') == 'effect'), None)
+        entries = template_effects(body) if template else ((row['id'], row) for row in body['program']['components'])
+        item = next((row for key, row in entries if key == effect_id and row.get('kind') == 'effect'), None)
         if item is None:
             raise ValueError('Effect 不存在')
         item['config'] = review_config(item['config'], inv.caller, inv.argument('draft_hash'), decision)

@@ -268,6 +268,23 @@
       viewportWidth - margin,
       boundaryRect ? boundaryRect.right - margin : viewportWidth - margin,
     );
+    if (placement === "right-start") {
+      const {width, height} = panel.getBoundingClientRect();
+      let left = triggerRect.right + gap;
+      let top = triggerRect.top;
+      if (left + width > maxRight) {
+        left = triggerRect.left - width - gap;
+        if (left < minLeft) {
+          left = triggerRect.left;
+          top = viewportHeight - triggerRect.bottom >= triggerRect.top
+            ? triggerRect.bottom + gap : triggerRect.top - height - gap;
+        }
+      }
+      left = Math.max(minLeft, Math.min(left, maxRight - width));
+      top = Math.max(margin, Math.min(top, viewportHeight - height - margin));
+      Object.assign(panel.style, {position:"fixed", left:left+"px", top:top+"px", right:"auto", bottom:"auto"});
+      return {left, top};
+    }
     panel.style.maxWidth = `${Math.max(120, maxRight - minLeft)}px`;
     panel.style.maxHeight = `${Math.max(120, viewportHeight - margin * 2)}px`;
     let panelRect = panel.getBoundingClientRect();
@@ -408,6 +425,13 @@
       controller.close(event);
     };
 
+    // Native top-layer menus can also close through browser light-dismiss or
+    // a view change. Keep the shared overlay stack in sync in both directions.
+    const nativeToggle = () => {
+      if (opened && !panel.matches(":popover-open")) controller.close();
+    };
+    if (options.topLayer) panel.addEventListener("toggle", nativeToggle);
+
     const controller = {
       element: panel,
       anchor,
@@ -424,6 +448,7 @@
         opened = true;
         mountInPortal();
         panel.hidden = false;
+        if (options.topLayer) panel.showPopover();
         position();
         trigger.setAttribute("aria-expanded", "true");
         overlay.activate(context);
@@ -445,6 +470,7 @@
         opened = false;
         cancelAnimationFrame(raf);
         overlay.deactivate();
+        if (options.topLayer && panel.matches(":popover-open")) panel.hidePopover();
         panel.hidden = true;
         trigger.setAttribute("aria-expanded", "false");
         document.removeEventListener("pointerdown", handleOutside, true);
@@ -468,6 +494,7 @@
       reposition,
       destroy() {
         controller.close();
+        if (options.topLayer) panel.removeEventListener("toggle", nativeToggle);
         overlay.destroy();
       },
     };

@@ -60,19 +60,8 @@ def task_entries(body, block):
 
 
 def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role_key='', duty=False):
-    from .persistence import get_persisted
-
-    snapshots = (source or {}).get('body', {}).get('duty_snapshots', {})
-    template_titles = {}
-
     def name_duty(item):
-        identity = item.get('template_id')
-        if identity and identity not in template_titles:
-            try:
-                template_titles[identity] = (snapshots.get(identity) or get_persisted(identity))['title']
-            except KeyError:
-                template_titles[identity] = ''
-        item['short_title'] = template_titles.get(identity) or DUTY_NAMES.get(item['key'], item['title'])
+        item['short_title'] = item.get('short_title') or DUTY_NAMES.get(item['key'], item['title'])
 
     graph = projection['body']
     visible = {r['key'] for section in ('roles', 'components') for r in graph[section]}
@@ -126,7 +115,7 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
             task = params.get('family_task')
             item = {'key': task or scope['id'], 'title': scope['title'], 'members': members,
                     'memory': record.get('memory'), 'prompt': params.get('prompt', ''),
-                    'template_id': params.get('source',{}).get('template_id','')}
+                    'short_title': params.get('short_title'), 'source':params.get('source',{})}
             if task:
                 resident['duties'].append(item)
             elif record.get('memory'):
@@ -174,6 +163,10 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
             else:
                 runtime_owners.pop(key,None)
     for resident in residents.values():
+        role_block = next((s for s in scopes if s.get('role', {}).get('key') == resident['role_key']), None)
+        if role_block:
+            ordered = list(role_block['role'].get('duties', {}))
+            resident['duties'].sort(key=lambda d: ordered.index(d['key']) if d['key'] in ordered else len(ordered))
         for item in resident['duties']:
             name_duty(item)
             item['trigger'] = trigger_label(item['key'])
@@ -187,27 +180,16 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
     all_keys = visible | {w['key'] for w in graph['wires']}
     organization = None
     if not role_key and not duty:
-        organization_duties = [
-            {'key':'summary_registration','title':'成员做完一轮而没有登记工作摘要时，提醒该成员补登记',
-             'trigger':'成员完成业务输入','members':[]},
-
-        ]
         from ..family.roles import organization_duties as installed_organization_duties
-        installed={record['duty']['parameters']['family_task']:record for record in installed_organization_duties(body,parent)}
-        for item in organization_duties:
-            record=installed.get(item['key'])
-            if record:
-                item.update(title=record['title'],template_id=record['template_id'],
-                            members=[keys[e['id']] for e in record['elements'] if e['id'] in keys])
-            name_duty(item)
-            prefixes=('watch_member_done:',)
-            item['members'] = [k for k in all_keys if k in item['members'] or k.startswith(prefixes)]
-            for key in item['members']:
-                owners[key]='facade_resident'
-                for resident in residents.values():
-                    resident['members'] = [m for m in resident['members'] if m != key]
-                    for record in resident['duties']:
-                        record['members'] = [m for m in record['members'] if m != key]
+        organization_duties = []
+        for record in installed_organization_duties(body,parent):
+            params = record['duty']['parameters']
+            entry = {'key':params['family_task'], 'title':record['title'],
+                     'trigger':trigger_label(params['family_task']), 'source':params.get('source',{}),
+                     'short_title':params.get('short_title'),
+                     'members':[keys[e['id']] for e in record['elements'] if e['id'] in keys]}
+            name_duty(entry)
+            organization_duties.append(entry)
         organization={'title':'Family','duties':organization_duties,'members':[], 'roles':list(residents.values())}
     router = residents.get('router_resident')
     interactions = []

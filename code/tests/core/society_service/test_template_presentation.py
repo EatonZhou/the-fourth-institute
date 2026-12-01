@@ -8,10 +8,7 @@ from management_portal.society_service.templates import family_graph, builtins, 
 
 
 def _duty_sources(role):
-    return {
-        identity: ok('GetTemplate', {'template_id': identity})['template']
-        for identity in role['body']['duties']
-    }
+    return {entry['key']:entry for entry in role['body']['duties']}
 
 
 def test_role_menus_and_bindings_are_derived_from_the_source_without_runtime_ids(lineage):
@@ -24,9 +21,8 @@ def test_role_menus_and_bindings_are_derived_from_the_source_without_runtime_ids
         assert set(meta['residents'])=={source['body']['role_key']+'_resident'}
         owner=next(iter(meta['residents'].values()))
         duties = _duty_sources(source)
-        assert {d['template_id']: d['key'] for d in owner['duties']} == {
-            identity: item['body']['organization']['task'] for identity, item in duties.items()
-        }
+        assert [d['key'] for d in owner['duties']] == list(duties)
+        assert all(d['source']['template_id'] == source['template_id'] and d['source']['duty_key'] == d['key'] for d in owner['duties'])
         assert [m['prompt'] for m in owner['memories']]==[m['prompt'] for m in source['body']['memories']]
         assert owner['source']['template_id']==source['template_id']
         visible = {item['key'] for section in ('roles', 'components', 'wires') for item in view[section]}
@@ -83,27 +79,17 @@ def test_custom_duty_sentence_is_not_rewritten_by_builtin_refresh(lineage):
     from management_portal.society_service.templates import store
 
     router = ok('GetTemplate', {'template_id': builtins.template_id('family_role_router')})['template']
-    source = next(d for d in _duty_sources(router).values() if d['body']['organization']['task'] == 'route')
-    payload = {key: deepcopy(source[key]) for key in ('title', 'kind', 'body', 'parameters', 'targets')}
+    payload = {key:deepcopy(router[key]) for key in ('title','kind','body','parameters','targets')}
     edited = '自己的说明，保留我的表达'
-    payload['body']['duty']['description'] = edited
-    own = ok('CreateTemplate', {'template': payload})['template']
-    ok('UpdateTemplate', {'template_id': source['template_id'], 'template': payload})
+    payload['body']['duties'][0]['body']['duty']['description'] = edited
+    own = ok('CreateTemplate', {'template':payload})['template']
+    ok('UpdateTemplate', {'template_id':router['template_id'], 'template':payload})
     store.install_builtins(builtins.definitions())
-    listed = {t['template_id']: t for t in ok('ListTemplates')['templates']}
-    for identity in (own['template_id'], source['template_id']):
-        assert listed[identity]['body']['duty']['description'] == edited
-
-    def projected_title():
-        current = ok('GetTemplate', {'template_id': router['template_id']})['template']
-        owner = current['editor']['graph']['body']['presentation']['residents']['router_resident']
-        return next(d['title'] for d in owner['duties'] if d['key'] == 'route')
-
-    assert projected_title() == edited
-    body = deepcopy(router['body'])
-    body['duties'] = [own['template_id'] if x == source['template_id'] else x for x in body['duties']]
-    ok('UpdateTemplate', {'template_id': router['template_id'], 'template': {'body': body}})
-    assert projected_title() == edited
+    for identity in (own['template_id'], router['template_id']):
+        saved = ok('GetTemplate', {'template_id':identity})['template']
+        assert saved['body']['duties'][0]['body']['duty']['description'] == edited
+        owner = saved['editor']['graph']['body']['presentation']['residents']['router_resident']
+        assert owner['duties'][0]['title'] == edited
 
 
 def test_family_placement_uses_the_same_composed_graph_and_external_member_anchor(lineage,charters):
@@ -128,15 +114,14 @@ def test_family_placement_uses_the_same_composed_graph_and_external_member_ancho
 
 
 def test_duty_projection_keeps_primitives_and_explicit_external_bindings(lineage):
-    source=ok('GetTemplate',{'template_id':builtins.template_id('family_review')})['template']
-    body = source['body']
-    assert source['kind'] == 'structure'
+    steward = ok('GetTemplate',{'template_id':builtins.template_id('family_role_steward')})['template']
+    body = next(entry['body'] for entry in steward['body']['duties'] if entry['key'] == 'review')
     assert body['organization']['holder'] == 'steward'
     assert body['organization']['task'] == 'review'
     assert body['components'] == body['wires'] == body['organization']['bindings'] == []
     target, = body['roles']
     assert (target['from'], target['key']) == ('target', 'ref__steward')
-    route = ok('GetTemplate', {'template_id': builtins.template_id('family_duty_route')})['template']['body']
+    route = ok('GetTemplate', {'template_id': builtins.template_id('family_role_router')})['template']['body']['duties'][0]['body']
     assert route['components'] and route['wires'] and route['organization']['bindings']
     body = route
     target, = body['roles']

@@ -5,12 +5,14 @@
 .templateWorkshop { --workshop-toolbox-width:144px; height:100%; display:grid; grid-template-columns:var(--workshop-toolbox-width) minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) auto; position:relative; isolation:isolate; color:var(--text); background:var(--bg); min-width:0; overflow:hidden; }
 .workshopLibrary { grid-column:1; grid-row:2 / -1; min-height:0; overflow:auto; overscroll-behavior:contain; border-right:1px solid var(--border); background:var(--panel); }
 .workshopLibrary { margin-inline-end:8px; border-inline-end:0; }
-.workshopLibrarySeparator {
+.templateWorkshop > .portalWorkbenchSplitHandle.workshopLibrarySeparator {
+  display:block; border-radius:0;
   grid-column:1; grid-row:2 / -1; justify-self:end; width:8px; z-index:1;
   cursor:col-resize; touch-action:none; user-select:none;
   background:linear-gradient(to right,transparent calc(50% - 1px),var(--border) 50%,transparent calc(50% + 1px));
 }
-.workshopLibrarySeparator:is(:hover,:focus-visible,:active) { background:var(--accent); }
+.templateWorkshop > .workshopLibrarySeparator::after { content:none; }
+.templateWorkshop > .workshopLibrarySeparator:is(:hover,:focus-visible,:active,.active) { background:var(--accent); }
 .workshopLibrary .templateShelfIcons { grid-template-columns:minmax(0,1fr); }
 .workshopLibrary .templateShelfIcons h4 button { max-width:100%; white-space:normal; }
 .workshopLibrary .templateShelfIcons .templateToolboxCards {
@@ -124,3 +126,9 @@
 .templateWorkshop .hatgNode.is-template-external .programNodeKind {
   color: var(--portal-text-muted, #687287);
 }
+
+.workshopInfoBody [data-composition] ol {padding-inline-start:1.6em;}
+.workshopInfoBody [data-composition] li {margin-block:10px;overflow-wrap:anywhere;}
+.workshopInfoBody [data-composition] p {margin:4px 0;}
+.workshopInfoBody [data-composition] button {margin:2px;}
+.workshopInfoBody h3 {margin:0 0 6px;}

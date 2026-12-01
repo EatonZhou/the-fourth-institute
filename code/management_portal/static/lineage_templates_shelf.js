@@ -7,7 +7,7 @@ export const LineageTemplatesShelf = (() => {
     {key: 'duties', label: '职责', kinds: ['structure']},
     {key: 'roles', label: '角色', kinds: ['role']},
     {key: 'organizations', label: '组织', kinds: ['familize']},
-    {key: 'errands', label: '交办', kinds: ['prompt', 'explore', 'script']},
+    {key: 'errands', label: '交办', kinds: ['prompt']},
   ]);
   const groupFor = item => {
     const kind=typeof item==='string'?item:item.kind;
@@ -18,12 +18,7 @@ export const LineageTemplatesShelf = (() => {
   const RECIPE_KINDS = new Set(['familize','role']);
   const familyDuty = item => item.kind==='structure' && item.body?.organization;
   const familyBuiltin = item => !!(item.builtin_key && familyDuty(item));
-  const ERRAND_SKETCHES = Object.freeze({
-    plan: '<rect class="templateThumbnailNode" x="24" y="22" width="52" height="42" rx="3"/><path class="templateThumbnailWire" d="m32 35 3 3 5-7m-8 20 3 3 5-7m7-11h20m-20 15h16"/>',
-    prompt: '<path class="templateThumbnailNode" d="M24 22h52v30H49L34 64V52H24z"/><path class="templateThumbnailWire" d="M34 33h32m-32 9h22"/>',
-    explore: '<circle class="templateThumbnailNode" cx="44" cy="36" r="17"/><path class="templateThumbnailWire" d="m56 48 18 18m-30-37v14m-7-7h14"/>',
-    script: '<rect class="templateThumbnailNode" x="23" y="22" width="54" height="40" rx="3"/><path class="templateThumbnailWire" d="m42 33-9 9 9 9m16-18 9 9-9 9m-4-21-8 24"/>',
-  });
+  const PROMPT_SKETCH = '<path class="templateThumbnailNode" d="M24 22h52v30H49L34 64V52H24z"/><path class="templateThumbnailWire" d="M34 33h32m-32 9h22"/>';
   const DEPENDENCIES = Object.freeze([
     'MIME', 'apply', 'canvas', 'config', 'esc', 'getContext', 'openEditor', 'request',
     'resolveTarget', 'shelf', 't', 'targetLabels', 'templatesState', 'toast', 'promptText',
@@ -46,7 +41,7 @@ export const LineageTemplatesShelf = (() => {
       const projection=body || item.editor?.graph?.body;
       if(projection)return LineageTemplateGraph.thumbnail(projection);
     }
-    return `<svg class="templateThumbnail" viewBox="0 0 100 84" aria-hidden="true">${ERRAND_SKETCHES[item.kind==='explore' && item.body?.seed_type==='plan'?'plan':item.kind] || ''}</svg>`;
+    return `<svg class="templateThumbnail" viewBox="0 0 100 84" aria-hidden="true">${item.kind === 'prompt' ? PROMPT_SKETCH : ''}</svg>`;
   }
   // One catalog per browser surface: every shelf observes the same revision,
   // identity transition and mutation refresh, while retaining its own actions.

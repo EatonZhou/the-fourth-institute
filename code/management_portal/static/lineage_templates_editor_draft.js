@@ -55,7 +55,7 @@ export const LineageTemplatesEditorDraft = (() => {
           const value = JSON.parse(codeText);
           if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(t('结构 JSON 必须是对象'));
           draft.body = value;
-        } else if (draft.kind === 'script') draft.body.script = codeText;
+        }
       }
       bodyPage.querySelectorAll('[data-body-field]').forEach(input => {
         draft.body[input.dataset.bodyField] = readField(input, input.dataset.fieldType || 'text');
@@ -120,6 +120,7 @@ export const LineageTemplatesEditorDraft = (() => {
         const result = await request(draft.template_id ? 'GetTemplateUpdatePreview' : 'GetTemplateCreatePreview',
           { ...(draft.template_id ? { template_id: draft.template_id } : {}), template: payload });
         if (serial !== editorState.revision || !view.root.isConnected) return;
+        draft.application_parameters = result.template.application_parameters;
         editorState.refreshRecipeGraph?.(result.template.editor?.graph);
         view.root.querySelector('[data-template-behavior]').innerHTML = behaviorHtml(result.template.behavior, Object.fromEntries(draft.parameters.map(p=>[p.name,p.default ?? `〈${p.description || p.name}〉`])), result.template.kind);
         status.textContent = t('预览已更新'); status.dataset.state = 'valid';

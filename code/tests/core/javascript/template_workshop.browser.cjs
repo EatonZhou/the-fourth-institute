@@ -166,11 +166,12 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     assert.equal(await page.locator('#workshopTools').isVisible(),false);
     assert.equal(await page.locator('[data-body-field="message"]').inputValue(),'From assistant');
     assert.equal(await page.evaluate(()=>workshop.dirty()),true);
-    for(const kind of ['script','explore','familize','review']) {
+    for(const kind of ['prompt','familize','review']) {
       await page.evaluate(async kind=>{
         workshop.destroy();
-        const prototype=(await execute('ListTemplates')).templates.find(template=>kind==='review' ? template.builtin_key==='family_review' : template.kind===kind);
-        const payload=prototype?LineageTemplateWorkshopDraft.payload(prototype):{kind:'script',title:'Script recipe',body:{script:'ListTemplates',endpoints:[]}};
+        const list=(await execute('ListTemplates')).templates;
+        const review=list.find(t=>t.builtin_key==='family_role_steward').body.duties.find(d=>d.key==='review');
+        const payload=kind==='review'?{kind:'structure',targets:['resident'],title:review.title,parameters:review.parameters,body:review.body}:LineageTemplateWorkshopDraft.payload(list.find(t=>t.kind===kind));
         const source=(await execute('CreateTemplate',{template:{...payload,title:'Module '+kind}})).template;
         window.workshop=LineageTemplateWorkshop.mount({root:document.querySelector('#templateWorkshop'),lineageId:'',templateId:source.template_id,execute,listLineages:()=>fetch('/lineage/api/lineages').then(r=>r.json())});
         await workshop.load();
@@ -184,7 +185,6 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
       },kind);
       assert.equal(await page.locator('#workshopTools').isVisible(),kind==='review');
       assert.equal(await page.locator('[data-meta="title"]').inputValue(),'Assistant '+kind);
-      if(kind==='script') await page.waitForSelector('.monaco-editor');
       if(kind==='familize') {
         assert.equal(await page.locator('.hatgNode[data-node-id="router_resident"]').count(),1);
         await page.locator('[data-workshop-info]').click();

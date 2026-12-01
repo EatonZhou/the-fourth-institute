@@ -34,6 +34,25 @@ fs.mkdirSync(folder,{recursive:true});
     const residentMenu=toolbar.locator('[data-resident-menu]');
     const inspector=root.locator('[data-graph-inspector]');
     const dirty=()=>page.evaluate(()=>workshop.dirty());
+    const separator = root.getByRole('separator', {name:'模板栏宽度'});
+    const startWidth = Number(await separator.getAttribute('aria-valuenow'));
+    await separator.press('ArrowRight');
+    assert.equal(Number(await separator.getAttribute('aria-valuenow')), startWidth + 16);
+    await separator.press('Shift+ArrowLeft');
+    assert.equal(Number(await separator.getAttribute('aria-valuenow')), startWidth);
+    const area = await separator.boundingBox();
+    await page.mouse.move(area.x + area.width/2, area.y + 15);
+    await page.mouse.down();
+    await page.mouse.move(area.x + area.width/2 + 65, area.y + 15);
+    await page.mouse.up();
+    assert.equal(Number(await separator.getAttribute('aria-valuenow')), startWidth + 65);
+    const libraryKey = await root.locator('[data-workshop-library-items]').evaluate(shelf =>
+      PortalState.storage.key('portal.workshop.library-width.' + JSON.stringify([PortalIdentity.username(), shelf.id])));
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k), libraryKey), String(startWidth + 65));
+    await separator.dblclick();
+    assert.equal(Number(await separator.getAttribute('aria-valuenow')), startWidth);
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k), libraryKey), null);
+    assert.equal(await dirty(), false);
     assert.equal(await view.innerText(),'视图');
     assert.deepEqual(await viewMenu.locator('[data-choice]').allTextContents(),['图','列表','JSON']);
     await view.focus();
@@ -58,7 +77,7 @@ fs.mkdirSync(folder,{recursive:true});
 
     await page.evaluate(async()=>{
       const list=(await execute('ListTemplates')).templates;
-      await workshop.openTemplate(list.find(row=>row.builtin_key==='expand_ideas').template_id);
+      await workshop.openTemplate(list.find(row=>row.kind==='prompt').template_id);
     });
     assert.equal(await view.count(),0);
     assert.equal(await toolbar.isVisible(),false);

@@ -126,7 +126,9 @@ def test_review_withdrawal_and_explicit_reinstall_do_not_duplicate_shared_comple
     body, parent = current(lineage, f['family_id'])
     role = next(r for r in family_roles.role_blocks(body, parent) if r['role']['key'] == 'steward')
     review = next(d for d in family_roles.duties(body, role) if d['duty']['parameters']['family_task'] == 'review')
-    source = next(t for t in ok('ListTemplates')['templates'] if t.get('builtin_key') == 'family_review')
+    entry = next(d for d in templates()['steward']['body']['duties'] if d['key'] == 'review')
+    source = ok('CreateTemplate', {'template':{'kind':'structure','targets':['resident'],
+        'title':entry['title'],'parameters':entry['parameters'],'body':entry['body']}})['template']
     args = {'lineage_id': lineage, 'template_id': source['template_id'], 'target': {'kind': 'resident', 'resident_ids': [f['steward_resident_id']]}}
     assert run('ApplyTemplate', args).error
     ok('DeleteFunctionBlock', {'lineage_id': lineage, 'function_block_id': review['id']})

@@ -4,6 +4,8 @@ import { LineageTemplatesEditorElements } from "/static/lineage_templates_editor
 import { LineageTemplatesEditorInspector } from "/static/lineage_templates_editor_inspector.js";
 import { LineageTemplatesEditorPages } from "/static/lineage_templates_editor_pages.js";
 
+import { bindTemplateInformation } from "/static/template_information.js";
+
 export const LineageTemplatesEditing = (() => {
   // Creating and editing templates: a new duty template, the
   // template editor, and a template saved from a selection on the canvas.
@@ -74,8 +76,10 @@ export const LineageTemplatesEditing = (() => {
       view.content.innerHTML = editorHost ? `<section data-page="body"></section>
         <div class="portalDetailOverlay workshopInfoOverlay" hidden><section class="portalDetailSurface nodeSettingsSurface" role="dialog" aria-modal="true" aria-label="${esc(t('模板信息'))}">
           <header class="portalDetailHeader"><strong>${esc(t('模板信息'))}</strong><button type="button" class="portalButton is-icon" data-close-template-info aria-label="${esc(t('关闭'))}">×</button></header><div class="portalDetailBody workshopInfoBody" data-template-info-fields>
-          ${field({name: 'description', label: '说明'}, draft.description, 'data-meta="description"')}
-          <section data-page="parameters"></section><section data-template-behavior></section>
+          <section><h3 data-info-heading></h3><p data-info-source></p>${field({name: 'description', label: '说明'}, draft.description, 'data-meta="description"')}
+          </section><section><h3>组成</h3><div data-composition></div></section>
+          <section><h3>参数</h3><p data-info-parameters></p><details><summary>编辑参数</summary><div data-page="parameters"></div></details></section>
+          <section><h3>施加后会做什么</h3><p data-info-result></p></section><section data-template-behavior hidden></section>
           <p data-preview-status role="status"></p></div></section></div>` : `<div class="templateMetadata">
           <label class="templateField templateTitle"><span>${esc(t('标题'))}</span><input data-meta="title" value="${esc(draft.title)}" required></label>
           <span class="templateKindBadge">${esc(draft.kind)}</span>
@@ -90,16 +94,6 @@ export const LineageTemplatesEditing = (() => {
       const bodyPage = view.root.querySelector('[data-page="body"]');
       const parametersPage = view.root.querySelector('[data-page="parameters"]');
       const status = view.root.querySelector('[data-preview-status]');
-      if (editorHost) {
-        const overlay = view.content.querySelector('.workshopInfoOverlay');
-        const info = window.PortalUI.createDialogController({modal:overlay,escapeClose:true,backdropClose:true});
-        // The title stays in the stable header; the card edits the same draft's
-        // metadata and parameters without reflowing the underlying component.
-        view.openInfo = () => info.open();
-        overlay.querySelector('[data-close-template-info]').onclick = () => info.close();
-        view.cleanups.push(()=>info.destroy());
-      }
-
       const {
         disposeCode, mountCode, readDraft, schedulePreview, snapshot, restoreInputs,
       } = LineageTemplatesEditorDraft.createEditorDraft({
@@ -125,6 +119,7 @@ export const LineageTemplatesEditing = (() => {
         bodyPage, draft, edit, editorState, load, readDraft, renderBody, renderInspector, renderParameters,
         renderStructureLists, request, schedulePreview, showStructure, t, toast, view,
       });
+      if(editorHost)bindTemplateInformation({view,draft,editorState,readDraft,schedulePreview,request,esc,t,toast});
       renderBody(); renderParameters();
       if (templateRoles.length) {
         const objectsPage = view.root.querySelector('[data-page="objects"]');

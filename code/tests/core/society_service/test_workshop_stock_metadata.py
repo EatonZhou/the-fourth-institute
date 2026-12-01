@@ -12,7 +12,7 @@ from tests.support.family_familize_test_support import future_creation_store, li
 
 def test_family_template_titles_and_role_descriptions_are_distinct(lineage):
     templates = {row['builtin_key']: row for row in ok('ListTemplates')['templates'] if row['builtin_key']}
-    duties = [row for row in templates.values() if row['body'].get('organization')]
+    duties = [d for row in templates.values() if row['kind'] in ('role','familize') for d in row['body']['duties']]
     assert {row['body']['organization']['task']: row['title'] for row in duties} == family_duty_sources.DUTY_NAMES
     detail = ok('GetTemplate', {'template_id': templates['family_role_router']['template_id']})['template']
     route, = detail['editor']['graph']['body']['presentation']['residents']['router_resident']['duties']

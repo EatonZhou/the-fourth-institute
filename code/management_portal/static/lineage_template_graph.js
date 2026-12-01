@@ -970,20 +970,17 @@ export const LineageTemplateGraph = (() => {
     const abort = new AbortController();
     const listen = (target, type, handler) => target.addEventListener(type, handler, {signal:abort.signal});
     const items = [...menu.querySelectorAll('[data-choice]')];
-    const open = () => menu.matches(':popover-open');
+    const popover = window.PortalOverlay.bindPopover({
+      trigger:button, panel:menu, topLayer:true, placement:'bottom-start', gap:4,
+    });
+    const open = popover.isOpen;
     function close(restoreFocus = false) {
-      if (open()) menu.hidePopover();
-      button.setAttribute('aria-expanded','false');
+      popover.close();
       if (restoreFocus) button.focus({preventScroll:true});
     }
     function show(last = false) {
       if (button.disabled) return;
-      menu.showPopover();
-      const anchor = button.getBoundingClientRect();
-      const {width,height} = menu.getBoundingClientRect();
-      menu.style.left = Math.max(8,Math.min(anchor.left,innerWidth-width-8))+'px';
-      menu.style.top = (anchor.bottom+height+12<=innerHeight ? anchor.bottom+4 : Math.max(8,anchor.top-height-4))+'px';
-      button.setAttribute('aria-expanded','true');
+      popover.open();
       (last ? items.at(-1) : items.find(item=>item.getAttribute('aria-checked')==='true') || items[0])?.focus({preventScroll:true});
     }
     listen(button,'click',()=>open()?close(true):show());
@@ -993,7 +990,6 @@ export const LineageTemplateGraph = (() => {
       show(event.key==='ArrowUp');
     });
     listen(button,'dragstart',()=>close());
-    listen(menu,'toggle',()=>button.setAttribute('aria-expanded',String(open())));
     listen(menu,'click',event=>{
       const item=event.target.closest('[data-choice]');
       if(item){close(true);choose(item.dataset.choice);}
@@ -1007,7 +1003,7 @@ export const LineageTemplateGraph = (() => {
       if(event.key==='Escape')close(true);
       else items[next]?.focus({preventScroll:true});
     });
-    return {close,destroy(){close();abort.abort();}};
+    return {close,destroy(){popover.destroy();abort.abort();}};
   }
 
   function mountTools({root,items = authoringItems(),onInsert,primitiveDrag = false}) {

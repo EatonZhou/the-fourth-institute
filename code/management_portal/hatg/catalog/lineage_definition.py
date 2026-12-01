@@ -82,6 +82,10 @@ DECLARATIONS = (
         R("component_types", "array", "组件类型，每项 {kind, title, description, ports}"),
         R("event_types", "array", "事件源类型，每项含 type、title、description、fields（配置字段）、ports"),
     ), target="", decides=FIXED),
+    _d("GenerateSeedCandidates", "按所选 Seed 的候选来源派出探索者生成想法或方案。", (
+        R("lineage_id"), R("seed_id"), R("preset", enum=["idea", "plan"]),
+        R("count", "integer", minimum=1, maximum=12), R("task", max_length=8000),
+    ), (R("created", "object"), R("delivered", "array"), R("summary")), mutates=True, target="seed_id"),
     _d("CreateCandidateFork", "建立 Seed 的候选 Fork：Seed 的候选从这个 Resident 的工作出发，采纳 Seed 时 Fork 这个 Resident，"
        "这条关系随之变成到新 Resident 的继承关系。一个 Seed 只有一个候选 Fork，换成另一个 Resident 时替换原来的。", (R("lineage_id", description="对象当前所属的源 Lineage"),
         R("seed_id", description="要建立候选 Fork 的 Seed 组件"),

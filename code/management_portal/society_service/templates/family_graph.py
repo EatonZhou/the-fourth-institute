@@ -45,12 +45,12 @@ def apply_tasks(body, block, tasks):
         raise TemplateError(str(exc)) from exc
 
 
-def generate(recipe, *, resolve_roles=False):
+def generate(recipe, *, resolve_roles=False, source=None):
     roles = {key: 'resident_' + str(index).zfill(12)
              for index, key in enumerate(('facade', 'steward', 'router', 'member'), 1)}
-    from .family_duty_sources import family_choices, resolve_organization, validate_composition
-    sources=role_recipes.resolve(recipe.get('role_templates',{})) if resolve_roles else {}
-    organization=resolve_organization(recipe.get('duty_templates',[])) if resolve_roles else []
+    from .family_duty_sources import family_choices, validate_composition
+    sources=role_recipes.resolve(recipe.get('role_templates',{}), recipe.get('role_duty_orders')) if resolve_roles else {}
+    organization=recipe.get('duties',[]) if resolve_roles else []
     values,duty_arguments=family_choices(recipe if resolve_roles else {**recipe,'duty_parameters':{}},sources,organization)
     block = {'id': 'fbi_000000000001', 'title': 'Family', 'elements': [],
              'family': {**family_values(values), **roles, 'title': 'Family', 'members': [roles['member']]}}
@@ -61,7 +61,7 @@ def generate(recipe, *, resolve_roles=False):
         from ..family import role_composition as family_role_composition
         block['family']['duty_arguments']=duty_arguments
         validate_composition(sources,organization)
-        family_role_composition.assemble(body, block, sources, 'template-preview', organization)
+        family_role_composition.assemble(body, block, sources, 'template-preview', organization, source)
         reconcile_in_body(body, block, 'template-preview', installing=True)
     apply_tasks(body, block, recipe.get('tasks', {}))
     return body, block, roles
@@ -95,7 +95,7 @@ def place_generated(body, block, layout):
 
 
 def project(template):
-    body, parent, roles = generate(template['body'], resolve_roles=True)
+    body, parent, roles = generate(template['body'], resolve_roles=True, source=template)
     from ..family import roles as family_roles
     scopes = [parent, *family_roles.role_blocks(body,parent), *family_roles.organization_duties(body,parent)]
     for role in family_roles.role_blocks(body,parent):

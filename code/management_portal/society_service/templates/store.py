@@ -13,7 +13,7 @@ from .persistence import (  # noqa: F401  (the rows of the templates domain are 
 from .registry import now
 
 
-def install_builtins(declarations):
+def install_builtins(declarations, *, migration_report=None):
     """Install publisher-supplied recipes, their restore sources and ledger atomically.
 
     Schema installation belongs to ``persistence.database().install()``. The
@@ -38,6 +38,11 @@ def install_builtins(declarations):
         identities.add(template_id)
 
     with database().transaction("templates") as connection:
+        if "family" in sources and "duties" in sources["family"]["body"]:
+            from .embed_migration import migrate
+            changes = migrate(connection)
+            if migration_report is not None:
+                migration_report.update(changes)
         rows = {row["template_id"]: row for row in read_rows(connection, "templates")}
         installed = {row["builtin_key"] for row in read_rows(connection, "installed_builtins")}
         published = {row["builtin_key"]: row for row in read_rows(connection, "builtin_template_sources")}
@@ -105,17 +110,31 @@ def save(template, actor, *, template_id=None, transform=None, reviewed_effect_i
             raise KeyError(template_id)
         if transform:
             template = transform(deepcopy(previous))
-        if template['kind']=='role':
-            from .role_recipes import duties
-            try:
-                duties(template['body'],rows.__getitem__)
-            except KeyError as error:
-                from .registry import TemplateError
-                raise TemplateError('引用的职责模板不存在') from error
         reconcile(
             template_items(template), template_items(previous), actor,
             key='key', reviewed_effect_id=reviewed_effect_id,
         )
+        if template['kind'] == 'familize' and template['body'].get('role_templates'):
+            from .family_duty_sources import validate_composition
+            from .role_recipes import resolve
+            body = template['body']
+            sources = resolve(body['role_templates'], body.get('role_duty_orders'), lookup=rows.__getitem__)
+            validate_composition(sources, body.get('duties', []))
+        if template['kind'] == 'familize' and template['body'].get('role_duty_orders'):
+            body = template['body']
+            orders = body.pop('role_duty_orders')
+            for key in orders:
+                previous_role = rows[sources[key]['template_id']]
+                if sources[key]['body'] == previous_role['body']:
+                    continue
+                # Save a private role in the same transaction as the Family. Other
+                # families continue referencing the original role.
+                role_id = "template_" + secrets.token_hex(6)
+                stamp = now()
+                rows[role_id] = {**{k:deepcopy(previous_role[k]) for k in CONTENT},
+                    'template_id':role_id, 'body':sources[key]['body'], 'version':1,
+                    'created_by':actor,'updated_by':actor,'created_at':stamp,'updated_at':stamp}
+                body['role_templates'][key] = role_id
         identity = template_id or "template_" + secrets.token_hex(6)
         value = {
             **deepcopy(template),
@@ -138,9 +157,7 @@ def save(template, actor, *, template_id=None, transform=None, reviewed_effect_i
 def _references(connection, template_id):
     return sorted(({'template_id':row['template_id'],'title':row['title']}
         for row in read_rows(connection,'templates')
-        if (row['kind']=='role' and template_id in row['body']['duties'])
-        or (row['kind']=='familize' and (template_id in row['body'].get('duty_templates',[])
-                                        or template_id in row['body'].get('role_templates',{}).values()))),
+        if row['kind']=='familize' and template_id in row['body'].get('role_templates',{}).values()),
         key=lambda row:row['template_id'])
 
 

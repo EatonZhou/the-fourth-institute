@@ -93,6 +93,7 @@ export default (function (global) {
       const pointerId = event.pointerId;
       const startPosition = axis === "y" ? event.clientY : event.clientX;
       const start = options.readStart?.(event);
+      if (options.focusOnDrag) handle.focus({preventScroll:true});
       handle.classList.add(activeClass);
       if (bodyClass) document.body.classList.add(bodyClass);
       const move = moveEvent => {
@@ -164,7 +165,7 @@ export default (function (global) {
       if (options.disabled?.(event)) return;
       const decrease = axis === "y" ? "ArrowUp" : "ArrowLeft";
       const increase = axis === "y" ? "ArrowDown" : "ArrowRight";
-      const step = Math.max(1, Number(options.keyboardStep || 24)) * (event.shiftKey ? 4 : 1);
+      const step = Math.max(1, Number(options.keyboardStep || 24)) * (event.shiftKey ? (options.keyboardShiftMultiplier ?? 4) : 1);
       let delta = event.key === decrease ? -step : event.key === increase ? step : null;
       const value = numericOption(options.readValue, event);
       if (delta === null && ["Home", "End"].includes(event.key)) {
@@ -296,17 +297,18 @@ export default (function (global) {
       throw new TypeError("PortalWorkbench.layout.bindSplitter requires readSize and applySize.");
     }
     const direction = Number(options.direction) < 0 ? -1 : 1;
-    const limits = event => {
+    const limits = (event, context) => {
+      if (options.range) return options.range(context);
       const minimum = numericOption(options.min, event);
       const maximum = numericOption(options.max, event);
       return { minimum, maximum: minimum !== null && maximum !== null && maximum < minimum ? minimum : maximum };
     };
-    const readStart = event => ({
-      size: Number(options.readSize(event) || 0),
-      context: options.readContext?.(event),
-    });
+    const readStart = event => {
+      const context = options.readContext?.(event);
+      return {size: Number(options.readSize(event, context) || 0), context};
+    };
     const move = ({ delta, event, start }) => {
-      const range = limits(event);
+      const range = limits(event, start.context);
       const raw = start.size + delta * direction;
       const size = clamp(raw, range.minimum ?? raw, range.maximum ?? raw);
       options.applySize(size, { event, start });
@@ -325,6 +327,7 @@ export default (function (global) {
     const common = {
       handle,
       axis: options.axis,
+      focusOnDrag: options.focusOnDrag,
       bodyClass: options.bodyClass,
       disabled: options.disabled,
       readStart,
@@ -337,12 +340,18 @@ export default (function (global) {
       boundKey: `${options.boundKey || "portalWorkbenchBound"}Keyboard`,
       direction,
       keyboardStep: options.keyboardStep,
-      min: options.min,
-      max: options.max,
+      keyboardShiftMultiplier: options.keyboardShiftMultiplier,
+      min: options.range ? () => options.range().minimum : options.min,
+      max: options.range ? () => options.range().maximum : options.max,
       readValue: options.readSize,
       valueText: options.valueText,
     });
-    return () => { unbindPointer(); unbindKeyboard(); };
+    if (options.reset) handle.addEventListener("dblclick", options.reset);
+    return () => {
+      unbindPointer();
+      unbindKeyboard();
+      if (options.reset) handle.removeEventListener("dblclick", options.reset);
+    };
   }
 
   const layout = Object.freeze({
@@ -1054,7 +1063,7 @@ export default (function (global) {
     });
 
     const { refreshNode, renderNode, topologyOf } = PortalWorkbenchLayoutView.createLayoutView({
-      announceChange: (...args) => announceChange(...args), bindKeyboardResize, bindPointerResize,
+      announceChange: (...args) => announceChange(...args), bindSplitter,
       bindTabStripReveal, bindStackDrop, bindTabDrag, bindTabGroupDrop, clamp, compactExtentForNode, descriptors,
       executeCommand, expandPanel: (...args) => expandPanel(...args), isLayoutLocked, lastOpenTargetByType,
       minimumForNode, persist, refreshPanelFrame, render: (...args) => render(...args), renderPanelFrame, shellState,

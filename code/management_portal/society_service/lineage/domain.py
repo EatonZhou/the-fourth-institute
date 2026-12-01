@@ -653,9 +653,9 @@ def handle_resident_message_terminal(
     requested = str(lineage_id or "").strip()
     lineage_ids = [requested] if requested else sorted(lineage_aggregate.lineage_catalog_store().lineage_ids_for_resident(resident_id))
     # An explorer may have added or dismissed candidates in this turn.
-    from ..templates import explore
+    from .. import seed_exploration
 
-    explore.sync_after_turn(lineage_ids, resident_id, actor)
+    seed_exploration.sync_after_turn(lineage_ids, resident_id, actor)
     return result
 
 

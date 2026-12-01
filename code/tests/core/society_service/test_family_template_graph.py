@@ -24,14 +24,11 @@ def test_family_recipe_graph_saves_installs_and_survives_reconciliation(lineage,
     recipe = deepcopy(source['body'])
     router_source = ok('GetTemplate', {'template_id': recipe['role_templates']['router']})['template']
     router_recipe = deepcopy(router_source['body'])
-    duty_templates = [ok('GetTemplate', {'template_id': ref})['template'] for ref in router_recipe['duties']]
-    route = next(t for t in duty_templates if t['body']['organization']['task'] == 'route')
+    route = next(entry for entry in router_recipe['duties'] if entry['key'] == 'route')
     route_body = deepcopy(route['body'])
     route_body['duty']['memory']['prompt'] = 'Only choose a qualified member.'
     route_body['organization']['prompt'] = 'Choose for ${facts} using ${guide_path} (${guide_version})'
-    custom_route = ok('CreateTemplate', {'template': {'kind': 'structure', 'title': 'Edited route duty',
-                            'parameters': route['parameters'], 'body': route_body}})['template']
-    router_recipe['duties'][router_recipe['duties'].index(route['template_id'])] = custom_route['template_id']
+    route['body'] = route_body
     custom_router = ok('CreateTemplate', {'template': {'kind': 'role', 'title': 'Edited Router',
                                                         'body': router_recipe}})['template']
     recipe['role_templates']['router'] = custom_router['template_id']
@@ -68,8 +65,8 @@ def test_invalid_task_edits_cannot_enter_a_recipe(tasks):
 
 
 def test_review_recipe_projects_its_real_owned_graph(lineage):
-    source = next(t for t in ok('ListTemplates')['templates'] if t.get('builtin_key') == 'family_review')
-    template = ok('GetTemplate', {'template_id': source['template_id']})['template']
+    steward = next(t for t in ok('ListTemplates')['templates'] if t.get('builtin_key') == 'family_role_steward')
+    template = next(d for d in steward['body']['duties'] if d['key'] == 'review')
     body = template['body']
     assert body['organization']['task'] == 'review'
     assert body['components'] == [] and body['wires'] == []

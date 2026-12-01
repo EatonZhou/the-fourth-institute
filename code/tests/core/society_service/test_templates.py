@@ -42,7 +42,7 @@ def test_builtin_install_preserves_edits_and_deletions(lineage):
 
     items = templates.list_templates()
     original = deepcopy(builtins.definitions())
-    edited, deleted, untouched = items[:3]
+    edited, deleted, untouched = [item for item in items if item["kind"] == "structure"][:3]
     templates.update(edited["template_id"], {"title": "My title"}, ACTOR)
     templates.delete(deleted["template_id"])
     for item in original:
@@ -300,13 +300,12 @@ def test_isa_crud_and_selection_roundtrip(lineage):
     )
 
 
-@pytest.mark.parametrize(
-    "key,seed_type", [("expand_ideas", "idea"), ("expand_plans", "plan")]
-)
-def test_explore_keeps_seeds_and_syncs_files(lineage, monkeypatch, key, seed_type):
-    """探索模板创建 Seed 并同步候选文件，删除探索者后 Seed 和文件仍保留"""
-    from management_portal.society_service.lineage import branches as lineage_branches, resident_nodes as lineage_resident_nodes; from management_portal.society_service import templates
-    from management_portal.society_service.templates import explore, prompt
+@pytest.mark.parametrize("seed_type", ["idea", "plan"])
+def test_seed_generation_keeps_candidates_and_syncs_files(lineage, monkeypatch, seed_type):
+    """两个 Seed 生成预设都通过所连接的 Resident 探索，并保留候选文件。"""
+    from management_portal.society_service.lineage import branches as lineage_branches, resident_nodes as lineage_resident_nodes
+    from management_portal.society_service import seed_exploration as explore
+    from management_portal.society_service.templates import prompt
 
     source = resident(lineage, "Source")
 
@@ -325,17 +324,12 @@ def test_explore_keeps_seeds_and_syncs_files(lineage, monkeypatch, key, seed_typ
             delivered.append((rid, text)) or {"message_id": "msg_test"}
         ),
     )
-    template = next(
-        item for item in templates.list_templates() if item["builtin_key"] == key
-    )
-    applied = templates.apply(
-        lineage,
-        template["template_id"],
-        {"kind": "resident", "resident_ids": [source]},
-        ACTOR,
-        parameters={"task": "Explore caching", "count": 2},
-    )
-    assert not applied["function_block_ids"]
+    seed = ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
+        {"op":"create", "kind":"component", "value":{"kind":"seed", "title":"来源", "config":{"seed_type":seed_type}}}
+    ]})["created_ids"][0]
+    ok("CreateCandidateFork", {"lineage_id":lineage, "seed_id":seed, "source_resident_id":source})
+    applied = ok("GenerateSeedCandidates", {"lineage_id":lineage, "seed_id":seed, "preset":seed_type,
+                                            "count":2, "task":"Explore caching"})
     explorer = applied["created"]["resident_ids"][0]
     seeds = [
         item
@@ -367,55 +361,12 @@ def test_explore_keeps_seeds_and_syncs_files(lineage, monkeypatch, key, seed_typ
     assert (explore._shelf(lineage, explorer) / "new.md").is_file()
 
 
-def test_script_targets_use_applying_actor_and_leave_no_component(lineage, monkeypatch):
-    """脚本模板以应用者身份执行一次，参数原样投递且不留下组件"""
-    from management_portal.hatg import routing
-    from management_portal.hatg.contracts import InstructionResult
+@pytest.mark.parametrize("kind", ["script", "explore"])
+def test_removed_errand_kinds_are_rejected(lineage, kind):
     from management_portal.society_service import templates
-    from management_portal.society_service.lineage.effect_script import deliver_message_script
-
-    target = resident(lineage, "Target")
-    recipe = templates.create(
-        {
-            "kind": "script",
-            "title": "Send",
-            "targets": ["resident"],
-            "body": {
-                "script": deliver_message_script("{{param.text}}"),
-                "endpoints": ["target"],
-            },
-            "parameters": [{"name": "text", "type": "text", "required": True}],
-        },
-        ACTOR,
-    )
-    calls = []
-    original = routing.execute
-
-    def execute(call, context, instruction_id="", *, scope="instruction"):
-        if call["instruction"] == "DeliverMessage":
-            calls.append((call, context))
-            return InstructionResult(
-                instruction_id="inst_test",
-                instruction="DeliverMessage",
-                status="committed",
-                result={"resident_id": target, "message_id": "msg_test"},
-            )
-        return original(call, context, instruction_id=instruction_id, scope=scope)
-
-    monkeypatch.setattr(routing, "execute", execute)
     before = graph(lineage)["program"]
-    text = 'A "quote" and ${event.payload.secret}\nnext line'
-    applied = templates.apply(
-        lineage,
-        recipe["template_id"],
-        {"kind": "resident", "resident_ids": [target]},
-        ACTOR,
-        parameters={"text": text},
-    )
-    assert applied["delivered"] == [{"resident_id": target, "message_id": "msg_test"}]
-    assert calls[0][1].caller == ACTOR
-    assert calls[0][0]["arguments"]["resident_id"] == target
-    assert calls[0][0]["arguments"]["message"]["content_parts"][0]["text"] == text
+    with pytest.raises(ValueError):
+        templates.create({"kind":kind, "title":"旧交办", "body":{}}, ACTOR)
     assert graph(lineage)["program"] == before
 
 

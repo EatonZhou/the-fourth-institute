@@ -30,49 +30,52 @@ def references():
 
 
 def definition(key):
-    from .family_duty_sources import references as duty_references
+    from .family_duty_sources import definitions
     identity = ('为当前原请求选择承接者；只按需读取候选资料，不执行业务正文。' if key == 'router' else
                 '维护所属 Family 的分工、业务成员摘要与故障恢复；不另造原业务请求。')
     return {'role_key': key, 'resident': {},
             'memories': [{'key': 'identity', 'level': 'session', 'prompt': identity}],
-            'duties': duty_references(key)}
+            'duties': list(definitions(key))}
 
 
-def duties(body, lookup=get_persisted):
+def duties(body):
     from .values import parameters
 
-    snapshots = body.get('duty_snapshots', {})
-    result, tasks = [], set()
-    for identity in body['duties']:
-        try:
-            item = snapshots.get(identity) or lookup(identity)
-        except KeyError as error:
-            raise TemplateError('引用的职责模板不存在：'+identity) from error
-        structure = item['body']
-        owner = structure.get('organization', {})
-        task = owner.get('task')
-        if item['kind'] != 'structure' or owner.get('holder') != body['role_key'] or task in tasks:
-            raise TemplateError('角色引用的职责须属于该持有者，且场景唯一')
-        tasks.add(task)
-        result.append({'key': task, 'title': structure['duty']['description'],
+    result = []
+    for entry in body['duties']:
+        structure = entry['body']
+        result.append({'key': entry['key'], 'title': structure['duty']['description'],
+                       'short_title':entry['title'],
                        'guide': structure['duty'].get('memory', {}).get('prompt', ''),
-                       'prompt': owner['prompt'], 'template_id':identity,
-                       'version':item['version'], 'structure':deepcopy(structure),
-                       'parameter_specs':deepcopy(item['parameters']),
-                       'arguments':parameters(item['parameters'],None)})
+                       'prompt': structure['organization']['prompt'], 'structure':deepcopy(structure),
+                       'parameter_specs':entry['parameters'],
+                       'arguments':parameters(entry['parameters'],None)})
     return result
 
 
-def resolve(refs):
+def resolve(refs, orders=None, lookup=None):
     if set(refs) - set(KEYS):
         raise TemplateError('Family 仅接受 Router 和 Steward 角色引用')
+    orders = orders or {}
+    if not isinstance(orders, dict) or set(orders) - set(refs):
+        raise TemplateError('职责顺序必须属于 Family 引用的角色')
     resolved = {}
     for key, identity in refs.items():
         try:
-            item = get_persisted(identity)
+            item = (lookup or get_persisted)(identity)
         except KeyError as error:
             raise TemplateError('引用的角色模板不存在：'+identity) from error
         if item['kind'] != 'role' or item['body']['role_key'] != key:
             raise TemplateError('Family 角色引用与角色类型不符')
-        resolved[key] = {'template_id': identity, 'version': item['version'], 'body': deepcopy(item['body'])}
+        body = deepcopy(item['body'])
+        if key in orders:
+            edit = orders[key]
+            if not isinstance(edit,dict) or edit.get('version') != item['version']:
+                raise TemplateError('角色模板已变化，请重新打开')
+            keys = edit.get('keys')
+            by_key = {entry['key']:entry for entry in body['duties']}
+            if not isinstance(keys,list) or any(not isinstance(k,str) or k not in by_key for k in keys) or len(set(keys)) != len(keys):
+                raise TemplateError('职责顺序只能包含角色现有职责的唯一 key')
+            body['duties'] = [by_key[k] for k in keys]
+        resolved[key] = {'template_id': identity, 'version': item['version'], 'body': body}
     return resolved

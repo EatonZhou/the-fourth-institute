@@ -8,8 +8,8 @@ export default (function (global) {
   // tab.
 
   const DEPENDENCIES = Object.freeze([
-    "announceChange", "bindKeyboardResize", "bindPointerResize", "bindTabStripReveal", "bindStackDrop",
-    "bindTabDrag", "bindTabGroupDrop", "clamp", "compactExtentForNode", "descriptors", "executeCommand",
+    "announceChange", "bindSplitter", "bindTabStripReveal", "bindStackDrop",
+    "bindTabDrag", "bindTabGroupDrop", "compactExtentForNode", "descriptors", "executeCommand",
     "expandPanel", "isLayoutLocked", "lastOpenTargetByType", "minimumForNode", "persist", "refreshPanelFrame",
     "render", "renderPanelFrame", "shellState", "splitChildMinimumCss", "splitResizePairs",
   ]);
@@ -18,8 +18,8 @@ export default (function (global) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalWorkbenchLayoutView is missing: ${missing.join(", ")}`);
     const {
-      announceChange, bindKeyboardResize, bindPointerResize, bindTabStripReveal, bindStackDrop, bindTabDrag,
-      bindTabGroupDrop, clamp, compactExtentForNode, descriptors, executeCommand, expandPanel, isLayoutLocked,
+      announceChange, bindSplitter, bindTabStripReveal, bindStackDrop, bindTabDrag,
+      bindTabGroupDrop, compactExtentForNode, descriptors, executeCommand, expandPanel, isLayoutLocked,
       lastOpenTargetByType, minimumForNode, persist, refreshPanelFrame, render, renderPanelFrame, shellState,
       splitChildMinimumCss, splitResizePairs,
     } = dependencies;
@@ -239,45 +239,16 @@ export default (function (global) {
           start.children[childIndex].style.flexGrow = String(growFactors[childIndex]);
         });
       };
-      bindPointerResize({
-        handle,
-        axis,
-        disabled,
+      bindSplitter({
+        handle, axis, disabled,
         bodyClass: axis === "x" ? "resizingWorkbenchPane" : "resizingWorkbenchRow",
-        readStart: readSizes,
-        onMove: ({ delta, start }) => {
-          const total = start.before + start.after;
-          const range = bounds(total, start);
-          const nextBefore = clamp(start.before + delta, range.minimum, range.maximum);
-          const nextAfter = total - nextBefore;
-          applySizes(nextBefore, nextAfter, start);
-          announceChange("resize-live");
-        },
-        onDone: () => {
-          persist();
-          announceChange("resize");
-        },
-      });
-      bindKeyboardResize({
-        handle,
-        axis,
-        disabled,
-        keyboardStep: 24,
-        readStart: readSizes,
-        readValue: () => readSizes().before,
-        min: () => {
-          const sizes = readSizes();
-          return bounds(sizes.before + sizes.after, sizes).minimum;
-        },
-        max: () => {
-          const sizes = readSizes();
-          return bounds(sizes.before + sizes.after, sizes).maximum;
-        },
-        onMove: ({ delta, start }) => {
-          const total = start.before + start.after;
-          const range = bounds(total, start);
-          const nextBefore = clamp(start.before + delta, range.minimum, range.maximum);
-          applySizes(nextBefore, total - nextBefore, start);
+        readContext: readSizes,
+        readSize: (_event, sizes = readSizes()) => sizes.before,
+        range: (sizes = readSizes()) => bounds(sizes.before + sizes.after, sizes),
+        applySize(before, {event, start}) {
+          const sizes = start.context;
+          applySizes(before, sizes.before + sizes.after - before, sizes);
+          if (event.type !== "keydown") announceChange("resize-live");
         },
         onDone: () => { persist(); announceChange("resize"); },
         valueText: value => `${Math.round(value || 0)} 像素`,

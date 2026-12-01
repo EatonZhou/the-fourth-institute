@@ -59,14 +59,13 @@ class RoleKind:
             seen.add(memory['key'])
             if memory['level'] == 'trigger' or not function_block_authoring.normalize_memory({k: memory[k] for k in ('level', 'prompt')}):
                 raise TemplateError('角色常驻记忆使用 turn、session 或 on_demand；触发提示词归职责')
-        refs = body['duties']
-        if any(not isinstance(ref, str) or not ref.startswith('template_') for ref in refs) or len(set(refs)) != len(refs):
-            raise TemplateError('角色职责必须为有序且唯一的模板 ID')
+        from .family_duty_sources import normalize_duties
+        body['duties'] = normalize_duties(body['duties'], body['role_key'])
         return template
 
     def editor(self):
         return {'fields': [{'name': name, 'type': 'json', 'label': label} for name, label in (
-            ('resident', '节点配置'), ('memories', '分层记忆'), ('duties', '职责模板引用'))]}
+            ('resident', '节点配置'), ('memories', '分层记忆'), ('duties', '职责'))]}
 
     def editor_graph(self, template):
         return project(template)

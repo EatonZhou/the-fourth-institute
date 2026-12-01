@@ -97,7 +97,7 @@ def install(body, steward, actor, template, *, reconcile):
     return block
 
 
-def capture(body, block, *, template_id, install_recipe, normalize):
+def capture(body, block, *, install_recipe, normalize):
     parent = next((b for b in body["function_blocks"] if b.get("family") and find(body, b) is block), None)
     if not parent:
         return None

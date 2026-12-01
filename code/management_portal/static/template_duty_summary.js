@@ -8,47 +8,21 @@ export function bindDutySummaryPopover(trigger, panel, render, canOpen = () => t
   panel.hidden = true;
   trigger.dataset.portalTooltipOptOut = '1';
   trigger.removeAttribute('data-portal-tooltip');
-  let listeners = null;
-
-  function position() {
-    if (panel.hidden) return;
-    const anchor = trigger.getBoundingClientRect();
-    const {width, height} = panel.getBoundingClientRect();
-    const gap = 6, margin = 8;
-    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-    let left = anchor.right + gap, top = anchor.top;
-    if (left + width > vw - margin) {
-      left = anchor.left - width - gap;
-      if (left < margin) {
-        left = anchor.left;
-        top = vh - anchor.bottom >= anchor.top ? anchor.bottom + gap : anchor.top - height - gap;
-      }
-    }
-    panel.style.left = Math.max(margin, Math.min(left, vw - width - margin)) + 'px';
-    panel.style.top = Math.max(margin, Math.min(top, vh - height - margin)) + 'px';
-  }
-  function close() {
-    listeners?.abort();
-    listeners = null;
-    if (!panel.hidden) panel.hidePopover();
-    panel.hidden = true;
-  }
+  const popover = window.PortalOverlay.bindPopover({
+    trigger, panel, topLayer:true, placement:'right-start',
+    restoreFocusOnEscape:false, ariaHaspopup:'dialog',
+  });
   function refresh() {
-    if (panel.hidden) return;
+    if (!popover.isOpen()) return;
     render();
-    position();
+    popover.reposition();
   }
   function open() {
     if (!canOpen()) return;
-    if (panel.hidden) {
-      panel.hidden = false;
-      panel.showPopover();
-      listeners = new AbortController();
-      window.addEventListener('resize', position, {signal:listeners.signal});
-      window.addEventListener('scroll', position, {capture:true,signal:listeners.signal});
-    }
-    refresh();
+    render();
+    popover.open();
   }
-  const binding = PortalHatgPanelBindings.bindHoverPanel({trigger,panel,open,close,isOpen:()=>!panel.hidden});
-  return {open,close,refresh,destroy(){binding.destroy();panel.remove();}};
+  const close = () => popover.close();
+  const hover = PortalHatgPanelBindings.bindHoverPanel({trigger,panel,open,close,isOpen:popover.isOpen});
+  return {open,close,refresh,destroy(){hover.destroy();popover.destroy();panel.remove();}};
 }

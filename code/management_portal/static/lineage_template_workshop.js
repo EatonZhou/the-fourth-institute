@@ -25,15 +25,14 @@ export const LineageTemplateWorkshop = (() => {
     let documentRevision = 0;
     let navigation = 0, editVersion = 0;
     let selection = null;
-    let dutyOrigin = null;
     let restoring = false, initialization = 'reset';
     const history = LineageTemplateWorkshopDraft.history(state => {
       root.querySelectorAll('[data-workshop-history]').forEach(button => {button.disabled = !state[button.dataset.workshopHistory] || !!runtime?.view.working;});
     });
-    function openTemplate(id, origin = null) {
+    function openTemplate(id) {
       if(selection?.id===id && selection.pending)return selection.promise;
       const attempt={id,pending:true};selection=attempt;
-      attempt.promise=selectTemplate(id,origin).finally(()=>{attempt.pending=false;});
+      attempt.promise=selectTemplate(id).finally(()=>{attempt.pending=false;});
       return attempt.promise;
     }
     async function openTemplateInfo(id) {
@@ -41,7 +40,7 @@ export const LineageTemplateWorkshop = (() => {
       const opened=attempt?.id===id ? await attempt.promise : id===runtime?.draft.template_id;
       if(opened && selection===attempt && runtime?.draft.template_id===id && !abort.signal.aborted)runtime.view.openInfo();
     }
-    async function selectTemplate(id,origin) {
+    async function selectTemplate(id) {
       if (runtime?.view.working) return;
       if (id && id === runtime?.draft.template_id && !previewItem) return true;
       const serial = ++navigation;
@@ -53,7 +52,6 @@ export const LineageTemplateWorkshop = (() => {
         if (serial !== navigation || abort.signal.aborted) return;
         if (editVersion !== previousVersion || runtime?.view.working) return;
         templateId = template?.template_id || ''; storeId = ''; previewItem = null; removed = false;
-        dutyOrigin=origin;
         documentRevision += 1; error(null);
         if(template)templates.edit(template);
         else templates.newTemplate();
@@ -127,7 +125,6 @@ export const LineageTemplateWorkshop = (() => {
         form = previous.cloneNode(false); previous.replaceWith(form);
         form.innerHTML = `<header class="workshopBar">
           <button type="button" class="portalButton is-primary is-compact" data-workshop-new>${esc(t('新建'))}</button>
-          ${dutyOrigin ? `<button type="button" class="portalButton is-compact" data-replace-duty>${esc(t('另存并替换引用'))}</button>` : ''}
           <input data-meta="title" aria-label="${esc(t('模板标题'))}" value="${esc(source.title)}" required>
           <button type="button" class="portalButton is-compact" data-workshop-info>${esc(t('模板信息'))}</button>
           <button type="button" class="portalButton is-icon" data-workshop-store data-portal-icon="archive" aria-label="${esc(t('模板商店'))}" title="${esc(t('模板商店'))}"></button>
@@ -231,38 +228,6 @@ export const LineageTemplateWorkshop = (() => {
     });
     listen(root, 'click', async event => {
       if (event.target.closest('[data-workshop-new]')) {await openTemplate('');return;}
-      if (event.target.closest('[data-replace-duty]') && dutyOrigin) {
-        await runtime.view.busy(async()=>{
-          const origin=dutyOrigin;
-          const read=async id=>id?(await execute('GetTemplate',{template_id:id})).template:null;
-          const family=await read(origin.familyId),role=await read(origin.roleId);
-          if(role && !origin.savedRole && !role.body.duties.includes(origin.dutyId))throw new Error(t('角色的职责引用已改变，请重新打开角色'));
-          if(family && (role ? family.body.role_templates?.[origin.roleKey]!==role.template_id
-            : !family.body.duty_templates?.includes(origin.dutyId)))throw new Error(t('Family 的引用已改变，请重新打开 Family'));
-          const newId=origin.savedId || (await save(runtime.readDraft(),true)).template_id;
-          origin.savedId=newId;
-          const saveReference=async (template,fields,forceCopy=false)=>{
-            const body={...template.body,...fields};
-            const payload=LineageTemplateWorkshopDraft.payload({...template,body});
-            const own=!forceCopy&&!template.builtin_key&&template.created_by===window.PortalIdentity.username();
-            const args=own?{template_id:template.template_id,template:payload}:{template:payload};
-            await execute(own?'GetTemplateUpdatePreview':'GetTemplateCreatePreview',args);
-            return (await execute(own?'UpdateTemplate':'CreateTemplate',args)).template;
-          };
-          let updated;
-          if(role){
-            updated=origin.savedRole || await saveReference(role,{duties:role.body.duties.map(id=>id===origin.dutyId?newId:id)},!!family);
-            origin.savedRole=updated;
-          }
-          if(family)updated=await saveReference(family,role?{role_templates:{...family.body.role_templates,[origin.roleKey]:updated.template_id}}
-            :{duty_templates:family.body.duty_templates.map(id=>id===origin.dutyId?newId:id)});
-          dutyOrigin=null;
-          templateId=updated.template_id;documentRevision+=1;
-          templates.edit(updated);onOpened?.(updated);
-          window.dispatchEvent(new CustomEvent('portal:templates-changed',{detail:{template:updated,sourceSession:sessionId}}));
-        });
-        return;
-      }
       if (event.target.closest('[data-workshop-info]')) runtime.view.openInfo();
       if (event.target.closest('[data-workshop-store]')) {
         PortalTemplateStore.open({request:execute,lineageId,onOpenWorkshop:resource => onOpenWorkshop?.(resource)});

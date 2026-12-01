@@ -126,6 +126,8 @@ body:has(.hatgPrimitiveCard.dragging) .programInspectorPanel {
   scrollbar-width: thin;
 }
 
+.programInspectorForm [data-seed-generation] { display: grid; gap: 10px; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.programInspectorForm [data-seed-generation] legend { padding-inline: 4px; font-weight: 600; }
 .programInspectorForm > * { min-width: 0; overflow-wrap: anywhere; }
 
 .programComponentSwitch {

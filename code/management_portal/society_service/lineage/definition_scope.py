@@ -16,6 +16,7 @@ SOURCE_ARGUMENTS = {
     "PromoteSeed": ("seed_id",),
     "UpdateResident": ("resident_id",),
     "MoveLineageObjects": ("object_ids",),
+    "GenerateSeedCandidates": ("seed_id",),
     "CreateCandidateFork": ("seed_id", "source_resident_id"),
     "DeleteCandidateFork": ("seed_id",),
     "CreateWorkspaceHandoff": ("source_resident_id", "target_resident_id"),

@@ -41,7 +41,9 @@ def install_owner(owner):
     if owner == 'templates':
         from management_portal.society_service.templates import builtins, persistence, store
         persistence.database().install()
-        return {'templates': store.install_builtins(builtins.definitions())}
+        report = {}
+        templates = store.install_builtins(builtins.definitions(), migration_report=report)
+        return {'templates': templates, 'embedded_duty_migration': report}
     raise ValueError('Unknown published content owner')
 
 

@@ -60,7 +60,6 @@ def definitions():
     from . import family_duty_sources
     from . import role_recipes as role
     templates = [
-        *family_duty_sources.definitions(),
         {
             "builtin_key": "workshop_assistant",
             "kind": "structure", "category": "structure", "title": "工坊助手",
@@ -79,7 +78,7 @@ def definitions():
             "parameters": [],
             "body": {
                 "role_templates": role.references(),
-                "duty_templates": family_duty_sources.references("organization"),
+                "duties": list(family_duty_sources.definitions("organization")),
             },
         },
         {
@@ -320,46 +319,6 @@ def definitions():
             "body": {"message": "{{param.prompt}}", "activation_policy": "queue"},
         },
     ]
-    scope = "你是为这次探索 Fork 出来的 Resident：只做发散与比较，把结果写进指定的候选文件，不改动已有的工作成果。"
-    for key, title, seed_type, task in (
-        (
-            "expand_ideas",
-            "扩展想法",
-            "idea",
-            "请基于当前目标、已有材料和成果提出互有差异、可验证的候选想法。写清核心判断、所需证据、主要风险和最小验证步骤。",
-        ),
-        (
-            "expand_plans",
-            "扩展方案",
-            "plan",
-            "请把当前方向展开为可比较、可执行的方案。写清执行步骤、依赖、产物、验收条件和失败后的调整入口；最后给出基于证据的选择建议。",
-        ),
-    ):
-        templates.append(
-            {
-                "builtin_key": key,
-                "kind": "explore",
-                "category": "apply",
-                "title": title,
-                "description": "Fork 一个探索者，在来源旁边保留候选 Seed；采纳候选时从来源 Fork。",
-                "targets": ["resident"],
-                "parameters": [
-                    {
-                        "name": "count",
-                        "type": "integer",
-                        "default": 3,
-                        "description": "候选数量（1–12）",
-                    },
-                    {"name": "task", "type": "text", "default": task + scope},
-                ],
-                "body": {
-                    "seed_type": seed_type,
-                    "label": "候选想法" if seed_type == "idea" else "候选方案",
-                    "count": "{{param.count}}",
-                    "task": "{{param.task}}",
-                },
-            }
-        )
     templates.extend({'builtin_key': 'family_role_' + key, 'kind': 'role', 'category': 'structure',
                       'title': key.title(), 'description': '所属 Family 的独立角色；共享对象通过外部绑定接入。',
                       'targets': ['resident'], 'parameters': [], 'body': role.definition(key)} for key in role.KEYS)
