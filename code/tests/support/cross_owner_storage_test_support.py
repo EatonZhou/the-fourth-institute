@@ -112,17 +112,19 @@ def owners(tmp_path, monkeypatch, registered_portal_tools, request):
     for method_name, implementation in _RESOURCE_CLIENT_METHODS.items():
         monkeypatch.setattr(resource_client, method_name, implementation)
     monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path / "locks")
+    project_root = tmp_path / "Projects"
+    monkeypatch.setattr(project, "PROJECTS_ROOT", project_root)
+    monkeypatch.setattr(project_domain, "PROJECTS_ROOT", project_root)
+    monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", tmp_path / "lineage")
+    lineage_folders(monkeypatch, tmp_path / "lineages", projects=project_root)
+    # Install triggers before a Project write can wake the index worker.
+    install_directory_owners()
     registry = ProjectRegistryYaml()
     write_projects({
         "schema_version": 1,
         "projects": [],
         "status_vocab": ["active"],
     })
-    project_root = tmp_path / "Projects"
-    monkeypatch.setattr(project, "PROJECTS_ROOT", project_root)
-    monkeypatch.setattr(project_domain, "PROJECTS_ROOT", project_root)
-    monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", tmp_path / "lineage")
-    lineage_folders(monkeypatch, tmp_path / "lineages", projects=project_root)
     monkeypatch.setattr(resident_hatg_credentials, "TOKEN_ROOT", tmp_path / "credentials")
     monkeypatch.setattr(
         codex_runtime_settings,
@@ -181,8 +183,6 @@ def owners(tmp_path, monkeypatch, registered_portal_tools, request):
     )
     records, source_state = project_adapter.scan()
     index_store.publish_snapshot("project", records, source_state)
-    # Install the isolated owners' dependency protocol before first identity creation.
-    install_directory_owners()
     domain_ports.project_domain_port.validate_existing_project_selection({"project_id": PROJECT})
     record = domain_ports.resident_domain_port.register_resident({
         "kind": "project", "project_id": PROJECT, "title": "Owner storage fixture",
