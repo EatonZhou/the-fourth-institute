@@ -12,7 +12,7 @@ import pytest
 
 from management_portal.resources import tool_store
 from management_portal.resources.providers.tool import install_portal_tools, module_definitions
-from scripts.portal_content_install import install_published_tools, install_engineering_tools
+from scripts.portal_content_install import install_published_content, install_engineering_content
 from tests.support.published_tool_test_support import engineering_tool_bundle, published_content_child_database
 
 
@@ -33,10 +33,11 @@ def test_committed_source_ignores_dirty_tree_and_retry_preserves_identity(engine
     # A genuinely dirty declaration module would fail if the live checkout were imported.
     gateway.write_text("raise AssertionError('unpublished source executed')\n")
     def install(reference):
-        return install_published_tools(root, reference, instance_root=os.environ['PORTAL_INSTANCE_ROOT'], python=sys.executable)
+        return install_published_content(root, reference, instance_root=os.environ['PORTAL_INSTANCE_ROOT'], python=sys.executable)
     first = install(commit)
     assert first['source']['commit'] == commit
-    assert first['tools']['builtin:hatg_instruction'].startswith('tool_')
+    original_tools = first['owners']['tools']
+    assert original_tools['tools']['builtin:hatg_instruction'].startswith('tool_')
     before = tool_store.get_tool_store().documents('tool_versions')
     assert install(commit) == first
     assert tool_store.get_tool_store().documents('tool_versions') == before
@@ -44,8 +45,9 @@ def test_committed_source_ignores_dirty_tree_and_retry_preserves_identity(engine
                        '    values = _original()\n    values["builtin:pulse"]["description"] = "Published update"\n    return values\n')
     git(root, 'add', 'code'); git(root, 'commit', '-m', 'published update')
     updated = install(git(root, 'rev-parse', 'HEAD'))
-    assert updated['tools'] == first['tools']
-    assert updated['versions']['builtin:pulse'] == first['versions']['builtin:pulse'] + 1
+    updated_tools = updated['owners']['tools']
+    assert updated_tools['tools'] == original_tools['tools']
+    assert updated_tools['versions']['builtin:pulse'] == original_tools['versions']['builtin:pulse'] + 1
     assert tool_store.get_tool_by_key('builtin:pulse')['description'] == 'Published update'
     with pytest.raises(ValueError, match='current Release HEAD'):
         install(commit)
@@ -56,7 +58,7 @@ def test_engineering_tampering_refused_before_database_write(engineering_tool_bu
     code = engineering_tool_bundle.parent / 'code/management_portal/resources/tool_gateway.py'
     code.write_text(code.read_text() + '\n# tampered\n')
     with pytest.raises(ValueError, match='checksum mismatch'):
-        install_engineering_tools(engineering_tool_bundle, os.environ['PORTAL_INSTANCE_ROOT'])
+        install_engineering_content(engineering_tool_bundle, os.environ['PORTAL_INSTANCE_ROOT'])
     assert tool_store.list_tools() == []
 
 

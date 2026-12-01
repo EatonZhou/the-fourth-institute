@@ -5,8 +5,9 @@ import os
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
+
+from scripts.portal_git import extract_snapshot
 
 SOURCE = 'instance/example_instance/source'
 OUTPUT = 'instance/example_instance/seed'
@@ -27,14 +28,7 @@ def prepared_seed(repo, reference):
         raise ValueError('Generated public seed must not be committed alongside source fixtures')
     with tempfile.TemporaryDirectory(prefix='tfi-seed-') as temporary:
         root = Path(temporary)
-        with tempfile.TemporaryFile() as archive:
-            subprocess.run(['git', 'archive', reference, '--', 'code', SOURCE], cwd=repo,
-                           stdout=archive, check=True)
-            archive.seek(0)
-            with tarfile.open(fileobj=archive) as contents:
-                if any(not (member.isfile() or member.isdir()) for member in contents.getmembers()):
-                    raise ValueError('Seed snapshot must contain regular source files')
-                contents.extractall(root, filter='data')
+        extract_snapshot(repo, reference, root, ['code', SOURCE], regular_files_only=True)
         environment = {k: v for k, v in os.environ.items()
                        if not k.startswith(('PORTAL_', 'TFI_', 'PYTHONPATH'))}
         environment['PYTHONDONTWRITEBYTECODE'] = '1'

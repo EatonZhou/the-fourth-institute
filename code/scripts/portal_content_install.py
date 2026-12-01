@@ -13,7 +13,6 @@ from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
-import tarfile
 import tempfile
 
 
@@ -52,9 +51,9 @@ class ContentInstallationError(RuntimeError):
         self.content_report = report
 
 
-def _install_owners(code, instance_root, python, owners, source):
+def _install_owners(code, instance_root, python, source):
     report = {'source': source, 'owners': {}, 'status': 'installing'}
-    for owner in owners:
+    for owner in ('permission', 'tools', 'templates'):
         try:
             report['owners'][owner] = _worker(code, instance_root, python, owner=owner)
         except Exception as error:
@@ -78,7 +77,7 @@ def _worker(code, instance_root, python, *, owner='tools'):
     return receipt
 
 
-def _install_publication(repo, commit, *, code_directory='code', instance_root, python, owners):
+def install_published_content(repo, commit, *, code_directory='code', instance_root, python):
     """Install exactly Release HEAD while the standard publisher holds its lock.
 
     Repeating the publication retries installation without incrementing unchanged
@@ -97,17 +96,13 @@ def _install_publication(repo, commit, *, code_directory='code', instance_root, 
         raise ValueError('Content source is not current Release HEAD')
     with tempfile.TemporaryDirectory(prefix='tfi-published-content-') as directory:
         root = Path(directory)
-        archive = root / 'source.tar'
-        with archive.open('wb') as stream:
-            subprocess.run(['git', 'archive', commit, '--', code_directory], cwd=repo,
-                           stdout=stream, check=True)
-        with tarfile.open(archive) as source:
-            source.extractall(root, filter='data')
-        return _install_owners(root / code_directory, instance_root, python, owners,
+        from scripts.portal_git import extract_snapshot
+        extract_snapshot(repo, commit, root, [code_directory])
+        return _install_owners(root / code_directory, instance_root, python,
                                {'kind': 'publication', 'commit': commit})
 
 
-def _install_engineering(engineering, instance_root, *, owners, prepare_target=None):
+def install_engineering_content(engineering, instance_root, *, prepare_target=None):
     """The public offline installer uses its checksummed engineering source."""
     from scripts.tfi_release_install import validate_engineering, engineering_path
 
@@ -118,26 +113,4 @@ def _install_engineering(engineering, instance_root, *, owners, prepare_target=N
               'manifest_sha256': hashlib.sha256(manifest_path.read_bytes()).hexdigest()}
     if prepare_target is not None:
         prepare_target(manifest)
-    return _install_owners(code, instance_root, sys.executable, owners, source)
-
-
-OWNERS = ('permission', 'tools', 'templates')
-
-
-def install_published_content(repo, commit, **options):
-    return _install_publication(repo, commit, owners=OWNERS, **options)
-
-
-def install_engineering_content(engineering, instance_root, *, prepare_target=None):
-    """Install from verified code, after any offline target preparation commits."""
-    return _install_engineering(engineering, instance_root, owners=OWNERS, prepare_target=prepare_target)
-
-
-def install_published_tools(repo, commit, **options):
-    report = _install_publication(repo, commit, owners=('tools',), **options)
-    return {**report['owners']['tools'], 'source': report['source']}
-
-
-def install_engineering_tools(engineering, instance_root):
-    report = _install_engineering(engineering, instance_root, owners=('tools',))
-    return {**report['owners']['tools'], 'source': report['source']}
+    return _install_owners(code, instance_root, sys.executable, source)

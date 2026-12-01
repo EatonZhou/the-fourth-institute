@@ -3,23 +3,17 @@ from contextlib import contextmanager
 from pathlib import Path
 import os
 import shutil
-import subprocess
-import tarfile
 import tempfile
 
 from management_common.frontend_assets import prepare
+from scripts.portal_git import extract_snapshot
 
 
 @contextmanager
 def prepared_snapshot(repo, reference, code_directory='code'):
     with tempfile.TemporaryDirectory(prefix='tfi-frontend-') as directory:
         root = Path(directory)
-        archive = root / 'source.tar'
-        with archive.open('wb') as stream:
-            subprocess.run(['git', 'archive', reference, '--', code_directory], cwd=repo,
-                           stdout=stream, check=True)
-        with tarfile.open(archive) as source:
-            source.extractall(root, filter='data')
+        extract_snapshot(repo, reference, root, [code_directory])
         code = root / code_directory
         before = {p.relative_to(code) for p in code.rglob('*') if p.is_file()}
         declared = prepare(code)

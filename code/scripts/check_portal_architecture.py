@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from management_common.product_environment import read_product_env
+from scripts.portal_git import registered_worktrees
 
 SCHEMA = 'tfi.portal-architecture.v1'
 AUDIT_SCHEMA = 'tfi.portal-architecture-audit.v1'
@@ -536,10 +537,7 @@ class Repository:
             self.prefix = self.git('rev-parse', '--show-prefix').strip()
             # Linked worktrees name the same repository files. Check their
             # sources against this audit's commit, never the peer's live bytes.
-            worktrees = self.git('worktree', 'list', '--porcelain', '-z')
-            self.source_roots += tuple(
-                Path(field[len('worktree '):]) / self.prefix
-                for field in worktrees.split('\0') if field.startswith('worktree '))
+            self.source_roots += tuple(path / self.prefix for path in registered_worktrees(self.root))
             self.has_worktree = True
         except subprocess.CalledProcessError:
             if commit:
@@ -971,21 +969,10 @@ def checkout_paths(root):
 def working_state(repo):
     """Observe both deployment checkouts independently of audit findings."""
     try:
-        listing = repo.git('worktree', 'list', '--porcelain', '-z')
+        entries = registered_worktrees(repo.root).values()
         status = repo.git('status', '--porcelain', '-z', '--untracked-files=normal')
     except subprocess.CalledProcessError:
         return {}
-    entries, current = [], {}
-    for field in listing.split('\0'):
-        if not field:
-            if current:
-                entries.append(current)
-                current = {}
-            continue
-        key, _, value = field.partition(' ')
-        current[key] = value
-    if current:
-        entries.append(current)
     expected = {'refs/heads/dev', 'refs/heads/main'}
     extra = [e for e in entries if e.get('branch') not in expected]
     checkouts = {}

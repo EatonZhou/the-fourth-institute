@@ -8,6 +8,7 @@ import stat
 import subprocess
 
 from management_common.file.lock import lock_stream
+from scripts.portal_git import registered_worktrees
 from scripts.tfi_dev import configuration, lock
 
 
@@ -17,15 +18,6 @@ def git(root, *args):
 
 def records(raw):
     return [os.fsdecode(field) for field in raw.split(b"\0") if field]
-
-
-def worktrees(root):
-    entries = {}
-    for block in git(root, "worktree", "list", "--porcelain", "-z").split(b"\0\0"):
-        fields = {k: v for line in records(block) for k, _, v in [line.partition(" ")]}
-        if fields:
-            entries[Path(fields["worktree"])] = fields
-    return entries
 
 
 def dev_files(root):
@@ -129,7 +121,7 @@ def inspect(root, path, fields, baseline, algorithm):
 
 
 def extra_entries(dev, release):
-    trees = worktrees(dev)
+    trees = registered_worktrees(dev)
     if trees.get(dev, {}).get("branch") != "refs/heads/dev" or trees.get(release, {}).get("branch") != "refs/heads/main":
         raise ValueError("Expected configured Dev and Release checkouts")
     return {p: e for p, e in trees.items() if p not in (dev, release)}
@@ -137,6 +129,8 @@ def extra_entries(dev, release):
 
 def report(dev, release):
     entries = extra_entries(dev, release)
+    if not entries:
+        return []
     baseline = dev_files(dev)
     algorithm = git(dev, "rev-parse", "--show-object-format").decode().strip()
     rows = []
@@ -169,7 +163,7 @@ def remove(dev, release, path, fingerprint, owner_approved=False):
             git(dev, "worktree", "remove", "--force", str(path))
         finally:
             directory.chmod(mode if extra_entries(dev, release) else mode & ~0o222)
-        if path in worktrees(dev) or os.path.lexists(path):
+        if path in registered_worktrees(dev) or os.path.lexists(path):
             raise ValueError(f"Removal incomplete: {path}")
         return {"removed": str(path), "fingerprint": fingerprint}
 

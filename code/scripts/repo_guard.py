@@ -17,6 +17,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 
 from management_common.file.lock import lock_stream
 from management_common.instance.manifest import load
+from scripts.portal_git import registered_worktrees
 
 HOOK = '''#!/usr/bin/env python3
 # Portal repository guard (reference-transaction).
@@ -48,15 +49,6 @@ def _git(root, *args):
 
 def _git_path(root, *args):
     return Path(os.fsdecode(_git(root, "rev-parse", "--path-format=absolute", *args)).removesuffix("\n")).resolve()
-
-
-def _registered(root):
-    entries = {}
-    for record in _git(root, "worktree", "list", "--porcelain", "-z").split(b"\0\0"):
-        fields = dict(field.split(b" ", 1) for field in record.split(b"\0") if b" " in field)
-        if b"worktree" in fields:
-            entries[Path(os.fsdecode(fields[b"worktree"])).resolve()] = fields.get(b"branch")
-    return entries
 
 
 def _install_hook(directory):
@@ -108,8 +100,9 @@ def ensure_pair(main, dev, *, repair=True):
         if _git_path(tree, "--show-toplevel") != tree:
             raise ValueError(f"Configured path is not a checkout root: {tree}")
     with _install_lock(common, repair):
-        trees = _registered(main)
-        if trees.get(main) != b"refs/heads/main" or trees.get(dev) != b"refs/heads/dev":
+        trees = registered_worktrees(main)
+        if (trees.get(main, {}).get("branch") != "refs/heads/main"
+                or trees.get(dev, {}).get("branch") != "refs/heads/dev"):
             raise ValueError("Configured Portal roots must be main and dev worktrees of the same repository")
         directories = {_git_path(tree, "--git-path", "hooks") for tree in (main, dev)}
         for directory in directories:
@@ -126,7 +119,7 @@ def ensure_pair(main, dev, *, repair=True):
             if mode & 0o222:
                 worktrees.chmod(mode & ~0o222)
                 # An add may already have registered before chmod took effect.
-                trees = _registered(main)
+                trees = registered_worktrees(main)
                 if len(trees) != 2:
                     worktrees.chmod(mode)
         readonly = not bool(worktrees.stat().st_mode & 0o222)

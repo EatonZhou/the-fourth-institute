@@ -4086,6 +4086,7 @@ modules:
   - scripts/macos/test-build.json
   - scripts/portal_dev_commit.py
   - scripts/portal_frontend_assets.py
+  - scripts/portal_git.py
   - scripts/portal_operations.py
   - scripts/portal_release_units.py
   - scripts/portal_seed_inventory.py
