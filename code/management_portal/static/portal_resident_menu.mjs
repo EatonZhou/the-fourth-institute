@@ -175,7 +175,9 @@ export default (() => {
     const loading = document.createElement("section");
     loading.setAttribute("role", "status");
     loading.hidden = true;
-    modal.querySelector("[data-portal-detail-body]").before(loading);
+    const settingsLayout = modal.querySelector(".nodeSettingsBody");
+    loading.className = "portalMenuPanels";
+    settingsLayout.before(loading);
     function setLoading(residentId, resident, family) {
       loading.hidden = !residentId;
       loading.replaceChildren();
@@ -196,7 +198,7 @@ export default (() => {
           loading.append(members);
         }
       }
-      modal.querySelector("[data-portal-detail-body]").hidden = Boolean(residentId);
+      settingsLayout.style.display = residentId ? "none" : "";
       modal.querySelector(".residentMenuIdentity").hidden = Boolean(residentId);
     }
     const $id = id => modal.id === id ? modal : modal.querySelector(`#${CSS.escape(id)}`);

@@ -29,6 +29,8 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
       return route.fulfill({contentType: 'text/html', body: '<!doctype html><html><body></body></html>'});
     });
     await page.goto('http://menu.fixture.invalid');
+    const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
+    for (const name of [...PORTAL_COMPONENTS_STYLES, 'portal_workbench', 'portal_design_system', 'portal_themes']) await page.addStyleTag({url: `/static/${name}.css`});
     for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n',
       'portal_ui_primitives', 'portal_overlay', 'portal_theme', 'portal_resource_routes', 'portal_resource_chips']) {
       await page.addScriptTag({url: `/static/${name}.js`});
@@ -66,7 +68,7 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     await page.locator('#nodeSettingsModal [data-portal-detail-close]').evaluate(button => button.click());
     await page.locator('#nodeSettingsModal').waitFor({state: 'hidden'});
     const duration = await page.evaluate(async () => {
-      window.PortalResidentProjection.peek = () => ({resident: {title: "Fixture title", description: "Fixture description", lineage_id: "fixture"}, family_facade: {nodes: [{title: "Fixture member"}]}});
+      window.PortalResidentProjection.peek = () => ({resident: {title: "Fixture title", description: "Fixture description", lineage_id: "fixture"}, family_facade: {nodes: Array.from({length: 80}, () => ({title: "Fixture member"}))}});
       window.PortalInstructionClient = {execute: name => {
         if (name === "GetLineage") return new Promise(resolve => { window.finishResidentRead = resolve; });
         if (name === "ListResidentStates") return Promise.resolve({states: []});
@@ -82,6 +84,14 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
       return performance.now() - start;
     });
     assert.ok(duration < 100, `warm dialog took ${duration}ms`);
+    const preview = page.locator('#nodeSettingsModal .portalMenuPanels[role=status]');
+    assert.equal(await page.locator('#nodeSettingsModal .nodeSettingsBody').isVisible(), false);
+    assert.ok(await preview.evaluate(panel => {
+      const bounds = panel.getBoundingClientRect();
+      const surface = panel.closest('[data-portal-detail-surface]').getBoundingClientRect();
+      panel.scrollTop = panel.scrollHeight;
+      return bounds.height > 0 && bounds.bottom <= surface.bottom && panel.scrollTop > 0;
+    }), 'long roster must scroll inside the dialog');
     await page.keyboard.press('Escape');
     await page.locator('#nodeSettingsModal').waitFor({state: 'hidden'});
     assert.equal(await page.evaluate(async () => {
