@@ -4447,7 +4447,6 @@ modules:
   - tests/cases/design_live/wall.json
   - tests/cases/design_live/workbench.json
   - tests/cases/live_cases.json
-  - tests/cases/research_projection_contract.md
   - tests/cases/spec_design_cases.json
   - tests/cases/tau_cases.json
   - tests/core/__init__.py
@@ -6376,7 +6375,6 @@ modules:
   - tests/core/test_repo_header.py
   - tests/core/test_report_authored_ui.py
   - tests/core/test_report_preview.py
-  - tests/core/test_research_projection.py
   - tests/core/test_resident_action_latency.py
   - tests/core/test_resident_browser_transport.py
   - tests/core/test_resident_conversation_performance.py
