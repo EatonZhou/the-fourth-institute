@@ -23,16 +23,8 @@
       "sha256": "81b2b5f2a500070ad4b5728b670df008226d0bacf95c954f43b38dc31f406ec3"
     },
     {
-      "path": "knowledge/decision/20260712__decision__Portal采用共享Codex_App_Server承载Resident会话__decision_3e8c2a7f91d4.md",
-      "sha256": "23a5c8e6d90d8feabc544c5d8fc3bca5786f20a70793d149b78f997069be7548"
-    },
-    {
       "path": "knowledge/decision/20260714__decision__Portal_Dev_与_Release_实例、用户路由与服务控制面__decision_850e6248d680.md",
       "sha256": "318bda87b0325d54c6e54deed7bb795aa9eb1df42045061b66cdf9d551761121"
-    },
-    {
-      "path": "knowledge/decision/20260717__decision__Portal接入Kimi_Code作为第三种Agent后端__decision_6b9e42f1c8a7.md",
-      "sha256": "68edbc9a7f4910969f4d9347aad04b2b310dad10d4da39e3b33e16afc6926620"
     },
     {
       "path": "knowledge/decision/20260722__decision__Agent采用五层记忆机制__decision_b3cf5f83de9b.md",
@@ -65,10 +57,6 @@
     {
       "path": "knowledge/decision/20260729__decision__Lineage采用基础HATG原语构建可组合Agent流程__decision_4adcc1ff2f2c.md",
       "sha256": "cbbd5912a3c7743822d7fe6f61b42fc29044d2b24503e5422d4d9f3b4ccd8902"
-    },
-    {
-      "path": "knowledge/decision/20260729__decision__Provider_运行时的安装、更新与_Codex_App_Server_部署__decision_e587fe1c472e.md",
-      "sha256": "39bcbac57aafd5849acff3a6561bceccc6bed5cd429c91cdfb5d3a7b458df17c"
     },
     {
       "path": "knowledge/decision/20260729__decision__并行实现探索采用目标锚定与隔离候选流程__decision_45280bdfb28f.md",
@@ -175,10 +163,6 @@
       "sha256": "00bb54d6f72d08517adb71ba013713a69a495e44c7543b852be1afaffa026092"
     },
     {
-      "path": "knowledge/decision/20260901__decision__ResidentFork来源与上下文派生__decision_5bf5bfbd52cb.md",
-      "sha256": "bcf89703254b759d2953b0c2db59a4efe599ca77837d42daf5b5843ed1663408"
-    },
-    {
       "path": "knowledge/decision/20260901__decision__Telepus外部消息Channel与Resident投递__decision_692a484e9bea.md",
       "sha256": "df13e205f32e3f7407eff21298908a89db6205714870cd937c487685c3328e44"
     },
@@ -205,10 +189,6 @@
     {
       "path": "knowledge/decision/20260902__decision__Portal_Test_Workbench_的测试浏览、运行与审查界面__decision_f2a6a5dd4646.md",
       "sha256": "069218476617220530e1882063c8f9f6de257683dba392de3f50bb899b2259cc"
-    },
-    {
-      "path": "knowledge/decision/20260903__decision__Claude_Code_Provider_daemon_与_Session_接入__decision_3948ce9b9443.md",
-      "sha256": "64628fc96846804d9ce9e5615318c15a16afba9103fd1ea1ca2d7198d19bae7f"
     },
     {
       "path": "knowledge/decision/20260903__decision__Daily_News_的每日信息摘要__decision_5d2bf4a72f09.md",
@@ -403,10 +383,6 @@
       "sha256": "738d1f4af8333b1ae480dbe7764ef2e3f0371c1b0630a7cebeb1bcfda900bfa4"
     },
     {
-      "path": "knowledge/decision/20260903__decision__Provider_Adapter_的统一执行、事件与中断契约__decision_425e428410e0.md",
-      "sha256": "07e91254337ba2558a28b4ffc24542ba00c2bd45868773e1aa8218eb7954421d"
-    },
-    {
       "path": "knowledge/decision/20260903__decision__Repo_与_Article_的自动资源注册__decision_36f46b395d8e.md",
       "sha256": "a7a4567980fa3721b9abeb90c53a49470fe536d3bab23b36898ec8a279fe1d10"
     },
@@ -425,10 +401,6 @@
     {
       "path": "knowledge/decision/20260903__decision__ResourceService_模块与运行架构__decision_cf27d39e39cd.md",
       "sha256": "da3aaad3de08e03c4291b85181b1f7538cf9d3a1a78e5c80c4e5de575f021f7b"
-    },
-    {
-      "path": "knowledge/decision/20260903__decision__SessionManager_与_Provider_Binding__decision_91eb3626d323.md",
-      "sha256": "2df1a2df07b2a6162c66b1bf9e4db48411fd9b65f77b827219767e8657c400ba"
     },
     {
       "path": "knowledge/decision/20260903__decision__Skill_资源与_Skill_工作台__decision_f48c2514bf33.md",
@@ -561,10 +533,6 @@
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：运行环境指令__decision_4527448ad07f.md",
       "sha256": "1750d234e5772ec15003118668a334547818ed9b326798d5faa6b9ccbc3e83dd"
-    },
-    {
-      "path": "knowledge/decision/20260930__decision__DeepSeek_Harness_Provider_的会话接入__decision_276105b5d67b.md",
-      "sha256": "a6b7b5496726769ccc11a50452a6a715a1defcda20b3e2813676a03f17897a54"
     },
     {
       "path": "knowledge/decision/20260930__decision__Resident_Watchboard_扩展的脚本、配置、命令与工作台应用__decision_0571f3741e23.md",

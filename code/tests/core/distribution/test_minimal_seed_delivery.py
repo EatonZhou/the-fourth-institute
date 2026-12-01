@@ -24,7 +24,7 @@ def test_build_is_reproducible_and_has_only_declared_content(source, tmp_path):
     assert spec['inventory'] == [r for r in instance_seed.inventory(first) if r['path'] != 'manifest.json']
     assert (first / 'database/distribution.sql').read_text() == instance_seed.SQL
     assert all(r['path'].endswith('.md') or r['path'] in {'database/distribution.sql','data/projects/元胞自动机研究/workspace/lenia_demo.py'} for r in spec['inventory'])
-    assert len(list((first / 'data/projects/AI员工/knowledge_base/decision').glob('*.md'))) == 185
+    assert len(list((first / 'data/projects/AI员工/knowledge_base/decision').glob('*.md'))) == 177
     assert not any(value.startswith('flow:') for value in spec['engineering']['features'])
     import re
     assert not re.search(r'(?:fbi|lineage|resident|event_source)_[0-9a-f]{12}', json.dumps(spec['engineering']))

@@ -65,8 +65,8 @@ Fork 的 `fork_mode` 支持 `full`、`compacted`、`recent`、`message`；默认
 支持选定历史消息截止点和目标账号。压缩继承由原 Fork 初始化过程准备。
 清空仍用独立 ClearContext；选择账号不会清空上下文。
 完整协议见
-repo_0cc377bb1dee/file/docs/routing/resident-capability-config.md 与
-repo_0cc377bb1dee/file/docs/routing/session-account-switch.md。
+`docs/routing/resident-capability-config.md` 与
+`docs/routing/session-account-switch.md`。
 恢复和失败续跑沿用原轮次的计划，不重复附加已经送达的部分；切换账号不自动重试失败输入。
 
 修改规则时更新源码 `code/core_skills/` 下的对应核心 Skill，随代码一起发行，
