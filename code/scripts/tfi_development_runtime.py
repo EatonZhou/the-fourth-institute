@@ -174,10 +174,22 @@ def apply_request(root, request):
                 previous = read(root / "runtime/development-activation.json").get("commit")
             except (OSError, ValueError, AttributeError):
                 previous = None
-            result = activate(root, payload["paths"], current)
+            # Source may advance before a queued controller acquires the lock.
+            # Include publications that explicitly deferred activation as well.
+            from scripts.portal_git import changed_paths
+            baseline = previous or payload.get("parent_commit")
+            paths = payload["paths"]
+            if previous == current:
+                paths = []
+            elif baseline and (baseline != payload.get("parent_commit") or current != payload["commit"]):
+                paths = changed_paths(manifest.code_root("release"), baseline, current)
+            elif not baseline and current != payload["commit"]:
+                delta = changed_paths(manifest.code_root("release"), payload["commit"], current)
+                paths = list(dict.fromkeys([*paths, *delta]))
+            result = activate(root, paths, current)
             result["requested_commit"] = payload["commit"]
             if result.get("ok") and current != previous:
-                result["release_event"] = record_release(root, payload, current)
+                result["release_event"] = record_release(root, {**payload, "parent_commit": baseline or ""}, current)
         except Exception as exc:
             write(receipt, {"ok": False, "error": str(exc), "commit": payload["commit"]})
             if managed:

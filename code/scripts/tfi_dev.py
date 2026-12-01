@@ -169,7 +169,8 @@ def publish(message, check=None, push=True, *, paths=(), all_files=False, activa
                 source = git(dev, "rev-parse", "HEAD")
             result.update(commit=source, source=source, release_unit_paths=sorted(set(selected) - set(paths)))
             stage = "verify"
-            changed = git(dev, "diff", "--name-only", base, source).splitlines()
+            from scripts.portal_git import changed_paths
+            changed = changed_paths(dev, base, source)
             result.update(paths=changed, changed_paths=changed, activation_required=bool(changed))
             from scripts.portal_seed_inventory import verify_publication_inventory
             verify_publication_inventory(dev, source, base)

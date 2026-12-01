@@ -322,6 +322,45 @@ class PairedRuntimeTest(unittest.TestCase):
                                  {"ok": True, "sequence": 7} if recorded else None)
                 self.assertEqual(result["requested_commit"], new)
 
+    def test_delayed_activation_includes_deferred_and_later_publications(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "runtime").mkdir()
+            write_pair(root)
+            code = root / "checkout" / "code"
+            code.mkdir(parents=True)
+
+            def git(*args):
+                return subprocess.check_output(["git", "-c", "user.name=fixture", "-c",
+                    "user.email=fixture@example.invalid", *args], cwd=code.parent, text=True).strip()
+
+            git("init", "-q")
+
+            def publish(name):
+                (code / name).write_text(name)
+                git("add", "--", "code")
+                git("commit", "-qm", name)
+                return git("rev-parse", "HEAD")
+
+            active = publish("base.py")
+            deferred = publish("deferred.py")
+            requested = publish("requested.py")
+            latest = publish("later change.py")
+            runtime = root / "runtime"
+            paired.write(runtime / "development-activation.json", {"commit": active, "ok": True})
+            request = runtime / "publication.json"
+            paired.write(request, {"receipt": str(runtime / "result.json"), "commit": requested,
+                                   "parent_commit": deferred, "paths": ["code/requested.py"]})
+            with patch.object(paired, "load") as manifest, patch.object(paired, "install_release_storage"), \
+                    patch.object(paired, "activate", return_value={"ok": True}) as activate, \
+                    patch.object(paired, "record_release") as event:
+                manifest.return_value.code_root.return_value = code
+                event.return_value = {"ok": True}
+                paired.apply_request(root, request)
+                self.assertEqual(activate.call_args.args, (root, [
+                    "code/deferred.py", "code/later change.py", "code/requested.py"], latest))
+                self.assertEqual(event.call_args.args[1]["parent_commit"], active)
+
     def test_service_command_preserves_explicit_restart_intent_for_a_pair(self):
         from scripts import portal_services
         for force in (False, True):

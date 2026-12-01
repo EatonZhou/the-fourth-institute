@@ -6,6 +6,15 @@ import tarfile
 import tempfile
 
 
+def changed_paths(repo, before, after):
+    # A moved module can have consumers under either import name.
+    listing = subprocess.check_output(
+        ["git", "diff", "--no-relative", "--no-renames", "--name-only", "-z", before, after, "--"],
+        cwd=repo,
+    )
+    return os.fsdecode(listing).rstrip("\0").split("\0") if listing else []
+
+
 def registered_worktrees(repo):
     listing = subprocess.check_output(
         ["git", "--no-optional-locks", "-C", repo, "worktree", "list", "--porcelain", "-z"],
