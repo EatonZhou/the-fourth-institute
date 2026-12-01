@@ -797,3 +797,25 @@ def test_working_state_lists_extra_worktrees_and_untracked_paths(tmp_path):
     row, = state['dev']['modified_paths']
     assert (row['path'], row['status'], row['mtime_ns']) == (
         'tracked.txt', ' M', (repo_dir / 'tracked.txt').stat().st_mtime_ns)
+
+
+def test_site_content_lists_ids_account_names_and_host_paths_without_blocking(tmp_path):
+    package = tmp_path / 'management_portal'
+    package.mkdir()
+    (package / 'feature.py').write_text(
+        'FACADE = "resident_5f7d890fc033"\n'
+        'SYSTEM = "lineage_ed619225d417"\n'
+        'API = "kimi_primary"\n'
+        'ROOT = "/share/Projects/Example"\n'
+        'SANDBOX = "/home/builder/work"\n'
+        'LOCAL = "/usr/bin/env"\n')
+    tests = package / 'tests'
+    tests.mkdir()
+    (tests / 'fixture.py').write_text('X = "resident_5f7d890fc033"\n')
+
+    report = check.site_content(check.Repository(tmp_path))
+
+    assert report['scanned_files'] == 1
+    assert report['kinds']['resident_or_lineage_id'] == {'count': 1, 'files': {'management_portal/feature.py': 1}}
+    assert report['kinds']['account_or_site_name']['count'] == 1
+    assert report['kinds']['absolute_path']['count'] == 1

@@ -3083,13 +3083,13 @@
     "en": "/compact",
     "zh-CN": "/compact"
   },
-  "/home/user/.ssh/config": {
-    "en": "/home/user/.ssh/config",
-    "zh-CN": "/home/user/.ssh/config"
+  "<目录>/.ssh/config": {
+    "en": "<目录>/.ssh/config",
+    "zh-CN": "<目录>/.ssh/config"
   },
-  "/home/user/.ssh/id_ed25519": {
-    "en": "/home/user/.ssh/id_ed25519",
-    "zh-CN": "/home/user/.ssh/id_ed25519"
+  "<目录>/.ssh/id_ed25519": {
+    "en": "<目录>/.ssh/id_ed25519",
+    "zh-CN": "<目录>/.ssh/id_ed25519"
   },
   "0 attachments": {
     "en": "0 attachments",

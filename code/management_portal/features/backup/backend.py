@@ -623,13 +623,13 @@ class ResourceBackupBackend:
             warnings.append({
                 "code": "no_offsite_replica",
                 "title": "尚无异地副本",
-                "message": "/data 可用于快速恢复本机数据，但不能覆盖整机或磁盘同时损坏。",
+                "message": "本机备份目标可用于快速恢复本机数据，但不能覆盖整机或磁盘同时损坏。",
             })
         if any(item.get("status") == "excluded" for item in coverage):
             warnings.append({
                 "code": "large_assets_excluded",
                 "title": "大模型与数据集未纳入",
-                "message": "它们已位于 /data；同盘复制不构成备份，需要另一块磁盘或对象存储。",
+                "message": "它们已保存在本机数据盘；同盘复制不构成备份，需要另一块磁盘或对象存储。",
             })
         unavailable_sources = [
             item

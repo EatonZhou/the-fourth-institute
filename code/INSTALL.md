@@ -5,7 +5,7 @@
 ## 实例在哪里
 
 - **代码目录**：仓库或安装包的程序目录，只放代码、示例实例的发布内容（`instance/example_instance/seed/`）和代码旁的依赖（`dependencies/`）。
-- **实例根目录**：默认在代码目录之外的操作系统用户数据目录：Linux `~/.local/share/tfi/instances/<名称>`，macOS `~/Library/Application Support/TFI/instances/<名称>`，Windows `%LOCALAPPDATA%\TFI\instances\<名称>`。可以用 `--root` 指定其他位置（例如服务器上的 `/var/lib/tfi/instances/<名称>`）；落在代码目录内的位置一律拒绝。
+- **实例根目录**：默认在代码目录之外的操作系统用户数据目录：Linux `~/.local/share/tfi/instances/<名称>`，macOS `~/Library/Application Support/TFI/instances/<名称>`，Windows `%LOCALAPPDATA%\TFI\instances\<名称>`。可以用 `--root` 指定其他位置（例如服务器上的专用数据目录 `<目录>/<名称>`）；落在代码目录内的位置一律拒绝。
 - **本机实例登记**：`~/.config/tfi/instances.json` 只记录名称与实例根目录。安装器、管理界面和命令行都从这里查找实例。
 
 实例根目录下：
@@ -159,6 +159,21 @@ python3 code/scripts/tfi_release_install.py retire --instance my_portal
 停止服务、删除服务单元、从本机实例登记注销、删除实例根目录及其中的数据库。放在实例根目录之外的区域只列出，加 `--delete-external-areas` 才删除。账号目录、模型、实例之外的 Workspace 等主机资源不受影响。
 
 Linux 退役先对照[服务账号清单](docs/deployment-configuration.md#linux-服务账号)核对外置单元、归属和回滚；有登记的系统单元时安装器拒绝删除实例。由获授权的维护者先停止或移交单元，检查在途工作、其他实例依赖、目录属主、补充组、socket ACL、凭证授权和动态状态目录，处理专属残留并保存验收回执，再移除对应清单记录和退役实例。共享账号、发行版账号、未知来源账号和共享依赖继续保留。安装器不创建或删除主机账号。
+
+## 外部下载
+
+仓库自带 Python 依赖声明、前端第三方库和全部设计文档，安装与运行 Portal 本身不需要下载别的仓库。下面这些下载只发生在启用对应功能时，没有启用就不会发生。
+
+| 功能 | 下载来源 | 版本由谁固定 | 何时发生 |
+| --- | --- | --- | --- |
+| Codex、Kimi、DeepSeek DSH 的命令行 | npm 仓库（`@openai/codex`、`@moonshot-ai/kimi-code`、`@deepseek-ai/dsh`、`@deepseek-ai/dsh-llm`） | 更新检查按各 Provider 声明的发布通道或版本范围选定，实际版本记录在 Provider 状态里 | 添加该 Provider 的账号，或执行 Provider 更新时 |
+| Claude Code | PyPI 的 `claude-agent-sdk`，以及 GitHub 上 `anthropics/claude-agent-sdk-python` 同一发布标签里记录的命令行版本 | 随所选的 SDK 发布版本 | 添加 Claude 账号，或执行 Provider 更新时 |
+| OpenCode | GitHub `anomalyco/opencode` 的发布标签源码压缩包，以及 npm 的构建编译器 | 版本和压缩包的 SHA-256 写在 `execution/providers/opencode_sdk_build.py` 里，摘要不符时构建失败 | 启用 OpenCode Provider 并构建运行时时 |
+| Resident 搜索使用的嵌入模型 | HuggingFace 的 `Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q` | 提交版本和模型文件的 SHA-256 写在 `scripts/install_portal_embedding_model.py` 里 | 运行该脚本时；没有安装模型时 Resident 搜索不启用嵌入检索 |
+| 论文阅读器前端 | npm，按目录里的 `package-lock.json` 安装 | 锁文件 | 在 `management_portal/features/paper/reader_app` 里重新构建时；仓库已带构建输出，不重新构建就不下载 |
+| 浏览器自动化测试运行时（TAU） | npm 的 Playwright 包及其匹配的 Chromium | `management_portal/features/test_framework/tau_runtime/package-lock.json` | 在服务测试工作台的实例里安装该可选运行时时；基础安装和普通 `test` 安装不包含它 |
+
+下载的软件都放在实例目录的依赖区或 Provider 状态里，不写入代码目录。离线环境提前把对应来源镜像到内网，或者不启用这些功能。
 
 ## 平台说明
 

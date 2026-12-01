@@ -45,7 +45,7 @@ _OPTION_DEFAULTS = {'PORTAL_ALLOWED_USERS': '',
  'PORTAL_NOTICE_BOARD_CLASSIFIER_POLL_SECONDS': '5',
  'PORTAL_PAPER_GOOGLE_TIMEOUT_SECONDS': '3',
  'PORTAL_PUBLIC_ORIGIN': None,
- 'PORTAL_REPO_COMMIT_LLM_API': 'kimi_primary',
+ 'PORTAL_REPO_COMMIT_LLM_API': '',
  'PORTAL_REPO_DESCRIPTION_LLM_API': None,
  'PORTAL_RESOURCE_INDEX_RECONCILE_SECONDS': '300',
  'PORTAL_ROUTER_BACKEND_TIMEOUT': '10800',
@@ -96,6 +96,8 @@ class RuntimeConfiguration:
             return str(self.manifest.directory('runtime') / self.manifest.name / 'execution-worker-health.json')
         if name == 'PORTAL_TEST_STORAGE_STATE':
             return str(self.manifest.directory('runtime') / 'test-framework' / self.deployment / 'test-actor-storage-state.json')
+        if name == 'PORTAL_REPO_COMMIT_LLM_API':
+            return str(self.manifest.site_settings().get('deployment', {}).get('repo', {}).get('commit_llm_api', ''))
         if name == 'PORTAL_REPO_DESCRIPTION_LLM_API':
             return self.option('PORTAL_REPO_COMMIT_LLM_API')
         if name == 'PORTAL_ROUTER_DEV_USERS':

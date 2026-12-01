@@ -242,10 +242,9 @@ class DatabaseSnapshot:
 
     def current_definitions(self, lineage_ids):
         """Read complete graphs on this exported snapshot, without initializing owners."""
-        from management_portal.society_service.isa_migration_scope import is_deferred
         from management_portal.society_service.lineage.release_snapshot import read_definitions
 
-        ids = {lid for lid in lineage_ids if not is_deferred(lid)}
+        ids = set(lineage_ids)
         if not ids:
             return {}
         result = read_definitions(self.connection, self.schemas["lineage"], ids)
@@ -266,9 +265,8 @@ class DatabaseSnapshot:
         return read_structure_rows(self.connection, self.schemas["lineage"], name, predicates)
 
     def definition_rows(self, lineage_ids):
-        from management_portal.society_service.isa_migration_scope import is_deferred
 
-        lineage_ids = {lid for lid in lineage_ids if not is_deferred(lid)}
+        lineage_ids = set(lineage_ids)
         if not lineage_ids:
             return {}
         output = {}

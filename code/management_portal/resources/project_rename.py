@@ -90,7 +90,7 @@ class Rewriter:
         pairs = change.path_pairs()
         self._replacement = dict(pairs)
         # A path starts after a separator and ends where a path name could not continue;
-        # "/x/share/Projects/A" and "/share/Projects/AB" are other paths.
+        # "/x/projects/A" and "/projects/AB" are other paths.
         self._paths = re.compile(
             r"(?<![\w.~-])(?:" + "|".join(
                 (r"(?<!:)" if old.startswith("projects:") else "") + re.escape(old)

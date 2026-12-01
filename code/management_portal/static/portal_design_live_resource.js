@@ -214,9 +214,9 @@
     canonical.textContent = window.PortalI18n.t("引用 repo_0123456789ab。");
     root.appendChild(canonical);
     const locators = [
-      "/share/repo_0123456789ab/README.md",
+      "/projects/repo_0123456789ab/README.md",
       "https://example.invalid/repo_0123456789ab/README.md",
-      "file:///share/repo_0123456789ab/README.md",
+      "file:///projects/repo_0123456789ab/README.md",
     ];
     for (const locator of locators) {
       const paragraph = document.createElement("p");

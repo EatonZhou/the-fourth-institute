@@ -13,6 +13,11 @@ from management_portal.web import serve_management_portal as portal
 from management_portal.web import http_overview
 
 
+@pytest.fixture(autouse=True)
+def daily_news_editions(monkeypatch):
+    monkeypatch.setattr(http_overview, "daily_news_editions",
+                        lambda: {"main": {"title": "Main", "lineage_id": "lineage_111111111111"}})
+
 def test_daily_news_unreadable_today_does_not_fallback(tmp_path, monkeypatch):
     """当天日报文件不可读时返回错误，不回退到前一天的日报"""
     today = datetime.now().astimezone().date()

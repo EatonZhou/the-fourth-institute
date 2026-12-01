@@ -104,8 +104,8 @@ adapted deployment. For example:
 
 ```json
 {
-  "launch_agents_directory": "/Users/huanyu/Library/TFI/dependencies/launch-agents",
-  "path_prefixes": {"web": ["/Library/TeX/texbin"]}
+  "launch_agents_directory": "<实例目录>/dependencies/launch-agents",
+  "path_prefixes": {"web": ["<TeX 可执行文件目录>"]}
 }
 ```
 

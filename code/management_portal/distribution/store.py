@@ -34,8 +34,6 @@ CREATE TABLE IF NOT EXISTS config_requests (
  PRIMARY KEY(actor,request_key));
 CREATE TABLE IF NOT EXISTS page_preferences(actor TEXT PRIMARY KEY,value JSONB NOT NULL);
 """
-RESPONSIBLE = "resident_40987d147438"
-SUPERVISOR = "resident_e4f55ad12dae"
 STATES = {"awaiting_supervisor", "resolving", "generating", "generated", "installing",
           "checking", "succeeded", "failed", "needs_configuration"}
 
@@ -146,6 +144,8 @@ class ReleaseStore:
             if snapshot is not None or 'resource_dependencies' not in selected:
                 selected = freeze(selected)
             selected = {**selected, 'target_platforms': normalize_targets(selected.get('target_platforms', ['linux']))}
+            from .team import release_team
+            team = release_team()
             run_id = uuid.uuid4().hex
             source = {"configuration": config_id,
                       "source": selected.get("source"), **(provenance or {}), 'target_origin': target_origin}
@@ -153,8 +153,8 @@ class ReleaseStore:
                 snapshot,provenance,mode,tau_validation,responsible_resident_id,supervisor_resident_id,state,result)
                 VALUES (%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s,%s,'{}'::jsonb)""",
                 (run_id, actor, request_key, request_hash, config_id,
-                 canonical(selected), canonical(source), mode, tau_validation, RESPONSIBLE,
-                 SUPERVISOR if mode == "full_test" else "", "awaiting_supervisor" if mode == "full_test" else "resolving"))
+                 canonical(selected), canonical(source), mode, tau_validation, team['responsible'],
+                 team['supervisor'] if mode == "full_test" else "", "awaiting_supervisor" if mode == "full_test" else "resolving"))
             return {**record(c.execute("SELECT * FROM runs WHERE run_id=%s", (run_id,)).fetchone()), "replayed": False}
 
     def get_run(self, run_id):

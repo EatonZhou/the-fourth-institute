@@ -62,7 +62,7 @@ def test_configs_snapshots_and_request_identity():
     latest = store.save_config(name="current", snapshot={}, actor="viewer", config_id=config["config_id"])
     assert "revision" not in latest
     assert store.get_config(config["config_id"])["name"] == "current"
-    assert first["supervisor_resident_id"] == "resident_e4f55ad12dae"
+    assert first["supervisor_resident_id"] == "resident_cccccccccccc"
     assert first["tau_validation"] is True
 
 
@@ -271,7 +271,7 @@ def test_engineering_real_content_no_history_or_auth(tmp_path):
                 "files": [{"source": str(repo), "target": "data/projects/example/codes/repo_111111111111"}],
                 "generated_files": {"data/lineages/lineage_111111111111/residents/resident_111111111111/workspace/.tfi-workspace": "owned"}}
     manifest = generate(source_root=source, destination=target, snapshot={"source": "Dev"}, resolved=resolved,
-                        database_sql="-- selected database\n", run_id="run-local", supervisor_resident_id="resident_e4f55ad12dae")
+                        database_sql="-- selected database\n", run_id="run-local", supervisor_resident_id="resident_cccccccccccc")
     assert (target / "data/projects/example/codes/repo_111111111111/hello.py").read_text() == "print('selected code')\n"
     assert not list(target.rglob(".git")) and not list(target.rglob(".env"))
     assert any(item["path"] == "code/nested/manifest.json" for item in manifest["inventory"])

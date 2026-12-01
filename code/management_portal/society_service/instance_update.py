@@ -8,6 +8,13 @@ from .resident import catalog as resident_catalog; from . import watchboard_line
 from .resident import watchboard_domain as panels
 
 
+def _declared_layout(root):
+    try:
+        return str(json.loads((root / 'watchboard.yaml').read_text()).get('layout') or '')
+    except (OSError, ValueError, AttributeError):
+        return ''
+
+
 def update(instance, phase, plan):
     result = {'panels': [], 'blockers': []}
     templates = json.loads((Path(__file__).parents[1] / 'watchboards' / 'update_templates.json').read_text())
@@ -19,12 +26,13 @@ def update(instance, phase, plan):
         identity = resident['resident_id']
         root = watchboard_lineage.root(resident)
         entry = {'resident_id': identity, 'root': str(root)}
-        # These are versioned product templates with stable resource identities,
-        # not matches on a user's title or directory name. Unknown panels are
-        # validated, never replaced with the generic default or seed data.
-        template = templates.get(identity)
+        # These are versioned product templates, selected by the layout the
+        # panel declares, not by a user's title or directory name. Unknown
+        # panels are validated, never replaced with the generic default or seed data.
+        template = templates.get(_declared_layout(root))
         if template:
-            contents = {name: json.dumps(value, ensure_ascii=False, indent=2) + '\n'
+            contents = {name: json.dumps({**value, 'id': identity} if name == 'agent.yaml' else value,
+                                         ensure_ascii=False, indent=2) + '\n'
                         for name, value in template.items()}
             changes = reconcile(root, contents, ledger.setdefault(identity, {}), apply=phase == 'apply')
             entry.update(changes)

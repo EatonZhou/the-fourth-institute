@@ -295,7 +295,7 @@
     const repositorySizeRaw = target.repository_size_bytes;
     const repositorySize = Number(repositorySizeRaw) > 0 ? repositorySizeRaw : null;
     const freeBytes = target.free_bytes;
-    const targetLabel = (target.label === "加密 Restic 仓库" ? window.PortalI18n.t(target.label) : target.label) || target.name || (target.path ? window.PortalI18n.t("本机 /data") : window.PortalI18n.t("尚未配置"));
+    const targetLabel = (target.label === "加密 Restic 仓库" ? window.PortalI18n.t(target.label) : target.label) || target.name || (target.path ? window.PortalI18n.t("本机备份目录") : window.PortalI18n.t("尚未配置"));
     const healthTitle = window.PortalI18n.t(health.label || statusLabel(healthStatus));
     const healthSummary = window.PortalI18n.t(health.summary || "历史备份");
     const retention = overview.policy.retention;

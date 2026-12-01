@@ -64,7 +64,7 @@ def _human_text(text, users):
                       '显式配置的名单 `PORTAL_ROUTER_DEV_USERS`（发行副本默认为空）', text)
         text = re.sub(r'A locally registered username is the canonical User ID',
                       'A locally registered username is the canonical User ID', text)
-    # A name listed next to another person ("ET、weihao") is human context too.
+    # A name listed next to another person ("Alice、Bob") is human context too.
     people = '|'.join(re.escape(name) for name in sorted({LABEL, *filter(None, users)}, key=len, reverse=True))
     listed = r'\s*(?:[、，,]|和|与|及|and)\s*'
     for user in sorted(set(users), key=len, reverse=True):

@@ -155,7 +155,7 @@ async function loadExploration(){
 }
 const plain=text=>String(text||'').replace(/[*`#]/g,'').trim();
 const dateText=date=>date?String(date).slice(0,16).replace('T',' ')+' UTC':'日期见来源';
-const concise=text=>plain(text).split('\n').filter(l=>!/(?:\/share\/|deliverables\/|SHA256|^MID[:：]|^结果[:：]|^交付[:：])/.test(l)).join('\n').trim();
+const concise=text=>plain(text).split('\n').filter(l=>!/(?:(?:^|[\s(`"'])\/[\w.-]+\/[\w.-]+|deliverables\/|SHA256|^MID[:：]|^结果[:：]|^交付[:：])/.test(l)).join('\n').trim();
 function stateHint(text){
  if(/no_gain_needs_new_candidate|未证明稳定|未通过重复置信|性能目标未达成/i.test(text))return '未确认新增收益';
  if(/blocked_external|blocked_|BUSY_SKIP|等待.*窗口/i.test(text))return '阻塞 / 待补齐';

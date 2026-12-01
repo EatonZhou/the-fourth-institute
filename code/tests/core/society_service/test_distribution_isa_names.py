@@ -18,18 +18,6 @@ from tests.support.distribution_application_flows_test_support import distributi
 from tests.support.lineage_primitives_test_support import ACTOR, WORK_A, WORK_B, _worker, primitive_store  # noqa: F401
 
 
-def test_deferred_snapshot_never_reads_graph_or_structure(monkeypatch):
-    from management_portal.society_service.lineage import release_snapshot
-
-    source = object.__new__(DatabaseSnapshot)
-    # No connection or table inventory: deferral must precede both reads.
-    monkeypatch.setattr(release_snapshot, 'read_definitions',
-                        lambda *_: pytest.fail('deferred graph read'))
-    source._read_structure_rows = lambda *_a, **_k: pytest.fail('deferred structure read')
-    assert source.current_definitions({'lineage_7983b047d221'}) == {}
-    assert source.definition_rows({'lineage_7983b047d221'}) == {}
-
-
 def test_definition_export_normalizes_text_and_json_without_mutating_snapshot():
     records = {
         'lineage_nodes': [{'node_id': 'effect', 'lineage_id': 'selected', 'node_type': 'effect'}],
@@ -61,8 +49,7 @@ def test_definition_export_normalizes_text_and_json_without_mutating_snapshot():
         selected.extend(value for values in predicates.values() for value in values)
         return read_rows(name, predicates)
     source._read_structure_rows = checked_rows
-    result = source.definition_rows({'selected', 'lineage_7983b047d221'})
-    assert 'lineage_7983b047d221' not in selected
+    result = source.definition_rows({'selected'})
     component = result['lineage', 'lineage_components'][0]['config_json']
     assert component['script'] == 'PreviewPromptInjection resident_id="resident_fixture"'
     assert component['script_draft'] == original['lineage_components'][0]['config_json']['script_draft']
@@ -226,7 +213,7 @@ def test_distribution_candidate_and_export_use_the_same_source_snapshot(primitiv
                 writer.execute("""UPDATE lineage_components
                     SET config_json = jsonb_set(config_json, '{script}', to_jsonb('output status="after"'::text))
                     WHERE node_id='effect_012345abcdef'""")
-            frozen = self.current_definitions({first, 'lineage_7983b047d221'})
+            frozen = self.current_definitions({first})
             assert set(frozen) == {first}
             assert frozen[first]['title'] == 'Before'
             assert self.definition_rows({first})['lineage', 'lineage_components'][0]['config_json']['script'] == (
@@ -279,24 +266,6 @@ def test_release_graph_view_uses_invoker_permissions_and_rejects_write_transacti
 
 
 
-def test_only_explicit_identity_is_deferred_and_evidence_cannot_be_mutated():
-    from management_portal.society_service import isa_migration_scope as scope
-
-    deferred = "lineage_7983b047d221"
-    assert scope.is_deferred(deferred)
-    for value in ("", "lineage_7983b047d220", deferred + "/file/x", " " + deferred, None):
-        assert not scope.is_deferred(value)
-    report = scope.deferred_report()
-    assert report == [{
-        "kind": "deferred_lineage", "lineage_id": deferred,
-        "trigger_path_id": "trigger_path_577a645d5189",
-        "reason": "explicitly_deferred_without_access",
-        "source_message_id": "msg_ed8c7e62384080bc8c4dceaa1f5f9b41",
-    }]
-    report[0]["lineage_id"] = "forged"
-    assert scope.deferred_report()[0]["lineage_id"] == deferred
-
-
 def test_portable_structure_owner_rows_restore_in_empty_database(primitive_store, distribution_target_dsn):
     from management_common.portal.database import _database_schema
     from management_portal.society_service.lineage import aggregate, lifecycle, release_snapshot
@@ -329,7 +298,7 @@ def test_portable_structure_owner_rows_restore_in_empty_database(primitive_store
     with read_snapshot() as source:
         assert all(set(source.tables['lineage', name].columns) == set(columns)
                    for name, columns in release_snapshot.STRUCTURE_COLUMNS.items())
-        rows = source.definition_rows({selected, 'lineage_7983b047d221'})
+        rows = source.definition_rows({selected})
         assert set(rows) == {('lineage', name) for name in release_snapshot.STRUCTURE_COLUMNS}
         assert {row['lineage_id'] for row in rows['lineage', 'lineages']} == {selected}
         assert {row['resident_id'] for row in rows['lineage', 'residents']} == {WORK_A}

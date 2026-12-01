@@ -67,7 +67,7 @@ resolver. No machine-specific account/code paths are compiled into the script.
 {
   "accounts": [{
     "provider": "claude",
-    "account_id": "claude_one",
+    "account_id": "claude_example",
     "sources": [{
       "format": "claude",
       "path": "features:usage_import/session.jsonl",

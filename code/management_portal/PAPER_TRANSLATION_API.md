@@ -111,7 +111,7 @@ receipts. Do not drop tables, resubmit failed tasks, migrate PDFs or activate Ki
 
 ## Explicit Moonshot Model API option (Dev implementation)
 
-`mode: "kimi"` selects the existing `kimi_primary` registration. It is a manual
+`mode: "kimi"` selects the Moonshot registration named by `deployment.kimi.provider_profile` in the site settings. It is a manual
 paid-API selection. New auto tasks use Google → DeepSeek → Kimi as specified below. No subscription CLI,
 Resident role, native runtime, tools or history is used. Qwen-MT is excluded
 because this Portal has no corresponding Model API registration.

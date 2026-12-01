@@ -31,9 +31,9 @@
     "en": "Repo — Resource",
     "zh-CN": "仓库 — 资源"
   },
-  "/share/Projects/Example/src/repo": {
-    "en": "/share/Projects/Example/src/repo",
-    "zh-CN": "/share/Projects/Example/src/repo"
+  "<目录>/src/repo": {
+    "en": "<目录>/src/repo",
+    "zh-CN": "<目录>/src/repo"
   },
   "<div class=\"repoCommitDiffEmpty\">二进制文件已变更。</div>": {
     "en": "<div class=\"repoCommitDiffEmpty\">The binary file has changed.</div>",

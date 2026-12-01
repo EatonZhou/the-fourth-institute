@@ -19,11 +19,17 @@ from management_portal.society_service import SocietyServiceBusy, SocietyService
 from management_portal.web.http_routes import RouteDefinition
 
 
-_DAILY_NEWS_EDITIONS = {
-    "x": {"title": "X 资讯", "lineage_id": "lineage_c625a4bee56b"},
-    "embodied": {"title": "具身智能", "lineage_id": "lineage_7e2464bbdb60"},
-}
-_DAILY_NEWS_DEFAULT_EDITION = "x"
+def daily_news_editions() -> dict:
+    """Editions named in the site settings: ``deployment.daily_news.editions`` maps an edition ID to its title and Lineage."""
+    from management_common.site.config import read_site_config
+
+    editions = read_site_config().get("deployment", {}).get("daily_news", {}).get("editions", {})
+    return {str(key): value for key, value in editions.items()
+            if isinstance(value, dict) and value.get("title") and value.get("lineage_id")}
+
+
+def daily_news_default_edition() -> str:
+    return next(iter(daily_news_editions()), "")
 
 
 def _daily_news_root(lineage_id: str) -> Path:
@@ -35,14 +41,16 @@ def _daily_news_root(lineage_id: str) -> Path:
     return lineage_folder_for_project(lineage_id, lineage["project_id"]) / "memory" / "reports"
 
 
-def _daily_news_payload(edition: str = _DAILY_NEWS_DEFAULT_EDITION) -> dict:
+def _daily_news_payload(edition: str = "") -> dict:
+    editions = daily_news_editions()
+    edition = edition or daily_news_default_edition()
     requested_date = datetime.now().astimezone().date().isoformat()
     base = {
         "edition": edition,
-        "editions": [{"id": key, "title": value["title"]} for key, value in _DAILY_NEWS_EDITIONS.items()],
+        "editions": [{"id": key, "title": value["title"]} for key, value in editions.items()],
     }
     try:
-        root = _daily_news_root(_DAILY_NEWS_EDITIONS[edition]["lineage_id"])
+        root = _daily_news_root(editions[edition]["lineage_id"])
     except (KeyError, ValueError, OSError, SocietyServiceUnavailable) as exc:
         return {"status": "error", "date": requested_date, "path": "", "content": "", "error": str(exc), **base}
     requested_path = root / f"{requested_date}__daily_news.md"
@@ -239,15 +247,16 @@ def _route_summary(request, _parsed, _actor: str):
 
 
 def _route_daily_news(request, parsed, _actor: str):
-    edition = parse_qs(parsed.query).get("edition", [_DAILY_NEWS_DEFAULT_EDITION])[0]
-    if edition not in _DAILY_NEWS_EDITIONS:
+    editions = daily_news_editions()
+    edition = parse_qs(parsed.query).get("edition", [daily_news_default_edition()])[0]
+    if edition not in editions:
         return http_responses._serve_json(request, 400, {
             "status": "error",
             "date": datetime.now().astimezone().date().isoformat(),
             "path": "",
             "content": "",
             "error": f"unknown Daily News edition: {edition}",
-            "editions": [{"id": key, "title": value["title"]} for key, value in _DAILY_NEWS_EDITIONS.items()],
+            "editions": [{"id": key, "title": value["title"]} for key, value in editions.items()],
         })
     return http_responses._serve_json(request, 200, _daily_news_payload(edition))
 

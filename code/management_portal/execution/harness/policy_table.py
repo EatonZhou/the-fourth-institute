@@ -175,7 +175,7 @@ _PROMPT_GRANULARITY = {"granularity_reminders_during_turn": False}
 
 BACKEND_POLICY: dict[str, HarnessPolicyParameters] = {
     "kimi": replace(DEFAULT_POLICY, **_PROMPT_GRANULARITY),
-    # Claude Code on a one-million-token model (claude-sonnet-5, claude_one):
+    # Claude Code on a one-million-token model (claude-sonnet-5):
     # in the 2026-10-03 baseline the context grew from 113k to 585k tokens
     # over nine audit chapters and the input per chapter grew with it, from
     # 0.43M to 2.69M tokens; 70% of the window (700k) was never reached, so

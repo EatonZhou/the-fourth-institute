@@ -172,7 +172,7 @@ def check(inv):
         from management_portal.execution.providers.kimi_code_server import provider_profile_id, service_configured
         if not service_configured():
             raise InstructionError("instruction.conflict",
-                f"Kimi 服务账号使用本站登记的 Kimi 模型 API（{provider_profile_id()}）运行共享服务，本站还没有这个模型 API。"
+                f"Kimi 服务账号使用本站登记的 Kimi 模型 API（{provider_profile_id() or '站点设置 deployment.kimi.provider_profile 未配置'}）运行共享服务，本站还没有这个模型 API。"
                 "请改用“订阅登录”接入 Kimi 会员账号，或用“模型 API 账号”填写 Kimi API Key。",
                 details={"reason": "account.service_unconfigured"})
         from management_portal.execution.providers.service_units import start_kimi_service

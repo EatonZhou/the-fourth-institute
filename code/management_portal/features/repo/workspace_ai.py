@@ -12,7 +12,7 @@ from management_portal.execution.providers.ai_provider_registry import AIProvide
 
 
 def default_commit_provider():
-    return configuration().option('PORTAL_REPO_COMMIT_LLM_API').strip() or "kimi_primary"
+    return configuration().option('PORTAL_REPO_COMMIT_LLM_API').strip()
 def default_description_provider():
     return configuration().option('PORTAL_REPO_DESCRIPTION_LLM_API').strip() or default_commit_provider()
 
@@ -63,6 +63,10 @@ def _commit_llm_config(provider_id: str) -> dict[str, Any]:
         ),
         None,
     )
+    if not clean_provider:
+        raise CommitMessageGenerationError(
+            "尚未配置用于生成提交说明的模型 API（站点设置 deployment.repo.commit_llm_api）。"
+        )
     if not api or api.get("enabled") is not True:
         raise CommitMessageGenerationError(
             f"LLM provider 不可用：{clean_provider}"

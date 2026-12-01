@@ -163,8 +163,8 @@ def conversation_page(inv):
 
 def daily_news(inv):
     from . import http_overview as overview
-    edition = inv.argument("edition", overview._DAILY_NEWS_DEFAULT_EDITION)
-    if edition not in overview._DAILY_NEWS_EDITIONS:
+    edition = inv.argument("edition", overview.daily_news_default_edition())
+    if edition not in overview.daily_news_editions():
         raise ValueError(f"unknown Daily News edition: {edition}")
     return overview._daily_news_payload(edition)
 

@@ -67,6 +67,29 @@ FEATURE_ROOT = 'management_portal/features/'
 FEATURE_DECLARATIONS = FEATURE_ROOT + 'registry.py'
 # The packages Portal services import; scripts and test cases are entry points, not core.
 CORE_PACKAGES = ('management_portal/', 'management_common/', 'knowledge_board_lan/', 'skill_board_lan/')
+# Code, scripts and documents that ship with the product. Fixtures, vendored
+# libraries and translation catalogs are outside this scan.
+SITE_SCAN_PREFIXES = CORE_PACKAGES + ('scripts/', 'docs/', 'systemd/')
+SITE_SCAN_SUFFIXES = ('.py', '.js', '.mjs', '.cjs', '.json', '.md', '.html', '.yaml', '.yml', '.sh', '.toml', '.service')
+SITE_SCAN_SKIPPED_PARTS = {'tests', 'vendor', 'node_modules', 'projection_libraries', 'upstream', '__pycache__', 'translations'}
+SITE_SCAN_SKIPPED_NAMES = ('package-lock.json', 'THIRD_PARTY_NOTICES.md', 'portal_translations.json')
+# The Portal System Lineage ships with every release; installers bind to it.
+SYSTEM_LINEAGE = 'lineage_ed619225d417'
+# Example IDs in guides and fixtures: a repeated digit pattern or a well-known sample.
+SAMPLE_IDS = {'0123456789ab', '1a2b3c4d5e6f', 'aabbccddeeff', 'abcdef012345'}
+
+
+def is_sample_id(value):
+    body = value.rpartition('_')[2]
+    return body in SAMPLE_IDS or len(set(body)) <= 2
+
+
+SITE_PATTERNS = {
+    'resident_or_lineage_id': re.compile(r'\b(?:resident|lineage)_[0-9a-f]{12}\b'),
+    'account_or_site_name': re.compile(r'\b(?:dirtybase|(?:claude|codex|kimi|deepseek|gemini|antigravity|opencode|qwen)_(?:primary|zero|one|two|three|four|five|six|seven))\b'),
+    'absolute_path': re.compile(
+        r'(?<![\w.:/-])/(?:share|srv|data|Users|opt/tfi|var/lib/tfi|home/(?!builder\b)[A-Za-z0-9_.-]+)/[A-Za-z0-9_.@%+-]'),
+}
 
 
 def feature_owner(module, patterns):
@@ -585,6 +608,25 @@ class Repository:
                              and not (base / name).is_symlink())
         return "source-export", self._core_python_paths(files)
 
+    def scan_paths(self):
+        """Product files whose text is checked for content that belongs to one site."""
+        if self.commit:
+            files = self.files
+        elif self.has_worktree:
+            listed = self.git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+            files = {path for path in listed if path and (self.root / path).is_file()}
+        else:
+            files = {path.relative_to(self.root).as_posix() for path in self.root.rglob('*')
+                     if path.is_file() and not path.is_symlink() and not {'.git', 'node_modules'}.intersection(path.parts)}
+        def wanted(path):
+            parts = PurePosixPath(path).parts
+            return ((path.startswith(SITE_SCAN_PREFIXES) or (len(parts) == 1 and path.endswith('.md')))
+                    and path.endswith(SITE_SCAN_SUFFIXES) and '.min.' not in parts[-1]
+                    and parts[-1] not in SITE_SCAN_SKIPPED_NAMES
+                    and not SITE_SCAN_SKIPPED_PARTS.intersection(parts[:-1])
+                    and not path.endswith('translations.json'))
+        return sorted(path for path in files if wanted(path))
+
     def _core_python_paths(self, files):
         return sorted({path for path in files if path.endswith(".py") and path.startswith(CORE_PACKAGES)
                        and (self.commit or (self.root / path).is_file())})
@@ -997,6 +1039,32 @@ def working_state(repo):
     }
 
 
+def site_content(repo):
+    """List Resident and Lineage IDs, account and site names, and host paths in shipped files.
+
+    This only reports. The audit never blocks a release on it; the list shows what
+    would not exist on another installation.
+    """
+    kinds = {kind: {'count': 0, 'files': {}} for kind in SITE_PATTERNS}
+    scanned = 0
+    this_script = Path(__file__).resolve().relative_to(ROOT).as_posix()
+    for path in repo.scan_paths():
+        if path == this_script or path == 'scripts/' + Path(__file__).name:
+            continue
+        try:
+            text = repo.read(path)
+        except (OSError, UnicodeDecodeError, subprocess.CalledProcessError):
+            continue
+        scanned += 1
+        for kind, pattern in SITE_PATTERNS.items():
+            found = [match for match in pattern.findall(text)
+                     if match != SYSTEM_LINEAGE and not (kind == 'resident_or_lineage_id' and is_sample_id(match))]
+            if found:
+                kinds[kind]['count'] += len(found)
+                kinds[kind]['files'][path] = len(found)
+    return {'scanned_files': scanned, 'kinds': kinds}
+
+
 def isa_client(resident_id):
     if os.environ.get('PORTAL_ISA_SOCKET'):
         from portal_script import isa
@@ -1052,6 +1120,7 @@ def run(repo, call):
         report['counts']['deviations'] += 1
         report['by_code']['input.missing'] = 1
     report['working_state'] = working_state(repo)
+    report['site_content'] = site_content(repo)
     report['sources'] = {'files': {name: hashlib.sha256(text.encode()).hexdigest() for name, text in inputs.items()},
                          'resources': versions, 'instruction_catalog_sha256': hashlib.sha256(
                              json.dumps(instructions, sort_keys=True, ensure_ascii=False).encode()).hexdigest()}
@@ -1090,6 +1159,8 @@ def main(argv=None):
     (destination / 'architecture-audit.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     output = {'has_deviations': bool(report['counts']['deviations']), 'audit_failed': report['audit_failed'],
               'commit': commit, 'counts': report['counts'], 'by_code': report['by_code'],
+              'site_content': {kind: {'count': value['count'], 'files': len(value['files'])}
+                               for kind, value in report.get('site_content', {}).get('kinds', {}).items()},
               'working_state': {key: {name: value for name, value in section.items() if not name.endswith('paths')}
                                 for key, section in report.get('working_state', {}).items()},
               'report': 'architecture-audit.json'}

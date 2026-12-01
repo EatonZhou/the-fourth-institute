@@ -258,7 +258,10 @@ def test_installed_legacy_panel_repaired_without_contacts(tmp_path, monkeypatch)
     from management_portal.society_service import instance_update as owner
     instance = load(write_instance(tmp_path / 'instance'))
     panel = tmp_path / 'workspace' / 'watchboard'
-    resident = {'resident_id': 'resident_7fdebb465cdf'}
+    resident = {'resident_id': 'resident_aaaaaaaaaaaa'}
+    panel.mkdir(parents=True)
+    templates = json.loads((Path(owner.__file__).parents[1] / 'watchboards' / 'update_templates.json').read_text())
+    (panel / 'watchboard.yaml').write_text(json.dumps(templates['telepus-channels']['watchboard.yaml'], ensure_ascii=False, indent=2) + '\n')
     monkeypatch.setattr(owner.resident_catalog, 'get_catalog', lambda: SimpleNamespace(all=lambda: [resident]))
     monkeypatch.setattr(owner.watchboard_lineage, 'installed', lambda r: True)
     monkeypatch.setattr(owner.watchboard_lineage, 'root', lambda r: panel)

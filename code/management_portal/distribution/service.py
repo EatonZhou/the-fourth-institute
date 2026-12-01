@@ -10,8 +10,6 @@ import subprocess
 
 from .store import ReleaseStore, canonical
 
-FACADE = "resident_5f7d890fc033"
-
 
 def start_run(arguments, actor):
     store = ReleaseStore()
@@ -38,11 +36,13 @@ Resident inputs and other business operations retain their authorization.
         "mode=" + run["mode"] + "; supervisor_resident_id=" + run["supervisor_resident_id"]
         + "; tau_validation=" + str(run["tau_validation"]) + "\n配置快照：\n" + canonical(run["snapshot"])
     )
-    message_id = resident_message_contract.derived_message_identity("tfi-release", FACADE, run["run_id"])
-    resident_input_scope.register(resident_id=FACADE, message_id=message_id, actor=run["actor"],
+    from .team import release_team
+    facade = release_team()["facade"]
+    message_id = resident_message_contract.derived_message_identity("tfi-release", facade, run["run_id"])
+    resident_input_scope.register(resident_id=facade, message_id=message_id, actor=run["actor"],
                                   profile={"input_sha256": hashlib.sha256(prompt.encode()).hexdigest()})
     # Conversation owns its durable input queue and message identity deduplication.
-    return resident_protocol.deliver_resident_input({"resident_id": FACADE, "message": {
+    return resident_protocol.deliver_resident_input({"resident_id": facade, "message": {
         "message_id": message_id, "role": "user", "content_parts": [{"type": "text", "text": prompt}]}}, run["actor"])
 
 

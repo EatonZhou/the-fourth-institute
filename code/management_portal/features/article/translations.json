@@ -16,9 +16,9 @@
     "en": "(no commit message)",
     "zh-CN": "(无提交信息)"
   },
-  "/share/Projects/Example/article": {
-    "en": "/share/Projects/Example/article",
-    "zh-CN": "/share/Projects/Example/article"
+  "<目录>/article": {
+    "en": "<目录>/article",
+    "zh-CN": "<目录>/article"
   },
   "0 registered": {
     "en": "0 registered",

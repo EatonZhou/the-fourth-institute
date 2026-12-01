@@ -44,7 +44,7 @@ DEFAULT_MODEL = model_catalog()["default_model"]
 
 
 def provider_profile_id() -> str:
-    return str(settings().get("provider_profile", "kimi_primary")).strip() or "kimi_primary"
+    return str(settings().get("provider_profile", "")).strip()
 
 
 def provider_profile() -> dict:

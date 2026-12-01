@@ -9,9 +9,15 @@ import pytest
 from management_portal.web import http_overview
 
 
+@pytest.fixture(autouse=True)
+def daily_news_editions(monkeypatch):
+    monkeypatch.setattr(http_overview, "daily_news_editions",
+                        lambda: {"x": {"title": "X 资讯", "lineage_id": "lineage_111111111111"},
+                                 "embodied": {"title": "具身智能", "lineage_id": "lineage_222222222222"}})
+
 def test_daily_news_follows_registered_lineage_folder(monkeypatch, tmp_path):
     from management_portal.society_service.lineage import storage as lineage_storage; from management_portal.society_service import state_store
-    folder = tmp_path / "projects" / "research" / "agents" / "lineage_7e2464bbdb60"
+    folder = tmp_path / "projects" / "research" / "agents" / "lineage_222222222222"
     monkeypatch.setenv("PORTAL_DAILY_NEWS_ROOT", str(tmp_path / "wrong"))
     calls = []
     def projection(identity):
@@ -19,7 +25,7 @@ def test_daily_news_follows_registered_lineage_folder(monkeypatch, tmp_path):
         return {"project_id": "research"}
 
     def locate(identity, project):
-        assert identity == "lineage_7e2464bbdb60"
+        assert identity == "lineage_222222222222"
         assert project == "research"
         return folder
 
@@ -27,8 +33,8 @@ def test_daily_news_follows_registered_lineage_folder(monkeypatch, tmp_path):
         get_lineage_resource_projection=projection))
     monkeypatch.setattr(lineage_storage, "lineage_folder_for_project", locate)
     monkeypatch.setattr(state_store, "get_lineage_data_store", lambda: pytest.fail("Web opened Lineage store"))
-    assert http_overview._daily_news_root("lineage_7e2464bbdb60") == folder / "memory" / "reports"
-    assert calls == ["lineage_7e2464bbdb60"]
+    assert http_overview._daily_news_root("lineage_222222222222") == folder / "memory" / "reports"
+    assert calls == ["lineage_222222222222"]
 
 
 def test_daily_news_uses_latest_valid_report_until_today_exists(
@@ -139,7 +145,7 @@ def test_daily_news_x_edition_reads_x_lineage_reports(monkeypatch, tmp_path):
     status, data = route.handler(request, urlparse("/api/daily-news?edition=x"), None)
 
     assert status == 200
-    assert calls == ["lineage_c625a4bee56b"]
+    assert calls == ["lineage_111111111111"]
     assert data["status"] == "ok"
     assert data["edition"] == "x"
     assert data["editions"] == [
@@ -174,4 +180,4 @@ def test_daily_news_default_payload_uses_x_lineage(monkeypatch, tmp_path):
     monkeypatch.setattr(http_overview, "_daily_news_root", locate)
     result = http_overview._daily_news_payload()
     assert result["edition"] == "x"
-    assert calls == ["lineage_c625a4bee56b"]
+    assert calls == ["lineage_111111111111"]

@@ -66,7 +66,7 @@ Portal 的账号由管理员邀请创建，不开放自助注册。管理员会�
 
 点放大镜或按 `Ctrl+K`（macOS 为 `⌘K`）打开搜索。输入资源 ID 或标题的一部分，可在下拉框中限定资源类型，用方向键选择、回车打开。搜索结果只包含你有权查看的资源。
 
-Portal 里的资源都有形如 `<类型>_<12 位十六进制码>` 的 ID，例如 `decision_ef80c6d3b5ee`、`lineage_4d9182d0fa61`。在搜索框粘贴 ID 是找到资源最快的方式；把 ID 写进发给 Resident 的消息里，Resident 也能直接读到这个资源。
+Portal 里的资源都有形如 `<类型>_<12 位十六进制码>` 的 ID，例如 `decision_ef80c6d3b5ee`、`lineage_1a2b3c4d5e6f`。在搜索框粘贴 ID 是找到资源最快的方式；把 ID 写进发给 Resident 的消息里，Resident 也能直接读到这个资源。
 
 ### Home
 
