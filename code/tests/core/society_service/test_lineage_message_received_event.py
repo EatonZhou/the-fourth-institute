@@ -382,7 +382,7 @@ def test_a_facade_message_waits_until_it_is_relayed_or_finished(monkeypatch):
     """
     from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.lineage import message_events as events
 
-    states = {"msg_waiting": "queued", "msg_done": "completed", "msg_relayed": "completed"}
+    states = {"msg_waiting": "queued", "msg_done": "completed", "msg_relayed": "queued"}
 
     class Repository:
         def input_state(self, resident_id, message_id):
@@ -390,7 +390,10 @@ def test_a_facade_message_waits_until_it_is_relayed_or_finished(monkeypatch):
                 raise KeyError(message_id)
             return {"state": states[message_id]}
 
-    monkeypatch.setattr(family_facade, "relay_links", lambda facade: {"msg_relayed": {"resident_id": "resident_x"}})
+    def selected_links(facade, message_ids):
+        return {mid: {"resident_id": "resident_x"} for mid in message_ids if mid == "msg_relayed"}
+
+    monkeypatch.setattr(family_facade, "relay_links", selected_links)
     facade = {"resident_id": "resident_ffffffffffff"}
 
     assert events._facade_message_waiting(Repository(), facade, "msg_waiting")
@@ -462,7 +465,7 @@ def test_empty_family_preserves_arrivals_until_members_return(primitive_store, c
     facade = {"resident_id": WORK_A}
     monkeypatch.setattr(events, "_facade_record", lambda _: facade)
     monkeypatch.setattr(family_facade, "family_members", lambda _: list(members))
-    monkeypatch.setattr(family_facade, "relay_links", lambda _: {})
+    monkeypatch.setattr(family_facade, "relay_links", lambda facade, message_ids: {})
     monkeypatch.setattr(family_facade, "quoted_member", lambda *_: "")
     monkeypatch.setattr(resident_held_infos, "is_info", lambda *_: False)
     conversation.log.clear()
