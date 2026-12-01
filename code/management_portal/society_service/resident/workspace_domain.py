@@ -40,6 +40,38 @@ def resolve_resident_identity(
         "lineage_id": resident_lineage.lineage_id(target.record),
     }
 
+@resident_lineage.access_snapshot_scope()
+def resolve_resident_identities(resident_ids: list[str], actor: str) -> dict:
+    """Navigation identities with the same admission visibility as the single read."""
+    from management_portal import permission_system
+    from ..errors import SocietyServiceUnavailable
+    from .access import actor_can_manage_residents, personal_access_reaches
+
+    if not isinstance(resident_ids, list) or len(resident_ids) > 100:
+        raise ValueError("expected at most 100 resident IDs")
+    actor_id = canonical_actor_id(actor)
+    if not actor_can_manage_residents(actor_id):
+        return {}
+    records = resident_catalog.get_catalog().get_identity_records(resident_ids)
+    allowed = permission_system.permitted_ids(actor_id, "GetResident", "resident_id", [
+        record["resident_id"] for record in records if not record.get("deleted_at")])
+    routes = {}
+    for record in records:
+        rid = record["resident_id"]
+        if rid not in allowed or record.get("deleted_at") or not resident_catalog.registration_ready(record):
+            continue
+        try:
+            if personal_access_reaches(record, actor_id, "read"):
+                routes[rid] = resident_lineage.lineage_id(record)
+        except SocietyServiceUnavailable:
+            routes[rid] = None
+        except (KeyError, PermissionError, RuntimeError, ValueError):
+            continue
+        except Exception:
+            routes[rid] = None
+    return routes
+
+
 def resident_workspaces_text(record: dict[str, Any]) -> str:
     lines = ["# Workspaces", "", "自有 Workspace 是默认启动目录；其他目录用于任务协作。", ""]
     for root in resident_record_domain.resident_workspace_roots(record):

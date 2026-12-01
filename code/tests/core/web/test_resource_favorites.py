@@ -22,7 +22,9 @@ def test_persistence_isolation_dedup_and_existing_paper_bookmarks(target):
     assert favorites.addresses('alice') == [target, B, P]
     assert favorites.addresses('bob') == [B]
     assert presentation_store.favorite_ids('alice', 'paper') == [P]
-    assert len(favorites.list_favorites('alice', reference)['items']) == 3
+    references = Mock(return_value=[{'status': 'available', 'reference': reference(a, 'alice')} for a in (target, B, P)])
+    assert len(favorites.list_favorites('alice', references)['items']) == 3
+    references.assert_called_once_with([target, B, P], 'alice')
     favorites.set_favorite('alice', P, False, reference)
     assert presentation_store.favorite_ids('alice', 'paper') == []
     presentation_store.set_favorite('alice', 'workbench', 'workbench_3123456789ab', True)
@@ -36,7 +38,8 @@ def test_revalidation_does_not_leak_old_metadata_and_removal_needs_no_access(tar
     reference = Mock(return_value={'title': 'Private title'})
     favorites.set_favorite('alice', target, True, reference)
     reference.side_effect = PermissionError('denied')
-    assert favorites.list_favorites('alice', reference)['items'] == [{'address': target, 'status': 'denied'}]
+    references = Mock(return_value=[{'status': 'denied'}])
+    assert favorites.list_favorites('alice', references)['items'] == [{'address': target, 'status': 'denied'}]
     with pytest.raises(PermissionError):
         favorites.set_favorite('alice', B, True, reference)
     reference.side_effect = AssertionError('removal must not read a resource')
@@ -57,6 +60,8 @@ def test_http_actor_is_from_authentication(monkeypatch, target):
     monkeypatch.setattr(http_auth, '_get_session_username', lambda request: 'alice')
     service = Mock()
     service.reference.side_effect = lambda address, actor: {'address': address, 'title': actor, 'url': '/r/' + address}
+    service.references.side_effect = lambda addresses, actor: {'items': [
+        {'reference': service.reference(a, actor=actor), 'status': 'available'} for a in addresses]}
     monkeypatch.setattr(web_resources, 'get_resource_service', lambda: service)
     server, thread, origin = _server()
     try:

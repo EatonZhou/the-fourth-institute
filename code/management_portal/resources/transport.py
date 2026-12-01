@@ -332,6 +332,10 @@ class ResourceServiceClient:
             expect_content=True,
         )
 
+    def references(self, addresses: list[str], *, actor: str) -> dict[str, Any]:
+        return self._exchange("resource.references", {"addresses": addresses, "actor": actor},
+                              timeout=self._index_read_timeout())
+
     def reference(self, address: str | Mapping[str, str], **kwargs: Any) -> dict[str, Any]:
         result = self._exchange(
             "resource.reference",

@@ -62,7 +62,7 @@
   const LASTING_REFERENCE_FAILURES = new Set([403, 404, 410]);
   let referenceCache = new Map();
   let labelReads = [];
-  let referenceOwner = {username: global.PortalIdentity?.username?.() || ""};
+  let referenceOwner = {username: global.PortalIdentity?.username?.() || global.__PORTAL_IDENTITY_BOOTSTRAP__?.username || ""};
 
   const chipOptions = new WeakMap();
   const resourceLinkOptions = new WeakMap();
@@ -353,11 +353,15 @@
     const address = String(node.dataset.resourceLabel || "").trim();
     const previous = resourceLabelAddresses.get(node);
     const cache = referenceCache;
-    if (!isRootId(address) || (previous?.address === address && previous.owner === referenceOwner)) return;
+    if (previous?.address === address && previous.owner === referenceOwner) return;
     if (previous) {
       node.textContent = address;
       node.title = address;
       node.setAttribute("aria-label", address);
+    }
+    if (!isRootId(address)) {
+      resourceLabelAddresses.delete(node);
+      return;
     }
     const binding = {address, owner: referenceOwner};
     resourceLabelAddresses.set(node, binding);
@@ -369,6 +373,7 @@
       node.setAttribute("aria-label", `${title} (${address})`);
     }).catch(error => {
       if (cache !== referenceCache || resourceLabelAddresses.get(node) !== binding || node.dataset.resourceLabel !== address) return;
+      resourceLabelAddresses.delete(node);
       options.onResourceLabelError?.({ node, address, error });
     });
   }
@@ -530,7 +535,7 @@
       if (!Array.isArray(items) || items.length !== rows.length) throw new Error("Invalid resource reference batch");
       rows.forEach((row, i) => {
         if (items[i]) row.resolve(items[i]);
-        else row.reject(Object.assign(new Error(global.PortalI18n.t("资源不可用")), {code: "resource.reference_unavailable"}));
+        else row.reject(new Error(global.PortalI18n.t("资源不可用")));
       });
     } catch (error) {
       for (const row of rows) row.reject(error);
@@ -595,7 +600,7 @@
     } catch (error) {
       if (cache.get(clean) !== entry) throw error;
       error.retryable = error?.retryable === true || error?.body?.error?.retryable === true;
-      if (!error.retryable && (LASTING_REFERENCE_FAILURES.has(Number(error.status)) || error.code === "resource.reference_unavailable")) {
+      if (!error.retryable && LASTING_REFERENCE_FAILURES.has(Number(error.status))) {
         cache.set(clean, { value: null, loadedAt: Date.now(), promise: null, error, label });
       } else {
         cache.delete(clean);

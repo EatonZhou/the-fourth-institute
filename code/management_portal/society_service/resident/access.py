@@ -24,18 +24,22 @@ def can_manage_resident(record: dict[str, Any], actor: str, *, operation: str = 
 
     if not actor_can_manage_residents(actor):
         return False
-    resource_id = str(record.get("resident_id") or "")
-    action = "GetResident" if operation == "read" else "@admin" if operation == "manage" else operation
-    if record.get("personal_owner_id") and not personal_ama.acts_for(actor, record.get("personal_owner_id")) and operation in {"read", "manage"}:
-        from .access_scope import action_for
-        action = action_for(resource_id, action)
-    if not personal_ama.reaches(actor, record.get("personal_owner_id"), resource_id, action=action):
+    if not personal_access_reaches(record, actor, operation):
         return False
     if operation == "read":
         from management_portal import permission_system
 
         return permission_system.allows(actor, "GetResident", {"resident_id": record.get("resident_id")})
     return True
+
+
+def personal_access_reaches(record, actor, operation):
+    resource_id = str(record.get("resident_id") or "")
+    action = "GetResident" if operation == "read" else "@admin" if operation == "manage" else operation
+    if record.get("personal_owner_id") and not personal_ama.acts_for(actor, record.get("personal_owner_id")) and operation in {"read", "manage"}:
+        from .access_scope import action_for
+        action = action_for(resource_id, action)
+    return personal_ama.reaches(actor, record.get("personal_owner_id"), resource_id, action=action)
 
 
 def may_change_resident(record: dict[str, Any], actor: str) -> bool:

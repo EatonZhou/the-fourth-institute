@@ -93,7 +93,7 @@ def test_stop_cancels_paper_scan_without_publishing_partial_snapshot(tmp_path, m
     try:
         assert entered.wait(5)
         layer.stop(timeout=2)
-        assert not layer._worker.is_alive()
+        assert all(not worker.is_alive() for worker in layer._workers)
         assert store.status()["adapters"]["paper"] == before
         assert store.internal_get(record["resource_id"])["title"] == record["title"]
         assert layer.status()["running_adapters"] == []

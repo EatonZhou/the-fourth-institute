@@ -16,6 +16,7 @@ RPC_ACTOR_METHODS = frozenset(
         "resource.get",
         "resource.resolve",
         "resource.reference",
+        "resource.references",
         "resource.read_content",
         "resource.list_files",
         "resource.open_content",

@@ -6,12 +6,12 @@ import time
 from typing import Any
 
 from management_common.operation.errors import OperationError
-from management_common.instance.manifest import load
+from management_common.instance.manifest import current_instance, load
 from management_common import instance_services
 
 
 def setting(name: str, default: Any = None) -> Any:
-    return load().site_settings().get('deployment', {}).get('telepus', {}).get(name, default)
+    return current_instance().site_settings().get('deployment', {}).get('telepus', {}).get(name, default)
 
 
 COMPONENTS = ('telepus-portal-refresh', 'telepus-telegram-router', 'telepus-weixin-router')

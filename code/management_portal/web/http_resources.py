@@ -114,7 +114,7 @@ class ResourceHttp:
     def favorites(self, request, parsed, actor):
         from management_portal.resources import resource_favorites
         try:
-            return http_responses._serve_json(request, 200, resource_favorites.list_favorites(actor, web_resources._resource_reference_payload))
+            return http_responses._serve_json(request, 200, resource_favorites.list_favorites(actor, web_resources.resource_reference_rows))
         except Exception as exc:
             return http_responses._serve_resource_error(request, exc)
 

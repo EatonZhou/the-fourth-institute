@@ -107,10 +107,10 @@ def test_short_change_burst_has_one_refresh(isolated_portal_case, monkeypatch):
             layer.stop()
 
 
-def test_background_adapters_refresh_serially_while_existing_records_remain_readable(
+def test_cold_start_fast_adapter_commits_while_slow_scan_is_blocked(
     isolated_portal_case, monkeypatch,
 ):
-    """后台适配器串行刷新且旧索引记录持续可读"""
+    """冷启动的快源在慢源阻塞期间独立发布"""
     entered, release = threading.Event(), threading.Event()
     articles_entered = threading.Event()
     configure_runtime(watch_filesystem=False)
@@ -144,8 +144,10 @@ def test_background_adapters_refresh_serially_while_existing_records_remain_read
         layer = resource_index_refresh.AdapterLayer(store, [Knowledge(), Articles()])
         try:
             assert entered.wait(2)
-            assert not articles_entered.wait(0.2)
-            assert store.internal_get("article_3067381f9309")["title"] == "cached"
+            assert articles_entered.wait(2)
+            assert layer.wait([Articles.name], timeout=2)
+            assert not layer.wait(timeout=0)
+            assert store.internal_get("article_3067381f9309")["title"] != "cached"
             assert "project_knowledge" in layer.status()["running_adapters"]
             release.set()
             assert layer.wait(timeout=3)
@@ -186,13 +188,25 @@ def test_changes_during_a_scan_are_coalesced_and_committed_sequentially(
 
     with isolated_portal_case():
         store = backend.IndexStore()
+        class Peer:
+            name = "peer"
+
+            def fingerprint(self):
+                return "peer"
+
+            def scan(self):
+                return [], {}
+
         adapter = Articles()
-        layer = resource_index_refresh.AdapterLayer(store, [adapter])
+        layer = resource_index_refresh.AdapterLayer(store, [adapter, Peer()])
         try:
             assert entered.wait(2)
             for title in ("intermediate", "latest"):
                 adapter.title = title
                 layer.request_refresh([adapter.name], force=True)
+            layer.request_refresh(["peer"], force=True)
+            assert layer.wait(["peer"], timeout=2)
+            assert adapter.scans == 1
             release.set()
             assert layer.wait(timeout=3)
             assert store.internal_get("article_3067381f9309")["title"] == "latest"
@@ -280,3 +294,130 @@ def test_unregistration_of_type_with_multiple_sources(isolated_portal_case):
                 assert store.internal_get(other_id)["resource_id"] == other_id
             finally:
                 layer.stop()
+
+def test_publication_and_notification_are_serial_across_sources(isolated_portal_case, monkeypatch):
+    """一个来源的提交和通知完成后才能发布下一来源。"""
+    configure_runtime(watch_filesystem=False)
+    notifying, second_scanned, release = threading.Event(), threading.Event(), threading.Event()
+    order = []
+
+    class Adapter:
+        def __init__(self, name):
+            self.name = name
+
+        def fingerprint(self):
+            return self.name
+
+        def scan(self):
+            if self.name == "second":
+                assert notifying.wait(3)
+                second_scanned.set()
+            return [], {"projection_signature": self.name}
+
+    def notify(name, result):
+        order.append(("notify", name))
+        if name == "first":
+            notifying.set()
+            release.wait(3)
+        order.append(("done", name))
+
+    with isolated_portal_case():
+        store = backend.IndexStore()
+        publish = store.publish_snapshot
+
+        def record_publish(name, *args, **kwargs):
+            order.append(("write", name))
+            return publish(name, *args, **kwargs)
+
+        monkeypatch.setattr(store, "publish_snapshot", record_publish)
+        layer = resource_index_refresh.AdapterLayer(store, [Adapter("first"), Adapter("second")],
+                                                   on_projection_changed=notify)
+        try:
+            assert second_scanned.wait(3)
+            assert not layer.wait(["second"], timeout=.05)
+            release.set()
+            assert layer.wait(timeout=3)
+            assert order == [(action, name) for name in ("first", "second")
+                             for action in ("write", "notify", "done")]
+        finally:
+            release.set()
+            layer.stop()
+
+
+def test_failed_scan_leaves_other_source_and_retry_available(isolated_portal_case):
+    """一个适配器失败只结束该来源的批次，后续刷新仍可成功。"""
+    configure_runtime(watch_filesystem=False)
+
+    class Adapter:
+        def __init__(self, name, failing):
+            self.name, self.failing = name, failing
+
+        def fingerprint(self):
+            return self.name
+
+        def scan(self):
+            if self.failing:
+                raise ValueError("fixture scan failure")
+            return [], {}
+
+    with isolated_portal_case():
+        bad, good = Adapter("bad", True), Adapter("good", False)
+        layer = resource_index_refresh.AdapterLayer(backend.IndexStore(), [bad, good])
+        try:
+            assert layer.wait(["good"], timeout=3)
+            assert not layer.wait(["bad"], timeout=3)
+            assert "fixture scan failure" in layer.status()["adapters"]["bad"]["last_error"]
+            bad.failing = False
+            layer.request_refresh(["bad"], force=True)
+            assert layer.wait(timeout=3)
+        finally:
+            layer.stop()
+
+
+def test_queued_paths_during_direct_scan_are_published_together(isolated_portal_case):
+    """直接刷新占用来源时，队列保留所有路径，由同一后续批次发布。"""
+    configure_runtime(watch_filesystem=False)
+    entered, release = threading.Event(), threading.Event()
+    batches = []
+
+    class Adapter:
+        def __init__(self, name):
+            self.name = name
+            self.block = False
+
+        def fingerprint(self):
+            return self.name
+
+        def scan(self):
+            if self.block:
+                entered.set()
+                assert release.wait(5)
+            return [], {}
+
+        def scan_changes(self, paths, records, state):
+            batches.append(tuple(paths))
+            return resource_index_records.ChangeSet(self.name)
+
+    with isolated_portal_case():
+        source, peer = Adapter("source"), Adapter("peer")
+        layer = resource_index_refresh.AdapterLayer(backend.IndexStore(), [source, peer])
+        try:
+            assert layer.wait(timeout=3)
+            source.block = True
+            with ThreadPoolExecutor(1) as pool:
+                direct = pool.submit(layer.refresh_now, source.name, force=True)
+                try:
+                    assert entered.wait(2)
+                    layer.request_refresh([source.name], paths=["a"])
+                    layer.request_refresh([peer.name], force=True)
+                    assert layer.wait([peer.name], timeout=2)
+                    layer.request_refresh([source.name], paths=["b", "a"])
+                    assert not batches
+                finally:
+                    release.set()
+                direct.result(timeout=2)
+            assert layer.wait(timeout=2)
+            assert batches == [("a", "b")]
+        finally:
+            release.set()
+            layer.stop()

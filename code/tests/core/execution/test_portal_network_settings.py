@@ -249,3 +249,25 @@ def test_management_page_edits_proxy_settings():
         capture_output=True, text=True, timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_runtime_readers_share_manifest_but_observe_site_edits(network, monkeypatch):
+    from management_common.instance import manifest
+    from management_common.site.config import read_site_config
+    from management_portal.features.telepus.runtime import setting
+
+    root = manifest.current_instance().root
+    site = root / "site.json"
+    monkeypatch.delenv(network.PROVIDER_EGRESS_ENV, raising=False)
+
+    def unexpected_validation(*args, **kwargs):
+        pytest.fail("Unchanged instance manifest was validated again")
+
+    monkeypatch.setattr(manifest, "validate_core", unexpected_validation)
+    for name, mode in [("first", "disabled"), ("second", "inherited")]:
+        site.write_text(json.dumps({"site_name": name, "deployment": {
+            "proxy_environment": mode, "telepus": {"fixture": name},
+        }}))
+        assert read_site_config()["site_name"] == name
+        assert setting("fixture") == name
+        assert network.proxy_environment_disabled() == (mode == "disabled")

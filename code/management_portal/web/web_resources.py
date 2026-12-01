@@ -71,6 +71,37 @@ def _resource_portal_location(address: object, actor: object = "") -> str:
     return canonical_portal_location(clean_address, reference.get("url")) or fallback
 
 
+def resource_reference_rows(addresses, actor):
+    from management_portal.resources.reference_batch import validate
+
+    validate(addresses)
+    if not addresses:
+        return []
+    rows = get_resource_service().references(addresses, actor=actor)["items"]
+    residents = {}
+    for row in rows:
+        ref = row.get("reference") or {}
+        if ref.get("resource_type") == "resident" and ref.get("resource_id"):
+            residents.setdefault(ref["resource_id"], []).append(row)
+    if residents:
+        try:
+            urls = conversation_index_projection.resident_navigation_urls(list(residents), actor)
+        except SocietyServiceUnavailable:
+            urls = dict.fromkeys(residents)
+        except (KeyError, PermissionError, RuntimeError, ValueError):
+            urls = {}
+        except Exception:
+            urls = dict.fromkeys(residents)
+        for resident_id, url in urls.items():
+            for row in residents[resident_id]:
+                if url is None:
+                    row.clear()
+                    row["status"] = "unavailable"
+                else:
+                    row["reference"]["url"] = url
+    return rows
+
+
 def _resource_reference_payload(address: str, actor: str) -> dict:
     reference = dict(get_resource_service().reference(address, actor=actor))
     if str(reference.get("resource_type") or "").strip() != "resident":

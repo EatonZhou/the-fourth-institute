@@ -17,7 +17,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 from management_common.file.lock import lock_stream
-from management_common.instance.manifest import load
+from management_common.instance.manifest import current_instance, load
 
 LOOPBACK_NETWORKS = ("127.0.0.0/8", "::1/128")
 DEFAULT_PORT = 18084
@@ -27,7 +27,7 @@ PROVIDER_EGRESS_ENV = "TFI_PROVIDER_EGRESS"
 
 
 def config_path() -> Path:
-    return load().directory('secrets') / 'network.env'
+    return current_instance().directory('secrets') / 'network.env'
 
 
 def _read(path: Path) -> bytes:
@@ -72,7 +72,7 @@ def _networks(values) -> list[str]:
 
 
 def allowed_networks(instance=None) -> list[str]:
-    instance = instance or load()
+    instance = instance or current_instance()
     if ipaddress.ip_address(instance.document['network']['bind']).is_loopback:
         return list(LOOPBACK_NETWORKS)
     settings = instance.site_settings().get('deployment', {}).get('router', {})
@@ -80,7 +80,7 @@ def allowed_networks(instance=None) -> list[str]:
 
 
 def router_access() -> dict:
-    network = load().document['network']
+    network = current_instance().document['network']
     mode = 'local' if ipaddress.ip_address(network['bind']).is_loopback else 'remote'
     return {'mode': mode, 'port': network['entry_port']}
 
@@ -134,7 +134,7 @@ def host_routed_environment(environment):
 def proxy_environment_disabled(instance=None) -> bool:
     if os.environ.get(PROVIDER_EGRESS_ENV) == "tunnel":
         return True
-    return (instance or load()).site_settings().get("deployment", {}).get("proxy_environment") == "disabled"
+    return (instance or current_instance()).site_settings().get("deployment", {}).get("proxy_environment") == "disabled"
 
 
 def inherited_proxy_environment(instance=None) -> dict[str, str]:
@@ -142,7 +142,7 @@ def inherited_proxy_environment(instance=None) -> dict[str, str]:
     if proxy_environment_disabled(instance):
         return {}
     entries = {k: v for k, v in os.environ.items() if k in PROXY_KEYS}
-    path = (instance or load()).directory('secrets') / 'host/provider-egress.env'
+    path = (instance or current_instance()).directory('secrets') / 'host/provider-egress.env'
     entries.update({k: v for k, v in _parse(_read(path)).items() if k in PROXY_KEYS})
     return entries
 
@@ -150,7 +150,7 @@ def inherited_proxy_environment(instance=None) -> dict[str, str]:
 def saved_proxy_environment(instance=None) -> dict[str, str] | None:
     if proxy_environment_disabled(instance):
         return {}
-    entries = _parse(_read((instance or load()).directory('secrets') / 'network.env'))
+    entries = _parse(_read((instance or current_instance()).directory('secrets') / 'network.env'))
     if not any(key in entries for key in PROXY_KEYS):
         return None
     return _proxy_env(_proxy_values(entries))

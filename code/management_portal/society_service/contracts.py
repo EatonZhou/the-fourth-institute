@@ -73,7 +73,7 @@ DOMAIN_OPERATIONS = {
             get_resident_resource_projection
         """),
         (Operation('read', 'resident', implementation='management_portal.society_service.resident.workspace_domain'), """
-            resident_deletion_complete
+            resident_deletion_complete resolve_resident_identities
         """),
         (Operation('read', 'resident', 'resident', 'resident_id', implementation='management_portal.society_service.resident.workspace_domain'), """
             resolve_resident_identity

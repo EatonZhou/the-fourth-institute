@@ -201,6 +201,12 @@ def _resident_session_url(
     return lineage_url
 
 
+def resident_navigation_urls(resident_ids: list[str], actor: str) -> dict[str, str | None]:
+    routes = get_society_service().resident.resolve_resident_identities(resident_ids, actor)
+    return {key: _resident_session_url(key, session_routes=routes) if lineage is not None else None
+            for key, lineage in routes.items()}
+
+
 def get_resident_navigation(
     resident_id: str,
     *,

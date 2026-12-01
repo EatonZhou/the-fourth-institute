@@ -37,3 +37,12 @@ def test_a_retryable_reference_failure_is_requested_again():
     :profiles: local.fixture
     """
     _run_case("retryable-asks-again")
+
+
+def test_browser_batches_list_labels_without_crossing_identity_or_row_boundaries():
+    source = Path(__file__).resolve().parents[1] / "javascript/resource_reference_batches.browser.cjs"
+    result = subprocess.run(
+        ["node", str(source)], input=portal_route_script().decode(),
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

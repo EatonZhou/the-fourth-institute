@@ -2,14 +2,14 @@
 from __future__ import annotations
 
 import hashlib
-from management_common.instance.manifest import load
+from management_common.instance.manifest import current_instance
 
 DEFAULT_SITE_NAME = "TFI Portal"
 
 
 def read_site_config() -> dict:
     """Read feature settings from the explicitly selected instance."""
-    data = load().site_settings()
+    data = current_instance().site_settings()
     if "site_name" in data:
         name = data["site_name"]
         if not isinstance(name, str) or not name.strip() or any(ord(c) < 32 or ord(c) == 127 for c in name):
@@ -34,4 +34,4 @@ def portal_project_ids() -> list[str]:
 
 def browser_storage_namespace() -> str:
     """Stable instance identity survives moves, code upgrades and site renames."""
-    return hashlib.sha256(("installation:" + load().instance_id).encode("utf-8")).hexdigest()
+    return hashlib.sha256(("installation:" + current_instance().instance_id).encode("utf-8")).hexdigest()

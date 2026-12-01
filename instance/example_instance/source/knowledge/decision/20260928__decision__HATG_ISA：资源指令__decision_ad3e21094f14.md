@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 80
+  number: 81
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-01T03:17:26Z"
+  updated_at: "2026-12-01T14:05:11Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -110,7 +110,7 @@ links:
 | `GetProjectDiscussions` | 否 | 读取当前调用者已有且仍可见的项目资源讨论。 | 对 `project_id` 有 @viewer |
 | `GetResourceBackupOverview` | 否 | 读取当前登录用户可见的历史备份状态、运行记录与恢复指南。 | 免检 |
 | `GetResourceIndexStatus` | 否 | 读取当前资源索引状态。 | 免检；核验页面主体与领域权限 |
-| `GetResourceReference` | 否 | 读取资源引用及其可导航入口，包括 Resident 门面。 | 免检；核验页面主体与领域权限 |
+| `GetResourceReference` | 否 | 读取资源引用及其可导航入口，包括 Resident 门面。批量读取逐项检查当前主体权限，返回同序 items；无法读取的位置为 null。 | 免检；核验页面主体与领域权限 |
 | `InstallArticleDependencies` | 是 | 安装由Article现有预检确定的缺失依赖；需协作权限，不接受包名或命令，同键重试不重复执行。 | 对 `article_id` 有 @contributor |
 | `ListArticleComments` | 否 | 读取 Article 评论及认证 actor、当前 can_write。 | 对 `article_id` 有 @viewer |
 | `ListArticleFiles` | 否 | 分页列出 Article 递归文件树及构建/登记主文件；每页核验当前权限与根绑定。 | 对 `article_id` 有 @viewer |
@@ -457,7 +457,7 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | `GetProjectDiscussions` | `project_id`、`cursor`、`limit`、`offset` |
 | `GetResourceBackupOverview` | 无 |
 | `GetResourceIndexStatus` | 无 |
-| `GetResourceReference` | `address` |
+| `GetResourceReference` | `address` 或 `addresses`（二选一，数组最多 100 项） |
 | `InstallArticleDependencies` | `article_id` |
 | `ListArticleComments` | `article_id` |
 | `ListArticleFiles` | `article_id`、`cursor`、`limit` |

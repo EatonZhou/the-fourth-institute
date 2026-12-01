@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -37,6 +38,39 @@ RESOURCE_INDEX_STORE_SCHEMA = "tfi.resource-index-store.v1"
 
 # A query slower than this reports its step timings (see resources/timing.py).
 SLOW_QUERY_SECONDS = 0.3
+
+
+PROJECT_CHANGE_BATCH_SIZE = 256
+
+
+def _source_moment(record: dict[str, Any]) -> str:
+    return str((record.get("source") or {}).get("modified_at") or "")
+
+
+def _project_change_batches(
+    records: list[dict[str, Any]], *, projector_preserves_time: bool,
+) -> Iterator[tuple[list[dict[str, Any]], str | None]]:
+    """Yield candidates and an upper bound on all remaining source timestamps."""
+    from management_portal.society_service import business_fact_views
+
+    if not projector_preserves_time:
+        # An arbitrary caller's projector may even reorder or replace records.
+        yield records, None
+        return
+    # Family projection replaces the entire source, including modified_at.
+    # Future domain types also need their facts before using any time bound.
+    unbounded_types = business_fact_views.PROJECTED_RESOURCE_TYPES - {"resident", "lineage", "workspace"}
+    ordered, unbounded = [], []
+    for row in records:
+        if row["resource_type"] in unbounded_types:
+            unbounded.append(row)
+        else:
+            ordered.append(row)
+    for start in range(0, len(unbounded), PROJECT_CHANGE_BATCH_SIZE):
+        yield unbounded[start:start + PROJECT_CHANGE_BATCH_SIZE], None
+    ordered.sort(key=_source_moment, reverse=True)
+    for start in range(0, len(ordered), PROJECT_CHANGE_BATCH_SIZE):
+        yield ordered[start:start + PROJECT_CHANGE_BATCH_SIZE], _source_moment(ordered[start])
 
 
 class AdapterRecordsSnapshot(Sequence):
@@ -846,10 +880,12 @@ class IndexStore:
         )
         with timing.timed_request() as timer:
             scores: dict[int, float] = {}
-            records, updated_at, mark = self._matching_records(
+            records, updated_at, mark = self._query_candidates(
                 query, timer, enabled_types=enabled_types,
                 records_projector=records_projector, records_projector_types=records_projector_types,
-                scores=scores,
+            )
+            records, mark = self._visible_query_batch(
+                records, query, timer, mark, records_projector, records_projector_types, scores=scores,
             )
             result = query_records(
                 records,
@@ -946,36 +982,52 @@ class IndexStore:
         actor: str = "",
         records_projector: ResourceRecordsProjector | None = None,
         records_projector_types: frozenset[str] | None = None,
+        projector_preserves_modified_at: bool = False,
     ) -> dict[str, str]:
-        """Each Project's latest source change among the resources the actor may read.
-
-        The resources are those a ``projects`` query returns, found in one
-        pass without ranking, copying or URLs. Paging such a query 5,000 rows
-        at a time projected every candidate again for each page.
-        """
+        """Latest visible source timestamp per Project, with fresh ownership and access."""
         query = ResourceQuery.from_kwargs({"actor": actor, "projects": projects})
         changed: dict[str, str] = {}
         if not query.projects:
             return changed
         with timing.timed_request() as timer:
-            records, _updated_at, mark = self._matching_records(
+            candidates, _, mark = self._query_candidates(
                 query, timer, enabled_types=self.resource_types.enabled_types(),
                 records_projector=records_projector, records_projector_types=records_projector_types,
             )
-            for record, readable in zip(records, readable_flags(records, query.actor)):
-                if not readable:
+            requested_count = len(query.projects)
+            scanned = 0
+            for batch, upper_bound in _project_change_batches(
+                candidates, projector_preserves_time=records_projector is None or projector_preserves_modified_at,
+            ):
+                mark = timer.add("order_candidates", mark)
+                if upper_bound is not None:
+                    # Equal timestamps cannot improve a maximum. An empty time
+                    # never contributes, even to a project with no result yet.
+                    pending = frozenset(p for p in query.projects if changed.get(p, "") < upper_bound)
+                    if not pending:
+                        break
+                    if pending != query.projects:
+                        query = replace(query, projects=pending)
+                scanned += len(batch)
+                records, mark = self._visible_query_batch(
+                    batch, query, timer, mark, records_projector, records_projector_types,
+                )
+                if not records:
                     continue
-                moment = str((record.get("source") or {}).get("modified_at") or "")
-                for project_id in (record.get("attributes") or {}).get("project_ids") or ():
-                    project_id = str(project_id)
-                    if project_id in query.projects and moment > changed.get(project_id, ""):
-                        changed[project_id] = moment
-            timer.add("readable_changes", mark)
+                for record, readable in zip(records, readable_flags(records, query.actor)):
+                    if not readable:
+                        continue
+                    moment = _source_moment(record)
+                    for project in (record.get("attributes") or {}).get("project_ids") or ():
+                        project = str(project)
+                        if project in query.projects and moment > changed.get(project, ""):
+                            changed[project] = moment
+                mark = timer.add("readable_changes", mark)
             timer.report_if_slow("project_changes", SLOW_QUERY_SECONDS,
-                                 candidates=len(records), projects=len(query.projects))
+                                 candidates=len(candidates), scanned=scanned, projects=requested_count)
         return changed
 
-    def _matching_records(
+    def _query_candidates(
         self,
         query: ResourceQuery,
         timer: Any,
@@ -983,12 +1035,8 @@ class IndexStore:
         enabled_types: Iterable[str],
         records_projector: ResourceRecordsProjector | None,
         records_projector_types: frozenset[str] | None,
-        scores: dict[int, float] | None = None,
     ) -> tuple[list[dict[str, Any]], str, float]:
-        """Records passing every filter except read access, with current descriptors and facts.
-
-        Returns them with the index revision and the timer's last mark.
-        """
+        """Capture one index snapshot and prune only by fields stable under projection."""
         mark = timer.started
         with self._lock:
             if query.resource_types:
@@ -1014,7 +1062,22 @@ class IndexStore:
             records = [record for record in records
                        if record["resource_type"] in dynamic or query.projects.intersection(
                            str(project) for project in (record.get("attributes") or {}).get("project_ids") or ())]
-        mark = timer.add("prefilter", mark)
+        return records, updated_at, timer.add("prefilter", mark)
+
+    def _visible_query_batch(
+        self,
+        records: list[dict[str, Any]],
+        query: ResourceQuery,
+        timer: timing.StepTimer,
+        mark: float,
+        records_projector: ResourceRecordsProjector | None,
+        records_projector_types: frozenset[str] | None,
+        *,
+        scores: dict[int, float] | None = None,
+    ) -> tuple[list[dict[str, Any]], float]:
+        """Read live facts before applying project, lifecycle and personal AMA filters."""
+        from management_portal.society_service import business_fact_views
+
         if records_projector is not None and (
             records_projector_types is None or
             any(record["resource_type"] in records_projector_types for record in records)
@@ -1032,7 +1095,7 @@ class IndexStore:
         mark = timer.add("filter", mark)
         records = self._filter_private_records(records, actor=query.actor)
         mark = timer.add("private_visibility", mark)
-        return records, updated_at, mark
+        return records, mark
 
     def suggest(
         self,

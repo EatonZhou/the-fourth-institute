@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-22'
 version:
-  number: 57
+  number: 58
   created_at: "2026-09-22"
   created_by:
     user: ""
     agent: "resident_7d35b0a2ea1e"
-  updated_at: "2026-11-17T09:41:16Z"
+  updated_at: "2026-12-01T14:05:11Z"
   updated_by:
     user: ""
-    agent: "resident_002cfebcc51a"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: true
 links:
@@ -194,4 +194,4 @@ My Favorite 中，Projects 与 Lineages 和 Knowledge 是同级折叠分组，Kn
 
 知识库卡片、详情、全局搜索结果和文件 Preview 对知识地址以空心/实心星提供收藏与取消入口。通用星标支持资源路由声明的知识类型及 Article 根地址；Knowledge 列表只使用资源路由的知识分类，以根地址判断附属文件，不以正文类型或可预览性替代知识分类。Article 页面通过同一收藏组件声明 Article 分组，展示自己的文章收藏列表；Article 根地址不进入 Knowledge 分组。Resident、Lineage、Project、Paper、Workbench、Workspace 等非知识地址不出现在 Knowledge 分组，也不显示通用知识星标；它们已有的专属收藏入口和持久记录保持原样。分类调整不删除任何收藏。各入口共享服务端状态；保存成功后同步当前页，在其他标签页收到变更或重新获得焦点时刷新。身份切换清空旧账号投影，迟到请求不能覆盖新账号；保存失败保留原值并提示。Knowledge 栏显示精简标题，其类型及可用的项目来源通过悬停可查，刷新后恢复，取消收藏同步移除列表项。
 
-收藏列表在当前身份下重新解析标题与访问状态，不持久缓存私有标题。无权或失效资源只保留地址和状态，允许取消收藏。添加时验证可访问，取消时不要求该资源仍可读。打开时再次解析权限与最新页面地址：可预览且当前有 Preview 宿主时按 new-tab 打开，保留原标签和草稿；导航型资源或没有 Preview 宿主的页面进入资源的规范详情地址。正文、下载和不可预览内容继续由原资源页面和 Preview renderer 负责。收藏不复制正文、不扩展资源权限。
+收藏列表按批次在当前身份下重新解析标题与访问状态，并维持收藏顺序及逐项状态，不持久缓存私有标题。无权或失效资源只保留地址和状态，允许取消收藏。添加时验证可访问，取消时不要求该资源仍可读。打开时再次解析权限与最新页面地址：可预览且当前有 Preview 宿主时按 new-tab 打开，保留原标签和草稿；导航型资源或没有 Preview 宿主的页面进入资源的规范详情地址。正文、下载和不可预览内容继续由原资源页面和 Preview renderer 负责。收藏不复制正文、不扩展资源权限。

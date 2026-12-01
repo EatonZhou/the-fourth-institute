@@ -125,7 +125,10 @@ class AdapterLayer:
         self._latest_refresh: dict[str, _RefreshCompletion] = {}
         self._running: set[str] = set()
         self._stop_event = threading.Event()
-        self._worker: threading.Thread | None = None
+        self._workers: list[threading.Thread] = []
+        self._publish_lock = threading.RLock()
+        self._deferred: set[str] = set()
+        self._next_reconcile = time.monotonic() + self._reconcile_seconds
         self._file_detector: RecursiveFileChangeWatcher | None = None
         # Real paths of each adapter's sources from its last change check;
         # a changed-file update reuses them instead of resolving every record.
@@ -141,12 +144,11 @@ class AdapterLayer:
                     track_new_directories=True,
                 )
                 self._file_detector.start()
-            self._worker = threading.Thread(
-                target=self._run,
-                name="portal-resource-index",
-                daemon=True,
-            )
-            self._worker.start()
+            self.request_refresh(self.adapters)
+            for index in range(min(4, len(self.adapters))):
+                worker = threading.Thread(target=self._run, name=f"portal-resource-index-{index}", daemon=True)
+                self._workers.append(worker)
+                worker.start()
 
     def _handle_file_change(self, path: str) -> None:
         if not self._stop_event.is_set():
@@ -162,14 +164,13 @@ class AdapterLayer:
         result: dict[str, Any],
         *,
         forced: bool,
-        emit: bool,
     ) -> dict[str, Any]:
         if self._stop_event.is_set():
             return result
         if result.get("scanned") and not result.get("incremental"):
             self._sync_file_watches()
         callback = self._on_projection_changed
-        if emit and callback is not None and (forced or bool(result.get("changed"))):
+        if callback is not None and (forced or bool(result.get("changed"))):
             try:
                 callback(adapter, dict(result))
             except Exception:
@@ -199,13 +200,18 @@ class AdapterLayer:
             self._stop_event.set()
             self._pending.clear()
             self._condition.notify_all()
-        self._queue.put("")
+        for _ in self._workers:
+            self._queue.put("")
         if self._file_detector is not None:
             self._file_detector.stop()
-        if self._worker is not None:
-            self._worker.join(timeout=timeout)
-            if self._worker.is_alive():
+        deadline = time.monotonic() + timeout
+        for worker in self._workers:
+            worker.join(timeout=max(0, deadline - time.monotonic()))
+            if worker.is_alive():
                 raise RuntimeError("resource index worker did not stop before store flush")
+        with self._condition:
+            if not self._condition.wait_for(lambda: not self._running, timeout=max(0, deadline - time.monotonic())):
+                raise RuntimeError("resource index refresh did not stop before store flush")
         self.store.flush()
 
     def request_refresh(
@@ -316,14 +322,15 @@ class AdapterLayer:
                     raise ValueError("relocation projection changed resource identities")
                 changes.append(ChangeSet(name, upserts=tuple(summaries),
                     source_state=self.store.adapter_source_state(name)))
-            result = self.store.apply_batch(changes, direct=True)
-            if set(result["upserted_ids"]) != set(ids):
-                raise RuntimeError("relocation projection rejected committed resources")
-            for applied in result['results']:
-                self._completed_refresh(applied['adapter'], {
-                    **applied, "changed": True, "scanned": False, "incremental": True,
-                }, forced=True, emit=True)
-            return result
+            with self._publish_lock:
+                result = self.store.apply_batch(changes, direct=True)
+                if set(result["upserted_ids"]) != set(ids):
+                    raise RuntimeError("relocation projection rejected committed resources")
+                for applied in result['results']:
+                    self._completed_refresh(applied['adapter'], {
+                        **applied, "changed": True, "scanned": False, "incremental": True,
+                    }, forced=True)
+                return result
 
     def _project_one(self, resource_type, record, *, refresh_source):
         from management_portal.resources.locking import mutation_projection_scope
@@ -373,17 +380,18 @@ class AdapterLayer:
             summary = matches[0]
         if stripped_text(summary.get("resource_id")) != resource_id:
             raise ValueError("registration projection changed resource identity")
-        result = self.store.apply(
-            ChangeSet(adapter.name, upserts=(summary,),
-                      source_state=self.store.adapter_source_state(adapter.name)),
-            direct=True,
-        )
-        if resource_id not in result["upserted_ids"]:
-            raise RuntimeError(f"registration projection rejected {resource_id}")
-        self._completed_refresh(adapter.name, {
-            **result, "changed": True, "scanned": False, "incremental": True,
-        }, forced=True, emit=True)
-        return result
+        with self._publish_lock:
+            result = self.store.apply(
+                ChangeSet(adapter.name, upserts=(summary,),
+                          source_state=self.store.adapter_source_state(adapter.name)),
+                direct=True,
+            )
+            if resource_id not in result["upserted_ids"]:
+                raise RuntimeError(f"registration projection rejected {resource_id}")
+            self._completed_refresh(adapter.name, {
+                **result, "changed": True, "scanned": False, "incremental": True,
+            }, forced=True)
+            return result
 
     def project_unregistered(self, resource_type: str, resource_id: str) -> dict[str, Any]:
         from management_portal.resources.locking import mutation_projection_scope
@@ -414,14 +422,15 @@ class AdapterLayer:
             owners.sort(key=lambda adapter: adapter.name != owner)
         results = []
         for adapter in owners:
-            result = self.store.apply(ChangeSet(
-                adapter.name, deletes=(resource_id,),
-                source_state=self.store.adapter_source_state(adapter.name),
-            ), direct=True)
-            self._completed_refresh(adapter.name, {
-                **result, "changed": True, "scanned": False, "incremental": True,
-            }, forced=True, emit=True)
-            results.append(result)
+            with self._publish_lock:
+                result = self.store.apply(ChangeSet(
+                    adapter.name, deletes=(resource_id,),
+                    source_state=self.store.adapter_source_state(adapter.name),
+                ), direct=True)
+                self._completed_refresh(adapter.name, {
+                    **result, "changed": True, "scanned": False, "incremental": True,
+                }, forced=True)
+                results.append(result)
         return {
             **results[0],
             "adapters": [adapter.name for adapter in owners],
@@ -455,11 +464,11 @@ class AdapterLayer:
             direct_completion = self._claim_direct_refresh(adapter_name)
         succeeded = True
         started = time.perf_counter()
-        scan_started_generation = self.store.generation()
-        rescan = force if rescan is None else bool(rescan)
-        joined = tuple(sorted({stripped_text(path) for path in joined_paths if stripped_text(path)}))
         try:
             check_scan_cancelled()
+            scan_started_generation = self.store.generation()
+            rescan = force if rescan is None else bool(rescan)
+            joined = tuple(sorted({stripped_text(path) for path in joined_paths if stripped_text(path)}))
             clean_paths = tuple(sorted({stripped_text(path) for path in paths if stripped_text(path)}))
             incremental_scan = getattr(adapter, "scan_changes", None)
             if clean_paths and callable(incremental_scan):
@@ -469,7 +478,6 @@ class AdapterLayer:
                     clean_paths,
                     started=started,
                     force=force,
-                    claimed=_claimed,
                     scan_started_generation=scan_started_generation,
                 )
                 if applied is not None:
@@ -496,7 +504,6 @@ class AdapterLayer:
                         joined,
                         started=started,
                         force=force,
-                        claimed=_claimed,
                         scan_started_generation=scan_started_generation,
                     )
                     if checked is not None:
@@ -510,17 +517,18 @@ class AdapterLayer:
                     and self.store.adapter_has_snapshot(adapter_name)
                     and stripped_text(previous_state.get("fingerprint")) == fingerprint
                 ):
-                    self.store.mark_checked(
-                        adapter_name,
-                        {
-                            **previous_state,
-                            "fingerprint": fingerprint,
-                            "projection_code_fingerprint": _adapter_projection_code_fingerprint(adapter),
-                            "checked_at": _now_iso(),
-                        },
-                        persist=not _claimed,
-                    )
-                    return self._unchanged_refresh(adapter_name, started, force=force, claimed=_claimed)
+                    with self._publish_lock:
+                        check_scan_cancelled()
+                        self.store.mark_checked(
+                            adapter_name,
+                            {
+                                **previous_state,
+                                "fingerprint": fingerprint,
+                                "projection_code_fingerprint": _adapter_projection_code_fingerprint(adapter),
+                                "checked_at": _now_iso(),
+                            },
+                        )
+                        return self._unchanged_refresh(adapter_name, started, force=force)
                 scan_state = {"fingerprint": fingerprint}
             return self._scan_and_publish(
                 adapter_name,
@@ -529,16 +537,15 @@ class AdapterLayer:
                 scan_state,
                 started=started,
                 force=force,
-                claimed=_claimed,
                 scan_started_generation=scan_started_generation,
             )
         except Exception as exc:
             succeeded = False
-            self.store.mark_error(
-                adapter_name,
-                exc,
-                persist=not _claimed,
-            )
+            with self._publish_lock:
+                self.store.mark_error(
+                    adapter_name,
+                    exc,
+                )
             raise
         finally:
             if not _claimed:
@@ -547,6 +554,8 @@ class AdapterLayer:
     def _claim_direct_refresh(self, adapter_name: str) -> _RefreshCompletion:
         """Mark a refresh called outside the queue as running; its completion answers waiters."""
         with self._condition:
+            if self._stop_event.is_set():
+                raise RuntimeError("resource index refresh stopped")
             if adapter_name in self._running:
                 raise RuntimeError(f"adapter refresh already running: {adapter_name}")
             self._running.add(adapter_name)
@@ -555,14 +564,22 @@ class AdapterLayer:
                 self._latest_refresh[adapter_name] = direct_completion
         return direct_completion
 
+    def _release_running(self, name: str) -> None:
+        # A worker may have taken the single follow-up ticket during this scan.
+        self._running.remove(name)
+        if name in self._deferred:
+            self._deferred.remove(name)
+            if not self._stop_event.is_set():
+                self._queue.put(name)
+        self._condition.notify_all()
+
     def _release_direct_refresh(
         self, adapter_name: str, direct_completion: _RefreshCompletion, succeeded: bool,
     ) -> None:
         with self._condition:
             direct_completion.ok = succeeded
             direct_completion.done = True
-            self._running.discard(adapter_name)
-            self._condition.notify_all()
+            self._release_running(adapter_name)
 
     def _refresh_paths(
         self,
@@ -572,7 +589,6 @@ class AdapterLayer:
         *,
         started: float,
         force: bool,
-        claimed: bool,
         scan_started_generation: int,
     ) -> dict[str, Any] | None:
         """Apply the changes of ``paths`` alone, or None when the adapter cannot."""
@@ -600,7 +616,6 @@ class AdapterLayer:
             {"incremental_checked_at": _now_iso()},
             started=started,
             force=force,
-            claimed=claimed,
             scan_started_generation=scan_started_generation,
         )
 
@@ -613,7 +628,6 @@ class AdapterLayer:
         *,
         started: float,
         force: bool,
-        claimed: bool,
         scan_started_generation: int,
     ) -> dict[str, Any]:
         """Scan the adapter as a whole and publish its records as its snapshot."""
@@ -632,28 +646,29 @@ class AdapterLayer:
                 source_state,
             )
         check_scan_cancelled()
-        published = self.store.publish_snapshot(
-            adapter_name,
-            records,
-            {
-                **source_state,
-                **scan_state,
-                "projection_code_fingerprint": _adapter_projection_code_fingerprint(adapter),
-                "checked_at": _now_iso(),
-            },
-            persist=not claimed,
-            scan_started_generation=scan_started_generation,
-        )
-        return self._completed_refresh(adapter_name, {
-            **published,
-            "changed": bool(
-                published.get("upserted")
-                or published.get("deleted")
-                or projection_changed
-            ),
-            "scanned": True,
-            "duration_ms": round((time.perf_counter() - started) * 1000, 1),
-        }, forced=force, emit=not claimed)
+        with self._publish_lock:
+            check_scan_cancelled()
+            published = self.store.publish_snapshot(
+                adapter_name,
+                records,
+                {
+                    **source_state,
+                    **scan_state,
+                    "projection_code_fingerprint": _adapter_projection_code_fingerprint(adapter),
+                    "checked_at": _now_iso(),
+                },
+                scan_started_generation=scan_started_generation,
+            )
+            return self._completed_refresh(adapter_name, {
+                **published,
+                "changed": bool(
+                    published.get("upserted")
+                    or published.get("deleted")
+                    or projection_changed
+                ),
+                "scanned": True,
+                "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+            }, forced=force)
 
     def _unchanged_refresh(
         self,
@@ -661,7 +676,6 @@ class AdapterLayer:
         started: float,
         *,
         force: bool,
-        claimed: bool,
     ) -> dict[str, Any]:
         return self._completed_refresh(adapter_name, {
             "adapter": adapter_name,
@@ -670,7 +684,7 @@ class AdapterLayer:
                 (self.store.status().get("adapters", {}).get(adapter_name) or {}).get("resource_count") or 0
             ),
             "duration_ms": round((time.perf_counter() - started) * 1000, 1),
-        }, forced=force, emit=not claimed)
+        }, forced=force)
 
     def _scan_paths(
         self,
@@ -708,7 +722,6 @@ class AdapterLayer:
         *,
         started: float,
         force: bool,
-        claimed: bool,
         scan_started_generation: int | None = None,
     ) -> dict[str, Any]:
         if not isinstance(changes, ChangeSet) or changes.adapter != adapter_name:
@@ -733,29 +746,30 @@ class AdapterLayer:
             paths,
         )
         check_scan_cancelled()
-        published = self.store.apply(
-            ChangeSet(
-                adapter=adapter_name,
-                upserts=changed_upserts,
-                deletes=changed_deletes,
-                source_state={
-                    **previous_state,
-                    **changes.source_state,
-                    "resource_errors": incremental_errors,
-                    **state,
-                },
-            ),
-            persist=not claimed,
-            scan_started_generation=scan_started_generation,
-        )
-        return self._completed_refresh(adapter_name, {
-            **published,
-            "changed": bool(changed_upserts or changed_deletes),
-            "scanned": True,
-            "incremental": True,
-            "path_count": len(paths),
-            "duration_ms": round((time.perf_counter() - started) * 1000, 1),
-        }, forced=force, emit=not claimed)
+        with self._publish_lock:
+            check_scan_cancelled()
+            published = self.store.apply(
+                ChangeSet(
+                    adapter=adapter_name,
+                    upserts=changed_upserts,
+                    deletes=changed_deletes,
+                    source_state={
+                        **previous_state,
+                        **changes.source_state,
+                        "resource_errors": incremental_errors,
+                        **state,
+                    },
+                ),
+                scan_started_generation=scan_started_generation,
+            )
+            return self._completed_refresh(adapter_name, {
+                **published,
+                "changed": bool(changed_upserts or changed_deletes),
+                "scanned": True,
+                "incremental": True,
+                "path_count": len(paths),
+                "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+            }, forced=force)
 
     @staticmethod
     def _source_tracking_state(
@@ -788,7 +802,6 @@ class AdapterLayer:
         *,
         started: float,
         force: bool,
-        claimed: bool,
         scan_started_generation: int,
     ) -> dict[str, Any] | None:
         """Apply only the sources changed since the previous check.
@@ -833,12 +846,13 @@ class AdapterLayer:
         ))
         state = {**tracking, "checked_at": _now_iso()}
         if not changed_paths:
-            self.store.mark_checked(
-                adapter_name,
-                {**previous_state, **state},
-                persist=not claimed,
-            )
-            return self._unchanged_refresh(adapter_name, started, force=force, claimed=claimed)
+            with self._publish_lock:
+                check_scan_cancelled()
+                self.store.mark_checked(
+                    adapter_name,
+                    {**previous_state, **state},
+                )
+                return self._unchanged_refresh(adapter_name, started, force=force)
         token = _known_paths.set(known)
         try:
             changes = self._scan_paths(
@@ -859,7 +873,6 @@ class AdapterLayer:
                 state,
                 started=started,
                 force=force,
-                claimed=claimed,
                 scan_started_generation=scan_started_generation,
             )
         finally:
@@ -983,33 +996,18 @@ class AdapterLayer:
         )
 
     def _run(self) -> None:
-        # Every process generation checks source fingerprints once. Existing
-        # snapshots avoid parsing when unchanged, while edits made during
-        # downtime are recovered immediately instead of waiting for the
-        # periodic reconcile.
-        self.request_refresh(self.adapters, force=False)
-        # The reconcile runs on a clock, not only after an idle spell: while
-        # agents keep editing knowledge, the queue is never empty, and a change
-        # the file watch missed (new Residents, 2026-10-03) stayed unindexed
-        # for as long as the edits went on.
-        next_reconcile = time.monotonic() + self._reconcile_seconds
         while not self._stop_event.is_set():
+            with self._condition:
+                now = time.monotonic()
+                if now >= self._next_reconcile:
+                    self._next_reconcile = now + self._reconcile_seconds
+                    idle = [name for name in self.adapters if name not in self._pending and name not in self._running]
+                    if idle:
+                        self.request_refresh(idle)
+                timeout = self._next_reconcile - now
             try:
-                name = self._queue.get(
-                    timeout=max(0.0, next_reconcile - time.monotonic())
-                )
+                name = self._queue.get(timeout=timeout)
             except queue.Empty:
-                name = None
-            if time.monotonic() >= next_reconcile:
-                next_reconcile = time.monotonic() + self._reconcile_seconds
-                with self._condition:
-                    idle = [
-                        adapter for adapter in self.adapters
-                        if adapter not in self._pending and adapter not in self._running
-                    ]
-                if idle:
-                    self.request_refresh(idle, force=False)
-            if name is None:
                 continue
             if not name and self._stop_event.is_set():
                 self._queue.task_done()
@@ -1017,7 +1015,7 @@ class AdapterLayer:
             with self._condition:
                 # A fixed window from the first change merges filesystem and
                 # explicit notifications without starvation under steady writes.
-                while not self._stop_event.is_set() and name in self._pending:
+                while not self._stop_event.is_set() and name not in self._running:
                     remaining = self._pending[name].queued_at + self._merge_seconds - time.monotonic()
                     if remaining <= 0:
                         break
@@ -1025,10 +1023,14 @@ class AdapterLayer:
                 if self._stop_event.is_set():
                     self._queue.task_done()
                     break
-                pending = self._pending.pop(name, _PendingRefresh(full=True))
+                if name in self._running:
+                    self._deferred.add(name)
+                    self._queue.task_done()
+                    continue
+                pending = self._pending.pop(name)
                 self._running.add(name)
             started = time.monotonic()
-            result: dict[str, Any] | None = None
+            ok = False
             try:
                 with cancellable_scan(self._stop_event):
                     result = self.refresh_now(
@@ -1039,14 +1041,14 @@ class AdapterLayer:
                         joined_paths=pending.paths if pending.full else (),
                         _claimed=True,
                     )
+                    status = self.store.status().get("adapters", {}).get(name) or {}
+                    ok = result is not None and not stripped_text(status.get("last_error"))
             except ScanCancelled:
                 pass
             except Exception:
                 # refresh_now already recorded the error in the adapter status.
                 LOGGER.exception("resource index refresh failed: %s", name)
             finally:
-                # One worker serves every adapter, so a slow refresh delays the
-                # rest: say how long this one waited in the queue and ran.
                 waited = started - pending.queued_at if pending.queued_at else 0.0
                 ran = time.monotonic() - started
                 timing.report_slow(
@@ -1059,23 +1061,11 @@ class AdapterLayer:
                     paths=0 if pending.full else len(pending.paths),
                     queued=self._queue.qsize(),
                 )
-                # Worker refreshes batch writes in memory. Persist them before
-                # announcing the new projection to Portal.
-                ok = False
-                try:
-                    self.store.flush()
-                    if result is not None:
-                        self._completed_refresh(name, result, forced=pending.force, emit=True)
-                        ok = not stripped_text((self.store.status().get("adapters", {}).get(name) or {}).get("last_error"))
-                except Exception:
-                    LOGGER.exception("resource index persistence failed: %s", name)
-                finally:
-                    self._queue.task_done()
-                    with self._condition:
-                        pending.completion.ok = ok
-                        pending.completion.done = True
-                        self._running.discard(name)
-                        self._condition.notify_all()
+                self._queue.task_done()
+                with self._condition:
+                    pending.completion.ok = ok
+                    pending.completion.done = True
+                    self._release_running(name)
 
     def wait(self, adapters: Iterable[str] = (), timeout: float = 90.0) -> bool:
         names = set(adapters) or set(self.adapters)

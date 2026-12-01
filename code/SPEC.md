@@ -58,7 +58,7 @@
 - [Portal 内容中的 Resource Address 提取与鉴权引用](/r/decision_a4e5f03c8b9b)
 - [ResourceService 模块与运行架构](/r/decision_cf27d39e39cd)
 - [ResourceService 调用协议：查询、读取、变更与具名领域操作](/r/decision_b6e74d78f7b6)
-- [资源索引：摘要记录、查询与串行刷新](/r/decision_8dc6b3d03ca7)
+- [资源索引：摘要记录、查询与分适配器并行刷新](/r/decision_8dc6b3d03ca7)
 - [Portal 语义搜索：搜索记录、执行与页面交互](/r/decision_eb066fbea4ed)
 - [Repo 与 Article 的自动资源注册与失效 Repo 清理](/r/decision_36f46b395d8e)
 - [PortalResourceRegistrationService 的浏览器资源登记与 Git 初始化确认](/r/decision_b0997bc3a922)

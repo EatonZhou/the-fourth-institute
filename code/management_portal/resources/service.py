@@ -402,6 +402,11 @@ class ResourceService:
     ) -> tuple[bytes, str, dict[str, Any]]:
         return service_reads.read_content_range(self, address, start=start, end=end, actor=actor)
 
+    def references(self, addresses: list[str], *, actor: str) -> dict[str, Any]:
+        from .reference_batch import resolve
+
+        return resolve(self, addresses, actor)
+
     def reference(
         self,
         address: str | Mapping[str, str],
@@ -421,6 +426,7 @@ class ResourceService:
             actor=actor,
             records_projector=self._collaboration_descriptors,
             records_projector_types=COLLABORATION_RESOURCE_TYPES,
+            projector_preserves_modified_at=True,
         )
 
     def suggest(self, *, actor: str = "", q: str = "", limit: int = 30, resource_type: str = "") -> dict[str, Any]:

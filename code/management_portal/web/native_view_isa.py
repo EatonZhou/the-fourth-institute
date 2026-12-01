@@ -8,8 +8,19 @@ from .views.resident_discovery_client import ResidentDiscoveryClient
 
 from .http_principal_backpack import _backpack
 from . import portal_ui_state, user_preferences
-from .web_resources import _resource_reference_payload
+from .web_resources import _resource_reference_payload, resource_reference_rows
 from management_portal.resources import resource_favorites
+
+
+def get_resource_reference(inv):
+    args = inv.arguments
+    if ("address" in args) == ("addresses" in args):
+        raise ValueError("supply exactly one of address or addresses")
+    if "addresses" in args:
+        return {"items": [row.get("reference") for row in resource_reference_rows(args["addresses"], inv.caller)]}
+    if not isinstance(args["address"], str) or not args["address"].strip():
+        raise ValueError("address must be a nonempty string")
+    return _resource_reference_payload(args["address"], inv.caller)
 
 
 def list_associations(inv):
@@ -39,8 +50,8 @@ HANDLERS = {
     "ListUIAssociations": list_associations,
     "PutUIAssociation": put_association,
     "RemoveUIAssociation": remove_association,
-    "GetResourceReference": lambda inv: _resource_reference_payload(inv.argument("address"), inv.caller),
-    "ListResourceFavorites": lambda inv: resource_favorites.list_favorites(inv.caller, _resource_reference_payload),
+    "GetResourceReference": get_resource_reference,
+    "ListResourceFavorites": lambda inv: resource_favorites.list_favorites(inv.caller, resource_reference_rows),
     "SetResourceFavorite": lambda inv: resource_favorites.set_favorite(inv.caller, reference=_resource_reference_payload, **inv.arguments),
     "ListNavigationPages": navigation_pages,
 }

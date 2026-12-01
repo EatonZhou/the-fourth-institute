@@ -406,6 +406,8 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                 self._required(params, "address"),
                 actor=actor,
             )
+        if method == "resource.references":
+            return self.service.references(params.get("addresses"), actor=actor)
         if method == "resource.reference":
             return self.service.reference(
                 self._required(params, "address"),
