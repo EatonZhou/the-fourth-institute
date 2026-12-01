@@ -141,7 +141,7 @@ def stage_release(source: Path, directory: Path, sdk: Path, sdk_version: str, *,
         build_package(source, candidate, "candidate")
         (candidate / "SDK_DIRECTORY").write_text(sdk.name + "\n")
         probe = subprocess.run([str(venv_python(sdk)), "-I", "-B", "-c",
-                        "import sys; sys.path.insert(0, sys.argv[3]); from management_portal.execution.providers import claude_code_daemon as daemon; import claude_agent_sdk; assert claude_agent_sdk.__version__ == sys.argv[1]; assert daemon.APP_SERVER_VERSION == sys.argv[2]; assert daemon.APP_SERVER_PROTOCOL_VERSION == 1; from management_portal.execution.providers.claude_runtime import native_cli_path; import subprocess; print(subprocess.check_output([native_cli_path(), '--version'], text=True).strip())",
+                        "import sys; sys.path.insert(0, sys.argv[3]); from management_portal.execution.accounts.registrations import registrations; from management_portal.execution.accounts.hosting import account_home; from management_portal.execution.providers import claude_code_daemon as daemon; import claude_agent_sdk; assert claude_agent_sdk.__version__ == sys.argv[1]; assert daemon.APP_SERVER_VERSION == sys.argv[2]; assert daemon.APP_SERVER_PROTOCOL_VERSION == 1; from management_portal.execution.providers.claude_runtime import native_cli_path; import subprocess; print(subprocess.check_output([native_cli_path(), '--version'], text=True).strip())",
                         sdk_version, "candidate", str(candidate)], check=True, timeout=30,
                        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

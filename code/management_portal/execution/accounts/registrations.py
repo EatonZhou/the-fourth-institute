@@ -19,7 +19,6 @@ from management_common.account_concurrency import (
     MIN_ACCOUNT_CONCURRENCY,
 )
 from management_common.domain_database import DomainDatabase
-from management_portal.execution.providers.catalog import AGENT_PROVIDERS, PROVIDER_KINDS
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
 
 
@@ -94,6 +93,7 @@ def config_fields(provider, kind):
     """The config keys a registration of this Provider and kind accepts."""
     if kind == "api_profile":
         return {"api_id"}
+    from ..providers.catalog import AGENT_PROVIDERS
     definition = AGENT_PROVIDERS.declaration(provider)
     fields = set(definition.account_config_fields) if definition else set()
     return fields | ({"account_dir"} if kind == "subscription_login" else set())
@@ -106,6 +106,7 @@ def default_route(rows):
 
 
 def _validate(data):
+    from ..providers.catalog import PROVIDER_KINDS
     if not IDENTIFIER.fullmatch(str(data.get("account_id") or "")):
         raise invalid("account_id 只允许小写字母、数字、下划线和短横线")
     provider, kind = data.get("provider"), data.get("kind")
