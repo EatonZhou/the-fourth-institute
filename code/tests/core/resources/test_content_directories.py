@@ -79,6 +79,9 @@ def test_installed_knowledge_primary_preserves_registration_and_paper_shape(dire
     RegistryStore().install()
     assert saved(store) == before
     document = {'directories': [], 'primary_file': 'notes.md'}
+    owner.validate({'directories': []})
+    with pytest.raises(ValueError):
+        owner.validate(document)
     with store.writer('knowledge') as writer:
         writer.put('knowledge', 'installed', document)
     assert store.readonly_snapshot('knowledge')[1]['installed'] == document

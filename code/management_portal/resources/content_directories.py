@@ -54,7 +54,8 @@ def initialize(connection, schema):
         watched=['collection', 'document_id', 'document_json'], condition=GUARD_CONDITION)
 
 
-def validate(collection, document):
+def validate(document, *, collection=None):
+    """Legacy callers validate the common shape. Knowledge opts into its primary field."""
     fields = _FIELDS | {'primary_file'} if collection == 'knowledge' else _FIELDS
     if not isinstance(document, dict) or set(document) - fields:
         raise ValueError('Unsupported current directory registration fields')

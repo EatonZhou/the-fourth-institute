@@ -197,7 +197,7 @@ class RegistryWriter:
         from .deleted_identity_boundary import check_registry_write
         check_registry_write(self._connection, self._schema_name, collection, str(document_id), document)
         if collection in content_directories.KINDS:
-            content_directories.validate(collection, document)
+            content_directories.validate(document, collection=collection)
         elif collection == 'repo':
             repo_store.validate(document)
         elif collection in discovery_store.KINDS:
