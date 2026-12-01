@@ -133,18 +133,28 @@ def test_health_capacity_matches_full_request_projection(scheduler):
     assert {key: part["queued_count"] for key, part in actual.items() if part["queued_count"]} == expected
 
 
-@pytest.mark.parametrize("legacy_text", [False, pytest.param(True, marks=pytest.mark.isolated_storage_shape)], ids=["jsonb", "text"])
-def test_health_warm_delete_and_column_compatibility(scheduler, legacy_text):
+@pytest.mark.parametrize("text_input", [False, True], ids=["jsonb", "text"])
+def test_health_warm_delete_and_column_compatibility(scheduler, text_input):
     execution_id = submit(scheduler)
-    if legacy_text:
-        # Actual PG TEXT, not a dict-returning fake that hides cast/type bugs.
-        with scheduler.changes.connect() as connection:
-            connection.execute("ALTER TABLE executions ALTER COLUMN request_json TYPE TEXT USING request_json::text")
+    capacity_key = "codex:one"
+    with scheduler.changes.connect() as connection:
+        row = connection.execute(
+            "SELECT request_json, pg_typeof(request_json)::text AS storage "
+            "FROM executions WHERE execution_id=%s", (execution_id,),
+        ).fetchone()
+        assert row["storage"] == "jsonb"
+        if text_input:
+            # A serialized request enters the same installed JSONB column.
+            request = row["request_json"]
+            request["session"]["backend_route_id"] = "two"
+            connection.execute("UPDATE executions SET request_json=%s WHERE execution_id=%s",
+                               (compact_json(request), execution_id))
+            capacity_key = "codex:two"
     with transfer_meter(scheduler) as measured:
-        assert scheduler.health_report.health()["capacity_partitions"]["codex:one"]["queued_count"] == 1
-        assert scheduler.health_report.health()["capacity_partitions"]["codex:one"]["queued_count"] == 1
+        assert scheduler.health_report.health()["capacity_partitions"][capacity_key]["queued_count"] == 1
+        assert scheduler.health_report.health()["capacity_partitions"][capacity_key]["queued_count"] == 1
         assert measured["rows"] == 1
     with scheduler.changes.connect() as connection:
         connection.execute("DELETE FROM executions WHERE execution_id=%s", (execution_id,))
-    assert scheduler.health_report.health()["capacity_partitions"]["codex:one"]["queued_count"] == 0
+    assert scheduler.health_report.health()["capacity_partitions"][capacity_key]["queued_count"] == 0
     assert scheduler.health_report.requests._scheduling_memo == {}

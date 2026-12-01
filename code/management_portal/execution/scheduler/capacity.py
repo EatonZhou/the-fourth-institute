@@ -228,7 +228,7 @@ class ActiveRequests:
         if missing:
             for row in connection.execute(
                 "SELECT execution_id, status, xmin::text AS row_version, updated_at, "
-                "pg_column_size(request_json) AS request_size, request_json::jsonb AS request_json "
+                "pg_column_size(request_json) AS request_size, request_json "
                 "FROM executions WHERE execution_id = ANY(%s) AND status = ANY(%s)"
                 + (" AND cancel_requested = '0'" if uncancelled else ""),
                 (missing, list(statuses)),

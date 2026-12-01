@@ -177,22 +177,23 @@ def test_historical_delivery_without_primary_reservation_does_not_guess_work(del
 
 def test_json_metadata_text_storage_has_the_same_work_contract(delivered_input):
     store, agent, message, receipt = appended(delivered_input)
-    def legacy_storage(connection):
-        # Shadow only the persisted Segment facts, without current-schema JSONB
-        # expression indexes preventing the isolated legacy TEXT fixture.
-        connection.execute("CREATE TEMP TABLE legacy_input_segments ON COMMIT DROP AS TABLE segments")
-        connection.execute("ALTER TABLE legacy_input_segments ALTER COLUMN metadata_json TYPE TEXT "
-                           "USING metadata_json::text")
-        connection.execute("CREATE TEMP VIEW segments AS SELECT * FROM legacy_input_segments")
-        try:
-            work = store.input_work_states(agent, [message])[message]
-            assert work["kind"] == "appended"
-            assert work["state"] == "running"
-            assert work["provider_turn_id"] == receipt["expected_turn_id"]
-            assert store.execution_input_work_states(agent, receipt["execution_id"])[message] == work
-        finally:
-            connection.execute("DROP VIEW pg_temp.segments")
-    store.database.write(legacy_storage)
+    # The catalog retains this selector. Both readers consume the installed
+    # JSONB column, including facts written from serialized JSON.
+    with store.database.transaction() as connection:
+        row = connection.execute(
+            "SELECT segment_id, metadata_json::text AS serialized, pg_typeof(metadata_json)::text AS storage "
+            "FROM segments WHERE execution_id=%s AND metadata_json->>'kind'='appended_provider_input'",
+            (receipt["execution_id"],),
+        ).fetchone()
+        assert row["storage"] == "jsonb"
+        connection.execute("UPDATE segments SET metadata_json=%s WHERE segment_id=%s",
+                           (row["serialized"], row["segment_id"]))
+    reopened = AgentDataStore()
+    work = reopened.input_work_states(agent, [message])[message]
+    assert work["kind"] == "appended"
+    assert work["state"] == "running"
+    assert work["provider_turn_id"] == receipt["expected_turn_id"]
+    assert reopened.execution_input_work_states(agent, receipt["execution_id"])[message] == work
 
 
 def test_ambiguous_primary_and_wrong_agent_do_not_leak_or_guess(delivered_input):

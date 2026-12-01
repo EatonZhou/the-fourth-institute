@@ -11,7 +11,9 @@ from management_portal.society_service.resident import execution_domain as domai
 
 
 @pytest.fixture
-def delivery(monkeypatch):
+def delivery(monkeypatch, tmp_path, request):
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     record = {
         "resident_id": "resident_123456789abc", "backend": "claude", "backend_route_id": "claude_one",
         "session_restart": {"restart_id": "restart_one", "pending_handoff": {
