@@ -238,7 +238,7 @@ def doctor(args: argparse.Namespace) -> int:
         for package in ("jsdom", "@babel/parser", "@babel/traverse"):
             check(f"JavaScript test tooling: {package}", (ROOT / "node_modules" / package).is_dir())
     if "tau" in profiles:
-        from management_portal.test_framework.tau import TauConfig, browser_runtime_issue, executor_runtime_issue
+        from management_portal.features.test_framework.tau import TauConfig, browser_runtime_issue, executor_runtime_issue
         issue = browser_runtime_issue()
         check("TAU Playwright and Chromium", not issue, issue)
         if not getattr(args, 'tools_only', False):
@@ -251,7 +251,7 @@ def doctor(args: argparse.Namespace) -> int:
                        for name in ("dsh", "cordis", "dsh-llm"))
         check("DSH npm packages", packages)
         try:
-            from management_portal.execution.provider_updates import DshRuntime
+            from management_portal.execution.providers.updates import DshRuntime
             link = DshRuntime().link()
             check("provider runtime integration", link.exists() and link.is_dir(), str(link))
         except (ImportError, OSError, ValueError) as exc:
