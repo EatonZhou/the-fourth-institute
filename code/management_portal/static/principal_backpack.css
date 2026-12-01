@@ -55,7 +55,7 @@
 .backpackBody .packageItem { margin: 0; padding: 0; }
 #principalProfile > .backpackEmpty:empty { display: none; }
 
-.packageCategories { flex-wrap: nowrap; gap: 4px; max-width: 100%; overflow-x: auto; border-bottom: 1px solid var(--border); padding-bottom: 2px; scrollbar-width: thin; }
+.packageCategories { flex-wrap: wrap; gap: 4px; max-width: 100%; border-bottom: 1px solid var(--border); padding-bottom: 2px; }
 .backpackBody .packageCategories > [role="tab"] { flex: 0 0 auto; min-width: 0; min-height: 36px; margin: 0; padding: 7px 10px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .backpackBody .packageCategories > [role="tab"]:hover { background: var(--panel-2); color: var(--text); }
 .backpackBody .packageCategories > [aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); background: var(--panel-2); }

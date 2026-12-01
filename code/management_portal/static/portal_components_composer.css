@@ -419,7 +419,8 @@
 }
 .chatSessionNav:disabled { cursor: wait; opacity: 0.62; }
 .chatSessionNavArrow { justify-self: end; color: var(--muted, #64748b); font-size: 16px; line-height: 1; }
-.chatPromptInjection { display: grid; max-height: min(72vh, 640px); overflow-y: auto; padding-bottom: 6px; }
+.chatPromptInjection { display: grid; min-width: 0; padding-bottom: 6px; }
+.chatPromptInjection.is-standalone { max-height: min(72vh, 640px); overflow-y: auto; }
 .chatPromptInjectionBack {
   justify-self: start;
   margin: 6px 6px 2px;
@@ -440,10 +441,10 @@
 .chatPromptInjectionParts { display: grid; gap: 1px; margin: 0 14px; padding: 0; list-style: none; color: var(--muted, #64748b); font-size: 10px; }
 .chatPromptInjectionParts li.sent { color: var(--text, #111827); }
 .chatPromptInjectionText {
-  max-height: 260px;
+  min-width: 0;
   margin: 0 12px;
   padding: 7px 8px;
-  overflow: auto;
+  overflow-wrap: anywhere;
   border-radius: 6px;
   background: color-mix(in srgb, var(--panel-2, #f8fafc) 72%, transparent);
   color: var(--text, #111827);

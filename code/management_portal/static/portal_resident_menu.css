@@ -53,7 +53,6 @@
 /* The settings pane owns scrolling for the entire tab, including wide rows. */
 #nodeDisplayPanel, #nodeMenuFamilySettings { min-width: 0; }
 #nodeMenuFamilySettings .familyStatusPanel.is-inline { box-sizing: border-box; min-width: 34rem; overflow: visible; }
-#nodeMenuFamilySettings .familyStatusBody { max-height: none; overflow: visible; }
 #nodeMenuFamilySettings table { min-width: 0; }
 #nodeMenuFamilySettings th { top: 0; }
 #nodeMenuFamilySettings th:nth-child(2) { width: 28%; }
@@ -293,8 +292,6 @@
 .mailboxDetailMeta { display: flex; gap: 6px; align-items: center; }
 
 .mailboxDetailText {
-  max-height: 320px;
-  overflow: auto;
   color: var(--text);
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -344,7 +341,7 @@
 }
 .mailboxCardBody { display: grid; align-content: start; gap: 10px; }
 .mailboxCard .mailboxDetail { padding-top: 0; border-top: 0; }
-.mailboxCard .mailboxDetailText { max-height: none; font-size: 13px; }
+.mailboxCard .mailboxDetailText { font-size: 13px; }
 .mailboxCard .mailboxError { margin: 0; font-size: 12px; }
 .mailboxCard .mailboxAttachments { font-size: 12px; }
 
@@ -545,8 +542,6 @@
 @media(max-width:640px) { .nodeSettingsSurface { --menu-rail-width:95px; --node-settings-column-gap:10px; } }
 
 /* The Harness page reuses the rows the Chat gear used to hold. */
-.nodeHarnessPanel .chatPromptInjection,
-.nodeHarnessPanel .chatPromptInjectionText { max-height: none; overflow: visible; }
 #nodeHarnessContent { display: grid; gap: 16px; }
 .residentMenuPromptForm { display: grid; gap: 12px; }
 .residentMenuPromptForm > label:not([hidden]) { display: grid; gap: 6px; min-width: 0; }

@@ -469,7 +469,8 @@ button.messageQuote:focus-visible {
 }
 .familyStatusPanel:not([hidden]) { display: flex; }
 .familyStatusPanel.is-inline { width: 100%; box-shadow: none; }
-.familyStatusBody { padding: 6px; min-height: 0; max-height: 400px; overflow: auto; overscroll-behavior: contain; }
+.familyStatusBody { padding: 6px; min-height: 0; }
+.familyStatusPanel:not(.is-inline) .familyStatusBody { max-height: 400px; overflow: auto; overscroll-behavior: contain; }
 .familyStatusPanel table { width: 100%; min-width: 720px; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
 .familyStatusPanel th, .familyStatusPanel td { text-align: left; padding: 4px 6px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); vertical-align: middle; }
 .familyStatusPanel th { position: sticky; top: -6px; z-index: 1; color: var(--muted); font-size: 11px; font-weight: 500; white-space: normal; overflow-wrap: normal; word-break: normal; line-height: 1.35; background: var(--panel-2); padding-block: 7px; }

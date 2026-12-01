@@ -128,7 +128,7 @@ export default (() => {
     const previewText = preview
       ? `【系统位置】\n${preview.system_prompt || "（无）"}\n\n【本轮消息】\n${preview.prompt || ""}`
       : (options.previewError ? `预览失败：${options.previewError}` : "正在生成预览...");
-    return `<div class="chatPromptInjection">
+    return `<div class="chatPromptInjection${options.inline ? "" : " is-standalone"}">
     <button type="button" class="chatPromptInjectionBack" data-prompt-injection-back>‹ Prompt 注入</button>
     <label class="chatHarnessTiming chatPromptInjectionRow">
       <span class="chatHarnessTimingText"><strong>预设</strong><small>纯 TUI 不注入任何 Portal 内容；改单个类别后记为自定义</small></span>
@@ -349,6 +349,7 @@ export default (() => {
         return;
       }
       host.innerHTML = `<div class="residentHarnessPanel">${residentPromptInjectionPanelHtml(state.view, {
+      inline,
       busy: busy || !canEdit(),
       preview: state.preview,
       previewTurn: state.previewTurn,
