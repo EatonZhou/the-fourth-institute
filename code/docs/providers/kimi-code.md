@@ -4,13 +4,13 @@ Kimi Code Provider 通过 Kimi Code 的 HTTP 会话接口与 WebSocket 实时流
 
 ## 路线、配置与部署
 
-Provider ID 为 `kimi`。账号分为三种：既有 `service`、绑定模型 API 的 `api_profile` 和原生订阅登录 `subscription_login`。服务账号继续使用空 route，API 账号的 route 默认为 account_id，通过 config.api_id 绑定支持 Chat Completions 的接口，彼此不共用服务配置。既有 Kimi 服务使用模型 API 登记（PostgreSQL `model_apis`）中 站点配置 `deployment.kimi.provider_profile` 指定的条目，默认条目为 `kimi_primary`。网络探测使用这条路线的 `base_url` 加 `/models`，与实际服务地址保持一致。
+Provider ID 为 `kimi`。账号分为三种：既有 `service`、绑定模型 API 的 `api_profile` 和原生订阅登录 `subscription_login`。服务账号继续使用空 route，API 账号的 route 默认为 account_id，通过 config.api_id 绑定支持 Chat Completions 的接口，彼此不共用服务配置。既有 Kimi 服务使用模型 API 登记（PostgreSQL `model_apis`）中 站点配置 `deployment.kimi.provider_profile` 指定的条目，默认条目为 `kimi_example`。网络探测使用这条路线的 `base_url` 加 `/models`，与实际服务地址保持一致。
 
 对于既有 service 账号，`systemd/portal-kimi-code-config.toml` 是模型目录的来源，第一项为默认模型；`PORTAL_KIMI_CODE_DEFAULT_MODEL` 可以选择模板中已有的模型。执行适配器与服务启动都校验模型，未登记模型直接拒绝。运行配置按模板写入 Kimi 工作目录，密钥从登记的凭据引用读取，不进入消息或日志。运行时程序通过 `kimi-code-current` 选择，安装与切换见 decision_e587fe1c472e。
 
 既有 service 账号由 `portal-kimi-code.service` 管理。API 账号和订阅登录账号由 `kimi_account_runtime` 按需启动独立的回环 HTTP 服务，使用账号私有目录、动态端口和受管理的进程树；启动锁与进程记录使 Worker 交接后能够重新连接。Windows 独立后台在恢复执行前必须证明已经离开调用方的进程 Job；允许继续属于操作系统任务宿主的外层 Job，不能仅因存在外层 Job 就拒绝启动。仍在调用方 Job 中或无法观察归属时拒绝启动。原启动者退出后命名 Job 可能无法重新打开，停止服务时沿用已核验 PID 与创建时间的进程身份清理，不以未经核验的 PID 或程序名终止进程。API 账号的模型目录、默认模型、地址、附加请求头和密钥来自所绑定的 Model API，使用原生 openai 传输；不读取服务模板的 Kimi 模型。订阅登录账号的 OAuth 配置由 Kimi 自己维护，Portal 只向其中合并 Portal 工具 hook，不写入模型 API 配置。配置版本变化时，仅在所有会话空闲后重启该账号服务并保留原生会话文件；运行中拒绝重启，Stop 和追加输入仍可连接原服务。删除空闲且无引用的账号时停止其进程并移除目录。当前 HTTP 接口在本机回环地址提供服务，保持现有无需鉴权的运行方式；更改这项隔离规则需要单独决定。Kimi 状态和凭据目录按 Provider 声明纳入受限脚本的遮蔽范围。
 
-既有 service 账号的“测试并完成”先检查本站模型 API 配置；缺少配置时直接说明缺项，不启动服务。配置齐备时由实例服务控制器在 Kimi 专属启动锁内幂等准备、启动共享服务，复用已运行实例，Linux 使用 enable --now 而非 restart，Windows/macOS 使用平台控制器。随后轮询共享服务的会话列表接口等待就绪（45 秒截止时间、单次请求超时 2 秒）；服务已启动不代表已经就绪，也不代表模型调用成功。本次启动或就绪等待失败时保留账号登记和授权并返回可重试的 account.service_not_ready；启动路径只移除本次新建的服务定义，不清除原有定义。API 账号和订阅登录账号仍沿用下述独立服务生命周期。
+既有 service 账号的“测试并完成”先检查实例模型 API 配置；缺少配置时直接说明缺项，不启动服务。配置齐备时由实例服务控制器在 Kimi 专属启动锁内幂等准备、启动共享服务，复用已运行实例，Linux 使用 enable --now 而非 restart，Windows/macOS 使用平台控制器。随后轮询共享服务的会话列表接口等待就绪（45 秒截止时间、单次请求超时 2 秒）；服务已启动不代表已经就绪，也不代表模型调用成功。本次启动或就绪等待失败时保留账号登记和授权并返回可重试的 account.service_not_ready；启动路径只移除本次新建的服务定义，不清除原有定义。API 账号和订阅登录账号仍沿用下述独立服务生命周期。
 
 订阅授权支持中国区 `mainland-cn`（kimi.com）与国际区 `global`（kimi.ai）。登录弹窗先读取公开的区域选项，让用户明确选择账号所属区域；新流程默认建议中国区，已有流程按其原生授权链接显示当前区域。区域只作为 `CreateProviderAccountLogin.region` 传入原生 `POST /oauth/login`，不改写链接或凭据，也不改变其他账号的配置。相同区域的未完成流程复用，切换区域时由 Kimi 原子替换旧流程，Portal 同时更新授权码、链接和有效期。省略区域的指令调用保留原生区域选择行为，非 Kimi 账号不接受该参数。
 
@@ -63,7 +63,6 @@ Resident 的 `allow_subagents` 决定是否提供 Agent 与 AgentSwarm。工具�
 Kimi API 账号的独立原生宿主负责生成账号配置、取得 Registry 的 Chat 连接合同和管理模型协议桥生命周期。配置仍由账号目录唯一拥有；订阅账号只安装 Portal 工具，不重写原生认证和配置。宿主继承访问登记所需的实例管理环境，实际 Kimi 子进程重新构造过滤后的 Resident 环境，不继承数据库地址或 Portal 身份秘密。
 
 Google Chat 兼容接口不支持原生 SDK 自动发出的 prompt_cache_key 时，使用 Registry 明确的缓存提示合同，由现有模型协议桥投影该非业务字段。消息、工具和其他请求字段与原生响应保持不变。账号宿主持有短期回环能力凭据并在退出时关闭桥；配置中的连接不依赖发起它的 Worker 存活。旧宿主仅在该账号原生会话全部空闲时换代，有活跃工作时延后，不终止其他账号或订阅服务。
-
 
 ## 额度窗口投影
 

@@ -21,7 +21,7 @@ Usage Attribution 是 Home 页 Agent Status 区域中的一个子面板（Home �
 - **四个周期总量**：Today、Week、Month、Year 各一个，只显示周期名称和 token 总量，始终同时可见。
 - **堆叠柱状图**：按所选时间范围显示用量随时间的变化。Today 固定为 24 根柱，每小时一根；Week 从本周一到今天、Month 从本月 1 日到今天，每天一根；Year 从 1 月到本月，每月一根。每根柱按分组对象分成不同颜色的色段。鼠标悬停或用键盘聚焦一根柱时，提示显示时间、总量以及每个色段的名称和数值。
 - **图例**：说明每种颜色代表哪个 Project、Lineage 或 Resident。
-- **状态提示**：只在读取中（“Loading usage…”）、读取失败（“Usage unavailable.”）或数据不完整时显示；仅含缓存视图在原生用量不完整时点名没有更新的账号，例如“部分账号的原生用量未更新：codex_zero（stale，CodexTurnAuthenticationError）；其余数据已刷新”，服务器没有给出账号时显示“Usage data incomplete.”；刷新失败时显示“Usage refresh failed: <原因>”。选中某个账号且这个 Provider 有部分历史记录没有账号信息时，显示“部分历史用量未记录账号，可在“未记录账号”中查看。”不勾选 Include cache 且所选范围有 Codex 补差时，显示“账号自报的日用量含缓存且无法拆分，此视图不计入；勾选 Include cache 后计入。”
+- **状态提示**：只在读取中（“Loading usage…”）、读取失败（“Usage unavailable.”）或数据不完整时显示；仅含缓存视图在原生用量不完整时点名没有更新的账号，例如“部分账号的原生用量未更新：codex_alpha（stale，CodexTurnAuthenticationError）；其余数据已刷新”，服务器没有给出账号时显示“Usage data incomplete.”；刷新失败时显示“Usage refresh failed: <原因>”。选中某个账号且这个 Provider 有部分历史记录没有账号信息时，显示“部分历史用量未记录账号，可在“未记录账号”中查看。”不勾选 Include cache 且所选范围有 Codex 补差时，显示“账号自报的日用量含缓存且无法拆分，此视图不计入；勾选 Include cache 后计入。”
 - **Details**：点击展开，按当前分组列出所选周期中用量最多的前 20 个 Project、Lineage 或 Resident，以及周期总量和数据更新时间。
 
 数字按 K（千）、M（百万）、B（十亿）缩写，保留一位小数。
@@ -134,7 +134,7 @@ Today 的 `bucket_groups` 提供小时与完整归属的账本用量，不经过
 
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
-| 执行账本 | ExecutionService 的 `execution_account_usage_hourly` 表（2026-09-26 以前的记录账号为空） | 保存每小时、每个 Provider、账号和 Resident 的用量 |
+| 执行账本 | ExecutionService 的 `execution_account_usage_hourly` 表（缺少账号归属的历史行保留为空） | 保存每小时、每个 Provider、账号和 Resident 的用量 |
 | 账号用量监视器 | ExecutionService（`execution/account_monitor.py`） | 读取并保存 Codex 账号日总量；成功后 30 分钟内不重复读取，失败 60 秒后重试；手动强制刷新或新 Codex 公开重置信号可绕过复用期，外部信号本身不作为用量事实；超过 31 分钟没有更新的数据标记为过期 |
 | Resident 用量投影 | SocietyService（`society_service/resident_usage_projection.py`） | 读取账本，向 ResourceService 查询当前用户能读取的 Resident、Lineage 和 Project，按权限规则生成两种缓存口径、各个统计范围的时间序列和排名 |
 | Agent Status 后端 | Portal Web（`agent_status_backend.py`） | 加入 Codex 补差，生成图表色段和排名，保存和返回快照 |
@@ -171,5 +171,3 @@ Today 的 `bucket_groups` 提供小时与完整归属的账本用量，不经过
 - `manual_refresh_skipped` 与 `manual_refresh_retry_after_seconds`：手动刷新被间隔限制跳过时，说明还要等多少秒。
 
 同样的账本也可以通过 HATG 指令 `GetUsage` 读取（decision_4527448ad07f）；该指令直接汇总执行账本，不包含 Codex 补差；除既有总量、序列和排名外，返回同一格式的采集起止及读取窗口，以及所选维度的 `bucket_groups`。Today 为本地日的 24 个小时，其他周期沿用指令现有的日或月桶粒度。
-
-<!-- 合并来源：decision_fc26f883773d；来源版本 31；2026-11-16 原正文迁入，后续在本附件维护。 -->

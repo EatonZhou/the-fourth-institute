@@ -71,7 +71,7 @@ Resident 的每一轮工作通过一个 AI Backend 执行：某个 Provider（Co
 
 发行内容附带 Provider 接入代码，使用者通过现有管理页面或指令登记自己的 AI Backend，所需运行时按 decision_e587fe1c472e 安装。
 
-发行数据库保留 Resident 的 Backend 角色，去除源站点的执行账号绑定和认证数据。导入后，Resident 使用本站的角色映射，未配置的角色回退到站点默认（decision_15aab18c0ab3）。
+发行数据库保留 Resident 的 Backend 角色，去除源站点的执行账号绑定和认证数据。导入后，Resident 使用实例的角色映射，未配置的角色回退到站点默认（decision_15aab18c0ab3）。
 
 ### 接入检查
 
@@ -96,7 +96,7 @@ CheckProviderAccount 使用普通 ExecutionService 提交最小消息，禁止�
 
 全部由 ExecutionService 执行。写指令在权限方案中映射到“Portal 运维”节点的 admin。
 
-登记更新和角色更新的业务参数不再重复 `expected_version`。两条指令从 HATG 调用信封读取版本前提，支持标量版本或以对应账号 ID / 角色名为键的映射；新建角色使用版本 0。省略前提时直接更新；版本不符时以 `instruction.version_conflict` 失败，`details` 给出 `object_id`、`expected_version` 与 `current_version`。执行服务只对模型接口指令按模型接口版本比较，执行账号或角色与某个模型接口同名（例如 `claude_one`）时，比较仍以账号登记或角色自己的版本为准。调用方分别使用登记版本与角色版本；`backend_role` 的参数名与 `CreateResident` 保持一致。
+登记更新和角色更新的业务参数不再重复 `expected_version`。两条指令从 HATG 调用信封读取版本前提，支持标量版本或以对应账号 ID / 角色名为键的映射；新建角色使用版本 0。省略前提时直接更新；版本不符时以 `instruction.version_conflict` 失败，`details` 给出 `object_id`、`expected_version` 与 `current_version`。执行服务只对模型接口指令按模型接口版本比较，执行账号或角色与某个模型接口同名（例如 `claude_example`）时，比较仍以账号登记或角色自己的版本为准。调用方分别使用登记版本与角色版本；`backend_role` 的参数名与 `CreateResident` 保持一致。
 
 登录指令遵循既有 ISA 动词表（decision_898b8911a2ff）：打开会话使用 Open，提交返回码使用 Update。
 
@@ -116,7 +116,7 @@ Provider 版本检查只观察可用版本，不安装或激活运行时，也�
 
 账号身份及历史用量归属在登记或部署调整后保持稳定，不把不同 Backend 的同名接口合并。安装服务模板不自动启停现有 Provider 实例，实际出口遵循站点配置。
 
-执行账号迁移已完成；遗留兼容链接的清理条件见 `decision_ab9880dc4c9d`。
+遗留兼容链接的清理条件见 `decision_ab9880dc4c9d`。
 
 ## API 与 Agent 运行器的兼容入口
 
@@ -128,7 +128,6 @@ Kimi API 账号的模型目录来自所绑定的 API，并拥有独立本地服�
 
 要使用人已经在终端里登录过的 Codex 或 Claude 账号，登记时把那个账号目录填为账号目录，Portal 直接使用它，不复制凭据文件（《Portal 实例协议》「执行账号目录」）。两边用同一个目录，共享同一份登录和会话；复制会让两处各持一份 refresh token，一方刷新后另一方就失效。登记只记录目录，不代替真实连接测试；删除登记不改动这个目录。
 
-
 ## 保存模型 API 后的兼容路线
 
 CreateModelApi 与 UpdateModelApi 成功保存已启用接口后，Execution 按 decision_6c2f91a7d84e 的兼容性合同补齐直连及 Harness 登记并返回 accounts；已有身份与状态复用。前端选择的运行器只决定后续接入测试，不限制 Resident 可选的兼容路线。登记过程不安装运行器、不初始化模型回合。
@@ -136,7 +135,6 @@ CreateModelApi 与 UpdateModelApi 成功保存已启用接口后，Execution 按
 已有同 API、同 Provider 的路线直接复用（含停用路线），不改变 ID、并发与停用设置。直连优先复用与 API 同 ID 的已有原生路线；新建直连以 API ID 为账号 ID，新 Harness 默认以 <api_id>-<provider> 命名，超长或冲突使用稳定摘要。API ID 必须满足执行账号 ID 格式，不能占用无关账号。新路线使用统一登记默认值，初始并发为 10。UpdateModelApi 的空 changes 可用于补齐既有 API；删除 API 或移除协议仍受执行账号引用保护。
 
 路线登记批次由 Execution 的数据库事务与 API 级锁保护。接口保存成功而路线登记失败时，错误 reason=model_api.routes_incomplete 明示 api_saved 和 api_id；页面重试使用 UpdateModelApi，不重复创建接口或提交已清空的密钥。账号读目录不偷偷写登记，原有账号权限和调度入口继续有效。
-
 
 ## 统一账号选择
 
@@ -157,5 +155,3 @@ Backend 角色以 backend_priority 持久化有序账号种类 ID，和 account_
 Resident Settings 提供“在当前帐号额度用完时是否自动切换”开关，以独立的 execution_settings.auto_switch_on_quota 布尔值保存。设置保存不改变已有绑定；只有真实用量失败才按执行者的显式切换策略寻找目标。额度与迁移的唯一决策及状态所有权见 decision_d40f59f5508f。
 
 发送受理不触发额度弹卡。真实失败的人工恢复可打开原账号选择卡，按管理权限列出后端；取消保留原输入和会话。自动恢复与历史操作沿原幂等意图，不重复派单。
-
-<!-- 合并来源：decision_7956d7cb4bde；来源版本 53；2026-11-16 原正文迁入，后续在本附件维护。 -->

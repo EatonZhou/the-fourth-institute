@@ -49,14 +49,11 @@ Portal 为每次执行创建仅监听 loopback 的临时 HTTP MCP 服务，使�
 
 管理页的 AI Backend 提供 Antigravity 账号登记、准备运行时、Google 登录和测试；Resident 的 Backend 设置复用统一账号、模型与迁移入口。运行时已安装、账号已登录、模型可列出和真实调用成功是分别观察的状态，不互相代替。
 
-协议测试使用真实子进程与 HTTP MCP 边界，覆盖工具、恢复、取消、权限、断线防重放、安装校验和登录回调。真实 Google 登录与模型调用依赖账号持有人完成官方授权，不由模拟测试替代。
-
 ## 依据
 
 - [ACP registry 的 Antigravity 官方分发清单](https://github.com/agentclientprotocol/registry/blob/main/antigravity-acp/agent.json)
 - [Google Antigravity 的 Zed/ACP 接入](https://antigravity.google/docs/ide/extensions/zed)
 - [ACP 协议](https://agentclientprotocol.com/protocol/overview)
-
 
 ## 与共享协议的对应关系
 
@@ -80,5 +77,3 @@ Portal 为每次执行创建仅监听 loopback 的临时 HTTP MCP 服务，使�
 普通文件沿用公共协议：接收端鉴权后生成 `[file: /absolute/path]`，通过本轮文字传到 ACP，由原生文件工具或当轮已授予的 Portal 读取工具读取。Adapter 不从任意用户文字提取路径并自动嵌入文件内容；不扩大文件权限。在仅 Portal 工具模式下，读取仍受本轮工具目录和 Resident 资源权限控制。上传附件不等于 PDF、Office、压缩包等任意格式已自动解析，文件解析取决于可用工具。
 
 验证覆盖媒体能力到通用 composer、接收与暂存、原始上传删除后的图片、新建与恢复会话的 ACP image 字节、静态 GIF 转换/动画拒绝、缺失/越界/无效输入、旧目录刷新，以及 TXT/CSV 附件引用经真实子进程和 HTTP MCP 回传内容。另用隔离空 GEMINI_HOME 对已安装官方 ACP 1.4.5 做 initialize，确认 image=true；此项不登录、不调用 Google 模型。协议模拟与本地握手不替代 Google 在线识图/文档理解验收。
-
-<!-- 合并来源：decision_44f8f67d7390；来源版本 10；2026-11-16 原正文迁入，后续在本附件维护。 -->

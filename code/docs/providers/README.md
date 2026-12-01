@@ -1,6 +1,6 @@
 # Provider 接入与上游资料
 
-查厂商文档、原生工具权限、版本发布记录或 Antigravity CLI 的迁移实测，从[上游软件索引](upstream-software.md)进入。
+查厂商文档、原生工具权限、版本发布记录或 Antigravity 的运行时选择，从[上游软件索引](upstream-software.md)进入。
 
 ## 按 Provider 查接入方式
 

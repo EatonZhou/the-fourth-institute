@@ -9,7 +9,7 @@
   Provider Session、开始与结束时间、终态和 Token usage；正文仍由 Segment 保存。
 - **Provider Session**：AI 后端提供的长期会话身份。它不关联 Sequence：会话一路收到过
   的内容（transcript）和继续工作时采用的上下文（context）都从 Agent 的完整轨迹中读出
-  （decision_b1ab45c4b3ec；transcript ET 2026-10-06，context ET 2026-10-07）。
+  （decision_b1ab45c4b3ec）。
 
 `agent_trace` 是 Sequence 目前唯一的用途；Provider 会话的 transcript 和 context 是对它的读取，
 不是额外的数据实体或另一套存储。Chat 也不是新的内容实体；它只是对 Segment 的当前

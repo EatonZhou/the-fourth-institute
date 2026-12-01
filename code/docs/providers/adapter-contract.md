@@ -36,7 +36,7 @@ Portal 同时接入了几种模型运行系统：Codex、Claude Code、Kimi Code
 | `claude` | `ClaudeBackend` | `turn`、`fork`、`compact`、`release` | 通过 Claude Code daemon 的 Unix socket 调用（decision_3948ce9b9443）；支持图片、运行中追加输入 |
 | `kimi` | `KimiBackend` | `create`、`turn`、`fork`、`compact`、`release` | 通过 Kimi Code Server 调用（decision_6b9e42f1c8a7）；按已登记账号路由调用，图片以文件路径引用交付；支持运行中追加输入 |
 | `dsh` | `DshBackend` | `turn`、`compact`、`release` | DeepSeek Harness，通过本地 socket 调用（decision_276105b5d67b）；支持运行中追加输入和子 agent；路线账号默认并发 10，与其他 Provider 相同 |
-| `opencode` | `OpenCodeBackend` | `turn`、`compact`、`release` | OpenCode（npm `opencode-ai`），见下文“OpenCode 的接入方式”；提供 OpenCode Zen 的免费模型（路由 `zen_free`，执行账号 `opencode_zen_free`），OpenRouter（路由 `openrouter`，执行账号 `opencode_openrouter`），以及绑定 Chat Completions 模型 API 的 API 账号路由；支持运行中追加输入和子 agent |
+| `opencode` | `OpenCodeBackend` | `turn`、`compact`、`release` | OpenCode（npm `opencode-ai`），见下文“OpenCode 的接入方式”；提供 OpenCode Zen 的免费模型（路由 `zen_free`），OpenRouter（路由 `openrouter`），以及绑定 Chat Completions 模型 API 的 API 账号路由；支持运行中追加输入和子 agent |
 | `antigravity` | `AntigravityCliBackend` | `create`、`turn`、`compact`、`release` | Google 官方 ACP 运行时与订阅账号；支持原生图片输入，普通文件沿用授权附件引用及读取工具；每轮恢复原生持久会话，Portal 工具经当次 loopback HTTP MCP 提供；不声明运行中无损交接（decision_44f8f67d7390） |
 | Chat Completion | `ChatCompletionService` | `generate` | 调用登记的模型接口，一次性生成 |
 
@@ -171,7 +171,7 @@ Adapter 还要遵守三条由通用部分读取的约定：
 
 - **压缩要留下记录。** 声明了 `compact` 操作的 Provider，每次压缩（`/compact` 或 Provider 自己在上下文将满时压缩）都要在 `record_provider_compaction` 中调用 `record_native_compaction`，写明摘要、压缩时间和保留历史的起点。没有记录的压缩执行会被 Lineage 拒绝（“Compact execution produced no canonical Segment”）。`tests/cases/test_native_compaction.py` 检查每种会话型 Provider 都声明 `compact`（`WITHHELD` 登记为不提供的除外），并检查 Claude Code 与 DSH 的 Adapter 压缩后调用这个钩子。
 - **文件工具用统一的参数名上报。** 本轮修改的 diff 和工具卡片按固定名称读取工具调用：`edit` 带 `file_path`（或 `path`）、`old_string`、`new_string`、`replace_all`，`write` 带 `file_path`（或 `path`）、`content`、`mode`（`provider_turn_artifacts.py`）。原生名称不同时由 Adapter 改名，例如 OpenCode 的 `filePath`、`oldString`。
-- **执行账号名是 `<provider>_<route>`。** 路由名会出现在账号列表里，应当在拼接后仍然好读，例如 OpenCode 的路由 `zen_free` 得到账号 `opencode_zen_free`。
+- **执行账号名是 `<provider>_<route>`。** 路由名会出现在账号列表里，应当在拼接后仍然好读，例如 OpenCode 的示例路由 `alpha` 得到账号 `opencode_alpha`。
 
 通用部分还提供 Adapter 直接使用的辅助函数，新 Provider 不需要自己再写一遍：自己启动本地 agent 进程的 Adapter 用 `resident_shell_environment.resident_process_environment` 得到进程环境（校验 Resident 身份，按授权加入 Portal 数据库地址），这个环境只交给进程，不写入任何文件；`ProviderRuntime` 子类用 `provider_updates` 的 `run_command`、`npm_version`、`pypi_version` 和 `linked_version`；压缩记录的替换历史用 `native_session_compaction.summary_history`。
 
@@ -185,9 +185,9 @@ OpenCode 以本地 HTTP 服务（`opencode serve`）提供会话、事件流（S
 
 OpenCode 的 `system` 字段只作用于它所在的那条消息，所以声明为每轮都交付 Portal 系统指令；运行中追加的输入也带上这一轮的模型、系统指令和子 agent 开关，因为 OpenCode 从最新的一条用户消息读取它们。运行时由 `OpenCodeRuntime` 安装为代码目录 `dependencies/` 下的 `opencode-<版本>`，安装时把当时免费的模型写入 `models.json`；路由目录只提供这些模型。免费模型不需要账号；免费路由也没有计费账号（目录的 `provider_profile` 为空，执行账号没有 `billing_account_id`），所以 Home 账号面板不为它显示余额，调度也不对它启用额度保护。OpenCode Zen 说明免费期间可能使用请求数据改进模型，并且免费模型的上游会限流（HTTP 429 “Endpoint is unavailable”），失败后由通用的错误续跑重试一次。
 
-OpenCode 也能连接其他模型服务。`opencode_provider_catalog.SERVICES` 列出的服务（目前只有 OpenRouter）各有一条路由，路由名就是服务名：OpenRouter 的路由是 `openrouter`，执行账号是 `opencode_openrouter`。其他 `api_profile` 执行账号绑定一个支持 Chat Completions 的模型 API，这个 API 在会话中成为 OpenCode 的 OpenAI 兼容服务 `portal-<路由>`，也是该会话唯一的服务，可选模型是 API 登记的模型。服务路由使用 LLM API Registry 中显式绑定到这条路由的条目（模型 API 的 `routes` 绑定，目前是 `openrouter_primary`）：密钥和登记的模型来自这个条目，用量计入这个条目的余额（账号的 `billing_account_id`）。2026-10-12 之前每个启用条目各成一条路由、以条目 ID 命名，账号名 `opencode_openrouter_primary` 太长；改名时已有 Resident 的路由、Provider 会话和按小时用量一并迁移到新名称。安装运行时会用一个占位密钥让 `opencode models openrouter --verbose` 列出全部模型，只保留能调用工具的模型写入 `models.json` 的 `openrouter` 项；路由目录把条目登记的默认模型和启用模型排在前面，默认模型沿用条目的 `default_model`，其余按名称排序。路由的上游服务是 `openrouter`，出口按这个上游判断。密钥从这个条目的 `api_key_file` 读取，随桥接进程的环境变量 `PORTAL_OPENCODE_API_KEY` 传入；桥接进程把它从 OpenCode 的环境中去掉，在 `opencode serve` 启动后、任何其他请求之前调用 `PUT /auth/openrouter` 交给 OpenCode（OpenCode 只在第一次请求时加载已配置凭证的服务）。OpenCode 把它写进会话目录下的 `data/opencode/auth.json`（权限 0600）；`launch.json` 和 OpenCode 的进程环境都不含密钥，Resident 在 bash 中看不到它。OpenRouter 按 token 计费，Portal 的用量记录只记 token 数。
+OpenCode 也能连接其他模型服务。`opencode_provider_catalog.SERVICES` 列出的服务（目前只有 OpenRouter）各有一条路由，路由名就是服务名：OpenRouter 的路由是 `openrouter`。其他 `api_profile` 执行账号绑定一个支持 Chat Completions 的模型 API，这个 API 在会话中成为 OpenCode 的 OpenAI 兼容服务 `portal-<路由>`，也是该会话唯一的服务，可选模型是 API 登记的模型。服务路由使用 LLM API Registry 中显式绑定到这条路由的条目（模型 API 的 `routes` 绑定）：密钥和登记的模型来自这个条目，用量计入这个条目的余额（账号的 `billing_account_id`）。安装运行时会用一个占位密钥让 `opencode models openrouter --verbose` 列出全部模型，只保留能调用工具的模型写入 `models.json` 的 `openrouter` 项；路由目录把条目登记的默认模型和启用模型排在前面，默认模型沿用条目的 `default_model`，其余按名称排序。路由的上游服务是 `openrouter`，出口按这个上游判断。密钥从这个条目的 `api_key_file` 读取，随桥接进程的环境变量 `PORTAL_OPENCODE_API_KEY` 传入；桥接进程把它从 OpenCode 的环境中去掉，在 `opencode serve` 启动后、任何其他请求之前调用 `PUT /auth/openrouter` 交给 OpenCode（OpenCode 只在第一次请求时加载已配置凭证的服务）。OpenCode 把它写进会话目录下的 `data/opencode/auth.json`（权限 0600）；`launch.json` 和 OpenCode 的进程环境都不含密钥，Resident 在 bash 中看不到它。OpenRouter 按 token 计费，Portal 的用量记录只记 token 数。
 
-OpenCode 的子 agent 在子会话中运行（`task` 调用的 `metadata.sessionId`）。桥接进程读取一轮的用量时，沿这一轮 `task` 调用找到子会话（以及子会话再派生的子会话），把其中的请求一并计入这一轮的用量，标为不在这一轮上下文中；子 agent 卡片随子会话每一步更新它累计的 token。运行中卡片的“停止”经桥接 `subagent/stop` abort 这次 `task` 调用的子会话（子会话还没建立时，建立后立即 abort），`task` 调用以中止失败返回，模型继续这一轮；桥接先发 `subagent/stopping`，卡片以已停止结束。2026-10-11 之前只统计主会话，OpenRouter 上子 agent 的 token 没有记账。
+OpenCode 的子 agent 在子会话中运行（`task` 调用的 `metadata.sessionId`）。桥接进程读取一轮的用量时，沿这一轮 `task` 调用找到子会话（以及子会话再派生的子会话），把其中的请求一并计入这一轮的用量，标为不在这一轮上下文中；子 agent 卡片随子会话每一步更新它累计的 token。运行中卡片的“停止”经桥接 `subagent/stop` abort 这次 `task` 调用的子会话（子会话还没建立时，建立后立即 abort），`task` 调用以中止失败返回，模型继续这一轮；桥接先发 `subagent/stopping`，卡片以已停止结束。
 
 ## 运行目录与能力描述
 
@@ -212,7 +212,7 @@ Resident 未显式选择权限预设时，使用所选 Provider 支持的最开�
 
 ### Runtime Settings 的有效默认值
 
-模型与推理强度未显式指定时，由运行选项解析器结合 Portal 默认设置和所选账号的模型能力决定实际参数。Codex 账号适配器在返回公共运行目录前使用同一个解析器，生成有效默认模型、默认推理强度，以及每个模型在未指定推理强度时的实际默认值。通用运行目录接口、模型选择器和执行提交共同使用这份结果；Codex 专用的目录接口已删除（2026-10-11），Society 工作台和 HATG 面板也按所选账号读取通用接口。
+模型与推理强度未显式指定时，由运行选项解析器结合 Portal 默认设置和所选账号的模型能力决定实际参数。Codex 账号适配器在返回公共运行目录前使用同一个解析器，生成有效默认模型、默认推理强度，以及每个模型在未指定推理强度时的实际默认值。通用运行目录接口、模型选择器和执行提交共同使用这份结果；Society 工作台和 HATG 面板也按所选账号读取通用接口。
 
 Runtime Settings 的默认选项文字、聊天状态栏和保存校验必须展示、接受同一个有效值。Provider 模型目录中的推荐默认值仅参与能力约束下的解析，不能直接替代 Portal 实际使用的默认值。模型不支持 Portal 默认推理强度时，界面显示解析后支持的值；模型不支持推理强度时，不显示其他模型的推理强度。空选项表示恢复默认解析，不构成显式指定一个模型不支持的参数。已有的显式模型和推理强度继续优先，显式指定不支持的值仍报错。
 
@@ -239,7 +239,7 @@ Provider 的流式事件先由 Adapter 翻译为 Portal 的规范事件，再经
 
 这条事件流用于观察进度。需要长期保存的输入、输出、工具和压缩内容，由 AgentData 投影器同时写成规范记录；Adapter 事件不能代替 AgentData。
 
-运行中追加输入和本轮设置更新先由 Scheduler 持久保存。Adapter 通过回调领取，发给 Provider，再报告投递成功或失败。除 Antigravity 外，各 Provider 的持续会话 `turn` 都接通了追加输入（2026-10-03 起）；本轮设置更新只有 Codex 支持，其他 Adapter 报告投递失败。
+运行中追加输入和本轮设置更新先由 Scheduler 持久保存。Adapter 通过回调领取，发给 Provider，再报告投递成功或失败。除 Antigravity 外，各 Provider 的持续会话 `turn` 都接通了追加输入；本轮设置更新只有 Codex 支持，其他 Adapter 报告投递失败。
 
 - **Codex** 用 App Server 的 `turn/steer`（decision_3e8c2a7f91d4）。
 - **Claude Code、Kimi Code、DSH、OpenCode** 的一轮是一个阻塞调用。调用期间，`TurnInputPump`（`execution/turn_input_pump.py`）每 0.25 秒依次领取 Scheduler 的运行中输入和 Agent Harness 循环治理的提醒，交给 Adapter 的投递函数：Claude Code 是 daemon 的 `turn/steer`（decision_3948ce9b9443），DSH 是桥接插件的 `turn/steer`（decision_276105b5d67b），Kimi Code 是把输入排成新提示后并入正在运行的提示（decision_6b9e42f1c8a7）。Provider 在当前一步结束后读到这段输入，这一轮的回答包括对它的回应。
@@ -313,7 +313,6 @@ Adapter 只从当前轮次的 `item/completed` 事件判断有效进展：
 - **保存的数据很少。** `checkpoint.provider_recovery_state.recovery_budget` 只包含 `attempts`（已扣的次数）、`turn_id`（当前接收的轮次）和 `completed_item_ids`（这一轮已见的有效结果 ID），不保存提示词、模型正文或工具结果；快速续跑已用次数另存在 `provider_error_continue_count`。
 - **清理临时恢复阶段时保留预算。** 健康工作期间只在内存中累计结果 ID，不为每个成功的工具结果额外保存；扣预算和清零时保存包含已见 ID 的快照。
 
-
 `execution/codex_recovery.py` 实现预算、进展判定和重放去重，`codex_turn_run.py` 在恢复路径中调用它。Codex 的错误续接使用公共 `provider_error_continuation` 处理等待、次数、取消和事件，再保存本次执行的恢复状态。定向测试验证重新领取后预算仍有效、真实进展清零、重放事件不清零、断线重连和取消；外部 Provider 使用测试替身。
 
 ## Claude Code 的工具与账号
@@ -331,13 +330,11 @@ Adapter 可以在完成事件的 `params.request_timing` 中传递已有的 `sta
 
 模型传输与时间观察的边界遵循 decision_25eb93d803a4 的“模型请求时间观察”。Portal 直接调用的模型 API 在现有传输边界复制时间；DSH 在 Portal 自己拥有的 `fetch` 边界复制会话身份与时间，原调用参数和返回值保持不变。原生 Provider 只有已有事件明确提供请求边界时才能填写请求时间。当前 Codex、Claude Code、Kimi 和 OpenCode 适配器没有可靠 dispatch 观察的模型段，其 `started_at` 保持为空；原生会话、轮次或输出身份可读，不意味着该身份同时具有发送时刻。
 
-
 观察仅复制已有的必要时间字段，不转发模型请求，不改变 base URL、认证、代理环境、TLS、压缩、重试或 HTTP/WebSocket 方式，不通过读取响应正文提取关联身份，也不在响应回调中同步查询计时服务。时间副本按实际生成该输出的请求和原生身份关联；重试、主会话与子会话分别归属，缺少唯一关联时保持未知。
 
 观察回调异常、设置不可读、现场时间缺失或关联不确定时，放弃相应时间副本，继续保留模型输出和原来的执行结果，不追加模型重试。历史事件重放不补造发送时刻，也不为了取证改写模型 Segment。可得的请求区间包含网络与远端排队，不能称为纯 Provider 计算时长；同一响应产生的多个 Segment 区间可能重叠，不能相加作为整轮耗时。
 
 ExecutionService 没有模型计时代理，四类原生 Adapter 不生成本地代理地址，不安装计时插件或附加计时请求头。确认一条路线能提供哪些时间，需要实际会话绑定、已加载实现及原生观察事实，不为补时间中断会话、改路由或重发业务。
-
 
 ## 请求计时开关
 

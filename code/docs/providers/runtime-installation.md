@@ -23,7 +23,7 @@ Codex 会话协议见 decision_3e8c2a7f91d4，Codex 账号选择见 decision_3dd
 | OpenCode | npm 包 `opencode-ai` 的 `latest` 版本；安装时同时记录各服务可调用工具的模型清单 | `opencode-<版本>` | `opencode-current` | 没有常驻服务；每个 Portal 会话由 `management_portal/opencode_bridge.py` 启动一个 `opencode serve` |
 | Google Antigravity | ACP 注册表中 `antigravity-acp` 的 `agent.json` 声明的版本，归档只从 `dl.google.com` 下载 | `antigravity-<版本>` | `antigravity-current`，校验通过后写入 `.portal-validated` 才计为已安装 | 没有常驻服务；ACP 适配器为每个绑定启动原生 agent |
 
-本站将每个稳定入口的绝对路径显式保存在 `config/site.json` 的 `deployment.providers` 中：Codex 用 `codex_binary`，Claude SDK 用 `claude_runtime_current`，Claude daemon 代码包用 `claude_app_server_current`，Kimi 用 `kimi_runtime_current`，DSH 用 `dsh_runtime_current`，OpenCode 用 `opencode_runtime_current`。这些字段保存软链接本身的位置，版本目录由链接目标选择；路径解析仅规范化父目录，保留最后一级链接。运行时更新器、客户端和服务安装器使用相同字段，显式路径非法时报告错误，不改用另一程序。未配置的源码安装保留首次接入发现与平台引导默认值。
+实例将每个稳定入口的绝对路径显式保存在 `config/site.json` 的 `deployment.providers` 中：Codex 用 `codex_binary`，Claude SDK 用 `claude_runtime_current`，Claude daemon 代码包用 `claude_app_server_current`，Kimi 用 `kimi_runtime_current`，DSH 用 `dsh_runtime_current`，OpenCode 用 `opencode_runtime_current`。这些字段保存软链接本身的位置，版本目录由链接目标选择；路径解析仅规范化父目录，保留最后一级链接。运行时更新器、客户端和服务安装器使用相同字段，显式路径非法时报告错误，不改用另一程序。未配置的源码安装保留首次接入发现与平台引导默认值。
 
 Codex 全部账号共用站点 `codex_binary` 的后续启动选择，运行中的账号可保留不同版本。各账号仍有独立的 `CODEX_HOME`、会话与 socket。账号内 `packages/app-server-daemon` 是 Codex 自身的受管 daemon 安装目录，与 Portal 的共享入口分别管理；程序清理须先检查真实服务命令和进程引用，不把账号凭据或会话纳入程序包清理范围。
 
@@ -31,7 +31,7 @@ Codex 全部账号共用站点 `codex_binary` 的后续启动选择，运行中�
 
 ## 设计点
 
-- **每个 Provider 自己声明怎样更新运行时。** Provider 目录中的 `AgentProvider.runtime_updater` 指向 `provider_updates` 里的一个运行时类（`CodexRuntime`、`ClaudeRuntime`、`KimiRuntime`、`DshRuntime`，都继承 `ProviderRuntime`）。这个类给出发布源上的版本（`available`）、当前链接的版本（`installed`，与前者按同样顺序列出各个包）、怎样安装和检查新版本目录（`stage`）、当前链接与它在新目录中的目标（`link`、`link_target`）、要重启的服务（`services`），以及除 Execution 之外是否还有人在用（`busy`，Claude Code 守护进程的运行中的轮次）。更新检查只遍历声明了运行时的 Provider，不按名称分支；Portal 不安装运行时的 Provider 不声明，也不参与检查（2026-10-11 起）。
+- **每个 Provider 自己声明怎样更新运行时。** Provider 目录中的 `AgentProvider.runtime_updater` 指向 `provider_updates` 里的一个运行时类（`CodexRuntime`、`ClaudeRuntime`、`KimiRuntime`、`DshRuntime`，都继承 `ProviderRuntime`）。这个类给出发布源上的版本（`available`）、当前链接的版本（`installed`，与前者按同样顺序列出各个包）、怎样安装和检查新版本目录（`stage`）、当前链接与它在新目录中的目标（`link`、`link_target`）、要重启的服务（`services`），以及除 Execution 之外是否还有人在用（`busy`，Claude Code 守护进程的运行中的轮次）。更新检查只遍历声明了运行时的 Provider，不按名称分支；Portal 不安装运行时的 Provider 不声明，也不参与检查。
 - **服务只通过当前链接找到运行时。** 新增版本目录、改动系统里其他位置的同名命令或 `PATH`，都不会改变 Provider 正在运行的版本。
 - **一次更新检查依次处理声明了运行时的 Provider。** 对每个 Provider，检查程序读取发布源上的最新版本，与当前链接的版本比较；只有更新的版本才会被安装。运行时由多个包组成时（DSH 的 `dsh` 与 `dsh-llm`），任一包有新版本都会触发安装。已有待切换版本时仍检查发布源；新目标通过安装和启动检查后才替换待切换记录，随后尝试空闲切换。检查或安装失败时保留此前的待切换版本并报告错误。当前版本已经满足发布目标时清除过期的待切换记录。
 - **DSH 新版本按目标 LLM 包声明的 Cordis 依赖安装。** 更新器读取目标 `@deepseek-ai/dsh-llm` 的 `peerDependencies.@deepseek-ai/cordis`，将该版本范围写入新版本目录的安装清单，再由 npm 解析并校验依赖。仓库清单负责首次部署且不规定固定版本；更新过程保留正在使用的依赖。发布源查询或依赖安装失败时保留当前运行时并报告错误。
@@ -73,7 +73,7 @@ AI Backend 页面通过 InstallProviderRuntime 准备所选 Provider。已有可
 
 ## 每日检查与异常处理
 
-System Lineage 的每日时间事件直接调用 Effect，由 Effect 通过 RunScript 运行 `scripts/update_provider_runtimes.py --lineage-update`。同一个手动事件也进入这条路径。例行版本查询、安装、启动检查和空闲激活不经过 Resident 模型任务，因而不依赖模型账号的剩余额度。本站时间事件保持每天 Asia/Hong_Kong 09:00；脚本路径来自当前 Release 部署。
+System Lineage 的每日时间事件直接调用 Effect，由 Effect 通过 RunScript 运行 `scripts/update_provider_runtimes.py --lineage-update`。同一个手动事件也进入这条路径。例行版本查询、安装、启动检查和空闲激活不经过 Resident 模型任务，因而不依赖模型账号的剩余额度。实例时间事件保持每天 Asia/Hong_Kong 09:00；脚本路径来自当前 Release 部署。
 
 每日运行还包含独立的模型目录同步阶段。运行时版本没有变化或某个 Provider 的更新失败时，模型目录仍按账号采集合同检查；待启用版本不阻塞模型目录检查。该阶段以当前 ScriptRun 的真实调用者权限调用 ListProviders 与 ListProviderAccounts，覆盖启用且声明 model 设置的 Agent 账号，包括 Antigravity Google AI Ultra；普通直连模型 API 的人工配置不在此自动发现范围。
 
@@ -118,7 +118,7 @@ Codex 的每个执行账号由登记中的 `account_id` 标识，并关联供会
 | Linux `Restart` / `RestartSec` | `always` / 3 秒 |
 | Linux `TimeoutStopSec` | 270 秒 |
 | `MemoryHigh` / `MemoryMax` / `MemorySwapMax` | 32 GiB / 36 GiB / 1 GiB |
-| 网络出口 | 平台定义由实例清单生成服务环境，`service_runtime` 按本站配置准备 Provider 进程环境；出口配置须保留本机连接的绕过规则 |
+| 网络出口 | 平台定义由实例清单生成服务环境，`service_runtime` 按实例配置准备 Provider 进程环境；出口配置须保留本机连接的绕过规则 |
 
 旧的固定账号 unit、仓库账号 YAML 与旧路径不是部署来源。迁移保留的旧目录反向链接和旧 socket 别名仅承接存量引用；相关检查、迁移和恢复操作统一见 `decision_ab9880dc4c9d`。
 
@@ -130,19 +130,17 @@ Codex 的每个执行账号由登记中的 `account_id` 标识，并关联供会
 
 Claude SDK 的安装统一调用 `ClaudeRuntime.stage`；`scripts/install_claude_code_backend` 使用同一入口，并从 `requirements-claude-code.txt` 读取配套依赖。声明的 SDK 版本用于首次安装，已经安装的更高版本继续保留。Portal 自己的 daemon 代码另按 app-server 版本复制安装，源码发布和 daemon 副本启用需要分别确认。更新检查与待切换启用共用状态文件锁和原子保存流程。
 
-
 ### Linux 首次接入的已有运行时发现
 
-显式配置与已激活本站链接优先。没有这些配置时，Codex 从 PATH 和当前 OS 用户的标准 `.local/bin`、`bin` 发现程序；服务隔离 HOME 不改变这个用户身份。Claude 仅将通过真实解释器验证（SDK 版本、配套数据库依赖和 bundled CLI）的环境视为可复用运行时，候选来自当前/PATH/标准用户 Python 以及既有标准 Claude 用户服务的精确 ExecStart；不读取服务 Environment、其他用户目录或任意隐藏 venv。裸 Claude 命令可用不等于完整 SDK 就绪。
+显式配置与已激活实例链接优先。没有这些配置时，Codex 从 PATH 和当前 OS 用户的标准 `.local/bin`、`bin` 发现程序；服务隔离 HOME 不改变这个用户身份。Claude 仅将通过真实解释器验证（SDK 版本、配套数据库依赖和 bundled CLI）的环境视为可复用运行时，候选来自当前/PATH/标准用户 Python 以及既有标准 Claude 用户服务的精确 ExecStart；不读取服务 Environment、其他用户目录或任意隐藏 venv。裸 Claude 命令可用不等于完整 SDK 就绪。
 
 发现只读，不创建第二套环境或替换外部运行时。观察缓存限当前运行时对象；更新器的 activation_link 与发现路径区分，显式更新沿原 stage/空闲切换合同。已有 SDK 不代表新实例 daemon 已运行；首次接入仍须通过新实例自己的服务与 socket 验证实际执行。
 
 ### Linux 首个 Claude 账号的服务就绪
 
-CheckProviderAccount 在 Linux 上通过 `portal_service_units.start_claude_service` 幂等准备并启用本站 Claude daemon，再等待本站 socket 的协议健康响应，最后才提交普通持久 Execution。SDK 目录可复用，但 daemon、代码包、服务名、配置与 socket 属于当前安装实例；不继承其他实例的 CLAUDE_CODE_SOCKET，也不将旧服务健康视为本站就绪。
+CheckProviderAccount 在 Linux 上通过 `portal_service_units.start_claude_service` 幂等准备并启用实例 Claude daemon，再等待实例 socket 的协议健康响应，最后才提交普通持久 Execution。SDK 目录可复用，但 daemon、代码包、服务名、配置与 socket 属于当前安装实例；不继承其他实例的 CLAUDE_CODE_SOCKET，也不将旧服务健康视为实例就绪。
 
 标准 `install_claude_code_backend` 和接入流程使用同一安装 owner 与实例安装锁。已验证的 SDK 直接复用，不查询上游或另建 SDK；缺失 SDK 仍由原准备入口安装。daemon 代码包按已有版本不可变保存，真实导入验证显式禁止生成字节码，重复安装与首次 unit 失败后重试保持幂等。已有服务的所属实例、配置和 drop-in 须通过校验后才能使用；正常接入使用 enable/start，不重启已运行工作。启动失败或有界就绪等待超时保留登记和授权，返回安全、可重试诊断，不能把请求提交到未就绪的后台。
-
 
 ### 原生历史索引使用账号内相对路径
 
@@ -152,8 +150,7 @@ Codex 原生 `threads.rollout_path` 保存 `sessions/...`、`archived_sessions/.
 
 迁移先用 SQLite 在线备份保存原索引，再核对账号内文件名与 session_meta 的 thread 身份，按旧值条件更新；缺文件、身份不符、路径越界或存在歧义时保留原记录并报告。备份在该账号的 `portal-index-backups/` 下。历史 JSONL、线程 ID、Portal 会话绑定与任务工作区不因索引迁移而变化。当前原生协议依赖进程启动目录解析相对路径；运行时更新须验证历史读取、resume 和 fork，以及迁移账号目录后保持这些行为。
 
-所有平台的 Host 都让 Codex 监听 `ws://127.0.0.1:0`，由系统分配端口，并以每次启动生成的 capability token 鉴权（命令行只携带 token 的 SHA-256）。Host 读到监听端口、完成账号索引准备并用 token 握手成功后，才把描述符原子写入连接端点；停止时只删除仍属于本次启动的描述符，不移除后继服务的端点。Codex CLI 的 Unix 监听会把真实 socket 建在系统临时目录 `/tmp/codex-daemon-<uid>/`，只在请求路径放符号链接，且不受 `TMPDIR` 影响；临时目录可能被系统或其他工具随时清理，清理后进程仍在却无法接受新连接，因此连接端点不使用 Unix 监听，也不依赖实例外的临时路径。端点上遗留的上一代 socket 或符号链接属于当前用户时，在发布描述符前移除。Linux 服务定义显式部署刷新可以替换经本站清单与组件归属核验的自有定义；普通账号启动不会覆盖不同的服务定义。
-
+所有平台的 Host 都让 Codex 监听 `ws://127.0.0.1:0`，由系统分配端口，并以每次启动生成的 capability token 鉴权（命令行只携带 token 的 SHA-256）。Host 读到监听端口、完成账号索引准备并用 token 握手成功后，才把描述符原子写入连接端点；停止时只删除仍属于本次启动的描述符，不移除后继服务的端点。Codex CLI 的 Unix 监听会把真实 socket 建在系统临时目录 `/tmp/codex-daemon-<uid>/`，只在请求路径放符号链接，且不受 `TMPDIR` 影响；临时目录可能被系统或其他工具随时清理，清理后进程仍在却无法接受新连接，因此连接端点不使用 Unix 监听，也不依赖实例外的临时路径。端点上遗留的上一代 socket 或符号链接属于当前用户时，在发布描述符前移除。Linux 服务定义显式部署刷新可以替换经实例清单与组件归属核验的自有定义；普通账号启动不会覆盖不同的服务定义。
 
 ## 已终止 Codex turn 的恢复
 

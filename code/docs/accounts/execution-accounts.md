@@ -12,11 +12,11 @@
 
 ### 额度获取
 
-每个订阅账号至少每 8 小时成功获取一次最新原生额度。两次主动查询成功之间的间隔不得超过 8 小时；已知额度窗口更早重置时，应在重置后及时获取新窗口读数。后台应按账号的成功时间安排到期查询，不能依赖用户打开主页，也不能等超过 8 小时后再等下一个小时检查。查询失败不算完成；应记录缺口，在允许的查询时机重试，不把旧值或本地读取时间当成新成功。
+参与自动查询的订阅账号至少每 8 小时成功获取一次最新原生额度。两次主动查询成功之间的间隔不得超过 8 小时；已知额度窗口更早重置时，应在重置后及时获取新窗口读数。后台应按账号的成功时间安排到期查询，不能依赖用户打开主页，也不能等超过 8 小时后再等下一个小时检查。查询失败不算完成；应记录缺口，在允许的查询时机重试，不把旧值或本地读取时间当成新成功。
 
 同账号主动额度查询只有一个权威 10 分钟准入口，手动、自动和强制刷新均经过它。已发出上游请求或无法确认是否发出的失败保留间隔；确认没有向额度上游发出请求的本地失败不占间隔。对话顺带获得的额度和缓存读取不占主动查询间隔，也不改主动查询成功时间；它们可以更新展示与审计事实，但不替代上述主动查询周期。
 
-打开主页等同于手动刷新。优先复用已有进程和原生会话，不为本地缓存读取新建模型对话。每次主页刷新实际采用的账号内容均应追加到日志，保留来源、实际观察时间、缓存复用或失败状态，不伪造缺失值与新鲜度。
+Antigravity 只在用户手动刷新时查询额度。优先复用已有进程和原生会话，不为本地缓存读取新建模型对话。每次主页刷新实际采用的账号内容均应追加到日志，保留来源、实际观察时间、缓存复用或失败状态，不伪造缺失值与新鲜度。
 
 ### 完成判定
 
@@ -24,21 +24,14 @@
 
 ## 执行
 
-以下记录当前实现和已确认的执行证据，核对日期为 2026-11-15。
+每日统一入口先采集套餐档位，再统计用量并检查刷新卡。各 Provider 的原生档位来源如下。
 
-| 项目 | 当前执行 | 与规范的差距 |
-|---|---|---|
-| 每日 tier 入口 | 每日北京时间 09:00，统一 RunScript 先采集 tier，再统计 usage、发送 reset 卡提醒；数据库按北京时间自然日准入 | 统一触发已具备，成功仍须核对每个账号的实际权威观察时间 |
-| Codex tier | 原生 app-server 的 account/read.planType | 已具备直接读取途径，失败须显式记录 |
-| Claude tier | 原生 auth status --json 的 planTier/subscriptionType | 已具备直接读取途径，失败须显式记录 |
-| Kimi tier | 账号原生服务 oauth/userinfo 的 userLevel/userLevelName | 已具备直接读取途径；复用独立托管账号进程 |
-| Antigravity tier | 每日直接执行原生 ACP authenticate，提取其响应中的 tier；不创建或加载模型会话，不调用 /usage | 已具备直接读取途径；响应缺少当天 tier 时按失败处理，释放每日准入 |
-| 自动额度查询 | AccountMonitor 按每个账号上次成功时间加 8 小时计算期限，提前 60 秒开始读取；更早窗口重置按重置时刻读取，等待会在账号到期点唤醒，不再受整点检查约束 | 小时轮询额外延迟已消除；上游失败、慢请求或服务停机仍可能造成超期，失败保持待查并经唯一 10 分钟准入口重试，不能宣称外部成功得到无条件保证 |
+- Codex tier：原生 app-server 的 account/read.planType。
+- Claude tier：原生 auth status --json 的 planTier/subscriptionType。
+- Kimi tier：账号原生服务 oauth/userinfo 的 userLevel/userLevelName。
+- Antigravity tier：每日直接执行原生 ACP authenticate，提取其响应中的 tier；不创建或加载模型会话，不调用 /usage。
 
-下文保留现有账号、协议、调度和接入细节。描述当前缓存或轮询机制的段落属于执行现状，不构成对上节规范的例外。
-
-
-Resident 调用模型时，最终要落到某个模型服务供应方（Provider）的某个账号上，例如 Codex 的 `codex_one` 或 Claude Code 的某个订阅。这样的账号称为**执行账号**。ExecutionService（Portal 统一执行模型请求的后台服务，见 decision_25eb93d803a4）负责维护全部执行账号：列出有哪些账号，读取每个账号的剩余额度或余额，按账号限制同时运行的任务数和发送节奏，并向 Society 提供关联 Resident 的接单阈值及观测。
+Resident 调用模型时，最终要落到某个模型服务供应方（Provider）的某个账号上，例如 Codex 的 `codex_alpha` 或 Claude Code 的某个订阅。这样的账号称为**执行账号**。ExecutionService（Portal 统一执行模型请求的后台服务，见 decision_25eb93d803a4）负责维护全部执行账号：列出有哪些账号，读取每个账号的剩余额度或余额，按账号限制同时运行的任务数和发送节奏，并向 Society 提供关联 Resident 的接单阈值及观测。
 
 Home 页的账号面板、Resident 的会话设置、Scheduler（持久调度器，见 decision_8ac0b5a6c0e5）和 HATG ISA 的运行环境指令（decision_4527448ad07f）读取的都是这里的同一份账号数据。本文说明账号数据包含什么、额度样本怎样影响接单状态、调度设置怎样保存，以及对外接口。Codex 新会话怎样选择账号见 [Codex 账号路由](../routing/codex-account-routing.md)，页面用量口径见 [用量展示与归因](../usage/usage-attribution.md)。
 
@@ -46,7 +39,7 @@ Home 页的账号面板、Resident 的会话设置、Scheduler（持久调度器
 
 - **执行账号**：一条可以承接模型调用的账号，由全局唯一的 `account_id` 标识。每个执行账号属于一个 Provider，并记录它对应的原生路由、容量键、额度策略和计费账号。
 - **路由（route）**：Provider 自己识别账号的方式，例如 Codex 账号对应的 App Server socket，或 Claude 的 profile ID。路由记录在会话和请求的 `backend_route_id` 中。已经建立的模型会话固定属于它的路由；切换账号需要迁移会话，流程见 [会话切换](../routing/session-account-switch.md)。
-- **容量键（capacity key）**：Scheduler 按它把会争用同一账号资源的执行归为一组，限制并发和发送间隔。容量键由账号适配器给出，例如 `codex:one`、`account:deepseek_primary`。公开的账号名改变时容量键保持不变，已保存的调度设置不会丢失。
+- **容量键（capacity key）**：Scheduler 按它把会争用同一账号资源的执行归为一组，限制并发和发送间隔。容量键由账号适配器给出，例如 `codex:alpha`、`account:example_api`。公开的账号名改变时容量键保持不变，已保存的调度设置不会丢失。
 - **账号适配器**：每个 Provider 一个的翻译层。它知道原生账号目录、别名、默认账号、模型目录和额度读取方式，把这些翻译成统一的执行账号。账号适配器之外的代码只使用 `account_id`，不根据 Provider 名称走不同的代码路径。
 - **额度指标**：reserve 账号按订阅窗口的剩余百分比观察，有计费账号时可按余额观察；none 表示没有订阅窗口。
 - **计费账号（`billing_account_id`）**：账号适配器声明的“这个执行账号从哪个 API 账户扣费”。多条执行路线可以共用同一个计费账号和同一份余额读数。
@@ -60,10 +53,10 @@ Home 页的账号面板、Resident 的会话设置、Scheduler（持久调度器
 
 | Provider | 账号 | 容量键 | 保护方式 |
 | --- | --- | --- | --- |
-| Codex | Provider 为 `codex` 的登记，例如 `codex_one`；去掉 `codex_` 前缀后的名称（如 `one`）是只在适配器内使用的别名 | `codex:<名称>` | 订阅登录按订阅窗口剩余百分比；`api_profile` 按所引用模型 API 的余额 |
-| Claude Code | Provider 为 `claude` 的登记：原生订阅账号，以及引用模型 API 的账号（例如 Claude-on-DeepSeek 的 `deepseek_primary`） | `account:<账号 ID>` | 原生订阅按剩余百分比；`api_profile` 按余额 |
-| Kimi Code | Provider 为 `kimi` 的登记：原生订阅、既有 Kimi Code 服务（例如 `kimi_default`）和引用模型 API 的账号 | `account:<账号 ID>` | 原生订阅从账号原生 OAuth 服务读取订阅额度窗口，按剩余百分比观测，不关联 API 余额；既有服务以站点配置 `deployment.kimi.provider_profile` 指定的模型 API 为计费账号（默认 `kimi_primary`）；站点没有登记这个模型 API 时，`ListProviders` 不提供 Kimi 的 `service` 接入方式，已有 `service` 账号的“测试并完成”直接说明缺少共享服务并建议改用订阅登录或模型 API 账号，不提交注定失败的测试，`api_profile` 以所引用的模型 API 为计费账号 |
-| DeepSeek Harness、OpenCode、Google Antigravity | 对应 Provider 的登记，每行一个账号，例如 `dsh_deepseek`、`opencode_zen_free` | `account:<账号 ID>` | 引用了模型 API 时按其余额；没有引用时无关联 API 余额 |
+| Codex | Provider 为 `codex` 的登记，例如 `codex_alpha`；去掉 `codex_` 前缀后的名称（如 `alpha`）是只在适配器内使用的别名 | `codex:<名称>` | 订阅登录按订阅窗口剩余百分比；`api_profile` 按所引用模型 API 的余额 |
+| Claude Code | Provider 为 `claude` 的登记：原生订阅账号，以及引用模型 API 的账号（例如 Claude-on-DeepSeek 的 `example_api`） | `account:<账号 ID>` | 原生订阅按剩余百分比；`api_profile` 按余额 |
+| Kimi Code | Provider 为 `kimi` 的登记：原生订阅、既有 Kimi Code 服务和引用模型 API 的账号 | `account:<账号 ID>` | 原生订阅从账号原生 OAuth 服务读取订阅额度窗口，按剩余百分比观测，不关联 API 余额；既有服务以站点配置 `deployment.kimi.provider_profile` 指定的模型 API 为计费账号（默认 `kimi_example`）；站点没有登记这个模型 API 时，`ListProviders` 不提供 Kimi 的 `service` 接入方式，已有 `service` 账号的“测试并完成”直接说明缺少共享服务并建议改用订阅登录或模型 API 账号，不提交注定失败的测试，`api_profile` 以所引用的模型 API 为计费账号 |
+| DeepSeek Harness、OpenCode、Google Antigravity | 对应 Provider 的登记，每行一个账号 | `account:<账号 ID>` | 引用了模型 API 时按其余额；没有引用时无关联 API 余额 |
 | 独立 API 账号 | Provider 为 `provider_api` 的登记，每个引用一个模型 API | `account:<账号 ID>` | 按余额 |
 
 没有对应执行账号的请求（例如没有登记账号的 Chat Completion）使用共享容量键 `shared-ai`。会话释放请求使用 `session-control:<provider>`，不占模型执行容量。
@@ -72,7 +65,7 @@ Home 页的账号面板、Resident 的会话设置、Scheduler（持久调度器
 
 #### 账号身份与调度设置
 
-- **并发按账号计算。** 同一个账号上的原生 Agent 调用和 API 调用共同占用该账号的并发上限，不按 API 或 Provider 另分一份容量。DeepSeek API 与 Claude-on-DeepSeek 都使用 `deepseek_primary`，共用 `account:deepseek_primary` 的并发和派发间隔。
+- **并发按账号计算。** 同一个账号上的原生 Agent 调用和 API 调用共同占用该账号的并发上限，不按 API 或 Provider 另分一份容量。DeepSeek API 与 Claude-on-DeepSeek 都使用 `example_api`，共用 `account:example_api` 的并发和派发间隔。
 
 - **每个执行账号有一组独立的调度设置：最大并发、两次派发之间的随机间隔范围、Close 阈值和允许使用 credits。** 设置按容量键保存在 Scheduler 的 PostgreSQL 中，保留操作者与更新时间，保存后按统一调度规则生效，其他账号不受影响。
 - **新登记或显式修改的并发上限须为 2 到 256 的整数。** 已登记或已保存的并发 1 可继续使用。只修改派发间隔、Close 阈值或允许使用 credits 时，可省略并发字段以保留当前值。没有保存过调度设置时，并发使用账号登记的初始值，派发间隔默认为 2 到 6 秒。提交的派发间隔须在 0 到 3600 秒之间且最小值不大于最大值。布尔值、小数形式的并发、非有限的派发间隔和空的操作者都会被拒绝。
@@ -219,7 +212,6 @@ Provider 原生接口 ──读取──> 账号适配器（每个 Provider 一�
 
 格式名与版本须精确匹配当前规范值，校验规则见 decision_86aed2f0e8c7；本篇同时校验各字段和结构版本，不接受历史前缀或其他版本。
 
-
 ### 同一 API 的多 Harness 展示
 
 保存模型 API 时，Execution 按声明协议自动补齐兼容路线（decision_7956d7cb4bde），已有路线优先复用。Home 的展示 owner 按 billing_account_id 把多条路线合为一个 API 行，使用一份余额；Society 的 API 节点详情跨这些路线汇总可见 Resident。执行账号目录、容量键、历史账本与逐路线调度设置不因此合并；订阅账号继续独立显示。Home 的 API 投影身份不可用作执行账号调度写入的目标。
@@ -227,7 +219,6 @@ Provider 原生接口 ──读取──> 账号适配器（每个 Provider 一�
 #### 接入测试等待原因
 
 接入测试展示实际队列等待原因；账号额度与余额从对应账号观察读取。刷新建议只影响显示，不重提 Execution 或发送模型测试。
-
 
 ### 统一账号选择
 
@@ -247,19 +238,17 @@ Backend 角色以 backend_priority 持久化有序账号种类 ID，和 account_
 
 #### Resident 的额度自动切换开关
 
-**待实施的额度阈值协议**（[自动账号切换 Plan](/r/plan_f6007e1273d6)）。来源与目标分别设阈值。总开关开启时，当前账号新鲜的剩余额度严格低于评估阈值（默认 3%），提醒 Steward 决定是否换号。同一次连续低额只提醒一次；有效读数恢复到阈值或以上后重新计次。目标账号必须有新鲜且严格高于候选阈值（默认 15%）的剩余额度。等于 3% 不触发默认提醒，等于 15% 不具备默认候选资格。已有接单开关、额度保留放行与实际失败记录各自沿用原语义。
+来源与目标分别设阈值。总开关开启时，当前账号新鲜的剩余额度严格低于评估阈值（默认 3%），提醒 Steward 决定是否换号。同一次连续低额只提醒一次；有效读数恢复到阈值或以上后重新计次。目标账号必须有新鲜且严格高于候选阈值（默认 15%）的剩余额度。等于 3% 不触发默认提醒，等于 15% 不具备默认候选资格。已有接单开关、额度保留放行与实际失败记录各自沿用原语义。
 
 执行者可通过版本化设置保存真实用量错误的切换策略。真实 Provider 返回用量限制且原输入已确认为可恢复失败时，恢复 owner 读取执行者显式的切换设置、已试目标及幂等意图。按配置核对同类模型能力、负载、计费范围和允许的后端顺序，使用正式 RestartSession 并保留原输入与上下文边界。没有候选或迁移失败时保留原错误和人工处理入口。过期、未知、低读数及已受理的成功回执均不能启动这次恢复。
 
 手动选择沿用 Runtime Settings / Session 的管理权限与上下文能力。取消手选保留原消息和原会话；历史回执不触发新会话弹卡。
 
-
-#### Antigravity 目录与查询会话（2026-11-14）
+#### Antigravity 目录与查询会话
 
 页面模型目录、能力与套餐读取只返回已保存的 ACP 原生快照，不按 5 分钟过期启动 ACP；每日后台 tier 采集独立调用 ACP authenticate，不创建模型会话。正常业务会话建立或加载时顺带保存目录和 tier；获准的 usage 查询也顺带保存这些信息。usage 使用独立于业务的专用原生会话：首次 session/new，随后持久保存 ID 并 session/load。加载失败保留查询失败，不在同次操作中自动新建替代会话。业务会话不被插入 /usage。新账号尚无快照时目录保持未知，等获准查询或正常执行提供原生事实。
 
-
-#### 主动查询持久准入与每日订阅资料（2026-11-14）
+#### 主动查询持久准入与每日订阅资料
 
 `AccountMonitor.refresh_account` 是主动额度查询入口，唯一 600 秒判断在 `AccountObservationStore.claim` 的 PostgreSQL 原子写入中；已发送或发送状态未知的失败消耗尝试，确认未发送的本地失败释放准入；跨进程、Dev/Release 与重启共享。`execution_account_observations.read_state` 保存主动尝试、成功时间和脱敏读数。进程恢复后继续按原成功时间判断 8 小时/重置过期，不因重启自行查询。Claude 原生服务仅合并进行中的任务，不再另设 60/180 秒计时。
 
@@ -267,12 +256,9 @@ Backend 角色以 backend_priority 持久化有序账号种类 ID，和 account_
 
 Codex 刷新卡直接提取既有 `account/rateLimits/read.rateLimitResetCredits`，不增加原生查询；availableCount 为权威次数，credits=null 表示未提供明细，列表可能不完整。仅保留卡片 id、resetType、status、grantedAt、expiresAt、title、description。未提供次数保持未知，不推断为零。读取与展示均不兑换卡片。
 
-
 套餐资料成功后在同一北京时间自然日内复用，跨日允许再次采集，不使用滑动 24 小时间隔。失败保留旧资料、记录失败并释放本次套餐准入，允许下一次手动或每日统一入口重试；不通过每小时账号监控自动重试。采集只读身份/套餐接口或本地 ACP 快照，不查询 usage，不改 usage 准入时间。每日入口依次执行 tier、离线 usage 增量统计、reset 卡到期提醒，机制见 decision_f1331d57be89。
 
-
 Antigravity 查询会话复用遵守 ACP LoadSessionResponse：session/load 可返回空对象，不要求重发 sessionId 或模型目录；沿用请求中已持久保存的会话 ID。加载响应没有模型配置时保留旧目录，仍可执行已广告的 /usage，不把目录缺失误判成额度读取失败。回归假服务须模拟加载不返回 ID，并覆盖无目录响应。
-
 
 ### 原生默认 Provider 配置
 
@@ -300,7 +286,6 @@ Claude 保留原生 CLI/SDK 返回的账号窗口、Sonnet/Opus、Fable 和额�
 
 查询返回的账号调度窗口已到期而终点仍未推进时，标记 quota_reset_not_advanced 和陈旧状态，不推进主动查询成功时间，继续经唯一 10 分钟准入口重试。调度读数保留已经过去的 valid_until，不能因过滤掉过去时间而重新延长有效期。已知账号主窗口优先决定调度有效期，模型专属额外池过期只将其窗口标陈旧，不能误失效账号主池。失败响应没有窗口字段时继续保留上次窗口，不用人为添加的空列表覆盖历史。旧读数可见、陈旧样本只可释放观察者设置的 Close，不把到达重置时间等同于额度已恢复。
 
-
 ### Claude 刷新卡的原生只读观察
 
 Claude 刷新卡读取接在既有已准入的 /usage 观察完成之后：Execution 适配器按该账号原生 CLI 读数的 observed_at 识别一次观察，同一读数只获取一次权益，不增设分钟级计时器。只读 GET 固定为 https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1，复用登记 account_dir 中由 CLI 管理的 .credentials.json；登录及 token 刷新仍由原生 CLI 完成，观察器不保存凭据、不实现刷新流程、不创建模型会话、不调用兑换。请求及读取可取消，禁止 HTTP 跳转，凭据与原始响应不进入账号日志。
@@ -308,6 +293,5 @@ Claude 刷新卡读取接在既有已准入的 /usage 观察完成之后：Execu
 成功响应中 cedar_ember 缺失、null、空字符串、空对象或 grants 为空，刷新卡次数明确记 0；eligible=false 时没有可用次数。HTTP/认证/JSON/字段校验失败保留旧值及原观察时间并标 stale，从未成功则不可用，不能按空白成功处理。此规则只适用于 Claude 已成功返回的权益响应；Codex 未返回权威 availableCount 仍保持未知。
 
 grants 中 resets_left 计剩余刷新次数，可用次数汇总有效期内、已生效且未暂停的权益；usable_now=false 可能只是尚未触及额度上限，不抹掉已持有的次数。保留原生 grant id、label、type、starts_at、ends_at 和剩余次数，规范化为 id/title/resetType/startsAt/expiresAt/remaining_count。已使用、过期、未生效或暂停的权益保留明细状态。Home 详情整框悬浮显示次数与有效期，次数为 0 也显示；查询日志保存脱敏明细，现有七日到期提醒复用这些数据。
-
 
 Antigravity 刷新卡规则：仅当原生 ACP /usage 成功返回可解析额度窗口时，接口无卡片字段按零次处理；refresh_cards 保存 status=observed、available_count=0、cards=[]、source=antigravity.acp/usage 及 basis=native_field_absent_as_zero，保留实际原生观察时间。读取失败或未提供 /usage 时保持失败，不造零；不对历史缺项补写零。该规则随既有额度读取执行，不额外查询。Home 显示零次数，脱敏日志保留依据。Kimi 官方公开说明及当前原生返回未发现刷新卡机制，加油包属于额外用量；尚不把缺字段当作已测得零卡。

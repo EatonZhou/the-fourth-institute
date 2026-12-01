@@ -41,7 +41,7 @@ Portal 的 Resident 大多通过有状态的 Provider 运行时工作，例如 C
 - **每个条目是一行，每个字段是一列。** 表 `model_apis.apis` 以 `api_id`（主键，非空）标识条目，其余字段各存为同名的具名列：`models`、`default_headers`、`default_parameters` 使用 JSONB，其他字段使用文本、布尔或数值列。另有 `position`、`version`、`updated_at` 和 `updated_by` 四列。写入包含未登记字段的条目时，`model_api_store` 拒绝整次写入。表中没有行时，Portal 视为没有登记任何接口。
 - **条目按登记顺序排列。** 新条目的 `position` 排在已有条目之后。Relay 按 `provider` 选择接口，优先取 ID 为 `<provider>_primary` 的条目，否则取第一个符合条件的条目，因此顺序会影响 Relay 的选择结果。
 - **执行后端的服务路线只用显式绑定。** 表 `model_apis.routes` 以 (`backend`, `route_id`) 为主键，用 `api_id` 外键指向一个条目；删除条目时，它的绑定一并删除。当前只有两条服务路线：DSH 的 (`dsh`, `deepseek`) 要求 `provider` 为 `deepseek`，OpenCode 的 (`opencode`, `openrouter`) 要求 `provider` 为 `openrouter`，两者都要求 `kind` 为 `openai_compatible_chat`。同一路线只能绑定一个条目；要换绑，先解除原有绑定。DSH 与 OpenCode 先按路线查到 `api_id`，再从 `AIProviderRegistry` 读取该条目；没有绑定或条目已停用时直接报告配置缺失，不按登记顺序改用其他条目。
-- **所有使用方都通过 `AIProviderRegistry` 读取登记。** Relay、Paper、Repo Workspace、Claude Code、Kimi Code、DSH、JEV、账号余额采集和 ExecutionService 都读取它返回的条目，不各自查询表。每个使用方再按自己需要检查 `kind` 和 `provider`，例如 Kimi Code 只接受 `openai_compatible_chat` 条目。Claude Code 与 Kimi Code 守护进程从各自 unit 的 `EnvironmentFile` 取得数据库地址；Telepus Breakglass Worker 不导入 Portal 代码，直接只读查询 `deepseek_primary` 一行。
+- **所有使用方都通过 `AIProviderRegistry` 读取登记。** Relay、Paper、Repo Workspace、Claude Code、Kimi Code、DSH、JEV、账号余额采集和 ExecutionService 都读取它返回的条目，不各自查询表。每个使用方再按自己需要检查 `kind` 和 `provider`，例如 Kimi Code 只接受 `openai_compatible_chat` 条目。Claude Code 与 Kimi Code 守护进程从各自 unit 的 `EnvironmentFile` 取得数据库地址；Telepus Breakglass Worker 不导入 Portal 代码，只读查询其使用的模型 API 登记行。
 - **条目只引用密钥文件，不保存密钥。** 所有读取方使用 Registry 的同一函数读取 `api_key_file`，去掉首尾空白；文件缺失、读取失败或内容为空时请求失败。密钥不出现在任何返回值、执行结果、日志或传输诊断中。
 
 普通 HTTP 请求使用去除末尾斜线的 `base_url`。Claude 与 DSH 的 Anthropic 路线共用转换：保留已有 `/anthropic`，否则去掉末尾 `/v1` 后追加 `/anthropic`。不再从 `api_key_env` 读取密钥。
@@ -181,11 +181,9 @@ POST chat/completions 或 systemone（失败时按重试次数再试）
 
 格式名与版本须精确匹配当前规范值，校验规则见 decision_86aed2f0e8c7；本篇同时校验各字段和结构版本，不接受历史前缀或其他版本。
 
-
 ## API 登记与 Harness 可选路线
 
 CreateModelApi、UpdateModelApi 在保存已启用接口后，由 Execution 按已声明协议补齐兼容 Harness 的执行账号与直连账号；已有账号及其状态复用。注册一个 LLM API 后，Resident 创建目录可选择全部兼容路线，不只选择管理表单当时测试的运行器。Jev 仅提供直连。兼容协议、身份与失败修复规则见 [Backend 注册](backend-registration.md)；过程不发起模型调用。Home 展示按计费 API 聚合，执行账本与调度身份保持独立，见 [执行账号规范](execution-accounts.md)。
-
 
 ## 原生 Harness 与模型协议转换
 
@@ -197,7 +195,6 @@ CreateModelApi、UpdateModelApi 在保存已启用接口后，由 Execution 按�
 
 兼容路线登记按 Provider 的实际原生/转换能力判断，不因用户在管理页选择了一个测试运行器而隐藏其他兼容路线；登记、能力展示和协议选择本身不运行模型。
 
-
 ## Harness 参数支持合同
 
 模型 API 的协议登记拥有上游字段支持事实。openai_chat 可显式登记布尔选项 supports_prompt_cache_key；未登记时 Google/Gemini 上游默认不支持该缓存路由提示，其他上游默认支持。管理界面展示这一有效值，公开登记回读以 harness_parameter_contracts 同时给出有效支持值和明确的 omitted_advisory_fields。修改这一字段不改变 API 身份、协议种类或执行账号登记。
@@ -205,5 +202,3 @@ CreateModelApi、UpdateModelApi 在保存已启用接口后，由 Execution 按�
 prompt_cache_key 只承担缓存路由提示，不承担消息或工具业务语义。原生 Harness 发出该提示且登记合同不支持时，现有模型协议桥按合同投影这一字段；其余消息、工具定义、工具选择、生成参数、扩展字段、响应正文及 SSE 字节保持原样。错误类型的提示值失败，不提供任意字段删除配置，不通过丢弃业务字段伪装兼容。桥仅在实际应用投影时提供固定的省略字段响应头。原生 Chat 请求不需要跨协议转换时不经过 Messages/Responses 编解码。
 
 参数投影复用现有模型协议桥及其账号绑定、秘密读取、无重定向、并发和断连取消边界。桥由原生账号宿主拥有并随宿主退出；Worker 交接不使其失效。相同协议且无需字段投影仍直接连接登记上游，不创建独立长期代理，不修改第三方发行包。
-
-<!-- 合并来源：decision_6c2f91a7d84e；来源版本 34；2026-11-16 原正文迁入，后续在本附件维护。 -->

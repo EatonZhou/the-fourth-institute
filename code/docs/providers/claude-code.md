@@ -18,9 +18,9 @@ Resident 可以选择 Claude Code 作为 Provider，在连续的多轮对话中�
 
 Claude Code 的账号路线是 Provider 为 `claude` 的执行账号（decision_d40f59f5508f），路线 ID 同时是执行账号 ID 和 `backend_route_id`。订阅路线的模型目录写在执行账号登记中；API 路线通过登记的 `config.api_id` 绑定 LLM API Registry 中支持 Anthropic Messages 协议的模型 API（decision_6c2f91a7d84e），地址、密钥、认证方式、附加请求头和模型目录都来自这个模型 API。本机的两条路线如下。
 
-| | 订阅路线（`claude_one`） | DeepSeek 兼容路线（`deepseek_primary`） |
+| | 订阅路线（`claude_example`） | DeepSeek 兼容路线（`example_api`） |
 | --- | --- | --- |
-| 执行账号种类 | `subscription_login`（订阅登录） | `api_profile`，绑定模型 API `deepseek_primary`（`openai_compatible_chat`，服务商 `deepseek`） |
+| 执行账号种类 | `subscription_login`（订阅登录） | `api_profile`，绑定模型 API `example_api`（`openai_compatible_chat`，服务商 `deepseek`） |
 | 登录方式 | Claude 订阅登录，保存在该账号自己的配置目录（`config_dir`，即这个执行账号的账号目录）中 | API 密钥，从模型 API 的 `api_key_file` 读取；这个模型 API 没有声明协议，按 DeepSeek 规则在接口地址后补上 `/anthropic` 并用 Bearer 认证（声明了 `anthropic_messages` 的模型 API 使用声明的地址与认证方式） |
 | 可用模型 | `claude-opus-5-5`（默认，别名 `opus`）、`claude-sonnet-5`（`sonnet`）、`claude-haiku-4-5-20251001`（`haiku`）、`claude-haiku-5-5`、`claude-fable-5-1`（`fable`）、`claude-fable-5-2`、`claude-sonnet-5-5` | `deepseek-v4-pro`（默认）、`deepseek-v4-flash` |
 | 推理强度 | Opus、Sonnet（含 5.5）、Haiku 5.5 与 Fable（5.1 / 5.2）支持 `low`、`medium`、`high`、`xhigh`、`max`；Haiku 4.5 不提供 | v4-pro 支持五档；v4-flash 支持 `low`、`medium`、`high` |
@@ -136,7 +136,7 @@ Claude Code 在上下文过长时会在自己的进程内压缩会话：transcri
 
 ## 手动压缩
 
-`/compact` 命令、Lineage 的“Compact”组件和聊天页的压缩按钮都通过 Resident 队列提交 `compact` 操作（2026-10-05 起，应用服务器 0.2.162-7）。适配器调用守护进程的 `session/compact`，守护进程向会话发送 Claude Code 自己的 `/compact`：Claude Code 用会话的模型把较早的历史写成一份摘要，保留最近的消息。
+`/compact` 命令、Lineage 的“Compact”组件和聊天页的压缩按钮都通过 Resident 队列提交 `compact` 操作。适配器调用守护进程的 `session/compact`，守护进程向会话发送 Claude Code 自己的 `/compact`：Claude Code 用会话的模型把较早的历史写成一份摘要，保留最近的消息。
 
 - **在两轮之间运行。** 压缩持有该会话的独占锁，期间会话显示为有一轮在运行，追加输入被拒绝。适配器先对齐原生会话身份、模型和子 agent 设置，再使用或恢复对应的 CLI。压缩请求带独立 UUID；守护进程收到这条用户消息的回显后才接受它的 Result，忽略先前后台操作的结果。
 - **结果。** 守护进程读取 CLI 报告的压缩边界，返回压缩前后的 token 数和用时。历史太短时（Claude Code 回答“Not enough messages to compact.”）返回未压缩，适配器回复“没有足够的历史可以压缩，会话未改变”；Result 标记为错误时操作失败。
@@ -144,7 +144,7 @@ Claude Code 在上下文过长时会在自己的进程内压缩会话：transcri
 
 ## 运行中追加输入
 
-`turn/steer` 带 session key、turn ID、文字和控制 ID（2026-10-03 起，应用服务器 0.2.162-6）。守护进程把文字作为一条带 UUID 的用户消息写入正在运行的 query；Claude Code 在当前一步（通常是正在运行的工具）结束后读到它。
+`turn/steer` 带 session key、turn ID、文字和控制 ID。守护进程把文字作为一条带 UUID 的用户消息写入正在运行的 query；Claude Code 在当前一步（通常是正在运行的工具）结束后读到它。
 
 - **只进入指定的一轮。** 没有正在运行的一轮时返回 `steered: false`（`no_active_turn`），原生 session ID 或 turn ID 不一致时返回 `session_changed` 或 `turn_changed`。这一轮已被中断，或成功 Result 已经到达且没有等待中的追加输入时，接收关闭（`turn_closing`），以免它开出一轮 Portal 不读取的回答。同一控制 ID（没有时用文字）重复投递只写入一次。
 - **CLI 已经回答时，回答这条输入的一轮仍属于这一轮。** 追加输入写入后，守护进程以 CLI 回显的 UUID 判断它是否已被读取。Result 到达时仍有未读取的追加输入，CLI 会在这次回答之后单独回答它：守护进程把先到的回答作为过程说明发出，继续读取下一次 Result，把它作为这一轮的最终回答，用量和耗时相加。CLI 在 120 秒内没有开始回答时，以先到的回答结束这一轮。
@@ -157,7 +157,7 @@ Claude Code 在上下文过长时会在自己的进程内压缩会话：transcri
 
 - **`health` 不代表每个账号都可用。** 它只描述守护进程本身、默认路线和工具桥接能力。
 - **账号状态。** Home 通过 `account/usage` 读取订阅路线的额度与可用性；失败时保留旧样本并显示读取错误。
-- **额度读取。** `ClaudeAccountUsage` 负责额度：它用固定参数运行 `claude --print /usage --output-format json`，关闭工具、MCP、hooks 和 transcript 保存，只接受订阅窗口数据和零费用的本地命令结果，异常输出按失败处理。普通读取最短间隔 180 秒，手动刷新或上次失败后为 60 秒；同一账号同一时间只有一次查询，单次最多 20 秒。失败时保留已有样本并记录错误；不同账号互相隔离。
+- **额度读取。** `ClaudeAccountUsage` 负责额度：它用固定参数运行 `claude --print /usage --output-format json`，关闭工具、MCP、hooks 和 transcript 保存，只接受订阅窗口数据和零费用的本地命令结果，异常输出按失败处理。主动查询遵循执行账号统一的 10 分钟准入间隔；同一账号合并进行中的查询。失败时保留已有样本并记录错误；不同账号互相隔离。
 - **运行中的额度事件。** 正常一轮收到的 RateLimitEvent 也会更新支持的窗口、状态、比例和重置时间；事件不带比例时不影响执行，也不清除或延长同一窗口的命令行查询结果。样本超过 300 秒或到达重置时间即视为过期。守护进程重启后，Home 读取额度可以直接发起命令行查询，不需要先调用模型。
 - **Home 的展示。** Home 显示登录可用性和额度；比例未知时显示为空，不推算订阅额度。展示规则见 decision_4dea0db1f45a。小时用量按 Provider 和确切的 Resident 归因，与订阅剩余额度是两回事。
 
