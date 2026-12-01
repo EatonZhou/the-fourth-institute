@@ -1,4 +1,8 @@
-"""Executable components are reached by ordinary Program Routes, not special operator identities."""
+"""Executable components are reached by ordinary Program Routes, not special operator identities.
+
+:module: lineage.service
+:design: decision_4adcc1ff2f2c
+"""
 
 import pytest
 from management_portal.society_service.lineage.program_compilation import compile_program

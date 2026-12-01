@@ -1,4 +1,7 @@
-"""Runtime checkpoints belong to executable Program components in the port model."""
+"""Runtime checkpoints belong to executable Program components in the port model.
+
+:module: operations.runtime
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 from management_portal.society_service.lineage import program_runtime

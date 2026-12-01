@@ -1,4 +1,7 @@
-"""Current input ownership is keyed by resident handoff identity and route provenance."""
+"""Current input ownership is keyed by resident handoff identity and route provenance.
+
+:module: platform.core
+"""
 
 from management_portal.society_service.lineage import primitives, program_resident_inputs
 from management_portal.society_service.graph import paths

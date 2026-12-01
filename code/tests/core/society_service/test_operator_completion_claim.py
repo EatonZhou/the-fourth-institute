@@ -1,4 +1,7 @@
-"""Resident completion is tracked through immutable trigger-path input handoffs."""
+"""Resident completion is tracked through immutable trigger-path input handoffs.
+
+:module: platform.core
+"""
 
 from management_portal.society_service.lineage import primitives, program_resident_inputs
 from management_portal.society_service.graph import paths

@@ -1,4 +1,7 @@
-"""Port-era loop behavior: cycles are ordinary bounded Routes, not operator state."""
+"""Port-era loop behavior: cycles are ordinary bounded Routes, not operator state.
+
+:module: operations.runtime
+"""
 
 import pytest
 from management_portal.society_service.lineage.primitives import make_event
