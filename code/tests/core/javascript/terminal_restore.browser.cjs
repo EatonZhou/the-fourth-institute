@@ -1,4 +1,5 @@
 'use strict';
+const { portalWorkspaceSurfaceScripts } = require('./portal_workspace_surface_scripts.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict');
@@ -20,7 +21,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       window.PortalI18n = { t: s => s, html: tag, text: tag };
       window.PortalUIPrimitives = { escapeHtml: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;') };
     });
-    for (const file of ['vendor/xterm/xterm.js', 'vendor/xterm/addon-fit.js', 'portal_terminal.js', 'portal_workspace_surface.js']) {
+    for (const file of ['vendor/xterm/xterm.js', 'vendor/xterm/addon-fit.js', 'portal_terminal.js', ...portalWorkspaceSurfaceScripts()]) {
       await page.addScriptTag({ path: fixtureStaticPath(file) });
     }
     await page.evaluate(() => {

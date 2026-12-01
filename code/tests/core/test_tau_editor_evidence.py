@@ -3,7 +3,9 @@
 :module: workflow.studio
 :importance: P1
 """
+import os
 from pathlib import Path
+import sys
 import subprocess
 
 import pytest
@@ -14,6 +16,7 @@ def test_editor_evidence_uses_original_identity_and_passive_reads(script):
     """编辑器发布与原生导航取证核对原对象、响应及可见状态，不重放请求或用后验补写原证据"""
     result = subprocess.run(
         ["node", str(Path(__file__).with_name("javascript") / script)],
+        env={**os.environ, "TFI_TEST_PYTHON": sys.executable},
         capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr

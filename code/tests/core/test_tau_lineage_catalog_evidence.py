@@ -3,7 +3,9 @@
 :module: lineage.hatg
 :design: decision_5b5653c3eaa5
 """
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -15,5 +17,6 @@ def test_lineage_catalog_surface_is_independent_of_lazy_editor_and_other_views()
     :profiles: local.fixture
     """
     script = Path(__file__).with_name("javascript") / "tau_lineage_catalog_evidence.cjs"
-    result = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
+    result = subprocess.run(["node", str(script)], env={**os.environ, "TFI_TEST_PYTHON": sys.executable},
+                            capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr

@@ -1,45 +1,71 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
-
+const {staticPath} = require('../../support/frontend_fixture_paths.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const {babelParse, traverse} = require('./babel_parse.cjs');
+const {JSDOM} = require('jsdom');
 
-// Evaluate the actual host hooks, isolating only their HTTP transports. The
-// shared panel's real DOM, lifecycle and sends are covered by the browser case.
-(async () => {
-  for (const file of ['article_workspace_chat.js', 'knowledge_board_chat.js', 'repo_workspace_development.js']) {
-    const source = fs.readFileSync(fixtureStaticPath(file), 'utf8');
-    const configs = [];
-    traverse(babelParse(source, file), {ObjectExpression(p) {
-      if (p.node.properties.some(prop => prop.key?.name === 'resourceProjectContext')) configs.push(p.node);
-    }});
-    assert.equal(configs.length, 1);
-    const hooks = new Set(['resourceProjectContext', 'resolveResident', 'resolveBeforeSend', 'resolveBeforeSettings', 'initialContext']);
-    const expression = '({' + configs[0].properties.filter(prop => hooks.has(prop.key?.name)).map(prop => source.slice(prop.start, prop.end)).join(',') + '})';
-    const calls = [];
-    const api = {get: async url => calls.push({method: 'GET', url}), post: async (url, body) => calls.push({method: 'POST', url, body})};
-    const options = vm.runInNewContext(expression, {URLSearchParams, window: {PortalAPI: api}, api,
-      knowledgeApi: {request: async (url, opts) => calls.push({method: opts?.method || 'GET', url, body: opts?.body ? JSON.parse(opts.body) : undefined})},
-      repoId: 'repo_fixture', overview: {}, articleRoot: () => null, selectedArticle: () => null});
+async function checkAdapter(file) {
+  const dom = new JSDOM('<main></main>', {runScripts: 'outside-only'});
+  const w = dom.window, root = w.document.querySelector('main');
+  const noop = () => {};
+  const calls = [];
+  let options;
+  const execute = async (name, args) => {
+    calls.push([name, JSON.parse(JSON.stringify(args))]);
+    return {chat_workspace: {}};
+  };
+  w.PortalInstructionClient = {execute};
+  w.PortalI18n = {t: value => value};
+  w.PortalUIPrimitives = {randomUUID: () => 'fixture'};
+  const panel = {workspace: {}, openSurface: async () => ({})};
+  w.PortalWorkbench = {
+    createPanel(_kind, config) {
+      if (config.resourceProjectContext) options = config;
+      return panel;
+    },
+    model: {split: noop, stack: noop},
+    create({initialEditors}) {
+      options = initialEditors.find(editor => editor.id === 'chat').options;
+      return {getPanel: () => panel, setVisible: noop};
+    },
+    createActivityRail: noop,
+  };
+  try {
+    w.eval(fs.readFileSync(staticPath(file), 'utf8'));
+    if (file === 'article_workspace_chat.js') {
+      const host = w.PortalArticleWorkspaceChat;
+      const deps = Object.fromEntries(host.dependencies.map(key => [key, noop]));
+      await host.createChat({...deps, state: {selectedId: 'fixture'}, $: () => root}).loadArticleChat();
+    } else if (file === 'knowledge_board_chat.js') {
+      Object.assign(w, {el: {}, alertError: noop, renderArchiveWorkspace: noop,
+        PortalRefreshCoordinator: {create: noop, portalSubscription: noop}});
+      w.initChatWorkspaces();
+    } else {
+      w.PortalCommandRegistry = {root: {register: noop}};
+      w.PortalRepositoryPanels = w.PortalSourceEditorPanel = {register: noop};
+      w.PortalRepoDevelopment.mount({repoId: 'fixture', root, overview: {},
+        runInstruction: execute, writeInstruction: execute});
+    }
     assert.equal(options.resourceProjectContext, true);
     for (const project_id of [undefined, '项目 &/二', '@none']) {
       const target = {kb_id: 'resource_fixture', ...(project_id ? {project_id} : {})};
       await options.resolveResident(target);
-      const query = new URL(calls.at(-1).url, 'http://fixture').searchParams;
-      assert.equal(query.get('kb_id'), target.kb_id);
-      assert.equal(query.get('project_id'), project_id || null);
       await options.resolveBeforeSend(target, {plainText: 'question'});
-      assert.equal(calls.at(-1).body.project_id, project_id);
-      assert.equal(calls.at(-1).body.purpose, 'send');
-      assert.equal(calls.at(-1).body.message, 'question');
       await options.resolveBeforeSettings(target);
-      assert.equal(calls.at(-1).body.project_id, project_id);
-      assert.equal(calls.at(-1).body.purpose, 'settings');
+      assert.deepEqual(calls.splice(0), [
+        ['GetKnowledgeChat', target],
+        ['PrepareKnowledgeChat', {...target, purpose: 'send', message: 'question'}],
+        ['PrepareKnowledgeChat', {...target, purpose: 'settings'}],
+      ]);
       assert.match(options.initialContext(target, {initial_context: {context_text: 'fresh project summary'}}).context_text, /fresh project summary/);
     }
-    console.log('PASS ' + file + ': optional/encoded/@none project in GET, send, settings; fresh initial context');
+  } finally {
+    dom.window.close();
+  }
+}
+
+(async () => {
+  for (const file of ['article_workspace_chat.js', 'knowledge_board_chat.js', 'repo_workspace_development.js']) {
+    await checkAdapter(file);
   }
 })().catch(error => {console.error(error); process.exitCode = 1;});

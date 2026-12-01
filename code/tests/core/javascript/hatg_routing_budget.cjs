@@ -1,5 +1,6 @@
 // Routing reads each card's bounds once per generation; labels retain exact
 // collision semantics across sparse, crowded and negative-coordinate graphs.
+const { vmScript } = require('./hatg_module_vm.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const root=path.resolve(__dirname,'../../../management_portal/static');
 const geometry=require(path.join(root,'projection_libraries/portal-graph/1.0.0/geometry.js'));
@@ -30,7 +31,7 @@ function run(source, spacing=21){
  const refreshed=capture();
  return {initial,refreshed,initialReads};
 }
-const source=fs.readFileSync(path.join(root,'lineage_graph_edge_routes.js'),'utf8');
+const source=vmScript('lineage_graph_edge_routes.js');
 const result=run(source);
 const crowded=run(source,8);
 assert.ok(result.initialReads<240*20,'geometry generation must not read all card bounds per edge: '+result.initialReads);

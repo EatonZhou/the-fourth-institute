@@ -1,11 +1,7 @@
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
 const test = require('node:test');
 const { readHatgModule, createHatgModule } = require('./hatg_modules.cjs');
-const root = path.resolve(__dirname, '../../..');
 const plain = value => JSON.parse(JSON.stringify(value));
 const R = 'resident_bbbbbbbbbbbb', B = 'fbi_111111111111', F = 'filter_222222222222';
 const W = 'wire_333333333333', OUT = 'resident_cccccccccccc';
@@ -23,8 +19,8 @@ function fixture() {
     PortalI18n: { t: s => s }, PortalUI: { prompt: async () => 'Outer' },
   });
   context.window = context;
-  for (const file of ['hatg_panel_features.js', 'lineage_program.js']) {
-    vm.runInContext(fs.readFileSync(fixtureStaticPath(file), 'utf8'), context);
+  for (const file of ['portal_json.js', 'hatg_panel_features.js', 'lineage_program.js', 'lineage_element_fields.js', 'hatg_workspace_projection.js']) {
+    vm.runInContext(readHatgModule(file), context);
   }
   // Lookups, block membership, folding and the selection itself come from the
   // production module scripts.

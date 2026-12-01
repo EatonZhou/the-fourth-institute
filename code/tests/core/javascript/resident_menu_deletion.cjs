@@ -38,7 +38,7 @@ test('committed deletion releases Session before a pending owner refresh and can
   let finish;
   const refresh = new Promise(resolve => { finish = resolve; });
   const graph = vm.createContext({
-    window: {PortalResidentMenu: {removeDeletedResidents: ids => h.ctx.removeDeletedResidents(new Set(ids))}},
+    window: {PortalNav: {removeDeletedResidents: ids => h.ctx.removeDeletedResidents(new Set(ids))}},
     panelHost: {hatgComponentOptions: {onResidentsDeleted: () => {
       assert.deepEqual(h.released, ['resident_deleted']);
       return refresh;

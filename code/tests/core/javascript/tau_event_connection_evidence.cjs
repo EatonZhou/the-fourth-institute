@@ -1,10 +1,10 @@
 'use strict';
+const { openNativeModulePage, loadNativeGraph } = require('./tau_native_module_page.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const portal=path.resolve(__dirname,'../../../management_portal');
 const {chromium}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const {LINEAGE_GRAPH_SCRIPTS}=require('./lineage_graph_scripts.cjs');
 const {HATG_PANEL_STYLES}=require('./hatg_panel_styles.cjs');
 const L='lineage_111111111111',E='event_source_222222222222',T='effect_333333333333',W='wire_444444444444';
 const report={scope:'Native graph, program ports and CSS; graph data, header and node text are local fixtures. No business requests.',formal_acceptance:false};
@@ -12,11 +12,14 @@ const report={scope:'Native graph, program ports and CSS; graph data, header and
   const browser=await chromium.launch({headless:true});
   try {
     const page=await browser.newPage({viewport:{width:1200,height:900}}),errors=[],requests=[];
-    page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>requests.push(r.url()));
-    await page.setContent(`<!doctype html><section id="panel" class="portalHatgPanelComponent" role="region"><div id="activeLineageIdentity"><code data-portal-resource-id="${L}">${L}</code></div><div id="hatgCanvas" class="hatgCanvas" style="position:relative;width:1050px;height:700px"><div id="world" class="hatgWorld"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></section>`);
+    page.on('pageerror',e=>errors.push(e.message));
+    await openNativeModulePage(page,`<!doctype html><section id="panel" class="portalHatgPanelComponent" role="region"><div id="activeLineageIdentity"><code data-portal-resource-id="${L}">${L}</code></div><div id="hatgCanvas" class="hatgCanvas" style="position:relative;width:1050px;height:700px"><div id="world" class="hatgWorld"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></section>`);
     for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES])await page.addStyleTag({content:fs.readFileSync(fixtureStaticPath(n+'.css'),'utf8')});
-    for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','projection_libraries/portal-graph/1.0.0/geometry','vendor/d3/d3.v7.9.0.min','lineage_program',...LINEAGE_GRAPH_SCRIPTS])await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(n+'.js'),'utf8')});
+    for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_json','lineage_program'])await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(n+'.js'),'utf8')});
+    await loadNativeGraph(page);
+    page.on('request',r=>requests.push(r.url()));
     await page.evaluate(({E,T,W})=>{
+      const {PortalHatgGraph} = window.graphModule;
       window.localNodes=[{id:E,kind:'event_source',title:'Local Event',x:25,y:40,config:{event_type:'manual.triggered'}},{id:T,kind:'effect',title:'Local Effect',x:75,y:40,config:{script:'local fixture'}}];
       window.localEdges=[{id:W,source:E,target:T,type:'route',source_port:'output',target_port:'invoke',_program_wire:true}];
       window.graph=PortalHatgGraph.createGraph({root:'#hatgCanvas',world:'#world',edgeLayer:'#edges',effectLayer:'#effects',labelLayer:'#labels',nodeLayer:'#nodes',

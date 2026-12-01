@@ -9,7 +9,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const code = path.resolve(__dirname, "../../..");
-const scripts = ["portal_state", "portal_text", "portal_ui_primitives", "portal_refresh_coordinator",
+const scripts = ["portal_state", "portal_text", "portal_translations", "portal_i18n", "portal_ui_primitives", "portal_refresh_coordinator",
   "resident_protocol", "portal_conversation_store", "portal_mailbox_todos", "portal_agent_inbox"];
 const styles = ["portal_components", "portal_components_agent_inbox", "wall"];
 if (["glass-hover", "drag-performance"].includes(process.env.DOCKING_CASE)) styles.push("portal_themes");
@@ -28,7 +28,7 @@ window.PortalEvents={isConnected:()=>false,connect(){}};
 window.PortalResponsive={isMobile:()=>innerWidth<=640};
 window.PortalNav={personalAssistantTarget:async()=>window.fixtureTarget,loadChatWorkspace:async()=>{}};
 window.PortalChatWorkspace={panelPackage:{create({root}){root.textContent='个人助手 · 隔离测试会话';return {presented:false,setPresented(value){this.presented=value},destroy(){}}}}};
-window.PortalAPI={get:async(url)=>{if(url!='/api/agent-conversations')throw Error('Unexpected API '+url);return {entries:[],ready:true,content_signature:'empty',unread_count:0}}};
+window.__PORTAL_LANGUAGE__='zh-CN';
 window.fixtureCalls=[];
 window.fixtureTodos=[
   {todo_id:'todo_fixture',text:'整理本周工作计划',date:'2026-11-12',completed:false,position:0,indent:0},
@@ -37,6 +37,7 @@ window.fixtureTodos=[
 ];
 const todoResource = item => ({resource_id:item.todo_id, attributes:{...item,version:item.version || 1}});
 window.PortalInstructionClient={execute:async(name,args,options)=>{
+  if(name==='GetConversationIndexPage')return {entries:[],ready:true,content_signature:'empty',unread_count:0};
   window.fixtureCalls.push({name,args,options:{expectedVersion:options?.expectedVersion}});
   if(name==='SearchResources'){
     if(window.fixtureTodoFailure)throw Error('隔离测试：待办读取失败');
@@ -71,7 +72,7 @@ window.PortalInstructionClient={execute:async(name,args,options)=>{
   }
   throw Error('Unexpected ISA '+name);
 }};
-</script>${scripts.map(n => `<script src="/static/${n}.js"></script>`).join("")}</body></html>`;
+</script>${scripts.map(n => `<script src="/static/${n}.js"></script>`).join("")}<script>PortalAgentInbox.mount();</script></body></html>`;
 const server = http.createServer((req, res) => {
   const source = sources.get(req.url);
   if (source) { res.writeHead(200, { "Content-Type": req.url.endsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8" }); res.end(source); }

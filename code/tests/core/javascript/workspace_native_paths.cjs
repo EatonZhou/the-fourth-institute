@@ -13,11 +13,12 @@ w.PortalIdentity = {listUIAssociations:async()=>({items:[]})};
 w.PortalFileTree = {preserveViewport:(_root,render)=>render(),dispose(){},bindRows(){},rowHtml:()=>''};
 const reads=[];
 w.PortalFileLinks = {load:async target => { reads.push(target); return {kind:'directory',path:target,children:[]}; }};
-for (const name of ['portal_resident_service','portal_personal_workspaces','hatg_workspace_projection']) {
+for (const name of ['portal_resident_service','portal_personal_workspaces']) {
  w.eval(fs.readFileSync(fixtureStaticPath(name+'.js'),'utf8'));
 }
 w.PortalResidentService = {...w.PortalResidentService, listDirectory:async()=>({entries:[]})};
 (async()=>{
+ const {PortalHatgWorkspaceProjection} = await import(require('node:url').pathToFileURL(fixtureStaticPath('hatg_workspace_projection.js')).href);
  for (const base of ['/native/project','C:/Users/测试/project','C:\\Users\\测试\\project','\\\\server\\share\\project']) {
   const sep=base.includes('\\')?'\\':'/';
   const lineage=base+sep+'lineage';
@@ -27,7 +28,7 @@ w.PortalResidentService = {...w.PortalResidentService, listDirectory:async()=>({
   const projection=await client.workspaces('resident_native');
   assert.equal(projection.resident_folder.path,folder.replaceAll('\\','/'));
   assert.equal(projection.lineage_folder.path,lineage.replaceAll('\\','/'));
-  assert.equal(w.PortalHatgWorkspaceProjection.workspaces(projection).length,1);
+  assert.equal(PortalHatgWorkspaceProjection.workspaces(projection).length,1);
   const root=w.document.getElementById('workspace');
   const panel=w.PortalPersonalWorkspaces.mount({root,onOpen(){}});
   await panel.load();

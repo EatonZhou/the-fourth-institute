@@ -71,36 +71,30 @@ test('Resident Menu awaits shared file links before opening dynamically loaded C
   assert.deepEqual(loaded, ['portal_file_links.js']);
 });
 
-test('file links and Workspace preview share encoded local-file metadata and content requests', async () => {
+test('file links and Workspace preview share local-file metadata and content requests', async () => {
   const root = path.resolve(__dirname, '../../../management_portal/static');
   const file = '/srv/文档/a b?#&.md';
   const calls = [];
-  const apiGet = async url => {
-    const parsed = new URL(url, 'https://portal.invalid');
-    calls.push(parsed);
-    assert.equal(parsed.pathname, '/api/agent-workbench/link-file');
-    assert.equal(parsed.searchParams.get('path'), file);
-    assert.equal(parsed.hash, '');
+  const execute = async (instruction, args) => {
+    assert.equal(instruction, 'ReadLinkedWorkspaceFile');
+    calls.push({...args});
     return { path: file, kind: 'markdown', text: '# Local', allows: { UpdateWorkspaceFile: false } };
   };
-  const window = { PortalAPI: { get: apiGet }, PortalResidentService: {}, PortalI18n: { t: value => value } };
+  const window = { PortalInstructionClient: {execute}, PortalResidentService: {}, PortalI18n: { t: value => value } };
   const context = vm.createContext({ window, URL, URLSearchParams, console });
   for (const file of ['portal_preview_contract.js', 'portal_file_links.js', 'portal_agent_preview_source.js']) {
     vm.runInContext(fs.readFileSync(fixtureStaticPath(file), 'utf8'), context);
   }
   const links = window.PortalFileLinks;
   const preview = window.PortalAgentPreviewSource.create({
-    apiGet, apiPost: () => { throw new Error('read-only fixture'); }, linkFileUrl: links.apiUrl,
+    apiGet: () => { throw new Error('unexpected HTTP read'); }, apiPost: () => { throw new Error('read-only fixture'); },
   });
   const document = { path: file, source: 'workspace_link' };
   await links.probe(file);
   await preview.fetchMeta(document);
-  assert.equal(calls[0].href, calls[1].href);
-  assert.equal(calls[1].searchParams.get('meta'), '1');
   await links.load(file);
   const result = await preview.reload(document);
-  assert.equal(calls[2].href, calls[3].href);
-  assert.equal(calls[3].searchParams.has('meta'), false);
+  assert.deepEqual(calls, [true, true, false, false].map(meta_only => ({path: file, meta_only})));
   assert.equal(result.path, file);
   assert.equal(result.source, 'workspace_link');
   assert.equal(preview.canEdit(result), false, 'shared URL ownership must not grant write access');
@@ -113,7 +107,10 @@ test('Windows markdown paths reach permission-checked Preview without allowing a
   const window = {
     location: new URL('https://portal.invalid/'),
     PortalUIPrimitives: { escapeHtml },
-    PortalAPI: { get: async url => { requests.push(url); throw new Error('Permission denied'); } },
+    PortalInstructionClient: { execute: async (instruction, args) => {
+      requests.push([instruction, {...args}]);
+      throw new Error('Permission denied');
+    } },
   };
   const context = vm.createContext({ window, URL, URLSearchParams, console });
   for (const file of ['portal_preview_contract.js', 'portal_file_links.js', 'markdown.js']) {
@@ -152,9 +149,7 @@ test('Windows markdown paths reach permission-checked Preview without allowing a
     assert.equal(opened.path, expected);
     assert.equal(opened.locator, locator);
     await assert.rejects(links.load(opened.path), /Permission denied/);
-    const request = new URL(requests.at(-1), window.location);
-    assert.equal(request.pathname, '/api/agent-workbench/link-file');
-    assert.equal(request.searchParams.get('path'), expected);
+    assert.deepEqual(requests.at(-1), ['ReadLinkedWorkspaceFile', {path: expected, meta_only: false}]);
   }
   assert.equal(links.normalizePath('C:/../../draft.md'), 'C:/draft.md');
   assert.equal(links.normalizePath('../draft.md', {basePath: 'C:/work/sub/file.md'}), 'C:/work/draft.md');

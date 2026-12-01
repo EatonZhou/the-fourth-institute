@@ -18,38 +18,35 @@ function check(name, actual, expected) { assert.deepEqual(actual, expected, name
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.hostname !== 'account.fixture.invalid') return route.abort();
-      if (url.pathname.startsWith('/static/')) return route.fulfill({body: fs.readFileSync(fixtureStaticPath(url.pathname.slice(1))), contentType: url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript'});
+      if (url.pathname.startsWith('/static/')) return route.fulfill({body: fs.readFileSync(fixtureStaticPath(url.pathname)), contentType: url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript'});
       return route.fulfill({contentType: 'text/html', body: '<!doctype html><html lang="zh-CN" data-portal-theme="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + css.map(href => `<link rel="stylesheet" href="${href}">`).join('') + '</head><body class="portalBoardShell settingsPage portalManagementPage"><main class="settingsShell portalManagementShell portalPageFrame"></main></body></html>'});
     });
     await page.goto('http://account.fixture.invalid');
     await page.evaluate(() => {
       window.PortalI18n = {t: text => text};
       window.directoryCalls = []; window.lateResponses = {}; window.denyChild = false; window.failPage = true;
-      window.PortalInstructionClient = {execute: async name => {
+      window.PortalInstructionClient = {execute: async (name, args) => {
+        window.directoryCalls.push({name, ...args});
         switch (name) {
           case 'ListProviders': return {providers: [{provider: 'codex', title: 'Codex', kinds: ['subscription_login'], account_directory_prefix: '/host/accounts/codex/'}]};
           case 'ListProviderAccounts': return {accounts: []};
           case 'ListBackendRoles': return {roles: []};
           case 'ListModelApis': return {apis: []};
+          case 'BrowseProviderAccountDirectories': break;
           default: throw Error(name);
         }
-      }};
-      window.PortalAPI = {requestResult: async (url, options) => {
-        const query = new URL(url, location.href).searchParams;
-        if (query.get('action') !== 'browse') throw Error('Unexpected directory action');
-        const p = query.get('path') || '/host';
-        const cursor = query.get('cursor');
-        window.directoryCalls.push({path: p, cursor, method: options.method});
+        const p = args.path || '/host';
+        const cursor = args.cursor;
         if (p === '/truncated' && cursor === 'first' && window.failPage) {
           window.failPage = false;
-          return {response: {ok: false}, payload: {error: '续读暂时失败'}};
+          throw Error('续读暂时失败');
         }
         if (p === '/truncated' && cursor === 'late') await new Promise(resolve => { window.lateResponses.page = resolve; });
         // Deliberately ignore AbortSignal: stale results must still be discarded.
         if (p === '/slow' || p === '/closed-late') await new Promise(resolve => { window.lateResponses[p] = resolve; });
-        if (p === '/missing' || p === '/denied' || (window.denyChild && p === '/host/alpha')) return {response: {ok: false}, payload: {error: p === '/missing' ? '主机目录不存在' : '主机目录不可读', code: 'forbidden'}};
+        if (p === '/missing' || p === '/denied' || (window.denyChild && p === '/host/alpha')) throw Error(p === '/missing' ? '主机目录不存在' : '主机目录不可读');
         const names = p === '/host' ? ['alpha', 'beta', 'gamma', ...Array.from({length: 25}, (_, i) => `project-${String(i).padStart(2, '0')}`)] : p === '/host/alpha' ? ['nested'] : p === '/' ? ['host'] : p === '/truncated' ? (cursor === 'late' ? ['last'] : cursor === 'first' ? [] : ['visible']) : [];
-        return {response: {ok: true}, payload: {path: p, parent: p === '/' ? '/' : p.slice(0, p.lastIndexOf('/')) || '/', directories: names.map(name => ({name, path: (p === '/' ? '' : p) + '/' + name})), roots: [{name: '/', path: '/'}], truncated: p === '/truncated' && cursor !== 'late', next_cursor: p === '/truncated' ? (cursor === 'late' ? '' : cursor === 'first' ? 'late' : 'first') : ''}};
+        return {administration: {path: p, parent: p === '/' ? '/' : p.slice(0, p.lastIndexOf('/')) || '/', directories: names.map(name => ({name, path: (p === '/' ? '' : p) + '/' + name})), roots: [{name: '/', path: '/'}], truncated: p === '/truncated' && cursor !== 'late', next_cursor: p === '/truncated' ? (cursor === 'late' ? '' : cursor === 'first' ? 'late' : 'first') : ''}};
       }};
     });
     for (const name of ['portal_state', 'portal_ui_primitives', 'portal_overlay', 'portal_ui']) await page.addScriptTag({url: `/static/${name}.js`});
@@ -142,7 +139,10 @@ function check(name, actual, expected) { assert.deepEqual(actual, expected, name
     await list.focus(); await list.press('Home'); await list.press('Enter'); await loaded('/host/alpha'); await button('后退').tap(); await loaded('/host'); await geometry('03-narrow-return');
     await button('取消').tap(); check('touch cancel preserves value', await field.inputValue(), '/host/beta');
     await browse.click(); await loaded('/host/beta'); await picker.press('Escape'); await picker.waitFor({state: 'detached'}); check('Escape restores focus', await browse.evaluate(el => el === document.activeElement), true);
-    evidence.requests = await page.evaluate(() => window.directoryCalls); check('browse never writes', evidence.requests.every(call => call.method === 'GET'), true); check('no script errors', evidence.errors, []);
+    evidence.requests = await page.evaluate(() => window.directoryCalls);
+    const reads = new Set(['ListProviders', 'ListProviderAccounts', 'ListBackendRoles', 'ListModelApis', 'BrowseProviderAccountDirectories']);
+    check('browse never writes', evidence.requests.every(call => reads.has(call.name)), true);
+    check('no script errors', evidence.errors, []);
     await page.evaluate(() => window.fixturePanel.destroy()); evidence.status = 'passed'; console.log(`Folder picker real component browser passed (${evidence.checks.length} checks): ${out}`);
   } catch (error) {
     evidence.status = 'failed'; evidence.failure = error.stack; await page.screenshot({path: path.join(out, 'failure.png')}); throw error;

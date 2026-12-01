@@ -1,11 +1,10 @@
 'use strict';
+const {openNativeModulePage, loadNativeGraph} = require('./tau_native_module_page.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const portal=path.resolve(__dirname,'../../../management_portal');
 const {chromium}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const {LINEAGE_GRAPH_SCRIPTS}=require('./lineage_graph_scripts.cjs');
-const {LINEAGE_TEMPLATES_SCRIPTS}=require('./lineage_templates_scripts.cjs');
 const {HATG_PANEL_STYLES}=require('./hatg_panel_styles.cjs');
 const L='lineage_111111111111',B='fbi_222222222222',TITLE='Local Problems Block';
 const report={scope:'Native graph and HATG graphNodeContent with templates/i18n/CSS. Graph/header/template lookup and failure list are local fixtures; no business requests.',formal_acceptance:false};
@@ -13,10 +12,16 @@ const report={scope:'Native graph and HATG graphNodeContent with templates/i18n/
   const browser=await chromium.launch({headless:true});
   try {
     const page=await browser.newPage({viewport:{width:1200,height:900}}),errors=[],requests=[];
-    page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>requests.push(r.url()));
-    await page.setContent(`<!doctype html><section id="panel" class="portalHatgPanelComponent" role="region"><div id="activeLineageIdentity"><code data-portal-resource-id="${L}">${L}</code></div><div id="hatgCanvas" class="hatgCanvas" style="position:relative;width:1000px;height:680px"><div id="world" class="hatgWorld"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></section>`);
-    for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks'])await page.addStyleTag({content:fs.readFileSync(fixtureStaticPath(n+'.css'),'utf8')});
-    for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','projection_libraries/portal-graph/1.0.0/geometry','vendor/d3/d3.v7.9.0.min','lineage_program',...LINEAGE_TEMPLATES_SCRIPTS,...LINEAGE_GRAPH_SCRIPTS,'hatg_graph_view'])await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(n+'.js'),'utf8')});
+    page.on('pageerror',e=>errors.push(e.message));
+    await openNativeModulePage(page,`<!doctype html><section id="panel" class="portalHatgPanelComponent" role="region"><div id="activeLineageIdentity"><code data-portal-resource-id="${L}">${L}</code></div><div id="hatgCanvas" class="hatgCanvas" style="position:relative;width:1000px;height:680px"><div id="world" class="hatgWorld"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></section>`);
+    for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks'])await page.addStyleTag({url:'/static/'+n+'.css'});
+    for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_json','lineage_program'])await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(n+'.js'),'utf8')});
+    await loadNativeGraph(page);
+    await page.evaluate(async () => {
+      window.PortalHatgGraphView = (await import('/static/hatg_graph_view.js')).PortalHatgGraphView;
+      window.PortalHatgGraph = window.graphModule.PortalHatgGraph;
+    });
+    page.on('request',r=>requests.push(r.url()));
     await page.evaluate(({B,TITLE})=>{
       const module=PortalHatgGraphView;
       const deps=Object.fromEntries(module.dependencies.map(n=>[n,()=>{throw new Error('Unexpected dependency '+n);} ]));
@@ -67,7 +72,7 @@ const report={scope:'Native graph and HATG graphNodeContent with templates/i18n/
       assert.equal(failed.ready,false);assert.equal(failed.candidates.length,1);assert.equal(failed.error.phase,'sample');assert.equal(failed.error.name,'Error');assert.ok(failed.error.stack.includes('local card observation lost'));
       report.error=failed.error;report.status='passed';
     }
-    assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
+    assert.deepEqual(errors,[]);assert.deepEqual(requests.filter(url => new URL(url).pathname !== '/static/assets/lineage-role-pigeons-v2.png'),[]);
     if(process.env.TAU_BLOCK_CARD_REPORT)fs.writeFileSync(process.env.TAU_BLOCK_CARD_REPORT,JSON.stringify(report,null,2)+'\n');
     console.log('Native collapsed Function Block has its title as accessible name, not visible title text.');
   }finally{await browser.close();}

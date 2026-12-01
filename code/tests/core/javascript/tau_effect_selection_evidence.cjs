@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const code = path.resolve(__dirname, '../../..');
 const {chromium} = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const {LINEAGE_GRAPH_SCRIPTS} = require('./lineage_graph_scripts.cjs');
+const {openNativeModulePage, loadNativeGraph} = require('./tau_native_module_page.cjs');
 const {HATG_PANEL_STYLES} = require('./hatg_panel_styles.cjs');
 const L = 'lineage_111111111111', E = 'effect_222222222222';
 const report = {scope: 'Native graph and CanvasSelection; node text, header and dependency callbacks are local fixtures; no business requests', formal_acceptance: false};
@@ -15,16 +15,20 @@ const report = {scope: 'Native graph and CanvasSelection; node text, header and 
   const browser = await chromium.launch({headless: true});
   const page = await browser.newPage({viewport: {width: 1100, height: 800}});
   const requests = [], errors = [];
-  page.on('request', r => requests.push(r.url()));
   page.on('pageerror', e => errors.push(e.message));
   try {
-    await page.setContent(`<!doctype html><section id="panel" class="portalHatgPanelComponent" role="region"><main id="agentLineageShell"><div id="hatgPane"><div id="activeLineageIdentity"><code data-portal-resource-id="${L}">${L}</code></div><div id="hatgCanvas" class="hatgCanvas" style="position:relative;width:900px;height:600px"><div id="world" class="hatgWorld"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></div></main></section>`);
+    await openNativeModulePage(page,`<!doctype html><section id="panel" class="portalHatgPanelComponent" role="region"><main id="agentLineageShell"><div id="hatgPane"><div id="activeLineageIdentity"><code data-portal-resource-id="${L}">${L}</code></div><div id="hatgCanvas" class="hatgCanvas" style="position:relative;width:900px;height:600px"><div id="world" class="hatgWorld"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></div></main></section>`);
     for (const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks'])
       await page.addStyleTag({content: fs.readFileSync(fixtureStaticPath(n+'.css'),'utf8')});
     await page.addStyleTag({content: 'html,body{margin:0} #panel,#agentLineageShell,#hatgPane{display:block;width:100%;height:100%}'});
-    for (const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','projection_libraries/portal-graph/1.0.0/geometry','vendor/d3/d3.v7.9.0.min','lineage_program',...LINEAGE_GRAPH_SCRIPTS,'hatg_canvas_selection'])
+    for (const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives'])
       await page.addScriptTag({content: fs.readFileSync(fixtureStaticPath(n+'.js'),'utf8')});
+    await loadNativeGraph(page);
+    await page.evaluate(async () => { window.selectionModule = await import('/static/hatg_canvas_selection.js'); });
+    page.on('request', r => requests.push(r.url()));
     await page.evaluate(({L,E}) => {
+      const {PortalHatgGraph} = window.graphModule;
+      const {PortalHatgCanvasSelection} = window.selectionModule;
       const component = {id:E,kind:'effect',title:'Same Effect',x:50,y:45,config:{script:'fail "local fixture"'}};
       window.state = {lineage:{lineage_id:L}, selectedProgramObjectId:'', selectedNodeId:'', selectedSeedId:'', selectedEdgeId:''};
       window.callbacks = [];

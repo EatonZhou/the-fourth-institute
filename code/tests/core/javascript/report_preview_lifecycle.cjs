@@ -2,6 +2,14 @@
 // Control network ordering while exercising the production Preview presenters.
 const assert=require('node:assert/strict');
 module.exports=async({page,id,packageAddress,lifecycle})=>{
+  const interceptRead = (path, name, handle) => page.route('**'+path, route => {
+    const call = route.request().postDataJSON();
+    return (call.instruction || call.operation) === name ? handle(route) : route.continue();
+  });
+  const rejectRead = (route, status, message) => route.fulfill({
+    status, contentType:'application/json',
+    body:JSON.stringify({status:'failed', error:{message}}),
+  });
   const start=async(address=id,display=false)=>page.evaluate(async({address,display})=>{
     const payload=display?{source:'display',displayIntent:{view:'report',target:{kind:'report',id:address,revision:3}}}:
       await PortalResourceChips.loadPreview(address,{reference:{resource_type:'report',content_kind:'json',media_type:'application/json',filename:'report.json'}});
@@ -42,7 +50,7 @@ module.exports=async({page,id,packageAddress,lifecycle})=>{
     let release,seen;
     const held=new Promise(resolve=>{release=resolve;});
     const reached=new Promise(resolve=>{seen=resolve;});
-    await page.route('**/api/home-report/validate',async route=>{seen();await held;await route.continue();});
+    await interceptRead('/api/tools/execute', 'ValidateReportSources',async route=>{seen();await held;await route.continue();});
     try {
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await reached;
       assert.equal(await page.locator('#preview').evaluate(el=>el.hidden),true,'accepted report stays hidden during access recheck');
@@ -60,8 +68,8 @@ module.exports=async({page,id,packageAddress,lifecycle})=>{
     await start();assert.equal((await done()).ok,true,'failed asset can be retried without page reload');await visible();
   } else if(lifecycle==='focus-error-retry') {
     let failed=false;
-    await page.route('**/api/home-report?*',route=>{
-      if(!failed){failed=true;return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'暂时断网'})});}
+    await interceptRead('/api/instructions/execute', 'ResolveResource',route=>{
+      if(!failed){failed=true;return rejectRead(route,503,'暂时断网');}
       return route.continue();
     });
     await start();assert.equal((await done()).ok,false);
@@ -72,9 +80,9 @@ module.exports=async({page,id,packageAddress,lifecycle})=>{
     let release,seen,reads=0;
     const held=new Promise(resolve=>{release=resolve;});
     const reached=new Promise(resolve=>{seen=resolve;});
-    await page.route('**/api/home-report?*',async route=>{
+    await interceptRead('/api/instructions/execute', 'ResolveResource',async route=>{
       if(++reads===1){const response=await route.fetch();seen();await held;await route.fulfill({response});}
-      else if(lifecycle==='identity-loading')await route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({error:'权限已撤回'})});
+      else if(lifecycle==='identity-loading')await rejectRead(route,403,'权限已撤回');
       else await route.continue();
     });
     try {

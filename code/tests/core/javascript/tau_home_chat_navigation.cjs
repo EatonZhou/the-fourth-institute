@@ -50,7 +50,7 @@ const runtimeState = () => ({work_state:'idle', ...(graphReadinessSamples ? {} :
         title:residentTitles.get(id) || (id === childId ? 'Fixture Child' : 'Fixture Resident'), owner:'fixture', backend:'codex', kind:'agent', x:id === childId ? 400 : 0, y:0,
         ...(graphReadinessSamples ? {resident_state:runtimeState()} : {})});
       const targetId = body?.arguments?.resident_id || u.searchParams.get('id') || residentId;
-      if (deletedResidents.has(targetId) && (u.pathname.endsWith('/projection') || body?.instruction === 'GetConversation'))
+      if (deletedResidents.has(targetId) && (body?.instruction === 'GetResidentChatProjection' || body?.instruction === 'GetConversation'))
         return route.fulfill({status:404,json:{code:'resident.deleted',error:'Resident deleted'}});
       const resident = makeResident(targetId);
       const nodes = [makeResident(residentId), ...(forked || graphReadinessSamples ? [makeResident(childId)] : [])];
@@ -61,12 +61,12 @@ const runtimeState = () => ({work_state:'idle', ...(graphReadinessSamples ? {} :
         if (req.method() === 'POST') appearance = {...appearance,...body.preferences?.appearance};
         result = {preferences:{appearance}};
       }
-      if (u.pathname === '/api/agent-workbench/residents') result = { ready: true, residents: nodes,
+      if (body?.instruction === 'GetResidentSidebar') result = { ready: true, residents: nodes,
         lineages: [{lineage_id:lineageId, title:'Fixture Lineage', leader_resident_id:residentId, project_id:'sample-project', allows:{CreateResident:true}}],
         principal_hierarchy: { projects: readinessSamples ? [{project_id:'sample-project', title:'Sample Project',
           lineages:[{lineage_id:lineageId,title:'Fixture Lineage',resident_id:residentId}]}] : [], user_residents: [] } };
-      if (u.pathname.endsWith('/navigation-target')) result = resident;
-      if (u.pathname.endsWith('/projection')) result = { resident_id: targetId, lineage_id: lineageId, resident, provider_session: {id: sessionId},
+      if (body?.instruction === 'GetResidentNavigationTarget') result = resident;
+      if (body?.instruction === 'GetResidentChatProjection') result = { resident_id: targetId, lineage_id: lineageId, resident, provider_session: {id: sessionId},
         allows: {UpdateResident: readinessSamples && targetId === residentId},
         family_facade: targetId === 'resident_444444444444' ? {family_id:'fbi_sample',title:'Sample Family',nodes:[makeResident(residentId)]} : {}, chat_workspace: {
         schema: 'portal.chat_workspace.v3', target: { kind: 'resident', id: targetId, lineage_id: lineageId },
@@ -74,7 +74,7 @@ const runtimeState = () => ({work_state:'idle', ...(graphReadinessSamples ? {} :
           { identity: 'resident', text: targetId, copy_value: targetId, copy_label: 'resident_id' },
         ] }, messages: [], composer: { can_send: true, can_edit: true },
       } };
-      if (u.pathname === '/api/agent-conversations') result = { ready: true, entries: [] };
+      if (body?.instruction === 'GetConversationIndexPage') result = { ready: true, entries: [] };
       if (u.pathname === '/api/workbenches') result = {workbenches:[]};
       if (u.pathname === '/api/instructions/execute') {
         if (body.instruction === 'WatchConversationEvents' &&

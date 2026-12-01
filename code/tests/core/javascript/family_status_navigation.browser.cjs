@@ -28,7 +28,8 @@ async function fixture(browser) {
   for (const name of [...PORTAL_COMPONENTS_STYLES, 'portal_design_system', 'portal_themes']) {
     await page.addStyleTag({url: `/static/${name}.css`});
   }
-  for (const name of ['portal_state', 'portal_text', 'portal_ui_primitives', 'portal_ui', 'portal_overlay', 'resident_protocol', 'chat_workspace_family_status']) {
+  await page.evaluate(() => { window.__PORTAL_LANGUAGE__ = 'zh-CN'; });
+  for (const name of ['portal_state', 'portal_text', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_ui', 'portal_overlay', 'resident_protocol', 'chat_workspace_family_status']) {
     await page.addScriptTag({url: `/static/${name}.js`});
   }
   await page.evaluate(({resident, lineage}) => {

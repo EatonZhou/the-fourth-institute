@@ -16,7 +16,11 @@ function fixture(t){
   w.PortalResidentAvatar={markup:avatar=>`<i data-avatar="${avatar.token}"></i>`};
   w.setTimeout=(fn,delay)=>{timers.set(++sequence,{fn,delay});return sequence;};
   w.clearTimeout=id=>timers.delete(id);
-  w.PortalAPI={get:url=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});reads.push({url,resolve,reject});return promise;}};
+  w.PortalInstructionClient = {execute(name, {kind, id}) {
+    assert.equal(name, 'GetDisplayAvatar');
+    assert.equal(kind, 'principal');
+    return new Promise((resolve, reject) => reads.push({id, resolve, reject}));
+  }};
   w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_user_avatar.js'),'utf8'));
   const add=()=>{const host=w.document.querySelector('main');host.insertAdjacentHTML('beforeend',w.PortalUserAvatar.messageAvatarHtml('fixture','Fixture'));return host.lastElementChild;};
   const change=token=>w.dispatchEvent(new w.CustomEvent('portal:user-avatar-changed',{detail:{username:'fixture',avatar:{kind:'color',token}}}));
@@ -25,6 +29,7 @@ function fixture(t){
 test('new avatar event supersedes a pending older read',async t=>{
   const f=fixture(t),node=f.add();f.bind();f.bind();
   assert.equal(f.reads.length,1,'pending requests are shared');
+  assert.equal(f.reads[0].id, 'fixture');
   f.change('new');await tick();
   f.reads[0].resolve({avatar:{kind:'color',token:'old'}});await tick();
   assert.equal(node.querySelector('i')?.dataset.avatar,'new','late read cannot revert an accepted update');

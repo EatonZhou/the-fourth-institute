@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const { staticPath } = require('../../support/frontend_fixture_paths.cjs');
-const { chromium } = require('../../../management_portal/test_framework/tau_runtime/node_modules/playwright');
+const { chromium } = require('../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
 
 // Use the actual Resource reference shape: its filename is not an absolute path.
 const input = process.argv[2] ? JSON.parse(fs.readFileSync(process.argv[2], 'utf8')) : {};
@@ -17,16 +17,20 @@ const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQ
 const data = {reference, content, ...input};
 const contentRoot = data.reference.attributes.content_root;
 const reads = [], errors = [];
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://fixture');
   if (url.pathname.startsWith('/static/')) {
     res.setHeader('Content-Type', url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript');
     return res.end(fs.readFileSync(staticPath(url.pathname)));
   }
-  if (url.pathname === '/api/resources/reference') {
-    assert.equal(url.searchParams.get('address'), address);
+  if (url.pathname === '/api/instructions/execute') {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const call = JSON.parse(body);
+    assert.equal(call.instruction, 'GetResourceReference');
+    assert.deepEqual(call.arguments, {address});
     res.setHeader('Content-Type','application/json');
-    return res.end(JSON.stringify(data.reference));
+    return res.end(JSON.stringify({status: 'committed', result: data.reference}));
   }
   if (url.pathname === '/api/resources/content') {
     assert.equal(url.searchParams.get('address'), address);
@@ -54,15 +58,14 @@ const server = http.createServer((req, res) => {
     await page.goto(`http://127.0.0.1:${server.address().port}/resource/article`);
     await page.evaluate(() => {
       const template=(parts,...args)=>parts.reduce((s,p,i)=>s+p+(args[i]??''),'');
-      window.PortalI18n={t:String,html:template,text:template};
+      window.PortalI18n={t:String,html:template,text:template,requestLanguage:()=>'zh-CN'};
       window.PortalCompatibility={schemaMatches:(value,expected)=>value===expected};
       window.PortalResourceRoutes={schema:'tfi.resource-portal-routes.v1',text_resource_types:['decision'],navigation_resource_types:[],identity_parameters:[],routes:[]};
-      window.PortalAPI={raw:(...args)=>fetch(...args),get:async url=>(await fetch(url)).json()};
       window.renderers=[];
       window.PortalPreview={registerRenderer:r=>{renderers.push(r);return ()=>{};},registerPresentation(){}};
       window.PortalPdfPreview={};
     });
-    for (const name of ['portal_ui_primitives.js','portal_preview_contract.js','portal_resource_chips.js','portal_file_links.js','markdown.js','portal_preview_renderers.js']) {
+    for (const name of ['portal_ui_primitives.js','portal_api.js','portal_instruction_client.js','portal_preview_contract.js','portal_resource_chips.js','portal_file_links.js','markdown.js','portal_preview_renderers.js']) {
       await page.addScriptTag({url:'/static/'+name});
     }
     await page.evaluate(async ({address, content, root, filename}) => {

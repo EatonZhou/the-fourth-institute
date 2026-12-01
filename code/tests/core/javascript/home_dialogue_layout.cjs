@@ -1,11 +1,21 @@
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { isStaticPath, staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 // Native Home/Workbench geometry with isolated API transport. No user session.
 const {chromium}=require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const homeAction=require('./home_dialogue_controls.cjs');
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'../../../management_portal');
-const groups=JSON.parse(fs.readFileSync(path.join(root,'script_groups.json')));
-const html=fs.readFileSync(path.resolve(__dirname, "../../../management_portal/web/templates/index.html"),'utf8').replace(/<script data-portal-script-group="([^"]+)"><\/script>/g,(_,id)=>groups[id].map(src=>`<script src="${src}"></script>`).join(''));
+// Serve the same expanded, versioned module graph that the Home document loads.
+const {execFileSync} = require('node:child_process');
+const html = execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', `
+from pathlib import Path
+from management_portal.web import frontend_manifest, script_groups
+from management_portal.web.http_static_files import _version_static_asset_urls
+from management_portal.web.page_bootstrap import inject_page_bootstrap
+
+template = Path("management_portal/web/templates/index.html")
+data = script_groups.expand_document(template.read_text()).encode()
+print(inject_page_bootstrap(frontend_manifest.inject(_version_static_asset_urls(data))).decode())
+`], {cwd:path.dirname(root), encoding:'utf8'});
 const out=process.env.HOME_DIALOGUE_LAYOUT_EVIDENCE||'/tmp/home-dialogue-layout'; fs.mkdirSync(out,{recursive:true});
 const lineage='lineage_0123456789ab', calls=[];
 const frontier={schema:'tfi.exploration-frontier.v1',items:[{id:'seed',title:'Home 展开面板边界与编辑入口',line:'Home连续使用',
@@ -27,14 +37,14 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({schema:'tfi.hatg-instruction-result.v2',status:'committed',result}));
   }
   if(url.pathname.startsWith('/api/')) {res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(url.pathname==='/api/me'?{username:'layout-fixture',principal:{kind:'user',id:'layout-fixture'},access:{allows:{}}}:{items:[],accounts:[],usage:[],result:{},schema:'tfi.hatg-instruction-result.v2',status:'committed'}));}
-  const file=fixtureStaticPath('.'+url.pathname); if(!file.startsWith(root+'/static/')||!fs.existsSync(file)){res.statusCode=404;return res.end();}
+  const file=fixtureStaticPath('.'+url.pathname); if(!url.pathname.startsWith('/static/')||!isStaticPath(file)||!fs.statSync(file,{throwIfNoEntry:false})?.isFile()){res.statusCode=404;return res.end();}
   res.setHeader('Content-Type',file.endsWith('.css')?'text/css':'text/javascript');res.end(fs.readFileSync(file));
 });
 (async()=>{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true});const evidence=[];
   try {
     for(const viewport of [{width:1440,height:1000},{width:390,height:844},{width:720,height:500}]) {
-      const page=await browser.newPage({viewport,locale:'zh-CN',hasTouch:true});page.setDefaultTimeout(5000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      const page=await browser.newPage({viewport,locale:'zh-CN',hasTouch:true});page.setDefaultTimeout(5000);const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
       await page.goto(`http://127.0.0.1:${server.address().port}/?home_component=dialogue-display`);
       await page.locator('.homeDialoguePreview .portalDocumentToolbar').waitFor({state:'attached'});
       await page.emulateMedia({reducedMotion:'reduce'});

@@ -27,6 +27,7 @@ function mailbox({ connected = false, targetRead, cachedSnapshot, clearResult, e
     pretendToBeVisual: true, virtualConsole,
   });
   const { window } = dom;
+  window.__PORTAL_LANGUAGE__ = 'zh-CN';
   const observers = new Set();
   const NativeMutationObserver = window.MutationObserver;
   window.MutationObserver = class extends NativeMutationObserver {
@@ -56,28 +57,37 @@ function mailbox({ connected = false, targetRead, cachedSnapshot, clearResult, e
   // Pages load portal_nav.js before the Inbox; this viewer has no personal assistant.
   window.PortalNav = { personalAssistantTarget: async () => null };
   window.addEventListener('portal:conversation-read', event => receipts.push(JSON.parse(JSON.stringify(event.detail))));
-  window.PortalAPI = { get(url, options) {
-    readAttempts.push({ url, options });
-    if (url.startsWith('/api/agent-conversations?resident=') && targetRead) return targetRead(url, options);
-    assert.ok(url === '/api/agent-conversations' || url.startsWith('/api/agent-conversations?page_token='));
-    reads.push(url);
-    assert.ok(responses.length, 'Unexpected snapshot request');
-    const response = responses.shift();
-    return response instanceof Error ? Promise.reject(response) : Promise.resolve(response);
-  } };
-  window.PortalInstructionClient = { execute: async (instruction, args) => {
-    if (instruction === 'UpdateMailboxItem' && execute) return execute(instruction, args);
-    if (instruction === 'ClearMailbox' && clearResult) {
-      assert.deepEqual({ ...args }, { user_id: 'playwright', mode: 'unread' });
-      return clearResult;
+  window.PortalAPI = { async requestResult(url, options) {
+    assert.equal(url, '/api/instructions/execute');
+    const {instruction, arguments: args} = options.body;
+    let result;
+    if (instruction === 'GetConversationIndexPage') {
+      readAttempts.push({url, options});
+      if (args.resident_id && targetRead) {
+        result = await targetRead(args.resident_id);
+      } else {
+        assert.ok(Object.keys(args).every(key => key === 'page_token'));
+        reads.push(args);
+        assert.ok(responses.length, 'Unexpected snapshot request');
+        result = responses.shift();
+        if (result instanceof Error) throw result;
+      }
+    } else if (instruction === 'UpdateMailboxItem' && execute) {
+      result = await execute(instruction, args);
+    } else if (instruction === 'ClearMailbox' && clearResult) {
+      assert.deepEqual({ ...args }, {user_id: 'playwright', mode: 'unread'});
+      result = clearResult;
+    } else {
+      assert.equal(instruction, 'SearchResources');
+      assert.deepEqual({ ...args }, {resource_type: 'mailbox_todo', user_id: 'playwright', limit: 500});
+      result = {items: [], pending_count: 0};
     }
-    assert.equal(instruction, 'SearchResources');
-    assert.deepEqual({ ...args }, { resource_type: 'mailbox_todo', user_id: 'playwright', limit: 500 });
-    return { items: [], pending_count: 0 };
+    return {response: {ok: true, status: 200}, payload: {status: 'committed', result}};
   } };
   if (cachedSnapshot) window.localStorage.setItem('tfi.portal.conversations.v7:playwright', JSON.stringify(cachedSnapshot));
   try {
-    for (const name of ['portal_state.js', 'portal_text.js', 'portal_ui_primitives.js',
+    for (const name of ['portal_state.js', 'portal_text.js', 'portal_translations.js', 'portal_i18n.js',
+      'portal_ui_primitives.js', 'portal_instruction_client.js',
       'portal_overlay.js', 'portal_refresh_coordinator.js', 'resident_protocol.js', 'portal_conversation_store.js',
       'portal_mailbox_todos.js', 'portal_agent_inbox.js']) {
       window.eval(transform(name, fs.readFileSync(fixtureStaticPath(name), 'utf8')) + `\n//# sourceURL=${name}`);
@@ -506,8 +516,7 @@ const checks = {
   async 'background-index-budget'() {
     const requests = [], active = new Set();
     let peak = 0;
-    const app = mailbox({ connected: true, targetRead(url) {
-      const resident = new URL(url, 'https://fixture.invalid').searchParams.get('resident');
+    const app = mailbox({ connected: true, targetRead(resident) {
       let resolve;
       const promise = new Promise(yes => { resolve = yes; });
       const request = { resident, finish(cursor) {

@@ -36,7 +36,11 @@ def test_latest_does_not_materialize_old_jobs(kind, isolated_portal_case, monkey
         add(kind, 'other-paper', paper='other', created=1000)
         decoded = []
         original = store.decode
-        monkeypatch.setattr(store, 'decode', lambda k, row: decoded.append(row['job_id']) or original(k, row))
+        def record_decode(kind, row, **kwargs):
+            decoded.append(row['job_id'])
+            return original(kind, row, **kwargs)
+
+        monkeypatch.setattr(store, 'decode', record_decode)
         assert jobs._latest_job(kind, paper_id='visible')['job_id'] == 'history-119'
         assert decoded == ['history-119'], 'Latest lookup must not load historical rows into Python'
 
@@ -60,7 +64,11 @@ def test_provenance_materializes_only_visible_latest_jobs(isolated_portal_case, 
         monkeypatch.setattr(permission_system, 'permitted_ids', lambda *a: ['visible'])
         decoded = []
         original = store.decode
-        monkeypatch.setattr(store, 'decode', lambda k, row: decoded.append(row['job_id']) or original(k, row))
+        def record_decode(kind, row, **kwargs):
+            decoded.append(row['job_id'])
+            return original(kind, row, **kwargs)
+
+        monkeypatch.setattr(store, 'decode', record_decode)
         result = jobs.provenance_candidates('reader')
         assert result['candidates'] == [{'paper_id': 'visible', 'job_id': 'visible-059'}]
         assert decoded == ['visible-059']

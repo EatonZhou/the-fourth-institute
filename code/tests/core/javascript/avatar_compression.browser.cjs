@@ -43,8 +43,10 @@ const input = (key, type) => ({name: key + '.image', mimeType: type, buffer: Buf
         window.PortalI18n = {t: value => value, html: tag, text: tag};
         window.PortalUIPrimitives = {loadAsset: async () => {}};
         window.PortalResidentAvatar = {markup: () => '<span>头像</span>'};
-        window.PortalAPI = {get: async () => ({sprites: []})};
-        window.PortalInstructionClient = {upload: async (file, options) => {
+        window.PortalInstructionClient = {execute: async name => {
+          if (name !== 'GetPortalAvatarSettings') throw new Error('Unexpected avatar instruction: ' + name);
+          return {sprites: []};
+        }, upload: async (file, options) => {
           const bitmap = await createImageBitmap(file);
           const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height;
           const context = canvas.getContext('2d'); context.drawImage(bitmap, 0, 0);

@@ -42,14 +42,11 @@ const { PORTAL_COMPONENTS_STYLES } = require(path.join(codeRoot, 'tests/core/jav
       window.PortalConversationStore = {};
       window.PortalAgentInbox = { mount() {} };
     });
-    // These are the final requests of the independent favorites and inbox
-    // startup chains. The native link renders before those chains finish.
-    const startup = Promise.all(['/static/portal_resource_favorites.js', '/static/portal_mailbox_alerts.js']
-      .map(pathname => page.waitForEvent('requestfinished', request => new URL(request.url()).pathname === pathname)));
     await page.addScriptTag({ url: '/static/portal_nav.js' });
     const link = page.locator('[data-portal-nav] > [data-module-link="lineage"]');
     await link.waitFor();
-    await startup;
+    // Navigation loads its independent menu modules after rendering the link.
+    await page.waitForLoadState('networkidle');
     const count = requests.length;
     let sample = await readNativeNavigationTarget(page, { moduleId: 'lineage' });
     assert.equal(sample.ready_for_native_click, true);

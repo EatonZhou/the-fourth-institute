@@ -41,29 +41,26 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
         composer: {can_send: true}, header: {title: '资源讨论'}}});
       window.PortalInstructionClient = {execute: async (name, args) => {
         if (name === 'ListResidentInputHistory') return {entries: []};
-        if (name === 'GetProject') return {project: {resource_id: args.project_id, status: 'active'}, team: {lineages: []}, resource_counts: {}, recent_changes: []};
-        if (name === 'GetResearchMap') return {directions: []};
-        throw new Error('Unexpected instruction: ' + name);
-      }};
-      window.PortalAvatarEditor = {loadAssets: async () => {}};
-      window.PortalAPI = {
-        get: async url => {
-          const query = new URL(url, location.origin); calls.push({get: url});
-          const kb = query.searchParams.get('kb_id');
-          const value = {project_context: projectContext(query.searchParams.get('project_id')), ...(bindings[kb] || {binding_state: 'unbound', chat_workspace: {
+        if (name === 'GetKnowledgeChat') {
+          calls.push({name, body: args});
+          const kb = args.kb_id;
+          const value = {project_context: projectContext(args.project_id), ...(bindings[kb] || {binding_state: 'unbound', chat_workspace: {
             schema: 'portal.chat_workspace.v3', target: {kind: 'knowledge_item', id: kb}, messages: [], composer: {can_send: true, history_scope: kb}}})};
           if (window.holdRead) await new Promise(resolve => { window.releaseRead = resolve; });
           return value;
-        },
-        post: async (url, body) => {
-          calls.push({post: url, body});
+        }
+        if (name === 'PrepareKnowledgeChat') {
+          const body = args;
+          calls.push({name, body});
           if (window.holdPrepare) await new Promise(resolve => { window.releasePrepare = resolve; });
           if (window.denyPrepare) throw Object.assign(new Error('Project revoked'), {status: 403});
           if (window.losePrepare) throw new TypeError('Load failed');
           const identity = bindings[body.kb_id] ||= {resident_id: 'resident_' + body.kb_id};
           return {...identity, project_context: projectContext(body.project_id), initial_context: {context_text: `summary ${revision} project ${body.project_id || ''}`}};
-        },
-      };
+        }
+        throw new Error('Unexpected instruction: ' + name);
+      }};
+      window.PortalAvatarEditor = {loadAssets: async () => {}};
       window.PortalResidentProjection = {load: async id => detail(id), subscribe: () => () => {}};
       window.PortalResidentProtocol = {...PortalResidentProtocol,
         acquire: () => ({load: async () => snapshot, snapshot: () => snapshot, destroy() {}}),
@@ -81,19 +78,19 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
     });
     const selection = page.getByRole('combobox', {name: '讨论背景项目'});
     assert.equal(await selection.inputValue(), '', 'multiple projects never silently select the first');
-    assert.equal(await page.evaluate(() => calls.filter(c => c.post).length), 0, 'opening is read only');
+    assert.equal(await page.evaluate(() => calls.filter(c => c.name === 'PrepareKnowledgeChat').length), 0, 'opening is read only');
     assert.match(await page.evaluate(async () => {try {await panel.send({text: 'blocked'});} catch (e) {return e.message;}}), /请选择/);
     assert.equal(await page.evaluate(() => sent.length), 0);
     await selection.selectOption('two');
     await page.evaluate(() => host.loadArticleChat());
     assert.equal(await selection.inputValue(), 'two', 'same-resource activation retains the unbound choice');
     await page.evaluate(async () => {panel.workspace.setDraftText('first'); await panel.send(); revision = 2; panel.workspace.setDraftText('second'); await panel.send();});
-    assert.deepEqual(await page.evaluate(() => calls.filter(c => c.post).map(c => [c.body.purpose, c.body.project_id])), [['send', 'two'], ['send', 'two']]);
+    assert.deepEqual(await page.evaluate(() => calls.filter(c => c.name === 'PrepareKnowledgeChat').map(c => [c.body.purpose, c.body.project_id])), [['send', 'two'], ['send', 'two']]);
     assert.deepEqual(await page.evaluate(() => sent.map(m => m.message.content_parts.find(p => p.type === 'context_reference').context.context_text.split('\n')[0])), ['summary 1 project two', 'summary 2 project two']);
     assert.equal(await page.evaluate(() => new Set(sent.map(m => m.message.message_id)).size), 2);
     await selection.selectOption('@none');
     await page.evaluate(() => panel.send({text: 'resource only'}));
-    assert.equal(await page.evaluate(() => calls.filter(c => c.post).at(-1).body.project_id), '@none');
+    assert.equal(await page.evaluate(() => calls.filter(c => c.name === 'PrepareKnowledgeChat').at(-1).body.project_id), '@none');
     await page.evaluate(() => {denyPrepare = true; panel.workspace.setDraftText('keep revoked draft');});
     assert.match(await page.evaluate(async () => {try {await panel.send();} catch (e) {return e.message;}}), /revoked/);
     assert.equal(await page.evaluate(() => panel.workspace.draftText()), 'keep revoked draft');
@@ -118,7 +115,7 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
       projects = [{project_id: 'one'}, {project_id: 'two'}]; await panel.reload();
       await panel.prepareSurfaceResident(panel.options.resolveBeforeSettings);
     });
-    assert.equal(await page.evaluate(() => calls.filter(c => c.post).at(-1).body.purpose), 'settings');
+    assert.equal(await page.evaluate(() => calls.filter(c => c.name === 'PrepareKnowledgeChat').at(-1).body.purpose), 'settings');
     assert.equal(await page.evaluate(() => sent.length), 3, 'settings needs no choice and sends nothing');
 
     await page.evaluate(() => {

@@ -49,6 +49,7 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
         return {};
       };
       window.PortalChatWorkspace = {mountResidentHarnessPanel: () => ({destroy() {}})};
+      const config = {tools: [], skills: []};
       window.PortalInstructionClient = {execute: async (name, args) => {
         if (name === 'GetResident') return {resident: {title: 'Resident fixture'}};
         if (name === 'SearchResources') {
@@ -62,27 +63,23 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
           resource_id: args.address, description: args.address.endsWith('001') ? 'x'.repeat(17000) : 'Paper',
           usage: 'Use the selected tool', mount: {connection: {secret: 'must not render'}},
         })};
-        throw Error('Unexpected instruction ' + name);
-      }};
-      const config = {tools: [], skills: []};
-      window.PortalAPI = {
-        get: async url => {
-          calls.push(['get', url]);
-          const id = new URL(url, location.href).searchParams.get('resident_id');
-          const result = {resident: {resident_id: id, runtime_settings_resident_id: id, runtime_settings_access: "available", can_edit: true, settings_revision: 'rev1', capability_config: structuredClone(config)}};
-          return result;
-        },
-        request: async (url, options) => {
-          calls.push(['save', structuredClone(options.body)]);
+        if (name === 'GetResidentToolSettings') {
+          const id = args.resident_id;
+          return {resident: {resident_id: id, runtime_settings_resident_id: id, runtime_settings_access: "available",
+            can_edit: true, settings_revision: 'rev1', capability_config: structuredClone(config)}};
+        }
+        if (name === 'UpdateResidentSettings') {
+          calls.push(['save', structuredClone(args)]);
           if (deferSave) await new Promise(resolve => {window.finishSave = resolve;});
-          return {settings: {capability_config: options.body.capability_config}, settings_revision: 'rev2',
+          return {settings: {capability_config: args.changes.capability_config}, settings_revision: 'rev2',
             application: {observations: [
               {ref: 'tool_000000000001', observation: 'unknown', reason: 'provider_mcp_unsupported'},
               {ref: 'tool_000000000001', observation: 'unknown', reason: 'credential_unavailable'},
               {ref: 'tool_000000000001', observation: 'unknown', reason: 'mcp_startup_failed', message: 'must not render'},
             ]}};
-        },
-      };
+        }
+        throw Error('Unexpected instruction ' + name);
+      }};
       window.openResident = async id => {
         const node = {resident_id: id, id, title: id.endsWith('aaa') ? '视觉研究' : '方案评审', lineage_id: 'fixture', intake_state: 'open'};
         window.menu = await PortalResidentMenu.open({node, lineage: {lineage_id: 'fixture', project_id: 'project_fixture', nodes: [node]}, tab: 'tools'});
@@ -111,7 +108,7 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     await tools.getByRole('checkbox', {name: 'Paper reading'}).click();
     await page.waitForFunction(() => calls.filter(row => row[0] === 'save').length === 2);
     const writes = await page.evaluate(() => calls.filter(row => row[0] === 'save').map(row => row[1]));
-    assert.deepEqual(writes[1].capability_config, {
+    assert.deepEqual(writes[1].changes.capability_config, {
       tools: [{ref: 'tool_000000000001', enabled: true, required: false}],
       skills: [{ref: 'skill_000000000001', enabled: true, required: false}],
     });
@@ -125,7 +122,7 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     await builtin.getByRole('checkbox', {name: '选择', exact: true}).click();
     await builtin.getByRole('checkbox', {name: 'ExportPaperBibtex', exact: true}).uncheck();
     await page.waitForFunction(() => calls.filter(row => row[0] === 'save').length === 4);
-    assert.deepEqual(await page.evaluate(() => calls.filter(row => row[0] === 'save').at(-1)[1].capability_config.tools),
+    assert.deepEqual(await page.evaluate(() => calls.filter(row => row[0] === 'save').at(-1)[1].changes.capability_config.tools),
       [{ref: 'tool_000000000001', enabled: true, required: false},
        {ref: 'tool_000000000002', enabled: true, required: false, capabilities: ['GetPaperTranslationBinding']}]);
     await tools.getByRole('button', {name: '安装 Watchboard'}).click();

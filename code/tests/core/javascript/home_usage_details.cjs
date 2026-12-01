@@ -31,6 +31,12 @@ async function exercise(anonymousOnly = false) {
   let reads = 0;
   const tag = (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), '');
   Object.assign(w, {
+    PortalInstructionClient: {execute: async (name, args) => {
+      assert.equal(name, 'GetAgentUsageSummary');
+      assert.equal(args.refresh, false);
+      reads++;
+      return snapshot;
+    }},
     PortalCompatibility: {identifier: x => x},
     PortalI18n: {t: String, html: tag, text: tag},
     PortalState: {storage: {readText: (key, fallback) => stored.get(key) ?? fallback, writeText: (key, value) => stored.set(key, value)}},
@@ -39,7 +45,7 @@ async function exercise(anonymousOnly = false) {
   w.eval(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/home_usage.js'), 'utf8'));
   const owner = w.PortalHomeUsage.createUsage({currentPortalUsername: () => 'fixture', formatDateTime: String,
     esc: text => String(text ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
-    homeApi: {get: async url => {assert.equal(url, '/api/agent-status/usage'); reads++; return snapshot}}});
+    homeApi: {}});
   const controller = new w.AbortController();
   const dispose = owner.connectUsageAttribution({context: {currentUserReady: Promise.resolve()}, signal: controller.signal});
   try {

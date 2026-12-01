@@ -1,5 +1,5 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { vmScript } = require('./hatg_module_vm.cjs');
 
 
 const assert = require('node:assert/strict');
@@ -7,11 +7,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const staticRoot = path.resolve(__dirname, '../../../management_portal/static');
 const count = 140;
 const read = (name, reference) => {
   const old = reference && path.join(reference, name + '.js');
-  return fs.readFileSync(old && fs.existsSync(old) ? old : fixtureStaticPath(name + '.js'), 'utf8');
+  return old && fs.existsSync(old) ? fs.readFileSync(old, 'utf8') : vmScript(name + '.js');
 };
 
 function run(reference) {

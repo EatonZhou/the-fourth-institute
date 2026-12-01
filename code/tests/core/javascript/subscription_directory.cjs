@@ -17,24 +17,18 @@ const execute = async (name, args) => {
     case 'RegisterProviderAccount': return {};
     case 'DiscoverProviderAccountDirectories':
       if (scanFails) throw Error('fixture scan unavailable');
-      if (deferScan) return new Promise(resolve => { finishScan = resolve; });
-      return {candidates: [{path: `/existing/${args.provider}`, provider: args.provider, evidence: 'fixture marker', login_state: 'unverified'}], warnings: [], truncated: false};
+      if (deferScan) return {administration: await new Promise(resolve => { finishScan = resolve; })};
+      return {administration: {candidates: [{path: `/existing/${args.provider}`, provider: args.provider, evidence: 'fixture marker', login_state: 'unverified'}], warnings: [], truncated: false}};
     case 'BrowseProviderAccountDirectories': {
       const path = args.path || '/host';
       if (path === '/unreadable') throw Error('fixture directory unavailable');
-      return {path, parent: '/host', directories: path === '/host' ? [{name: 'team', path: '/host/team'}] : [], roots: [{name: 'Host root', path: '/host'}], truncated: false};
+      return {administration: {path, parent: '/host', directories: path === '/host' ? [{name: 'team', path: '/host/team'}] : [], roots: [{name: 'Host root', path: '/host'}], truncated: false}};
     }
     case 'GetProviderAccountSetup': return {setup: {provider: 'codex', runtime_ready: true, login_state: 'logged_out', models: []}};
     default: throw Error(name);
   }
 };
 window.PortalInstructionClient = {execute};
-window.PortalAPI = {requestResult: async url => {
-  const params = new URL(url, 'http://portal.invalid').searchParams, action = params.get('action');
-  const payload = await execute(action === 'browse' ? 'BrowseProviderAccountDirectories' : 'DiscoverProviderAccountDirectories',
-    action === 'browse' ? (params.has('path') ? {path: params.get('path')} : {}) : {provider: params.get('provider')});
-  return {response: {ok: true}, payload};
-}};
 const context = vm.createContext({window, document: window.document, Node: window.Node, AbortController, setTimeout, clearTimeout, setInterval, clearInterval, URL, URLSearchParams});
 vm.runInContext(fs.readFileSync('management_portal/static/portal_management_backend.js', 'utf8').replaceAll('export ', ''), context);
 const flush = async () => {for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve));};

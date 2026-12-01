@@ -15,15 +15,16 @@ async function scenario(browser,patched){
   let raw='';req.on('data',x=>raw+=x);req.on('end',()=>{
    const body=raw?JSON.parse(raw):{},rid=url.searchParams.get('id')||body.arguments?.resident_id;
    requests.push({path:url.pathname,instruction:body.instruction||null,rid,ids:body.arguments?.resident_ids||null,transport:req.headers['x-portal-request-id']});
+   const projection=body.instruction==='GetResidentChatProjection';
    const finish=()=>{
     let result;
     if(body.instruction==='ListResidentStates')result={states:missing?[]:(body.arguments.resident_ids||[]).map(id=>({resident_id:id,state:{status:'idle'},viewer_state:{unread:false},cursor:1}))};
     else result={resident_id:rid,resident:{resident_id:rid},provider_session:{id:'bound'},private_result:'PRIVATE_BODY'};
-    const error=!body.instruction&&status!==200;
+    const error=projection&&status!==200;
     res.writeHead(error?status:200,{'content-type':'application/json'});
     res.end(JSON.stringify(error?{code:'operation.not_found',error:'PRIVATE_ERROR'}:body.instruction?{status:'committed',result}:result));
    };
-   if(hold&&!body.instruction){pendingResponse=finish;return;}finish();
+   if(hold&&projection){pendingResponse=finish;return;}finish();
   });
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -95,7 +96,7 @@ async function scenario(browser,patched){
   observations=await observer.stop();
   const native=observations.native_reads;
   if(patched){
-   const reads=observations.records.filter(x=>x.selected_resident&&x.path.endsWith('/projection'));
+   const reads=observations.records.filter(x=>x.selected_resident&&x.submitted_instruction==='GetResidentChatProjection');
    assert.equal(reads.length,7,'only original registered A requests');
    assert(reads.every(x=>x.native_source_association==='unique_original_transport'));
    assert(reads.every(x=>x.native_source.transport_id===x.transport_id));

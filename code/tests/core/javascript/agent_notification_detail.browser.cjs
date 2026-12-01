@@ -11,8 +11,9 @@ const {babelParse} = require('./babel_parse.cjs');
 const assets = path.resolve(__dirname, '../../../management_portal/static');
 const runtime = path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const {chromium, webkit} = require(fs.existsSync(runtime) ? runtime : 'playwright');
-const text = fs.readFileSync(path.join(assets, 'portal_agent_inbox.js'), 'utf8');
-const declarations = babelParse(text).program.body[0].expression.callee.body.body;
+const text = fs.readFileSync(path.join(assets, 'portal_agent_inbox.mjs'), 'utf8');
+const moduleExport = babelParse(text, 'portal_agent_inbox.mjs').program.body.find(node => node.type === 'ExportDefaultDeclaration');
+const declarations = moduleExport.declaration.callee.body.body;
 const names = ['store', 'routedEntry', 'isNotification', 'navigationResidentId', 'verifyNavigationTarget',
   'navigateToEntry', 'ensureNotificationDetail', 'showNotificationText', 'notificationSourceEntry', 'activateEntry'];
 const source = names.map(name => {

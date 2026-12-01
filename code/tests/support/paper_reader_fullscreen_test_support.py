@@ -41,6 +41,17 @@ def run_host(tmp_path, monkeypatch, browser, script, *, translation=False):
         owner.google = GoogleTransport(opener=opener)
         # Real route/owner/cache/transport; only the external Google HTTP I/O is synthetic.
         monkeypatch.setattr(owner.execution, 'submit', lambda *a, **k: pytest.fail('unexpected model request'))
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+    from management_portal.hatg import routing
+    from management_portal.web import asgi, web_isa
+
+    kernel = web_isa.build_kernel()
+    resolve_kernel = routing.kernel_for
+    monkeypatch.setattr(routing, 'kernel_for', lambda owner, **options:
+                        kernel if owner == 'web' else resolve_kernel(owner, **options))
+    app = Starlette(routes=[Route('/api/tools/execute', asgi.tools_api, methods=['POST'])])
     definitions = http_paper.routes(object())
     from management_portal.features.paper import recent as paper_recent
     monkeypatch.setattr(paper_recent, 'get_resource_service', lambda: type('R', (), {'get': lambda *a, **k: {'resource_id': paper}})())
@@ -69,6 +80,14 @@ window.readerChat={width:()=>320,mount:()=>()=>{},addSelection:()=>{},answers:()
         def do_GET(self): self.dispatch()
         def dispatch(self):
             parsed = urlsplit(self.path)
+            if parsed.path == '/api/tools/execute' and self.command == 'POST':
+                response = gateway.post(parsed.path, headers=dict(self.headers),
+                                        content=self.rfile.read(int(self.headers['Content-Length'])))
+                self.send_response(response.status_code)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(response.content)
+                return
             if parsed.path == '/integration':
                 self.send_response(200); self.send_header('Content-Type','text/html'); self.end_headers()
                 self.wfile.write(bootstrap.encode() + (root/'tests/fixtures/paper-reader-recent.html').read_bytes()); return
@@ -90,9 +109,13 @@ window.signals=[];window.openDocument=(embedded=false)=>{window.host=openReader(
                     return d.handler(self, parsed, '')
             self.send_error(404)
     server = ThreadingHTTPServer(('127.0.0.1',0),Handler)
+    gateway = TestClient(app, base_url=f'http://127.0.0.1:{server.server_port}')
     thread = threading.Thread(target=server.serve_forever,daemon=True); thread.start()
     try:
-        result = subprocess.run(['node',str(root/'tests/core/javascript'/script),
+        script_path = root / 'tests/features/paper/javascript' / script
+        if not script_path.is_file():
+            script_path = root / 'tests/core/javascript' / script
+        result = subprocess.run(['node',str(script_path),
             f'http://127.0.0.1:{server.server_port}',browser,http_auth._SESSION_COOKIE,*tokens],capture_output=True,text=True,timeout=90,env={**os.environ, 'TMPDIR': str(tmp_path), 'READER_ROUTES': str(routes_file)})
         assert result.returncode == 0, result.stdout + result.stderr
         if translation: assert len(google_calls) == 1, 'second operation must use the private cache'
@@ -112,4 +135,8 @@ window.signals=[];window.openDocument=(embedded=false)=>{window.host=openReader(
         assert ids
         for cleanup_id in ids: queue.run_pending(cleanup_id=cleanup_id)
         assert not bundle.exists()
-    finally: server.shutdown(); server.server_close(); thread.join()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+        gateway.close()

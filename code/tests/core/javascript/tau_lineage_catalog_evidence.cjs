@@ -6,8 +6,8 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const code=process.env.TAU_CODE_ROOT||path.resolve(__dirname,'../../..'),portal=path.join(code,'management_portal');
 const {readLineageCatalogSurface:read}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_lineage_catalog_evidence"));
 const {chromium}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const python=s=>execFileSync('python3',['-c',s],{cwd:code,encoding:'utf8'});
-const html=python('from management_portal import script_groups; print(script_groups.expand_document(open("management_portal/web/templates/lineage.html").read()))');
+const python=s=>execFileSync(process.env.TFI_TEST_PYTHON || 'python3',['-c',s],{cwd:code,encoding:'utf8'});
+const html=python('from management_portal.web import script_groups; print(script_groups.expand_document(open("management_portal/web/templates/lineage.html").read()))');
 const routes=python('from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())');
 (async()=>{
  // Keep the fixture's real SSE connection open. Closing an empty stream
@@ -37,8 +37,8 @@ const routes=python('from management_portal.resources.portal import portal_route
   if(u.pathname==='/api/events')return route.continue();
   let payload={};
   if(u.pathname==='/api/me')payload={username:'fixture',display_name:'Fixture'};
-  if(u.pathname==='/api/agent-workbench/residents')payload={ready:true,residents:[],lineages:[],recommendation_resident:{resident_id:'resident_cccccccccccc',title:'Recommender',lineage_id:'lineage_dddddddddddd'},recommendation_status:'available',principal_hierarchy:{projects:[{project_id:'project_aaaaaaaaaaaa',lineage_id:'lineage_bbbbbbbbbbbb',title:'Loading records',accessible:true,resident_id:'resident_aaaaaaaaaaaa',lineages:[]}],user_residents:[]}};
-  if(u.pathname==='/api/instructions/execute')payload={status:'committed',result:{}};
+  if(req.postDataJSON()?.instruction==='GetResidentSidebar')payload={ready:true,residents:[],lineages:[],recommendation_resident:{resident_id:'resident_cccccccccccc',title:'Recommender',lineage_id:'lineage_dddddddddddd'},recommendation_status:'available',principal_hierarchy:{projects:[{project_id:'project_aaaaaaaaaaaa',lineage_id:'lineage_bbbbbbbbbbbb',title:'Loading records',accessible:true,resident_id:'resident_aaaaaaaaaaaa',lineages:[]}],user_residents:[]}};
+  if(u.pathname==='/api/instructions/execute')payload={status:'committed',result:payload};
   return route.fulfill({contentType:'application/json',body:JSON.stringify(payload)});
  });
  await p.goto(origin+'/lineage');

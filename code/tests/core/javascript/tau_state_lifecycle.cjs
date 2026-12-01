@@ -263,8 +263,9 @@ function previewFixture({restoreDocument, onEmpty} = {}) {
   // Preview panel's shared state is the context itself, so cases read it as globals.
   const surfaceScripts = portalWorkspaceSurfaceScripts();
   surfaceScripts.slice(0, -1).forEach(file => vm.runInContext(fs.readFileSync(path.join(SURFACE_STATIC, file), 'utf8'), ctx));
+  Object.assign(ctx, ctx.window);
   ctx.previewPanelState = ctx;
-  vm.runInContext(declarations(surfaceScripts, ['surfacePart', 'renderDocumentTabs', 'createDocumentSession', 'createDocumentTabsController', 'createOwnedTabsController', 'clearPreview', 'openResource', 'notifyPersistence']), ctx);
+  vm.runInContext(declarations(surfaceScripts, ['renderDocumentTabs', 'createDocumentSession', 'createDocumentTabsController', 'createOwnedTabsController', 'clearPreview', 'openResource', 'notifyPersistence']), ctx);
   let dirty = false;
   const errors = [];
   const tabs = ctx.createOwnedTabsController({

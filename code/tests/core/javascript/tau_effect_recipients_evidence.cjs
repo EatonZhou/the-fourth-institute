@@ -1,4 +1,5 @@
 'use strict';
+const { openNativeModulePage } = require('./tau_native_module_page.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert=require('node:assert/strict'),path=require('node:path');
@@ -11,10 +12,13 @@ const read=baseline?null:require(path.resolve(__dirname, "../../../management_po
  const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
  try{
   const p=await browser.newPage({viewport:{width:1100,height:800}}),requests=[],errors=[];
-  p.on('request',r=>requests.push(r.url()));p.on('pageerror',e=>errors.push(e.message));
-  await p.setContent('<!doctype html><section id="menu" role="dialog" aria-label="Menu"><div id="body"></div></section>');
+  p.on('pageerror',e=>errors.push(e.message));
+  await openNativeModulePage(p,'<!doctype html><section id="menu" role="dialog" aria-label="Menu"><div id="body"></div></section>');
   for(const name of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks'])await p.addStyleTag({path:fixtureStaticPath(name+'.css')});
-  for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','lineage_element_fields','hatg_function_block_menu'])await p.addScriptTag({path:fixtureStaticPath(name+'.js')});
+  for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives'])await p.addScriptTag({path:fixtureStaticPath(name+'.js')});
+  const modulePath='/static/hatg_function_block_menu.js';
+  await p.evaluate(async path=>{ window.menuExports=await import(path); },modulePath);
+  p.on('request',r=>requests.push(r.url()));
   await p.evaluate(()=>{
    window.instructionCalls=[];
    window.PortalInstructionClient={execute:async(name,args)=>{
@@ -23,7 +27,7 @@ const read=baseline?null:require(path.resolve(__dirname, "../../../management_po
     return {users:[{id:'alice',name:'Alice',status:'active'}]};
    }};
    window.localEffects=[{id:'effect_one',title:'One',kind:'effect',config:{failure_recipients:[]}},{id:'effect_two',title:'Two',kind:'effect',config:{failure_recipients:[]}}];
-   const block={id:'function_block_fixture',title:'Fixture'},module=PortalHatgFunctionBlockMenu;
+   const block={id:'function_block_fixture',title:'Fixture'},module=window.menuExports.PortalHatgFunctionBlockMenu;
    const deps=Object.fromEntries(module.dependencies.map(k=>[k,()=>{throw new Error('Unexpected fixture dependency '+k);} ]));
    Object.assign(deps,{state:{programMutationInFlight:false,lineage:{id:'lineage_fixture',revision:1}},esc:PortalUIPrimitives.escapeHtml,
     familyRoles:()=>null,functionBlockInstanceById:id=>id===block.id?block:null,residentMenuHandlers:()=>({}),

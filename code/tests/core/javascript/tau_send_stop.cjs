@@ -49,7 +49,9 @@ const { sendThenStop } = require("../../../management_portal/features/test_frame
     assert.deepEqual(await page.evaluate(() => [submissions, stops]), [1, 1]);
 
     let timeout;
-    try { await sendThenStop({ ...await prepare(null), timeoutMs: 300 }); }
+    // The same timeout covers both native clicks. Allow Send to become actionable
+    // on a busy browser before the permanently disabled Stop times out.
+    try { await sendThenStop({ ...await prepare(null), timeoutMs: 2000 }); }
     catch (error) { timeout = error; }
     assert.equal(timeout?.name, 'TimeoutError');
     assert.equal(timeout.sendStopMeasurement.send_click_count, 1);

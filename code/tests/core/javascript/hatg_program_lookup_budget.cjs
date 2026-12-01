@@ -1,7 +1,7 @@
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
-const root=path.resolve(__dirname,'../../../management_portal/static');
+const { vmScript } = require('./hatg_module_vm.cjs');
+const assert=require('node:assert/strict'),vm=require('node:vm');
 const ctx={window:{PortalI18n:{t:x=>x}},structuredClone};
-vm.runInNewContext(fs.readFileSync(path.join(root,'hatg_graph_model.js'),'utf8'),ctx);
+vm.runInNewContext(vmScript('hatg_graph_model.js'),ctx);
 let normalizations=0;
 ctx.window.PortalLineageProgram={authoredProgram:source=>{normalizations++;return {components:[],wires:[],...structuredClone(source)};}};
 const source={components:[{id:'filter',title:'Original',x:10,config:{condition:'old'}}],wires:[{id:'route',source:'filter',target:'resident'}]};

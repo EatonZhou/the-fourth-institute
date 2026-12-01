@@ -16,7 +16,7 @@ const plan = {selected, executable:true, request:{select:{case_ids:['test_select
 const requests=[]; const root={innerHTML:'',querySelector:()=>null};
 const T={escapeHtml, draft:()=>({caseIds:['test_selected','test_a'],implementation:{},options:{}}),
   loadOverview:async()=>{}, overview:()=>({}), canOperate:()=>true,
-  api:async(url,options)=>{requests.push([url,JSON.parse(options.body)]);return plan;},
+  call:async(instruction,args)=>{requests.push([instruction,structuredClone(args)]);return {plan};},
   caseHref:id=>'/case/'+id, crumbsHtml:()=>'',riskLabel:x=>x,riskTone:()=>'',chip:escapeHtml,
   href:()=>'/test',catalogHref:()=>'/cases'};
 const window={PortalTest:T,PortalI18n:{t:x=>x,text:html,html}};
@@ -38,6 +38,6 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../../management_port
  assert.match(rows[4],/>test_e<\/a>/);
  assert.match(rows[4],/当前选择不包含它的实现/);
  assert.equal(JSON.stringify(plan),original,'preview rendering leaves plan and selections intact');
- assert.deepEqual(requests,[['/test/api/preview',{select:{case_ids:['test_selected','test_a']},implementation:{}}]]);
+ assert.deepEqual(requests,[['PreviewTestRun',{select:{case_ids:['test_selected','test_a']},implementation:{}}]]);
  controller.destroy();console.log('plan exclusion display contracts verified');
 })().catch(e=>{console.error(e);process.exitCode=1;});

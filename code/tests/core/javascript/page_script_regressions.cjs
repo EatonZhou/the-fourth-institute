@@ -26,7 +26,7 @@ const REPO_SCRIPTS = pageScripts('repo_workspace_page.mjs', 'repo_workspace');
 
 // `file` names one static script or a list of them; each function comes from
 // the script that declares it.
-function owner(file, names, dependencies) {
+function owner(file, names, dependencies, importModule) {
   const sources = [].concat(file).map(name => fs.readFileSync(fixtureStaticPath(name), 'utf8'));
   const functions = names.map(name => {
     const pattern = new RegExp(`^( +)(?:async )?function ${name}\\(`, 'm');
@@ -37,38 +37,57 @@ function owner(file, names, dependencies) {
     return source.slice(match.index, end + match[1].length + 3);
   });
   const context = vm.createContext({URLSearchParams, console, ...dependencies});
-  vm.runInContext(functions.join('\n'), context);
+  vm.runInContext(functions.join('\n'), context, {
+    importModuleDynamically: specifier => importModule(specifier, context),
+  });
   return context;
 }
 
+function favoritesFixture(gate) {
+  const steps = [];
+  let entry;
+  const nav = owner('portal_nav.js', ['loadResourceFavorites'], {steps, gate}, async (specifier, context) => {
+    assert.equal(specifier, '/static/portal_resource_navigation.mjs');
+    if (!entry) {
+      entry = new vm.SourceTextModule(fs.readFileSync(fixtureStaticPath(specifier), 'utf8'), {context});
+      const dependencies = {
+        './portal_resource_routes.js': "steps.push('routes');",
+        './portal_resource_chips.js': "steps.push('chips');",
+        './portal_resource_favorites.mjs': "steps.push('favorites'); export default {};",
+      };
+      await entry.link(async name => {
+        if (name === './portal_resource_routes.js') await gate;
+        assert.ok(Object.hasOwn(dependencies, name), name);
+        return new vm.SourceTextModule(dependencies[name], {context});
+      });
+      await entry.evaluate();
+    }
+    return entry;
+  });
+  return {nav, steps};
+}
+
 test('Favorites startup waits for cold resource dependencies on standalone pages', async () => {
-  const requested = [], pending = [];
-  const window = {PortalUIPrimitives: {loadAsset: (path, {ready}) => {
-    if (ready()) return Promise.resolve();
-    requested.push(path);
-    return new Promise(resolve => pending.push(resolve));
-  }}};
-  const nav = owner('portal_nav.js', ['loadResourceFavorites'], {window});
+  const gate = deferred();
+  const {nav, steps} = favoritesFixture(gate.promise);
   const loading = nav.loadResourceFavorites();
-  assert.deepEqual(requested, ['/static/portal_resource_routes.js']);
-  window.PortalResourceRoutes = {}; pending.shift()(); await new Promise(setImmediate);
-  assert.deepEqual(requested, ['/static/portal_resource_routes.js', '/static/portal_resource_chips.js']);
-  window.PortalResourceChips = {}; pending.shift()(); await new Promise(setImmediate);
-  assert.equal(requested.at(-1), '/static/portal_resource_favorites.js');
-  window.PortalResourceFavorites = {}; pending.shift()(); await loading;
-  requested.length = 0;
+  await new Promise(setImmediate);
+  assert.deepEqual(steps, []);
+  gate.resolve();
+  await loading;
+  assert.deepEqual(steps, ['routes', 'chips', 'favorites']);
   await nav.loadResourceFavorites();
-  assert.deepEqual(requested, [], 'already initialized owners are reused');
+  assert.equal(steps.length, 3, 'already initialized owners are reused');
 });
 
 test('Favorites startup stops before loading consumers when a dependency fails', async () => {
-  const requested = [], failure = new Error('resource routes unavailable');
-  const window = {PortalUIPrimitives: {loadAsset: async path => {
-    requested.push(path); throw failure;
-  }}};
-  const nav = owner('portal_nav.js', ['loadResourceFavorites'], {window});
-  await assert.rejects(nav.loadResourceFavorites(), error => error === failure);
-  assert.deepEqual(requested, ['/static/portal_resource_routes.js']);
+  const gate = deferred();
+  const {nav, steps} = favoritesFixture(gate.promise);
+  const failure = new Error('resource routes unavailable');
+  const loading = nav.loadResourceFavorites();
+  gate.reject(failure);
+  await assert.rejects(loading, error => error === failure);
+  assert.deepEqual(steps, []);
 });
 
 test('Workbench navigation follows the readable catalog, including built-in feature links', async () => {
@@ -78,8 +97,10 @@ test('Workbench navigation follows the readable catalog, including built-in feat
   const nav = owner('portal_nav.js', ['hydrateWorkbenches', 'orderedItems', 'normalizedItemOrder'], {
     ITEMS, currentItemOrder: ['wall', 'development', 'resource'], secondaryNavs: new Map(),
     document: {querySelectorAll: () => []}, render: () => {},
-    window: {PortalI18n: {t: value => value}, PortalAPI: {get: async () => ({workbenches,
-      builtins: {development: {path: '/development'}, wall: {path: '/wall'}}})}},
+    window: {PortalI18n: {t: value => value}, PortalInstructionClient: {execute: async name => {
+      assert.equal(name, 'ListWorkbenchEntries');
+      return {workbenches,
+      builtins: {development: {path: '/development'}, wall: {path: '/wall'}}};}}},
   });
   await nav.hydrateWorkbenches();
   assert.deepEqual(Array.from(nav.orderedItems(), item => item.id), ['resource']);
@@ -257,9 +278,13 @@ test('Family canvas actions load the Menu owner before confirming and cancellati
   const window = {PortalI18n: i18n, PortalUI: {confirm: async options => { prompts.push(options); return confirmed; }},
     PortalInstructionClient: {execute: async (...args) => { mutations.push(args); return {done: true}; }}};
   const menu = owner('portal_resident_menu.js', ['removeFamily'], {window});
-  const nav = owner('portal_nav.js', ['removeFamily'], {window, loadBackpackAsset: async (path, name) => {
-    loads.push([path, name]); window[name] = {removeFamily: menu.removeFamily};
-  }});
+  const nav = owner('portal_nav.js', ['removeFamily'], {window}, async (specifier, context) => {
+    loads.push(specifier);
+    const module = new vm.SyntheticModule(['default'], function () { this.setExport('default', menu); }, {context});
+    await module.link(() => {});
+    await module.evaluate();
+    return module;
+  });
   const options = {family: {id: 'fbi_one', title: 'One'}, lineageId: 'lineage_one', action: 'unfamilize'};
   window.PortalNav = {removeFamily: nav.removeFamily};
   const graph = familyBlocks(window, {
@@ -284,7 +309,7 @@ test('Family canvas actions load the Menu owner before confirming and cancellati
   assert.match(prompts[2].message, /绑定同步解除/);
   assert.doesNotMatch(prompts[2].message, /仍被引用的 Workspace 保留/);
   assert.equal(mutations[1][0], 'DeleteFamily');
-  assert.deepEqual(loads[0], ['/static/portal_resident_menu.js', 'PortalResidentMenu']);
+  assert.equal(loads[0], '/static/portal_resident_menu.mjs');
 });
 
 function unfamilizeViewportFixture() {
@@ -358,7 +383,7 @@ test('Unfamilize from Chat Menu reaches the owning HATG panel exactly once', asy
     bindToolbox: noop, $id: () => element, $queryAll: () => [],
     panelHost: {pageStateController: {listen: (_scope, _target, name, handler) => listeners.set(name, handler)}},
     ResizeObserver: class {observe() {}},
-    hatgModule: () => ({observeNavigationHeight: noop}),
+    PortalHatgToolbar: {observeNavigationHeight: noop},
   });
   bindings.bindActions();
   assert.ok(listeners.has('portal:resident-menu-changed'), 'Chat-originated Family changes must reach the canvas');
@@ -388,7 +413,7 @@ test('Family deletion or non-visible retained members never invent a viewport ta
 test('Family action load failures show one error without opening a confirmation', async () => {
   const notices = [], failure = new Error('asset unavailable');
   const window = {PortalI18n: i18n, PortalUI: {toast: (...args) => notices.push(args)}};
-  const nav = owner('portal_nav.js', ['removeFamily'], {window, loadBackpackAsset: async () => {throw failure;}});
+  const nav = owner('portal_nav.js', ['removeFamily'], {window}, async () => {throw failure;});
   await assert.rejects(nav.removeFamily({}), error => error === failure);
   assert.deepEqual(notices, [['无法加载 Family 操作：asset unavailable', 'error']]);
 });
@@ -765,10 +790,10 @@ test('Repo pagination carries current filters through every page and bulk commit
   const context = owner(REPO_SCRIPTS, ['queryAllRepoRecords', 'startAllRepoAutomation'], {
     REPO_QUERY_LIMIT: 500, state: {automationActive: false, automationNames: new Map()},
     window: {PortalI18n: i18n, PortalUI: {confirm: async () => true}}, queryState: () => ({q: 'needle', project: 'visible'}),
-    getJson: async url => {
-      const query = new URL(url, 'https://test.invalid').searchParams;
-      reads.push(Object.fromEntries(query));
-      const offset = Number(query.get('offset'));
+    runInstruction: async (name, filters) => {
+      assert.equal(name, 'QueryResourceCatalog');
+      reads.push(filters);
+      const offset = filters.offset;
       return {total: 501, resources: Array.from({length: offset ? 1 : 500}, (_, i) => ({resource_id: `repo_${offset + i}`}))};
     },
     beginAutomation: noop, showToast: noop, renderAutomationDialog: noop,
@@ -776,8 +801,8 @@ test('Repo pagination carries current filters through every page and bulk commit
     executeAutomationTargets: async targets => executions.push(targets),
   });
   await context.startAllRepoAutomation();
-  assert.deepEqual(reads.map(read => read.offset), ['0', '500']);
-  assert.equal(reads.every(read => read.q === 'needle' && read.project === 'visible'), true);
+  assert.deepEqual(reads.map(read => read.offset), [0, 500]);
+  assert.equal(reads.every(read => read.q === 'needle' && read.projects?.length === 1 && read.projects[0] === 'visible'), true);
   assert.equal(executions[0].length, 501);
 });
 
@@ -786,7 +811,7 @@ for (const name of ['loadCommitList', 'loadCredentials', 'refreshOverview']) {
     const state = {selectedId: 'A', workspaceSequence: 1, commitListSequence: 0, credentialsSequence: 0,
       overviewSequence: 0, activeTab: 'commits', commitRevision: 'HEAD', commits: null};
     const gate = deferred();
-    const context = owner(REPO_SCRIPTS, [name], {state, getJson: () => gate.promise,
+    const context = owner(REPO_SCRIPTS, [name], {state, readRepo: () => gate.promise,
       renderWorkspace: noop, showToast: noop, queryState: () => ({})});
     const pending = context[name]();
     state.selectedId = 'B'; state.workspaceSequence += 1;
