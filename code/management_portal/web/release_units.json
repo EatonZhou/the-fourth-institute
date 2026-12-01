@@ -19,6 +19,7 @@
     },
     "preview-step": {
       "files": [
+        "management_portal/web/public_static.json",
         "management_portal/static/portal_preview_contract.js",
         "management_portal/static/portal_preview_renderers.js",
         "management_portal/static/portal_resource_chips.js",
