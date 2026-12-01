@@ -302,4 +302,14 @@
 .handoffCopyFields[hidden],
 .handoffGitFields[hidden] { display: none; }
 .handoffTruthInfo { border-left-color: #d18a2f; }
+
+.hatgCanvas .hatgNodeControl[data-run-control] {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  width: auto;
+  padding-inline: 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
 }

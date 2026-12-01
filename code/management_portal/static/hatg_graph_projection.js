@@ -155,7 +155,7 @@ export const PortalHatgGraphProjection = (() => {
           0,
           Math.trunc(Number(runtime.pending_count) || 0),
         );
-        const baseLabel = edge.label
+        const baseLabel = edge.label || edge.display_label
           || PortalLineageProgram?.manifest?.wire_types?.[edge.type]?.title
           || edge.type;
         return {

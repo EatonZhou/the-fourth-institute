@@ -507,13 +507,9 @@ export const PortalHatgGraphView = (() => {
         onPrimitiveDrop: (kind, position) => {
           createProgramComponentFromDrop(kind, position).catch(() => {});
         },
-        onNodeControl: (node, action, event) => {
-          if (action === "emit-manual-event") {
-            emitManualProgramEvent(node.id, event?.currentTarget || null).catch(() => {});
-            return;
-          }
-          if (action === "trigger-function-block") {
-            openFunctionBlockMenu(node.id);
+        onNodeControl: (node, action, event, control) => {
+          if (action === "emit-manual-event" || action === "trigger-function-block") {
+            emitManualProgramEvent(control?.eventSourceId || node.id, event?.currentTarget || null, "").catch(() => {});
             return;
           }
           if (action === "reset-event-source") {

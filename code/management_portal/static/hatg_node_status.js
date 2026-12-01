@@ -151,8 +151,10 @@ export const PortalHatgNodeStatus = (() => {
         runtime.max_fires ?? node.config?.max_fires,
         100000,
       );
-      if (runtime.exhausted && maximum !== 0) {
-        return {
+      const exhausted = runtime.exhausted && maximum !== 0;
+      let reset;
+      if (exhausted) {
+        reset = {
           kind: "event_source",
           action: "reset-event-source",
           busy: state.programEventSourceResetsInFlight.has(key),
@@ -164,14 +166,16 @@ export const PortalHatgNodeStatus = (() => {
           iconName: "refresh",
         };
       }
-      if (String(node.config?.event_type || "") !== "manual.triggered") return null;
+      if (String(node.config?.event_type || "") !== "manual.triggered") return reset || null;
       return {
         kind: "event_source",
         action: "emit-manual-event",
         busy: state.manualProgramEventsInFlight.has(key),
-        disabled: programBusy || Boolean(runtime.paused),
+        disabled: programBusy || Boolean(runtime.paused) || Boolean(exhausted),
+        run: true,
+        secondary: reset,
         label: window.PortalI18n.text`触发一次「${node.title || window.PortalI18n.t("手动 Event")}」事件`,
-        title: runtime.paused
+        title: exhausted ? window.PortalI18n.t("已达到触发次数上限") : runtime.paused
           ? window.PortalI18n.t("Event 已关闭；打开后才能触发。")
           : programBusy
           ? window.PortalI18n.t("事件配置正在保存；保存完成后才能手动触发。")
@@ -216,13 +220,19 @@ export const PortalHatgNodeStatus = (() => {
       const sources = instanceManualSources(instance);
       if (!sources.length) return null;
       const programBusy = state.programMutationInFlight;
+      const available = sources.find(source => {
+        const runtime = programEventSourceRuntime(source.id);
+        return !runtime.paused && !runtime.exhausted;
+      });
       const title = window.PortalI18n.t("手动触发");
       return {
         kind: "function_block",
         action: "trigger-function-block",
         presentation: "corner",
         busy: sources.some(source => state.manualProgramEventsInFlight.has(manualProgramEventKey(source.id))),
-        disabled: programBusy,
+        disabled: programBusy || !available,
+        run: true,
+        eventSourceId: available?.id,
         label: window.PortalI18n.text`触发「${node.title || window.PortalI18n.t("Function Block")}」的「${title}」`,
         title: programBusy
           ? window.PortalI18n.t("Lineage 正在保存；保存完成后才能触发。")

@@ -46,7 +46,7 @@ export const PortalHatgProgramInspectorManualEvents = (() => {
       return button;
     }
 
-    async function emitManualProgramEvent(componentId, button = null) {
+    async function emitManualProgramEvent(componentId, button = null, prompt) {
       const component = programComponentById(componentId);
       if (
         !state.lineage
@@ -62,7 +62,7 @@ export const PortalHatgProgramInspectorManualEvents = (() => {
       syncManualProgramEventInspectorBusy(componentId);
       renderGraph();
       try {
-        const runtimePrompt = await window.PortalUI.prompt({
+        const runtimePrompt = prompt ?? await window.PortalUI.prompt({
           title: `触发「${component.title || "手动 Event"}」`,
           message: window.PortalI18n.t("填写只用于本次触发的输入。它会追加到下游 Effect 的固定 Prompt，不会修改共享 Program；可留空。"),
           label: window.PortalI18n.t("本次 Prompt"),

@@ -261,7 +261,7 @@ def definitions():
             "kind": "structure",
             "category": "structure",
             "title": "定期检查进展",
-            "description": "按周期向目标 Resident 发送进展检查任务。",
+            "description": "周期性向目标 Resident 发送进展检查任务",
             "targets": ["resident"],
             "parameters": [
                 {"name": "interval_seconds", "type": "duration", "default": 900},
@@ -323,7 +323,7 @@ def definitions():
                       'title': key.title(), 'description': '所属 Family 的独立角色；共享对象通过外部绑定接入。',
                       'targets': ['resident'], 'parameters': [], 'body': role.definition(key)} for key in role.KEYS)
     descriptions = {
-        'progress_check':'检查周期到期时，提醒目标 Resident 检查当前目标与工作进度',
+        'progress_check':'周期性向目标 Resident 发送进展检查任务',
         'fixed_reminder':'目标完成一轮且尚未达到轮数上限时，发送提醒以推进下一轮工作',
         'scheduled_work':'到达设定时间或用户手动触发时，把约定的工作交给目标 Resident',
     }

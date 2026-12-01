@@ -410,6 +410,7 @@ export const LineageTemplateGraph = (() => {
       if (!resident) continue;
       for (const key of group.members) representative.set(key, group.key);
       grouped.push({...resident, id:group.key, kind:'function_block', title:group.title,
+        manualPreview:Array.from(group.members).some(key => isManualEvent(nodesById.get(key))),
         _template_role:false,_template:{key:group.key,title:group.title}});
     }
     let edges = graph.edges.filter(edge=>!(representative.has(edge.source) && representative.get(edge.source)===(representative.get(edge.target)||edge.target)))
@@ -561,6 +562,17 @@ export const LineageTemplateGraph = (() => {
 
   // A temporary graph uses the same node/port/edge projection and camera as
   // the destination. Its anchor, rather than the browser drag image, is hit-tested.
+  function isManualEvent(node) {
+    return node?.kind === 'event_source' && node.config?.event_type === 'manual.triggered';
+  }
+
+  function previewRunControl(node) {
+    if (!isManualEvent(node) && !node.manualPreview) return null;
+    return {action:node.manualPreview ? 'trigger-function-block' : 'emit-manual-event',
+      presentation:node.manualPreview ? 'corner' : '', run:true, preview:true, disabled:true,
+      iconName:'play', label:t('运行'), title:t('施加后可运行')};
+  }
+
   function placementPreview(view, body, onViewportChange) {
     const geometry=placement(body), graph=project(body);
     const bindingIds = new Set(graph.nodes.filter(node => node._template_binding).map(node => node.id));
@@ -572,7 +584,7 @@ export const LineageTemplateGraph = (() => {
     const controller=PortalHatgGraph.createGraph({root,world:root.firstElementChild,
       edgeLayer:root.querySelector('[data-layer="edges"]'),effectLayer:root.querySelector('[data-layer="effects"]'),
       labelLayer:root.querySelector('.hatgEdgeLabels'),nodeLayer:root.querySelector('.hatgNodes'),
-      worldWidth:1280,worldHeight:900,scaleExtent:[.01,10],nodeContent,
+      worldWidth:1280,worldHeight:900,scaleExtent:[.01,10],nodeContent,nodeControl:previewRunControl,
       portsForNode:node=>PortalLineageProgram.portsForNode(node)});
     controller.render({nodes:graph.nodes,edges:graph.edges,layoutInteractive:false,selectionEnabled:false});
     root.dataset.anchor=geometry.slot;
@@ -880,6 +892,7 @@ export const LineageTemplateGraph = (() => {
       fitButton: null,
       fitOptions,
       nodeContent,
+      nodeControl: previewRunControl,
       nodeOpenMenu:node=>node._template_menu ? {label:t('打开模板 Resident 菜单')} : null,
       onNodeOpenMenu:node=>onOpenResident(node.id),
       portsForNode: node => program.portsForNode(node),

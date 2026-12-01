@@ -201,4 +201,15 @@
 .edgeLabelBtn.attach { border-color: color-mix(in srgb, var(--hatg-program-attach-color) 52%, var(--border)); color: var(--hatg-program-attach-color); border-style: dashed; }
 .edgeLabelBtn:hover { border-color: var(--accent); color: var(--accent); }
 .edgeLabelBtn.selected { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent), 0 5px 14px color-mix(in srgb, #0b1020 16%, transparent); }
+
+.hatgEdge[data-label-mode="type"] { pointer-events: stroke; }
+
+.hatgCanvas .edgeLabelBtn[data-label-mode="type"]:not(.selected):not([data-line-hover]):not(:focus-visible):not(:hover) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hatgCanvas .edgeLabelBtn[data-label-mode="purpose"]:not(.selected):not(:hover):not(:focus-visible) {
+  color: var(--muted);
+}
 }

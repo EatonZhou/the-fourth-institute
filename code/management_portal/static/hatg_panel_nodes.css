@@ -1015,8 +1015,7 @@ html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggi
 }
 
 .hatgCanvas[data-lod="reduced"] .nodeFooter,
-.hatgCanvas[data-lod="compact"] .nodeFooter,
-.hatgCanvas[data-lod="compact"] .edgeLabelBtn { display: none; }
+.hatgCanvas[data-lod="compact"] .nodeFooter { display: none; }
 
 .hatgCanvas[data-lod="reduced"] .hatgNode.seedNode > strong,
 .hatgCanvas[data-lod="compact"] .hatgNode.seedNode > strong { width: 46px; font-size: 7.5px; }
@@ -1060,8 +1059,7 @@ html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggi
 }
 
 .hatgCanvas[data-semantic-zoom="overview"] .hatgNode:not(.seedNode) .nodeIdentity,
-.hatgCanvas[data-semantic-zoom="overview"] .hatgNode:not(.seedNode) .nodeFooter,
-.hatgCanvas[data-semantic-zoom="overview"] .edgeLabelBtn {
+.hatgCanvas[data-semantic-zoom="overview"] .hatgNode:not(.seedNode) .nodeFooter {
   display: none;
 }
 

@@ -1,3 +1,5 @@
+import PortalLineageProgram from "/static/lineage_program.mjs";
+
 export const PortalHatgGraphEdges = (() => {
   // Drawing edges and their labels: an edge's kind, whether it is selected,
   // touches the selected node or carries running work, and what its label
@@ -37,6 +39,24 @@ export const PortalHatgGraphEdges = (() => {
       return Boolean(state.model.selectedEdgeId) && edgeSelectionId(edge) === state.model.selectedEdgeId;
     }
 
+    function labelMode(edge) {
+      const text = String(edge.display_label || edge.label || edge.type).trim().toLowerCase();
+      const kind = String(edge.type || "").toLowerCase();
+      const title = PortalLineageProgram.manifest.wire_types[kind]?.title?.toLowerCase();
+      return kind && (text === kind || text === title) ? "type" : "purpose";
+    }
+
+    function hoverEdge(edge, active) {
+      layers.labels.selectAll("button.edgeLabelBtn").filter(item => item.id === edge.id)
+        .attr("data-line-hover", active ? "" : null);
+    }
+
+    function openEdge(event, edge) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!edge.visual_only && !connectToItem(edge, event)) options.onEdgeClick?.(edge, event);
+    }
+
     function renderEdges(edges, _options = {}) {
       const selectedIds = new Set(state.model.selectedNodeIds);
       layers.edges.selectAll("path.hatgEdge")
@@ -61,6 +81,7 @@ export const PortalHatgGraphEdges = (() => {
           const dimmed = edge._family_dimmed ? " familyDimmed" : "";
           return `hatgEdge ${edge.type || "handoff"}${active ? " active" : ""}${selected ? " selected" : ""}${flowing ? " flowing" : ""}${dimmed}`;
         })
+        .attr("data-label-mode", labelMode)
         .attr("data-through-family", edge => edge.through_family_facade ? "true" : null)
         .attr("data-through-function-block", edge => edge.through_function_block ? "true" : null)
         .attr("data-flow-state", edge => edgeIsFlowing(edge) ? edgeFlowState(edge) : null)
@@ -70,7 +91,10 @@ export const PortalHatgGraphEdges = (() => {
         .attr("data-draft-preview", edge => edge.draft_preview ? "true" : null)
         .attr("data-routing", edge => edgeGeometry(edge)?.routing || "direct")
         .attr("data-route-axis", edge => edgeGeometry(edge)?.routeAxis || null)
-        .attr("d", edge => edgeGeometry(edge)?.d || "");
+        .attr("d", edge => edgeGeometry(edge)?.d || "")
+        .on("pointerenter.label", (_event, edge) => hoverEdge(edge, true))
+        .on("pointerleave.label", (_event, edge) => hoverEdge(edge, false))
+        .on("click.hatg", openEdge);
     }
 
     let labelLeaderById = new Map();
@@ -81,7 +105,7 @@ export const PortalHatgGraphEdges = (() => {
 
     function renderEdgeLabelLeaders(edges) {
       const leaders = layers.edges.selectAll("line.hatgEdgeLabelLeader")
-        .data(edges.filter(edge => edgeGeometry(edge)?.labelAnchor), edge => edge.id)
+        .data(edges.filter(edge => labelMode(edge) === "purpose" && edgeGeometry(edge)?.labelAnchor), edge => edge.id)
         .join("line")
         .attr("class", "hatgEdgeLabelLeader")
         .attr("data-edge-id", edge => edge.id)
@@ -141,6 +165,7 @@ export const PortalHatgGraphEdges = (() => {
         .join("button")
         .attr("class", edge => `edgeLabelBtn ${edge.type || "handoff"}${edgeIsSelected(edge) ? " selected" : ""}${Number(edge.pending_event_count || 0) > 0 ? " hasPendingEvents" : ""}`)
         .attr("type", "button")
+        .attr("data-label-mode", labelMode)
         .attr("data-edge-id", edge => edge.id)
         .attr("data-source-id", edge => edge.source || null)
         .attr("data-target-id", edge => edge.target || null)
@@ -166,13 +191,7 @@ export const PortalHatgGraphEdges = (() => {
         .style("left", edge => `${edgeGeometry(edge)?.labelX ?? 50}%`)
         .style("top", edge => `${edgeGeometry(edge)?.labelY ?? 50}%`)
         .text(edge => edge.display_label || edge.label || edge.type || window.PortalI18n.t("关系"))
-        .on("click.hatg", (event, edge) => {
-          event.preventDefault();
-          event.stopPropagation();
-          if (edge.visual_only) return;
-          if (connectToItem(edge, event)) return;
-          options.onEdgeClick?.(edge, event);
-        });
+        .on("click.hatg", openEdge);
     }
 
     return {

@@ -166,19 +166,20 @@ export const PortalHatgGraphCards = (() => {
     }
 
     function renderNodeControls(actionNodes) {
-      const nodeControls = !state.model.readOnly && typeof options.nodeControl === "function"
-        ? actionNodes.map(node => {
+      const nodeControls = typeof options.nodeControl === "function"
+        ? actionNodes.flatMap(node => {
             let control = null;
             try {
               control = options.nodeControl(node);
             } catch (_error) {
               control = null;
             }
-            return control && typeof control === "object" ? { node, control } : null;
-          }).filter(Boolean)
+            if (!control || (state.model.readOnly && !(control.preview && control.disabled))) return [];
+            return [control, control.secondary].filter(Boolean).map(action => ({node, control: action}));
+          })
         : [];
       layers.nodes.selectAll("button.hatgNodeControl")
-        .data(nodeControls, item => item.node.id)
+        .data(nodeControls, item => JSON.stringify([item.node.id, item.control.action]))
         .join(
           enter => enter.append("button").attr("type", "button"),
           update => update,
@@ -187,6 +188,7 @@ export const PortalHatgGraphCards = (() => {
         .attr("class", item => `hatgNodeControl action-${item.control.action || "custom"}${item.control.presentation === "hover" ? " is-hover-action" : ""}`)
         .attr("data-node-action", "")
         .attr("data-node-control", "")
+        .attr("data-run-control", item => item.control.run ? "" : null)
         .attr("data-action-node-id", item => item.node.id)
         .attr("data-control-kind", item => item.control.kind || "custom")
         .attr("data-manual-event-trigger", item => (
@@ -214,17 +216,21 @@ export const PortalHatgGraphCards = (() => {
           return nodeActionOffset(item, "x");
         })
         .style("margin-top", item => {
+          if (item.control.secondary) return "2px";
           if (!["hover", "corner"].includes(item.control.presentation)) return null;
           return nodeActionOffset(item, "y");
         })
         .attr("data-portal-icon", item => item.control.busy ? null : (item.control.iconName || null))
         .text("")
-        .each(function () { window.PortalUIPrimitives.mountIcon(this); })
+        .each(function (item) {
+          window.PortalUIPrimitives.mountIcon(this);
+          if (item.control.run) this.append(document.createTextNode(window.PortalI18n.t("运行")));
+        })
         .on("click.hatg", (event, item) => {
           event.preventDefault();
           event.stopPropagation();
           if (item.control.busy || item.control.disabled) return;
-          options.onNodeControl?.(item.node, item.control.action, event);
+          options.onNodeControl?.(item.node, item.control.action, event, item.control);
         })
         .on("dblclick.hatg", event => {
           event.preventDefault();
