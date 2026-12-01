@@ -58,8 +58,12 @@ def test_database_only_review_edits_and_delete_reconcile(tmp_path, monkeypatch, 
         state_store.append("reviews", {"review_id": REVIEW, "paper_id": PAPER, "title": "Database title"})
         state_store.merge("reviews", REVIEW, {"title": "Edited"})
         removed = "review_deadbeefabcd"
-        initial_paths, initial_checkpoint = adapter.reconcile_source_changes({}, [{"resource_id": removed}])
-        assert set(initial_paths) == {f"paper-review-db:{identity}" for identity in (REVIEW, removed)}
+        old_record = {**previous[0], "resource_id": removed,
+                      "source": {"path": str(review_dir / (removed + ".md"))}}
+        initial_paths, initial_checkpoint = adapter.reconcile_source_changes({})
+        initial = adapter.scan_changes(initial_paths, [*previous, old_record], {})
+        assert initial.deletes == (removed,)
+        assert initial.upserts[0]["title"] == "Edited"
         assert adapter.reconcile_source_changes(initial_checkpoint) == ([], initial_checkpoint)
         paths, checkpoint = adapter.reconcile_source_changes(state)
         assert paths == [f"paper-review-db:{REVIEW}"]

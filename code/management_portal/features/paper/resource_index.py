@@ -14,6 +14,7 @@ from management_portal.resources.resource_index_adapters import _PathsAdapter, _
 from management_portal.resources.resource_index_records import ChangeSet, RESOURCE_IDENTITY, _path_modified_at, resource_record
 from management_portal.resources.schema import resource_relation
 
+_REVIEW_DB_BASELINE = "paper-review-db:baseline"
 _MANIFEST_FILES = ("manifest.json", "paper.pdf", "analysis.md", "summary.md")
 
 
@@ -277,19 +278,15 @@ class PaperReviewAdapter(_PathsAdapter):
     projection_version = "1"
     incremental_directories = True
 
-    def reconcile_source_changes(self, previous_state, previous_records=()):
+    def reconcile_source_changes(self, previous_state):
         cursor = previous_state.get("review_db_revision")
         revision, ids = state_store.review_projection_changes(cursor, include_existing=cursor is None)
-        if cursor is None:
-            # Legacy snapshots predate the review change journal. Reconcile
-            # old IDs too: a DB override could have disappeared while offline.
-            project = getattr(previous_records, "projected_records", None)
-            rows = project((("resource_id",),)) if project else previous_records
-            ids = sorted(set(ids).union(row["resource_id"] for row in rows))
         changed = set(ids)
         paths = [f"paper-review-db:{identity}" for identity in ids]
         paths.extend(error["path"] for error in previous_state.get("resource_errors", ())
                      if error.get("resource_id") in changed and error.get("path"))
+        if cursor is None:
+            paths.append(_REVIEW_DB_BASELINE)
         return paths, {"review_db_revision": revision}
 
     resource_types = frozenset({"review"})
@@ -437,7 +434,15 @@ class PaperReviewAdapter(_PathsAdapter):
         previous_by_id = {record["resource_id"]: record for record in previous_by_path.values()}
         markdown_paths: set[Path] = set()
         database_rows = {}
-        for raw_path in paths:
+        paths = set(paths)
+        if _REVIEW_DB_BASELINE in paths:
+            # Revisit legacy IDs even when their DB override was deleted before
+            # the change journal existed. A surviving Markdown file wins then.
+            paths.remove(_REVIEW_DB_BASELINE)
+            paths.update(f"paper-review-db:{identity}" for identity in previous_by_id)
+            paths.update(error["path"] for error in _source_state.get("resource_errors", ())
+                         if error.get("path") and error.get("resource_id") in previous_by_id)
+        for raw_path in sorted(paths):
             if raw_path.startswith("paper-review-db:"):
                 identity = raw_path.split(":", 1)[1]
                 if any(error.get("resource_id") == identity and not error.get("path")

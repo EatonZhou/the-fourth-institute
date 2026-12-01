@@ -960,7 +960,7 @@ class AdapterLayer:
         extra_changes = ()
         reconcile = getattr(adapter, "reconcile_source_changes", None)
         if callable(reconcile):
-            extra_changes, checkpoint = reconcile(previous_state, previous_records)
+            extra_changes, checkpoint = reconcile(previous_state)
             tracking.update(checkpoint)
         changed_paths = tuple(sorted(
             set(extra_changes)
