@@ -126,7 +126,7 @@ class NativeOptions:
         options.pop("authorization_scope", None)
         from ..providers.catalog import AGENT_PROVIDERS
         definition = AGENT_PROVIDERS[invocation.request.provider]
-        route = invocation.session.backend_route_id or options.get("provider_profile") or definition.default_route
+        route = invocation.session.backend_route_id or options.get("provider_profile") or definition.unqualified_route()
         # Saved settings are translated here, not re-discovered against a live
         # model catalog. Empty models retain the native Provider's default.
         model, effort = settings.get("model", ""), settings.get("reasoning_effort", "")

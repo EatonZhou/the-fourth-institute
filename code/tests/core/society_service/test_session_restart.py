@@ -124,7 +124,7 @@ def test_prepared_session_replacement_is_atomic_contracts(tmp_path, subtests, is
 def test_account_selection_without_session_saves_only_configuration(monkeypatch, subtests, isolated_portal_case):
     """尚无会话时选择账号仅保存配置且保持幂等"""
     for provider, account, backend, model in [
-    ('codex', 'one', 'codex', None), ('claude', '', 'claude', 'deepseek-v4-pro'),
+    ('codex', 'one', 'codex', None), ('claude', '', 'claude', 'sonnet'),
     ('kimi', '', 'kimi', 'kimi-k2.6'),
 ]:
         with subtests.test(provider=provider, account=account, backend=backend), isolated_portal_case() as case_path:
@@ -142,7 +142,7 @@ def test_account_selection_without_session_saves_only_configuration(monkeypatch,
                 assert result['status'] == 'completed'
                 assert result['configuration_only'] is True
                 assert result['previous_session_retained'] is False
-                expected_account = 'deepseek_primary' if provider == 'claude' and not account else account
+                expected_account = 'claude_one' if provider == 'claude' and not account else account
                 assert result['target'] == {'provider': provider, 'account_id': expected_account}
                 assert record['backend'] == backend
                 assert saved[-1].get('backend_route_id', '') == expected_account
@@ -317,7 +317,7 @@ def test_deferred_restart_is_durable_idempotent_and_cancellable(monkeypatch):
     record, operations, saved = _restart_domain(monkeypatch)
     monkeypatch.setattr(resident_execution_work, "read", lambda *a: {"status": "running", "execution_id": "already-running"})
     monkeypatch.setattr(resident_execution_work, "is_active", lambda *a: True)
-    payload = {"target_provider": "claude", "model": "deepseek-v4-pro", "context_strategy": "preserve", "active_execution_policy": "wait", "idempotency_key": "deferred-once"}
+    payload = {"target_provider": "claude", "model": "sonnet", "context_strategy": "preserve", "active_execution_policy": "wait", "idempotency_key": "deferred-once"}
     receipt = resident_domain.restart_resident_session(record["resident_id"], "alice", payload)
     assert receipt["phase"] == "waiting_current_execution" and not operations
     current = saved[-1]
@@ -340,7 +340,7 @@ def test_deferred_restart_retains_origin_and_runs_only_after_current_turn(monkey
     monkeypatch.setattr(resident_execution_work, "read", lambda *a: {"status": "running", "execution_id": "already-running"})
     monkeypatch.setattr(resident_execution_work, "is_active", lambda *a: True)
     receipt = resident_restart_domain.restart_resident_session(
-        record["resident_id"], "alice", {"target_provider": "claude", "model": "deepseek-v4-pro", "context_strategy": "preserve", "idempotency_key": "finish-first"},
+        record["resident_id"], "alice", {"target_provider": "claude", "model": "sonnet", "context_strategy": "preserve", "idempotency_key": "finish-first"},
         portal_reason=portal_reason,
     )
     assert receipt.get("reason", "") == portal_reason
@@ -372,7 +372,7 @@ def test_deferred_restart_does_not_reopen_a_manually_closed_intake(monkeypatch):
     record, operations, saved = _restart_domain(monkeypatch)
     monkeypatch.setattr(resident_execution_work, "read", lambda *a: {"status": "running", "execution_id": "current"})
     monkeypatch.setattr(resident_execution_work, "is_active", lambda *a: True)
-    receipt = resident_domain.restart_resident_session(record["resident_id"], "alice", {"target_provider": "claude", "model": "deepseek-v4-pro", "context_strategy": "preserve", "idempotency_key": "keep-closed"})
+    receipt = resident_domain.restart_resident_session(record["resident_id"], "alice", {"target_provider": "claude", "model": "sonnet", "context_strategy": "preserve", "idempotency_key": "keep-closed"})
     current = saved[-1]
     assert current["session_restart"]["deferred"]["intake_before"] == "closed"
     monkeypatch.setattr(resident_input_queue_domain, "commit_resident_intake_state", lambda *a, **k: pytest.fail("manual intake must stay closed"))
@@ -431,7 +431,7 @@ def test_restart_rechecks_binding_identity_without_rejecting_metadata_refresh(mo
 
     monkeypatch.setattr(resident_backend, "session_record", session_record)
     result = resident_domain.restart_resident_session(
-        record["resident_id"], "alice", {"target_provider": "claude", "model": "deepseek-v4-pro", "context_strategy": "preserve"},
+        record["resident_id"], "alice", {"target_provider": "claude", "model": "sonnet", "context_strategy": "preserve"},
     )
     assert result["status"] == "completed"
     assert checks and not operations

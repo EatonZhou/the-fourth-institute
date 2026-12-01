@@ -30,11 +30,23 @@ def is_declared(entry: dict[str, Any]) -> bool:
     return not is_native(entry) and not legacy
 
 
+def unqualified_route() -> str:
+    """The route of a request that names none: an enabled subscription login, never a paid API.
+
+    This is the rule `accounts.selection.select` applies to an unqualified request.
+    """
+    from management_portal.execution.accounts.registrations import registrations
+    rows = sorted((row for row in registrations("claude") if row["enabled"] and row["kind"] == NATIVE_KIND),
+                  key=lambda row: row["account_id"])
+    if not rows:
+        raise ValueError("No enabled Claude subscription account is registered; select a Claude account")
+    return rows[0]["route_id"]
+
+
 def profile(profile_id: str, *, allow_disabled: bool = False) -> dict[str, Any]:
     from management_portal.execution.accounts.registrations import registrations
     from management_portal.execution.accounts.hosting import account_home
-    if not profile_id:
-        raise ValueError("Select a registered Claude route or configure deployment.providers.default_routes.claude")
+    profile_id = profile_id or unqualified_route()
     row = next((row for row in registrations("claude") if profile_id in (row["route_id"], row["account_id"])), None)
     if not row:
         raise ValueError(f"Claude route is unavailable: {profile_id}")

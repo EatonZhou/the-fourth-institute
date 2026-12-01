@@ -152,7 +152,7 @@ class ClaudeBackend(NativeSocketBackend):
     def execute(self, invocation, context):
         backend = copy(self)
         backend._route = (invocation.request.runtime_options.get("provider_profile")
-                          or invocation.session.backend_route_id or AGENT_PROVIDERS["claude"].default_route)
+                          or invocation.session.backend_route_id or AGENT_PROVIDERS["claude"].unqualified_route())
         resident = (getattr(invocation.request, "metadata", None) or {}).get("resident_id")
         if resident and invocation.request.operation in {"turn", "compact"}:
             from ...resident.mcp_projection import projected_mcp
@@ -175,7 +175,7 @@ class ClaudeBackend(NativeSocketBackend):
     def interrupt(self, **kwargs):
         backend = copy(self)
         backend._route = (kwargs["backend_route_id"] or kwargs["runtime_options"].get("provider_profile")
-                          or AGENT_PROVIDERS["claude"].default_route)
+                          or AGENT_PROVIDERS["claude"].unqualified_route())
         return super(ClaudeBackend, backend).interrupt(**kwargs)
 
     def client_factory(self):

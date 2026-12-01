@@ -145,7 +145,7 @@ def provider_for(record: Mapping[str, Any]) -> ExecutionProvider:
         try:
             route = (resident_backend.execution_account(record)["backend_route_id"]
                      if record.get("resident_id") else
-                     record.get("backend_route_id") or record.get("provider_profile") or definition.default_route)
+                     record.get("backend_route_id") or record.get("provider_profile") or definition.unqualified_route())
             media = bool(definition.capability_catalog(route).get("capabilities", {}).get("media", False))
         except (ValueError, RuntimeError):
             media = False

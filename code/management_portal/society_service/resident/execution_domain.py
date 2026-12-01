@@ -2030,7 +2030,7 @@ def runtime_settings_validation_key(record: dict[str, Any]) -> tuple[str, str]:
     route = str(
         binding.get("backend_route_id")
         or record.get("backend_route_id")
-        or definition.default_route
+        or definition.unqualified_route()
     )
     return backend, route
 

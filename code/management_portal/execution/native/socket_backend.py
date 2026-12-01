@@ -276,7 +276,7 @@ class NativeSocketBackend:
         options = request.runtime_options
         operation = request.operation
         media_options = self.media_options(invocation)
-        route_id = str(options.get("provider_profile") or session.backend_route_id or AGENT_PROVIDERS[self.provider_id].default_route)
+        route_id = str(options.get("provider_profile") or session.backend_route_id or AGENT_PROVIDERS[self.provider_id].unqualified_route())
         if session.backend_route_id and session.backend_route_id != route_id:
             raise ValueError("Provider route changes require a session migration")
         session_key = str(

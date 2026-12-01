@@ -79,14 +79,15 @@ def test_agent_reference_budget_and_task_skill_limit(tmp_path, monkeypatch):
 
 
 def test_unsupported_claude_image_is_rejected_before_delivery():
-    """claude 不支持的图片引用在投递前被拒绝"""
+    """claude 的 DeepSeek 路由不支持的图片引用在投递前被拒绝，订阅路由接受"""
+    image = {"files": [{"mime_type": "image/png"}]}
     with pytest.raises(ValueError, match="不支持图片"):
         resident_intake_domain._ensure_backend_accepts_context_refs(
-            {"backend": "claude"}, {"files": [{"mime_type": "image/png"}]}
+            {"backend": "claude", "backend_route_id": "deepseek_primary"}, image
         )
-    resident_intake_domain._ensure_backend_accepts_context_refs(
-        {"backend": "claude"}, {"files": [{"mime_type": "text/plain"}]}
-    )
+    for record in ({"backend": "claude"}, {"backend": "claude", "backend_route_id": "deepseek_primary"}):
+        resident_intake_domain._ensure_backend_accepts_context_refs(record, {"files": [{"mime_type": "text/plain"}]})
+    resident_intake_domain._ensure_backend_accepts_context_refs({"backend": "claude"}, image)
 
 
 def test_reference_actor_dedup_and_explicit_failure_projection():

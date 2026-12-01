@@ -34,7 +34,7 @@ def test_message_arrives_before_session_configuration_commit(monkeypatch, tmp_pa
     with pytest.raises(ValueError, match="已开始新的工作"):
         resident_domain.restart_resident_session(
             record["resident_id"], "alice",
-            {"target_provider": "claude", "model": "deepseek-v4-pro", "context_strategy": "preserve"},
+            {"target_provider": "claude", "model": "sonnet", "context_strategy": "preserve"},
         )
     assert job == before
     assert record["backend"] == "codex"

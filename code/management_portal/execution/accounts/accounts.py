@@ -285,7 +285,7 @@ class ExecutionAccounts:
                             LOGGER.warning("Runtime catalog unavailable for %s", account.account_id, exc_info=True)
                             continue
                     row["routes"].append(route)
-                default = self.resident_selection(definition.provider).get("default_account_id") or definition.default_route
+                default = self.resident_selection(definition.provider).get("default_account_id") or getattr(definition, "unqualified_route", lambda: definition.default_route)()
                 row["default_route"] = next((a.route_id for a in accounts if default in (a.account_id, a.route_id)),
                                              accounts[0].route_id if accounts else "")
                 rows.append(row)

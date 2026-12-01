@@ -293,7 +293,7 @@ class ClaudeAccounts:
                                       if row["kind"] == "subscription_login" else ()) for row in self.entries.values())
 
     def resolve(self, route_id, options, *, bound=False):
-        profile = str(options.get("provider_profile") or route_id or AGENT_PROVIDERS[self.provider].default_route)
+        profile = str(options.get("provider_profile") or route_id or AGENT_PROVIDERS[self.provider].unqualified_route())
         if route_id and route_id != profile:
             raise ValueError("Account changes require a session migration")
         try:

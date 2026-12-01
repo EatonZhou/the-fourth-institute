@@ -27,7 +27,7 @@ def test_kimi_runtime_catalog_distinguishes_login_from_unexpected_failures(monke
         "kimi_broken": SimpleNamespace(_request=failed_request),
     }
     monkeypatch.setattr(runtime, "client_for_route", clients.__getitem__)
-    monkeypatch.setattr(account_registrations, "registrations", lambda: [])
+    monkeypatch.setattr(account_registrations, "registrations", lambda *_: [])
 
     class Adapter:
         provider = "kimi"

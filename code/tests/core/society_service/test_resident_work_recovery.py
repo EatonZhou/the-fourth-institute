@@ -333,7 +333,7 @@ def test_restart_records_recovery_choice_and_only_resumes_after_promotion(monkey
     calls = []
     monkeypatch.setattr(recovery, "resume_after_restart", lambda current, state: calls.append(dict(state)))
     monkeypatch.setattr(recovery, "set_recovery_entry", lambda *args, **kwargs: None)
-    payload = {"target_provider": "claude", "model": "deepseek-v4-pro",
+    payload = {"target_provider": "claude", "model": "sonnet",
                "context_strategy": "preserve", "resume_failed_input": enabled}
     reason = "steward_quota_recovery" if automatic else ""
     if enabled:
@@ -362,7 +362,7 @@ def test_configuration_only_restart_preserves_recovery_origin(monkeypatch, autom
     monkeypatch.setattr(recovery, "resume_after_restart", lambda current, state: calls.append(dict(state)))
     with pytest.raises(ValueError, match="不重派失败输入"):
         resident_restart_domain.restart_resident_session(record["resident_id"], "alice", {
-            "target_provider": "claude", "model": "deepseek-v4-pro", "resume_failed_input": True,
+            "target_provider": "claude", "model": "sonnet", "resume_failed_input": True,
         }, portal_reason="steward_quota_recovery" if automatic else "")
     assert not calls and not operations and not _saved
 
@@ -384,7 +384,7 @@ def test_failed_session_initialization_preserves_input_and_original_provider(mon
     monkeypatch.setattr(resident_record_domain, "save_resident_record", fail_save)
     with pytest.raises(RuntimeError, match="configuration commit failed"):
         resident_restart_domain.restart_resident_session(record["resident_id"], "alice", {
-            "target_provider": "claude", "model": "deepseek-v4-pro", "context_strategy": "preserve",
+            "target_provider": "claude", "model": "sonnet", "context_strategy": "preserve",
         })
     assert resident_backend.session_record(record)["provider_session_ref"] == before["provider_session_ref"]
     assert record["backend"] == "codex" and not operations and not _saved

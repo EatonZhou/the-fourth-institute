@@ -7,7 +7,6 @@ import logging
 from collections import UserDict
 from dataclasses import dataclass, field, replace
 from .session_features import session_features_enabled
-from management_common.site.config import read_site_config
 from importlib import import_module
 from typing import Any
 
@@ -33,12 +32,6 @@ CODEX_CONFIGURATION_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["model_provider"],
     "properties": {"model_provider": {"type": "string", "pattern": r"^[A-Za-z0-9_-]{1,80}(?![\s\S])"}},
 }
-
-
-def site_default_route(provider: str) -> str:
-    """The account route a Provider uses when nothing is selected, from `deployment.providers.default_routes`."""
-    routes = read_site_config().get("deployment", {}).get("providers", {}).get("default_routes", {})
-    return str(routes.get(provider) or "").strip()
 
 
 @dataclass(frozen=True)
@@ -300,11 +293,21 @@ class AgentProvider:
     def build_backend(self):
         return self.backend_class()()
 
+    def unqualified_route(self) -> str:
+        """The route a request that names none runs on: the declared default, else the catalog module's own choice."""
+        if self.default_route or not self.catalog_module:
+            return self.default_route
+        choose = getattr(import_module(self.catalog_module), "unqualified_route", None)
+        try:
+            return choose() if callable(choose) else ""
+        except ValueError:  # no account is registered; the route's own lookup explains it
+            return ""
+
     def capability_catalog(self, route: str = "") -> dict[str, Any]:
         """Passive capability facts; native discovery belongs to the catalog owner."""
         if self.catalog_module:
             module = import_module(self.catalog_module)
-            return getattr(module, "catalog_snapshot", module.catalog)(route or self.default_route)
+            return getattr(module, "catalog_snapshot", module.catalog)(route or self.unqualified_route())
         return self.catalog(route)
 
     def catalog(self, route: str = "") -> dict[str, Any]:
@@ -312,7 +315,7 @@ class AgentProvider:
             from ..accounts import adapters as account_adapters
             adapter = getattr(account_adapters, self.account_adapter)()
             return adapter.catalog(adapter.resolve(route, {}))
-        return import_module(self.catalog_module).catalog(route or self.default_route)
+        return import_module(self.catalog_module).catalog(route or self.unqualified_route())
 
     def routes(self) -> list[dict[str, Any]]:
         return import_module(self.catalog_module).routes() if self.catalog_module else []
@@ -347,8 +350,6 @@ class ProviderCatalog(UserDict):
         definition = self.data[name]
         if self.original.get(name) is definition and not session_features_enabled(name):
             definition = self.previous[name]
-        if name == "claude" and not definition.default_route:
-            return replace(definition, default_route=site_default_route(name))
         return definition
 
 

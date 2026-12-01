@@ -420,7 +420,7 @@ def handle_resident_native_command(
     options_adapter = definition.runtime_adapter()
     permission_labels = options_adapter.permission_labels
     permission_preset = str(current.get("permission_preset") or options_adapter.default_permission_preset)
-    provider_profile = str(record.get("backend_route_id") or record.get("provider_profile") or definition.default_route)
+    provider_profile = str(record.get("backend_route_id") or record.get("provider_profile") or definition.unqualified_route())
     current_model = str(current.get("model") or default_model)
     if command == "compact":
         if not session_id:

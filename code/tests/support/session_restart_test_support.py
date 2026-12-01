@@ -44,7 +44,7 @@ def _bind(
 class ExecutionStub(SimpleNamespace):
     def resolve_account(self, provider, route="", **kwargs):
         definition = AGENT_PROVIDERS[provider]
-        route = route or definition.default_route or ("zero" if provider == "codex" else "")
+        route = route or definition.unqualified_route() or ("zero" if provider == "codex" else "")
         return {"account_id": route, "backend_route_id": route,
                 "capacity_key": f"codex:{route}" if provider == "codex" else f"account:{provider}:{route}",
                 "quota_protection_enabled": provider == "codex"}

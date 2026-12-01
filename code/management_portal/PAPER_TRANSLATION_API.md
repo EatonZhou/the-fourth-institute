@@ -101,8 +101,7 @@ service. In the selected instance's `site.json`, set
 that offers `deepseek-v4-flash`. The registry owns credentials. The admitted
 translation descriptor retains the API ID for execution, recovery and private
 cache identity. An absent or unavailable registration returns HTTP 503 for
-translations requiring it. Claude's optional default is configured separately
-under `deployment.providers.default_routes.claude` with a registered Claude route ID. The ordinary Kimi API
+translations requiring it. The ordinary Kimi API
 option below is separate from the cancelled subscription experiment.
 
 Google endpoint and response-segment semantics follow Translate for Zotero

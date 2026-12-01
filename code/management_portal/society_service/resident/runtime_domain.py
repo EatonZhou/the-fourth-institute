@@ -500,7 +500,7 @@ def validate_backend_runtime_updates(
             raise ValueError("该 Resident ExecutionProvider 不支持运行设置")
         return {}
     binding = resident_backend.session_record(record) if record.get("resident_id") else {}
-    route = str(binding.get("backend_route_id") or record.get("backend_route_id") or definition.default_route)
+    route = str(binding.get("backend_route_id") or record.get("backend_route_id") or definition.unqualified_route())
     return {**definition.runtime_adapter().validate_updates(definition, route, current, updates), **capability_updates}
 
 
