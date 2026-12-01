@@ -7,7 +7,7 @@ const code = path.resolve(__dirname, '../../..'), portal = path.join(code, 'mana
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const { readHomeUnreadPrerequisites: read } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_home_unread_prerequisites.js"));
 const python = text => execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', text], { cwd: code, encoding: 'utf8' });
-const html = python('from management_portal import script_groups; print(script_groups.expand_document(open("management_portal/web/templates/index.html").read()))');
+const html = python('from management_portal.web import script_groups; print(script_groups.expand_document(open("management_portal/web/templates/index.html").read()))');
 const routes = python('from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())');
 const residentId = 'resident_111111111111', lineageId = 'lineage_222222222222', actor = 'fixture';
 const inputId = 'msg_current_input', finalId = 'msg_current_final';
@@ -37,14 +37,14 @@ const markers = JSON.parse(python('import json; from management_portal.web.views
       if (url.pathname === '/api/events') return route.fulfill({ contentType: 'text/event-stream', body: '' });
       let result = {};
       if (url.pathname === '/api/me') result = { username: actor };
-      if (url.pathname === '/api/agent-status') result = { ready: true, accounts: [] };
-      if (url.pathname === '/api/agent-status/active-agents') result = { ready: true, running: activity === 'running' ? 1 : 0, queued: 0,
+      if (['GetAgentStatusSummary', 'RefreshAgentStatusSummary'].includes(body?.instruction)) result = { ready: true, accounts: [] };
+      if (body?.instruction === 'GetActiveAgentOverview') result = { ready: true, running: activity === 'running' ? 1 : 0, queued: 0,
         running_runs: activity === 'running' ? [resident] : [], queued_runs: [] };
-      if (url.pathname === '/api/agent-conversations') result = { ready: true, entries: [{ ...resident, key: 'resident:' + residentId,
+      if (body?.instruction === 'GetConversationIndexPage') result = { ready: true, entries: [{ ...resident, key: 'resident:' + residentId,
         section: 'conversation', unread: true, read_revision: revision, completion_signature: signature, status: 'idle', cursor: revision }],
         read_revision: revision, content_signature: 'fixture-index-' + revision };
       if (url.pathname === '/api/instructions/execute') {
-        if (!/^(Get|List|Search|Read)/.test(body.instruction)) errors.push('Unexpected fixture instruction ' + body.instruction);
+        if (!/^(Get|List|Search|Read)/.test(body.instruction) && body.instruction !== 'RefreshAgentStatusSummary') errors.push('Unexpected fixture instruction ' + body.instruction);
         if (body.instruction === 'ListResidentStates') result = { states: [{ resident_id: residentId, cursor: revision,
           state: { status: 'idle', work_state: 'idle', working: false, queued: false, queued_count: 0, active_message_id: '', intake_state: 'open' },
           viewer_state: { unread: true, read_revision: revision } }] };

@@ -19,8 +19,13 @@ function fixture() {
       removeItem: key => storage.delete(key)},
     PortalI18n: {t: String},
     PortalUIPrimitives: {randomUUID: () => 'key1'},
-    PortalAPI: {get: async () => {f.calls++; return f.response();}},
     PortalInstructionClient: {execute: async (name, args) => {
+      if (name === 'GetResidentRestartOptions') {
+        assert.equal(args.resident_id, 'r1');
+        f.calls++;
+        return f.response();
+      }
+      assert.equal(name, 'RestartSession');
       f.mutations.push({name, args}); throw Object.assign(new Error('network'), {status: 0});
     }},
     addEventListener(name, fn) {if (!events.has(name)) events.set(name, new Set()); events.get(name).add(fn);},
@@ -82,7 +87,7 @@ test('401/403/404 stop polling; an explicit successful refresh permits subsequen
 test('ambiguous submission persists its original key and only reconciles after reopening', async () => {
   const f = fixture(); f.response = async () => ({restart: null});
   const stop = f.service.observeSessionRestart('r1', () => {}); await flush();
-  await assert.rejects(f.service.restartSession({resident_id: 'r1', operation: 'switch_account',
+  await assert.rejects(f.service.restartSession({resident_id: 'r1',
     idempotency_key: 'key1', target_provider: 'codex', target_account: 'two'}));
   await flush(); stop(); const calls = f.calls; await f.tick(); assert.equal(f.calls, calls);
   assert.equal(JSON.parse(f.storage.get('portal:pending-session-restart:r1')).payload.idempotency_key, 'key1');

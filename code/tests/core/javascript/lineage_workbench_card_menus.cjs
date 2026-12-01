@@ -25,8 +25,9 @@ function sidebar(deleted) {
 test('Lineage card menus follow the server permissions and delete a Lineage after confirmation', async t => {
   const deleted = new Set();
   const page = startWorkbenchPage({
-    answers: { '/api/me': { username: 'fixture' }, '/api/agent-workbench/residents': () => sidebar(deleted) },
+    answers: { '/api/me': { username: 'fixture' } },
     instructions: {
+      GetResidentSidebar: () => sidebar(deleted),
       GetLineage: args => ({ lineage: { lineage_id: args.lineage_id, title: 'Lineage A', revision: 3, nodes: [{ id: A }] } }),
       DeleteLineage: args => { deleted.add(args.lineage_id); return { lineage_id: args.lineage_id }; },
     },

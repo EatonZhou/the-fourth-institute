@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const { RESIDENT_MENU_SCRIPTS } = require('./resident_menu_scripts.cjs');
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 const { HATG_PANEL_STYLES } = require('./hatg_panel_styles.cjs');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
 const root = path.resolve(__dirname, '../../../management_portal/static');
@@ -25,10 +26,10 @@ const evidence = process.env.FUNCTION_BLOCK_MENU_EVIDENCE;
       await page.addStyleTag({ path: fixtureStaticPath(name + '.css') });
     }
     for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives',
-      'portal_overlay', 'portal_ui', 'portal_detail_surface', 'lineage_element_fields', ...RESIDENT_MENU_SCRIPTS,
-      'hatg_graph_model', 'hatg_family_blocks', 'hatg_function_block_menu']) {
+      'portal_overlay', 'portal_ui', 'portal_detail_surface', 'lineage_element_fields', ...RESIDENT_MENU_SCRIPTS]) {
       await page.addScriptTag({ path: fixtureStaticPath(name + '.js') });
     }
+    await loadHatgModules(page, ['hatg_graph_model', 'hatg_family_blocks', 'hatg_function_block_menu']);
     await page.evaluate(() => {
       PortalI18n.apply('zh-CN');
       window.calls = [];

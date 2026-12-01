@@ -1,6 +1,10 @@
 """
 :module: resource.index-search
 """
+from starlette.testclient import TestClient
+from playwright.sync_api import sync_playwright
+from management_portal.web.frontend_assets import catalog
+
 import pytest
 import subprocess
 _REAL_POPEN = subprocess.Popen
@@ -16,7 +20,6 @@ def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_
     from starlette.applications import Starlette
     from starlette.routing import Route
     from starlette.responses import HTMLResponse
-    from starlette.testclient import TestClient
     from management_portal.web import asgi, web_accounts, http_auth, web_resources; from management_portal.features.paper import store as paper_store, resources as paper_resources; from management_portal.web.views import resident_workspace_adapter
     monkeypatch.setattr(resident_workspace_adapter, 'PORTAL_ROOT', tmp_path)
     from management_portal.web.portal_ui_state import get_portal_ui_state_store
@@ -25,7 +28,6 @@ def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_
     from management_portal.features.paper.reader_service import production_service
     from management_portal.resources.directory.registrations import register_owned
     from tests.support.session_router_trust_boundary_test_support import _configure_portal_session
-    from playwright.sync_api import sync_playwright
     bind_paper(owners, monkeypatch)
     from tests.support.reader_ai_execution_support import install_execution_support
     support=install_execution_support(owners,monkeypatch,tmp_path,response_text='Synthetic Reader answer.')
@@ -87,14 +89,14 @@ def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_
             names=['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js','portal_api.js','portal_instruction_client.js','portal_resident_service.js','resident_protocol.js','resident_projection.js','portal_resident_runtime_controller.js',*json.loads(script_list)]
             from management_portal.resources.portal import portal_route_script
             page.add_script_tag(content=portal_route_script().decode())
-            for name in dict.fromkeys(names):page.add_script_tag(content=(repo/'management_portal/static'/name).read_text())
+            for name in dict.fromkeys(names):page.add_script_tag(content=catalog().static('/static/'+name).read_text())
             if os.environ.get('PAPER_RESEARCH_VISUAL_ONLY'):
                 import re
                 for css in re.findall(r'href="(/static/[^"?]+\.css)"', (repo/'management_portal/features/paper/templates/paper.html').read_text()):
-                    page.add_style_tag(content=(repo/'management_portal'/css.removeprefix('/')).read_text())
+                    page.add_style_tag(content=catalog().static(css).read_text())
                 page.evaluate('window.__PORTAL_LANGUAGE__="zh-CN"')
                 for name in ['portal_translations.js','portal_i18n.js','portal_button_tooltips.js']:
-                    page.add_script_tag(content=(repo/'management_portal/static'/name).read_text())
+                    page.add_script_tag(content=catalog().static('/static/'+name).read_text())
             page.add_script_tag(content=(repo/'management_portal/features/paper/static/paper_research_controls.js').read_text())
             page.add_script_tag(content=(repo/'management_portal/features/paper/static/paper_chat.js').read_text())
             page.evaluate("""actor=>{

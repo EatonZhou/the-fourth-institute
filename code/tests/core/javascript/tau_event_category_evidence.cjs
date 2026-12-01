@@ -1,11 +1,11 @@
 'use strict';
+const {openNativeModulePage} = require('./tau_native_module_page.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const portal = path.resolve(__dirname, '../../../management_portal');
 const {chromium} = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const {readEventCategorySelection} = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_event_category_evidence.js"));
-const {HATG_PROGRAM_INSPECTOR_SCRIPTS} = require('./hatg_program_inspector_scripts.cjs');
 const {HATG_PANEL_STYLES} = require('./hatg_panel_styles.cjs');
 const L = 'lineage_111111111111', E = 'event_source_222222222222';
 const report = {scope:'Native HATG template, program/primitive Inspector, manifest, i18n and CSS; local graph/header/runtime dependencies. No business requests.', formal_acceptance:false};
@@ -16,15 +16,20 @@ const report = {scope:'Native HATG template, program/primitive Inspector, manife
     const page = await browser.newPage({viewport:{width:1280,height:1000}});
     const errors=[], requests=[];
     page.on('pageerror', e=>errors.push(e.message));
-    page.on('request', r=>requests.push(r.url()));
-    await page.setContent('<!doctype html><section id="panel" class="portalHatgPanelComponent" role="region">'+fs.readFileSync(path.resolve(__dirname, "../../../management_portal/web/templates/hatg-panel.html"),'utf8')+'</section>');
+
+    await openNativeModulePage(page,'<!doctype html><section id="panel" class="portalHatgPanelComponent" role="region">'+fs.readFileSync(path.resolve(__dirname, "../../../management_portal/web/templates/hatg-panel.html"),'utf8')+'</section>');
     for (const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES])
       await page.addStyleTag({content:fs.readFileSync(fixtureStaticPath(n+'.css'),'utf8')});
     await page.addStyleTag({content:'html,body{margin:0;height:100%}#panel{height:100vh}#agentLineageShell{height:100%;display:block}#hatgPane{height:100%;display:flex;flex-direction:column}'});
     await page.evaluate(()=>{window.__PORTAL_LANGUAGE__='en';});
-    for (const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','lineage_program','lineage_element_fields','lineage_primitive_inspector',...HATG_PROGRAM_INSPECTOR_SCRIPTS])
+    for (const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives'])
       await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(n+'.js'),'utf8')});
     const definitions=JSON.parse(fs.readFileSync(path.join(portal,'static/lineage_primitive_definitions.json'),'utf8'));
+    await page.evaluate(async () => {
+      window.PortalLineageProgram = (await import('/static/lineage_program.mjs')).default;
+      window.PortalHatgProgramInspector = (await import('/static/hatg_program_inspector.js')).PortalHatgProgramInspector;
+    });
+    page.on('request', r=>requests.push(r.url()));
     await page.evaluate(async ({L,E,definitions})=>{
       // Only the definitions transport is replaced; use the actual native JSON.
       window.PortalAPI={get:async()=>definitions};

@@ -1,12 +1,12 @@
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const fs = require('node:fs');
+const { vmScript } = require('./hatg_module_vm.cjs');
 const path = require('node:path');
 const vm = require('node:vm');
 const context = vm.createContext({ window: { PortalGraphGeometry: {}, PortalI18n: { t: text => text } } });
 for (const name of ['lineage_graph_layout.js', 'lineage_graph.js']) {
-  vm.runInContext(fs.readFileSync(fixtureStaticPath(name), 'utf8'), context);
+  vm.runInContext(vmScript(name), context);
 }
 const layout = context.window.PortalHatgGraph.computeBranchAwareLayout;
 const nodes = Array.from({ length: 12 }, (_, index) => ({ id: String(index), x: index * 12, y: index * 8 }));

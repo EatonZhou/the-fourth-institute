@@ -9,12 +9,17 @@ const account={account_id:'codex',provider:'codex',kind:'subscription_login',cre
 let canWrite=true,fail=false,held,persisted=false;const calls=[];
 const context=vm.createContext({document,URL,AbortController,console,
  window:{PortalI18n:{t:x=>x,html:tag,text:tag,markup:x=>x},PortalUI:{errorMessage:(_,e)=>e.message},
- PortalInstructionClient:{execute:async(name,args)=>{calls.push({name,args});if(name==='ListProviderAccounts')return {accounts:[{...account,max_concurrency:7,allow_credits:persisted}]};if(fail)throw Error('save denied');if ('allow_credits' in args) persisted=args.allow_credits;return {settings:{...account,...args,allow_credits:persisted}};}}},
+ PortalInstructionClient:{execute:async(name,args)=>{calls.push({name,args});
+   if(name==='GetAccountResidentOverview'){
+     assert.equal(args.account_id,'codex');
+     assert.equal(args.account_scope,'execution');
+     return new Promise(resolve=>{held=resolve;});
+   }
+   if(name==='ListProviderAccounts')return {accounts:[{...account,max_concurrency:7,allow_credits:persisted}]};if(fail)throw Error('save denied');if ('allow_credits' in args) persisted=args.allow_credits;return {settings:{...account,...args,allow_credits:persisted}};}}},
  PortalUIPrimitives:{randomUUID:()=> 'credits-fixture'},esc:x=>String(x??''),formatDateTime:()=>'',
  currentCanSetScheduler:()=>canWrite,currentAgentStatusData:()=>({accounts:[account]}),
  accountIntervalEdits:new Map(),accountThresholdEdits:new Map(),accountConcurrencyEdits:new Map(),accountIntakePending:new Map(),
  syncAccountDetailsButtons:()=>{},loadAgentStatus:()=>{},changeAccountResidentsIntake:()=>{},
- homeApi:{get:()=>new Promise(resolve=>{held=resolve;})},
  accountDetails:{accountId:'codex',requestVersion:0,panel:document.querySelector('#panel'),snapshot:{total:3,open_resident_ids:['r'],closed_resident_ids:['c']},popover:{isOpen:()=>true,reposition(){},close(){}}}});
 let statements=homeStatements();
 if(process.env.HOME_ACCOUNTS_SOURCE){const text=fs.readFileSync(process.env.HOME_ACCOUNTS_SOURCE,'utf8');const ast=babelParse(text,'home_accounts.js');

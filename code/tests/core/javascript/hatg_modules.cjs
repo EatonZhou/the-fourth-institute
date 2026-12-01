@@ -23,6 +23,19 @@ function hatgSources() {
   return Object.fromEntries(['hatg_panel.js', ...hatgModuleFiles()].map(file => [file, readHatgModule(file)]));
 }
 
+function runtimeBody(source) {
+  const { babelParse, traverse } = require('./babel_parse.cjs');
+  let body;
+  traverse(babelParse(source, 'hatg_panel.js'), { FunctionDeclaration(path) {
+    if (path.node.id.name === 'createHatgRuntime') {
+      body = path.parent;
+      path.stop();
+    }
+  } });
+  if (!body) throw new Error('Missing HATG runtime factory');
+  return body;
+}
+
 // The declaration of a named function in the runtime or in the module script
 // that owns it.
 function findHatgFunction(sources, name) {
@@ -31,7 +44,7 @@ function findHatgFunction(sources, name) {
     const ast = babelParse(text, file);
     let node = null;
     if (file === 'hatg_panel.js') {
-      const runtime = ast.program.body[0].expression.callee.body.body
+      const runtime = runtimeBody(text).body
         .find(item => item.type === 'FunctionDeclaration' && item.id.name === 'createHatgRuntime');
       node = runtime.body.body.find(item => item.type === 'FunctionDeclaration' && item.id.name === name) || null;
     } else {
@@ -71,7 +84,7 @@ function startHatgRuntime(context, sources = hatgSources(), runtimeNames = []) {
   const { babelParse } = require('./babel_parse.cjs');
   let runtimeSource = sources['hatg_panel.js'];
   if (runtimeNames.length) {
-    const runtime = babelParse(runtimeSource, 'hatg_panel.js').program.body[0].expression.callee.body.body
+    const runtime = runtimeBody(runtimeSource).body
       .find(node => node.type === 'FunctionDeclaration' && node.id.name === 'createHatgRuntime');
     const declared = new Set(runtime.body.body.flatMap(node => (
       node.type === 'FunctionDeclaration' ? [node.id.name]
@@ -99,7 +112,7 @@ function startHatgRuntime(context, sources = hatgSources(), runtimeNames = []) {
       return exports;
     } });
   }
-  const outer = babelParse(runtimeSource, 'hatg_panel.js').program.body[0].expression.callee.body;
+  const outer = runtimeBody(runtimeSource);
   vm.runInContext(runtimeSource.slice(0, outer.end - 1) + '\nwindow.__createHatgRuntime = createHatgRuntime;\n'
     + runtimeSource.slice(outer.end - 1), context, { filename: 'hatg_panel.js' });
   const runtime = context.__createHatgRuntime();

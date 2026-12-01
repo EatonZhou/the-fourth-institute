@@ -10,10 +10,11 @@ const A = 'resident_aaaaaaaaaaaa', B = 'resident_bbbbbbbbbbbb', LINEAGE = 'linea
 test('recent Residents appear newest first and dismiss one at a time', async t => {
   const page = startWorkbenchPage({ answers: {
     '/api/me': { username: 'fixture' },
-    '/api/agent-workbench/residents': { ready: true, principal_hierarchy: { projects: [], user_residents: [] },
+  }, instructions: {
+    GetResidentSidebar: () => ({ ready: true, principal_hierarchy: { projects: [], user_residents: [] },
       lineages: [{ lineage_id: LINEAGE, title: 'Lineage C', leader_resident_id: A }],
-      residents: [{ resident_id: A, title: 'Lineage C', lineage_id: LINEAGE }, { resident_id: B, title: 'Beta', lineage_id: LINEAGE }] },
-  }, instructions: { GetResident: ({ resident_id }) => ({
+      residents: [{ resident_id: A, title: 'Lineage C', lineage_id: LINEAGE }, { resident_id: B, title: 'Beta', lineage_id: LINEAGE }] }),
+    GetResident: ({ resident_id }) => ({
     resident: { resident_id, title: resident_id === A ? 'Alpha' : 'Beta', lineage_id: LINEAGE },
   }) } });
   t.after(page.close);

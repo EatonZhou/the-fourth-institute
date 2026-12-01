@@ -1,3 +1,4 @@
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
@@ -5,7 +6,6 @@ const assert=require('node:assert/strict'),path=require('node:path');
 const repo=path.resolve(__dirname,'../../..');
 const playwright=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const browserName=process.argv.includes('--webkit')?'webkit':'chromium';
-const {LINEAGE_GRAPH_SCRIPTS}=require('./lineage_graph_scripts.cjs');
 const {HATG_PANEL_STYLES}=require('./hatg_panel_styles.cjs');
 (async()=>{
  const browser=await playwright[browserName].launch({headless:true});
@@ -15,7 +15,8 @@ const {HATG_PANEL_STYLES}=require('./hatg_panel_styles.cjs');
   page.on('pageerror',e=>errors.push(e.message));
   await page.setContent('<html data-portal-theme="auto"><body><button id="plus">+</button><div class="portalHatgPanelComponent"><div class="hatgPane" style="width:900px;height:700px"><div id="canvas" class="hatgCanvas" style="width:900px;height:700px;flex:none"><div id="world" class="hatgWorld"><svg class="hatgEdges" viewBox="0 0 100 100" preserveAspectRatio="none"><g id="edges"></g><g id="effects"></g></svg><div id="labels" class="hatgEdgeLabels"></div><div id="nodes" class="hatgNodes"></div></div></div></div></div></body></html>');
   for(const name of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES])await page.addStyleTag({path:fixtureStaticPath(name+'.css')});
-  for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','projection_libraries/portal-graph/1.0.0/geometry','vendor/d3/d3.v7.9.0.min',...LINEAGE_GRAPH_SCRIPTS])await page.addScriptTag({path:name==='lineage_graph_camera'&&process.env.HATG_CAMERA_SOURCE?process.env.HATG_CAMERA_SOURCE:fixtureStaticPath(name+'.js')});
+  for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives']) await page.addScriptTag({path: fixtureStaticPath(name + '.js')});
+    await loadHatgModules(page, ['lineage_graph'], {'lineage_graph_camera.js':process.env.HATG_CAMERA_SOURCE});
   await page.evaluate(()=>{
    window.model={nodes:[{id:'a',kind:'agent',x:50,y:50,title:'测试节点',status:'running'},{id:'b',kind:'agent',x:65,y:55,title:'目标',status:'idle'}],edges:[{id:'wire',source:'a',target:'b',type:'watch',label:'Watch'}]};
    window.clicks=[];

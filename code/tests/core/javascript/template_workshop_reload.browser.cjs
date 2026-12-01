@@ -13,7 +13,7 @@ const {chromium}=require(path.resolve(__dirname,"../../../management_portal/feat
           window.PortalIdentity={username:()=>query.get('account')||'sample_admin',peek:()=>({}),userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};
           window.PortalAPI={get:url=>fetch(url).then(r=>r.json())};
           window.PortalNav={personalAssistantTarget:async()=>null,loadChatWorkspace:async()=>{}};
-          window.execute=async(instruction,args={},options={})=>{
+          window.execute=async(instruction,args={},options={})=>{if(instruction==='GetLineageDirectory')return fetch('/lineage/api/lineages').then(response=>response.json());
             const data=await(await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();
             if(data.error)throw Object.assign(new Error(data.error.message),data.error);return data.result;
           };
@@ -41,17 +41,17 @@ const {chromium}=require(path.resolve(__dirname,"../../../management_portal/feat
     const boot=async()=>{await page.waitForFunction(()=>window.bootDone||window.bootError);assert.equal(await page.evaluate(()=>window.bootError),undefined);};
     const state=()=>page.evaluate(()=>({layout:cards.getLayout(),hidden:cards.getState().hidden,
       panels:cards.getPanelsByType('workshop').map(panel=>({id:panel.id,target:panel.target()}))}));
-    const reload=async()=>{await page.reload();await boot();assert.deepEqual(errors,[]);};
-    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await boot();
+    const reload=async()=>{await page.reload();await page.evaluate(() => window.workshopFixtureReady);await boot();assert.deepEqual(errors,[]);};
+    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);await boot();
     assert.equal(await page.evaluate(()=>cards.isPanelVisible('workshop')),false,'first entry is hidden');
     await page.locator('[data-workbench-restore-panel="workshop"]').click();await page.evaluate(()=>cards.getPanel('workshop').ready);
     const blank=await state();await reload();assert.deepEqual(await state(),blank,'full reload preserves an explicitly opened blank workshop');
     const current=page.locator('[data-portal-workbench-panel="workshop"]');
     assert.equal(await current.locator('.hatgNode').count(),0);
     assert.equal(await current.locator('[data-workshop-save]').isEnabled(),false);
-    await current.locator('[data-template-id="workshop_loop"]').click();
+    await current.locator('[data-template-id="workshop_blackboard"]').click();
     await current.locator('[data-meta="title"]').fill('Saved reload target');await current.locator('[data-workshop-save]').click();
-    await page.waitForFunction(()=>cards.getPanel('workshop').target().template_id);
+    await page.waitForFunction(()=>cards.getPanel('workshop').target().template_id).catch(async error=>{throw new Error(await current.innerText(),{cause:error});});
     const saved=await state(),savedId=saved.panels[0].target.template_id;
     await reload();assert.deepEqual(await state(),saved);assert.equal(await current.locator('[data-meta="title"]').inputValue(),'Saved reload target');
     await current.locator('[data-meta="title"]').fill('Unsaved reload draft');
@@ -103,7 +103,7 @@ const {chromium}=require(path.resolve(__dirname,"../../../management_portal/feat
       assert.equal(await page.evaluate(()=>cards.getPanelsByType('workshop').length),1);
       assert.equal(await page.evaluate(()=>cards.isPanelVisible('workshop')),false,'other account/workbench starts separately');
     }
-    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await boot();assert.deepEqual(await state(),hidden,'original scope remains intact');
+    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);await boot();assert.deepEqual(await state(),hidden,'original scope remains intact');
     await page.evaluate(()=>cards.showPanel('workshop'));await page.evaluate(()=>cards.getPanel('workshop').ready);
     assert.equal(await current.locator('[data-meta="title"]').inputValue(),'Saved reload target');
     assert.deepEqual(errors,[]);

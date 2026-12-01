@@ -36,6 +36,9 @@ export const LineageTemplateWorkshopDraft = (() => {
     const result = Object.fromEntries(['kind', 'title', 'description', 'parameters', 'body'].map(key => [key, clone(template[key] ?? (key === 'parameters' ? [] : ''))]));
     result.category = template.kind === 'structure' ? 'structure' : template.category || 'apply';
     result.targets = targets(template);
+    if (result.kind === 'structure' && Array.isArray(result.body.match) && !result.body.match.length) {
+      delete result.body.match;
+    }
     return result;
   }
   function append(body, incoming, position) {

@@ -1,9 +1,9 @@
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
-const {LINEAGE_GRAPH_SCRIPTS} = require('./lineage_graph_scripts.cjs');
 const {HATG_PANEL_STYLES} = require('./hatg_panel_styles.cjs');
 const root = path.resolve(__dirname, '../../../management_portal/static');
 // The arrange cell size is the production layout module's, measured on the actual renderer.
@@ -19,7 +19,8 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     });
     await page.goto('http://measured-layout.fixture.invalid');
     for (const name of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks']) await page.addStyleTag({url:'/static/'+name+'.css'});
-    for (const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','projection_libraries/portal-graph/1.0.0/geometry','vendor/d3/d3.v7.9.0.min',...LINEAGE_GRAPH_SCRIPTS,'hatg_layout']) await page.addScriptTag({url:'/static/'+name+'.js'});
+    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives']) await page.addScriptTag({url:'/static/'+name+'.js'});
+    await loadHatgModules(page, ['lineage_graph', 'hatg_layout']);
     await page.evaluate(() => {
       window.graph = PortalHatgGraph.createGraph({root:'#hatgCanvas',world:'#world',edgeLayer:'#edges',effectLayer:'#effects',labelLayer:'#labels',nodeLayer:'#nodes',scaleExtent:[.05,3.2],
         nodeContent: node => `<strong class="nodeTitle">${PortalUIPrimitives.escapeHtml(node.title)}</strong><small>${node.id} — runtime idle</small><small>Context: current input</small><small>Output port: completed</small><small>Input port: event</small>`});

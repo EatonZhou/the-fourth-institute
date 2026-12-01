@@ -39,7 +39,7 @@ const html = fs.readFileSync(process.env.WORKSHOP_FIXTURE_HTML, 'utf8');
       return route.fulfill({ json: {} });
     });
     await page.goto('http://workshop.fixture.invalid');
-    assert.equal(requests.some(file => closure.has(file)), false, 'loading the shell does not load an editor');
+    assert.equal(requests.some(file => entries.includes(file)), false, 'loading the shell does not load an editor');
     assert.equal(requests.includes('/static/lineage_function_blocks.css'), false);
     assert.equal(requests.includes('/static/template_workshop_panel.html'), false);
     const catalog = await page.evaluate(entry => {

@@ -10,7 +10,7 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
   const errors=[];
   page.on('pageerror', error => errors.push(error.message));
   try {
-    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);
+    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);
     assert.deepEqual(errors,[], 'page scripts must load before mounting');
     await page.evaluate(async lineageId => {
       window.sourceLineageId=lineageId;
@@ -31,12 +31,12 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
         return data.result;
       };
       await PortalHatgLoader.load();
-      window.parameterRecipe=(await execute('CreateTemplate',{template:{kind:'structure',title:'Parameterized loop',parameters:[{name:'rounds',type:'integer',default:4}],body:{roles:[],components:[{key:'rounds_loop',kind:'loop',config:{max_rounds:'{{param.rounds}}'}}],wires:[]}}})).template.template_id;
+      window.parameterRecipe=(await execute('CreateTemplate',{template:{kind:'structure',title:'Parameterized timer',parameters:[{name:'rounds',type:'integer',default:4}],body:{roles:[],components:[{key:'rounds_loop',kind:'event_source',title:'Round {{param.rounds}}',config:{event_type:'manual.triggered'}}],wires:[]}}})).template.template_id;
       const createPanel=PortalWorkbench.createPanel;
       window.PortalWorkbench=Object.freeze({...PortalWorkbench,createPanel(type,options){window.chatOptions=options;return createPanel(type,options);}});
       window.workshop=LineageTemplateWorkshop.mount({root:document.querySelector('#templateWorkshop'),lineageId,execute});
       await workshop.load();
-      window.chat=LineageTemplateWorkshopChat.mount({root:document.querySelector('#templateWorkshop'),workshop,execute});
+      window.chat=LineageTemplateWorkshopChat.mount({root:document.querySelector('#templateWorkshop'),workshop,execute,listLineages:()=>fetch('/lineage/api/lineages').then(r=>r.json())});
       await chat.load();
     }, process.env.WORKSHOP_TEST_LINEAGE);
     assert.equal(await page.locator('#workshopError').isVisible(),false);
@@ -69,8 +69,8 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     assert.ok(await library.locator('[data-toolbox-group="errands"] .templateTile').count()>0);
     assert.ok(await library.locator('[data-toolbox-group="organizations"] .templateTile').count()>0);
     assert.equal(await page.locator('[data-template-id]').filter({hasText:'工坊助手'}).count(),0);
-    await page.locator('[data-template-id="workshop_loop"]').click();
-    assert.equal(await page.evaluate(()=>workshop.template().body.components.filter(row=>row.kind==='loop').length),1);
+    await page.locator('[data-template-id="workshop_blackboard"]').click();
+    assert.equal(await page.evaluate(()=>workshop.template().body.components.filter(row=>row.kind==='blackboard').length),1);
     await page.keyboard.press('Escape');
     await page.locator('.templateGraphCanvas').click({position:{x:40,y:80}});
     await page.locator('[data-template-id="workshop_seed"]').dragTo(page.locator('.templateGraphCanvas'),{targetPosition:{x:700,y:600}});
@@ -156,7 +156,7 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     await page.evaluate(async()=>{
       chat.destroy();workshop.destroy();
       const prompt=(await execute('CreateTemplate',{template:{kind:'prompt',title:'Prompt recipe',body:{message:'Original'}}})).template;
-      window.workshop=LineageTemplateWorkshop.mount({root:document.querySelector('#templateWorkshop'),lineageId:prompt.lineage_id||' ',templateId:prompt.template_id,execute});
+      window.workshop=LineageTemplateWorkshop.mount({root:document.querySelector('#templateWorkshop'),lineageId:prompt.lineage_id||' ',templateId:prompt.template_id,execute,listLineages:()=>fetch('/lineage/api/lineages').then(r=>r.json())});
       await workshop.load();
       await workshop.acceptDraft({...prompt,title:'Prompt draft',body:{message:'From assistant'}});
     });
@@ -172,7 +172,7 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
         // reference independent roles, exercised by family_roles.browser.cjs.
         if(kind==='familize')delete payload.body.role_templates;
         const source=(await execute('CreateTemplate',{template:{...payload,title:'Module '+kind}})).template;
-        window.workshop=LineageTemplateWorkshop.mount({root:document.querySelector('#templateWorkshop'),lineageId:'',templateId:source.template_id,execute});
+        window.workshop=LineageTemplateWorkshop.mount({root:document.querySelector('#templateWorkshop'),lineageId:'',templateId:source.template_id,execute,listLineages:()=>fetch('/lineage/api/lineages').then(r=>r.json())});
         await workshop.load();
         await workshop.acceptDraft({...source,title:'Assistant '+kind});
       },kind);
@@ -192,13 +192,13 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
         await page.waitForFunction(id=>workshop.template().template_id===id,destination);
         assert.equal(await page.locator('[data-workshop-save]').isDisabled(),true);
         await page.locator('[data-meta="title"]').fill('Unsaved Family');
-        const target=library.getByRole('button',{name:'Parameterized loop',exact:true});
+        const target=library.getByRole('button',{name:'Parameterized timer',exact:true});
         await target.click();
         await page.getByRole('button',{name:'继续编辑',exact:true}).click();
         assert.equal(await page.locator('[data-meta="title"]').inputValue(),'Unsaved Family');
         await target.click();
         await page.getByRole('button',{name:'放弃修改并切换',exact:true}).click();
-        await page.waitForFunction(()=>workshop.template().title==='Parameterized loop');
+        await page.waitForFunction(()=>workshop.template().title==='Parameterized timer');
         // A slow old selection cannot replace a newer selection or fresh typing.
         const other=await page.evaluate(async id=>{
           window.deferTemplateId=id; window.releaseTemplate=null;
@@ -233,7 +233,7 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     const builtinOriginal=await page.evaluate(async()=>{
       workshop.destroy();
       const template=(await execute('ListTemplates')).templates.find(item=>item.builtin_key==='fixed_reminder');
-      window.workshop=LineageTemplateWorkshop.mount({root:document.querySelector('#templateWorkshop'),lineageId:'',templateId:template.template_id,execute});
+      window.workshop=LineageTemplateWorkshop.mount({root:document.querySelector('#templateWorkshop'),lineageId:'',templateId:template.template_id,execute,listLineages:()=>fetch('/lineage/api/lineages').then(r=>r.json())});
       await workshop.load();return {id:template.template_id,title:template.title};
     });
     assert.equal(await page.locator('[data-workshop-save]').isDisabled(),true);
@@ -325,7 +325,7 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     await entry.click();
     await page.evaluate(()=>cards.getPanel('workshop').ready);
     assert.equal(await page.evaluate(()=>cards.getPanel('workshop').target().lineage_id),process.env.WORKSHOP_TEST_LINEAGE);
-    await active.locator('[data-template-id="workshop_loop"]').click();
+    await active.locator('[data-template-id="workshop_blackboard"]').click();
     await active.locator('[data-meta="title"]').fill('Component draft');
     await page.locator('.portalWorkbenchCustomizeButton').click();
     await page.locator('[data-workbench-panel-toggle="workshop"]').uncheck();

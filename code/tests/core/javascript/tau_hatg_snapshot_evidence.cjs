@@ -17,6 +17,7 @@ const {portalWorkbenchScripts}=require('./portal_workbench_scripts.cjs');
   if(instruction)assert.match(instruction,/^(Get|List|Search)/,'Fixture allows only reads');
   assert.equal(u.origin,'http://tau-fixture.local');
   if(u.pathname==='/fixture')return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.resolve(__dirname, "../../../management_portal/web/templates/lineage.html"),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'')});
+  if(u.pathname==='/hatg-panel.html')return route.fulfill({path:path.join(portal,'web/templates/hatg-panel.html')});
   const file=fixtureStaticPath(u.pathname);
   if(fs.existsSync(file)&&fs.statSync(file).isFile())return route.fulfill({path:file});
   return route.fulfill({contentType:'application/json',body:'{}'});
@@ -24,14 +25,15 @@ const {portalWorkbenchScripts}=require('./portal_workbench_scripts.cjs');
  await p.goto('http://tau-fixture.local/fixture');
  const names=['portal_state','portal_text','portal_translations','portal_i18n','portal_page_state','portal_api','portal_instruction_client','portal_identity','portal_society_service','portal_resident_discovery_service','portal_overlay','portal_ui_primitives','portal_ui','portal_workbench_context',...portalWorkbenchScripts(path.join(portal,'static')).map(file=>file.replace(/\.js$/,'')),'lineage_workbench_controller','portal_resource_header'];
  for(const n of names)await p.addScriptTag({path:fixtureStaticPath(n+'.js')});
- const loader=fs.readFileSync(path.join(portal,'static/portal_hatg_loader.js'),'utf8');
- for(const match of loader.matchAll(/"(\/static\/[^" ]+\.js)"/g))await p.addScriptTag({path:path.join(portal,match[1])});
  await p.evaluate(async()=>{
+  const {loadGraphVendor} = await import('/static/portal_graph_vendor.mjs');
+  await loadGraphVendor(path => path);
+  const {PortalHatgPanel} = await import('/static/hatg_panel.js');
   const root=document.createElement('section');root.id='lineage-hatg-panel';root.setAttribute('role','region');root.setAttribute('aria-label','Lineage editor');document.querySelector('#lineageWorkbenchRoot').append(root);
   window.panel=PortalHatgPanel.mountHatgPanel({root,pageState:{read:()=>({}),write(){},writeSoon(){}},waitForServiceReady:async()=>{},onLocationChange(){},onDeleteLineage(){}});
   await panel.ready;
  });
- assert.equal(await p.locator('#lineage-hatg-panel #graphNavigationBar').count(),1);
+ assert.equal(await p.locator('#lineage-hatg-panel #graphNavigationBar').count(),1,JSON.stringify({errors,panel:await p.locator('#lineage-hatg-panel').innerText()}));
  let oldError=null;try{await p.locator('main').ariaSnapshot({timeout:300});}catch(e){oldError={name:e.name,message:e.message,stack:e.stack};}
  assert.match(oldError.message,/strict mode violation/);
  assert.deepEqual(await p.locator('main').evaluateAll(es=>es.map(e=>e.id)),['consoleShell','agentLineageShell']);

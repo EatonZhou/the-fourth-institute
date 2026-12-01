@@ -13,10 +13,15 @@ from management_portal.features.paper import search as paper_search; from manage
 from management_portal.resources.semantic_search_runs import SearchRunSuperseded
 
 
-
-
-
-
+@pytest.fixture(autouse=True)
+def isolate_catalog_contributions():
+    # Each case supplies a new candidate catalog, including the Wall callback.
+    from management_portal.features.registry import contributions
+    contributions.cache_clear()
+    try:
+        yield
+    finally:
+        contributions.cache_clear()
 
 
 def test_every_surface_uses_authoritative_actor_inline_candidates_and_receipt(surface_jobs):

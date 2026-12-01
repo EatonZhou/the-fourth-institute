@@ -1,3 +1,5 @@
+const { staticPath: fixtureStaticPath } = require('../../support/frontend_fixture_paths.cjs');
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const code=process.env.TAU_CODE_ROOT||path.resolve(__dirname,'../../..'),root=code+'/management_portal/static';
@@ -15,7 +17,8 @@ traverse(babelParse(source),{FunctionDeclaration(p){if(p.node.id?.name==='family
   return route.fulfill({contentType:'text/html',body:'<!doctype html><div class="portalHatgPanelComponent" style="position:absolute;left:780px;top:80px"><div id="canvas" class="hatgCanvas" style="width:360px;height:530px"><div id="world" class="hatgWorld"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></div>'})});
  await page.goto('http://fork-native.fixture.invalid');
  for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks'])await page.addStyleTag({url:'/static/'+n+'.css'});
- for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','resident_protocol','projection_libraries/portal-graph/1.0.0/geometry','vendor/d3/d3.v7.9.0.min',...LINEAGE_GRAPH_SCRIPTS,'hatg_graph_view','hatg_resident_dialogs','hatg_layout'])await page.addScriptTag({url:'/static/'+n+'.js'});
+ for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'resident_protocol']) await page.addScriptTag({path: fixtureStaticPath(name + '.js')});
+    await loadHatgModules(page, ['lineage_graph', 'hatg_graph_view', 'hatg_resident_dialogs', 'hatg_layout']);
  for (const scenario of ['overlap','clear','save-failure']) {
  const result=await page.evaluate(async ({memberTag,scenario})=>{
   document.documentElement.style.zoom='1.25';

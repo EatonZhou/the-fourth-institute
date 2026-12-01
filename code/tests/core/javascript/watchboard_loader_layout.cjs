@@ -1,3 +1,4 @@
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
@@ -18,7 +19,7 @@ for (const file of ['hatg_panel_mount.js', 'portal_resident_service.js', 'lineag
         parts[p.node.id.name] = source.slice(p.node.start, p.node.end);
     },
     ObjectMethod(p) {
-      if (['applyLineageMutation', 'updateWatchboard'].includes(p.node.key?.name))
+      if ((file === 'hatg_panel_mount.js' && p.node.key?.name === 'applyLineageMutation') || p.node.key?.name === 'updateWatchboard')
         parts[p.node.key.name] = source.slice(p.node.start, p.node.end);
     },
   });
@@ -36,7 +37,11 @@ assert.equal(Object.keys(parts).length, 4);
     });
     await page.goto('http://watchboard-install.fixture.invalid');
     for (const n of ['portal_design_system', 'portal_themes', ...HATG_PANEL_STYLES, 'lineage_function_blocks']) await page.addStyleTag({url: '/static/' + n + '.css'});
-    for (const n of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'projection_libraries/portal-graph/1.0.0/geometry', 'vendor/d3/d3.v7.9.0.min', ...LINEAGE_GRAPH_SCRIPTS, 'hatg_layout', 'portal_hatg_loader']) await page.addScriptTag({url: '/static/' + n + '.js'});
+    for (const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_hatg_loader',]) await page.addScriptTag({url: '/static/' + n + '.js'});
+    await loadHatgModules(page, ['lineage_graph','hatg_layout']);
+    await page.route('**/static/placement-panel.js', route => route.fulfill({
+      contentType: 'text/javascript', body: 'export const PortalHatgPanel = window.placementPanel;',
+    }));
     const result = await page.evaluate(async parts => {
       document.documentElement.style.zoom = '1.25';
       const title = '[TAU:testrun_0b64e9f35d85ff9d:resident.conversation] test_94b17916d4ba Watchboard';
@@ -59,10 +64,11 @@ assert.equal(Object.keys(parts).length, 4);
       };
       const loadPromise = Promise.resolve(), commitLineage = lineage => {state.lineage = lineage; nodes = lineage.nodes; renderGraph(); return {changed: true};};
       const required = value => value, residentPath = value => value, keyed = () => ({});
-      const get = async () => ({watchboard: {installation: {lineage_id: 'fixture', revision: 1, files: [], install: [
+      const readWatchboard = async () => ({watchboard: {installation: {lineage_id: 'fixture', revision: 1, files: [], install: [
         ...added.map(value => ({op: 'create', kind: 'component', value})), {op: 'create', kind: 'wire', value: {id: 'wire'}}], remove: []}}});
       let failRead = false;
       const execute = async (instruction, args) => {
+        if (instruction === 'GetResidentWatchboard') return readWatchboard();
         requests.push({instruction, args});
         if (instruction === 'ApplyLineageChanges') return {created_ids: [...added.map(n => n.id), 'wire'], updated_ids: [], deleted_ids: []};
         assertInstruction(instruction);
@@ -81,7 +87,12 @@ assert.equal(Object.keys(parts).length, 4);
       // method and measured graph/layout are production code, not a mock offset.
       window.PortalUIPrimitives = {...window.PortalUIPrimitives, loadAsset: async () => {}};
       let mounts = 0;
-      window.PortalHatgPanel = {mountHatgPanel() {mounts++; return runtimePanel;}};
+      const declaration = document.createElement('script');
+      declaration.id = 'portalLazyEntries'; declaration.type = 'application/json';
+      declaration.textContent = JSON.stringify({'/static/portal_hatg_loader.entry.json': {
+        vendor:'/static/portal_graph_vendor.mjs', styles:[], entry:'/static/placement-panel.js'}});
+      document.head.append(declaration);
+      window.placementPanel = {mountHatgPanel() {mounts++; return runtimePanel;}};
       const lazyRoot = document.body.appendChild(document.createElement('div'));
       const hatgPanel = PortalHatgLoader.panelPackage.create({root: lazyRoot});
       const inactive = await hatgPanel.applyLineageMutation(state.lineage, {separateObjectIds: ['resident']});

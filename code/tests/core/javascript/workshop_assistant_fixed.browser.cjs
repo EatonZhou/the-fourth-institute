@@ -8,9 +8,9 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
  async function mount(){
   await page.evaluate(async lineageId=>{
    PortalI18n.apply('zh-CN');window.PortalIdentity={username:()=>'sample_admin',userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};window.PortalAPI={get:path=>fetch(path).then(r=>r.json())};
-   window.execute=async(instruction,args={},options={})=>{const d=await(await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();if(d.error)throw Object.assign(Error(d.error.message),d.error);return d.result;};
+   window.execute=async(instruction,args={},options={})=>{if(instruction==='GetLineageDirectory')return fetch('/lineage/api/lineages').then(response=>response.json());const d=await(await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();if(d.error)throw Object.assign(Error(d.error.message),d.error);return d.result;};
    await PortalTemplateWorkshopLoader.load();
-   window.chatOptions={};const create=PortalWorkbench.createPanel;window.PortalWorkbench={...PortalWorkbench,createPanel(type,options){if(type==='chat')chatOptions[options.id]=options;return create(type,options);}};
+   window.PortalInstructionClient={execute};window.chatOptions={};const create=PortalWorkbench.createPanel;window.PortalWorkbench={...PortalWorkbench,createPanel(type,options){if(type==='chat')chatOptions[options.id]=options;return create(type,options);}};
    const surface=TemplateWorkshopSurface.mount;window.TemplateWorkshopSurface={mount(options){const dock=options.root.querySelector('[data-workshop-dock]');dock.style.left='820px';dock.style.top='22px';return surface(options);}};
    const factory=LineageTemplateWorkshop.mount;window.workshops={};window.LineageTemplateWorkshop={...LineageTemplateWorkshop,mount(options){const result=factory(options);workshops[options.root.closest('[data-fixed-host]').id]=result;return result;}};
    const host=document.createElement('div');host.id='fixedAssistant';host.dataset.fixedHost='';host.className='workshopPanelHost';host.style='position:fixed;inset:0;z-index:200;background:var(--panel)';document.body.append(host);
@@ -28,7 +28,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   const host=page.locator(`#${id}`),b=await host.locator('.workshopChatColumn').boundingBox(),a=await host.locator('.workshopEditorContent > [data-page="body"],.dutyWorkshopContent').boundingBox();assert.ok(b.x>=a.x-1&&b.y>=a.y-1&&b.x+b.width<=a.x+a.width+1&&b.y+b.height<=a.y+a.height+1,JSON.stringify({a,b}));
  };
  try{
-  await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await mount();await anchor();await clean();
+  await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);await mount();await anchor();await clean();
   await icon.hover();await panel.waitFor({state:'visible'});await panel.hover();await contained();
   const input=panel.locator('.composer textarea,.composer [contenteditable="true"]').first();await input.fill('Keep unsent assistant input');
   await page.mouse.move(5,5);await page.waitForTimeout(220);assert.equal(await panel.isVisible(),true);
@@ -75,6 +75,6 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   }
   await clean();assert.equal(await page.evaluate(()=>localStorage.getItem('mailbox-position')),'17,19');assert.equal(await page.evaluate(()=>localStorage.getItem('ama-position')),'23,29');assert.deepEqual(await page.locator('#globalDockSentinel').evaluate(n=>[n.style.right,n.style.bottom]),['17px','19px']);
   // A complete reload uses the fixed position, even with a legacy inline dock.
-  await page.reload();await mount();await anchor();await clean();assert.equal(await icon.count(),1);assert.equal(await page.evaluate(()=>fixedPanel.target().lineage_id),process.env.WORKSHOP_TEST_LINEAGE);assert.deepEqual(errors,[]);
+  await page.reload();await page.evaluate(() => window.workshopFixtureReady);await mount();await anchor();await clean();assert.equal(await icon.count(),1);assert.equal(await page.evaluate(()=>fixedPanel.target().lineage_id),process.env.WORKSHOP_TEST_LINEAGE);assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exit(1);});

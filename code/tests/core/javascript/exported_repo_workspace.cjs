@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
+const {staticPath} = require('../../support/frontend_fixture_paths.cjs');
 const root = path.resolve(__dirname, '../../..');
 
 (async () => {
@@ -14,7 +15,13 @@ const root = path.resolve(__dirname, '../../..');
     page.setDefaultTimeout(8000);
     const errors = [], requests = [];
     page.on('pageerror', error => {errors.push(error.message); console.error('Page error:', error.message);});
-    page.on('request', request => requests.push(new URL(request.url()).pathname));
+    page.on('request', request => {
+      if (request.url().endsWith('/api/tools/execute')) requests.push(request.postDataJSON());
+    });
+    await page.route(/\/static\/[a-zA-Z0-9_.-]+$/, route => {
+      const file = staticPath(new URL(route.request().url()).pathname);
+      return fs.existsSync(file) ? route.fulfill({path: file}) : route.abort();
+    });
     await page.addInitScript(() => {
       const tag = (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), '');
       const noop = () => {};
@@ -23,7 +30,7 @@ const root = path.resolve(__dirname, '../../..');
         for (const [key, value] of Object.entries(patch)) value ? url.searchParams.set(key, value) : url.searchParams.delete(key);
         window.history[method]({}, '', url);
       };
-      window.PortalI18n = {html: tag, text: tag, t: String, markup: String};
+      window.PortalI18n = {html: tag, text: tag, t: String, markup: String, message: String, requestLanguage: () => "zh-CN", locale: () => "zh-CN"};
       window.PortalCompatibility = {identifier: name => `repo-fixture:${name}`};
       window.PortalResourceDetail = {
         createDetailHistory: () => ({push: history('pushState'), replace: history('replaceState')}),
@@ -34,14 +41,6 @@ const root = path.resolve(__dirname, '../../..');
         bindFilterDropdown: () => ({open: noop, close: noop}),
         bindFilterSummary: () => ({sync: noop}),
       };
-      const requestJson = async (url, options = {}) => {
-        const response = await fetch(url, options); const data = await response.json();
-        if (!response.ok) throw Error(data.error || `HTTP ${response.status}`);
-        return data;
-      };
-      window.PortalAPI = {get: requestJson, abortRequest: (controller, reason) => controller?.abort(reason), post: (url, data) => requestJson(url, {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data),
-      })};
       window.PortalUI = {
         createDialogController: () => ({open: noop, close: noop}), toast: noop,
         formatDateTime: value => String(value || ''), formatBytes: value => String(value || 0),
@@ -55,11 +54,11 @@ const root = path.resolve(__dirname, '../../..');
     });
     const repoPage = fs.readFileSync(path.join(root, 'management_portal/features/repo/templates/repo_workspace.html'), 'utf8');
     // The Repo page's own scripts (its parts, then the root) in page order.
-    const repoScripts = [...repoPage.matchAll(/<script src="\/static\/(repo_workspace[a-z_]*\.js)"/g)]
-      .map(match => `<script src="/static/${match[1]}"></script>`).join('');
-    // Repo popovers use the shared overlay owner from their initial mount.
-    const shellScripts = ['portal_ui_primitives.js', 'portal_overlay.js']
-      .map(file => `<script src="/static/${file}"></script>`).join('');
+    const entry = fs.readFileSync(staticPath('repo_workspace_page.mjs'), 'utf8');
+    const repoScripts = [...entry.matchAll(/^import "\.\/(repo_[a-z_]+\.js)";/gm)]
+      .map(([, file]) => `<script src="/static/${file}"></script>`).join('');
+    const shellScripts = ['portal_api.js', 'portal_instruction_client.js', 'portal_ui_primitives.js', 'portal_overlay.js',
+      'portal_resource_header.js'].map(file => `<script src="/static/${file}"></script>`).join('');
     const html = repoPage.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace('</body>', `${shellScripts}${repoScripts}</body>`);
     await page.route('**/resource/repo?*', route => route.fulfill({contentType: 'text/html', body: html}));
     const workspace = page.locator('#repoWorkspace');
@@ -87,7 +86,9 @@ const root = path.resolve(__dirname, '../../..');
     await page.keyboard.press('w');
     await page.waitForTimeout(50);
     assert.equal(await workspace.locator('#repoFilePreviewHost').textContent(), 'modules: []\n');
-    assert(!requests.some(url => new RegExp(`/repos/${repoId}/workspace/(commits|credentials|stats|search|blame|diff)$`).test(url)));
+    assert(!requests.some(call => call.arguments.repo_id === repoId && [
+      'ListRepoCommits', 'ListRepoCredentials', 'GetRepoStatistics', 'SearchRepoFiles', 'GetRepoBlame', 'GetRepoDiff',
+    ].includes(call.operation)));
     // Browser back and direct file URL preserve source navigation.
     await page.goBack();
     await workspace.locator('[data-open-file="architecture/modules.yaml"]').waitFor();
@@ -118,17 +119,17 @@ const root = path.resolve(__dirname, '../../..');
     await workspace.locator('[data-repo-discard]').click();
     const confirmation = page.locator('[data-portal-confirmation]:visible');
     await confirmation.locator('.portalDetailFooter [data-portal-confirm-cancel]').click();
-    assert.equal(requests.filter(url => url.endsWith('/workspace/discard')).length, 0);
+    assert.equal(requests.filter(call => call.operation === 'DiscardRepoChanges').length, 0);
     await workspace.locator('[data-repo-more]').click();
     await workspace.locator('[data-repo-discard]').click();
-    const discarded = page.waitForResponse(response => response.url().endsWith('/workspace/discard') && response.request().method() === 'POST');
+    const discarded = page.waitForResponse(response => response.url().endsWith('/api/tools/execute') && response.request().postDataJSON().operation === 'DiscardRepoChanges');
     await confirmation.locator('[data-portal-confirm-accept]').click();
     const response = await discarded;
     assert.equal(response.status(), 200);
-    assert.equal((await response.json()).workspace.status.changes.length, 0);
+    assert.ok((await response.json()).result.receipt.discarded_count > 0);
     await workspace.locator('[data-open-file="README.txt"]').first().click();
     await page.waitForFunction(() => document.querySelector('#repoFilePreviewHost')?.textContent === 'Git fixture\n');
-    assert.equal(requests.filter(url => url.endsWith('/workspace/discard')).length, 1);
+    assert.equal(requests.filter(call => call.operation === 'DiscardRepoChanges').length, 1);
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({status:'passed',scope:'isolated Chromium + real Repo HTTP backend',source_navigation:true,git_controls_hidden:true,stale_git_tabs:4,plain_git:true,requests}));
   } finally { await browser.close(); }

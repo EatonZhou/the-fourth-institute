@@ -13,7 +13,7 @@ const repo = path.resolve(__dirname, '../../..');
 const staticRoot = path.join(repo, 'management_portal/static');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
-const modules = ['portal_text.js', 'portal_state.js', 'portal_i18n.js', 'portal_ui.js', 'portal_ui_primitives.js',
+const modules = ['portal_text.js', 'portal_state.js', 'portal_i18n.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_ui.js', 'portal_ui_primitives.js',
   'portal_command_registry.js', 'portal_editor_open_service.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(staticRoot),
   'portal_projections.js', 'projection_host.js'];
 const styles = ['portal_design_system.css', ...PORTAL_COMPONENTS_STYLES.map(name => `${name}.css`), 'portal_workbench.css', 'workbench_studio.css', 'projection_host.css'];
@@ -60,15 +60,22 @@ const server = http.createServer(async (req, res) => {
     if (![...modules, 'projection_sdk.js', ...styles].includes(name)) { status = 404; body = 'unknown static'; }
     else { body = name === 'projection_host.js' ? hostSource : fs.readFileSync(fixtureStaticPath(name)); type = name.endsWith('.css') ? 'text/css' : 'text/javascript'; }
     if (name === 'projection_sdk.js' || name.endsWith('.css')) delay = s.options.delays ? 120 : 0;
-  } else if (url.pathname === '/api/workbenches/detail') { body = JSON.stringify(s.app); type = 'application/json'; }
-  else if (url.pathname === '/api/workbenches/facade') { body = JSON.stringify(s.target || { code: 'projection.resident_unbound', error: 'No chat in fixture' }); type = 'application/json'; status = s.target ? 200 : 404; }
-  else if (url.pathname === '/api/workbenches/object') {
+  } else if (url.pathname === '/api/instructions/execute') {
     let input = ''; for await (const chunk of req) input += chunk;
-    body = JSON.stringify(JSON.parse(input).object); type = 'application/json';
-  }
-  else if (url.pathname === '/api/workbenches/observe') {
-    let input = ''; for await (const chunk of req) input += chunk;
-    body = JSON.stringify({ references: JSON.parse(input).refs.map(ref => ({ ref, version: 1 })), observed_at: '2026-10-26T00:00:00Z' }); type = 'application/json';
+    const {instruction, arguments: args} = JSON.parse(input);
+    call.instruction = instruction;
+    let result;
+    if (instruction === 'GetWorkbenchDefinition') result = s.app;
+    else if (instruction === 'GetWorkbenchFacade' && s.target) result = s.target;
+    else if (instruction === 'ResolveWorkbenchObject') result = args.object;
+    else if (instruction === 'ObserveWorkbenchReferences') {
+      result = {references: args.refs.map(ref => ({ref, version: 1})), observed_at: '2026-10-26T00:00:00Z'};
+    } else {
+      status = 404;
+    }
+    type = 'application/json';
+    body = JSON.stringify(status === 200 ? {status: 'committed', result}
+      : {error: {code: instruction === 'GetWorkbenchFacade' ? 'projection.resident_unbound' : 'instruction.unknown', message: instruction}});
   }
   else if (url.pathname === '/api/workbenches/resource') {
     body = JSON.stringify({ readable: true, title: 'Fixture resource', resource_type: 'decision', portal_url: '/r/decision_111111111111' }); type = 'application/json';
@@ -359,7 +366,7 @@ async function pagesNavigation(browser) {
     assert.deepEqual(state.panels, [['architecture'], ['progress'], ['evolution']]);
     assert.equal(state.chatCreated, 0); assert.equal(state.oldUntouched, true); assert.equal(state.draggable, false);
     assert.equal(new Set(state.ids).size, 3);
-    assert.equal(h.s.calls.slice(firstCall).some(c => c.path === '/api/workbenches/facade'), false, 'undeclared Chat never requests facade');
+    assert.equal(h.s.calls.slice(firstCall).some(c => c.instruction === 'GetWorkbenchFacade'), false, 'undeclared Chat never requests facade');
     const frames = {};
     for (const f of h.page.frames().filter(f => f.parentFrame()?.parentFrame())) {
       await f.waitForURL('about:srcdoc');

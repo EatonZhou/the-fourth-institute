@@ -6,10 +6,10 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { STATIC, chatWorkspaceScripts } = require("./chat_workspace_modules.cjs");
 
-const window = {
+const window = Object.assign(new EventTarget(), {
   PortalResourceChips: {}, PortalImageEditor: { open() {} },
   PortalI18n: { t: value => value },
-};
+});
 const context = vm.createContext({ window, document: { readyState: "loading", addEventListener() {} } });
 const primitives = "portal_ui_primitives.js";
 vm.runInContext(fs.readFileSync(path.join(STATIC, primitives), "utf8"), context, { filename: primitives });

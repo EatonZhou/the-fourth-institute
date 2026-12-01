@@ -8,7 +8,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
    window.boot=(async()=>{
     PortalI18n.apply('zh-CN');window.PortalIdentity={username:()=>'sample_admin',peek:()=>({}),userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};
     window.PortalAPI={get:url=>fetch(url).then(r=>r.json())};window.PortalNav={personalAssistantTarget:async()=>null,loadChatWorkspace:async()=>{}};
-    window.execute=async(instruction,args={},options={})=>{const d=await(await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();if(d.error)throw Error(d.error.message);return d.result;};
+    window.execute=async(instruction,args={},options={})=>{if(instruction==='GetLineageDirectory')return fetch('/lineage/api/lineages').then(response=>response.json());const d=await(await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();if(d.error)throw Error(d.error.message);return d.result;};
     window.PortalInstructionClient={execute};await PortalHatgLoader.load();await PortalTemplateWorkshopLoader.load();
     document.body.innerHTML='<main id="cards" style="height:100vh"></main>';
     PortalWorkbench.registerPanelPackage({type:'v29-source',version:1,presentation:{title:'Source',icon:'network'},sizing:{minWidth:100,minHeight:100},instances:'single',capabilities:[],behavior:{canHide:true,canMove:true,canCollapse:true},context:{channels:[]},persistence:{schemaVersion:1},create:({root})=>root});
@@ -19,13 +19,13 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
    })().catch(e=>{window.bootError=e.stack;});
   }),process.env.WORKSHOP_TEST_LINEAGE);
   const boot=async()=>{await page.waitForFunction(()=>window.bootDone||window.bootError);assert.equal(await page.evaluate(()=>window.bootError),undefined);};
-  await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await boot();
+  await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);await boot();
   const id=await page.evaluate(async()=>{const router=(await execute('ListTemplates')).templates.find(t=>t.builtin_key==='family_role_router');const opened=await PortalTemplateWorkshopLoader.openInWorkbench(cards,{template_id:router.template_id},'source');await cards.getPanel(opened.instanceId).ready;return opened.instanceId;});
   const root=page.locator(`[data-portal-workbench-panel="${id}"]`);
   const node=root.locator('[data-node-id="router_resident"]');const b=await node.boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.mouse.move(b.x+b.width/2+30,b.y+b.height/2+30,{steps:10});await page.mouse.up();
   const before=await page.evaluate(id=>cards.getPanel(id).snapshot(),id);
   assert.ok(Object.values(before.graphViews).some(s=>s.positions.router_resident));assert.equal(before.dirty,false);
-  await page.reload();await boot();
+  await page.reload();await page.evaluate(() => window.workshopFixtureReady);await boot();
   const after=await page.evaluate(id=>cards.getPanel(id).snapshot(),id);assert.equal(after.template_id,before.template_id);assert.deepEqual(after.graphViews[before.template_id].positions,before.graphViews[before.template_id].positions);assert.equal(after.dirty,false);
   await page.evaluate(()=>PortalTemplateWorkshopLoader.openInWorkbench(cards,{},'source'));assert.equal(await page.evaluate(()=>cards.getPanelsByType('workshop').length),1);
   await page.evaluate(()=>PortalTemplateWorkshopLoader.openInWorkbench(cards,{newDraft:true},'source'));assert.equal(await page.evaluate(()=>cards.getPanelsByType('workshop').length),2);

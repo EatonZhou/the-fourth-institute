@@ -6,7 +6,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
  const errors=[],folder='/tmp/workshop-v29-evidence';fs.mkdirSync(folder,{recursive:true});page.on('pageerror',e=>errors.push(e.message));
  page.on('console',m=>{if(m.type()==='error'&&m.text().includes('cannot be parsed'))errors.push(m.text());});
  try{
-  await page.goto(process.env.WORKSHOP_TEST_ORIGIN);
+  await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);
   await page.evaluate(async lineageId=>{
    PortalI18n.apply('zh-CN');window.PortalIdentity={username:()=>'sample_admin',userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};
    window.execute=async(instruction,args={},options={})=>{const d=await(await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();if(d.error)throw Error(d.error.message);return d.result;};
@@ -20,7 +20,8 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   assert.equal(await page.evaluate(()=>JSON.stringify(LineageTemplateWorkshopDraft.payload(workshop.template()))),baseline);
   assert.equal(await root.locator('[data-toolbox-group="organizations"] .templateTile').count(),2);
   await root.locator('[data-graph-arrange]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),true);await root.locator('[data-workshop-history="undo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);
-  await root.locator('[data-node-id="rounds"]').click();assert.equal(await root.locator('[data-template-token]').first().inputValue(),'{{param.max_rounds}}');
+  await root.locator('.edgeLabelBtn[data-edge-id="ask_reviewer"]').click();
+  assert.equal(await page.evaluate(()=>workshop.template().body.wires.find(w=>w.key==='ask_reviewer').config.max_traversals),'{{param.max_rounds}}');
   const inspector=await root.locator('[data-graph-inspector]').boundingBox();assert.ok(inspector.y+inspector.height<=1000);
   const assistant=root.locator('[data-workshop-assistant]');await assistant.hover();await page.waitForTimeout(300);await assistant.click();assert.equal(await assistant.getAttribute('aria-expanded'),'true');await assistant.press('Escape');
   await open('family_role_router');const content=await page.evaluate(()=>JSON.stringify(LineageTemplateWorkshopDraft.payload(workshop.template())));

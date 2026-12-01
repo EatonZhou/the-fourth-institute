@@ -1,3 +1,4 @@
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
@@ -23,7 +24,9 @@ const report = {checks:[], errors:[], ok:false};
     });
     await page.goto('https://hatg-state.fixture.invalid');
     for (const name of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES]) await page.addStyleTag({url:'/static/'+name+'.css'});
-    for (const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','projection_libraries/portal-graph/1.0.0/geometry','vendor/d3/d3.v7.9.0.min','portal_resident_service','resident_protocol',...LINEAGE_GRAPH_SCRIPTS,'hatg_graph_model','hatg_node_status','hatg_graph_view','hatg_resident_runtime']) await page.addScriptTag({url:'/static/'+name+'.js'});
+    for (const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_resident_service','resident_protocol'])
+      await page.addScriptTag({url:'/static/'+name+'.js'});
+    await loadHatgModules(page, ['lineage_graph','hatg_graph_model','hatg_node_status','hatg_graph_view','hatg_resident_runtime']);
     await page.evaluate(() => {
       PortalI18n.apply('zh-CN');
       const member='resident_fixture', facade='resident_facade';

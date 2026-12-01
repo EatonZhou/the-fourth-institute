@@ -5,7 +5,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   const browser=await chromium.launch({headless:true}),page=await browser.newPage({viewport:{width:1440,height:1000}});
   const errors=[];page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(15000);
   try{
-    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);
+    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);
     await page.evaluate(async lineageId=>{
       PortalI18n.apply('zh-CN');window.PortalIdentity={username:()=>'sample_admin',userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};
       window.execute=async(instruction,args={},options={})=>{

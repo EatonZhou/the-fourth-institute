@@ -39,10 +39,10 @@ def test_workshop_browser_with_real_instructions(lineage, script):
     principal_hierarchy_domain.ensure_personal_assistant('sample_admin',personal['resident_id'],'sample_admin')
     before = ok('GetLineage', {'lineage_id':personal['lineage_id']})['lineage']
     family_before = next(block['family'] for block in before['function_blocks'] if block.get('family',{}).get('personal_ama_id'))
-    previous_family = ''
+    family_id = ''
     if script == 'workshop_family_current.browser.cjs':
         from management_portal.society_service.templates.registry import template_id
-        previous_family = template_id('family_roles')
+        family_id = template_id('family')
 
     html = expand_document((ROOT / 'management_portal/web/templates/template_workshop.html').read_text())
     fragment = (ROOT / 'management_portal/static/template_workshop_panel.html').read_text().replace('<div class="templateWorkshop">','<div class="templateWorkshop" id="templateWorkshop">',1)
@@ -60,14 +60,23 @@ def test_workshop_browser_with_real_instructions(lineage, script):
         '/static/vendor/monaco/vs/nls/lang/zh-cn.js', '/static/vendor/monaco/vs/loader.js',
         '/static/portal_code_editor.js',
         *groups['chat-workspace'], '/static/portal_hatg_loader.js',
-        '/static/lineage_template_workshop_draft.js', '/static/template_workshop_surface.js', '/static/lineage_template_workshop.js',
-        '/static/lineage_duty_workshop_model.js', '/static/lineage_duty_workshop.js',
-        '/static/lineage_template_workshop_chat.js',
         '/static/portal_template_workshop_loader.js',
         '/static/lineage_workbench_editors.js',
         '/static/portal_resident_service.js',
     ]))
-    html = html.replace('</head>', ''.join(f'<script src="{src}"></script>' for src in modules) + '</head>')
+    # Expose the production module instances to the browser scenarios after native linking.
+    bootstrap = """<script>
+    window.workshopFixtureReady = (async () => {
+      await window.PortalHatgLoader.load();
+      const entries = ['template_workshop_entry', 'lineage_template_graph', 'lineage_template_workshop_draft',
+        'lineage_templates', 'lineage_templates_shelf', 'lineage_duty_workshop_model', 'template_workshop_surface',
+        'hatg_panel', 'hatg_panel_bindings', 'hatg_panel_template_shelf', 'lineage_graph'];
+      for (const entry of entries) Object.assign(window, await import('/static/' + entry + '.js'));
+      window.PortalLineageProgram = (await import('/static/lineage_program.mjs')).default;
+      window.PortalTemplateStore = (await import('/static/template_store.mjs')).default;
+    })();
+    </script>"""
+    html = html.replace('</head>', ''.join(f'<script src="{src}"></script>' for src in modules) + bootstrap + '</head>')
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
@@ -78,6 +87,16 @@ def test_workshop_browser_with_real_instructions(lineage, script):
             path = self.path.split('?', 1)[0]
             if path == '/':
                 content, media = html.encode(), 'text/html'
+            elif path == '/static/portal_template_workshop_loader.entry.json' and script in {
+                    'template_workshop.browser.cjs', 'workshop_assistant_fixed.browser.cjs'}:
+                # These two scenarios instrument editor mounts and retain the live controller.
+                declaration = json.loads((ROOT / 'management_portal/static/portal_template_workshop_loader.entry.json').read_text())
+                declaration['entry'] = '/fixture-workshop-entry.js'
+                content, media = json.dumps(declaration).encode(), 'application/json'
+            elif path == '/fixture-workshop-entry.js':
+                factories = ('LineageTemplateWorkshop', 'LineageDutyWorkshop', 'LineageTemplateWorkshopChat')
+                content = '\n'.join(f'export const {name} = {{mount: options => window.{name}.mount(options)}};' for name in factories).encode()
+                media = 'text/javascript'
             elif path == '/static/portal_resource_routes.js':
                 content, media = portal_route_script(), 'text/javascript'
             elif path == '/lineage/api/lineages':
@@ -135,7 +154,7 @@ def test_workshop_browser_with_real_instructions(lineage, script):
         result = subprocess.run(['node', str(ROOT / 'tests/core/javascript' / script)],
             cwd=ROOT, env={**os.environ, 'WORKSHOP_TEST_ORIGIN': f'http://127.0.0.1:{server.server_port}',
                            'WORKSHOP_TEST_LINEAGE': lineage, 'WORKSHOP_PERSONAL_LINEAGE':personal['lineage_id'],
-                           'WORKSHOP_PERSONAL_ASSISTANT':personal['resident_id'], 'WORKSHOP_PREVIOUS_FAMILY_ID':previous_family}, capture_output=True, text=True, timeout=120)
+                           'WORKSHOP_PERSONAL_ASSISTANT':personal['resident_id'], 'WORKSHOP_FAMILY_ID':family_id}, capture_output=True, text=True, timeout=120)
         assert result.returncode == 0, result.stdout + result.stderr
         # The actual personal-entry retry and Family reconcile leave the helper
         # outside that Family: no implicit canvas-wide membership discovery.

@@ -1,3 +1,4 @@
+const { vmScript } = require('./hatg_module_vm.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 // Production controller contracts. The default sink does not emulate browser
 // layout, D3 DOM updates, hit testing or accessibility-tree construction.
@@ -13,7 +14,7 @@ const { babelParse } = require('./babel_parse.cjs');
 const { hatgModuleFiles, readHatgModule, overrideHatgFunctions, startHatgRuntime } = require('./hatg_modules.cjs');
 const STATIC = path.resolve(__dirname, '../../../management_portal/static');
 const PANEL = path.join(STATIC, 'hatg_panel.js');
-const raw = fs.readFileSync(PANEL, 'utf8');
+const raw = readHatgModule('hatg_panel.js');
 // The runtime and the module scripts it takes its parts from.
 const SOURCES = Object.freeze({
   'hatg_panel.js': raw,
@@ -215,8 +216,8 @@ function controller(kind, source, server, environment = null) {
   } else context.window = context;
   const sources = typeof source === 'string' ? { ...SOURCES, 'hatg_panel.js': source } : source;
   for (const file of ['hatg_panel_features.js', 'hatg_panel_state.js', 'portal_instruction_client.js', 'portal_society_service.js',
-    'lineage_program.js', 'lineage_element_fields.js', 'lineage_primitive_inspector.js']) {
-    vm.runInContext(fs.readFileSync(fixtureStaticPath(file), 'utf8'), context, { filename: file });
+    'portal_json.js', 'lineage_program.js', 'lineage_element_fields.js', 'lineage_primitive_inspector.js']) {
+    vm.runInContext(vmScript(file), context, { filename: file });
   }
   // Keep the entire original runtime, its parts and their lexical dependencies.
   // Only the broad page redraw effect is replaced; it still calls the real

@@ -5,7 +5,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
  const browser=await chromium.launch({headless:true}),page=await browser.newPage({viewport:{width:1440,height:1000}});
  const errors=[];page.on('pageerror',e=>errors.push(e.stack));page.setDefaultTimeout(12000);
  try{
-  await page.goto(process.env.WORKSHOP_TEST_ORIGIN);
+  await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);
   await page.evaluate(async lineageId=>{
    PortalI18n.apply('zh-CN');window.PortalIdentity={username:()=>'sample_admin',userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};window.calls=[];
    window.execute=async(instruction,args={},options={})=>{calls.push(instruction);const d=await(await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();if(d.error)throw Error(d.error.message);return d.result;};
@@ -33,15 +33,17 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   if(process.env.WORKSHOP_MENU_VISUAL_ONLY==='1')return;
   await page.setViewportSize({width:1440,height:1000});
   await menu.locator('[data-template-menu-tab="duties"]').click();await menu.locator('.residentMenuDuty summary').first().click();
-  await menu.locator('[data-template-duty][data-duty-field="title"]').fill('Browser route duty');
+  assert.equal(await menu.locator('[data-template-duty-graph]').first().isVisible(),true);
+  await menu.locator('[data-portal-detail-close]').click();
+  await page.locator('[data-meta="title"]').fill('Browser router role');
   assert.equal(await page.evaluate(()=>workshop.dirty()),true);
-  await menu.locator('[data-portal-detail-close]').click();await page.locator('[data-workshop-history="undo"]').click();
+  await page.locator('[data-workshop-history="undo"]').click();
   assert.equal(await page.evaluate(()=>workshop.dirty()),false);
-  await page.locator('[data-workshop-history="redo"]').click();assert.equal(await page.evaluate(()=>workshop.template().body.duties[0].title),'Browser route duty');
+  await page.locator('[data-workshop-history="redo"]').click();assert.equal(await page.evaluate(()=>workshop.template().title),'Browser router role');
   await page.locator('[data-action="copy"]').click();await page.waitForFunction(()=>!workshop.template().builtin_key);
   assert.equal(await page.evaluate(()=>workshop.dirty()),false);
   const own=await page.evaluate(()=>workshop.template().template_id);
-  assert.equal(await page.evaluate(()=>execute('GetTemplate',{template_id:router.template_id}).then(r=>r.template.body.duties[0].title===router.body.duties[0].title)),true);
+  assert.equal(await page.evaluate(()=>execute('GetTemplate',{template_id:router.template_id}).then(r=>r.template.title===router.title)),true);
   await page.locator('[data-template-resident-menu]').click();
   await menu.locator('[data-template-menu-tab="settings"]').click();await menu.locator('[data-template-resident-config]').fill('{');
   await menu.locator('[data-portal-detail-close]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),true);

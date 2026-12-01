@@ -3,7 +3,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const {JSDOM} = require('jsdom');
 const {babelParse} = require('./babel_parse.cjs');
 const source = fs.readFileSync(process.env.HOME_REFRESH_SOURCE || path.resolve(__dirname, '../../../management_portal/static/home.js'), 'utf8');
-const declarations = babelParse(source, 'home.js').program.body;
+const declarations = babelParse(source, 'home.js').program.body[0].expression.callee.body.body;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const metrics = [];
 async function scenario(visible, failure = false) {

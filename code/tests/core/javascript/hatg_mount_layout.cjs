@@ -49,19 +49,19 @@ async function mountPanel() {
   window.matchMedia = query => Object.assign(new window.EventTarget(), { media: query, matches: false });
   window.fetch = async input => {
     const { pathname } = new URL(String(input), window.location.href);
-    const file = path.join(PORTAL, pathname);
+    const file = pathname === '/hatg-panel.html' ? path.join(PORTAL, 'web/templates/hatg-panel.html') : path.join(PORTAL, pathname);
     if (pathname !== '/' && file.startsWith(PORTAL + path.sep) && fs.existsSync(file)) {
       return new Response(fs.readFileSync(file, 'utf8'), { status: 200 });
     }
     return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
   };
   const sources = hatgSources();
-  const loader = fs.readFileSync(path.join(STATIC, 'portal_hatg_loader.js'), 'utf8');
-  const assets = [...loader.matchAll(/"\/static\/([^"]+\.js)"/g)].map(match => match[1])
-    .filter(file => file !== 'hatg_panel.js');
   const parts = moduleClosure('/static/hatg_panel.js').slice(0, -1).map(url => url.slice(8))
-    .filter(file => !Object.hasOwn(sources, file));
-  for (const file of [...PAGE_SCRIPTS, ...assets, ...parts]) {
+    .filter(file => !Object.hasOwn(sources, file) && file !== 'portal_graph_vendor.mjs')
+    .map(file => file.replace(/\.mjs$/, '.js'));
+  const vendors = ['projection_libraries/portal-graph/1.0.0/geometry.js','vendor/d3/d3.v7.9.0.min.js'];
+  for (const file of vendors) window.eval(fs.readFileSync(path.join(STATIC, file), 'utf8'));
+  for (const file of new Set(['portal_json.js', ...PAGE_SCRIPTS, ...parts])) {
     window.eval(vmScript(file) + `\n//# sourceURL=${file}`);
   }
   // The template's stylesheet has no effect without layout.

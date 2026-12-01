@@ -1,3 +1,4 @@
+const { vmScript } = require('./hatg_module_vm.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -6,7 +7,7 @@ const vm = require('node:vm');
 const repo = path.resolve(__dirname, '../../..');
 const ctx = vm.createContext({ window: { PortalGraphGeometry: {}, PortalI18n: { t: x => x } } });
 for (const name of ['lineage_graph_layout.js', 'lineage_graph.js']) {
-  vm.runInContext(fs.readFileSync(fixtureStaticPath(name), 'utf8'), ctx);
+  vm.runInContext(vmScript(name), ctx);
 }
 const layout = ctx.window.PortalHatgGraph.computeWorkspaceGraphLayout;
 function check(name, nodes, edges) {

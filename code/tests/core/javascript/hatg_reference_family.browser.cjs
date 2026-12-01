@@ -39,7 +39,7 @@ async function run({route: extraRoute, beforeReady, afterReady} = {}) {
       if (url.pathname === '/fixture') return route.fulfill({contentType: 'text/html; charset=utf-8',
         body: fs.readFileSync(path.resolve(__dirname, "../../../management_portal/web/templates/lineage.html"), 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
           .replace('</head>', lazyModuleMarkup(['/static/hatg_panel.js']) + '</head>')});
-      const file = fixtureStaticPath(url.pathname);
+      const file = url.pathname === '/hatg-panel.html' ? path.join(portal, 'web/templates/hatg-panel.html') : fixtureStaticPath(url.pathname);
       if (fs.existsSync(file) && fs.statSync(file).isFile()) return route.fulfill({path: file});
       return route.fulfill({contentType: 'application/json', body: '{}'});
     });

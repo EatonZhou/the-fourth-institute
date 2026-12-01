@@ -1,3 +1,4 @@
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
@@ -21,8 +22,9 @@ const portal = path.resolve(__dirname, '../../../management_portal');
     for (const name of ['portal_design_system', 'portal_themes', ...HATG_PANEL_STYLES])
       await page.addStyleTag({url: '/static/' + name + '.css'});
     await page.addStyleTag({content: 'html,body {margin:0;height:100%} .portalHatgPanelComponent {height:100vh} #agentLineageShell {height:100%;display:block} #hatgPane {height:100%;display:flex;flex-direction:column}'});
-    for (const name of ['hatg_program_edits', 'hatg_toolbar'])
+    for (const name of ['portal_state', 'portal_text', 'portal_i18n'])
       await page.addScriptTag({path: fixtureStaticPath(name + '.js')});
+    await loadHatgModules(page, ['hatg_program_edits', 'hatg_toolbar']);
     await page.evaluate(() => {
       window.$id = id => document.getElementById(id);
       window.state = {lineage: {lineage_id: 'fixture'}};

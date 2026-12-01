@@ -32,25 +32,33 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
       }
       if (url.pathname === '/resource/article') return route.fulfill({contentType: 'text/html', body: html});
       if (url.pathname === '/api/instructions/execute') {
-        assert.deepEqual(route.request().postDataJSON(), {schema: 'tfi.hatg-instruction.v2', instruction: 'ListArticles', arguments: {}});
-        return route.fulfill({json: {status: 'committed', result: {articles}}});
-      }
-      if (url.pathname === '/api/resources/reference') {
-        references.push(url.searchParams.get('address'));
-        return route.fulfill({json: {title, url: '/resource/article?item=' + url.searchParams.get('address')}});
-      }
-      if (url.pathname === '/api/resources/favorites') {
-        if (route.request().method() === 'POST') {
-          if (failNext) { failNext = false; return route.fulfill({status: 403, json: {error: 'Not allowed'}}); }
-          const {address, favorite} = route.request().postDataJSON();
-          if (favorite) saved[actor].add(address); else saved[actor].delete(address);
-          return route.fulfill({json: {address, favorite}});
+        const call = route.request().postDataJSON();
+        assert.equal(call.schema, 'tfi.hatg-instruction.v2');
+        const commit = result => route.fulfill({json: {status: 'committed', result}});
+        if (call.instruction === 'ListArticles') {
+          assert.deepEqual(call.arguments, {});
+          return commit({articles});
         }
+        if (call.instruction === 'GetResourceReference') {
+          references.push(call.arguments.address);
+          return commit({title, url: '/resource/article?item=' + call.arguments.address});
+        }
+        if (call.instruction === 'SetResourceFavorite') {
+          assert.ok(call.idempotency_key);
+          if (failNext) {
+            failNext = false;
+            return route.fulfill({status: 403, json: {status: 'failed', error: {message: 'Not allowed'}}});
+          }
+          const {address, favorite} = call.arguments;
+          if (favorite) saved[actor].add(address); else saved[actor].delete(address);
+          return commit({address, favorite});
+        }
+        assert.equal(call.instruction, 'ListResourceFavorites');
         const items = [...saved[actor]].map(address => denied && address === id
           ? {address, status: 'denied'}
           : {address, title: articles.find(a => a.id === address)?.title || '知识条目', status: 'available'});
         if (releaseRead) await new Promise(resolve => { releaseRead = resolve; });
-        return route.fulfill({json: {items}});
+        return commit({items});
       }
       return route.abort();
     });

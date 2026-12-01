@@ -13,8 +13,7 @@ from tests.support.reader_ai_owner_chain_test_support import bind_paper, seed_le
 from tests.support.runtime_configuration_support import configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
-import subprocess
-_REAL_POPEN = subprocess.Popen
+from starlette.testclient import TestClient
 from tests.support.cross_owner_storage_test_support import owners, ACTOR
 
 
@@ -36,23 +35,19 @@ def test_reader_discussion_real_binding(owners, monkeypatch):
 
 
 def test_reader_legacy_prepare_http_scope_isolation(owners, monkeypatch, tmp_path):
-    import json, subprocess, os, tempfile
+    import json, tempfile
     monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
     from management_portal.web.portal_ui_state import get_portal_ui_state_store
     monkeypatch.setattr(get_portal_ui_state_store(), 'key_lock_root', owners.root / 'ui-locks')
     monkeypatch.setenv('TMPDIR', str(tmp_path))
-    from pathlib import Path
     from starlette.applications import Starlette
     from starlette.routing import Route
-    from starlette.responses import HTMLResponse
-    from starlette.testclient import TestClient
     from management_portal.web import asgi, web_accounts, http_auth, web_resources; from management_portal.features.paper import store as paper_store, resources as paper_resources; from management_portal.web.views import resident_workspace_adapter
     monkeypatch.setattr(resident_workspace_adapter, 'PORTAL_ROOT', tmp_path)
     from management_portal.features.paper import resource_provider as paper_provider
     from management_portal.features.paper.reader_service import production_service
     from management_portal.resources.directory.registrations import register_owned
     from tests.support.session_router_trust_boundary_test_support import _configure_portal_session
-    from playwright.sync_api import sync_playwright
     bind_paper(owners, monkeypatch)
     from tests.support.reader_ai_execution_support import install_execution_support
     support=install_execution_support(owners,monkeypatch,tmp_path,response_text='Synthetic Reader answer.')

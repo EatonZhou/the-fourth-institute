@@ -7,7 +7,7 @@ module.exports=async function experience(page) {
     window.exFactory=LineageTemplateWorkshop;window.exChatOptions=chatOptions;
     window.LineageTemplateWorkshop={...exFactory,mount(options){window.exWorkshop=exFactory.mount(options);return exWorkshop;}};
     const root=document.createElement('div');root.id='experienceCase';root.style='position:fixed;inset:0;z-index:200;background:var(--panel)';document.body.append(root);
-    window.exPanel=PortalTemplateWorkshopLoader.create({root,id:'experience',target:{lineage_id:sourceLineageId},execute});await exPanel.show();window.exOwnChatOptions=chatOptions;
+    window.exPanel=PortalTemplateWorkshopLoader.create({root,id:'experience',target:{lineage_id:sourceLineageId},execute,listLineages:()=>fetch('/lineage/api/lineages').then(r=>r.json())});await exPanel.show();window.exOwnChatOptions=chatOptions;
   });
   const root=page.locator('#experienceCase'),graph=root.locator('.templateGraphCanvas');
   const undo=root.locator('[data-workshop-history="undo"]'),redo=root.locator('[data-workshop-history="redo"]');
@@ -30,15 +30,15 @@ module.exports=async function experience(page) {
     assert.equal(await page.evaluate(()=>exWorkshop.template().body.roles.length),1);
     await undo.click();await clean();assert.equal(await graph.locator('.hatgNode').count(),0);
     await redo.click();assert.equal(await graph.locator('.hatgNode').count(),1);
-    await root.locator('[data-template-id="workshop_loop"]').click();
+    await root.locator('[data-template-id="workshop_blackboard"]').click();
     const beforeMove=await content();await root.locator('[data-graph-fit]').click();
-    const node=await graph.locator('[data-node-id="loop"]').boundingBox();
+    const node=await graph.locator('[data-node-id="blackboard"]').boundingBox();
     await page.mouse.move(node.x+node.width/2,node.y+node.height/2);await page.mouse.down();await page.mouse.move(node.x+node.width/2+45,node.y+node.height/2+25,{steps:5});await page.mouse.up();
     assert.notEqual(await content(),beforeMove);await undo.click();assert.equal(await content(),beforeMove);await redo.click();
     const title=root.locator('[data-meta="title"]');await title.fill('History saved');
     await root.locator('[data-workshop-save]').click();await page.waitForFunction(()=>exWorkshop.template().template_id&&!exWorkshop.dirty());
     const saved=await content();await undo.click();assert.equal(await page.evaluate(()=>exWorkshop.dirty()),true);await redo.click();await clean();
-    await graph.locator('[data-node-id="loop"]').click();
+    await graph.locator('[data-node-id="blackboard"]').click();
     await root.locator('[data-element-json]').evaluate(node=>{node.closest('details').open=true;});
     await root.locator('[data-element-json]').fill('{');assert.equal(await page.evaluate(()=>exWorkshop.dirty()),true);
     await undo.click();await clean();await redo.click();assert.equal(await root.locator('[data-element-json]').inputValue(),'{');
@@ -100,7 +100,7 @@ module.exports=async function experience(page) {
     await page.evaluate(async()=>{
       window.LineageTemplateWorkshop=exFactory;
       const host=document.createElement('div');host.id='experienceSecond';host.style='position:fixed;right:0;bottom:0;width:400px;height:650px;z-index:220;background:var(--panel)';document.body.append(host);
-      window.exSecond=PortalTemplateWorkshopLoader.create({root:host,id:'experience-second',target:{},execute});await exSecond.show();
+      window.exSecond=PortalTemplateWorkshopLoader.create({root:host,id:'experience-second',target:{},execute,listLineages:()=>fetch('/lineage/api/lineages').then(r=>r.json())});await exSecond.show();
     });
     const second=page.locator('#experienceSecond');await second.locator('[data-workshop-assistant]').hover();
     const secondInput=second.locator('.composer textarea,.composer [contenteditable="true"]').first();await secondInput.fill('Second workshop only');
@@ -131,7 +131,7 @@ module.exports=async function experience(page) {
   // A touch-only surface must open on the first tap, without hover assistance.
   const touchContext=await page.context().browser().newContext({hasTouch:true,viewport:{width:600,height:900}});
   try {
-    const touch=await touchContext.newPage();await touch.goto(process.env.WORKSHOP_TEST_ORIGIN);
+    const touch=await touchContext.newPage();await touch.goto(process.env.WORKSHOP_TEST_ORIGIN);await touch.evaluate(()=>window.workshopFixtureReady);
     await touch.evaluate(async()=>{
       PortalI18n.apply('zh-CN');window.PortalIdentity={username:()=>'sample_admin',userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};
       const host=document.createElement('section');host.id='touchCase';host.style='position:fixed;inset:0;background:var(--panel)';document.body.append(host);

@@ -23,24 +23,33 @@ const {chromium,firefox}=require("../../../../management_portal/features/test_fr
  await context.close();
  const page=await browser.newPage({viewport:{width:900,height:720}});
  await page.setContent('<meta charset="utf-8"><section class="leftBody" style="width:380px;height:650px;overflow:auto"><div id="folderTree">UNCHANGED GLOBAL TREE</div></section><button id="paperFavoriteBtn"></button><iframe id="reader"></iframe><div id="chat">UNCHANGED CHAT</div>');
- for(const file of ['paper_library_view.js','paper_personal.js'])await page.addScriptTag({path:fixtureStaticPath(file)});
- await page.addStyleTag({path:path.resolve(__dirname,'../../../../management_portal/features/paper/static/paper.css')});
  await page.evaluate(()=>{
  window.PortalI18n={t:x=>x,html:(s,...v)=>s.reduce((a,x,i)=>a+x+(v[i]??''),'')};window.calls=[];window.opens=[];window.reader=document.querySelector('#reader');
  window.PortalI18n.text=window.PortalI18n.html;
+ });
+ for(const file of ['portal_ui_primitives.js','paper_library_view.js','paper_personal.js'])await page.addScriptTag({path:fixtureStaticPath(file)});
+ await page.addStyleTag({path:path.resolve(__dirname,'../../../../management_portal/features/paper/static/paper.css')});
+ await page.evaluate(()=>{
  window.state={principalId:'A',selectedId:'p0',favoriteIds:new Set(),favoritePending:new Set(),paperTreeExpansion:{},paperTreeRenderLimit:200};
  const papers=Array.from({length:51},(_,i)=>({id:'p'+i,title:'Synthetic recent '+i,venue:'CoRL',year:2026,session:i<50?'General':'RoboLab',has_pdf:true}));
  const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
  const archives=new Map([['',new Set(['p0','p1'])]]);
+ window.PortalInstructionClient = {async execute(instruction, args = {}) {
+   if (state.principalId === 'B') throw Error('synthetic denied');
+   if (instruction === 'ListPaperArchives') {
+     return {archives:[...archives].map(([name,ids]) => ({name,saved:ids.has(args.paper_id)}))};
+   }
+   if (instruction === 'SetPaperFavorite') {
+     const ids = archives.get(args.archive);
+     if (args.favorite) ids.add(args.paper_id); else ids.delete(args.paper_id);
+     return {favorite:args.favorite};
+   }
+   throw Error('Unexpected archive instruction: ' + instruction);
+ }};
  const api={request:async(url,opts)=>{
    calls.push(url);
    if(state.principalId==='B')throw Error('synthetic denied');
    const params=new URL(url,'http://localhost').searchParams;
-   if(url.startsWith('/paper/api/archives')){
-     if(opts){archives.set(opts.body.name,new Set());return {name:opts.body.name};}
-     return {archives:[...archives].map(([name,ids])=>({name,saved:ids.has(params.get('paper_id'))}))};
-   }
-   if(opts){const {paper_id,archive,favorite}=opts.body;const ids=archives.get(archive);if(favorite)ids.add(paper_id);else ids.delete(paper_id);return {favorite};}
    if(url.includes('recent-reading'))return url.includes('cursor=next')?{papers:papers.slice(50),next_cursor:''}:{papers:papers.slice(0,50),next_cursor:'next'};
    return {papers:papers.filter(p=>archives.get(params.get('archive')||'').has(p.id))};
  }};
@@ -56,7 +65,12 @@ const {chromium,firefox}=require("../../../../management_portal/features/test_fr
  await page.locator('[data-view=favorites]').click();await page.waitForFunction(()=>document.querySelectorAll('[data-row]').length===2);
  assert.equal(await page.locator('.folderCount').first().textContent(),'2');
  await page.locator('[data-rows] [data-paper-favorite]').first().click();
- await page.locator('.paperArchiveMenu input').first().uncheck();
+ try {
+   await page.locator('.paperArchiveMenu input').first().uncheck();
+ } catch (error) {
+   console.error(await page.locator('.paperArchiveMenu').innerText());
+   throw error;
+ }
  await page.waitForFunction(()=>document.querySelectorAll('[data-row]').length===1);
  await page.keyboard.press('Escape');
  assert.equal(await page.locator('.folderCount').first().textContent(),'1');

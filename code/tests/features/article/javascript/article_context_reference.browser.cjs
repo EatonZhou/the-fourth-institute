@@ -56,18 +56,18 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
       window.bound = boundChat;
       window.PortalPreview = {createFrameCoalescer: () => ({cancel() {}, schedule() {}})};
       window.PortalIdentity = { username: () => 'article-context-fixture' };
-      window.PortalInstructionClient = { execute: async () => ({ entries: [] }) };
-      window.PortalAPI = {
-        get: async url => {
-          const id = new URL(url, location.origin).searchParams.get('kb_id');
-          if (!id) throw new Error('Unexpected read: ' + url);
-          if (bound) return { resident_id: 'resident_article_fixture' };
-          return { binding_state: 'unbound', chat_workspace: { schema: 'portal.chat_workspace.v3',
-            target: { kind: 'knowledge_item', id }, header: { title: 'Article discussion' }, messages: [],
-            composer: { can_send: true, history_scope: 'article:' + id } } };
-        },
-        post: async (...args) => { writes.push(args); throw new Error('Context must not send'); },
-      };
+      window.PortalInstructionClient = {execute: async (name, args) => {
+        if (name === 'ListResidentInputHistory') return {entries: []};
+        if (name !== 'GetKnowledgeChat') {
+          writes.push([name, args]);
+          throw new Error('Unexpected instruction: ' + name);
+        }
+        if (bound) return {resident_id: 'resident_article_fixture'};
+        const id = args.kb_id;
+        return {binding_state: 'unbound', chat_workspace: {schema: 'portal.chat_workspace.v3',
+          target: {kind: 'knowledge_item', id}, header: {title: 'Article discussion'}, messages: [],
+          composer: {can_send: true, history_scope: 'article:' + id}}};
+      }};
       const snapshot = { messages: [], controls: { can_send: true }, queue: { items: [] } };
       window.PortalResidentProjection = { load: async id => ({
         resident: { resident_id: id, backend: 'codex' },

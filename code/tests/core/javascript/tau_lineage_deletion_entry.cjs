@@ -1,4 +1,5 @@
 'use strict';
+const {openNativeModulePage} = require('./tau_native_module_page.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
@@ -11,11 +12,15 @@ const {HATG_PANEL_STYLES}=require('./hatg_panel_styles.cjs');
  const report={formal_acceptance:false,fixture:'Native HATG template/LineageDialogs/UI/Overlay/DetailSurface/i18n/CSS; graph, user catalog and entry dependencies are local fixtures'};
  try{
   const p=await browser.newPage({viewport:{width:1280,height:1000}}),requests=[],errors=[];
-  p.on('request',r=>requests.push(r.url()));p.on('pageerror',e=>errors.push(e.message));
-  await p.setContent('<!doctype html><section id="panel" class="portalHatgPanelComponent">'+fs.readFileSync(path.resolve(__dirname, "../../../management_portal/web/templates/hatg-panel.html"),'utf8')+'</section>');
+  p.on('pageerror',e=>errors.push(e.message));
+  await openNativeModulePage(p,'<!doctype html><section id="panel" class="portalHatgPanelComponent">'+fs.readFileSync(path.resolve(__dirname, "../../../management_portal/web/templates/hatg-panel.html"),'utf8')+'</section>');
   for(const n of ['portal_design_system','portal_themes',...PORTAL_COMPONENTS_STYLES,...HATG_PANEL_STYLES])await p.addStyleTag({path:fixtureStaticPath(n+'.css')});
   await p.evaluate(()=>{window.__PORTAL_LANGUAGE__='en';});
-  for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface','hatg_lineage_dialogs'])await p.addScriptTag({path:fixtureStaticPath(n+'.js')});
+  for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface'])await p.addScriptTag({path:fixtureStaticPath(n+'.js')});
+  await p.evaluate(async () => {
+    window.PortalHatgLineageDialogs = (await import('/static/hatg_lineage_dialogs.js')).PortalHatgLineageDialogs;
+  });
+  p.on('request',r=>requests.push(r.url()));
   await p.evaluate(()=>{
    PortalI18n.apply('en');
    const modal=document.getElementById('lineageModal');

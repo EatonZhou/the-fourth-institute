@@ -3,14 +3,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
+const {staticPath} = require('../../../support/frontend_fixture_paths.cjs');
 const bootFixture = JSON.parse(fs.readFileSync(0, 'utf8'));
 const { STATIC, portalWorkspaceSurfaceScripts } = require("../../../core/javascript/portal_workspace_surface_scripts.cjs");
-const browserType = require(path.join(STATIC, '../test_framework/tau_runtime/node_modules/playwright'))[process.env.PORTAL_ARTICLE_TEST_BROWSER || 'chromium'];
+const browserType = require(path.join(STATIC, '../features/test_framework/tau_runtime/node_modules/playwright'))[process.env.PORTAL_ARTICLE_TEST_BROWSER || 'chromium'];
 const workbenchScripts = JSON.parse(fs.readFileSync(path.join(STATIC, '../script_groups.json'), 'utf8'))['portal-workbench'].map(s => s.replace('/static/', ''));
 const modules = ['portal_code_editor.js', 'portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_i18n.js', 'portal_ui_primitives.js', 'portal_ui.js',
   'portal_pdf_preview.js', 'portal_command_registry.js', 'portal_workbench_context.js', 'portal_editor_open_service.js', ...workbenchScripts, ...portalWorkspaceSurfaceScripts(), 'article_workspace_documents.js', 'article_workspace_position.js', 'article_workspace_tools.js', 'article_workspace_layout.js',
   'article_workspace_syntax.js', 'article_workspace_monaco.js', 'article_workspace_pdf.js', 'article_workspace_build.js', 'article_workspace_events.js'];
-const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'utf8')
+const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/article_workspace.html'), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '')
   .replace('</body>', modules.map(n => `<script src="/static/${n}"></script>`).join('') + '</body>');
 (async () => {
@@ -85,7 +86,7 @@ const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'ut
       res.writeHead(404); return res.end();
     }
     res.setHeader('Content-Type', rel.endsWith('.css') ? 'text/css' : 'text/javascript');
-    try { res.end(fs.readFileSync(path.join(STATIC, rel))); } catch { res.writeHead(404); res.end(); }
+    try { res.end(fs.readFileSync(staticPath(rel))); } catch { res.writeHead(404); res.end(); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -302,7 +303,7 @@ const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'ut
     assert.equal(await page.evaluate(() => pdfOwner.captureArticlePdfPosition().page), 5);
     // Exercise the same transition with production CSS, PDF.js, canvases and
     // lazy page rendering, with the compilation status replacing the old PDF.
-    const styles = Array.from(fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'utf8')
+    const styles = Array.from(fs.readFileSync(path.join(STATIC, '../features/article/templates/article_workspace.html'), 'utf8')
       .matchAll(/href="(\/static\/[^\"]+\.css)"/g), m => m[1]);
     for (const style of styles) await page.addStyleTag({ url: origin + style });
     const realSwap = await page.evaluate(async () => {
@@ -371,7 +372,7 @@ const html = fs.readFileSync(path.join(STATIC, '../article_workspace.html'), 'ut
     const full = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     const fullErrors = [];
     const fullRequests = [];
-    full.on('request', request => { if (request.url().includes('/api/')) fullRequests.push(new URL(request.url()).pathname); });
+    full.on('request', request => { if (request.url().includes('/api/')) fullRequests.push(request.postDataJSON()?.instruction || new URL(request.url()).pathname); });
     full.on('pageerror', error => fullErrors.push(error.message));
     await full.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     await full.route('**/api/instructions/execute', async route => {

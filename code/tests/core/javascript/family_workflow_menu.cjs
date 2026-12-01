@@ -4,6 +4,7 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
 const assert = require('node:assert/strict'), path = require('node:path');
 const code = path.resolve(__dirname, '../../..');
 const {RESIDENT_MENU_SCRIPTS} = require('./resident_menu_scripts.cjs');
+const {loadHatgModules} = require('./hatg_browser_modules.cjs');
 const {HATG_PANEL_STYLES} = require('./hatg_panel_styles.cjs');
 const {chromium} = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 (async () => {
@@ -14,7 +15,8 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     p.on('pageerror', e => errors.push(e.message)); p.on('request', r => requests.push(r.url()));
     await p.setContent('<!doctype html><main>Local fixture</main>');
     for (const name of ['portal_design_system', 'portal_themes', ...HATG_PANEL_STYLES, 'lineage_function_blocks', 'portal_resident_menu']) await p.addStyleTag({path: fixtureStaticPath(name + '.css')});
-    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_detail_surface', 'lineage_element_fields', ...RESIDENT_MENU_SCRIPTS, 'hatg_function_block_menu']) await p.addScriptTag({path: fixtureStaticPath(name + '.js')});
+    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_detail_surface', 'lineage_element_fields', ...RESIDENT_MENU_SCRIPTS]) await p.addScriptTag({path: fixtureStaticPath(name + '.js')});
+    await loadHatgModules(p, ['hatg_function_block_menu']);
     await p.evaluate(() => {
       PortalI18n.apply('en');
       window.calls = []; window.failNext = false; window.hold = false; window.notices = [];
@@ -148,6 +150,6 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
       assert.equal(await p.evaluate(() => calls.length), 4);
       console.log(JSON.stringify({status:'passed',native:'PortalResidentMenu/Overlay/DetailSurface/HATG menu/i18n/CSS',instruction_boundary:'isolated UpdateFamily fixture',formal_acceptance:false}));
     }
-    assert.deepEqual(errors, []); assert.deepEqual(requests, []);
+    assert.deepEqual(errors, []); assert.deepEqual(requests.filter(url => !/^http:\/\/hatg\.fixture\.invalid\/static\/[a-z0-9_]+\.m?js$/.test(url)), []);
   } finally {await browser.close();}
 })().catch(error => {console.error(error.stack); process.exitCode = 1;});

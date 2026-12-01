@@ -9,7 +9,7 @@ fs.mkdirSync(folder,{recursive:true});
   const page=await browser.newPage({viewport:{width:1440,height:960},colorScheme:'light'});
   page.setDefaultTimeout(7500);
   try{
-    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);
+    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);
     await page.evaluate(async lineageId=>{
       PortalI18n.apply('zh-CN');
       window.PortalIdentity={username:()=>'sample_admin',userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};

@@ -24,9 +24,10 @@ function fixture({refreshFails = false, code = 'instruction.conflict'} = {}) {
   const context = vm.createContext({
     state, required: value => value, residentPath: value => value,
     keyed: () => ({idempotencyKey: 'original-key'}),
-    get: async () => ({watchboard: {installation: {lineage_id: 'lineage', revision: 11, files: [],
-      remove: [{op: 'delete', kind: 'component', id: 'original-component'}]}}}),
     execute: async (instruction, args, controls) => {
+      if (instruction === 'GetResidentWatchboard') return {watchboard: {installation: {
+        lineage_id: 'lineage', revision: 11, files: [], remove: [{op: 'delete', kind: 'component', id: 'original-component'}],
+      }}};
       calls.push({instruction, args, controls});
       if (instruction === 'ApplyLineageChanges') throw conflict;
       assert.equal(instruction, 'GetLineage');

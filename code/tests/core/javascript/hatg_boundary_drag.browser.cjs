@@ -1,3 +1,4 @@
+const { vmScript } = require('./hatg_module_vm.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,7 +13,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.addStyleTag({ content: '.functionBlockBoundary {position:absolute} header {display:flex} button {font:14px sans-serif}' });
     await page.addScriptTag({ path: path.join(root, 'vendor/d3/d3.v7.9.0.min.js') });
     await page.addScriptTag({ content: 'window.PortalI18n={t:text=>text}' });
-    await page.addScriptTag({ content: fs.readFileSync(process.env.HATG_BOUNDARY_REFERENCE || path.join(root, 'lineage_graph_function_blocks.js'), 'utf8') });
+    await page.addScriptTag({ content: process.env.HATG_BOUNDARY_REFERENCE ? fs.readFileSync(process.env.HATG_BOUNDARY_REFERENCE,'utf8') : vmScript('lineage_graph_function_blocks.js') });
     const result = await page.evaluate(() => {
       const nodes = Array.from({ length: 160 }, (_, i) => ({ id: `n${i}`, x: 5 + (i % 16) * 5, y: 5 + Math.floor(i / 16) * 8 }));
       const blocks = Array.from({ length: 80 }, (_, i) => ({ id: `b${i}`, title: `Block ${i}`, member_ids: [`n${i * 2}`, `n${i * 2 + 1}`] }));

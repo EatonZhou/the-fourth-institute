@@ -1,7 +1,7 @@
 // @design decision_4adcc1ff2f2c decision_8838269736d3 decision_7ef392b5f60d
 const assert = require('node:assert/strict');
 global.window = {};
-require('../../../management_portal/static/hatg_workspace_projection.js');
+require('node:vm').runInThisContext(require('./hatg_module_vm.cjs').vmScript('hatg_workspace_projection.js'));
 const { project } = window.PortalHatgWorkspaceProjection;
 const residents = [
   { id: 'resident_a', title: 'Alpha', x: 12, y: 20 },

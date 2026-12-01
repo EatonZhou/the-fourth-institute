@@ -1,5 +1,5 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { vmScript } = require("./hatg_module_vm.cjs");
 
 
 // test_c42f3a67d908: actual production inspector, form bindings, instruction
@@ -7,11 +7,8 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
 // Shared native URL/reload, input hit testing and toast CSS remain covered by
 // component_runtime_switch.spec.js. This contract makes no layout claim.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 const { hatgSources, overrideHatgFunctions, startHatgRuntime } = require('./hatg_modules.cjs');
-const STATIC = path.resolve(__dirname, '../../../management_portal/static');
 const plain = value => JSON.parse(JSON.stringify(value));
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const WIRE = 'wire_012345abcdef';
@@ -88,7 +85,7 @@ async function documentFixture(boundary, transform = (_name, source) => source) 
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => errors.push(String(error.stack || error)));
   virtualConsole.on('error', (...args) => errors.push(args.map(String).join(' ')));
-  const dom = new JSDOM('<!doctype html><html data-portal-motion="reduced"><body><section id="programInspectorPanel"></section></body></html>', {
+  const dom = new JSDOM('<!doctype html><html lang="zh-CN" data-portal-motion="reduced"><body><section id="programInspectorPanel"></section></body></html>', {
     url: `https://route.fixture.invalid/lineage.html?lineage=${LINEAGE}&view=hatg&program_item=${WIRE}`,
     runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole,
   });
@@ -120,12 +117,12 @@ async function documentFixture(boundary, transform = (_name, source) => source) 
     assert.deepEqual(errors, [], 'no uncaught DOM/module errors');
   };
   try {
-    for (const name of ['portal_text.js', 'portal_ui.js', 'portal_ui_primitives.js',
+    for (const name of ['portal_text.js', 'portal_state.js', 'portal_json.js', 'portal_ui.js', 'portal_ui_primitives.js',
       'hatg_panel_features.js', 'hatg_panel_state.js', 'portal_instruction_client.js',
       'portal_society_service.js', 'portal_resident_discovery_service.js',
       'lineage_program.js', 'lineage_element_fields.js', 'lineage_primitive_inspector.js',
       'lineage_invocation_inspector.js']) {
-      window.eval(transform(name, fs.readFileSync(fixtureStaticPath(name), 'utf8')) + `\n//# sourceURL=${name}`);
+      window.eval(transform(name, vmScript(name)) + `\n//# sourceURL=${name}`);
     }
     // The real runtime and its parts; the broad page redraw calls only the real
     // inspector. All save/reset/merge/normalization code is intact.

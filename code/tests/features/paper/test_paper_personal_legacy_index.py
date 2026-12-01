@@ -20,11 +20,15 @@ from management_portal.resources.resource_index_records import ChangeSet, resour
 from tests.support.resource_portal_routes_test_support import _QuietHandler
 
 
+@pytest.mark.isolated_storage_shape
 @pytest.mark.parametrize('storage', ['TEXT', 'JSONB'])
 def test_populated_recent_and_favorites_cookie_routes(tmp_path, monkeypatch, storage):
     store = IndexStore()
-    with store._connect() as db:
-        db.execute(f'ALTER TABLE resource_index_records ALTER COLUMN record_json TYPE {storage} USING record_json::{storage.lower()}')
+    if storage == 'TEXT':
+        with store._connect() as db:
+            # The legacy schema predates the JSONB change-feed trigger.
+            db.execute('DROP TRIGGER paper_catalog_update ON resource_index_records')
+            db.execute('ALTER TABLE resource_index_records ALTER COLUMN record_json TYPE TEXT USING record_json::text')
     ids = [f'paper_{i:012x}' for i in range(1, 5)]
     store.apply(ChangeSet(adapter='paper', upserts=tuple(resource_record(resource_id=i,
         resource_type='paper',adapter='paper',title='Synthetic '+i,attributes={

@@ -134,7 +134,7 @@ test('duty details URL carries the objects tab with its captured block target', 
 // target and navigation guards, without loading a browser or the whole canvas.
 function dutyDetailsPanel({hydrated = true, displayed = true, delayed = false} = {}) {
   let method;
-  traverse(parser.parse(hatgSource), {ObjectMethod(path) {
+  traverse(parser.parse(hatgSource, {sourceType: 'module'}), {ObjectMethod(path) {
     if (path.node.key.name === 'setTarget') method = hatgSource.slice(path.node.start, path.node.end);
   }});
   const menus = [], selections = [];
@@ -296,6 +296,7 @@ test('failed primitive prerequisite reaches the retry boundary and can initializ
     initHatgGraph: noop, renderLineageSurface: noop, panelHost: {hatgComponentRoot: {}},
     loadLineagePageData: async () => {}, state: {}, lineageCatalogHydrated: false,
   });
+  context.PortalLineageProgram = context.window.PortalLineageProgram;
   vm.runInContext(owner(hatgSource, 'init'), context);
   await assert.rejects(context.init(), error => error === failure);
   assert.equal(context.lineageCatalogHydrated, false);

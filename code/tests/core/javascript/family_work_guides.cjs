@@ -2,11 +2,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
-const { STATIC } = require('./hatg_modules.cjs');
+const { readHatgModule } = require('./hatg_modules.cjs');
 // The Function Block Menu's overview and its recipient and status rows, with
 // block membership and Family roles from the Function Block module.
 const SCRIPTS = ['lineage_element_fields.js', 'hatg_family_blocks.js', 'hatg_function_block_menu.js']
-  .map(name => fs.readFileSync(path.join(STATIC, name), 'utf8'));
+  .map(name => readHatgModule(name));
 const tasks = {
   route: { role: 'router', title: '门面收到消息', guide: '判断原请求由哪个当前成员承接；按需读取成员职责，输出 route packet。', prompt: '为原请求选择成员。\n${facts}\n指南：${guide_path}（${guide_version}）' },
   summary: { role: 'steward', title: '摘要达到时间或工作量阈值', guide: '按需读取到期成员的维护视图，归纳阶段与长期摘要，保留未解决事项和资料入口。', prompt: '归纳到期摘要。\n${facts}\n指南：${guide_path}（${guide_version}）' },

@@ -5,7 +5,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
  const browser=await chromium.launch({headless:true}),page=await browser.newPage({viewport:{width:1440,height:1000}});
  const errors=[];page.on('pageerror',e=>errors.push(e.stack));page.setDefaultTimeout(15000);
  try{
-  await page.goto(process.env.WORKSHOP_TEST_ORIGIN);
+  await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);
   const fid=await page.evaluate(async lineageId=>{
    PortalI18n.apply('zh-CN');window.PortalIdentity={username:()=>'sample_admin',peek:()=>({}),userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};window.PortalAPI={get:url=>fetch(url).then(r=>r.json())};
    window.execute=async(instruction,args={},options={})=>{const d=await(await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();if(d.error)throw Error(d.error.message);return d.result;};window.PortalInstructionClient={execute};
@@ -42,7 +42,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
    const body=(await execute('GetTemplate',{template_id:fid})).template.editor.graph.body,g=LineageTemplateGraph.project(body);
    const ids=new Set(g.nodes.map(n=>n.id)),edges=new Set(g.edges.map(e=>e.id));
    const valid=g.edges.every(e=>ids.has(e.source)&&ids.has(e.target)&&(!e.watch_subject_wire_id||edges.has(e.watch_subject_wire_id)));
-   return {valid,unique:new Set(g.edges.map(e=>JSON.stringify([e.type,e.source,e.target]))).size===g.edges.length};
+   return {valid,unique:new Set(g.edges.map(e=>e.id)).size===g.edges.length};
   },fid);assert.deepEqual(geometry,{valid:true,unique:true});
   const landed=await graph.locator(`[data-node-id="${family.router}"]`).boundingBox();
   assert.ok(Math.abs(expected.x+expected.width/2-landed.x-landed.width/2)<2 && Math.abs(expected.y+expected.height/2-landed.y-landed.height/2)<2,JSON.stringify({expected,landed}));

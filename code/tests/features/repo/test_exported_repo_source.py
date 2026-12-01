@@ -7,7 +7,6 @@ import shutil
 import subprocess
 import json
 import os
-import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -207,7 +206,7 @@ def test_exported_workspace_paths_do_not_expose_outside_or_git_metadata(tmp_path
 
 
 @pytest.mark.skipif(os.environ.get("PORTAL_TEST_REPO_BROWSER") != "1", reason="explicit Repo browser check requires installed TAU Playwright/Chromium")
-def test_exported_workspace_browser_navigation(tmp_path):
+def test_exported_workspace_browser_navigation(tmp_path, monkeypatch, registered_portal_tools):
     """隔离Chromium用实际Repo控制器与HTTP后端浏览文件并拒绝Git标签直链。"""
     record, root = _source(tmp_path)
     git_root = tmp_path / "git"
@@ -220,49 +219,49 @@ def test_exported_workspace_browser_navigation(tmp_path):
     (git_root / "README.txt").write_text("Git fixture\nUncommitted line\n")
     (git_root / "untracked.txt").write_text("Discard fixture\n")
     repo_root = Path(__file__).resolve().parents[3]
-    http = _workspace_http()
+    from management_common.portal.database import portal_database
+    from management_portal.features.repo import tool_handlers
+    from management_portal.hatg import routing
+    from management_portal.hatg.catalog import instruction_catalog
+    from management_portal.hatg.contracts import InstructionContext
+    from management_portal.hatg.kernel import InstructionKernel, OwnerBinding
+    from management_portal.resources import tool_gateway
+    from tests.support.isa_test_support import installed_instruction_store
+
+    records = (record, git_record)
+    ids = {item["id"] for item in records}
+    def require_fixture(target, actor):
+        if actor != "test-reader" or target not in ids:
+            raise PermissionError(target)
+
+    catalog = {name: op for name, op in instruction_catalog(scope="tool").items() if op.tool == "repo"}
+    kernel = InstructionKernel(OwnerBinding("web", handlers=tool_handlers.HANDLERS), catalog=catalog,
+                               store=installed_instruction_store(portal_database(schema="repo_browser")),
+                               authorize=lambda *_: None)
+    monkeypatch.setattr(routing, "kernel_for", lambda owner: kernel if owner == "web" else None)
+    monkeypatch.setattr(tool_handlers.web_resources, "_require_resource", require_fixture)
+    monkeypatch.setattr(tool_handlers.permission_system, "allows", lambda actor, action, args:
+                        actor == "test-reader" and action == "UpdateResource" and args == {"resource_id": git_record["id"]})
+    monkeypatch.setattr(tool_handlers.web_resources, "_notify_resource_index", lambda **kwargs: None)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
             pass
 
         def do_POST(self):
-            parsed = urlparse(self.path)
-            match = re.fullmatch(r"/api/repos/(repo_[0-9a-f]{12})/workspace/(\w+)", parsed.path)
-            if match:
-                payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
-                status, data = http.workspace_post(payload, parsed, "test-reader", {"repo_id": match[1], "action": match[2]})
+            call = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/api/instructions/execute" and call.get("instruction") == "QueryResourceCatalog":
+                result = {"status": "committed", "result": {"resources": [
+                    {"resource_id": item["id"], "title": item["name"], "summary": "Fixture source"} for item in records]}}
+            elif self.path == "/api/tools/execute" and call.get("tool") == "builtin:repo":
+                result = tool_gateway.execute(call, InstructionContext("test-reader", "web"))
             else:
-                status, data = 404, {}
-            self.send_response(status)
+                self.send_error(404)
+                return
+            self.send_response(200 if result["status"] == "committed" else 400)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps(data).encode())
-
-        def do_GET(self):
-            parsed = urlparse(self.path)
-            match = re.fullmatch(r"/api/repos/(repo_[0-9a-f]{12})/workspace(?:/(\w+))?", parsed.path)
-            if match:
-                status, data = http.workspace_get(None, parsed, "test-reader", {"repo_id": match[1], "action": match[2] or ""})
-            elif parsed.path == "/api/resource-index/query":
-                status, data = 200, {"resources": [{"resource_id": item["id"], "title": item["name"], "summary": "Fixture source"} for item in (record, git_record)]}
-            elif parsed.path == "/api/repos/automation/status":
-                status, data = 200, {"repos": []}
-            elif parsed.path.startswith("/static/"):
-                target = (repo_root / "management_portal" / parsed.path.lstrip("/")).resolve()
-                if target.is_relative_to(repo_root / "management_portal/static") and target.is_file():
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/javascript" if target.suffix == ".js" else "text/css")
-                    self.end_headers()
-                    self.wfile.write(target.read_bytes())
-                    return
-                status, data = 404, {}
-            else:
-                status, data = 404, {}
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(data).encode())
+            self.wfile.write(json.dumps(result).encode())
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     worker = threading.Thread(target=server.serve_forever, daemon=True)

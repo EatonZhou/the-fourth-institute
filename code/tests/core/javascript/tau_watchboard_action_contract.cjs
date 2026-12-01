@@ -32,7 +32,7 @@ assert.throws(()=>matches(args,{...expected,componentIds:[]}),/Exact original/);
     let raw='';req.on('data',c=>raw+=c);req.on('end',()=>{const body=JSON.parse(raw);received.push(body);
       res.writeHead(200,{'Content-Type':'application/json'});
       res.end(JSON.stringify({instruction:body.instruction,instruction_id:'inst_lin_fixture',status:'committed',replayed:false,
-        result:body.instruction==='ApplyLineageChanges'?{created_ids:[],updated_ids:[],deleted_ids:plan.remove.map(o=>o.id)}:{lineage:{lineage_id:plan.lineage_id,program:{components:[],wires:[]}}}}));});
+        result:body.instruction==='GetResidentWatchboard'?{watchboard:{installation:plan}}:body.instruction==='ApplyLineageChanges'?{created_ids:[],updated_ids:[],deleted_ids:plan.remove.map(o=>o.id)}:{lineage:{lineage_id:plan.lineage_id,program:{components:[],wires:[]}}}}));});
   });
   try{
     await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
@@ -43,13 +43,13 @@ assert.throws(()=>matches(args,{...expected,componentIds:[]}),/Exact original/);
     await page.evaluate(()=>{window.PortalIdentity={username:()=> 'fixture'};});
     for(const name of ['portal_text.js','portal_ui.js','portal_ui_primitives.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js',...portalWorkbenchScripts(path.join(code,'management_portal/static')),'portal_resident_service.js'])
       await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(name),'utf8')});
-    await page.evaluate(({plan,residentId})=>{
+    await page.evaluate(residentId=>{
       window.PortalWorkbench.registerPanelPackage({type:'local-test',version:1,presentation:{title:'Local',icon:'panel'},sizing:{minWidth:180,minHeight:140},instances:'multiple',capabilities:[],behavior:{canHide:true,canCollapse:true,canMove:true,closable:true},context:{channels:['*']},persistence:{schemaVersion:1},create:({panelId})=>document.getElementById(panelId==='chat'?'lineage-chat-panel':'other-panel')});
       const {stack,split}=window.PortalWorkbench.model;
       window.testWorkbench=window.PortalWorkbench.create({id:'fixture',root:document.getElementById('fixture'),initialEditors:[{id:'chat',type:'local-test',title:'Current Resident'},{id:'other',type:'local-test',title:'Other Resident'}],defaultLayout:split('horizontal',[stack(['chat']),stack(['other'])]),store:{read:()=>({}),replace:v=>v}});
-      const client=window.PortalResidentService.createClient({api:{get:async()=>({watchboard:{installation:plan}})},execute:(instruction,args,controls)=>fetch('/api/instructions/execute',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,idempotency_key:controls?.idempotencyKey,expected_version:controls?.expectedVersion})}).then(r=>r.json()).then(r=>r.result)});
+      const client=window.PortalResidentService.createClient({execute:(instruction,args,controls)=>fetch('/api/instructions/execute',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,idempotency_key:controls?.idempotencyKey,expected_version:controls?.expectedVersion})}).then(r=>r.json()).then(r=>r.result)});
       document.getElementById('remove').onclick=()=>{window.originalRemoval=client.updateWatchboard('remove',{resident_id:residentId});};
-    },{plan,residentId});
+    },residentId);
     const panel=page.locator('#lineage-chat-panel');const first=await binding(panel,{domId:'lineage-chat-panel'});
     assert(first.ready);assert.equal(first.descriptor_id,'chat');assert.notEqual(first.descriptor_id,first.dom_id);
     assert.equal(await page.locator('[data-portal-workbench-tab="lineage-chat-panel"]').count(),0,'Original selector cannot find the real tab');

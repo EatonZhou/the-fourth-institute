@@ -12,7 +12,7 @@ fs.mkdirSync(out,{recursive:true});
    const context=await browser.newContext({javaScriptEnabled:false,viewport:{width:390,height:800}});
    await context.route('**/*',async route=>{
     const p=new URL(route.request().url()).pathname;
-    if(p==='/' + name)return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(base,name+'.html'),'utf8')});
+    if(p==='/' + name)return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(base,'web/templates',name+'.html'),'utf8')});
     if(p.startsWith('/static/')&&p.endsWith('.css')){
      const f=fixtureStaticPath(path.basename(p));if(fs.existsSync(f))return route.fulfill({contentType:'text/css',body:fs.readFileSync(f)});
     }

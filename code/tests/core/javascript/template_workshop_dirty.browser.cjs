@@ -8,7 +8,10 @@ module.exports = async function checkWorkshopDirtyState(page) {
     assert.equal(await page.evaluate(()=>dirtyPanel.snapshot().dirty),false);
     assert.equal(await page.evaluate(()=>dirtyPanel.canClose()),true);
   };
-  const waitForPreview = () => root.locator('[data-preview-status][data-state="valid"]').waitFor({state:'attached'});
+  const waitForPreview = async () => {
+    try { await root.locator('[data-preview-status][data-state="valid"]').waitFor({state:'attached'}); }
+    catch (error) { throw new Error(await root.locator('[data-preview-status]').allTextContents(), {cause:error}); }
+  };
   const open = async target => {
     await page.evaluate(async target=>{
       dirtyPanel?.destroy();

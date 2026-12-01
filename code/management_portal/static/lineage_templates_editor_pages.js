@@ -224,7 +224,8 @@ export const LineageTemplatesEditorPages = (() => {
         if(!graph)return;
         graph.body.layout=projection.body.layout;
         projection=graph;
-        mountGraph();
+        if (selectedDuty) mountGraph();
+        else editorState.graph.render();
       };
       mountGraph();
     }

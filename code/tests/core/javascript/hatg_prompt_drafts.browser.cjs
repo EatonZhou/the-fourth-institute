@@ -1,3 +1,4 @@
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
@@ -12,8 +13,7 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
 const modules = [...new Set(['portal_state.js','portal_page_state.js','portal_text.js','portal_i18n.js',
  'portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js',
  'portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js',...portalWorkbenchScripts(),
- 'resident_protocol.js',...chatWorkspaceScripts(),...LINEAGE_TEMPLATES_SCRIPTS.map(n=>n+'.js'),
- 'lineage_template_graph.js','hatg_panel_template_shelf.js','hatg_panel_bindings.js','lineage_workbench_selection.js'])];
+ 'resident_protocol.js',...chatWorkspaceScripts(),'lineage_workbench_selection.js'])];
 const routes = execFileSync(process.env.PYTHON || 'python3', ['-c',
  'from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())'],{cwd:repo,encoding:'utf8'});
 (async()=>{
@@ -31,6 +31,7 @@ const routes = execFileSync(process.env.PYTHON || 'python3', ['-c',
   page.setDefaultTimeout(5000);
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto('http://127.0.0.1:'+server.address().port);
+  await loadHatgModules(page, ['lineage_graph','lineage_templates','lineage_template_graph','hatg_panel_template_shelf','hatg_panel_bindings']);
   await page.evaluate(async()=>{
    window.sent=[];window.calls=[];window.opened=[];window.scope='resident-a';window.dragEvents=[];
    for(const type of ['dragstart','dragover','drop']) document.addEventListener(type,event=>{

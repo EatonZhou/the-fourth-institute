@@ -8,7 +8,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const code = path.resolve(__dirname, "../../..");
-const scripts = ["portal_state", "portal_text", "portal_i18n", "portal_ui_primitives", "portal_ui", "portal_refresh_coordinator",
+const scripts = ["portal_state", "portal_text", "portal_translations", "portal_i18n", "portal_ui_primitives", "portal_ui", "portal_refresh_coordinator",
   "resident_protocol", "portal_conversation_store", "portal_mailbox_todos", "portal_agent_inbox", "portal_mailbox_alerts"];
 const styles = ["portal_components", "portal_components_agent_inbox", "portal_design_system"];
 const sources = new Map([...scripts.map(n => n + ".js"), ...styles.map(n => n + ".css")]
@@ -22,11 +22,11 @@ window.actor='alice'; window.items=[];window.calls=[];window.opened=[];window.de
 window.PortalIdentity={username:()=>actor,load:async()=>({username:actor}),userId:async()=>actor};
 window.PortalEvents={isConnected:()=>false,connect(){}};
 window.PortalNav={personalAssistantTarget:async()=>null};
-window.PortalAPI={get:async()=>({entries:structuredClone(items),ready:true,content_signature:JSON.stringify(items),read_revision:Date.now()})};
-window.PortalInstructionClient={execute:async(name,args)=>{calls.push(name);if(name==='SearchResources')return {items:[]};if(name==='GetChatroom'){if(window.blockOpen)await new Promise(r=>window.releaseOpen=r);if(deny)throw Error('forbidden');const e=items.find(e=>e.chatroom_id===args.chatroom_id);return {chatroom:e&&{...e}};}throw Error('Unexpected write '+name);}};
+window.__PORTAL_LANGUAGE__='zh-CN';
+window.PortalInstructionClient={execute:async(name,args)=>{calls.push(name);if(name==='GetConversationIndexPage')return {entries:structuredClone(items),ready:true,content_signature:JSON.stringify(items),read_revision:Date.now()};if(name==='SearchResources')return {items:[]};if(name==='GetChatroom'){if(window.blockOpen)await new Promise(r=>window.releaseOpen=r);if(deny)throw Error('forbidden');const e=items.find(e=>e.chatroom_id===args.chatroom_id);return {chatroom:e&&{...e}};}throw Error('Unexpected write '+name);}};
 window.addEventListener('portal:agent-conversation-open',event=>{window.opened.push(event.detail.entry);event.detail.handled=true});
 </script>${scripts.map(n => `<script src="/static/${n}.js"></script>`).join("")}
-<script>PortalMailboxAlerts.mount();</script></body></html>`;
+<script>PortalAgentInbox.mount();PortalMailboxAlerts.mount();</script></body></html>`;
 const server = http.createServer((req, res) => {
   const source = sources.get(req.url);
   res.writeHead(200, { "Content-Type": source ? (req.url.endsWith(".css") ? "text/css" : "text/javascript") : "text/html" });
@@ -104,7 +104,7 @@ let browser;
   await page.waitForFunction(()=>!document.querySelector('[data-mailbox-alert-open]').disabled);
   assert.equal(await page.evaluate(()=>opened.length),1,"late permission reply cannot navigate across users");
   assert.equal(await page.locator(alert).isVisible(),false);
-  assert.ok((await page.evaluate(()=>calls)).every(name=>['SearchResources','GetChatroom'].includes(name)),"no read/write instructions from alerts");
+  assert.ok((await page.evaluate(()=>calls)).every(name=>['GetConversationIndexPage','SearchResources','GetChatroom'].includes(name)),"only index and navigation reads from alerts");
   assert.deepEqual(errors,[]);
   console.log("PASS: isolated mentions, mute, dismissal/reload, new mentions, navigation, read receipts, user switching, permission denial, async identity race, desktop/mobile");
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{await browser?.close();server.close();});

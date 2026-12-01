@@ -49,7 +49,7 @@ for (const conflict of [true, false]) test(`port interaction ${conflict ? 'block
   const tag = (strings, ...values) => strings.reduce((out, part, i) => out + part + (values[i] ?? ''), '');
   const context = vm.createContext({PortalI18n: {t: text => text, text: tag}});
   context.window = context;
-  vm.runInContext(fs.readFileSync(path.join(STATIC, 'lineage_program.js'), 'utf8'), context);
+  for (const file of ['portal_json.js', 'lineage_program.js']) vm.runInContext(readHatgModule(file), context);
   vm.runInContext(readHatgModule('hatg_program_edits.js'), context);
   const {handleProgramPortClick} = createHatgModule(context.PortalHatgProgramEdits, 'createProgramEdits', {
     state, toast() {}, renderGraph: () => { draws += 1; },

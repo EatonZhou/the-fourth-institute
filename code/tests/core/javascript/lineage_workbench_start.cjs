@@ -12,19 +12,20 @@ const RECOMMENDER = 'resident_cccccccccccc', MEMBER = 'resident_aaaaaaaaaaaa', L
 test('the lineage page starts with every workbench module part', async t => {
   const page = startWorkbenchPage({ answers: {
     '/api/me': { username: 'fixture', display_name: 'Fixture' },
-    '/api/agent-workbench/residents': {
+  }, instructions: {
+    GetResidentSidebar: () => ({
       ready: true,
       residents: [{ resident_id: MEMBER, title: 'Fixture Member', lineage_id: LINEAGE, owner: 'fixture' }],
       lineages: [{ lineage_id: LINEAGE, title: 'Fixture Lineage', owner: 'fixture' }],
       recommendation_resident: { resident_id: RECOMMENDER, title: 'Recommender', lineage_id: 'lineage_dddddddddddd' },
       recommendation_status: 'available',
       principal_hierarchy: { projects: [], user_residents: [] },
-    },
+    }),
   } });
   t.after(page.close);
   const which = () => page.document.querySelector(`#agentList .whichResidentWrap [data-resident-card="${RECOMMENDER}"]`);
   await page.until(which);
   assert.match(which().textContent, /Which Resident/, 'the Which Resident part renders the recommender card');
-  assert.ok(page.requests.some(request => request.path === '/api/agent-workbench/residents'));
+  assert.ok(page.requests.some(request => request.body?.instruction === 'GetResidentSidebar'));
   assert.deepEqual(page.errors, [], 'no script, page or console error');
 });

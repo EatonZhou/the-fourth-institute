@@ -87,7 +87,7 @@ function harness(initial = lineage()) {
   const dom = new JSDOM(`<!doctype html><body>${html}</body>`, {runScripts: 'outside-only', pretendToBeVisual: true});
   const {window} = dom;
   for (const name of ['portal_text.js', 'portal_ui_primitives.js', 'portal_society_service.js', 'hatg_workspace_projection.js']) {
-    window.eval(fs.readFileSync(fixtureStaticPath(name), 'utf8'));
+    window.eval(readHatgModule(name));
   }
   for (const name of ['hatg_graph_model.js', 'hatg_workspace_results.js', 'hatg_relations.js']) window.eval(readHatgModule(name));
   const server = isaServer(initial);

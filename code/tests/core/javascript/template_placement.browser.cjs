@@ -5,7 +5,7 @@ const {chromium}=require(path.resolve(__dirname,"../../../management_portal/feat
   const browser=await chromium.launch({headless:true}),page=await browser.newPage({viewport:{width:1440,height:1000}});
   const errors=[];page.on('pageerror',error=>errors.push(error.stack));page.setDefaultTimeout(10000);
   try {
-    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);
+    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);
     const recipe=await page.evaluate(async lineageId=>{
       PortalI18n.apply('zh-CN');
       window.PortalIdentity={username:()=>'sample_admin',peek:()=>({}),userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};
@@ -18,7 +18,7 @@ const {chromium}=require(path.resolve(__dirname,"../../../management_portal/feat
       const b=(await execute('CreateResident',{lineage_id:lineageId,title:'Anchor B',provider:'codex',x:70,y:65})).resident_id;
       window.anchors=[a,b];
       const {template}=await execute('CreateTemplate',{template:{kind:'structure',title:'Anchored structure',body:{
-        roles:[{key:'target',from:'target',title:'目标 Resident'}],components:[{key:'event',kind:'event_source',title:'Observe anchor',config:{event_type:'resident.message_received'}},{key:'loop',kind:'loop',title:'Placed loop',config:{max_rounds:3}}],
+        roles:[{key:'target',from:'target',title:'目标 Resident'}],components:[{key:'event',kind:'event_source',title:'Observe anchor',config:{event_type:'resident.message_received'}},{key:'loop',kind:'effect',title:'Placed effect',config:{script:'ListTemplates',endpoints:[]}}],
         wires:[{key:'watch',kind:'watch',source:'event',target:'target'},{key:'route',kind:'route',source:'event',target:'loop'}],
         layout:{target:{x:40,y:40},event:{x:65,y:40},loop:{x:90,y:40}}}}});
       document.body.innerHTML='<main class="portalHatgOverlayComponent" style="display:grid;grid-template-columns:160px 1fr;height:100vh"><aside id="templateShelf" style="overflow:auto"></aside><div id="hatgCanvas" class="hatgCanvas"><div class="hatgWorld"><svg class="hatgEdges" viewBox="0 0 100 100" preserveAspectRatio="none"><g data-layer="edges"></g><g data-layer="effects"></g></svg><div class="hatgEdgeLabels"></div><div class="hatgNodes"></div></div></div></main>';
@@ -58,8 +58,8 @@ const {chromium}=require(path.resolve(__dirname,"../../../management_portal/feat
     const wires=await graph.locator('.templatePlacementPreview .hatgEdge').evaluateAll(nodes=>nodes.map(n=>({box:n.getBoundingClientRect().toJSON(),stroke:getComputedStyle(n).stroke,d:n.getAttribute('d')})));
     assert.ok(wires.some(w=>w.stroke!=='none'&&w.box.width>10&&w.box.right<1440),JSON.stringify(wires));
     const preview=await graph.locator('.templatePlacementPreview .hatgNode[data-node-id="loop"]').boundingBox();
-    await page.mouse.click(first.point.x,first.point.y);await page.waitForFunction(()=>state.lineage.program.components.some(c=>c.title==='Placed loop'));
-    const after=await snapshot(),loop=after.program.components.find(c=>c.title==='Placed loop');
+    await page.mouse.click(first.point.x,first.point.y);await page.waitForFunction(()=>state.lineage.program.components.some(c=>c.title==='Placed effect'));
+    const after=await snapshot(),loop=after.program.components.find(c=>c.title==='Placed effect');
     assert.equal(after.nodes.length,before.nodes.length);assert.deepEqual(after.nodes.find(n=>n.id===first.id),before.nodes.find(n=>n.id===first.id));
     assert.equal(after.program.wires.find(w=>w.kind==='watch').target,first.id);
     const landed=await graph.locator(`.hatgNode[data-node-id="${loop.id}"]`).boundingBox();
@@ -91,7 +91,7 @@ const {chromium}=require(path.resolve(__dirname,"../../../management_portal/feat
     await previewVisible();const nativePreview=await graph.locator('.templatePlacementPreview .hatgNode[data-node-id="loop"]').boundingBox();
     const oldIds=clean.program.components.map(c=>c.id),oldCount=oldIds.length;
     await page.mouse.up();await page.waitForFunction(count=>state.lineage.program.components.length===count+2,oldCount);
-    clean=await snapshot();const nativeLoop=clean.program.components.find(c=>c.title==='Placed loop'&&!oldIds.includes(c.id));
+    clean=await snapshot();const nativeLoop=clean.program.components.find(c=>c.title==='Placed effect'&&!oldIds.includes(c.id));
     const nativeLanded=await graph.locator(`.hatgNode[data-node-id="${nativeLoop.id}"]`).boundingBox();
     assert.ok(Math.abs(nativePreview.x+nativePreview.width/2-nativeLanded.x-nativeLanded.width/2)<2);
     assert.equal(clean.nodes.length,before.nodes.length);

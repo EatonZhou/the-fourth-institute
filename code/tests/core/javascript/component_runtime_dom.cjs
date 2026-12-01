@@ -7,8 +7,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 const { controller, serverFixture, raw } = require('./hatg_runtime_state.cjs');
-const { LINEAGE_GRAPH_SCRIPTS } = require('./lineage_graph_scripts.cjs');
-const staticRoot = path.resolve(__dirname, '../../../management_portal/static');
+const { moduleClosure } = require('./hatg_module_fixture.cjs');
+const { vmScript } = require('./hatg_module_vm.cjs');
+const graphModules = moduleClosure('/static/lineage_graph.js')
+  .map(url => path.basename(url)).filter(file => file.startsWith('lineage_graph'));
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(predicate, label) {
   const deadline = Date.now() + 3000;
@@ -67,8 +69,9 @@ async function documentFixture(kind, server, sourceTransform = (_name, source) =
   try {
     for (const name of ['portal_text.js', 'portal_state.js', 'portal_ui.js', 'portal_ui_primitives.js',
       'vendor/d3/d3.v7.9.0.min.js', 'projection_libraries/portal-graph/1.0.0/geometry.js',
-      ...LINEAGE_GRAPH_SCRIPTS.map(name => `${name}.js`)]) {
-      window.eval(sourceTransform(name, fs.readFileSync(fixtureStaticPath(name), 'utf8')) + `\n//# sourceURL=${name}`);
+      ...graphModules]) {
+      const source = graphModules.includes(name) ? vmScript(name) : fs.readFileSync(fixtureStaticPath(name), 'utf8');
+      window.eval(sourceTransform(name, source) + `\n//# sourceURL=${name}`);
     }
     const h = controller(kind, sourceTransform('hatg_panel.js', raw), server, {
       context: dom.getInternalVMContext(), initialLineage: serverFixture(kind),

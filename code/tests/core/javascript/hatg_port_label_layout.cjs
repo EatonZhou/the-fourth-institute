@@ -1,9 +1,9 @@
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
-const {LINEAGE_GRAPH_SCRIPTS} = require('./lineage_graph_scripts.cjs');
 const {HATG_PANEL_STYLES} = require('./hatg_panel_styles.cjs');
 const root = path.resolve(__dirname, '../../../management_portal/static');
 (async () => {
@@ -15,8 +15,8 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.setContent('<!doctype html><div class="portalHatgPanelComponent"><div id="canvas" class="hatgCanvas" style="width:1100px;height:800px"><div id="world" class="hatgWorld"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></div>');
     for (const name of ['portal_design_system', 'portal_themes', ...HATG_PANEL_STYLES])
       await page.addStyleTag({content: fs.readFileSync(fixtureStaticPath(name + '.css'), 'utf8')});
-    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'projection_libraries/portal-graph/1.0.0/geometry', 'vendor/d3/d3.v7.9.0.min', ...LINEAGE_GRAPH_SCRIPTS])
-      await page.addScriptTag({content: fs.readFileSync(fixtureStaticPath(name + '.js'), 'utf8')});
+    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives']) await page.addScriptTag({path: fixtureStaticPath(name + '.js')});
+    await loadHatgModules(page, ['lineage_graph']);
     await page.evaluate(() => {
       window.clicked = [];
       window.fixtureNodes = [

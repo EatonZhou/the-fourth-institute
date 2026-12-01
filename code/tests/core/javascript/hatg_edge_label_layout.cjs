@@ -1,9 +1,9 @@
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
-const {LINEAGE_GRAPH_SCRIPTS}=require('./lineage_graph_scripts.cjs');
 const {HATG_PANEL_STYLES}=require('./hatg_panel_styles.cjs');
 const root=path.resolve(__dirname,'../../../management_portal/static');
 (async()=>{
@@ -19,7 +19,8 @@ const root=path.resolve(__dirname,'../../../management_portal/static');
   await page.goto('http://edge-label.fixture.invalid');
   await page.evaluate(()=>{document.documentElement.dataset.portalTheme='light';document.documentElement.dataset.portalMotion='full';});
   for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks'])await page.addStyleTag({url:'/static/'+n+'.css'});
-  for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','projection_libraries/portal-graph/1.0.0/geometry','vendor/d3/d3.v7.9.0.min',...LINEAGE_GRAPH_SCRIPTS])await page.addScriptTag({url:'/static/'+n+'.js'});
+  for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives']) await page.addScriptTag({path: fixtureStaticPath(name + '.js')});
+    await loadHatgModules(page, ['lineage_graph']);
   await page.evaluate(()=>{
    window.graph=PortalHatgGraph.createGraph({root:'#canvas',world:'#world',edgeLayer:'#edges',effectLayer:'#effects',labelLayer:'#labels',nodeLayer:'#nodes',scaleExtent:[.05,3.2],nodeContent:node=>'<strong>'+PortalUIPrimitives.escapeHtml(node.title)+'</strong>',onEdgeClick:edge=>{window.clickedEdgeId=edge.id;}});
    graph.render({nodes:[{id:'a',x:20,y:20},{id:'b',x:80,y:80},{id:'c',x:20,y:80},{id:'d',x:80,y:20}].map(n=>({...n,kind:'agent',title:n.id})),edges:[{id:'one',source:'a',target:'b',type:'route',label:'Route'},{id:'two',source:'c',target:'d',type:'route',label:'Route'}]});

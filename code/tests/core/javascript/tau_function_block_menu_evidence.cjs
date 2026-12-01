@@ -1,4 +1,5 @@
 'use strict';
+const {openNativeModulePage} = require('./tau_native_module_page.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert=require('node:assert/strict'),path=require('node:path');
@@ -12,10 +13,14 @@ const read=baseline?null:require(path.resolve(__dirname, "../../../management_po
  const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
  try{
   const p=await browser.newPage({viewport:{width:1100,height:900}}),requests=[],errors=[];
-  p.on('request',r=>requests.push(r.url()));p.on('pageerror',e=>errors.push(e.message));
-  await p.setContent('<!doctype html><main><button id="trigger">Local fixture</button></main>');
+  p.on('pageerror',e=>errors.push(e.message));
+  await openNativeModulePage(p,'<!doctype html><main><button id="trigger">Local fixture</button></main>');
   for(const name of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks','portal_resident_menu'])await p.addStyleTag({path:fixtureStaticPath(name+'.css')});
-  for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface','lineage_element_fields',...RESIDENT_MENU_SCRIPTS,'hatg_function_block_menu'])await p.addScriptTag({path:fixtureStaticPath(name+'.js')});
+  for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface','lineage_element_fields',...RESIDENT_MENU_SCRIPTS])await p.addScriptTag({path:fixtureStaticPath(name+'.js')});
+  await p.evaluate(async () => {
+    window.PortalHatgFunctionBlockMenu = (await import('/static/hatg_function_block_menu.js')).PortalHatgFunctionBlockMenu;
+  });
+  p.on('request',r=>requests.push(r.url()));
   await p.evaluate(()=>{
    PortalI18n.apply('en');
    window.instructionCalls=[];

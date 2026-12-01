@@ -1,3 +1,4 @@
+const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
@@ -5,7 +6,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
-const {LINEAGE_GRAPH_SCRIPTS} = require('./lineage_graph_scripts.cjs');
 const {HATG_PANEL_STYLES} = require('./hatg_panel_styles.cjs');
 const root = path.resolve(__dirname, '../../../management_portal/static');
 
@@ -28,10 +28,8 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.goto('http://fork-visibility.fixture.invalid');
     for (const name of ['portal_design_system', 'portal_themes', ...HATG_PANEL_STYLES, 'lineage_function_blocks'])
       await page.addStyleTag({url: '/static/' + name + '.css'});
-    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives',
-      'projection_libraries/portal-graph/1.0.0/geometry', 'vendor/d3/d3.v7.9.0.min', ...LINEAGE_GRAPH_SCRIPTS,
-      'hatg_graph_view', 'hatg_canvas_selection', 'portal_lineage_catalogs', 'hatg_resident_dialogs'])
-      await page.addScriptTag({url: '/static/' + name + '.js'});
+    for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_lineage_catalogs']) await page.addScriptTag({path: fixtureStaticPath(name + '.js')});
+    await loadHatgModules(page, ['lineage_graph', 'hatg_graph_view', 'hatg_canvas_selection', 'hatg_resident_dialogs']);
     for (const scenario of [{mode: 'full'}, {mode: 'new-session'}, {mode: 'full', failChat: true}]) {
       const {mode, failChat = false} = scenario;
       const result = await page.evaluate(async ({mode, failChat}) => {

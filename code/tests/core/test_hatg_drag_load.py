@@ -83,6 +83,11 @@ def test_lazy_dependencies_come_from_loader_declarations(tmp_path, monkeypatch):
             path = f"/static/{name}.{ext}"
             (tmp_path / path.lstrip("/")).write_text(f'loadModule("{stale}"); import("{stale}");')
             tags.append(f'<script src="{path}"></script>')
+    from scripts.build_portal_module_graph import output
+
+    graph, metadata = output(tmp_path, {})
+    graph.parent.mkdir(exist_ok=True)
+    graph.write_bytes(metadata)
     monkeypatch.setattr(http_static_files, "ROOT", tmp_path)
     def fixture_asset(path):
         file = tmp_path / path.lstrip("/")

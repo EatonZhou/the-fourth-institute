@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const {chromium} = require('../../../management_portal/test_framework/tau_runtime/node_modules/playwright');
+const {chromium} = require('../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
 const folder = process.env.WORKSHOP_TOOLBAR_EVIDENCE || '/tmp/workshop-toolbar-evidence';
 fs.mkdirSync(folder,{recursive:true});
 
@@ -11,7 +11,7 @@ fs.mkdirSync(folder,{recursive:true});
   const page = await browser.newPage({viewport:{width:1440,height:960},colorScheme:'light'});
   page.setDefaultTimeout(7500);
   try {
-    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);
+    await page.goto(process.env.WORKSHOP_TEST_ORIGIN);await page.evaluate(() => window.workshopFixtureReady);
     await page.evaluate(async lineageId=>{
       PortalI18n.apply('zh-CN');
       window.PortalIdentity={username:()=>'sample_admin',userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};
@@ -65,21 +65,20 @@ fs.mkdirSync(folder,{recursive:true});
 
     await page.evaluate(async()=>{
       const {template}=await execute('CreateTemplate',{template:{kind:'structure',title:'已有角色与元素',body:{
-        roles:[{key:'target',from:'target'},{key:'leader',from:'lineage_leader'},
-          {key:'branch',from:'fork',fork_of:'leader',fork_mode:'full',settings:{}}],
-        components:[],wires:[],match:[{key:'existing',kind:'event_source',op:'keep',where:{}},
-          {key:'existing_watch',kind:'watch',source:'existing',target:'target',op:'keep',where:{}}],
+        roles:[{key:'target',from:'target'},{key:'worker',from:'new',settings:{}}],
+        components:[{key:'observed',kind:'event_source',config:{event_type:'resident.message_received'}}],
+        wires:[{key:'observed_target',kind:'watch',source:'observed',target:'target'}],
       }}});
       await workshop.openTemplate(template.template_id);
     });
-    for(const [id,source] of [['leader','lineage_leader'],['branch','fork']]){
+    for(const [id,source] of [['target','target'],['worker','new']]){
       await root.locator(`.hatgNode[data-node-id="${id}"]`).click();
       const from=inspector.locator('[data-row-field="from"]');
       assert.equal(await from.inputValue(),source);
       assert.equal(await from.isEnabled(),true);
     }
-    await root.locator('.hatgNode[data-node-id="existing"]').click();
-    assert.equal(await inspector.locator('[data-element-extra]').isVisible(),true);
+    await root.locator('.hatgNode[data-node-id="observed"]').click();
+    assert.equal(await inspector.locator('[data-row-field="title"]').isVisible(),true);
     assert.equal(await dirty(),false);
     await page.evaluate(()=>workshop.openTemplate(''));
 
