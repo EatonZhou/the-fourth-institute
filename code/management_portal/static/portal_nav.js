@@ -915,7 +915,7 @@
           const cached = window.PortalResidentProjection?.peek?.(residentId);
           const resident = options.node || cached?.resident;
           layout.fillIdentity(frame.modal, residentId, resident, options.lineage);
-          const family = cached?.family_facade || options.lineage?.function_blocks?.some(block => block.family?.facade === residentId);
+          const family = layout.isFamilyFacade(residentId, options.lineage, cached);
           if (family) {
             const panel = frame.modal.querySelector("#nodeMenuFamilySettings");
             layout.fillFamily(panel);

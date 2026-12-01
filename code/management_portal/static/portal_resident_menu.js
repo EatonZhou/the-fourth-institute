@@ -237,7 +237,7 @@ window.PortalResidentMenu ??= (() => {
         return true;
       },
       updateLoading(residentId, projection) {
-        if (loading) fillPendingIdentity(residentId, projection.resident, projection.family_facade);
+        if (loading) fillPendingIdentity(residentId, projection.resident, PortalResidentMenuFrame.isFamilyFacade(residentId, menuState.lineage, projection));
       },
       closeLoading() { if (loading) dialog.close({force: true}); },
       async open(next, isCurrent) {
@@ -294,7 +294,7 @@ window.PortalResidentMenu ??= (() => {
     instance ||= createMenu(frame);
     const cached = window.PortalResidentProjection?.peek?.(residentId);
     const knownNode = options.node || cached?.resident;
-    if ((!knownNode || !options.lineage) && !await instance.waiting(residentId, isCurrent, knownNode, cached?.family_facade, options)) return null;
+    if ((!knownNode || !options.lineage) && !await instance.waiting(residentId, isCurrent, knownNode, PortalResidentMenuFrame.isFamilyFacade(residentId, options.lineage, cached), options)) return null;
     try {
       const nodeRead = knownNode || window.PortalResidentProjection.load(residentId).then(result => {
         if (!result.resident) throw new Error("Resident 不存在或不可访问");

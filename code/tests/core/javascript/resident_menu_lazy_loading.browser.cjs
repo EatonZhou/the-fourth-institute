@@ -32,7 +32,7 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     for (const name of [...PORTAL_COMPONENTS_STYLES, 'portal_workbench', 'portal_design_system', 'portal_themes']) await page.addStyleTag({url: `/static/${name}.css`});
     for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n',
-      'portal_ui_primitives', 'resident_protocol', 'portal_overlay', 'portal_theme', 'portal_resource_routes', 'portal_resource_chips']) {
+      'portal_ui_primitives', 'resident_protocol', 'resident_projection', 'portal_overlay', 'portal_theme', 'portal_resource_routes', 'portal_resource_chips']) {
       await page.addScriptTag({url: `/static/${name}.js`});
     }
     // Lineage preloads Chat through this declared group. Resident Menu and all
@@ -57,6 +57,7 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     await page.evaluate(async () => {
       const {PortalHatgResidentDialogs: factory} = await import('/static/hatg_resident_dialogs.js');
       const dependencies = Object.fromEntries(factory.dependencies.map(key => [key, () => {}]));
+      window.PortalResidentProjection.peek = id => ({resident_id: id, resident: {title: id}, family_facade: {}});
       const nodes = ['first', 'second', 'third'].map(id => ({id, title: 'Resident ' + id, accessible: true}));
       const canvas = factory.createResidentDialogs({...dependencies,
         displayNodeById: id => nodes.find(node => node.id === id), nodeResidentId: node => node.id,
@@ -73,6 +74,8 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     const modal = page.locator('#nodeSettingsModal');
     await modal.waitFor({state: 'visible'});
     assert.equal(await modal.locator('#nodeMenuName').textContent(), 'Resident first');
+    assert.equal(await modal.locator('#nodeMenuFamilySettings').isVisible(), false);
+    assert.equal(await modal.locator('[data-family-action]').count(), 0);
     assert.equal(await modal.locator('#nodeIdentityTab').isVisible(), true);
     assert.equal(await modal.locator('#nodeMenuAvatar').isVisible(), true);
     assert.ok(await modal.locator('#nodeSettingsIntakeToggle').evaluate(button => !!button.closest('[inert]')));
@@ -149,6 +152,21 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
       finishResidentRead({lineage: {lineage_id: "fixture"}});
       return await pendingMenu === null && document.querySelector("#nodeSettingsModal").hidden;
     }), true);
+    await page.evaluate(() => {
+      const projection = {resident_id: 'member', resident: {title: 'Ordinary member', lineage_id: 'fixture'}, family_facade: {}};
+      window.PortalResidentProjection.peek = () => null;
+      window.PortalResidentProjection.load = async () => projection;
+      window.pendingMenu = PortalNav.openResidentMenu({residentId: 'member'});
+    });
+    await page.waitForFunction(() => document.querySelector('#nodeMenuName')?.textContent === 'Ordinary member');
+    assert.equal(await modal.locator('#nodeMenuFamilySettings').isVisible(), false);
+    assert.equal(await modal.locator('[data-family-action]').count(), 0);
+    await page.evaluate(() => finishResidentRead({lineage: {lineage_id: 'fixture', function_blocks: [
+      {family: {facade: 'resident_fixture', members: ['member']}}
+    ]}}));
+    await page.evaluate(() => pendingMenu.then(() => null));
+    assert.equal(await modal.locator('#nodeMenuFamilySettings').isVisible(), false);
+    await modal.locator('[data-portal-detail-close]').click();
     console.log(`Resident name, description and Family roster visible with Lineage read held: ${duration}ms`);
     await page.evaluate(() => { void PortalNav.openPermissionManagement({view: 'entries'}); });
     const account = page.locator('[data-portal-account-overlay]');

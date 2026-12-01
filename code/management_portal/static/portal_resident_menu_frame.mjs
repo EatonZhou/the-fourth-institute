@@ -110,5 +110,14 @@ export default (() => {
           <section><div><strong>删除整个 Family</strong><p>停止并删除门面及内部所有成员、子 Family 和工作流，移除 Session；所属目录及其嵌套对象按资源归属永久删除，共享目录中的其他文件保留；绑定同步解除。对话和运行轨迹保留。</p></div><button class="portalButton is-danger" type="button" data-family-action="delete">删除整个 Family</button></section>
         </div>`;
   }
-  return {create, fillIdentity, fillFamily};
+  function isFamilyFacade(residentId, lineage, projection) {
+    if (Array.isArray(lineage?.function_blocks)) {
+      return lineage.function_blocks.some(block => block.family?.facade === residentId);
+    }
+    // The session projection supplies a roster even for an empty Family,
+    // and an empty object for an ordinary Resident.
+    return (!projection?.resident_id || projection.resident_id === residentId)
+      && Array.isArray(projection?.family_facade?.nodes);
+  }
+  return {create, fillIdentity, fillFamily, isFamilyFacade};
 })();
