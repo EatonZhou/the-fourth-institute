@@ -136,3 +136,18 @@ def test_catalog_order_without_saved_preferences_and_after_discovery():
     assert pick(saved) == "a"
     peer["selection_catalog"]["fresh"] = False
     assert pick(saved) is None
+
+
+def test_subscription_model_defaults():
+    from management_portal.execution.accounts.migration_types import default_model_order
+
+    codex = "codex:subscription_login"
+    claude = "claude:subscription_login"
+    pairs = [(codex, "gpt-" + name) for name in (
+        "5.6-sol", "6-luna", "6-terra", "6-astra", "6-sol", "6.10-astra", "6.2-sol")]
+    pairs += [(claude, "claude-" + tier + "-5-5") for tier in ("haiku", "sonnet", "fable", "opus")]
+    rows = default_model_order(pairs, "codex")
+    assert [row["model"] for row in rows if row["enabled"]] == [
+        "gpt-6.10-astra", "gpt-6.2-sol", "gpt-6-sol", "gpt-6-astra",
+        "claude-opus-5-5", "claude-fable-5-5", "claude-sonnet-5-5"]
+    assert default_model_order(pairs, "claude")[0]["model"] == "claude-opus-5-5"

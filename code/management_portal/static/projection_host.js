@@ -438,7 +438,7 @@
   function createContentPanel({ root, app, projectionId, preview, panelId, page, source, regionTitle }) {
     root.classList.add("pane", "projectionContentPane");
     const heading = document.createElement("div"); heading.className = "paneHead portalWorkspaceHead";
-    const title = document.createElement("strong"); title.className = "paneTitle"; title.textContent = app?.title || window.PortalI18n.t("工作台"); heading.append(title);
+    const title = document.createElement("strong"); title.className = "paneTitle"; title.textContent = regionTitle || app?.title || window.PortalI18n.t("工作台"); heading.append(title);
     const body = document.createElement("div"); body.className = "projectionContentBody";
     root.replaceChildren(heading, body);
     let content, disposed = false, visible = false;
@@ -605,6 +605,23 @@
     try { return { target: await execute("GetWorkbenchFacade", { workbench_id: id, preview }) }; }
     catch (error) { return { error }; }
   }
+  function createLayout(root, app, options) {
+    const shell = document.createElement("div"); shell.className = "portalWorkbenchPageLayout portalWorkbenchViewportShell projectionWorkbenchShell";
+    const railRoot = document.createElement("aside"); railRoot.className = "portalActivityRail";
+    const panelRoot = document.createElement("div"); panelRoot.className = "portalWorkbenchViewportRoot projectionWorkbenchRoot";
+    shell.append(railRoot, panelRoot); root.replaceChildren(shell);
+    const showRail = !options.externalRail && (!options.embedded || app?.manifest?.navigation?.mode === "pages");
+    if (!showRail) railRoot.hidden = true;
+    const heading = document.createElement("header");
+    heading.className = "paneHead portalWorkspaceHead";
+    const title = document.createElement("strong");
+    title.className = "paneTitle";
+    title.textContent = app?.title || window.PortalI18n.t("工作台");
+    heading.append(title);
+    panelRoot.append(heading);
+    panelRoot.setAttribute("aria-busy", "true");
+    return { shell, railRoot, panelRoot, title };
+  }
   async function open(root, id, options = {}) {
     const { signal } = options;
     let disposed = signal?.aborted === true, openingConversation;
@@ -613,11 +630,13 @@
     signal?.addEventListener("abort", dispose, { once: true });
     try {
       checkActive();
+      const layout = createLayout(root, null, options);
       // The revision declares whether a conversation exists. Do not preload a
       // stale facade for a page which has intentionally removed its Chat.
       const app = await execute("GetWorkbenchDefinition", {workbench_id: id, published: true, panel: options.region === "packaging" ? "packaging" : ""});
       checkActive();
       if (app.builtin && !app.manifest && !app.html) return { app, destroy() {} };
+      layout.title.textContent = app.title;
       const facade = (!options.region && app.manifest?.chat ? readFacade(id) : Promise.resolve(null)).then(result => {
         if (!disposed && result?.target) {
           openingConversation = window.PortalResidentProtocol.acquire(result.target.resident_id, () => {}, { load: false });
@@ -627,7 +646,7 @@
       }).catch(error => ({ error }));
       const resolved = await facade;
       checkActive();
-      const mounted = await mountWorkbench(root, app, options, resolved);
+      const mounted = await mountWorkbench(root, app, options, resolved, layout);
       if (disposed) { mounted.destroy(); checkActive(); }
       return Object.assign(mounted, { app });
     } finally {
@@ -638,18 +657,17 @@
   }
   async function mount(root, app, options = {}) {
     if (options.signal?.aborted) throw fail("cancelled", "工作台已关闭");
+    // A Studio preview may share a populated root with its replacement.
+    const layout = root.childNodes.length ? null : createLayout(root, app, options);
     const facade = app.manifest?.chat && !options.region ? await readFacade(app.workbench_id, !!options.preview) : null;
     if (options.signal?.aborted) throw fail("cancelled", "工作台已关闭");
-    return mountWorkbench(root, app, options, facade);
+    return mountWorkbench(root, app, options, facade, layout || createLayout(root, app, options));
   }
-  async function mountWorkbench(root, app, options, facade) {
+  async function mountWorkbench(root, app, options, facade, layout) {
     const pagesMode = app.manifest?.navigation?.mode === "pages";
-    const shell = document.createElement("div"); shell.className = "portalWorkbenchPageLayout portalWorkbenchViewportShell projectionWorkbenchShell";
-    const railRoot = document.createElement("aside"); railRoot.className = "portalActivityRail";
-    const panelRoot = document.createElement("div"); panelRoot.className = "portalWorkbenchViewportRoot projectionWorkbenchRoot";
-    shell.append(railRoot, panelRoot); root.replaceChildren(shell);
+    const { shell, railRoot, panelRoot } = layout;
     const showRail = !options.externalRail && (!options.embedded || pagesMode);
-    if (!showRail) railRoot.hidden = true;
+    railRoot.hidden = !showRail;
     const id = `projection-${app.workbench_id}-${options.preview ? "preview" : "published"}${options.region ? `-${options.region}` : ""}${options.embedded ? "-embedded" : ""}`;
     const page = app.manifest ? pageController(app, options) : null;
     const regions = (app.manifest?.sidebar || [{ id: "content", title: app.title, icon: "window" }])
@@ -697,6 +715,8 @@
     // Region facade reads also yield: an old preview must not register stable
     // workbench IDs after its replacement has taken ownership of the root.
     if (options.signal?.aborted) { shell.remove(); throw fail("cancelled", "工作台已关闭"); }
+    panelRoot.removeAttribute("aria-busy");
+    panelRoot.replaceChildren();
     editors.push(...regionChats.filter(Boolean));
     const chatIds = editors.filter(item => item.type === "chat").map(item => item.id);
     const selectedChat = chatIds.includes(`chat-${selected}`) ? `chat-${selected}` : chatIds[0];

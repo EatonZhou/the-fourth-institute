@@ -123,7 +123,7 @@ window.PortalChatWorkspaceResidentWorkspace ??= (() => {
       get root() { return this.controller?.root || null; }
       get els() { return this.controller?.els || {}; }
       get state() { return this.controller?.state || {}; }
-      setLoading(message) { return this.controller?.setLoading?.(message); }
+      setLoading(message, title) { return this.controller?.setLoading?.(message, title); }
       clearLoading() { return this.controller?.clearLoading?.(); }
       isLoading() { return this.controller?.isLoading?.() === true; }
       element(name) { return this.els?.[String(name || "")] || null; }

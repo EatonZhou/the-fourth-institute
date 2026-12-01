@@ -131,6 +131,7 @@ DECLARATIONS = (
                   "observed_at": {"type": ["number", "null"], "description": "刷新卡采样时间，UTC Unix 秒数"},
               }},
           }}),
+        R("quota_model_defaults", "array", description="现有目录中的备用组合、默认顺序及勾选状态"),
         R("default_routes", "object", description="Provider 到默认执行路由 ID 的映射")), owner="execution"),
     _d("ListProviders", FIXED, "列出 Provider、账号种类、能力与运行时状态。", (
         P("refresh", "boolean", "检查可用版本并保存观察；不安装或激活运行时"),

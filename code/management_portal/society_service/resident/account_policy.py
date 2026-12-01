@@ -56,7 +56,7 @@ def _migration_model(source, configured):
 def fallback_account(accounts: list[dict], provider: str, route: str, tried: list[str], *,
                      priority=None, account_order=(), threshold=15, model="", effort="",
                      include_discovered=False) -> dict:
-    from management_portal.execution.accounts.migration_types import migration_type
+    from management_portal.execution.accounts.migration_types import default_model_order, migration_type
     from management_portal.execution.accounts.selection import same_model_candidates
 
     source = next((a for a in accounts if a.get("provider") == provider
@@ -104,8 +104,7 @@ def fallback_account(accounts: list[dict], provider: str, route: str, tried: lis
             if kind != current_kind and account.get("kind") != "subscription_login":
                 continue
             discovered.update((kind, name) for name in catalog.get("models") or [] if name)
-        ordered.extend({"kind": kind, "model": name}
-                       for kind, name in sorted(discovered - known - {current_pair}))
+        ordered.extend(default_model_order(discovered - known - {current_pair}, provider))
     for row in ordered:
         if not row["model"] or row.get("enabled") is False:
             continue

@@ -49,7 +49,9 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         runtime_settings_resident_id: id, runtime_settings_revision: revision, quota_switch: {auto_switch_on_quota: settings.auto_switch_on_quota ?? false}});
       window.PortalResidentService = {
         projection: async () => detail(), runtimeSettings: async id => read(id), runtimeCatalog: async () => catalog,
-        runtimeAccounts: async () => { window.accountReads = (window.accountReads || 0) + 1; return {accounts: directory}; },
+        runtimeAccounts: async () => { window.accountReads = (window.accountReads || 0) + 1; return {accounts: directory, quota_model_defaults: [
+          ...['a', 'z'].map(model => ({kind:'claude:subscription_login', model, enabled:true})),
+          {kind:'codex:subscription_login', model:'other', enabled:true}]}; },
         observeSessionRestart: (_id, notify) => { window.restartHeartbeat = () => notify({restart: null}); return () => {}; },
         updateReporting: async (id, changes, _key, expected) => {
           if (expected !== reportingRevision) throw Error('stale reporting revision');
@@ -160,10 +162,10 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     const claudeModel = backups.getByRole('checkbox', {name:'claude · z'});
     assert.equal(await backups.getByRole('checkbox').count(), 3);
     await backups.locator('li').nth(1).dragTo(backups.locator('li').first());
-    await page.waitForFunction(() => saves.at(-1)?.changes.quota_model_order?.map(row=>row.model).join() === 'z,a,other');
+    await page.waitForFunction(() => saves.at(-1)?.changes.quota_model_order?.map(row=>row.model).join() === 'a,other,z');
     assert.equal(await claudeModel.isChecked(), true);
     await codexModel.uncheck();
-    await page.waitForFunction(() => saves.at(-1)?.changes.quota_model_order?.[2]?.enabled === false);
+    await page.waitForFunction(() => saves.at(-1)?.changes.quota_model_order?.[1]?.enabled === false);
     assert.equal(await page.locator('#nodeMenuRuntime').getByRole('button', {name:/添加|移除/}).count(), 0);
     await emergency.click();
     await backups.waitFor({state:'detached'});
@@ -179,7 +181,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await emergency.click();
     await backups.waitFor();
     assert.deepEqual(await peers.locator('li').allTextContents(), ['B↑↓', 'A↑↓', 'stale↑↓', 'D↑↓']);
-    assert.equal(await backups.getByRole('checkbox').first().getAttribute('aria-label'), 'claude · z');
+    assert.equal(await backups.getByRole('checkbox').first().getAttribute('aria-label'), 'claude · a');
     assert.equal(await codexModel.isChecked(), false);
     assert.equal(await claudeModel.isChecked(), true);
     const quotaSaveCount = await page.evaluate(() => saves.length);

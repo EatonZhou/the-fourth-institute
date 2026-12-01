@@ -85,7 +85,7 @@
   let currentIdentity = window.PortalIdentity?.peek?.() || {};
   let currentUsername = String(currentIdentity.username || "").trim();
   let currentItemOrder = readPersistedItemOrder(currentUsername);
-  let currentUserPreferences = normalizeUserPreferences({});
+  let currentUserPreferences = normalizeUserPreferences({appearance: window.__PORTAL_INITIAL_APPEARANCE__});
   let currentPortalDeployments = [];
   let navOrderInteracted = false;
   let identityEffectsPromise = null;
@@ -1170,7 +1170,7 @@
       "CreateUser", "GetExecutionSettings", "UpdateExecutionSettings", "SetPermissionSystemEnabled",
       "ListResourceTypes", "ListProviders", "RegisterProviderAccount",
     ].some(name => allows[name] === true);
-    if (data.preferences) currentUserPreferences = normalizeUserPreferences(data.preferences);
+    if (data.preferences?.appearance) currentUserPreferences = normalizeUserPreferences(data.preferences);
     menu.dataset.portalDeployment = deployment;
     renderPortalDeploymentButtons(menu, route, deployment);
     userMenuQueryAll(menu, "[data-portal-user-name]").forEach(node => { node.textContent = username; });

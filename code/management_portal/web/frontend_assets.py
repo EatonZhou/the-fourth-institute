@@ -116,12 +116,14 @@ class Catalog:
     def home_panels(self) -> tuple[Path, ...]:
         return tuple(self.template(name) for part in self.installed.values() for name in part.home_panels)
 
-    def page_entry(self, page: str, *, navigation: bool) -> str:
+    def page_entry(self, page: str, *, navigation: bool, render_blocking: bool = False) -> str:
         modules = dict.fromkeys(name for part in self.installed.values()
                                 for name in part.page_modules.get(page, ()))
         if not modules:
             raise KeyError(f"No installed frontend owns page {page!r}")
         marker = " data-portal-navigation" if navigation else ""
+        if render_blocking:
+            marker += ' blocking="render"'
         return "\n".join(f'<script type="module"{marker} src="/static/{escape(name, quote=True)}"></script>'
                          for name in modules)
 

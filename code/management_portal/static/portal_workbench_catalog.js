@@ -63,7 +63,9 @@
   function mount(root, options = {}) {
     if (!(root instanceof Element)) throw new TypeError('Workbench catalog requires a root element');
     mounted.get(root)?.destroy();
-    const items = Array.isArray(options.workbenches) ? options.workbenches.slice() : [];
+    let entriesRead = Array.isArray(options.workbenches);
+    let favoriteVersion = 0;
+    let items = Array.isArray(options.workbenches) ? options.workbenches.slice() : [];
     // Search, publication filter and folded groups are kept per user; the Project filter is in the address.
     const pageState = window.PortalPageState?.create('workbenches', {
       user: () => window.PortalIdentity?.username?.() || 'anonymous',
@@ -132,25 +134,32 @@
       return values.map(([value, label]) => `<option value="${esc(value)}"${value === selected ? ' selected' : ''}>${esc(label)}</option>`).join('');
     }
 
-    function toolsHtml() {
+    function projectOptionsHtml() {
       const projects = [...new Set(items.filter(item => !item.builtin).flatMap(projectsOf))].sort((left, right) => left.localeCompare(right));
       const projectOptions = [['', t('全部 Project')], ...projects.map(project => [project, project])];
       if (items.some(item => !item.builtin && !projectsOf(item).length)) projectOptions.push([UNASSIGNED_GROUP, t('未归属 Project')]);
       if (items.some(item => item.builtin)) projectOptions.push([BUILTIN_GROUP, t('Portal 内置')]);
       // An address naming a Project with no workbench here still shows it, so the empty result explains itself.
       if (state.project && !projectOptions.some(([value]) => value === state.project)) projectOptions.push([state.project, state.project]);
-      // Only those who may change a workbench see drafts, so only they need the publication filter.
-      const publish = items.some(item => manages(item) && !item.builtin)
+      return optionsHtml(projectOptions, state.project);
+    }
+
+    function publishFilterHtml() {
+      // Publication filters are useful only to readers who manage drafts.
+      return items.some(item => manages(item) && !item.builtin)
         ? `<select data-workbench-filter="publish" aria-label="${esc(t('发布状态'))}">${optionsHtml(PUBLISH_FILTERS.map(([key, label]) => [key, t(label)]), state.publish)}</select>`
         : '';
+    }
+
+    function toolsHtml() {
       const refresh = typeof options.onRefresh === 'function'
         ? `<button class="portalButton is-icon" type="button" data-workbench-refresh data-portal-icon="refresh" aria-label="${esc(t('刷新工作台'))}" title="${esc(t('刷新'))}"></button>`
         : '';
       return `<div class="workbenchListTools" role="search" aria-label="${esc(t('工作台筛选'))}">
         <label class="workbenchSearch"><span class="srOnly">${esc(t('搜索工作台名称或描述'))}</span>
           <input type="search" data-workbench-query placeholder="${esc(t('搜索名称、说明、Project 或团队'))}" value="${esc(state.query)}" autocomplete="off" /></label>
-        <select data-workbench-filter="project" aria-label="${esc(t('所属 Project'))}">${optionsHtml(projectOptions, state.project)}</select>
-        ${publish}${refresh}
+        <select data-workbench-filter="project" aria-label="${esc(t('所属 Project'))}">${projectOptionsHtml()}</select>
+        ${publishFilterHtml()}${refresh}
         <a class="portalButton is-primary" href="${createUrl}" data-workbench-create data-portal-icon="plus"><span>${esc(t('创建工作台'))}</span></a>
       </div>`;
     }
@@ -266,6 +275,7 @@
 
     function renderResults() {
       const query = state.query.trim().toLocaleLowerCase();
+      if (!entriesRead) return;
       const visible = items.filter(item => matches(item, query));
       container.querySelector('[data-workbench-stats]').innerHTML = statsHtml(visible);
       const groups = new Map();
@@ -317,6 +327,7 @@
           </div>
           ${toolsHtml()}
         </header>
+        <div role="status" data-workbench-status></div>
         <div class="workbenchGroups" data-workbench-groups></div>`;
       window.PortalUIPrimitives.mountIcons(container.querySelector('.workbenchListTools'));
       renderResults();
@@ -369,6 +380,7 @@
 
     function toggleFavorite(id) {
       if (destroyed) return;
+      favoriteVersion++;
       favoriteQueue.push({ id, favorite: !favorites.includes(id) });
       renderFavorites();
       // The clicked card moves between groups; retain its star focus without scrolling.
@@ -426,6 +438,36 @@
     root.append(container);
     window.addEventListener('portal:language-changed', render);
     const api = {
+      beginRead() {
+        container.querySelector('[data-workbench-groups]').setAttribute('aria-busy', 'true');
+        container.querySelector('[data-workbench-status]').textContent = t('正在加载工作台…');
+        return savingFavorite ? null : favoriteVersion;
+      },
+      setEntries(entries, savedFavorites, version) {
+        entriesRead = true;
+        items = entries;
+        teams = new Map();
+        teamsRead = false;
+        if (version === favoriteVersion && !savingFavorite) {
+          confirmedFavorites = (savedFavorites || []).map(String);
+          favorites = confirmedFavorites.slice();
+        }
+        container.querySelector('[data-workbench-filter="project"]').innerHTML = projectOptionsHtml();
+        const publish = container.querySelector('[data-workbench-filter="publish"]');
+        const filter = publishFilterHtml();
+        if (!filter) publish?.remove();
+        else if (!publish) container.querySelector('[data-workbench-filter="project"]').insertAdjacentHTML('afterend', filter);
+        container.querySelector('[data-workbench-status]').replaceChildren();
+        container.querySelector('[data-workbench-groups]').removeAttribute('aria-busy');
+        renderResults();
+      },
+      failRead(error) {
+        container.querySelector('[data-workbench-groups]').removeAttribute('aria-busy');
+        const status = container.querySelector('[data-workbench-status]');
+        status.innerHTML = window.PortalI18n.html`<div class="workbenchCatalogEmpty" role="alert">
+          <h2>暂时无法加载工作台</h2><button type="button" class="portalButton" data-workbench-refresh>重新加载</button>
+          <details><summary>错误详情</summary><pre>${esc(error.message || error)}</pre></details></div>`;
+      },
       // Team summaries keyed by Lineage ID, read after the directory is shown.
       setTeams(next) {
         if (destroyed) return;

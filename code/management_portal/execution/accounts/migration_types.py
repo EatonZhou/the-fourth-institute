@@ -21,6 +21,26 @@ def migration_type(account):
     return {"id": key, "label": label, "default_priority": rank}
 
 
+def default_model_order(pairs, provider=""):
+    """Order discovered combinations; saved Resident choices take precedence."""
+    tiers = {"codex": ("sol", "astra", "luna", "terra"),
+             "claude": ("opus", "fable", "sonnet", "haiku")}
+    ranked = []
+    for kind, model in set(pairs):
+        backend = kind.split(":", 1)[0]
+        parts = model.lower().split("-")
+        match = re.search(r"(?<![a-z0-9])(\d+(?:[.-]\d+)*)", model.lower())
+        version = tuple(map(int, re.split(r"[.-]", match[1]))) if match else ()
+        tier_order = tiers.get(backend, ())
+        tier = next((name for name in tier_order if name in parts), None)
+        enabled = not ((backend == "codex" and (tier in {"luna", "terra"} or version[:2] == (5, 6)))
+                       or (backend == "claude" and tier == "haiku"))
+        key = (backend != provider, kind, tuple(-n for n in version) + (1,),
+               tier_order.index(tier) if tier else len(tier_order), model)
+        ranked.append((key, {"kind": kind, "model": model, "enabled": enabled}))
+    return [row for _, row in sorted(ranked)]
+
+
 def subscription_priority(accounts, priority):
     """Complete a custom Family order without opting into new billing kinds."""
     if not priority:

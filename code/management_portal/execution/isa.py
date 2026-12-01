@@ -770,7 +770,11 @@ def list_provider_accounts(inv: Invocation) -> dict[str, Any]:
                     default_routes[provider] = catalog.resolve(provider).route_id
             except ValueError:
                 default_routes[provider] = ""
-    return {"accounts": accounts, "default_routes": default_routes}
+    from .accounts.migration_types import default_model_order
+    pairs = ((item["migration_type"]["id"], model) for item in accounts if item.get("migration_type")
+             for model in (item.get("selection_catalog") or {}).get("models", []))
+    return {"accounts": accounts, "default_routes": default_routes,
+            "quota_model_defaults": default_model_order(pairs)}
 
 
 def update_provider_account(inv: Invocation) -> dict[str, Any]:

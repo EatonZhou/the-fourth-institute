@@ -284,7 +284,7 @@ window.PortalResidentMenuRuntime ??= (() => {
       if (view.loading || view.busy) return;
       context.quotaDirectoryRequest ||= window.PortalResidentService.runtimeAccounts()
         .finally(() => { context.quotaDirectoryRequest = null; });
-      context.quotaDirectoryRequest.then(({accounts}) => {
+      context.quotaDirectoryRequest.then(({accounts, quota_model_defaults: defaults = []}) => {
         if (!root.contains(peers)) return;
         const current = bound.account_id ? accounts.find(a => a.account_id === bound.account_id)
           : route && accounts.find(a => a.provider === provider && a.backend_route_id === route);
@@ -323,12 +323,14 @@ window.PortalResidentMenuRuntime ??= (() => {
         }
         const selected = new Map((settings.quota_model_order || []).map(row =>
           [JSON.stringify([row.kind, row.model]), row]));
-        const currentKind = kind;
-        const entries = [...kinds.keys()].sort(compare).flatMap(kind =>
-          [...kinds.get(kind).models].sort(compare).map(model => ({
-            label: kinds.get(kind).label + " · " + model,
-            value: selected.get(JSON.stringify([kind, model])) || {kind, model, enabled: kind === currentKind || kind.endsWith(":subscription_login")},
-          })));
+        const sameProvider = row => row.kind.split(":")[0] === current.provider;
+        const entries = defaults.filter(row => kinds.get(row.kind)?.models.has(row.model))
+          .sort((a, b) => Number(sameProvider(b)) - Number(sameProvider(a)))
+          .map(row => ({
+            label: kinds.get(row.kind).label + " · " + row.model,
+            value: selected.get(JSON.stringify([row.kind, row.model])) || {...row,
+              enabled: row.enabled && (row.kind === kind || row.kind.endsWith(":subscription_login"))},
+          }));
         orderedList(backups, t("备用顺序"), "quota_model_order", entries);
       }).catch(error => { if (root.contains(peers)) peers.textContent = error.message; });
     }

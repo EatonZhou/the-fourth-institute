@@ -284,6 +284,7 @@
     const bodyId = options.bodyId || "";
     const loadingId = options.loadingId || "";
     return window.PortalI18n.html`<div class="paneHead chatHead portalWorkspaceHead">
+      <div class="paneTitle" data-workspace-pending-title hidden></div>
       <div class="paneHeadText chatHeadText">
         <div class="chatTitleLine"><div class="paneTitle" ${titleId ? `id="${escapeHtml(titleId)}"` : ""}>${escapeHtml(title)}</div><div class="familySoloProxy" data-family-solo="header" role="status" hidden></div>
         <div class="chatSubline"><div class="paneNote" ${statusId ? `id="${escapeHtml(statusId)}"` : ""} data-workspace-status>${escapeHtml(subtitle)}</div></div></div>
@@ -294,15 +295,16 @@
         ${options.extraActionsHtml || ""}
       </div>
     </div>
+    <div class="portalWorkspaceLoading" ${loadingId ? `id="${escapeHtml(loadingId)}"` : ""} data-workspace-loading role="status" hidden></div>
     <div class="chatWorkspaceBody portalWorkspaceBody" ${bodyId ? `id="${escapeHtml(bodyId)}"` : ""}>
+
       ${options.bodyPrefixHtml || ""}
       <div class="paneBody" id="${escapeHtml(messageListId)}"></div>
       ${options.bodySuffixHtml || ""}
     </div>
     ${options.afterBodyHtml || ""}
     ${composerSplitterId ? window.PortalI18n.html`<div class="composerSplitter" id="${escapeHtml(composerSplitterId)}" role="separator" aria-orientation="horizontal" aria-label="调整发送框高度" title="拖动调整发送框高度"></div>` : ""}
-    <div class="composer" id="${escapeHtml(composerId)}"></div>
-    <div class="portalWorkspaceLoading" ${loadingId ? `id="${escapeHtml(loadingId)}"` : ""} data-workspace-loading hidden></div>`;
+    <div class="composer" id="${escapeHtml(composerId)}"></div>`;
   }
 
   function normalizeWorkspaceSubtitleParts(parts = []) {
@@ -879,29 +881,25 @@
         && !(textRequiredByContract && !String(text || "").trim())
         && !localSendBlocked;
     };
-    const setWorkspaceLoading = (message = "正在加载…") => {
+    const setWorkspaceLoading = (message = "正在加载…", title) => {
       conversationSearch?.close();
       root.querySelector("[data-workspace-history-search]").disabled = true;
       saveActiveDraft({ immediate: true });
       state.loading = true;
       state.loadingMessage = String(message || "正在加载…");
+      const heading = root.querySelector("[data-workspace-pending-title]");
+      heading.textContent = title || window.PortalI18n.t("Chat Workspace");
+      heading.hidden = false;
       root.classList.add("is-workspace-loading");
       root.setAttribute("aria-busy", "true");
-      for (const node of [els.body, els.composer, els.composerSplitter]) {
+      for (const node of [els.composer, els.composerSplitter]) {
         if (!node) continue;
         node.inert = true;
         node.setAttribute("aria-hidden", "true");
       }
       if (els.loading) {
-        els.loading.innerHTML = window.PortalUIPrimitives.asyncStateHtml({
-          state: "loading",
-          title: "",
-          message: state.loadingMessage,
-          icon: "loading",
-          className: "portalWorkspaceLoadingState",
-        });
+        els.loading.textContent = window.PortalI18n.t(state.loadingMessage);
         els.loading.hidden = false;
-        window.PortalUIPrimitives?.mountIcons?.(els.loading);
       }
       updateControls();
     };
@@ -909,9 +907,10 @@
       root.querySelector("[data-workspace-history-search]").disabled = false;
       state.loading = false;
       state.loadingMessage = "";
+      root.querySelector("[data-workspace-pending-title]").hidden = true;
       root.classList.remove("is-workspace-loading");
       root.removeAttribute("aria-busy");
-      for (const node of [els.body, els.composer, els.composerSplitter]) {
+      for (const node of [els.composer, els.composerSplitter]) {
         if (!node) continue;
         node.inert = false;
         node.removeAttribute("aria-hidden");
@@ -1170,8 +1169,8 @@
       root,
       els,
       state,
-      setLoading(message) {
-        setWorkspaceLoading(message);
+      setLoading(message, title) {
+        setWorkspaceLoading(message, title);
       },
       clearLoading() {
         clearWorkspaceLoading();
@@ -2475,7 +2474,7 @@
         return target;
       }
       const previousProtocol = this.protocol;
-      if (!sameTarget || !previousProtocol) this.workspace.setLoading("正在加载 Resident 和对话状态；加载完成后恢复本地草稿…");
+      if (!sameTarget || !previousProtocol) this.workspace.setLoading("正在读取对话…", target.title || target.resident_id);
       if (!sameTarget && previousProtocol) {
         // The old conversation is no longer the navigation target. Keeping its
         // subscription until the new snapshot finishes lets a stream reset

@@ -154,9 +154,14 @@ export default (() => {
       return optionsHtml(projectOptions, state.project);
     }
 
+    function publishFilterHtml() {
+      // Publication filters are useful only to readers who manage drafts.
+      return items.some(item => manages(item) && !item.builtin)
+        ? `<select data-workbench-filter="publish" aria-label="${esc(t('发布状态'))}">${optionsHtml(PUBLISH_FILTERS.map(([key, label]) => [key, t(label)]), state.publish)}</select>`
+        : '';
+    }
+
     function toolsHtml() {
-      // Only those who may change a workbench see drafts, so only they need the publication filter.
-      const publish = `<select ${items.some(item => manages(item) && !item.builtin) ? '' : 'hidden'} data-workbench-filter="publish" aria-label="${esc(t('发布状态'))}">${optionsHtml(PUBLISH_FILTERS.map(([key, label]) => [key, t(label)]), state.publish)}</select>`;
       const refresh = typeof options.onRefresh === 'function'
         ? `<button class="portalButton is-icon" type="button" data-workbench-refresh data-portal-icon="refresh" aria-label="${esc(t('刷新工作台'))}" title="${esc(t('刷新'))}"></button>`
         : '';
@@ -164,7 +169,7 @@ export default (() => {
         <label class="workbenchSearch"><span class="srOnly">${esc(t('搜索工作台名称或描述'))}</span>
           <input type="search" data-workbench-query placeholder="${esc(t('搜索名称、说明、Project 或团队'))}" value="${esc(state.query)}" autocomplete="off" /></label>
         <select data-workbench-filter="project" aria-label="${esc(t('所属 Project'))}">${projectOptionsHtml()}</select>
-        ${publish}${refresh}
+        ${publishFilterHtml()}${refresh}
         <a class="portalButton is-primary" href="${createUrl}" data-workbench-create data-portal-icon="plus"><span>${esc(t('创建工作台'))}</span></a>
       </div>`;
     }
@@ -458,7 +463,10 @@ export default (() => {
           favorites = confirmedFavorites.slice();
         }
         container.querySelector('[data-workbench-filter="project"]').innerHTML = projectOptionsHtml();
-        container.querySelector('[data-workbench-filter="publish"]').hidden = !items.some(item => manages(item) && !item.builtin);
+        const publish = container.querySelector('[data-workbench-filter="publish"]');
+        const filter = publishFilterHtml();
+        if (!filter) publish?.remove();
+        else if (!publish) container.querySelector('[data-workbench-filter="project"]').insertAdjacentHTML('afterend', filter);
         container.querySelector('[data-workbench-status]').replaceChildren();
         container.querySelector('[data-workbench-groups]').removeAttribute('aria-busy');
         renderResults();
