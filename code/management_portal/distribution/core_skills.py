@@ -8,7 +8,18 @@ CORE_SUPPORT_FILES = ('SKILL.md', 'scripts/resource_id.py')
 SYSTEM_SKILL = 'tfi-agent-rule'
 IDENTITY_SKILL = 'tfi-unified-id'
 # The common rule requires these Skills by name; each ships whole with the code.
-REQUIRED_SKILLS = ('manage-knowledge-base', 'create-skill')
+REQUIRED_SKILLS = (
+    'manage-knowledge-base', 'create-skill',
+    'write-research-map',
+    'create-project',
+    'scheduled-work',
+    'software-design-principles',
+    'write-research-plan',
+    'add-resource-type',
+    'rename-resource-type',
+    'disable-resource-type',
+    'create-experiment-entry',
+)
 
 
 def canonical_resources():

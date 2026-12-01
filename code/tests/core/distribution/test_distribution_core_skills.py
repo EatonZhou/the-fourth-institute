@@ -38,7 +38,8 @@ def test_core_rules_transitive_dependency_and_native_materialization(tmp_path):
     source = source_rules(tmp_path)
     destination = tmp_path/'package'
     report = export_core_skills(destination, source_root=source, source_usernames=('source-person',))
-    assert len(report['files']) == 11
+    # Seven rule and support files, plus two files for every required Skill.
+    assert len(report['files']) == 7 + 2 * len(core_skills.REQUIRED_SKILLS)
     assert (destination/'code/core_skills/tfi-unified-id/scripts/resource_id.py').is_file()
     output = destination/'code/core_skills'
     assert not (output/'tfi-agent-rule/unselected.md').exists()
@@ -101,7 +102,7 @@ def test_explicit_source_maps_canonical_rule_paths(tmp_path):
     export_core_skills(destination, source_root=source)
     output = destination/'code/core_skills'
     assert {path.name for path in output.iterdir()} == {
-        'tfi-agent-rule', 'tfi-unified-id', 'manage-knowledge-base', 'create-skill'}
+        'tfi-agent-rule', 'tfi-unified-id', *core_skills.REQUIRED_SKILLS}
     assert '${code_root}/core_skills/tfi-unified-id' in (output/'tfi-agent-rule/SKILL.md').read_text()
 
 

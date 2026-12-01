@@ -7,7 +7,18 @@ from pathlib import Path
 
 
 CORE_SKILLS_ROOT = Path(__file__).resolve().parents[1] / "core_skills"
-CORE_SKILL_NAMES = frozenset({"tfi-agent-rule", "tfi-unified-id", "manage-knowledge-base", "create-skill"})
+CORE_SKILL_NAMES = frozenset({
+    "tfi-agent-rule", "tfi-unified-id", "manage-knowledge-base", "create-skill",
+    "write-research-map",
+    "create-project",
+    "scheduled-work",
+    "software-design-principles",
+    "write-research-plan",
+    "add-resource-type",
+    "rename-resource-type",
+    "disable-resource-type",
+    "create-experiment-entry",
+})
 
 
 def normalize_additional_skills(value: object, *, skill_root: str = str(portal_path('skills'))) -> list[str]:

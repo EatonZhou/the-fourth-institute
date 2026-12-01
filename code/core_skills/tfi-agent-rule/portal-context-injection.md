@@ -88,7 +88,7 @@ AI Execution 持久运行。Portal 业务 job 只保存全局唯一的 `executio
 ## 系统层服务与模型调用
 
 需要判断与写作的定时工作由 Resident 亲自完成，确定性维护通过 Lineage 事件与 `RunScript`
-组织，具体见 `skills:scheduled-work/SKILL.md`。业务代码确需模型能力时，使用
+组织，具体见 `${code_root}/core_skills/scheduled-work/SKILL.md`。业务代码确需模型能力时，使用
 当前 Portal 上游构造器准备上下文，再按 `ExecutionRequest` 合同提交 `ExecutionService`。
 Resident 自动化使用公开 HATG 能力；不依赖旧共享 Agent 目录中的私有客户端。
 

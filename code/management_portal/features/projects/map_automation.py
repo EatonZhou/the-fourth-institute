@@ -137,6 +137,6 @@ def ensure(project_id: str, actor: str) -> str:
 
 
 def skill_path() -> Path:
-    from management_common.portal.paths import path as portal_path
+    from management_common.skill_paths import CORE_SKILLS_ROOT
 
-    return portal_path('skills') / "write-research-map" / "daily-tidy.md"
+    return CORE_SKILLS_ROOT / "write-research-map" / "daily-tidy.md"

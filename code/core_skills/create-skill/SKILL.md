@@ -120,7 +120,7 @@ python3 ${code_root}/core_skills/create-skill/scripts/quick_validate.py <skill-f
 
 用户说“Portal 的 shared skill”“TFI Portal shared skill”，或希望 Portal Skills 页面和任务技能选择器可见时，默认创建在 `skills:<skill-name>/SKILL.md`。
 
-维护已有 Skill 时保留 ID，核对入口、所有附文和脚本中的实际操作。逐项检查指令参数、数据真值、路径来源、触发方式、权限和部署范围；核对的是实际行为。删除失效分支及其独占附件，并同步有效引用。核心 Skill 是 `tfi-agent-rule`、`tfi-unified-id`、`create-skill`（本 Skill）和 `manage-knowledge-base`，以 `${code_root}/core_skills/` 为源码，随代码发布生效，运行服务直接读取代码目录。
+维护已有 Skill 时保留 ID，核对入口、所有附文和脚本中的实际操作。逐项检查指令参数、数据真值、路径来源、触发方式、权限和部署范围；核对的是实际行为。删除失效分支及其独占附件，并同步有效引用。核心 Skill 是 `tfi-agent-rule`、`tfi-unified-id`、`create-skill`（本 Skill）、`manage-knowledge-base`，以及 `write-research-map`、`create-project`、`scheduled-work`、`software-design-principles`、`write-research-plan`、`add-resource-type`、`rename-resource-type`、`disable-resource-type`、`create-experiment-entry`，以 `${code_root}/core_skills/` 为源码，随代码发布生效，运行服务直接读取代码目录。
 
 skill 目录结构里没有 `agents/` 和 `agents/openai.yaml`。
 

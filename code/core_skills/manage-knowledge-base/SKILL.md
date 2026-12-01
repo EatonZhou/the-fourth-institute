@@ -32,10 +32,10 @@ metadata:
 
 以下内容有独立结构或工作流，不由本技能代替；仅在任务涉及且本站已提供该技能时读取。未部署时说明缺口，不假定源站研究技能都会带出：
 
-- 实验条目：`skills:create-experiment-entry/SKILL.md`
-- 研究地图（项目的研发方向，由地图指令维护，不写成知识条目；产出条目在 `links.related` 写方向 ID）：`skills:write-research-map/SKILL.md`
-- 研究计划：`skills:write-research-plan/SKILL.md`
-- 资源类型的新增、名称维护与停用：`skills:add-resource-type/SKILL.md`、`skills:disable-resource-type/SKILL.md`、`skills:rename-resource-type/SKILL.md`
-- 新建项目：`skills:create-project/SKILL.md`
+- 实验条目：`${code_root}/core_skills/create-experiment-entry/SKILL.md`
+- 研究地图（项目的研发方向，由地图指令维护，不写成知识条目；产出条目在 `links.related` 写方向 ID）：`${code_root}/core_skills/write-research-map/SKILL.md`
+- 研究计划：`${code_root}/core_skills/write-research-plan/SKILL.md`
+- 资源类型的新增、名称维护与停用：`${code_root}/core_skills/add-resource-type/SKILL.md`、`${code_root}/core_skills/disable-resource-type/SKILL.md`、`${code_root}/core_skills/rename-resource-type/SKILL.md`
+- 新建项目：`${code_root}/core_skills/create-project/SKILL.md`
 
 用户只要求检查、解释或预览时，不修改知识库。用户明确要求创建、修改、整理、合并或写回时，按相应分支直接执行。
