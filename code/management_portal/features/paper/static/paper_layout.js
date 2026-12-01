@@ -169,7 +169,7 @@
         return target instanceof Node && panels[name].some(el => el.contains(target));
       }
       function holdInteraction() {
-        return chatInteractions.size || document.querySelector("dialog[open], :popover-open, .paperResearchTitleMenu:not([hidden]), .portalDetailOverlay:not([hidden])");
+        return chatInteractions.size || document.querySelector("dialog[open]:not(.paperReadingDialog.is-embedded), :popover-open, .paperResearchTitleMenu:not([hidden]), .portalDetailOverlay:not([hidden])");
       }
       for (const [name, [trigger, drawer]] of Object.entries(panels)) {
         if (name === "chat") trigger.addEventListener("pointerenter", event => {

@@ -976,7 +976,6 @@ body:has(#paperPageFrame) #portalButtonTooltip { display:none!important; }
   display: grid;
   grid-template-columns: var(--paper-rail-width) minmax(0, 1fr);
   gap: 0;
-  isolation: isolate;
 }
 #paperPageFrame > .paperActivityRail {
   position: relative;
