@@ -57,11 +57,7 @@ def isolated_owner(tmp_path, monkeypatch):
         kwargs.update(synchronize_resource_identities=False, synchronize_resident_identities=False)
         return persist(previous, lineage, reason, **kwargs)
 
-    def forbidden(*args, **kwargs):
-        pytest.fail("Lifecycle/AI side effect is forbidden in the helper fixture")
-
     monkeypatch.setattr(lineage_state, "_persist_lineage_state", isolated_persist)
-    monkeypatch.setattr(lineage_program_edits, "_create_packet_operator_executor", forbidden)
     monkeypatch.setattr(lineage_state, "_execute_program_contract_cleanup", lambda *args, **kwargs: [])
     base = {"lineage_id": LINEAGE, "lineage_membership": "formal", "title": "wall07 isolated", "nodes": [], "edges": []}
     state = lineage_state._normalize_lineage_payload(base, base, ACTOR)

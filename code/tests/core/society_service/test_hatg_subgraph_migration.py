@@ -385,16 +385,20 @@ def test_function_block_and_ownership_move_in_one_transaction(teams):
 
 
 def test_operator_executor_bindings_across_the_boundary_are_cleared():
-    """跨迁移边界的算子执行者绑定在两边都被清除并列为断开关系"""
-    source = {"nodes": [{"id": "resident_000000000001", "operator_executor": {"component_id": "filter_000000000001", "kind": "filter"}}],
-              "edges": [], "program": {"components": [
-                  {"id": "filter_000000000001", "kind": "filter", "config": {"resident_executor_id": "resident_000000000001", "rule": "x"}},
-              ]}}
-    result = lineage_subgraph.plan(source, {"nodes": [], "edges": [], "program": {}}, ["filter_000000000001"])
-    assert result["target"]["program"]["components"][0]["config"] == {"rule": "x"}
-    assert "operator_executor" not in result["source"]["nodes"][0]
-    assert result["detached_edges"] == [{"id": "filter_000000000001:executor", "source": "filter_000000000001",
-                                         "target": "resident_000000000001", "type": "operator_executor"}]
+    """跨迁移边界的 Effect 目标连线被断开，保留原 Resident 和 Effect 定义。"""
+    resident = "resident_000000000001"
+    effect = "effect_000000000001"
+    wire = "wire_000000000001"
+    config = effect_config("DeliverMessage", {"resident_id": {"from": "endpoint.target"}}, ["target"])
+    source = {"nodes": [{"id": resident}], "edges": [], "program": {
+        "components": [{"id": effect, "kind": "effect", "config": config}],
+        "wires": [{"id": wire, "kind": "target", "source": effect, "source_port": "target", "target": resident}],
+    }}
+    result = lineage_subgraph.plan(source, {"nodes": [], "edges": [], "program": {}}, [effect])
+    assert result["target"]["program"]["components"][0]["config"] == config
+    assert result["source"]["nodes"] == source["nodes"]
+    assert result["source"]["program"]["wires"] == result["target"]["program"]["wires"] == []
+    assert result["detached_edges"] == [{"id": wire, "source": effect, "target": resident, "type": "wire"}]
 
 
 def test_an_object_id_already_in_the_target_fails_the_whole_move():

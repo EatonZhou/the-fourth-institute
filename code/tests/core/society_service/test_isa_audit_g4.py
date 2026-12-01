@@ -237,16 +237,17 @@ def test_countdown_emits_time_reached(primitive_store, monkeypatch):
 
 
 def test_deleted_operator_executor_leaves_diagnosable_operator(primitive_store, monkeypatch):
-    """删除算子的执行 Resident 后清除绑定，诊断报告算子缺少执行者"""
+    """删除 Resident 后保留 Effect，报告失去目标的端口。"""
     monkeypatch.setattr(lineage_domain.resident_domain, "delete_resident_identities", lambda *_, removed_family_ids=(): None)
-    current = make_lineage([{"id": "filter_test", "kind": "filter", "config": {
-        "operator_implementation": "resident", "resident_executor_id": WORK_A,
-    }}])
+    effect_id = "effect_send"
+    current = make_lineage([{"id": effect_id, "kind": "effect", "config": effect_config(
+        "DeliverMessage", {"resident_id": {"from": "endpoint.target"}}, ["target"])}],
+        [{"id": "wire_target", "kind": "target", "source": effect_id, "source_port": "target", "target": WORK_A}])
     result = lineage_graph_edits.apply_lineage_changes(current["lineage_id"], {"resident_ids": [WORK_A]}, ACTOR)
-    component = next(c for c in result["lineage"]["program"]["components"] if c["id"] == "filter_test")
-    assert "resident_executor_id" not in component["config"]
-    diagnostics = lineage_program_diagnostics.program_diagnostics(result["lineage"]["program"], result["lineage"]["nodes"])
-    assert any(d["code"] == "packet_operator.missing_executor" and d["item_id"] == component["id"] for d in diagnostics)
+    program = result["lineage"]["program"]
+    assert "wire_target" in result["deleted_ids"]
+    diagnostics = lineage_program_diagnostics.program_diagnostics(program, result["lineage"]["nodes"])
+    assert any(d["code"] == "effect.missing_target" and d["item_id"] == effect_id for d in diagnostics)
 
 
 def test_resume_duration_observer_rearms_after_idle_sample(primitive_store):

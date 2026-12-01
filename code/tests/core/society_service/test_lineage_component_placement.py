@@ -10,7 +10,8 @@ from management_portal.society_service.lineage import graph_edits as lineage_gra
 from tests.support.effect_script_support import lower_effect_call
 
 
-KINDS = ("event_source", "effect", "filter", "selector", "reducer", "seed")
+KINDS = ("event_source", "effect", "seed", "blackboard")
+RETIRED_KINDS = ("filter", "selector", "reducer")
 
 
 
@@ -94,11 +95,17 @@ def test_program_unconnected_and_competing_anchors(anchor):
     assert {key: value for key, value in new_component.items() if key not in ("x", "y")} == {key: value for key, value in before["program"]["components"][-1].items() if key not in ("x", "y")}
 
 
-@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("kind", KINDS + RETIRED_KINDS)
 def test_single_create_real_owner_assigns_and_preserves_free_coordinates(isolated_owner, kind):
     """单个创建任一类组件时保留请求给出的空闲坐标并提升 revision"""
     previous = isolated_owner(LINEAGE)
-    created = lineage_program_edits.create_lineage_program_component(LINEAGE, {**component(kind), "expected_revision": previous["revision"], "x": 70, "y": 65}, ACTOR)
+    payload = {**component(kind), "expected_revision": previous["revision"], "x": 70, "y": 65}
+    if kind in RETIRED_KINDS:
+        with pytest.raises(ValueError, match="未知的 HATG 程序组件类型"):
+            lineage_program_edits.create_lineage_program_component(LINEAGE, payload, ACTOR)
+        assert isolated_owner(LINEAGE) == previous
+        return
+    created = lineage_program_edits.create_lineage_program_component(LINEAGE, payload, ACTOR)
     committed = isolated_owner(LINEAGE)
     assert committed["revision"] > previous["revision"]
     actual = committed["program"]["components"][-1]
@@ -129,7 +136,7 @@ def test_program_commit_paths_assign_missing_or_occupied_positions(isolated_owne
             lineage_graph_edits.apply_lineage_changes(LINEAGE, {"expected_revision": current["revision"], "program_operations": [{"op": "clone", "kind": "component", "id": item["id"], "new_id": f"{item['kind']}_{index + 100:012x}"} for index, item in enumerate(components)]}, ACTOR)
     committed = isolated_owner(LINEAGE)
     positions = [(item["x"], item["y"]) for item in committed["program"]["components"]]
-    assert len(positions) == (12 if entry == "clone" else 6)
+    assert len(positions) == len(KINDS) * (2 if entry == "clone" else 1)
     assert len(set(positions)) == len(positions)
     assert all(isinstance(value, (int, float)) for position in positions for value in position)
     assert committed["nodes"] == []
