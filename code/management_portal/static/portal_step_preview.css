@@ -1,0 +1,23 @@
+.portalStepPreview {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 18rem;
+  padding: 0;
+  overflow: hidden;
+}
+.portalStepPreview [hidden] { display: none !important; }
+.portalStepTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--panel, #fff);
+}
+.portalStepTools label { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.portalStepTools select { max-width: min(18rem, 45vw); font: inherit; color: inherit; background: var(--panel, #fff); }
+.portalStepViewport { position: relative; flex: 1; min-height: 16rem; }
+.portalStepViewport canvas { position: absolute; inset: 0; display: block; touch-action: none; }
+.portalStepStatus { padding: 16px; }
+.portalStepStatus a { margin-inline-start: 12px; }

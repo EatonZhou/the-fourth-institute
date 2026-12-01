@@ -818,6 +818,16 @@ modules:
   - management_portal/static/vendor/mermaid/chunks/mermaid.esm.min/wardleyDiagram-U6YNM66N.mjs
   - management_portal/static/vendor/mermaid/chunks/mermaid.esm.min/xychartDiagram-XJAZEDNM.mjs
   - management_portal/static/vendor/mermaid/mermaid.esm.min.mjs
+  - management_portal/static/vendor/online3dviewer/0.18.0/LICENSE-Online3DViewer.md
+  - management_portal/static/vendor/online3dviewer/0.18.0/LICENSE-Pickr.txt
+  - management_portal/static/vendor/online3dviewer/0.18.0/LICENSE-Three.txt
+  - management_portal/static/vendor/online3dviewer/0.18.0/LICENSE-fflate.txt
+  - management_portal/static/vendor/online3dviewer/0.18.0/o3dv.min.js
+  - management_portal/static/vendor/online3dviewer/README.md
+  - management_portal/static/vendor/online3dviewer/occt-0.0.23/license.occt-import-js.txt
+  - management_portal/static/vendor/online3dviewer/occt-0.0.23/license.occt.txt
+  - management_portal/static/vendor/online3dviewer/occt-0.0.23/occt-import-js.js
+  - management_portal/static/vendor/online3dviewer/occt-0.0.23/occt-import-js.wasm
   - management_portal/static/vendor/monaco/LICENSE
   - management_portal/static/vendor/monaco/MODIFICATIONS.md
   - management_portal/static/vendor/monaco/ThirdPartyNotices.txt
@@ -3873,6 +3883,9 @@ modules:
   - management_portal/static/portal_preview_contract.js
   - management_portal/static/portal_preview_renderers.js
   - management_portal/static/portal_preview_runtime.js
+  - management_portal/static/portal_step_preview.css
+  - management_portal/static/portal_step_preview.js
+  - management_portal/static/portal_step_worker.js
   - management_portal/static/portal_resource_chips.js
   - management_portal/static/portal_resource_detail.js
   - management_portal/static/portal_resource_favorites.js

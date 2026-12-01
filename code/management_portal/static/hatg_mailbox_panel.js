@@ -102,6 +102,8 @@
       details: new Map(),
       dragId: "",
       renderAfterDrag: false,
+      pendingMove: null,
+      reorderRevision: 0,
       card: null,
       showPrompt: false,
       systemOpen: false,
@@ -157,7 +159,16 @@
     }
 
     function pendingItems() {
-      return Array.isArray(state.view?.pending) ? state.view.pending : [];
+      const pending = Array.isArray(state.view?.pending) ? state.view.pending : [];
+      if (!state.pendingMove) return pending;
+      const { id, anchor, after } = state.pendingMove;
+      const moving = pending.find(item => item.message_id === id && item.kind !== "info");
+      if (!moving) return pending;
+      const rest = pending.filter(item => item !== moving);
+      const index = rest.findIndex(item => item.message_id === anchor && item.kind !== "info");
+      if (index < 0) return pending;
+      rest.splice(index + (after ? 1 : 0), 0, moving);
+      return rest;
     }
 
     // An item and the round that delivered it: none while it waits, the round itself, or the round an info rode with.
@@ -346,23 +357,30 @@
         return;
       }
       state.loading = true;
+      const reorderRevision = state.reorderRevision;
       dirty = false;
       let changed = false;
       try {
         const view = await protocol.loadMailbox(residentId);
         if (state.destroyed) return;
-        changed = state.error !== "" || JSON.stringify(state.view) !== JSON.stringify(view || {});
-        state.view = view || {};
-        state.error = "";
-        forgetMissing();
+        // Reads started before a move was saved may still contain the old order.
+        if (reorderRevision === state.reorderRevision) {
+          changed = state.error !== "" || JSON.stringify(state.view) !== JSON.stringify(view || {});
+          state.view = view || {};
+          state.error = "";
+          forgetMissing();
+        }
       } catch (error) {
         if (state.destroyed) return;
-        state.error = error?.message || String(error);
-        changed = true;
+        if (reorderRevision === state.reorderRevision) {
+          state.error = error?.message || String(error);
+          changed = true;
+        }
       } finally {
         state.loading = false;
       }
       if (changed) render();
+      else root.setAttribute("aria-busy", String(state.busy));
       if (state.reloadAgain) {
         state.reloadAgain = false;
         schedule();
@@ -608,7 +626,20 @@
     }
 
     function reorder(id, move) {
-      return run("调整顺序", () => protocol.reorderMailbox({ resident_id: residentId, message_id: id, ...move }));
+      if (state.busy || state.destroyed || !state.view?.can_organize) return;
+      const anchor = move.before_message_id || move.after_message_id;
+      const ids = movableIds();
+      if (id === anchor || !ids.includes(id) || !ids.includes(anchor)) return;
+      state.pendingMove = { id, anchor, after: Boolean(move.after_message_id) };
+      return run("调整顺序", async () => {
+        try {
+          await protocol.reorderMailbox({ resident_id: residentId, message_id: id, ...move });
+          state.view = { ...state.view, pending: pendingItems() };
+          state.reorderRevision += 1;
+        } finally {
+          state.pendingMove = null;
+        }
+      });
     }
 
     function act(action, id) {
