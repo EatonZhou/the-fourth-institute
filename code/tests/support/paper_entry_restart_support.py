@@ -9,6 +9,9 @@ from unittest.mock import patch
 
 
 def main():
+    from tests.support.runtime_configuration_support import bind_child_database
+    bind_child_database()
+
     from management_portal.features.paper import http as http_paper, registration as paper_registration, store as paper_store
     from management_portal.resources import creation
 
@@ -43,6 +46,7 @@ def main():
         return {'paper': store.manifest_to_paper(manifest, path)}
 
     with (
+        patch('management_common.host_instances.user_home', return_value=Path(args['host_home'])),
         patch.object(paper_registration, 'PAPER_STORE', store),
         patch.object(paper_store, 'ALLOWED_FILE_ROOTS', [store.root]),
         patch.object(paper_registration, 'get_paper_detail', detail),

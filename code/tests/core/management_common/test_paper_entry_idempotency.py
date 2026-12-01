@@ -6,6 +6,7 @@
 :module: workflow.paper
 """
 from tests.support.paper_entry_idempotency_test_support import intents
+from tests.support.runtime_configuration_support import child_database_environment
 import json
 from pathlib import Path
 import subprocess
@@ -13,14 +14,16 @@ import sys
 
 import pytest
 
+from management_common import host_instances
 from management_portal.resources.registry_store import get_registry_store
 
 
 def request(root, payload, operation, failure=''):
     result = subprocess.run(
         [sys.executable, '-m', 'tests.support.paper_entry_restart_support'],
-        input=json.dumps(dict(root=str(root), payload=payload, operation=operation, failure=failure)),
-        capture_output=True, text=True, timeout=45,
+        input=json.dumps(dict(root=str(root), host_home=str(host_instances.user_home()),
+                              payload=payload, operation=operation, failure=failure)),
+        env=child_database_environment(), capture_output=True, text=True, timeout=45,
     )
     assert result.returncode == 0, result.stderr
     assert 'paper-entry-test-private-' not in result.stdout + result.stderr

@@ -50,5 +50,5 @@ def test_project_edit_keeps_windows_persisted_references(windows_locations):
         assert payload['projects'][0]['path'] == 'C:/TFI/instance/data/projects/AI员工'
         payload['projects'][0]['description'] = 'after'
     with registry.database.read_current() as connection:
-        raw = connection.execute("SELECT document_json FROM registry_documents WHERE collection='project_registry' AND document_id='projects'").fetchone()[0]
+        raw = connection.execute("SELECT document_json FROM current_resource_documents WHERE collection='project_registry' AND document_id='projects'").fetchone()[0]
     assert raw['projects'] == [{**record, 'description': 'after'}]
