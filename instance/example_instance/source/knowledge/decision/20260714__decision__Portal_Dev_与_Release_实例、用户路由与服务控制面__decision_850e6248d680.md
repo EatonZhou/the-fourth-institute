@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-07-14'
 version:
-  number: 67
+  number: 68
   created_at: "2026-07-14"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-01T13:28:38Z"
+  updated_at: "2026-12-01T13:31:37Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_e8b66d1ae69d"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -60,23 +60,23 @@ links:
 ---
 # Portal Dev 与 Release 部署、用户路由与服务控制面
 
-Portal 开发站在一个已安装实例中同时提供两个网页入口：Dev 运行共享开发工作树中的最新代码，Release 运行最后一次发布的代码。两个入口共用同一个数据库和同一组后台服务。本 Design 说明这些进程由哪些 systemd 用户服务组成、各自从哪棵源码树加载代码、浏览器请求怎样被送到其中一个入口，以及运维人员和 Agent 怎样通过服务控制面读取状态、按组件重启，并在发布后激活新代码。
+Portal 开发站在一个已安装实例中提供 Dev 和 Release 两个 Web 入口。两个 Web 进程与同一组后台服务都从完整的 Dev 源码树启动，并使用同一份实例数据。本 Design 说明这些进程由哪些 systemd 用户服务组成、各自从哪棵源码树加载代码、浏览器请求怎样被送到其中一个入口，以及运维人员和 Agent 怎样通过服务控制面读取状态、按组件重启，并在发布后激活新代码。
 
 代码怎样从 Dev 发布到 Release 见 `decision_08bb2d9141f9`，运维命令的完整步骤见 `decision_ab9880dc4c9d`；重启时 Web 怎样停止、组件按什么顺序处理、浏览器怎样重新加载见 `decision_37f98f8fcb4b` 和 `decision_f25266e5a0e7`；Web 进程内的 ASGI 与长连接见 `decision_ecf0f2b2de28`；健康接口、构建标识和激活记录见 `decision_99bb5dc0f96b`；网络入口、TLS 和路由器的转发安全规则见 `decision_85222f2d316b`。
 
 ## 基本概念
 
-**已安装实例**是安装器 `scripts/tfi_release_install.py` 建立的一套 Portal：一个安装根目录、一个 PostgreSQL 数据库和一组 systemd 用户服务，服务名为 `<service_prefix>-<组件>.service`。安装配置（target，保存在 `config/target.json`）记录服务前缀、端口、数据目录和运行用的 Python。下文的 `config/`、`runtime/` 都相对于安装根目录。
+**已安装实例**是安装器 `scripts/tfi_release_install.py` 建立的一套 Portal：一个安装根目录、一个 PostgreSQL 数据库和一组 systemd 用户服务，服务名为 `<service_prefix>-<组件>.service`。实例清单 `instance.json` 记录服务前缀、端口、数据位置、部署源码根及运行依赖。下文的 `runtime/` 相对于实例根目录。
 
-**Dev 与 Release** 是同一个已安装实例中的两个部署，即两个 Web 入口，对应同一 Git 仓库登记的两个工作树：Dev 是 `/opt/tfi/the-fourth-institute-dev`（分支 `dev`），Release 是 `/opt/tfi/the-fourth-institute`（分支 `main`），Portal 代码都在其中的 `code/` 目录。路由器、服务控制面和进程环境变量 `PORTAL_DEPLOYMENT` 用部署 ID `dev`、`release` 称呼这两个入口。它们共享数据库、账号、Session、执行队列和后台服务，只有网页进程分开（`decision_08bb2d9141f9`）。
+**Dev 与 Release** 是同一个已安装实例中的两个部署，即两个 Web 入口，对应同一 Git 仓库登记的两个工作树：Dev 工作树使用 `dev` 分支，Release 工作树使用 `main` 分支。源码路径以 `instance.json` 中的 `deployments.dev.code_root`（如 `<Dev 工作树>/code`）与 `deployments.release.code_root`（如 `<Release 工作树>/code`）为准。路由器、服务控制面和进程环境变量 `PORTAL_DEPLOYMENT` 用部署 ID `dev`、`release` 称呼这两个入口。它们共享数据库、账号、Session、执行队列和后台服务，只有网页进程分开（`decision_08bb2d9141f9`）。
 
-**配对运行时**（`scripts/tfi_development_runtime.py`）给已安装实例加上 Dev Web 和用户入口路由器，并负责按组件重启、发布激活和状态读取。它的配置是安装配置中的 `development` 段，记录两棵源码树的 `code/` 目录、两个 Web 端口、路由器端口和可选的 HTTPS 网关单元。没有这一段的独立安装实例由安装器管理，服务控制面对它只返回“不支持”。
+**配对运行时**（`scripts/tfi_development_runtime.py`）给已安装实例加上 Dev Web 和用户入口路由器，并负责按组件重启、发布激活和状态读取。部署源码根和内部 Web 端口由实例清单的 `deployments` 登记，公共入口端口由 `network.entry_port` 登记。没有 Dev 部署的独立发行实例由安装器管理。
 
 **组件**是服务控制面可以单独重启的一类服务。控制面使用下面五个组件名：
 
 | 组件名 | 作用 | 对 `dev` 重启的单元 | 对 `release` 重启的单元 | 加载的源码 |
 | --- | --- | --- | --- | --- |
-| `web` | 页面、HTTP API 和浏览器实时连接 | `<前缀>-dev-web.service`，端口 28401 | `<前缀>-web.service`，端口 28400 | 各自的工作树；共享包来自 Dev |
+| `web` | 页面、HTTP API 和浏览器实时连接 | `<前缀>-dev-web.service`，端口由 `deployments.dev.web_port` 指定 | `<前缀>-web.service`，端口由 `deployments.release.web_port` 指定 | 完整 Dev 源码树 |
 | `resource` | ResourceService，资源读写 | `<前缀>-resource.service` | 同一单元 | Dev 工作树 |
 | `execution-service` | ExecutionService，接收和调度执行请求 | `<前缀>-execution.service` | 同一单元 | Dev 工作树 |
 | `execution-worker` | Worker Manager 及其管理的 ExecutionWorker，实际运行 Agent 任务 | `<前缀>-worker.service` | 同一单元 | Dev 工作树 |
@@ -84,7 +84,7 @@ Portal 开发站在一个已安装实例中同时提供两个网页入口：Dev 
 
 已安装实例还有 `<前缀>-postgres.service`、`<前缀>-nats.service`（Core NATS 消息服务）和 Provider 账号服务（例如 `<前缀>-codex-app-server@<账号>.service`）。它们不属于这五个组件，代码激活不重启它们。
 
-**共享包**是 `scripts/portal_source_layout.py` 的 `SHARED_PATHS` 列出的五个目录：`management_common`、`management_portal/execution`、`management_portal/resources`、`management_portal/society_service` 和 `management_portal/hatg`。配对运行时为每个进程设置 `PORTAL_SHARED_SOURCE_ROOT=<Dev 的 code/>`；`management_portal` 包被导入时安装一个导入钩子，把这五个包定向到该目录，所以从 Release 工作树启动的进程也使用 Dev 中的共享包。
+**进程源码根**在启动时由实例清单选定。配对开发站选 `deployments.dev.code_root`，独立发行安装选 `deployments.release.code_root`。一个进程使用这棵完整源码树提供的 Python 包、HATG 指令目录、权限实现、页面与静态资源。部署 ID 决定 Web 监听地址、运行目录和入口路由。
 
 **用户入口路由器**（Portal Router，`management_portal/portal_deployment_router.py`）是浏览器请求最先到达的 Portal 进程。它为每个请求选定 `dev` 或 `release`，再把请求转发给对应的 Web。本站运行两个读取同一份登记表的路由器：
 
@@ -97,16 +97,15 @@ Portal 开发站在一个已安装实例中同时提供两个网页入口：Dev 
 
 **发布激活**是发布命令 `python3 code/scripts/tfi_dev.py publish`（经系统发布脚本由 `RunScript` 运行）把 Release 工作树快进并推送之后，由配对运行时按本次改动的文件重启受影响单元并检查健康的过程。它在一个由 `systemd-run --user` 启动的临时单元中运行，发布命令只拿到结果文件（receipt）的路径。
 
-**构建标识**（build ID）是进程启动时从环境变量 `PORTAL_BUILD_ID` 读到的代码标识：Dev Web 为 `dev-<Dev 工作树 HEAD 提交的前 12 位>`，其他组件为发布激活写入 `config/generation.env` 的 `portal-<Release 提交的前 12 位>`。它只用于显示和诊断，来源和读取方式见 `decision_99bb5dc0f96b`。
+**构建标识**（build ID）是进程启动时从环境变量 `PORTAL_BUILD_ID` 读到的代码标识：Dev Web 为 `dev-<Dev 工作树 HEAD 提交的前 12 位>`，参与发布激活的其他组件使用 `runtime/deployments/release/generation.env` 中的 `portal-<Release 提交的前 12 位>`。该值标识发布代次，源码根仍由实例清单决定，来源和读取方式见 `decision_99bb5dc0f96b`。
 
 ## 设计点
 
 ### 进程与源码
 
 - **一个数据库、一组后台服务、两个 Web。** 两个入口的请求都由同一组 ResourceService、ExecutionService、SocietyService 和 Worker Manager 处理，Resident 任务、恢复锁和执行队列只有一份；把浏览器切到 Dev 不会隔离后台工作。
-- **后台服务从 Dev 工作树运行。** 四个后台单元的 `PYTHONPATH` 和工作目录都是 Dev 的 `code/`。服务重启时读入的是 Dev 工作树当时的文件内容，包括尚未提交的修改，所以重启任何后台组件，Dev 与 Release 两个入口同时受影响（`decision_08bb2d9141f9` 的“并行修改的明确取舍”）。
-- **两个 Web 的非共享代码各自来自本工作树。** Dev Web 运行 Dev 工作树，Release Web 运行 Release 工作树中最后发布的提交；页面、静态文件和 Web 独有的 Python 模块因此可以不同。HATG 指令目录属于共享包，Web 指令实现属于各自的 Web（`decision_08bb2d9141f9`）。
-- **权限系统的存储格式是两个 Web 与后台服务之间的共享协议。** `management_portal/permission_system/` 不在共享包中：后台服务和 Dev Web 使用 Dev 的实现，Release Web 使用 Release 的实现，三者读写同一份权限实例与模板记录（PostgreSQL schema `permission`，decision_b820faf42218）。修改表结构或模板格式前，必须确认 Release Web 当前的代码也能读取新格式；读取失败按错误处理，不当作放行。
+- **开发站所有服务使用同一棵完整 Dev 源码树。** Dev Web、Release Web 和后台组件启动时从同一个源码根加载。重启会读取该工作树当时的内容，包括尚未提交的修改。Release 工作树接收发布提交、推送远端并提供发行产物（`decision_08bb2d9141f9`）。
+- **权限系统由所有服务读写同一份状态。** 两个 Web 和后台服务使用启动时选定的完整源码树中的权限实现，共用权限实例和模板记录（PostgreSQL schema `permission`，`decision_b820faf42218`）。涉及共享格式的改动遵循发布激活和存量结构维护合同。
 - **代码在进程启动时加载。** 配对运行时不监视源码变化。Dev 中的 Python 修改要等负责的单元经 `restart`、`request-restart`、`RestartPortal` 或一次发布激活重启后才生效；没有被重启的进程继续运行原来的代码，也继续报告原来的构建标识。
 
 ### 浏览器请求的选路
@@ -130,7 +129,7 @@ Portal 开发站在一个已安装实例中同时提供两个网页入口：Dev 
 
 ### 运行目录
 
-- **配置与后台运行文件在安装根目录下。** `config/` 保存安装配置和由它生成的文件，`runtime/` 保存后台服务的 socket、Worker 健康文件和激活记录。
+- **配置与后台运行文件在实例根目录下。** `instance.json` 保存实例与部署配置，`runtime/` 保存后台服务的 socket、Worker 健康文件和激活记录。
 - **两个 Web 各自的运行文件在部署目录下。** 实例 `runtime/` 下的 `deployments/<部署>/` 存放该部署自己的运行文件，例如该 Web 接收 ISA 指令的 socket；两个 Web 共用的上传文件放在 uploads 区域（《Portal 实例协议》）。业务数据库、AgentData、Resident Folder 和业务工作区由各自的服务管理，不在这些目录中。
 
 ## 实现说明
@@ -139,7 +138,7 @@ Portal 开发站在一个已安装实例中同时提供两个网页入口：Dev 
 
 `instance.json` 是实例与部署的唯一配置来源。`deployments.dev.code_root` 和 `deployments.release.code_root` 指向两个工作树的 code 目录，`web_port` 指定各自端口。`tfi_development_runtime.py configure` 将配对写入清单；不维护 Git common directory 内的额外配置。主机登记表只保存实例名称与根目录。
 
-服务由 `management_portal.service_runtime` 按实例清单启动。后台组件使用 Dev 代码，Web 使用所属部署的代码；所有服务收到 `PORTAL_INSTANCE_ROOT`，Web 另收到 `PORTAL_DEPLOYMENT`。服务使用操作系统 HOME。`services.components` 声明实例拥有的组件；网关是 `<前缀>-gateway`，监听 `network.entry_port`，不另建配对路由器。Provider 程序及 Python 来自代码依赖，账号目录是主机上的显式登记。
+服务启动器按实例清单选择完整源码根，并据此启动组件。开发站的两个 Web 和后台组件均使用 Dev 源码根，独立发行安装使用登记的发行源码根。服务收到 `PORTAL_INSTANCE_ROOT`，Web 另收到用于选择部署运行位置的 `PORTAL_DEPLOYMENT`。服务使用操作系统 HOME。`services.components` 声明实例拥有的组件；网关是 `<前缀>-gateway`，监听 `network.entry_port`，不另建配对路由器。Provider 程序及 Python 来自代码依赖，账号目录是主机上的显式登记。
 
 ### 路由与控制
 
@@ -153,7 +152,7 @@ Portal 开发站在一个已安装实例中同时提供两个网页入口：Dev 
 
 `tfi_dev.py publish` 提交 Dev、快进 Release 并从 Release 推送 main，然后为所选实例排队激活任务。激活根据文件所属组件与运行进程的导入记录确定重载范围，依次处理 resource、execution、society、worker、web、dev-web、gateway。回执记录 ok、components 和 health.dev/release/public；推送成功不替代激活成功。
 
-实例根保存 instance.json、site.json、secrets、database、cache、runtime 与默认 data 区域。Web 的 socket、RPC 签名密钥与重启锁在 `runtime/deployments/<部署>/`；Release 的 generation.env 在 `runtime/deployments/release/`。运行操作与激活回执在 runtime；业务上传在 uploads 区域，Provider 会话状态在 provider-state 区域。配置不再拆分到 config/。
+实例根保存 instance.json、site.json、secrets、database、cache、runtime 与默认 data 区域。Web 的 socket、RPC 签名密钥与重启锁在 `runtime/deployments/<部署>/`；Release 的 generation.env 在 `runtime/deployments/release/`。运行操作与激活回执在 runtime；业务上传在 uploads 区域，Provider 会话状态在 provider-state 区域。部署源码根和端口均以 `instance.json` 为准。
 
 ### 生命周期
 
