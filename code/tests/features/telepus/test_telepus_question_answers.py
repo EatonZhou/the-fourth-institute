@@ -331,7 +331,6 @@ def test_real_kernel_default_policy_allows_recipient_answer_and_denies_other_use
             raise InstructionError(**{k: result.error[k] for k in ('code', 'message')})
         return result.result
     monkeypatch.setattr(isa_client, 'call', call)
-    monkeypatch.setattr(portal_client, '_prepare_portal_runtime', lambda: None)
     portal = PortalClient(channel='weixin')
     audits = []
     item = {'resident_id': FACADE, 'message_id': 'msg_aaaaaaaaaaaa', 'title': '合成助手'}
@@ -378,7 +377,6 @@ def test_closing_a_question_card_uses_the_cancel_instruction(monkeypatch):
     from management_portal.hatg import isa_client
     from management_portal.features.telepus import portal_client
     calls = []
-    monkeypatch.setattr(portal_client, '_prepare_portal_runtime', lambda: None)
     monkeypatch.setattr(isa_client, 'call', lambda actor, instruction, arguments, **kw: calls.append((instruction, arguments)) or {})
     portal_client.PortalClient('weixin').close_questions('alice', FACADE, 'msg_source')
     assert calls == [('CancelResidentRequest', {'resident_id': FACADE, 'message_id': 'msg_source'})]
