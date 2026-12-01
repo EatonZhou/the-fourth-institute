@@ -128,7 +128,7 @@ class NativeTargetFixture:
                 return storage.read_object(cursor, lid, field, key)
         def views(lid, actor, *, component_id):
             kind = 'effect' if component_id.startswith('effect') else 'event_source'
-            state = read_object(lid, 'operators' if kind == 'effect' else 'event_sources', component_id) or {}
+            state = read_object(lid, 'component_states' if kind == 'effect' else 'event_sources', component_id) or {}
             return [{'component_id': component_id, 'kind': kind, 'paused': bool(state.get('paused'))}]
         with ExitStack() as stack:
             for obj, key, value in [(rt, '_runtime_transaction', transaction), (rt, '_read_object', read_object),

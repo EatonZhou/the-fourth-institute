@@ -19,7 +19,6 @@ from tests.support.lineage_program_runtime_integration_test_support import ACTOR
 SOURCE = "event_source_settlement"
 WIRE_A = "wire_settlement_a"
 WIRE_B = "wire_settlement_b"
-FILTER = "filter_settlement"
 ERROR = "downstream admission temporarily unavailable"
 
 
@@ -167,40 +166,21 @@ def test_expired_claim_recovery_uses_same_failure_delay_and_retains_identity(del
     assert _drain(lineage_id)["attempted_count"] == 0
 
 
-def test_retry_into_an_operator_that_cancelled_its_barrier_consumes_the_event(runtime_store, monkeypatch):
-    """Filter 下游投递失败后屏障已取消：积压重试读到已取消屏障即消费该 Event，不再无间隔反复认领。"""
-    sent = []
-
-    def refuse(node, _prompt, _actor):
-        sent.append(node["id"])
-        raise ValueError("resident workspace_path missing")
-
-    monkeypatch.setattr(support, "NODE_MESSAGE_SENDER", refuse)
-    lineage_id = support.create_lineage_with_resident_members({
-        "title": "Cancelled barrier", "project_id": "project_test",
-        "nodes": [_worker(WORK_A)],
-        "program": {
-            "components": [_component(SOURCE, "event_source", event_type="manual.triggered"),
-                           {"id": FILTER, "kind": "filter", "config": {}}],
-            "wires": [
-                _wire(WIRE_A, "route", SOURCE, FILTER, config={"unavailable_policy": "drop"}),
-                _wire(WIRE_B, "route", FILTER, WORK_A),
-            ],
-        },
-    }, ACTOR)["lineage_id"]
-    clock = _clock()
-    monkeypatch.setattr(runtime, "datetime", clock)
+def test_retry_into_an_operator_that_cancelled_its_barrier_consumes_the_event(delivery):
+    """到期重试已认领后取消其屏障，消费该投递且不再重试。"""
+    lineage_id, _, calls, clock = delivery
     _emit(lineage_id)
-    assert sent == [WORK_A]
     [failed] = _pending(lineage_id)
-    assert failed["attempt_count"] == 1 and failed["last_error"] == "resident workspace_path missing"
-
+    assert failed["attempt_count"] == 1 and failed["last_error"] == ERROR
     clock.moment = _due(failed) + timedelta(seconds=1)
-    assert _drain(lineage_id)["attempted_count"] == 1
-    # The Filter is not run again and the wire's head is no longer queued.
-    assert sent == [WORK_A]
+    claim = lineage_program_wire_queue.claim_pending_event(lineage_id, WIRE_A)
+    assert claim
+    lineage_event_claims.release_barrier_failure_claims(
+        lineage_id, lineage_event_claims.GenericDeliveryClaims([], {WIRE_A: claim["dispatch_token"]}),
+        ERROR, consumed=True)
     assert _pending(lineage_id) == []
     assert _drain(lineage_id)["attempted_count"] == 0
+    assert calls == [WORK_A, WORK_B]
 
 
 @pytest.mark.parametrize("outcome,waits", [

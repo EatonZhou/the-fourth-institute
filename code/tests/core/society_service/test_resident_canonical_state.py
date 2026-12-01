@@ -118,6 +118,7 @@ def test_peer_resident_rejects_conflicting_session_identity_before_write_contrac
             resident_id = 'resident_111111111111'
             previous = {'resident_id': resident_id, 'lineage_id': 'lineage_111111111111', 'title': 'Stable identity', 'updated_at': '2026-08-04T00:00:00Z', 'session_state': 'idle', 'principal_hierarchy': {}}
             current = {**previous, 'updated_at': '2026-08-04T00:01:00Z', 'session_state': 'running'}
+            persisted = dict(current)
             upserts: list[dict] = []
             state_store = _ImmediateStateStore()
             monkeypatch.setattr(resident_record_domain, 'validated_resident_record_payload', lambda record: dict(record))
@@ -125,7 +126,7 @@ def test_peer_resident_rejects_conflicting_session_identity_before_write_contrac
             monkeypatch.setattr(changes, 'resident_changed', lambda *_args, **_kwargs: None)
             resident_record_domain.save_resident_record(current)
             assert state_store.queued == []
-            assert upserts == [current]
+            assert upserts == [persisted]
     with subtests.test(contract='test_identity_change_enqueues_resource_projection_once'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
             tmp_path = case_path
@@ -133,13 +134,15 @@ def test_peer_resident_rejects_conflicting_session_identity_before_write_contrac
             previous = {'resident_id': resident_id, 'lineage_id': 'lineage_111111111111', 'title': 'Before', 'principal_hierarchy': {}}
             current = {**previous, 'title': 'After'}
             state_store = _ImmediateStateStore()
+            committed = {**current, 'title': 'Reconciled by identity writer'}
+            monkeypatch.setattr(state_store, 'residents_by_id', lambda ids: [committed] if ids == [resident_id] else [], raising=False)
             credential_calls: list[tuple] = []
             monkeypatch.setattr(resident_hatg_credentials, 'ensure_resident_credential', lambda *args, **kwargs: credential_calls.append((args, kwargs)))
             monkeypatch.setattr(resident_record_domain, 'validated_resident_record_payload', lambda record: dict(record))
             monkeypatch.setattr(resident_catalog, 'get_catalog', lambda: SimpleNamespace(get=lambda _resident_id: dict(previous), upsert=lambda _record, *, commit_configuration=False, commit_intake=False: None, state_store=state_store))
             monkeypatch.setattr(changes, 'resident_changed', lambda *_args, **_kwargs: None)
             resident_record_domain.save_resident_record(current)
-            assert state_store.queued == [(resident_id, current)]
+            assert state_store.queued == [(resident_id, committed)]
             assert credential_calls == []
 
 

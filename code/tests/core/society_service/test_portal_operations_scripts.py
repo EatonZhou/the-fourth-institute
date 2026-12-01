@@ -339,7 +339,15 @@ def test_release_cli_reports_progress_before_a_failure(monkeypatch, tmp_path, ca
     monkeypatch.setattr(tfi_dev, "lock", lambda _: nullcontext())
     monkeypatch.setattr(tfi_dev, "branch", lambda *_: None)
     monkeypatch.setattr(portal_seed_inventory, "verify_publication_inventory", lambda *_: None)
-    monkeypatch.setattr(tfi_dev, "require_dependency_environments", lambda *_: {})
+    from management_common import frontend_assets
+    from scripts import portal_content_install, portal_frontend_assets, portal_seed_build
+    monkeypatch.setattr(tfi_dev, "require_dependency_environments", lambda *_: {"release": {"python": "test-python"}})
+    monkeypatch.setattr(portal_frontend_assets, "prepared_snapshot", lambda *_: nullcontext(dev))
+    monkeypatch.setattr(portal_seed_build, "prepared_seed", lambda *_: nullcontext(dev))
+    monkeypatch.setattr(frontend_assets, "prepare", lambda *_: None)
+    monkeypatch.setattr(portal_frontend_assets, "install_generated", lambda *_: None)
+    monkeypatch.setattr(portal_seed_build, "install_generated", lambda *_: None)
+    monkeypatch.setattr(portal_content_install, "install_published_content", lambda *_, **kwargs: {})
     calls = []
 
     def git(root, *args):

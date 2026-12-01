@@ -106,7 +106,9 @@ def test_historical_cutoff_precedes_a_later_fresh_session_reset():
 @pytest.mark.parametrize('second_reset', ['fresh', 'clear'])
 def test_fork_delivery_uses_current_reset_window_on_same_id_requeue(monkeypatch, second_reset):
     """同 ID 重送只读取当前有效窗口，历史截点仍保留原有 Fork 前缀。"""
+    from management_portal.society_service import execution_client
     store = get_agent_data_store()
+    monkeypatch.setattr(execution_client, 'delivery_context_snapshot', store.delivery_context_snapshot)
     parent, child = 'resident_159357159357', 'resident_258456258456'
     record = {'resident_id': child, 'source_resident_id': parent, 'backend': 'codex'}
     inherited = store.put_segment(segment_type='model', content='parent prefix', created_by_agent_id=parent)

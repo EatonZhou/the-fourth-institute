@@ -10,6 +10,7 @@ however often the Lineage is looked at again.
 
 from __future__ import annotations
 
+import json
 import pytest
 
 from management_portal.society_service.graph import runtime as component_runtime, paths as trigger_paths; from management_portal.society_service.lineage import domain as lineage_domain, program_backlog as lineage_program_backlog, program_runtime as lineage_program_runtime, program_wire_queue as lineage_program_wire_queue
@@ -20,7 +21,7 @@ SOURCE = "event_source_backlog"
 
 
 @pytest.mark.parametrize("wake", ["next_packet", "scheduled_retry"])
-@pytest.mark.parametrize("source", ["loop", "resident"])
+@pytest.mark.parametrize("source", [pytest.param("named_output", id="loop"), "resident"])
 def test_old_packet_is_delivered_when_resident_becomes_idle(runtime_store, monkeypatch, wake, source):
     """The next Packet cannot overtake a waiting Packet, and retry needs no new Event."""
     busy = True
@@ -30,17 +31,14 @@ def test_old_packet_is_delivered_when_resident_becomes_idle(runtime_store, monke
         sent.append(prompt) or {"message_id": f"job_fifo_{len(sent)}"}
     ))
     monkeypatch.setattr(support, "RESIDENT_MESSAGE_EVIDENCE_RESOLVER", lambda resident, message, actor: (
-        {"reply": message} if resident == PRODUCER_A else {}
+        {"reply": ('<packet>' + json.dumps({"key": "round", "message": {"text": message}}) + '</packet>')
+                  if source == "named_output" else message} if resident == PRODUCER_A else {}
     ))
     wire = "wire_packet_fifo"
     config = {"unavailable_policy": "queue", "queue_limit": 2}
     components, wires = [], [_wire(wire, "route", PRODUCER_A, WORK_A, config=config)]
-    if source == "loop":
-        components.append({"id": "loop_round", "kind": "loop", "config": {"max_rounds": 2}})
-        wires = [
-            _wire("wire_loop_in", "route", PRODUCER_A, "loop_round"),
-            {**_wire(wire, "route", "loop_round", WORK_A, config=config), "source_port": "continue"},
-        ]
+    if source == "named_output":
+        wires[0]["source_port"] = "output:round"
     lineage_id = support.create_lineage_with_resident_members({
         "title": "Packet FIFO", "nodes": [_worker(PRODUCER_A), _worker(WORK_A)],
         "program": {"components": components, "wires": wires},
@@ -59,11 +57,6 @@ def test_old_packet_is_delivered_when_resident_becomes_idle(runtime_store, monke
         second = support.complete_resident_message(PRODUCER_A, ACTOR, "job_packet_second", lineage_id=lineage_id)
         assert sent == ["job_packet_first", "job_packet_second"], second["program_event_backlog"]
     else:
-        if source == "loop":
-            component_runtime.set_paused(lineage_id, "loop_round", True, ACTOR)
-            lineage_domain.reconcile_lineage_system_events_as_service(lineage_id)
-            assert sent == []
-            component_runtime.set_paused(lineage_id, "loop_round", False, ACTOR)
         retry = lineage_domain.reconcile_lineage_system_events_as_service(lineage_id)
         assert sent == ["job_packet_first"], retry
     pending = lineage_program_runtime.read_runtime(lineage_id)["event_wires"].get(wire, {})

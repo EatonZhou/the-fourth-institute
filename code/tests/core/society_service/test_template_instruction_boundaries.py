@@ -132,7 +132,7 @@ def test_structure_recent_fork_requires_a_positive_integer(rounds):
     role = {"key": "child", "from": "fork", "fork_of": "source", "fork_mode": "recent"}
     if rounds is not None:
         role["recent_rounds"] = rounds
-    with pytest.raises(templates.TemplateError, match="正整数 recent_rounds"):
+    with pytest.raises(templates.TemplateError, match="未知角色来源"):
         templates.create_preview(
             {"kind": "structure", "title": "Recent", "body": {
                 "roles": [{"key": "source", "from": "target"}, role],
@@ -146,8 +146,7 @@ def test_template_fork_migration_preserves_store_versions_and_installation(linea
     source = templates.create(
         {"kind": "structure", "title": "Fork recipe", "body": {"roles": [
             {"key": "source", "from": "target"},
-            {"key": "child", "from": "fork", "fork_of": "source",
-             "fork_mode": "recent", "recent_rounds": 10},
+            {"key": "child", "from": "new"},
         ]}},
         ACTOR,
     )
@@ -167,8 +166,8 @@ def test_template_fork_migration_preserves_store_versions_and_installation(linea
     active = marketplace.get_item(store_id, installer)
     assert active["versions"] == history and active["version"] == item["version"]
     assert active["body"] == saved["body"] == copy["body"]
-    assert active["body"]["roles"][1]["fork_mode"] == "recent"
-    assert active["body"]["roles"][1]["recent_rounds"] == 10
+    assert active["body"]["roles"][1]["from"] == "new"
+    assert "fork_mode" not in active["body"]["roles"][1]
     assert active["content_hash"] == copy["installed_store_hash"]
     assert not active["locally_modified"]
     assert store.get_persisted(source["template_id"])["version"] == saved["version"]

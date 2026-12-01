@@ -22,10 +22,8 @@ from tests.support.instance_test_support import lineage_folders
 ACTOR = "sample_admin"
 ROLE_A = "resident_aaaaaaaaaaaa"
 ROLE_B = "resident_bbbbbbbbbbbb"
-REDUCER = "reducer_cccccccccccc"
 WORK_B = "resident_dddddddddddd"
 WORK_C = "resident_eeeeeeeeeeee"
-SELECTOR = "selector_ffffffffffff"
 
 
 def test_recurring_jitter_config_is_normalized_and_bounded() -> None:
@@ -161,18 +159,6 @@ def _composed_program() -> dict:
                 "kind": "effect",
                 "config": effect_config("DeliverMessage", {"resident_id": {"from": "endpoint.target"}}, ["target"]),
             },
-            {
-                "id": REDUCER,
-                "kind": "reducer",
-                "title": "Reducer",
-                "config": {
-                    "operator_implementation": "rules",
-                    "prompt": "Reduce.",
-                    "reduce_strategy": "join",
-                    "reduce_separator": "\n\n",
-                    "output_key": "reduced",
-                },
-            },
         ],
         "wires": [
             {
@@ -184,9 +170,8 @@ def _composed_program() -> dict:
             },
             {'id': 'wire_event_role_a', 'kind': 'route', 'source': 'event_source_work_b_finished', 'target': ROLE_A},
             {'id': 'wire_event_role_b', 'kind': 'route', 'source': 'event_source_work_b_finished', 'target': ROLE_B},
-            {'id': 'wire_a_reducer', 'kind': 'route', 'source': ROLE_A, 'target': REDUCER},
-            {'id': 'wire_b_reducer', 'kind': 'route', 'source': ROLE_B, 'target': REDUCER},
-            {'id': 'wire_reducer_effect', 'kind': 'route', 'source': REDUCER, 'target': 'effect_send_c'},
+            {'id': 'wire_a_send', 'kind': 'route', 'source': ROLE_A, 'source_port': 'output:chosen', 'target': 'effect_send_c'},
+            {'id': 'wire_b_send', 'kind': 'route', 'source': ROLE_B, 'source_port': 'output:chosen', 'target': 'effect_send_c'},
             {
                 "id": "wire_effect_target",
                 "kind": "target",
@@ -398,7 +383,7 @@ def test_normalize_program_preserves_one_event_fanout_and_exact_effect_target_co
             for wire in raw["wires"]
             if wire["id"] == "wire_event_role_a"
         )["source_port"] = "packet"
-        with pytest.raises(ValueError, match="Route 必须来自 output 出口"):
+        with pytest.raises(ValueError, match="Event Source Route 出口只能是 output"):
             lineage_program.normalize_program(
                 raw,
                 lineage_nodes=_nodes(),
@@ -894,86 +879,18 @@ def test_normalize_program_allows_composed_cycle_without_loop_instance() -> None
 
 
 def test_selector_and_reducer_form_an_acyclic_conjugate_operator_chain() -> None:
-    """选择器与归约器可串联且拒绝算子之间形成循环"""
-    nodes = _nodes()
+    """Resident 命名输出可汇入同一 Effect；退役算子不能再进入程序。"""
     program = _composed_program()
-    program["components"].append(
-        {
-            "id": SELECTOR,
-            "kind": "selector",
-            "title": "Selector",
-            "config": {
-                "operator_implementation": "rules",
-                "prompt": "Select.",
-                "branches": [
-                    {
-                        "id": "branch_a",
-                        "label": "A",
-                        "description": "A branch",
-                        "match": {
-                            "mode": "all",
-                            "conditions": [],
-                            "order_by": "input",
-                            "limit": None,
-                        },
-                    },
-                    {
-                        "id": "branch_b",
-                        "label": "B",
-                        "description": "B branch",
-                        "match": {
-                            "mode": "all",
-                            "conditions": [],
-                            "order_by": "input",
-                            "limit": None,
-                        },
-                    },
-                ],
-            },
-        }
-    )
-    for wire in program["wires"]:
-        if wire["id"] in {"wire_a_reducer", "wire_b_reducer"}:
-            wire["target"] = SELECTOR
-    program["wires"].append(
-        {'id': 'wire_selector_reducer', 'kind': 'route', 'source': SELECTOR, 'source_port': 'branch:branch_a', 'target': REDUCER, 'target_port': 'invoke', 'config': {'invoke_profiles': {'reducer': {'arguments': {'prompt': {'concat': [{'value': '已选择：'}, {'from': 'packet.message.text'}], 'separator': ''}}}}}}
-    )
-
-    normalized = lineage_program.normalize_program(
-        program,
-        lineage_nodes=nodes,
-    )
-    plan = lineage_program_compilation.compile_program(normalized, nodes)
-
-    assert plan["packet_operators"][SELECTOR]["kind"] == "selector"
-    assert plan["packet_operators"][SELECTOR][
-        "incoming_packet_wire_ids"
-    ] == ["wire_a_reducer", "wire_b_reducer"]
-    assert plan["packet_operators"][SELECTOR][
-        "outgoing_packet_wire_ids"
-    ] == ["wire_selector_reducer"]
-    assert plan["packet_operators"][SELECTOR][
-        "outgoing_packet_ports"
-    ] == {"branch:branch_a": ["wire_selector_reducer"]}
-    assert plan["packet_operators"][REDUCER][
-        "incoming_packet_wire_ids"
-    ] == ["wire_selector_reducer"]
-    selector_route = plan["invoke_routes"]["wire_selector_reducer"]
-    assert "packet_filter" not in selector_route["delivery"]
-    assert selector_route["invocation"]["arguments"]["prompt"] == {
-        "concat": [
-            {"value": "已选择："},
-            {"from": "packet.message.text"},
-        ],
-        "separator": "",
-    }
-
-    cyclic = deepcopy(normalized)
-    cyclic["wires"].append(
-        {'id': 'wire_reducer_selector_cycle', 'kind': 'route', 'source': REDUCER, 'source_port': 'output', 'target': SELECTOR, 'target_port': 'invoke'}
-    )
-    with pytest.raises(ValueError, match="不能形成循环"):
-        lineage_program.normalize_program(cyclic, lineage_nodes=nodes)
+    normalized = lineage_program.normalize_program(program, lineage_nodes=_nodes())
+    plan = lineage_program_compilation.compile_program(normalized, _nodes())
+    for wire in ('wire_a_send', 'wire_b_send'):
+        assert plan['invoke_routes'][wire]['target_id'] == 'effect_send_c'
+        assert _items_by_id(normalized['wires'])[wire]['source_port'] == 'output:chosen'
+    for kind in ('selector', 'reducer'):
+        retired = deepcopy(program)
+        retired['components'].append({'kind': kind, 'id': kind + '_ffffffffffff', 'config': {}})
+        with pytest.raises(ValueError, match='component'):
+            lineage_program.normalize_program(retired, lineage_nodes=_nodes())
 
 
 def test_equal_programs_share_one_compiled_plan_until_their_content_changes(monkeypatch) -> None:
@@ -995,11 +912,11 @@ def test_equal_programs_share_one_compiled_plan_until_their_content_changes(monk
     assert lineage_program_compilation.compile_program(program, running) is plan
     assert len(compiles) == 1
 
-    next(item for item in program["components"] if item["id"] == REDUCER)["title"] = "Renamed"
+    next(item for item in program["components"] if item["id"] == "effect_send_c")["title"] = "Renamed"
     nodes[0]["title"] = "renamed"
     renamed = lineage_program_compilation.compile_program(program, nodes)
     assert len(compiles) == 2
-    assert renamed["packet_operators"][REDUCER]["title"] == "Renamed"
+    assert renamed["effects"]["effect_send_c"]["title"] == "Renamed"
     assert plan == unchanged
 
 

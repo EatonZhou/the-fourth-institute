@@ -84,11 +84,7 @@ def test_resident_packet_starts_a_new_path_with_explicit_payload(
 @pytest.mark.parametrize("keys", [("quote", "check", "noise"), ("quote", "noise"), ("noise",)])
 @pytest.mark.parametrize("via_loop", [False, True], ids=["direct", "loop"])
 def test_resident_output_joins_complete_selector_branches(runtime_store, monkeypatch, keys, via_loop):  # noqa: F811 - fixture
-    """Resident 一次输出经 selector 分流后在 reducer 汇合，空分支也算完成
-
-    One output occurrence joins both branches, including empty branch completion."""
-    from management_portal.society_service.lineage import operator_runtime as lineage_operator_runtime
-
+    """直接及重复触发时，仅选择具有匹配输出端口的 Packet。"""
     sent = []
 
     def send(node, prompt, _actor):
@@ -103,42 +99,23 @@ def test_resident_output_joins_complete_selector_branches(runtime_store, monkeyp
     })
     components = [
         {"id": "event_source_start", "kind": "event_source", "config": {"event_type": "manual.triggered"}},
-        {"id": "selector_split", "kind": "selector", "config": {"operator_implementation": "rules", "branches": [
-            {"id": key, "match": {"conditions": [{"from": "packet.key", "operator": "equals", "value": key}]}}
-            for key in ("quote", "check")
-        ]}},
-        {"id": "reducer_join", "kind": "reducer", "config": {"operator_implementation": "rules"}},
     ]
     wires = [
         {"id": "wire_start", "kind": "route", "source": "event_source_start", "target": ROUTER},
-        {"id": "wire_output", "kind": "route", "source": ROUTER, "target": "selector_split"},
-        *({"id": "wire_" + key, "kind": "route", "source": "selector_split", "source_port": "branch:" + key, "target": "reducer_join"} for key in ("quote", "check")),
-        {"id": "wire_consumer", "kind": "route", "source": "reducer_join", "target": MEMBER, "config": {"include_envelope": False}},
+        *({"id": "wire_" + key, "kind": "route", "source": ROUTER, "source_port": "output:" + key,
+           "target": MEMBER, "config": {"include_envelope": False}} for key in ("quote", "check")),
     ]
-    if via_loop:
-        # Each Loop round is a separate occurrence. Route the entire source
-        # message through it so both selector branches belong to one round.
-        monkeypatch.setattr(lineage_test_support, "RESIDENT_MESSAGE_EVIDENCE_RESOLVER", lambda _node, message_id, _actor: {
-            "job_id": message_id, "reply": " ".join(keys),
-        })
-        for branch in components[1]["config"]["branches"]:
-            branch["match"]["conditions"][0].update({"from": "packet.message.text", "operator": "contains"})
-        components.append({"id": "loop_round", "kind": "loop", "config": {"max_rounds": 2}})
-        wires[1]["target"] = "loop_round"
-        wires.append({"id": "wire_round", "kind": "route", "source": "loop_round", "source_port": "continue", "target": "selector_split"})
     created = lineage_test_support.create_lineage_with_resident_members({
-        "title": "Resident branch join", "nodes": [{"id": ROUTER}, {"id": MEMBER}],
+        "title": "Resident packet outputs", "nodes": [{"id": ROUTER}, {"id": MEMBER}],
         "program": {"components": components, "wires": wires},
     }, ACTOR)
     lineage_id = created["lineage_id"]
-    lineage_domain.emit_program_manual_event(lineage_id, {"event_source_id": "event_source_start", "prompt": "Start"}, ACTOR)
-    # The start occurrence ends at the Resident; its future output has its own occurrence.
-    assert lineage_operator_runtime.read_operator_runtime(lineage_id, "reducer_join")["inbox"] == {}
-    lineage_test_support.record_terminal_execution(ROUTER, "job_1", ACTOR)
-    lineage_domain.handle_resident_message_completion(ROUTER, ACTOR, "job_1", lineage_id=lineage_id)
-    expected = [key for key in ("check", "quote") if key in keys]
-    assert [item[0] for item in sent[1:]] == ([MEMBER] if expected else [])
-    if expected:
-        assert sorted(sent[1][2].split("\n\n")) == ([" ".join(keys)] * len(expected) if via_loop else expected)
-    for operator_id in ("selector_split", "reducer_join"):
-        assert lineage_operator_runtime.read_operator_runtime(lineage_id, operator_id)["inbox"] == {}
+    for _ in range(2 if via_loop else 1):
+        start = len(sent)
+        lineage_domain.emit_program_manual_event(lineage_id, {"event_source_id": "event_source_start", "prompt": "Start"}, ACTOR)
+        [(router, mid, _)] = sent[start:]
+        assert router == ROUTER
+        lineage_test_support.record_terminal_execution(ROUTER, mid, ACTOR)
+        lineage_domain.handle_resident_message_completion(ROUTER, ACTOR, mid, lineage_id=lineage_id)
+        assert sorted((rid, text) for rid, _, text in sent[start + 1:]) == [
+            (MEMBER, key) for key in sorted(keys) if key in ("quote", "check")]

@@ -169,14 +169,16 @@ def test_validation_deadline_survives_worker_loss_and_late_completion(validation
     timeouts.finish_validation(attempts['finished'])
 
     # Pause a separate worker after it records its stage, and let a second one exit abruptly.
-    worker = "\nimport os, signal, sys\nfrom management_common.provider.validation_timeouts import set_validation_stage\nset_validation_stage(sys.argv[1], 'candidate')\nprint('ready', flush=True)\nif sys.argv[2] == 'paused':\n    os.kill(os.getpid(), signal.SIGSTOP)\nos._exit(17)\n"
+    from tests.support.runtime_configuration_support import child_database_environment
+    env = child_database_environment()
+    worker = "\nimport os, signal, sys\nfrom tests.support.runtime_configuration_support import bind_child_database\nbind_child_database()\nfrom management_common.provider.validation_timeouts import set_validation_stage\nset_validation_stage(sys.argv[1], 'candidate')\nprint('ready', flush=True)\nif sys.argv[2] == 'paused':\n    os.kill(os.getpid(), signal.SIGSTOP)\nos._exit(17)\n"
     paused = subprocess.Popen([sys.executable, '-c', worker, attempts['paused'], 'paused'],
-                              stdout=subprocess.PIPE, text=True)
+                              stdout=subprocess.PIPE, text=True, env=env)
     try:
         assert select.select([paused.stdout], [], [], 10)[0] and paused.stdout.readline().strip() == 'ready'
         assert os.WIFSTOPPED(os.waitpid(paused.pid, os.WUNTRACED)[1])
         exited = subprocess.run([sys.executable, '-c', worker, attempts['exited'], 'exited'],
-                                capture_output=True, timeout=10)
+                                capture_output=True, timeout=10, env=env)
         assert exited.returncode == 17 and exited.stdout.strip() == b'ready'
         timeouts.set_validation_stage(attempts['late'], 'baseline')
         # Advance only the isolated database deadlines. Recreate the observer after expiry.
