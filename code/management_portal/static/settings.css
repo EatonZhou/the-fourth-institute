@@ -64,7 +64,7 @@
 /* User Menu: the frame matches the Resident Menu — "Menu" heading,
    identity row, tab rail right-aligned to the divider, one card height. The
    identity and rail classes come from portal_resident_menu.css. */
-.portalAccountSurface:not(.is-management), .userMenu { --menu-rail-width:115px; --menu-heading-height:34px; }
+.portalAccountSurface:not(.is-management), .userMenu { --menu-rail-width:132px; --menu-heading-height:34px; }
 .portalAccountSurface:not(.is-management) {
   --portal-detail-width:840px;
   --portal-detail-header-padding:12px var(--portal-detail-gutter) 0;
@@ -73,11 +73,10 @@
 }
 .portalAccountSurface:not(.is-management) > .portalAccountHeader { min-height:calc(12px + var(--menu-heading-height)); border-bottom:0; background:transparent; }
 .portalAccountSurface:not(.is-management) > .portalAccountBody { display:grid; grid-template-rows:minmax(0,1fr); overflow:hidden; padding:10px var(--portal-detail-gutter) var(--portal-detail-gutter); }
-.portalAccountSurface:not(.is-management)::before { content:""; position:absolute; top:calc(12px + var(--menu-heading-height) + 10px); bottom:var(--portal-detail-gutter); left:calc(var(--portal-detail-gutter) + var(--menu-rail-width)); border-left:1px solid var(--border); pointer-events:none; }
 .userMenu { display:grid; grid-template-rows:auto minmax(0,1fr); row-gap:28px; min-width:0; min-height:0; }
 .userMenuIdentity [data-menu-user-id-row][hidden] { display:none; }
 .userMenuIdentity .residentMenuPortrait img { object-fit:cover; border-radius:8px; }
-.userMenuBody { display:grid; grid-template-columns:var(--menu-rail-width) minmax(0,1fr); gap:16px; min-width:0; min-height:0; }
+
 .userMenuPanels { min-width:0; min-height:0; }
 .portalAccountSurface .userMenuPanels { overflow:auto; overscroll-behavior:contain; padding-right:4px; }
 [data-settings-content][hidden], [data-settings-package][hidden] { display:none !important; }

@@ -8,14 +8,17 @@
   function create({execute = (...args) => window.PortalInstructionClient.execute(...args)} = {}) {
     const key = `workspace-menu-${++instanceSequence}`;
     const host = document.createElement("div");
-    host.innerHTML = `<div class="portalDetailOverlay" data-portal-detail-overlay hidden aria-hidden="true">
-      <section class="portalDetailSurface nodeSettingsSurface workspaceMenuSurface" data-portal-detail-surface role="dialog" aria-modal="true" aria-labelledby="${key}-title">
-        <div class="portalDetailHeader residentMenuHeader" data-portal-detail-header>
-          <div class="residentMenuHeading"><h2 id="${key}-title">Menu</h2><div class="residentMenuHeaderActions"><button class="portalDetailClose" data-portal-detail-close type="button" aria-label="${esc(t("关闭"))}">${window.PortalUIPrimitives.iconHtml("close")}</button></div></div>
-          <div class="residentMenuIdentity"><div class="residentMenuPortrait workspaceMenuPortrait">${window.PortalUIPrimitives.iconHtml("folder")}</div><div class="residentMenuIdentityCopy"><div class="residentMenuName"><strong data-workspace-menu-title>Workspace</strong></div><div class="residentMenuMeta"><code data-workspace-menu-id></code></div></div></div>
-        </div>
-        <div class="portalDetailBody nodeSettingsBody" data-portal-detail-body>
-          <div class="nodeSettingsPanels"><section class="workspaceMenuOverview" aria-label="${esc(t("Workspace 概览"))}">
+    const menu = window.PortalDetailSurface.menu;
+    host.innerHTML = menu.frame({
+      titleId: `${key}-title`, surfaceClass: "nodeSettingsSurface workspaceMenuSurface",
+      identity: menu.identity({
+        portrait: `<div class="residentMenuPortrait workspaceMenuPortrait">${window.PortalUIPrimitives.iconHtml("folder")}</div>`,
+        name: '<strong data-workspace-menu-title>Workspace</strong>',
+        meta: '<div class="residentMenuMeta"><code data-workspace-menu-id></code></div>',
+      }),
+      body: menu.layout({
+        layoutClass: "nodeSettingsBody", panelsClass: "nodeSettingsPanels",
+        panels: `<section class="workspaceMenuOverview" aria-label="${esc(t("Workspace 概览"))}">
             <form class="nodeSettingsForm" id="${key}-form" data-workspace-menu-form>
               <label class="portalField"><span>${esc(t("Workspace 名称"))}</span><input data-workspace-menu-name autocomplete="off" disabled /></label>
               <label class="portalField"><span>${esc(t("描述"))}</span><textarea data-workspace-menu-summary rows="3" maxlength="2000" placeholder="${esc(t("这个 Workspace 用来做什么"))}" disabled></textarea></label>
@@ -27,14 +30,13 @@
               <p class="workspaceMenuStatus" data-workspace-menu-status role="status" aria-live="polite"></p>
               <button class="portalButton" data-workspace-menu-reload type="button" hidden>${esc(t("重新读取"))}</button>
             </form>
-          </section></div>
-        </div>
-        <div class="portalDetailFooter nodeSettingsFooter" data-portal-detail-footer>
+          </section>`,
+      }),
+      footer: `
           <button class="portalButton" data-workspace-menu-cancel type="button">${esc(t("取消"))}</button>
           <button class="portalButton is-primary" data-workspace-menu-save type="submit" form="${key}-form" disabled>${esc(t("保存更改"))}</button>
-        </div>
-      </section>
-    </div>`;
+      `,
+    });
     const modal = host.firstElementChild;
     document.body.append(modal);
     const find = name => modal.querySelector(`[data-workspace-menu-${name}]`);
