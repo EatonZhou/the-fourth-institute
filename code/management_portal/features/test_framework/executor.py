@@ -10,6 +10,8 @@ import sys
 import threading
 import time
 import traceback
+from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -17,6 +19,7 @@ from management_portal.resources.business_tasks import process_identity
 from management_portal.features.test_framework.catalog import ROOT
 from management_portal.features.test_framework.local_runs import PytestGroup, group_runner
 from management_portal.features.test_framework.paths import instance_name
+from management_portal.features.test_framework.run_source import prepared_source
 from management_portal.features.test_framework.records import TERMINAL, RunRecords, aggregate_status, failure_class, is_tau_run, now_iso
 
 
@@ -184,7 +187,7 @@ class LocalRunExecutor:
         records: RunRecords,
         run_root: Path,
         *,
-        runner_factory: Callable[..., PytestGroup] = group_runner,
+        runner_factory: Callable[..., PytestGroup] | None = None,
         flush_seconds: float = FLUSH_SECONDS,
     ):
         self.records = records
@@ -202,21 +205,30 @@ class LocalRunExecutor:
         errors: list[str] = []
         try:
             run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-            selected = record["plan"]["selected"]
-            threads = []
-            for group in record["plan"].get("execution", {}).get("groups") or []:
-                context = _GroupContext(progress, group, selected, run_dir)
-                contexts.append(context)
-                thread = threading.Thread(
-                    target=self._run_group, args=(context, selected, errors),
-                    name=f"test-group-{group['group_id']}", daemon=True,
-                )
-                threads.append(thread)
-                thread.start()
-            while any(thread.is_alive() for thread in threads):
-                time.sleep(self.flush_seconds)
-                progress.flush()
-            progress.flush()
+            with ExitStack() as stack:
+                factory = self.runner_factory
+                if factory is None:
+                    source = stack.enter_context(prepared_source(ROOT, record["plan"].get("source_commit")))
+                    factory = partial(group_runner, root=source.root, source_files=source.files)
+                selected = record["plan"]["selected"]
+                threads = []
+                try:
+                    for group in record["plan"].get("execution", {}).get("groups") or []:
+                        context = _GroupContext(progress, group, selected, run_dir)
+                        contexts.append(context)
+                        thread = threading.Thread(
+                            target=self._run_group, args=(context, selected, errors, factory),
+                            name=f"test-group-{group['group_id']}", daemon=True,
+                        )
+                        thread.start()
+                        threads.append(thread)
+                    while any(thread.is_alive() for thread in threads):
+                        time.sleep(self.flush_seconds)
+                        progress.flush()
+                    progress.flush()
+                finally:
+                    for thread in threads:
+                        thread.join()
         except Exception as exc:
             errors.append(f"测试执行器异常：{exc}")
             progress.flush()
@@ -233,12 +245,13 @@ class LocalRunExecutor:
         })
         return status
 
-    def _run_group(self, context: _GroupContext, selected: list[dict[str, Any]], errors: list[str]) -> None:
+    def _run_group(self, context: _GroupContext, selected: list[dict[str, Any]], errors: list[str],
+                   factory: Callable[..., PytestGroup]) -> None:
         group = context.group
         facts: dict[str, Any] = {}
         error = ""
         try:
-            runner = self.runner_factory(group, selected)
+            runner = factory(group, selected)
             facts = runner.run(context) or {}
             error = str(facts.get("error") or "")
         except Exception as exc:

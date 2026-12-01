@@ -134,10 +134,11 @@ class PytestGroup:
     label = "pytest"
 
     def __init__(self, group: dict[str, Any], selected: list[dict[str, Any]], *, root: Path = ROOT,
-                 state_roots: list[Path] | None = None):
+                 state_roots: list[Path] | None = None, source_files: tuple[str, ...] | None = None):
         self.group = group
         self.selected = selected
         self.root = root
+        self.source_files = source_files
         self.lane = str(group.get("lane") or "isolated")
         self.slot = str(group.get("slot") or "pytest")
         self.continue_on_failure = bool(group.get("continue_on_failure", True))
@@ -208,7 +209,8 @@ class PytestGroup:
         container = None
         if self.lane == "isolated":
             if sys.platform in {"win32", "darwin"}:
-                container = ContainerPytest(self.root, group_dir, command, self.protected_roots())
+                source = {"source_files": self.source_files} if self.source_files is not None else {}
+                container = ContainerPytest(self.root, group_dir, command, self.protected_roots(), **source)
                 command, environment = container.command, container.environment
             else:
                 prefix, scratch = self.sandbox(group_dir)
@@ -330,7 +332,9 @@ class PytestGroup:
         from management_portal.features.test_framework.isolation import run_root, credential_paths, isolation_args, mask_args
 
         args = isolation_args(network=False)
-        if self.root.is_relative_to("/tmp"):
+        if self.source_files is not None:
+            args += ["--ro-bind", str(self.root.parent), str(self.root.parent)]
+        elif self.root.is_relative_to("/tmp"):
             args += ["--bind", str(self.root), str(self.root)]  # the private /tmp would hide it
         args += mask_args([*credential_paths(), run_root()])
         # Real Portal state is replaced by empty scratch directories whose
@@ -557,7 +561,8 @@ def _remove_container(plan: dict, *, uncertain_create: bool = False) -> None:
 
 class ContainerPytest:
     """Private source snapshot + preloaded local Linux image, never host pytest."""
-    def __init__(self, root: Path, group_dir: Path, command: list[str], protected: list[Path]):
+    def __init__(self, root: Path, group_dir: Path, command: list[str], protected: list[Path],
+                 *, source_files: tuple[str, ...] | None = None):
         from management_portal.workbench.application_build import _container_settings
         settings = _container_settings()  # Same pinned-image/local-engine contract as application builds.
         self.directory = Path(tempfile.gettempdir()).resolve() / ("portal-pytest-" + uuid.uuid4().hex)
@@ -572,9 +577,12 @@ class ContainerPytest:
             self.environment = _container_env(config)
             # Only versioned source and the selected test files are eligible.
             # Never copy .git, untracked host state, credentials or symlink targets.
-            listed = process_runtime.run_process([shutil.which("git") or "git", "ls-files", "-z", "--cached"], cwd=root,
-                                                 env=self.environment, capture_output=True, check=True, timeout=30)
-            paths = set(listed.stdout.decode("utf-8").split("\0")) - {""}
+            if source_files is None:
+                listed = process_runtime.run_process([shutil.which("git") or "git", "ls-files", "-z", "--cached"],
+                                                     cwd=root, env=self.environment, capture_output=True,
+                                                     check=True, timeout=30)
+                source_files = tuple(listed.stdout.decode("utf-8").split("\0"))
+            paths = set(source_files) - {""}
             args_file = group_dir / "pytest-args.txt"
             entries = args_file.read_text(encoding="utf-8").splitlines()
             paths.update(entry.split("::", 1)[0] for entry in entries)

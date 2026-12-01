@@ -674,7 +674,11 @@ class RunCoordinator:
             with admission_scope("tau"):
                 record = self.records.create(plan, actor)
         else:
-            record = self.records.create(plan, actor)
+            from management_portal.features.test_framework.catalog import ROOT
+            from management_portal.features.test_framework.run_source import committed_source
+
+            commit = committed_source(ROOT)
+            record = self.records.create({**plan, "source_commit": commit}, actor)
         self.remove_orphan_artifacts()
         try:
             self.launch(record["run_id"])
