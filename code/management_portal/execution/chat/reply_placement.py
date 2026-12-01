@@ -62,13 +62,14 @@ def reply_placements(connection: Any, segment_ids: list[str]) -> dict[str, str]:
         "FROM segments model JOIN sequence_segments occurrence USING(segment_id) "
         "WHERE model.segment_id=ANY(%s) AND model.segment_type='model' "
         "UNION ALL "
-        # A subagent result is a visible output at its own trace position.
+        # Question-only cards and subagent results are outputs at their own trace position.
         # Other operation cards may describe an entire execution.
         "SELECT notice.operation_id,notice.data_json->>'execution_id',notice.agent_id,"
         "occurrence.sequence_id,occurrence.ordinal "
         "FROM agent_operations notice JOIN operation_positions occurrence USING(operation_id) "
         "WHERE notice.operation_id=ANY(%s) AND notice.kind='notice' "
-        "AND (notice.data_json#>'{metadata,message,parts}') @> '[{\"type\":\"subagent_run\"}]'::jsonb) "
+        "AND ((notice.data_json#>'{metadata,message,parts}') @> '[{\"type\":\"subagent_run\"}]'::jsonb "
+        "OR (notice.data_json#>'{metadata,message,parts}') @> '[{\"type\":\"async_questions\"}]'::jsonb)) "
         "SELECT output.segment_id, appended.message_id FROM outputs output "
         "JOIN agents trace ON trace.trace_sequence_id=output.sequence_id AND trace.agent_id=output.created_by_agent_id "
         # Find this execution's inputs before ordering their few trace

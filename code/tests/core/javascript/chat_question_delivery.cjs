@@ -109,6 +109,13 @@ function check(name, actual, expected) { assert.deepEqual(actual, expected, name
     historyOnly[0].content_parts[1].state = 'answered';
     await boot(historyOnly);
     check('history page without answer body remains locked by server state', await page.locator('.residentQuestionStepper, [data-question-pick]').count(), 0);
+    historyOnly[0].content_parts[1].state = 'withdrawn';
+    await boot(historyOnly);
+    check('withdrawn projected answer shows its outcome after reload',
+      await page.locator('.residentQuestionStatus').innerText(), '回答已撤回，未送达');
+    check('a withdrawn card does not open automatically', await page.locator('.residentQuestionStepper').count(), 0);
+    await page.locator('[data-question-pick]').click();
+    check('the reader can choose to answer again', await page.locator('.residentQuestionStepper').count(), 1);
     await page.evaluate(() => { snap.messages = [question('answer_failure')]; mode = 'fail'; render(); });
     await first.click(); await first.click();
     await page.waitForFunction(() => document.querySelector('.residentQuestionStatus').textContent.includes('测试拒绝受理'));
