@@ -716,6 +716,8 @@
 #nodeIdentityPanel > .residentMenuDanger > button { grid-column: 2; }
 
 #nodeMenuRuntime .familyAutoMigrateSetting { justify-content: space-between; gap: 12px; }
+#nodeMenuRuntime .familyAutoMigrateSetting > span { font-weight: 650; color: var(--text); }
+#nodeMenuRuntime .residentMenuRuntimeExtras h4 { font-weight: 400; color: var(--muted); }
 #nodeMenuRuntime label.portalRuntimeSubagents:not([hidden]) {
   display: flex; align-items: center; justify-content: space-between;
   grid-column: 1 / -1; min-width: 0; padding: 4px 0;

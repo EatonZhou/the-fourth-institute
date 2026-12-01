@@ -49,7 +49,8 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         runtime_settings_resident_id: id, runtime_settings_revision: revision, quota_switch: {auto_switch_on_quota: settings.auto_switch_on_quota ?? false}});
       window.PortalResidentService = {
         projection: async () => detail(), runtimeSettings: async id => read(id), runtimeCatalog: async () => catalog,
-        runtimeAccounts: async () => ({accounts: directory}), observeSessionRestart: () => () => {},
+        runtimeAccounts: async () => { window.accountReads = (window.accountReads || 0) + 1; return {accounts: directory}; },
+        observeSessionRestart: (_id, notify) => { window.restartHeartbeat = () => notify({restart: null}); return () => {}; },
         updateReporting: async (id, changes, _key, expected) => {
           if (expected !== reportingRevision) throw Error('stale reporting revision');
           reportingWrites.push({id, changes, expected});
@@ -98,6 +99,22 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     const peers = page.getByRole('list', {name:'同类账号优先级（保持当前模型）'});
     const backups = page.getByRole('list', {name:'备用顺序'});
     assert.deepEqual(await peers.locator('li').allTextContents(), ['A↑↓', 'B↑↓', 'quota20↑↓', 'stale↑↓']);
+    const stable = await page.evaluate(async () => {
+      const field = document.querySelector('.residentQuotaPercent input');
+      field.focus();
+      field.value = '8';
+      const reads = window.accountReads;
+      window.restartHeartbeat();
+      window.dispatchEvent(new CustomEvent('portal:change', {detail: {snapshot_required: true}}));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const heading = document.querySelector('.familyAutoMigrateSetting > span');
+      const subheading = document.querySelector('.residentMenuRuntimeExtras h4');
+      const result = field === document.activeElement && field.value === '8' && reads === window.accountReads
+        && Number(getComputedStyle(heading).fontWeight) > Number(getComputedStyle(subheading).fontWeight);
+      field.value = '3';
+      return result;
+    });
+    assert.ok(stable, 'background notifications preserve the focused draft and directory; switches outrank list labels');
     await peers.getByRole('button', {name:'上移 B'}).press('Enter');
     await page.waitForFunction(() => saves.at(-1)?.changes.quota_account_order?.join() === 'B,A,quota20,stale');
     assert.equal(await page.getByRole('spinbutton').first().inputValue(), '3');

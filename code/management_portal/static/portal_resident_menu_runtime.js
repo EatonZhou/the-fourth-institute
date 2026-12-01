@@ -59,6 +59,7 @@ window.PortalResidentMenuRuntime ??= (() => {
       const mountPanel = async () => {
         if (menuState.nodeMenuContext !== context || !context.runtimePanelHost) return;
         try {
+          context.quotaViewKey = null;
           await context.runtimeController.mount(context.runtimePanelHost);
           const account = context.runtimePanelHost.querySelector('[data-runtime-section="account"]');
           if (account) account.append(context.runtimeExtras);
@@ -80,12 +81,26 @@ window.PortalResidentMenuRuntime ??= (() => {
             context.runtimeBusy = view.loading;
             context.runtimeSaving = view.busy;
             context.saving = view.busy || context.reportingSaving;
-            const disabled = view.loading || view.busy || ["accepted", "submitting", "confirming", "cancelling"].includes(view.restart?.status)
-              || (!view.canEdit && !view.canRestart);
             const extras = context.runtimeExtras;
+            extras.inert = view.busy;
+            if (view.loading || view.busy) return;
+            const disabled = !view.canEdit || ["accepted", "submitting", "confirming", "cancelling"].includes(view.restart?.status);
+            const visible = typeof view.quotaSwitch?.auto_switch_on_quota === "boolean" && !!view.runtimeSettingsResidentId;
+            const detail = view.runtimeDetail;
+            const settings = view.settings || {};
+            const key = JSON.stringify(visible ? [
+              view.runtimeSettingsResidentId, disabled, detail?.execution_account?.account_id,
+              detail?.execution_account?.backend_route_id, detail?.execution_account?.provider,
+              detail?.provider_session?.provider, detail?.provider_session?.account_id, detail?.resident?.backend,
+              settings.model, settings.auto_switch_on_quota, settings.emergency_switch_on_quota,
+              settings.quota_alert_percent, settings.quota_candidate_percent, settings.quota_account_order,
+              settings.quota_model_order,
+            ] : null);
+            if (key === context.quotaViewKey) return;
+            context.quotaViewKey = key;
             extras.replaceChildren();
-            if (typeof view.quotaSwitch?.auto_switch_on_quota === "boolean" && view.runtimeSettingsResidentId) {
-              renderQuotaSettings(extras, context, view, disabled || !view.canEdit);
+            if (visible) {
+              renderQuotaSettings(extras, context, view, disabled);
             }
           },
           onChanged: () => {
