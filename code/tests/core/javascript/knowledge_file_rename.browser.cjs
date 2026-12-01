@@ -11,10 +11,9 @@ const { chromium } = require(path.resolve(__dirname, "../../../management_portal
 assert.ok(process.argv.includes('--workers=1'), 'This browser case must run serially');
 const id = 'concept_123456789abc', other = 'concept_abcdef123456';
 const source = name => fs.readFileSync(fixtureStaticPath(name), 'utf8');
+const { portalWorkspaceSurfaceScripts } = require('./portal_workspace_surface_scripts.cjs');
 const scripts = ['portal_ui_primitives.js', 'portal_overlay.js', 'portal_ui.js', 'portal_api.js',
-  'portal_instruction_client.js', 'portal_identity.js', 'portal_workspace_surface_session_transitions.js',
-  'portal_workspace_surface_session_loading.js', 'portal_workspace_surface_session_editing.js',
-  'portal_workspace_surface.js', 'knowledge_board_detail_metadata.js', 'knowledge_board_detail_files.js',
+  'portal_instruction_client.js', 'portal_identity.js', ...portalWorkspaceSurfaceScripts(), 'knowledge_board_detail_metadata.js', 'knowledge_board_detail_files.js',
   'knowledge_board_detail.js'];
 const htmlPath = 'knowledge_board_lan/knowledge_board.html';
 const html = fs.readFileSync(path.join(root, htmlPath), 'utf8')
@@ -41,11 +40,12 @@ const html = fs.readFileSync(path.join(root, htmlPath), 'utf8')
       if (url.origin !== 'http://knowledge.test') { unexpected.push(url.href); return route.abort(); }
       if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
       if (url.pathname === '/api/me') return route.fulfill({ json: { username } });
-      if (url.pathname === '/knowledge/api/detail') {
-        reads++; return route.fulfill({ json: detail(url.searchParams.get('kb_id')) });
-      }
       if (url.pathname !== '/api/instructions/execute') { unexpected.push(url.href); return route.abort(); }
       const body = route.request().postDataJSON();
+      if (body.instruction === 'GetKnowledgeDetail') {
+        reads++;
+        return route.fulfill({json: {status: 'committed', result: detail(body.arguments.kb_id)}});
+      }
       posts.push(body);
       assert.equal(body.instruction, 'UpdateKnowledgeFileName');
       assert.equal(body.arguments.resource_id, id);

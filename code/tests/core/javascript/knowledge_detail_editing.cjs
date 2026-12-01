@@ -39,17 +39,16 @@ function harness() {
     renderDetailFileTree() {}, detailGraphEnabled: () => false, detailChatPayload: () => null,
     byId: () => state.selected, loadIndex: async () => {},
     alertError: error => notices.push({error}),
-    knowledgeApi: {
-      request: async (url, options) => {
-        const payload = JSON.parse(options.body);
-        requests.push({url, payload});
-        return {text: payload.text, version: {number: 4}};
-      },
-      requestResult: async () => ({response: {ok: false, status: 404}}),
-      requireJson: result => result.payload,
-    },
     window: {addEventListener() {}, removeEventListener() {},
-      PortalUIPrimitives: {escapeHtml: value => value},
+      PortalUIPrimitives: {escapeHtml: value => value, randomUUID: require('node:crypto').randomUUID},
+      PortalInstructionClient: {
+        execute: async (name, args) => {
+          if (name === 'GetKnowledgeDetail') throw new Error('HTTP 404');
+          assert.equal(name, 'SaveKnowledgeDetail');
+          requests.push(args);
+          return {text: args.text, version: {number: 4}};
+        },
+      },
       PortalI18n: {t: value => value},
       PortalUI: {
         confirm: async () => true,
@@ -60,8 +59,7 @@ function harness() {
       PortalResourceHeader: {mount: (_el, value) => identities.push(value)},
     },
   });
-  for (const name of ['portal_workspace_surface_session_transitions.js', 'portal_workspace_surface_session_loading.js',
-    'portal_workspace_surface_session_editing.js', 'portal_workspace_surface.js',
+  for (const name of [...require('./portal_workspace_surface_scripts.cjs').portalWorkspaceSurfaceScripts(),
     'knowledge_board_detail_metadata.js', 'knowledge_board_detail.js']) {
     vm.runInContext(fs.readFileSync(fixtureStaticPath(name), 'utf8'), context, {filename: name});
   }
@@ -78,8 +76,9 @@ function harness() {
 
 test('saving a primary keeps its editor usable and presents the server canonical text', async () => {
   const h = harness();
-  h.context.knowledgeApi.request = async (_url, options) => {
-    h.requests.push(JSON.parse(options.body));
+  h.context.window.PortalInstructionClient.execute = async (name, args) => {
+    assert.equal(name, 'SaveKnowledgeDetail');
+    h.requests.push(args);
     return {text: markdown('saved body', 4), version: {number: 4}};
   };
   await h.context.setDetailEditing(true);
@@ -100,8 +99,9 @@ test('saving a primary keeps its editor usable and presents the server canonical
 
 test('a failed save retains the draft; retry belongs to that document and draft', async () => {
   const h = harness();
-  h.context.knowledgeApi.request = async (_url, options) => {
-    h.requests.push(JSON.parse(options.body));
+  h.context.window.PortalInstructionClient.execute = async (name, args) => {
+    assert.equal(name, 'SaveKnowledgeDetail');
+    h.requests.push(args);
     throw Object.assign(new Error('HTTP 403'), {status: 403});
   };
   await h.context.setDetailEditing(true);
@@ -124,7 +124,7 @@ test('a failed save retains the draft; retry belongs to that document and draft'
 
 test('conflict and rejected discard preserve the same draft; accepted cancel does not save', async () => {
   const h = harness();
-  h.context.knowledgeApi.request = async () => { throw Object.assign(new Error('version conflict'), {status: 409}); };
+  h.context.window.PortalInstructionClient.execute = async () => { throw Object.assign(new Error('version conflict'), {status: 409}); };
   await h.context.setDetailEditing(true);
   h.session.updateDraft(markdown('unsaved'));
   await h.context.saveDetail();
@@ -138,7 +138,7 @@ test('conflict and rejected discard preserve the same draft; accepted cancel doe
   assert.equal(h.session.snapshot().editing, false);
   assert.equal(h.session.snapshot().dirty, false);
   assert.equal(h.session.snapshot().payload.version.number, 3);
-  h.context.knowledgeApi.request = async () => { assert.fail('cancelled draft cannot be retried'); };
+  h.context.window.PortalInstructionClient.execute = async () => { assert.fail('cancelled draft cannot be retried'); };
   await retry();
 });
 
@@ -151,7 +151,11 @@ test('read failure clears old content and hides mutation actions; a fresh read r
   assert.equal(h.el.mEdit.hidden, true);
   assert.equal(h.el.mDelete.hidden, true);
   assert.match(h.el.mText.textContent, /404/);
-  h.context.knowledgeApi.requestResult = async () => ({response: {ok: true}, payload: {kb_id: resource, text: markdown('recovered'), kind: 'markdown'}});
+  h.context.window.PortalInstructionClient.execute = async (name, args) => {
+    assert.equal(name, 'GetKnowledgeDetail');
+    assert.equal(args.kb_id, resource);
+    return {kb_id: resource, text: markdown('recovered'), kind: 'markdown'};
+  };
   await h.context.openDetailFile({address: resource, kind: 'markdown'});
   assert.equal(h.session.snapshot().status, 'ready');
   assert.equal(h.el.mEdit.hidden, false);

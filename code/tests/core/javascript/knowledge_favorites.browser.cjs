@@ -17,7 +17,8 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
 (async () => {
   const browser = await chromium.launch({ headless: true });
   const saved = new Set(), requests = [], unexpected = [], errors = [];
-  let failNext = false, releasePost;
+  let failNext = false, releasePost, markPostStarted;
+  const postStarted = new Promise(resolve => { markPostStarted = resolve; });
   const html = fs.readFileSync(path.join(root, 'knowledge_board_lan/knowledge_board.html'), 'utf8')
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '');
   try {
@@ -26,21 +27,25 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
     await page.route('**/*', async route => {
       const request = route.request(), url = new URL(request.url());
       if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: html});
-      if (url.pathname !== '/api/resources/favorites') {
+      if (url.pathname !== '/api/instructions/execute' || request.method() !== 'POST') {
         unexpected.push(request.url()); return route.abort();
       }
-      requests.push({method: request.method(), body: request.postDataJSON()});
-      if (request.method() === 'POST') {
-        if (releasePost) await new Promise(resolve => { releasePost = resolve; });
+      const {instruction, arguments: args, idempotency_key: key} = request.postDataJSON();
+      requests.push({instruction, args});
+      const commit = result => route.fulfill({json: {status: 'committed', result}});
+      if (instruction === 'SetResourceFavorite') {
+        assert.ok(key);
+        if (releasePost) await new Promise(resolve => { releasePost = resolve; markPostStarted(); });
         if (failNext) {
           failNext = false;
-          return route.fulfill({status: 403, contentType: 'application/json', body: JSON.stringify({error: 'Not allowed'})});
+          return route.fulfill({status: 403, json: {status: 'failed', error: {message: 'Not allowed'}}});
         }
-        const { address, favorite } = request.postDataJSON();
+        const {address, favorite} = args;
         if (favorite) saved.add(address); else saved.delete(address);
-        return route.fulfill({json: {address, favorite}});
+        return commit({address, favorite});
       }
-      return route.fulfill({json: {items: [...saved].map(address => ({address, title: '知识收藏测试', status: 'available'}))}});
+      assert.equal(instruction, 'ListResourceFavorites');
+      return commit({items: [...saved].map(address => ({address, title: '知识收藏测试', status: 'available'}))});
     });
     await page.goto('http://knowledge.test/');
     for (const name of ['portal_design_system.css', 'portal_components.css', 'knowledge_board.css']) {
@@ -74,7 +79,7 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
       renderKnowledgeResourceIdentity({kb_id: id});
     }, {id});
     // Load the actual shared owners after Knowledge has already declared containers.
-    for (const name of ['portal_state.js', 'portal_api.js', 'portal_ui_primitives.js', 'portal_resource_chips.js', 'portal_resource_header.js', 'portal_resource_favorites.js']) {
+    for (const name of ['portal_state.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_ui_primitives.js', 'portal_resource_chips.js', 'portal_resource_header.js', 'portal_resource_favorites.js']) {
       await page.addScriptTag({content: source(name)});
     }
     await page.evaluate(({id}) => {
@@ -90,6 +95,7 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
     await cardStar.click();
     await page.waitForFunction(() => document.querySelector('.card .resourceFavoriteButton').disabled);
     assert.equal(await cardStar.getAttribute('aria-pressed'), 'false', 'no optimistic success before server commit');
+    await postStarted;
     releasePost(); releasePost = null;
     await page.waitForFunction(() => document.querySelector('.card .resourceFavoriteButton').getAttribute('aria-pressed') === 'true');
     assert.equal(await detailStar.getAttribute('aria-pressed'), 'true');
@@ -132,7 +138,7 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
     assert.deepEqual(await page.evaluate(() => navigations), [id]);
     assert.deepEqual(unexpected, [], 'network is isolated to the favorites endpoint; no knowledge access expansion');
     assert.deepEqual(errors, []);
-    assert.deepEqual(requests.filter(r => r.method === 'POST').map(r => r.body), [
+    assert.deepEqual(requests.filter(r => r.instruction === 'SetResourceFavorite').map(r => r.args), [
       {address: id, favorite: true}, {address: id, favorite: false},
       {address: other, favorite: true}, {address: other, favorite: false},
     ]);

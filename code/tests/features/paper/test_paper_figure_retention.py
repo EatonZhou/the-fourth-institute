@@ -163,7 +163,8 @@ def test_generated_reference_protects_entire_old_generation(extraction):
 @pytest.mark.parametrize('phase', ['before_metadata', 'first_extraction', 'after_metadata', 'lost_database_lease'])
 def test_live_writer_and_killed_process_recovery(extraction, phase):
     x = extraction
-    database = RetentionStore().database
+    from management_common.cache_retention_lock import retention_coordination_database
+    database = retention_coordination_database()
     identity = database.schema + ':paper-figures:' + x.paper['id']
     key = int.from_bytes(sha256(identity.encode()).digest()[:8], 'big', signed=True)
     ready = x.root / 'writer-ready'

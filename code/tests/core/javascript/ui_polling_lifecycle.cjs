@@ -25,11 +25,14 @@ function fixture() {
 async function instances() {
   const h = fixture(); const {w} = h;
   let reads = 0, fail = 0, finish;
-  w.fetch = async () => {
+  w.PortalInstructionClient = {execute: async (name, args) => {
+    assert.equal(name, 'ListPortalInstances');
+    assert.deepEqual(Object.keys(args), []);
     reads++;
     if (finish === true) await new Promise(resolve => { finish = resolve; });
-    return {ok: !fail, status: fail || 200, json: async () => fail ? {error: 'denied'} : {instances: []}};
-  };
+    if (fail) throw Object.assign(new Error('denied'), {status: fail});
+    return {administration: {instances: []}};
+  }};
   h.load('portal_management_instances.js');
   const view = await w.mount(h.root);
   try {

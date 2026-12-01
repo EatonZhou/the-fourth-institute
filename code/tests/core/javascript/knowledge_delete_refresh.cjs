@@ -16,9 +16,17 @@ function harness(receipt = {deleted:true, kb_id:'information_1234'}) {
   const state = {raw:{items:[{kb_id:'information_1234'},{kb_id:'information_5678'}]},
     deletedKnowledgeIds:new Set(), detailFileId:'information_1234', indexPaging:{requestSeq:1,total:2},
     detailSelectedFileId:item.kb_id, exactQuery:{seq:1}, selected:item, knowledgeMap:{open:true}};
+  const api = {loadIndex: async () => { throw new Error('HTTP 503'); }};
   const context = vm.createContext({state, URLSearchParams, setTimeout,
     detailDocumentSession:{snapshot:()=>snapshot},
     window:{scrollY:0,requestAnimationFrame:()=>{},PortalUI:{confirmAction:async()=>true},
+      PortalUIPrimitives: {randomUUID: require('node:crypto').randomUUID},
+      PortalInstructionClient: {execute: async (name, args) => {
+        if (name === 'GetKnowledgeIndex') return api.loadIndex(args);
+        assert.equal(name, 'DeleteKnowledgeDetail');
+        assert.equal(args.kb_id, item.kb_id);
+        return receipt;
+      }},
       PortalI18n:{t:s=>s,text:(s,...a)=>s.reduce((v,t,i)=>v+t+(a[i]??''),'')}},
     el:{meta:{textContent:'',dataset:{}}}, filter:{type:null},
     byId:id=>state.raw.items.find(x=>x.kb_id===id), syncDetailButtons:()=>{},
@@ -26,14 +34,13 @@ function harness(receipt = {deleted:true, kb_id:'information_1234'}) {
     loadKnowledgeGraph:options=>graphRefreshes.push(options.refresh),
     renderAll:()=>renders.push(state.raw.items.map(x=>x.kb_id)),
     normalizeFilterStateForIndex:()=>{},buildFilterOptions:()=>{},syncKnowledgeFilterInputs:()=>{},
-    knowledgeBoardShell:{syncFilterState:()=>{}},indexRequestParams:()=>'',waitForRefreshedIndex:()=>{},
-    knowledgeApi:{request:async()=>receipt,requireJson:r=>r.payload,requestResult:async()=>({response:{ok:false,status:503}})}});
+    knowledgeBoardShell:{syncFilterState:()=>{}},indexRequestParams:()=>'',waitForRefreshedIndex:()=>{}});
   vm.runInContext('let detailDeleting = false, detailRenaming = false;\n'+loading+deletion,context);
-  return {context,state,errors,renders,graphRefreshes};
+  return {context,api,state,errors,renders,graphRefreshes};
 }
 test('acknowledged deletion removes card before refresh finishes; stale pages cannot resurrect it',async()=>{
   const h=harness(); let finish;
-  h.context.knowledgeApi.requestResult=()=>new Promise(resolve=>{finish=resolve;});
+  h.api.loadIndex=()=>new Promise(resolve=>{finish=resolve;});
   const deleting=h.context.deleteDetail();
   await new Promise(setImmediate);
   assert.deepEqual(h.renders.at(-1),['information_5678']);
@@ -41,7 +48,7 @@ test('acknowledged deletion removes card before refresh finishes; stale pages ca
   assert.equal(h.state.exactQuery.seq,2);
   h.context.applyLoadedIndex({items:[{kb_id:'information_1234'}]},1);
   assert.deepEqual(h.renders.at(-1),['information_5678']);
-  finish({response:{ok:true},payload:{items:[{kb_id:'information_1234'},{kb_id:'information_5678'}],page:{total:2}}});
+  finish({items:[{kb_id:'information_1234'},{kb_id:'information_5678'}],page:{total:2}});
   await deleting;
   assert.deepEqual(h.renders.at(-1),['information_5678']);
 });
@@ -66,7 +73,7 @@ test('Skill deletion uses its formal skill_id receipt',async()=>{
 });
 test('failure from obsolete index request cannot replace newer successful state',async()=>{
   const h=harness();let reject;
-  h.context.knowledgeApi.requestResult=()=>new Promise((_,r)=>{reject=r;});
+  h.api.loadIndex=()=>new Promise((_,r)=>{reject=r;});
   const pending=h.context.loadIndex();h.context.beginIndexLoad();
   h.context.applyLoadedIndex({items:[{kb_id:'information_5678'}]},h.state.indexPaging.requestSeq);
   reject(new Error('stale failure'));await pending;

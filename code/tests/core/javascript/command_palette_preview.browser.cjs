@@ -9,14 +9,14 @@ const { chromium } = require("../../../management_portal/features/test_framework
 const root = path.resolve(__dirname, '../../../management_portal');
 const groups = JSON.parse(fs.readFileSync(path.join(root, 'script_groups.json')));
 const scripts = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_translations.js', 'portal_i18n.js',
-  'portal_ui_primitives.js', 'portal_ui.js', 'portal_overlay.js', 'portal_form_controls.js', 'portal_command_registry.js',
+  'portal_ui_primitives.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_file_links.js', 'portal_ui.js', 'portal_overlay.js', 'portal_form_controls.js', 'portal_command_registry.js',
   'portal_resource_routes.js', 'portal_preview_contract.js', 'portal_resource_chips.js',
   'portal_preview_runtime.js', 'portal_pdf_preview.js', 'portal_preview_renderers.js', 'portal_document_statistics.js',
   ...groups['portal-workspace-surface'].map(x => x.replace('/static/', '')),
   'portal_agent_preview_source.js', 'markdown.js', 'portal_display_protocol.js',
   'home_dialogue_state.js', 'portal_file_preview.js', 'home_dialogue.js', 'portal_command_palette.js', 'portal_resource_favorites.js',
   'portal_navigation.js', 'lineage_workbench_sidebar_favorites.js'];
-const css = [...fs.readFileSync(path.join(root, process.env.FAVORITES_LAYOUT_ONLY ? 'lineage.html' : 'index.html'), 'utf8').matchAll(/href="(\/static\/[^"?]+\.css)"/g)].map(x => x[1]);
+const css = [...fs.readFileSync(path.join(root, 'web/templates', process.env.FAVORITES_LAYOUT_ONLY ? 'lineage.html' : 'index.html'), 'utf8').matchAll(/href="(\/static\/[^"?]+\.css)"/g)].map(x => x[1]);
 if (process.env.FAVORITES_LAYOUT_ONLY) css.push('/static/home_dialogue.css');
 const records = [
   { resource_id: 'thinking_111111111111', title: '第一条检索结果' },
@@ -40,17 +40,32 @@ const extraFavorites = [
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://fixture');
   const json = value => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); };
-  if (url.pathname === '/api/resources/favorites') {
-    if (req.method === 'POST') {
-      let body = ''; req.on('data', chunk => body += chunk);
-      req.on('end', () => { const value = JSON.parse(body); if (value.favorite) favorites.add(value.address); else favorites.delete(value.address); json(value); });
-      return;
-    }
-    return json({ items: [...records, ...extraFavorites].filter(r => favorites.has(r.address)).map(r => ({ status: 'available', ...r })) });
+  if (url.pathname === '/api/instructions/execute' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      const {instruction, arguments: args} = JSON.parse(body);
+      let result;
+      switch (instruction) {
+        case 'ListResourceFavorites':
+          result = {items: [...records, ...extraFavorites].filter(r => favorites.has(r.address)).map(r => ({status: 'available', ...r}))};
+          break;
+        case 'SetResourceFavorite':
+          if (args.favorite) favorites.add(args.address); else favorites.delete(args.address);
+          result = args;
+          break;
+        case 'GetResourceIndexStatus': result = {resource_types: ['thinking', 'resident']}; break;
+        case 'SuggestCatalogResources': result = {resources: records}; break;
+        case 'GetResourceReference': result = records.find(r => r.address === args.address); break;
+        case 'GetResidentSettings': result = {reporting: {initiative: 'off', quality: 'medium'}}; break;
+        default:
+          res.statusCode = 400;
+          return json({error: 'Unexpected instruction: ' + instruction});
+      }
+      return json({status: 'committed', result});
+    });
+    return;
   }
-  if (url.pathname === '/api/resource-index/status') return json({ resource_types: ['thinking', 'resident'] });
-  if (url.pathname === '/api/resource-index/suggest') return json({ resources: records });
-  if (url.pathname === '/api/resources/reference') return json(records.find(r => r.address === url.searchParams.get('address')));
   if (url.pathname === '/api/resources/content') {
     const address = url.searchParams.get('address'); reads.push(address);
     if (deny) { res.statusCode = 403; return json({ error: '当前来源不可读' }); }
@@ -88,10 +103,6 @@ const server = http.createServer((req, res) => {
         PortalI18n.apply('original');
         window.PortalIdentity = { peek: () => ({ username: 'isolated-fixture' }) };
         window.PortalResidentService = {};
-        window.PortalAPI = { post: async (url, body) => {
-          if (url !== '/api/resources/favorites') throw new Error('Unexpected write');
-          return (await fetch(url, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } })).json();
-        }, raw: (url, options) => fetch(url, options), get: async (url, options) => { const response = await fetch(url, options); if (!response.ok) throw new Error('当前来源不可读'); return response.json(); } };
         window.PortalNav = { personalAssistantTarget: async () => ({ resident_id: 'resident_444444444444' }) };
         window.PortalChatWorkspace = { panelPackage: { create: ({ root }) => { root.textContent = 'Chat（隔离测试）'; return { setPresented() {}, destroy() {} }; } } };
         window.controller = PortalHomeDialogue.connect({ root: document.querySelector('#root'), context: { currentUserReady: Promise.resolve() } });
@@ -106,14 +117,15 @@ const server = http.createServer((req, res) => {
     const tabs = page.locator('.homeDialoguePreview [data-portal-document-tab]');
     if (process.env.SEARCH_RECOVERY_ONLY) {
       await prepare();
-      await page.route('**/api/resource-index/suggest?*', route => route.fulfill({
-        status: 503, contentType: 'application/json', body: JSON.stringify({error:'Unavailable fixture owner'}),
-      }));
+      const instructionRoute = '**/api/instructions/execute';
+      await page.route(instructionRoute, route => route.request().postDataJSON().instruction === 'SuggestCatalogResources'
+        ? route.fulfill({status: 503, contentType: 'application/json', body: JSON.stringify({error: 'Unavailable fixture owner'})})
+        : route.continue());
       await page.evaluate(() => PortalCommandPalette.open());
       await page.locator('#portalCommandInput').fill('temporarily unavailable');
       await page.locator('#portalCommandList').getByText('Search unavailable. Please try again.', {exact:true}).waitFor();
       assert.equal(await page.locator('#portalCommandList').getByText('Loading…', {exact:true}).count(), 0);
-      await page.unroute('**/api/resource-index/suggest?*');
+      await page.unroute(instructionRoute);
       await page.locator('#portalCommandInput').fill('recovered');
       await page.locator('[data-command-index="2"]').waitFor();
       assert.deepEqual(errors, []);
