@@ -22,8 +22,7 @@ def install_directory_owners():
     RegistryStore()
     RetentionStore()
     state = get_lineage_data_store()
-    with state.database.transaction() as connection:
-        initialize_installed_dependencies(connection)
+    state.database.write(initialize_installed_dependencies)
     return state
 
 

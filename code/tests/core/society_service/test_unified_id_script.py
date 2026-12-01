@@ -7,7 +7,8 @@ from tests.support.unified_id_script_test_support import _script_env
 from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
 import json
 import subprocess
-import sys
+from management_common import host_instances
+from management_common.code_environment import runtime_python
 from pathlib import Path
 
 import yaml
@@ -21,15 +22,18 @@ def _scan_command(*arguments):
         "from tests.support.runtime_configuration_support import configure_runtime\n"
         "configure_runtime(isa_routing='local', local_services=frozenset({'society', 'resource'}), "
         "notifications_enabled=False, watch_filesystem=False)\n"
-        "import runpy, sys\n"
+        "import os, runpy, sys\n"
+        "from pathlib import Path\n"
+        "from management_common import host_instances\n"
+        "host_instances.user_home = lambda: Path(os.environ['TFI_TEST_SCAN_HOST_HOME'])\n"
         "sys.argv = sys.argv[1:]\n"
         "runpy.run_path(sys.argv[0], run_name='__main__')\n"
     )
-    return [sys.executable, "-c", program, str(SCRIPT), *arguments]
+    return [str(runtime_python(PORTAL_ROOT)), "-c", program, str(SCRIPT), *arguments]
 
 
 def _scan_environment():
-    return {**child_database_environment(), **_script_env()}
+    return {**_script_env(child_database_environment()), "TFI_TEST_SCAN_HOST_HOME": str(host_instances.user_home())}
 
 
 

@@ -27,6 +27,17 @@ def references(value, path='config'):
                 for name in re.findall(r'\$\{arguments\.(facade|router|steward|members|family_id|member_done)\}', executable):
                     identity={'members':'member_resident','family_id':'family','member_done':'member_done'}.get(name,name+'_resident')
                     yield identity, path + '.script.arguments.' + name
+                # A relay selects from the current Family roster even when the
+                # script receives just the chosen ID, not a members argument.
+                if 'RelayRequest' in executable:
+                    from ..lineage.effect_script import parse, ScriptSyntaxError
+                    try:
+                        calls = parse(item).calls
+                    except ScriptSyntaxError:
+                        calls = ()  # Incomplete editor drafts have no executable call.
+                    if any(call.instruction == 'RelayRequest' and any(a.name == 'member_id' for a in call.arguments)
+                           for call in calls):
+                        yield 'member_resident', path + '.script.RelayRequest.member_id'
             if key not in {'prompt', 'guide', 'family_tasks', 'script', 'description', 'title'}:
                 yield from references(item, path + '.' + key)
     elif isinstance(value, list):
@@ -267,6 +278,7 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
         interactions.append({'key':edge,'source':'facade_resident','target':'steward_resident',
                              'label':DUTY_NAMES['info_forward'],'kind':'target','duty':'info_forward'})
         forward['incoming']=[edge]
+        used.setdefault('facade_resident', []).append({'component': 'steward_resident', 'path': 'info_forward.incoming'})
     if role_key:
         from ..family import roles as family_roles
         for row in graph['components']:

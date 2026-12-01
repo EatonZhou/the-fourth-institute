@@ -13,14 +13,15 @@ def test_family_has_one_authoritative_roster(lineage, charters):
     family = ok('Familize', {'lineage_id':lineage,'resident_ids':[member], 'title':'Typed Family','goal':'Keep facts'})
     store = get_lineage_data_store()
     with store.database.read() as c:
-        row = c.execute('SELECT * FROM families WHERE family_id=%s', (family['family_id'],)).fetchone()
+        row = c.execute('SELECT * FROM families WHERE resource_id=%s', (family['family_id'],)).fetchone()
+        assert row['family_id'] == family['function_block_id']
         assert row['title'] == 'Typed Family'
         assert row['goal'] == 'Keep facts'
         element = c.execute('SELECT element_kind,element_key FROM function_block_elements WHERE function_block_id=%s AND element_id=%s',
-                            (family['family_id'], member)).fetchone()
+                            (family['function_block_id'], member)).fetchone()
         assert element['element_kind'] == 'resident'
         assert element['element_key'] == 'member:' + member
-        roles = c.execute('SELECT resident_id,role FROM family_residents WHERE family_id=%s', (family['family_id'],)).fetchall()
+        roles = c.execute('SELECT resident_id,role FROM family_residents WHERE family_id=%s', (family['function_block_id'],)).fetchall()
     assert {(r['resident_id'],r['role']) for r in roles} == {
         (member,'member'), (family['facade_resident_id'],'facade'),
         (family['router_resident_id'],'router'), (family['steward_resident_id'],'steward')}
@@ -38,7 +39,7 @@ def test_stale_resident_save_cannot_overwrite_family(lineage, charters):
     store.put_resident_record(member,record)
     actual=store.resident_record(member)
     assert actual['family']['role']=='member'
-    assert actual['family']['family_id']==family['family_id']
+    assert actual['family']['family_id']==family['function_block_id']
 
 
 def test_nested_family_keeps_inner_facade_identity_and_outer_membership(lineage, charters):
@@ -48,8 +49,8 @@ def test_nested_family_keeps_inner_facade_identity_and_outer_membership(lineage,
     facade=inner['facade_resident_id']
     outer=ok('Familize', {'lineage_id':lineage,'resident_ids':[facade], 'title':'Outer'}, key='outer')
     store=get_lineage_data_store()
-    assert store.resident_record(facade)['family']['family_id']==inner['family_id']
+    assert store.resident_record(facade)['family']['family_id']==inner['function_block_id']
     assert store.resident_record(facade)['family']['role']=='facade'
     with store.database.read() as c:
         rows=c.execute('SELECT family_id,role FROM family_residents WHERE resident_id=%s',(facade,)).fetchall()
-    assert {(r['family_id'],r['role']) for r in rows}=={(inner['family_id'],'facade'),(outer['family_id'],'member')}
+    assert {(r['family_id'],r['role']) for r in rows}=={(inner['function_block_id'],'facade'),(outer['function_block_id'],'member')}

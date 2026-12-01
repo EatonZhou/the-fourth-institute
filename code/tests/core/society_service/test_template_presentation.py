@@ -33,12 +33,16 @@ def test_role_menus_and_bindings_are_derived_from_the_source_without_runtime_ids
         assert set(meta['bindings']) <= visible
         assert all(use['component'] in visible for binding in meta['bindings'].values() for use in binding['uses'])
         assert all(b['direction'] in {'in','out','both','reference'} and b['uses'] for b in meta['bindings'].values())
-        if source['body']['role_key']=='router':
-            assert not any(b['key']=='member_done' for b in meta['bindings'].values())
+        assert not any(b['key'] == 'member_done' for b in meta['bindings'].values())
+        if source['body']['role_key'] == 'router':
+            members = meta['bindings']['member_resident']
+            assert (members['key'], members['cardinality']) == ('members', 'many')
+            assert {u['component'] for u in members['uses']} >= {'router', 'route_relay'}
         else:
-            assert any(b['key']=='member_done' for b in meta['bindings'].values())
+            assert 'member_resident' not in meta['bindings']
+            assert any(edge['source'] == 'facade_resident' and edge.get('duty') == 'info_forward'
+                       for edge in meta['interactions'])
             assert not any(use['component']=='router' and use['path'].startswith('config.') for use in meta['bindings']['router_resident']['uses'])
-        assert any(b['key']=='members' and b['cardinality']=='many' for b in meta['bindings'].values())
         assert set(meta['residents']).isdisjoint(meta['bindings'])
         assert not any(r['from']=='lineage_leader' for r in view['roles'])
         assert ok('GetTemplate',{'template_id':source['template_id']})['template']['body']==before
@@ -54,6 +58,9 @@ def test_executable_references_ignore_prose_and_keep_unbound_collection_ports():
     assert all('arguments' in path for _,path in used)
     script={'script':'# ${arguments.member_done}\nNotify recipient="${arguments.steward}"'}
     assert list(references(script))==[('steward_resident','config.script.arguments.steward')]
+    assert list(references({'script': 'output message="RelayRequest member_id=$chosen"'})) == []
+    assert list(references({'script': 'receipt=$(RelayRequest member_id="$chosen")'})) == [
+        ('member_resident', 'config.script.RelayRequest.member_id')]
 
 
 def test_duty_sentences_are_editable_source_titles_and_events_keep_event_names(lineage):
@@ -126,7 +133,12 @@ def test_duty_projection_keeps_primitives_and_explicit_external_bindings(lineage
     assert source['kind'] == 'structure'
     assert body['organization']['holder'] == 'steward'
     assert body['organization']['task'] == 'review'
-    assert body['components'] and body['wires']
+    assert body['components'] == body['wires'] == body['organization']['bindings'] == []
+    target, = body['roles']
+    assert (target['from'], target['key']) == ('target', 'ref__steward')
+    route = ok('GetTemplate', {'template_id': builtins.template_id('family_duty_route')})['template']['body']
+    assert route['components'] and route['wires'] and route['organization']['bindings']
+    body = route
     target, = body['roles']
     assert target['from'] == 'target'
     elements = {component['key'] for component in body['components']}

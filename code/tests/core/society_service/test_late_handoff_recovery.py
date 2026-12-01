@@ -10,6 +10,9 @@ from management_common.principal.principal_core import OperationIdentity
 from management_portal.society_service.lineage import program_resident_inputs as lineage_program_resident_inputs, program_terminal_reconciliation as reconciliation; from management_portal.society_service.graph import paths as trigger_paths
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 
+from tests.support.family_familize_test_support import charters, future_creation_store, lineage, resident
+from tests.support.isa_test_support import ok
+
 LINEAGE = "lineage_aaaaaaaaaaaa"
 MEMBER = "resident_aaaaaaaaaaaa"
 
@@ -75,14 +78,10 @@ def test_a_facade_input_settles_from_its_receipt_once_relayed(monkeypatch):
     assert [(item["status"], item["completed_at"]) for item in settled] == [("completed", receipt["updated_at"])]
 
 
-def test_facade_detection_reads_the_family_role(monkeypatch):
-    """门面判断只看 Resident 记录里的 Family 角色"""
-    from management_portal.society_service.resident import record_domain as resident_record_domain
-    from management_portal.society_service import facade_members
-    monkeypatch.setattr(facade_members, "read", lambda connection, rid: ["resident_bbbbbbbbbbbb"] if rid == MEMBER else [])
-    records = {MEMBER: {"resident_id": MEMBER, "family": {"role": "facade", "family_id": "fbi_aaaaaaaaaaaa"}},
-               "resident_bbbbbbbbbbbb": {"family": {"role": "member"}}}
-    monkeypatch.setattr(resident_record_domain, "find_resident", records.get)
-    assert reconciliation._runs_no_turns(MEMBER)
-    assert not reconciliation._runs_no_turns("resident_bbbbbbbbbbbb")
+def test_facade_detection_reads_the_family_role(lineage, charters):
+    """终态恢复根据当前 Family 名册区分门面、普通成员和不存在的 Resident。"""
+    member = resident(lineage, "Member")
+    family = ok("Familize", {"lineage_id": lineage, "resident_ids": [member]})
+    assert reconciliation._runs_no_turns(family["facade_resident_id"])
+    assert not reconciliation._runs_no_turns(member)
     assert not reconciliation._runs_no_turns("resident_cccccccccccc")

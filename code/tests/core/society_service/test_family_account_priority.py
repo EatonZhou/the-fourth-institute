@@ -89,7 +89,7 @@ def test_family_updates_expose_no_account_switch_policy(lineage, charters):
     result = ok('Familize', {'lineage_id': lineage, 'resident_ids': [member]})
     family_id = result['family_id']
     ok('UpdateFamily', {'lineage_id': lineage, 'family_id': family_id, 'goal': 'New goal'})
-    family = next(b['family'] for b in graph(lineage)['function_blocks'] if b['id'] == family_id)
+    family = next(b['family'] for b in graph(lineage)['function_blocks'] if b['id'] == result['function_block_id'])
     assert 'auto_migrate_priority' not in family and 'auto_migrate' not in family
     assert auto_migration_priority(find_resident(member)) == []
 

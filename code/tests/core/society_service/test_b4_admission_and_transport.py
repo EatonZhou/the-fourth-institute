@@ -9,7 +9,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from management_portal.hatg.catalog import declaration
-from management_portal.society_service.family import facade as family_facade, role_intake as family_quota; from management_portal.society_service import transport
+from management_portal.society_service import transport
+from management_portal.society_service.family import facade as family_facade
+from management_portal.society_service.resident.message_contract import derived_message_identity
 from management_portal.society_service.errors import SocietyServiceBusy, SocietyServiceUnavailable
 from tests.support.family_quota_test_support import quota_family, owners, team, ACTOR, _account, _record  # noqa: F401
 from tests.support.rpc_test_support import socket_rpc_authenticator
@@ -63,7 +65,7 @@ def test_withdrawal_during_delivery_keeps_request_cancelled(quota_family, monkey
     assert f.message not in family_facade.relay_links(_record(f.facade))
     repo = resident_conversation_stream.get_repository()
     assert repo.input_state(f.facade, f.message)["state"] == "cancelled"
-    delivered = family_quota.resident_message_contract.derived_message_identity("family-relay", f.facade, f.message, f.member)
+    delivered = derived_message_identity("family-relay", f.facade, f.message, f.member)
     assert repo.message(f.member, delivered) is None
     with pytest.raises(KeyError):
         repo.input_state(f.member, delivered)
