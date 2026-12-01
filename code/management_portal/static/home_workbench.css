@@ -52,6 +52,12 @@
   display: none !important;
 }
 
+/* Home components use the stack's rim. An editor-target outline on the
+   rectangular mounting frame shows through the rounded corners. */
+.portalWorkbenchPanelFrame.is-open-target:has(> [data-portal-panel-package="home-dom-component"]) {
+  box-shadow: none;
+}
+
 .homeWorkbenchGroup[data-portal-workbench-panel],
 .home-overview-section[data-portal-workbench-panel],
 .homeWorkbenchContentPanel[data-portal-workbench-panel] {
