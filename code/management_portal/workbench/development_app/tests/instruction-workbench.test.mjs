@@ -163,8 +163,8 @@ test('manual triggers, relay readiness and delivery have distinct observations',
   assert.ok(experiment('TriggerEvent','named',true).after.some(v=>v.includes('manual.triggered')));
   assert.equal(lessonFor('PublishPulseItem'), null);
   assert.deepEqual(experiment('CheckRelayTarget','quota',true).result, {status:'quota_low'});
-  assert.equal(experiment('RelayMessage','relay',true).result.status,'relayed');
-  assert.equal(experiment('RelayMessage','reassign',true).result.status,'relayed');
+  assert.equal(experiment('RelayRequest','relay',true).result.status,'relayed');
+  assert.equal(experiment('ReassignRequest','reassign',true).result.status,'reassigned');
 });
 test('lineage change lessons use operation-specific permissions and preserve atomicity', () => {
   const variants = lessonFor('ApplyLineageChanges').variants;

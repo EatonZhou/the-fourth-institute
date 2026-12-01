@@ -130,7 +130,8 @@ def test_summary_instructions_dispatch_to_their_respective_writers(setup_work):
     consolidated = invoke("UpdateResidentSummaryConsolidation", steward, A,
                           consolidation={"phase": SUMMARY, "consolidated_message_ids": ["one"]})
     assert consolidated["layers"]["phase"] == SUMMARY
-    inputs = invoke("GetFacadeSummaryInputs", steward, C)
+    inputs = invoke("GetFacadeSummaryStatus", steward, C)
+    assert invoke("GetFacadeSummaryInputs", steward, C) == inputs
     saved = invoke("UpdateFacadeSummary", steward, C, summary=SUMMARY, source_versions=inputs["source_versions"])
     assert saved["source_versions"] == inputs["source_versions"]
 

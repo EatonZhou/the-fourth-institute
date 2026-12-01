@@ -230,7 +230,7 @@ Read operations do not change unread status or accept responsibility. A reply is
  "idempotency_key":"reply-<message ID>"}
 ```
 
-To reply to a message sent by a facade and reach its original author, use `RelayMessage` with the facade's `resident_id`, the outbound `reply_to_message_id`, and the reply's `message.content_parts`.
+To reply to a message sent by a facade and reach its original author, use `ReplyToFacadeMessage` with the facade's `resident_id`, the outbound `reply_to_message_id`, and the reply's `message.content_parts`.
 
 Call `UpdateMailboxItem` with `key` and `unread: false` to mark an item read, or `unread: true` to mark it unread. To mark only the version you actually read, pass the entry's `version` as top-level `expected_version`, alongside instruction and arguments. New activity then causes `instruction.version_conflict` and preserves unread status. The client supports `--expected-version`; preserve the version string exactly and quote it safely in the shell.
 

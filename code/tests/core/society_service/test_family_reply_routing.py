@@ -136,7 +136,7 @@ def test_private_delegation_received_through_a_family_relay_can_be_answered(priv
     _say(helper, copy_id, "接口什么时候能冻结？", role="user", author_id=case["facade"])
     monkeypatch.setattr(family_facade, "relay_sources_of", lambda member_id, message_id: (
         [(case["outsider"], case["asked"])] if (member_id, message_id) == (helper, copy_id) else []))
-    result = run("RelayMessage", {"resident_id": case["facade"], "message": _text("转交后完成。"),
+    result = run("ReplyToFacadeMessage", {"resident_id": case["facade"], "message": _text("转交后完成。"),
                  "reply_to_message_id": copy_id}, actor=helper).raise_for_error()
     assert _stored(case["facade"], result["message_id"])["quote"]["message_id"] == case["record"]
     assert _routed(case, result["message_id"]) == case["member"]

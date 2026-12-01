@@ -10,7 +10,9 @@ from management_common.resident_handoff_cards import selected_card
 from management_portal.hatg.contracts import InstructionError
 
 from . import invariant_locks; from .family import facade as family_facade; from .resident import access as resident_access
+from .resident import deferred_restart as resident_deferred_restart
 from .resident import conversation_stream as resident_conversation_stream, record_domain as resident_record_domain
+from .family.availability import availability_reason
 from .domain_ports import resident_domain_port
 from .state_store import get_lineage_data_store
 
@@ -36,17 +38,14 @@ def check_target(resident_id, member_id, actor):
 
 def target_status(facade, member_id):
     """Check a target for a facade whose caller or admission is already verified."""
-    from .resident import deferred_restart as resident_deferred_restart
     if not family_facade.is_relay_target(facade, member_id):
         raise ValueError("所选 Resident 不在门面转交成员中")
     member = resident_record_domain.find_resident_for_admission(member_id)
-    if not member or member.get("deleted_at"):
-        return _readiness("unavailable", "member_unavailable")
-    if (resident_deferred_restart.pending(member)
-            or resident_record_domain.lifecycle_operations().pending(member_id)):
+    if member and (resident_deferred_restart.pending(member) or resident_record_domain.lifecycle_operations().pending(member_id)):
         return _readiness("unavailable", "lifecycle_pending")
-    if resident_record_domain.resident_intake_state(member) != "open":
-        return _readiness("unavailable", "intake_closed")
+    reason, _, _ = availability_reason(member, operating_role=family_facade.is_operating_role(member))
+    if reason:
+        return _readiness("unavailable", reason)
     if family_facade.is_facade(member):
         return _readiness("ready", "facade")
     return _readiness("ready", "")
@@ -70,7 +69,7 @@ def relay_message(resident_id, message_id, member_id, actor, *, notice=False,
     if reassign:
         if not member_id:
             raise ValueError("改派要求 member_id")
-        return family_reassign.reassign_request(resident_id, message_id, member_id, actor, reason=reason)
+        return family_reassign.reassign_request(resident_id, message_id, member_id, actor, reason=reason, legacy_relay=True)
     with invariant_locks.family_reassignment_lock(resident_id, message_id) as owned:
         if not owned:
             raise InstructionError("instruction.in_progress", "门面请求正在转交", retryable=True)

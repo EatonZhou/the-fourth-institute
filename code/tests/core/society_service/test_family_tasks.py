@@ -386,6 +386,6 @@ def test_sync_deletes_automatic_progress_and_steward_summary_watch(legacy_family
     assert "Steward 不维护自身工作摘要" in family_tasks.guide(steward)[2]
     # Historical batch context remains readable after removal of its old ISA.
     prompt = family_tasks.render(steward, "progress", {"batch_id": "old_batch"})
-    assert 'old_batch' in prompt and 'GetFacadeSummaryInputs' in prompt
+    assert 'old_batch' in prompt and 'GetFacadeSummaryStatus' in prompt
     assert 'PublishFamilyProgress' not in prompt
     assert familize.sync_generated_structure(body["lineage_id"])["status"] == "unchanged"

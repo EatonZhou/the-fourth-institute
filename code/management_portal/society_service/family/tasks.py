@@ -274,7 +274,7 @@ def render(record: dict, trigger: str, facts: dict, *, guide_version: str | None
         role = "steward"
         prompt = (
             "为指定批次整理 Family 进展简报。\n${facts}\n指南：${guide_path}（${guide_version}）\n"
-            "用 GetFacadeSummaryInputs 读取当前材料，按批次把简报记入 Family 工作记录。"
+            "用 GetFacadeSummaryStatus 读取当前材料，按批次把简报记入 Family 工作记录。"
             "用 UpdateFacadeSummary 和返回的 source_versions 提交门面汇总。简报正文不超过 500 字，"
             "门面摘要遵守 summary_policy.total_chars 的合计字符上限（默认 5000）。"
             "区分已完成、进行中、阻塞及未覆盖，不代写成员事实，不群发。"

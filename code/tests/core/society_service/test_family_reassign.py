@@ -392,12 +392,15 @@ def test_facade_only_author_can_reassign_to_private_member_without_direct_visibi
     from management_common.operation.identity import operation_identity_scope
     from management_common.principal.principal_core import OperationIdentity
     from management_portal.society_service.resident import intake_domain as intake, queue_control_domain as resident_queue_control_domain
+    from tests.support.family_test_support import set_test_members
+    set_test_members(family["facade"], family["members"])
     root = family["ask"]("only the facade is visible to the original author")
     outsider = _register("not a member")
     permissions = enable(monkeypatch)
     permissions.users("sample_admin", category="intern")
     permissions.place(*(Fact("resident", rid) for rid in (family["facade"], family["wrong"], family["right"], family["steward"], outsider)))
     permissions.grant("sample_admin", family["facade"], "@contributor")
+    permissions.deny("sample_admin", family["facade"], "RelayMessage:relay")
     for rid in (family["wrong"], family["right"], family["steward"], outsider):
         permissions.deny("sample_admin", rid, "@viewer")
     monkeypatch.setattr(family_facade, "validate_relay", _REAL_VALIDATE_RELAY)
@@ -431,7 +434,8 @@ def test_facade_only_author_can_reassign_to_private_member_without_direct_visibi
     assert not resident_access.resident_visible_to_actor(_find_resident(family["right"]), "sample_admin")
 
 
-def test_failed_handoff_rejects_depleted_target_before_changing_holder(family, monkeypatch):
+@pytest.mark.parametrize("quota", [{"remaining": 0}, {"used_up": True}])
+def test_failed_handoff_rejects_depleted_target_before_changing_holder(family, monkeypatch, quota):
     from types import SimpleNamespace
     from management_portal.society_service.domain_ports import execution_port
     from management_portal.society_service.resident import account_policy
@@ -441,7 +445,7 @@ def test_failed_handoff_rejects_depleted_target_before_changing_holder(family, m
     link = family_facade.relay_links(facade)[request]
     repo = resident_conversation_stream.get_repository()
     repo.set_input_state(link["resident_id"], link["message_id"], "failed", error={"message": "quota"})
-    account = {"quota_reserve": {"fresh": True, "remaining": 0}}
+    account = {"quota_reserve": {"fresh": True, **quota}}
     monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": [account]}))
     monkeypatch.setattr(account_policy, "resident_account", lambda record, accounts: accounts[0])
     result = _reassign(family, request, family["right"])

@@ -175,6 +175,22 @@ def deliver_message(inv: Invocation) -> dict[str, Any]:
     return result
 
 
+def reassign_request(inv: Invocation) -> dict[str, Any]:
+    from ..family.reassign import reassign_request as reassign
+
+    return reassign(inv.argument("resident_id"), inv.argument("message_id"), inv.argument("member_id"),
+                    inv.caller, reason=inv.argument("reason") or "")
+
+
+def reply_to_facade_message(inv: Invocation) -> dict[str, Any]:
+    reply_to = inv.argument("reply_to_message_id")
+    if not reply_to:
+        raise invalid("reply_to_message_id 不能为空")
+    result = deliver(inv, inv.argument("resident_id"), _delivery_message(inv),
+                     business_ref=inv.argument("business_ref") or "", reply_to=reply_to)
+    return {**result, "status": "replied"}
+
+
 def relay_message(inv: Invocation) -> dict[str, Any]:
     from ..relay_domain import relay_message as transfer
 
@@ -185,17 +201,13 @@ def relay_message(inv: Invocation) -> dict[str, Any]:
                 "message_id", "member_id", "notice", "continue_previous", "reassign", "reason",
         )):
             raise invalid("回复必须提供 message，不能同时指定转交参数")
-        if not reply_to:
-            raise invalid("reply_to_message_id 不能为空")
-        result = deliver(inv, resident_id, _delivery_message(inv),
-                         business_ref=inv.argument("business_ref") or "", reply_to=reply_to)
-        return {**result, "status": "replied"}
+        return reply_to_facade_message(inv)
     if inv.argument("message") is not None or inv.argument("business_ref") is not None:
         raise invalid("message 和 business_ref 只用于回复门面外发消息")
     return transfer(
         resident_id, inv.argument("message_id"), inv.argument("member_id"), inv.caller,
         notice=inv.name == "KeepFacadeNotice" or inv.argument("notice") is True, continue_previous=inv.argument("continue_previous") is True,
-        reassign=inv.name == "ReassignRequest" or inv.argument("reassign") is True, reason=inv.argument("reason") or "",
+        reassign=inv.argument("reassign") is True, reason=inv.argument("reason") or "",
     )
 
 
@@ -475,8 +487,8 @@ HANDLERS = {
     "AcceptUserAuthorization": accept_user_authorization,
     "RelayRequest": relay_message,
     "KeepFacadeNotice": relay_message,
-    "ReassignRequest": relay_message,
-    "ReplyToFacadeMessage": relay_message,
+    "ReassignRequest": reassign_request,
+    "ReplyToFacadeMessage": reply_to_facade_message,
     "RelayMessage": relay_message,
     "DeliverMessage": deliver_message,
     "PrepareResidentInput": prepare_resident_input,

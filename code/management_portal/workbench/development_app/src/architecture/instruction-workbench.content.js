@@ -46,7 +46,7 @@ export const lessons = {
   DeliverMessage: lesson('投递成功，等于对方已经回答了吗？', '此指令向 Resident 发起新请求或附加下轮背景。排队、执行和业务完成是后续事实。', 'queue',
     {resident_id:'收件 Resident。', message:'消息正文与 content_parts；role 只能是 user。', activation_policy:'enqueue_and_trigger 发起工作；attach_to_next 作为下轮背景。'}, [
       request('DeliverMessage', {resident_id:'resident_demo',message:{content_parts:[{type:'text',text:'检查示例'}]},activation_policy:'enqueue_and_trigger'}, 'busy', 'Resident 正忙', ['另一轮正在执行'], ['另一轮继续', '新消息进入等待队列'], {resident_id:'resident_demo',message_id:'msg_demo',accepted:true}, 'accepted 只说明受理。用 GetInputState 观察同一消息，不能假定已排队回执就是已完成。'),
-      request('DeliverMessage', {resident_id:'resident_demo',message:{content_parts:[{type:'text',text:'补充示例背景'}]},activation_policy:'attach_to_next'}, 'info', '提供下轮背景', ['收件人当前没有新任务'], ['保存背景', '不单独启动执行'], {resident_id:'resident_demo',message_id:'msg_info'}, '当前轮插入由 InjectMailboxItem 表达；转交原消息和回复归属使用 RelayMessage；临时授权使用 CreateTemporaryCredential。不同操作不再混装为投递模式。'),
+      request('DeliverMessage', {resident_id:'resident_demo',message:{content_parts:[{type:'text',text:'补充示例背景'}]},activation_policy:'attach_to_next'}, 'info', '提供下轮背景', ['收件人当前没有新任务'], ['保存背景', '不单独启动执行'], {resident_id:'resident_demo',message_id:'msg_info'}, '当前轮插入由 InjectMailboxItem 表达；转交原请求使用 RelayRequest，回复门面外发消息使用 ReplyToFacadeMessage；临时授权使用 CreateTemporaryCredential。不同操作不再混装为投递模式。'),
     ], 'management_portal/hatg/catalog/conversation.py'),
   DeliverUserMessage: lesson('发给用户，会启动一个 Resident 吗？', '给用户的消息写在发送方对话中，并在用户 Mailbox 形成未读；没有 Agent 输入队列。', 'queue',
     {user_id:'收件用户名。', message:'文字与资源引用；不带对话 quote。'}, [
@@ -129,10 +129,13 @@ export const lessons = {
     {resident_id:'接待原请求的门面。', member_id:'拟承接工作的成员。'}, [
       request('CheckRelayTarget', {resident_id:'resident_facade',member_id:'resident_member'}, 'quota', '额度不足', ['门面已登记成员', '目标额度低'], ['得到 quota_low', '没有转交或复核消息'], {status:'quota_low'}, '工作流可把判断写入共享状态、等待恢复或选择其他成员。这个检查不替调用者做策略决策，也不签发转交许可。'),
     ], 'management_portal/hatg/catalog/family_internal.py'),
-  RelayMessage: lesson('转交原请求，怎样保留作者与回复归属？', '通用门面把已存在的原消息交给成员，保留内容、附件、原作者及关联。策略由工作流表达，转交回执不代表任务完成。', 'queue',
-    {resident_id:'接待原消息的门面。', message_id:'门面上已有的原消息 ID。', member_id:'门面登记的承接成员。', notice:'布尔值；由门面收下告知，不与指定成员、改派或延续同用。', continue_previous:'是否附带已核定的上一轮背景。', reassign:'明确要求改派，不与延续同用。', reason:'转交或改派的理由。', reply_to_message_id:'回复门面外发消息时指定原消息，保留回复归属。', message:'回复分支的正文或附件 content_parts；转交已有原请求时不重写原文。'}, [
-      request('RelayMessage', {resident_id:'resident_facade',message_id:'msg_original',member_id:'resident_member'}, 'relay', '转交原消息', ['原作者提交 msg_original', '门面已在 Family 名册中登记承接成员'], ['成员收到关联消息', '原作者、附件和内容保持'], {status:'relayed',member_id:'resident_member',message_id:'msg_member'}, '不把原文复制成一个新作者任务。重复调用沿原请求关联处理，业务完成仍需读取成员实际结果。'),
-      request('RelayMessage', {resident_id:'resident_facade',message_id:'msg_original',member_id:'resident_other',reassign:true,reason:'原成员不可用，工作流选择另一成员'}, 'reassign', '工作流决定改派', ['已读取原请求与转交关系', '候选成员属于该门面'], ['按原请求关系改派', '来源和回复关联继续保留'], {status:'relayed',member_id:'resident_other',message_id:'msg_other'}, '可用性检查与共享状态共同支持工作流判断；ISA 不内置固定额度阈值或复核角色。'),
+  RelayRequest: lesson('转交原请求后，成员看到谁发来的消息？', '成员收到原作者的正文和附件，门面记录本次承接关系。', 'queue',
+    {resident_id:'收到请求的门面。', message_id:'门面原请求 ID。', member_id:'承接成员。', continue_previous:'附带已核定的上一轮背景。'}, [
+      request('RelayRequest', {resident_id:'resident_facade',message_id:'msg_original',member_id:'resident_member'}, 'relay', '转交原消息', ['原作者提交 msg_original'], ['成员收到关联消息，作者和附件保持原样'], {status:'relayed',member_id:'resident_member',message_id:'msg_member'}, '成员可用自己的输入 ID 读取请求并完成工作。'),
+    ], 'management_portal/hatg/catalog/family_internal.py'),
+  ReassignRequest: lesson('如何把同一请求交给另一位成员？', '门面记录新旧承接关系，成员回复仍回到原请求。', 'queue',
+    {resident_id:'收到请求的门面。', message_id:'门面原请求 ID。', member_id:'新的承接成员。', reason:'改派理由。'}, [
+      request('ReassignRequest', {resident_id:'resident_facade',message_id:'msg_original',member_id:'resident_other',reason:'原成员无法继续处理'}, 'reassign', '改派已转交的请求', ['原成员的输入仍在排队'], ['撤回原副本，新成员收到同一作者的请求'], {status:'reassigned',member_id:'resident_other',message_id:'msg_other',previous_member_id:'resident_member'}, '回执标明新的承接人和原成员。'),
     ], 'management_portal/hatg/catalog/family_internal.py'),
   MoveLineageObjects: lesson('迁移成员，会换掉它的身份和会话吗？', '通过 object_ids 选择一个或多个对象迁入目标 Lineage。迁移保留身份、会话与运行游标，并核对选区和外部关系。', 'graph',
     {lineage_id:'源 Lineage。', object_ids:'Resident、组件或 Function Block 的身份数组；只迁一个成员也用数组。', target_lineage_id:'目的 Lineage；省略时新建。', allow_empty_source:'显式允许迁空源；默认 false。'}, [

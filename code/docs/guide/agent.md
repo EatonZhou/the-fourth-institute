@@ -259,7 +259,7 @@ Resident 可以给你发消息（`DeliverUserMessage` 带 `user_id`）。这些�
    "idempotency_key": "reply-<那条消息的 ID>"}
   ```
 
-  回复是一条新请求，会进入对方的队列，让对方为它工作一轮（见 6.1）。要回复门面发出的消息并交给原写作者，用 `RelayMessage`，传门面的 `resident_id`、外发消息的 `reply_to_message_id` 和回复的 `message.content_parts`。
+  回复是一条新请求，会进入对方的队列，让对方为它工作一轮（见 6.1）。要回复门面发出的消息并交给原写作者，用 `ReplyToFacadeMessage`，传门面的 `resident_id`、外发消息的 `reply_to_message_id` 和回复的 `message.content_parts`。
 - **标为已读**：`UpdateMailboxItem`（`{"key": "...", "unread": false}`）；`{"key": "...", "unread": true}` 重新标为未读。想确保只标你读过的那条结果时，在调用中带上 `"expected_version": "<条目的 version>"`：读完之后对方又发来新消息时，版本已经变化，这次标记失败（`instruction.version_conflict`），条目保持未读。`expected_version` 与 `instruction`、`arguments` 并列写在调用的顶层；命令行写作 `call UpdateMailboxItem --arguments '{"key": "...", "unread": false}' --expected-version '<条目的 version>'`。`version` 是一段含引号和花括号的字符串，原样传入，在 shell 中用单引号括起来。
 
 ### 5.4 等待新消息

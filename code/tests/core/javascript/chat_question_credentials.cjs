@@ -75,7 +75,7 @@ function check(name, actual, expected) {
           closedRequests.push(JSON.parse(JSON.stringify(args)));
           return { status: 'cancelled' };
         }
-        if (instruction === 'RelayMessage') return {status: 'relayed'};
+        if (instruction === 'ReassignRequest') return {status: 'relayed'};
         if (instruction === 'PrepareResidentInput') {
           const id = args.message.message_id;
           if (!prepared.has(id)) prepared.set(id, {args: JSON.stringify(args), status: 'prepared'});
@@ -249,10 +249,10 @@ function check(name, actual, expected) {
       resident_id: 'resident_111111111111', member_id: 'resident_222222222222', message_id: 'msg_original_request',
       reason: ' fix route ', idempotency_key: 'stable-reassignment-key',
     }));
-    check('reassign uses RelayMessage with the old request and idempotency key', await page.evaluate(() => calls.at(-1)), {
-      instruction: 'RelayMessage', options: {idempotencyKey: 'stable-reassignment-key'}, args: {
+    check('reassign uses ReassignRequest with the old request and idempotency key', await page.evaluate(() => calls.at(-1)), {
+      instruction: 'ReassignRequest', options: {idempotencyKey: 'stable-reassignment-key'}, args: {
         resident_id: 'resident_111111111111', member_id: 'resident_222222222222', message_id: 'msg_original_request',
-        reassign: true, reason: 'fix route',
+        reason: 'fix route',
       },
     });
     await page.evaluate(() => { snap.messages = [asking('answer_close', true)]; render(); });
@@ -302,7 +302,7 @@ function check(name, actual, expected) {
     await page.evaluate(() => { snap.messages = [plain('read_only')]; snap.controls.can_send = false; render(); });
     check('read-only viewers cannot close questions', await page.locator('[data-question-close]').count(), 0);
     check('browser errors', evidence.errors, []);
-    console.log('PASS prepared facade approvals, exact member grants, retry/cancel and RelayMessage');
+    console.log('PASS prepared facade approvals, exact member grants, retry/cancel and ReassignRequest');
   } finally {
     if (browser) await browser.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     if (process.env.EVIDENCE_PATH) fs.writeFileSync(process.env.EVIDENCE_PATH, JSON.stringify(evidence, null, 2) + '\n');
