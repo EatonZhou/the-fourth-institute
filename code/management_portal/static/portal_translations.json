@@ -19,13 +19,13 @@
     "en": "Candidate accounts must have remaining quota above",
     "zh-CN": "候选账号剩余额度必须高于"
   },
-  "额度关闭接单时自动迁移": {
-    "en": "Switch accounts when quota closes intake",
-    "zh-CN": "额度关闭接单时自动迁移"
+  "因额度不足暂停接单时自动换号": {
+    "en": "Automatically switch accounts when low quota pauses intake",
+    "zh-CN": "因额度不足暂停接单时自动换号"
   },
-  "有待处理工作时按候选顺序切换账号": {
-    "en": "Use the candidate order when work is waiting",
-    "zh-CN": "有待处理工作时按候选顺序切换账号"
+  "当前账号剩余额度低于接单阈值，且有任务正在执行或排队时，按候选顺序换号。": {
+    "en": "When the current account falls below its intake threshold and work is running or queued, switch accounts in candidate order.",
+    "zh-CN": "当前账号剩余额度低于接单阈值，且有任务正在执行或排队时，按候选顺序换号。"
   },
   "允许切换为不同模型": {
     "en": "Allow switching to a different model",

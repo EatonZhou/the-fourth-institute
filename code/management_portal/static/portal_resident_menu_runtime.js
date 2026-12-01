@@ -173,8 +173,8 @@ window.PortalResidentMenuRuntime ??= (() => {
       }
       switchRow("auto_switch_on_quota", "自动账号切换", "自动账号切换", "menuQuotaSwitch");
       if (!settings.auto_switch_on_quota) return;
-      switchRow("switch_on_quota_close", "额度关闭接单时自动迁移",
-        "有待处理工作时按候选顺序切换账号", "menuQuotaCloseSwitch");
+      switchRow("switch_on_quota_close", "因额度不足暂停接单时自动换号",
+        "当前账号剩余额度低于接单阈值，且有任务正在执行或排队时，按候选顺序换号。", "menuQuotaCloseSwitch");
       function percent(key, description, fallback) {
         const row = document.createElement("label");
         row.className = "residentQuotaPercent";

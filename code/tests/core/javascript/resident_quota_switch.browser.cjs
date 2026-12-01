@@ -97,7 +97,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     assert.deepEqual(await page.evaluate(() => saves[0].changes), {auto_switch_on_quota: true});
     await page.evaluate(() => reloadMenu());
     assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'readback retains setting');
-    const closeSwitch = page.getByRole("switch", {name:"额度关闭接单时自动迁移"});
+    const closeSwitch = page.getByRole("switch", {name:"因额度不足暂停接单时自动换号"});
     assert.equal(await closeSwitch.getAttribute("aria-checked"), "false");
     await closeSwitch.click();
     await page.waitForFunction(() => saves.at(-1)?.changes.switch_on_quota_close === true);
