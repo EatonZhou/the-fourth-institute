@@ -33,21 +33,22 @@ def quota_sample(payload, observed_at):
         if entry is None:
             continue  # Optional windows depend on the subscription plan.
         ratio = entry.get("usedRatio") if isinstance(entry, dict) else None
-        if not finite_number(ratio) or ratio < 0:
-            raise ValueError("Invalid Kimi quota ratio")
-        reset = reset_epoch_seconds(entry.get('resetAt'))
-        windows.append({"id": key, "label": label, "quota_group": "kimi-code", "remaining_percent": round(max(0, 1 - ratio) * 100, 6),
+        known = finite_number(ratio) and ratio >= 0
+        reset = reset_epoch_seconds(entry.get('resetAt')) if isinstance(entry, dict) else None
+        windows.append({"id": key, "label": label, "quota_group": "kimi-code", "remaining_percent": round(max(0, 1 - ratio) * 100, 6) if known else None,
                         "window_duration_mins": minutes, "resets_at": reset,
                         "observed_at": observed_at, "stale": False})
-    if not windows:
+    measured = [w["remaining_percent"] for w in windows if w["remaining_percent"] is not None]
+    complete = len(measured) == len(windows)
+    if not measured:
         raise ValueError("No Kimi quota windows")
     # A reset boundary requires a new observation before admitting more work.
     future_resets = [w["resets_at"] for w in windows if w["resets_at"] and w["resets_at"] > observed_at]
     fresh_until = min([observed_at + MAX_SAMPLE_AGE_SECONDS, *future_resets])
     return {"status": "ok", "rate_limits": windows,
-            "quota": {"status": "available", "complete": True, "observed_at": observed_at,
+            "quota": {"status": "available" if complete else "unknown", "complete": complete, "observed_at": observed_at,
                       "max_age_seconds": MAX_SAMPLE_AGE_SECONDS, "valid_until": fresh_until,
-                      "remaining_percent": min(w["remaining_percent"] for w in windows),
+                      "remaining_percent": min(measured),
                       "windows": [{"window": w["id"], "remaining_percent": w["remaining_percent"],
                                    "window_duration_mins": w["window_duration_mins"],
                                    "resets_at": w["resets_at"]} for w in windows]}}

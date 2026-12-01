@@ -145,3 +145,9 @@ def test_failed_quota_does_not_change_auth_and_non_subscriptions_use_api_balance
     assert account.billing_account_id == "moonshot_api" and account.quota_policy == "none"
     monkeypatch.setattr(runtime, "client_for_route", Mock(side_effect=AssertionError("No OAuth for API accounts")))
     assert adapter.observe(account) == {"status": "ok", "rate_limits": []}
+
+
+def test_invalid_weekly_ratio_keeps_measured_short_window():
+    sample = quota_sample(payload(limit5h={"usedRatio": .25}, limit7d={}), 1000)
+    assert [w["remaining_percent"] for w in sample["rate_limits"]] == [75, None]
+    assert sample["quota"]["status"] == "unknown"

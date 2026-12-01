@@ -38,7 +38,8 @@ def rate_limit_windows(payload, *, observed_at):
     legacy = payload.get('rateLimits')
     if isinstance(legacy, dict):
         group = legacy.get('limitId') or 'codex'
-        pools.setdefault(group, legacy)
+        if isinstance(group, str):
+            pools.setdefault(group, legacy)
     result = []
     for group, limit in pools.items():
         if not isinstance(group, str) or not isinstance(limit, dict):

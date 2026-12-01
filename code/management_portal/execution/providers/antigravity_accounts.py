@@ -188,8 +188,8 @@ def _cli_quota_summary(env):
             groups = json.loads(result.stdout)["command"]["data"]["groups"]
             return {"groups": [{"displayName": group["name"], "buckets": [
                 {"displayName": bucket["name"], "remainingFraction": bucket.get("remaining_fraction"),
-                 "resetTime": bucket.get("reset_time")} for bucket in group["buckets"]]}
-                for group in groups]}
+                 "resetTime": bucket.get("reset_time")} for bucket in (group.get("buckets") or []) if isinstance(bucket, dict) and bucket.get("name")]}
+                for group in groups if isinstance(group, dict) and group.get("name") and isinstance(group.get("buckets"), list)]}
         except (ValueError, TypeError, KeyError, OSError, subprocess.TimeoutExpired):
             return None
 
@@ -226,8 +226,12 @@ def _summary_windows(summary, observed_at):
 
     windows = []
     for group in summary.get("groups") or []:
+        if not isinstance(group, dict) or not isinstance(group.get("buckets"), list):
+            continue
         name = group.get("displayName")
         for bucket in group.get("buckets") or []:
+            if not isinstance(bucket, dict):
+                continue
             label, fraction = bucket.get("displayName"), bucket.get("remainingFraction")
             if not name or not label or type(fraction) not in (int, float) or not 0 <= fraction <= 1:
                 continue

@@ -51,7 +51,7 @@ def evidence(sample):
         result['refresh_cards']['cards'] = ([_fields(c, ('id', 'resetType', 'status', 'grantedAt', 'startsAt', 'expiresAt', 'title', 'description', 'remaining_count'))
                                             for c in cards['cards'] if isinstance(c, dict)]
                                            if isinstance(cards.get('cards'), list) else None)
-    if sample.get('status') == 'unavailable':
+    if sample.get('status') == 'unavailable' and sample.get('error_code') != 'quota_reset_not_advanced':
         for item in [*result['rate_limits'], result.get('balance'), result.get('credits')]:
             if isinstance(item, dict):
                 item['stale'] = True

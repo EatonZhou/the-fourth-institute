@@ -100,7 +100,7 @@ try {
   assert.match(document.querySelector('[data-account-credits]').title,/数据已过期/);
   account.credits={balance:9}; context.refreshAccountQuotaWindows();
   assert.equal(creditValue(),'9', 'summary refresh updates open Credits');
-  account.status='unavailable'; context.renderAccountDetails(); assert.equal(creditValue(),'9*');
+  account.status='unavailable'; context.renderAccountDetails(); assert.equal(creditValue(),'9');
   account.status='ok'; account.error='<img src=x onerror=alert(1)>'; context.renderAccountDetails();
   assert.equal(document.querySelector('[data-account-credits] img'),null);
   delete account.error;

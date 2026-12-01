@@ -264,8 +264,9 @@ class AccountMonitor:
         previous = deepcopy(self._samples.get(account.account_id) or {})
         for window in previous.get("rate_limits") or []:
             window["stale"] = True
-        if isinstance(previous.get("credits"), dict):
-            previous["credits"]["stale"] = True
+        for field in ("credits", "refresh_cards", "balance"):
+            if isinstance(previous.get(field), dict):
+                previous[field]["stale"] = True
         return {**previous, **sample}
 
     def _reads_usage(self, account):

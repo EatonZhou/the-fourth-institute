@@ -43,6 +43,7 @@
       return accounts.map(account => ({
         ...account,
         rate_limits: (account.rate_limits || []).map(window => ({...window, stale: true})),
+        ...(account.refresh_cards ? {refresh_cards: {...account.refresh_cards, stale: true}} : {}),
         ...(account.balance ? {balance: {...account.balance, stale: true}} : {}),
         ...(account.credits ? {credits: {...account.credits, stale: true}} : {}),
       }));
@@ -174,7 +175,7 @@
       const credits = account?.credits;
       if (!credits || typeof credits !== "object") return "";
       const known = typeof credits.balance === "number" && Number.isFinite(credits.balance);
-      const stale = Boolean(credits.stale) || account.status === "unavailable";
+      const stale = Boolean(credits.stale);
       const value = credits.unlimited ? window.PortalI18n.t("不限")
         : known ? credits.balance.toLocaleString(undefined, {maximumFractionDigits: 2}) : "—";
       const observed = credits.observed_at;
@@ -227,7 +228,7 @@
       else if (count === 0 && !lines.length) lines.push(t("暂无刷新卡"));
       else if (!Array.isArray(cards.cards)) lines.push(t("明细未提供"));
       if (Array.isArray(cards.cards) && cards.cards.filter(c => c.status === "available").reduce((sum, c) => sum + (c.remaining_count ?? 1), 0) < (cards.available_count || 0)) lines.push(t("部分明细"));
-      const cardsStale = cards.stale || account.status === "unavailable";
+      const cardsStale = cards.stale;
       if (cardsStale) lines.push(t("上次读数"));
       return window.PortalI18n.html`<dl class="account-details-metrics" data-account-subscription>
         <div data-account-tier-tooltip tabindex="0" title="${esc(tierTitle)}"><dt>套餐档位</dt><dd data-account-tier>${esc(tierValue)}${stale ? "*" : ""}</dd></div>
