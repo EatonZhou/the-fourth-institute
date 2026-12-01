@@ -49,6 +49,15 @@ def registration(isolated_instruction_store, monkeypatch, tmp_path):
     from management_portal.society_service import execution_client
     history = get_agent_data_store()
     monkeypatch.setattr(execution_client, "agent_context_snapshot", history.agent_context_snapshot)
+    from types import SimpleNamespace
+    from management_portal.execution.service_rpc import agent_data_chat_read
+    owner = SimpleNamespace(agent_data=history)
+    def read_chat(method, *args, **kwargs):
+        return agent_data_chat_read(owner, {"method": method, "args": list(args), "kwargs": kwargs})
+    from management_portal.society_service.resident import conversation_stream
+    monkeypatch.setattr(conversation_stream, "read_agent_chat", read_chat)
+    monkeypatch.setattr(conversation_stream.get_repository().history, "read_chat", read_chat)
+    monkeypatch.setattr(execution_client, "fork_inheritance", history.fork_inheritance)
     def fork(source_agent_id, target_agent_id, *, actor, segment_ids):
         return history.fork_agent(source_agent_id=source_agent_id, target_agent_id=target_agent_id,
                                   segment_ids=segment_ids, actor_ref=actor)

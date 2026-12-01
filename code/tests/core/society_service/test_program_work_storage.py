@@ -36,7 +36,7 @@ def test_permanent_identity_failures_are_durable_but_not_recovery_candidates(dat
     with work.transaction(database, LINEAGE) as state:
         state["event_wires"] = {"wire": {"pending_events": [{"claim_token": "old", "event": event}]}}
         state["expired_deliveries"] = [{"wire_id": "expired", "cursor": "old", "event": event}]
-        state["operators"] = {"operator": {"pending_deliveries": {"input": {"event": event}}}}
+        state["component_states"] = {"operator": {"pending_deliveries": {"input": {"event": event}}}}
     assert delivery.block_unrecoverable_events(database, LINEAGE) == 3
     assert delivery.block_unrecoverable_events(database, LINEAGE) == 0
     with database.read() as c:
@@ -63,7 +63,7 @@ def test_work_survives_reopen_without_rewriting_other_sources(database):
     value = {
         "event_sources": {"source-a": {"consumed_cursors": ["one"]}, "source-b": {"consumed_cursors": ["two"]}},
         "event_wires": {"wire": {"pending_events": [{"claim_token": "claim", "event": {"id": "event", "payload": "中文"}}]}},
-        "operators": {"operator": {"round": 3}},
+        "component_states": {"operator": {"round": 3}},
         "delivery_profiles": {"message-a": {"isolated": True}},
         "expired_deliveries": [{"wire_id": "wire", "cursor": "expired"}],
     }
@@ -116,11 +116,11 @@ def test_concurrent_progress_preserves_all_updates(database):
         assert work.read(connection, LINEAGE)["event_sources"]["source"]["count"] == 16
 
 
-@pytest.mark.parametrize("other", ["event_sources", "event_wires", "operators"])
+@pytest.mark.parametrize("other", ["event_sources", "event_wires", pytest.param("component_states", id="operators")])
 def test_objects_of_one_lineage_progress_without_waiting_for_each_other(database, other):
     """同一 Lineage 的不同运行对象互不等待
 
-    一个事务持有某个事件源时，同一 Lineage 中另一个事件源、连线或算子的推进不等待它提交，两边的修改都保留。
+    一个事务持有某个事件源时，同一 Lineage 中另一个事件源、连线或组件的推进不等待它提交，两边的修改都保留。
 
     :design-point:
     """
@@ -128,7 +128,7 @@ def test_objects_of_one_lineage_progress_without_waiting_for_each_other(database
     with work.transaction(database, LINEAGE) as state:
         state["event_sources"] = {"held": {"count": 0}, "other": {"count": 0}}
         state["event_wires"] = {"other": {"pending_events": [{"claim_token": "claim", "event": {}}]}}
-        state["operators"] = {"other": {"count": 0}}
+        state["component_states"] = {"other": {"count": 0}}
     entered, release = threading.Event(), threading.Event()
 
     def hold():
@@ -165,7 +165,7 @@ def test_objects_of_one_lineage_progress_without_waiting_for_each_other(database
 def test_a_transaction_reads_only_the_objects_it_touches(database):
     """Program 工作事务只读取用到的对象
 
-    修改一个事件源的事务只读取并锁定这个事件源，不加载同一 Lineage 的其他事件源、连线和算子。
+    修改一个事件源的事务只读取并锁定这个事件源，不加载同一 Lineage 的其他事件源、连线和组件。
 
     :design-point:
     """
@@ -174,7 +174,7 @@ def test_a_transaction_reads_only_the_objects_it_touches(database):
     with work.transaction(database, LINEAGE) as state:
         state["event_sources"]["source-3"]["count"] += 1
         assert state["event_sources"].loaded == {"source-3"}
-        assert not state["event_wires"].loaded and not state["operators"].loaded
+        assert not state["event_wires"].loaded and not state["component_states"].loaded
     with database.read_transaction() as connection:
         assert work.read(connection, LINEAGE)["event_sources"]["source-3"]["count"] == 4
 

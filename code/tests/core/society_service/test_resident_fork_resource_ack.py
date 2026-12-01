@@ -51,7 +51,8 @@ def test_fork_waits_for_resource_ack_before_navigation(registration, monkeypatch
     assert child_id in resources
     assert not resident_catalog.get_catalog().state_store.resident_resource_projection_pending(child_id)
     assert resident_domain.get_resident_workspace_roots(child_id, "sample_admin")["resident_id"] == child_id
-    assert run("GetConversation", {"resident_id": child_id}).status == "committed"
+    result = run("GetConversation", {"resident_id": child_id})
+    assert result.status == "committed", result.error
 
 
 def test_fork_publication_failure_replays_same_child_without_recreating(registration, monkeypatch):
