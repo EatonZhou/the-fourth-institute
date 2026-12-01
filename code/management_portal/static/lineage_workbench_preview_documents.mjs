@@ -78,7 +78,7 @@ export default (() => {
       });
     }
 
-    function activateAgentPreviewDocument(documentState, snapshot = documentState?.session?.snapshot?.()) {
+    function activateAgentPreviewDocument(documentState, snapshot = documentState?.session?.snapshot?.(), meta = {}) {
       if (!documentState?.session) return false;
       previewState.previewController = documentState.session;
       stopPreviewRefresh();
@@ -90,7 +90,7 @@ export default (() => {
         state.selectedFile = documentState.path;
       }
       if (snapshot?.payload) {
-        paintPreview(snapshot.payload);
+        paintPreview(snapshot.payload, meta);
         if (snapshot.editing) renderPreviewEditor();
       } else {
         const path = documentState.title || documentState.path || documentState.key;
@@ -224,6 +224,10 @@ export default (() => {
         id: "lineage-preview",
         serialize: resource => previewPersistenceLocator(resource),
         restore: locator => restorePreviewDocumentRequest(locator),
+        async openHistory(request) {
+          const result = await openAgentPreviewDocument({ ...request, revalidateExisting: true, recordHistory: false });
+          return result?.accepted && !result.stale && !result.error ? result.payload : null;
+        },
       });
       previewState.previewEditorTools = previewRuntime.createDocumentEditorTools({
         storageKey: window.PortalCompatibility.identifier("preview_word_wrap"),
@@ -254,7 +258,7 @@ export default (() => {
           || documentState.title
           || documentState.path
         ),
-        onActivate: (documentState, snapshot) => activateAgentPreviewDocument(documentState, snapshot),
+        onActivate: activateAgentPreviewDocument,
         onEmpty: meta => resetAgentPreviewToEmpty(meta),
         onRender: snapshot => {
           const shell = $id("agentPreviewTabsShell");

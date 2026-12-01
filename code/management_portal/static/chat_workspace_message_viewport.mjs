@@ -31,6 +31,10 @@ export default (() => {
     };
     const setFollowing = value => {
       followingTail = value;
+      if (pendingWorkbenchViewport && pendingWorkbenchViewport.followTail !== value) {
+        if (value) pendingWorkbenchViewport.followTail = true;
+        else dropPendingWorkbenchViewport();
+      }
       syncMessageScrollMode();
     };
     const updateFollow = () => setFollowing(messageViewportAtTail(els.messages));
@@ -133,19 +137,14 @@ export default (() => {
       // recapturing an already-clamped one, unless a user action or
       // history-scope change has since changed the authoritative tail-following
       // intent.
-      const previous = pendingWorkbenchViewport;
-      if (previous?.followTail === followingTail) return;
+      if (pendingWorkbenchViewport) return;
+      const position = captureWorkbenchViewport();
+      // Hidden panels also receive layout events. Tail-following is an intent
+      // we can restore later, but a hidden history reader has no measurable offset.
+      if (!position && !followingTail) return;
       pendingWorkbenchViewport = {
-        ...(captureWorkbenchViewport() || {
-          followTail: followingTail,
-          scrollTop: previous ? previous.scrollTop : 0,
-          anchor: null,
-          anchorKey: "",
-          anchorOffset: 0,
-        }),
-        // Anchoring is off from the first capture on; the restore gives back
-        // the style from before it.
-        overflowAnchorStyle: previous ? previous.overflowAnchorStyle : els.messages.style.overflowAnchor,
+        ...(position || { followTail: true }),
+        overflowAnchorStyle: els.messages.style.overflowAnchor,
       };
       els.messages.style.overflowAnchor = "none";
     };
@@ -184,7 +183,7 @@ export default (() => {
         restoreWorkbenchViewport(snapshot);
         workbenchViewportSettleFrame = window.requestAnimationFrame(() => {
           workbenchViewportSettleFrame = 0;
-          if (pendingWorkbenchViewport !== snapshot) return;
+          if (pendingWorkbenchViewport !== snapshot || !messageViewportMeasurable()) return;
           restoreWorkbenchViewport(snapshot);
           pendingWorkbenchViewport = null;
           els.messages.style.overflowAnchor = snapshot.overflowAnchorStyle;

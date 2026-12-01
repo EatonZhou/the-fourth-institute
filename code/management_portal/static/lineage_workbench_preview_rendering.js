@@ -166,7 +166,9 @@ window.PortalLineageWorkbenchPreviewRendering ??= (() => {
       setPreviewTitle(previewTitleForPayload(payload));
       $id("previewPath").textContent = payload.path || window.PortalI18n.t("预览");
       setPreviewOpenInput(payload.path || "");
-      const renderPromise = currentLineageWorkbench()?.getPanel("preview")?.setDocument(payload);
+      const renderPromise = currentLineageWorkbench()?.getPanel("preview")?.setDocument(payload, {
+        recordHistory: options.request?.recordHistory !== false,
+      });
       previewState.previewTabsController?.render?.();
       applyPreviewWordWrap();
       renderPreviewActions();
