@@ -122,14 +122,13 @@ def test_facade_tool_view_names_runtime_target_and_never_discovers_as_facade(mon
     assert permission_targets == ([runtime_id] if runtime_id else [])
 
 
-def test_lazy_tool_panel_has_a_public_static_route():
-    from pathlib import Path
+def test_lazy_tool_panel_has_a_public_static_route(monkeypatch):
     from urllib.parse import urlparse
-    from management_portal.web.http_public_pages import PublicPagesHttp
+    from management_portal.web import http_static_files
 
-    pages = PublicPagesHttp.__new__(PublicPagesHttp)
-    pages.root = Path(asgi.__file__).parent
-    pages.serve_static = lambda request, path, content_type: (path.read_text(), content_type)
-    route = next(row for row in pages.routes() if row.path == '/static/portal_tool_settings.js')
-    text, content_type = route.handler(None, urlparse(route.path), None)
-    assert 'PortalToolSettings' in text and 'javascript' in content_type
+    route = next(row for row in http_static_files.routes() if row.path == '/static/portal_tool_settings.js')
+    assert route.phase == 'public'
+    monkeypatch.setattr(http_static_files, '_serve_static_file',
+                        lambda request, path, content_type: (path.read_bytes(), content_type))
+    data, content_type = route.handler(None, urlparse(route.path), None)
+    assert data and 'javascript' in content_type

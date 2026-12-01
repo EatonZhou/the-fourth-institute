@@ -14,7 +14,7 @@ def test_template_normalization_cannot_hide_retired_mode(mode):
     template={'title':'Canonical only','kind':'structure','category':'structure','body':{'roles':[
         {'key':'source','from':'target'},{'key':'fork','from':'fork','fork_of':'source','fork_mode':mode}],
         'components':[],'wires':[]}}
-    with pytest.raises(TemplateError,match='Fork 模式'):
+    with pytest.raises(TemplateError,match='未知角色来源'):
         kinds.normalize(template)
 
 

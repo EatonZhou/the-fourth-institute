@@ -256,20 +256,11 @@ def test_resident_context_documents_read_and_write_native_json():
     assert types == {"jsonb"}
 
 
-@COLUMN_TYPES
-def test_registry_documents_read_and_write_both_column_types(legacy):
-    """注册文档兼容 text 与 jsonb 列的读写"""
+def test_installed_registry_reads_and_writes_jsonb_documents():
+    """注册文档按现行 JSONB 合同持久化，单读、批读和增量读得到相同数据。"""
     store = RegistryStore()
-    from management_portal.resources.registry_store import initialize_directory_owner
-    collection = "resident" if legacy else "test_untyped"
-    if legacy:
-        store.database = schema("json_registry")
-        store.revision(collection)
-    else:
-        with store.database.transaction() as connection:
-            initialize_directory_owner(connection)
-    if legacy:
-        store.database.write(lambda connection: as_json_text(connection, "registry_documents", ("document_json",)))
+    store.install()
+    collection = "test_untyped"
     with store.writer(collection) as writer:
         writer.put(collection, RESIDENT, {"title": "a\x00b", "tags": ["x"]})
         assert writer.get(collection, RESIDENT) == {"title": "a�b", "tags": ["x"]}
@@ -278,22 +269,19 @@ def test_registry_documents_read_and_write_both_column_types(legacy):
     assert store.changes_since(collection, 0)[1] == {RESIDENT: {"title": "a�b", "tags": ["x"]}}
     with store.database.read() as connection:
         assert column_types(connection, "registry_documents", ("document_json",)) == {
-            "document_json": "text" if legacy else "jsonb"
+            "document_json": "jsonb"
         }
 
 
-@COLUMN_TYPES
-def test_resource_index_records_reload_from_both_column_types(legacy, monkeypatch):
-    """资源索引记录可从 text 与 jsonb 列重新加载"""
+def test_resource_index_reloads_installed_jsonb_records():
+    """资源索引重新打开后保留记录和适配器状态。"""
     configure_runtime(resource_schema=f'json_index_{uuid.uuid4().hex[:8]}')
     from management_portal.society_service.shared.resource_index_store import install_index_schema
     install_index_schema()
     store = IndexStore()
-    if legacy:
-        store.database.write(lambda connection: (
-            as_json_text(connection, "resource_index_records", ("record_json",)),
-            as_json_text(connection, "resource_index_adapters", ("status_json",)),
-        ))
+    with store.database.read() as connection:
+        assert column_types(connection, "resource_index_records", ("record_json",)) == {"record_json": "jsonb"}
+        assert column_types(connection, "resource_index_adapters", ("status_json",)) == {"status_json": "jsonb"}
     record = {
         "resource_id": "review_abcdef012345", "resource_type": "review", "title": "a\x00b",
         "source": {"adapter": "paper_review", "path": "/tmp/review.md"}, "attributes": {},
@@ -318,7 +306,7 @@ def test_program_and_relation_work_read_native_json(guarded_lineage_database):
     with program_work_storage.transaction(database, LINEAGE) as work:
         work["event_sources"]["source_a"] = {"cursor": "a\x00b"}
         work["event_wires"]["wire_a"] = {"pending_events": [{"claim_token": "c1", "event": {"id": "e1"}}]}
-        work["operators"]["operator_a"] = {"pending_deliveries": {}}
+        work["component_states"]["operator_a"] = {"pending_deliveries": {}}
         work["delivery_profiles"]["message_a"] = {"wire_id": "wire_a"}
         work["expired_deliveries"] = [{"wire_id": "wire_a", "cursor": "2"}]
     relations = {"edge_a": {"handoff": {"status": "sent"}, "absorption": {"target_message_id": "m"}}}
@@ -326,13 +314,13 @@ def test_program_and_relation_work_read_native_json(guarded_lineage_database):
 
     with program_work_storage.transaction(database, LINEAGE) as work:
         assert work["event_sources"]["source_a"] == {"cursor": "a�b"}
-        assert work["operators"]["operator_a"] == {"pending_deliveries": {}}
+        assert work["component_states"]["operator_a"] == {"pending_deliveries": {}}
     assert work.changed is False
     with database.read() as connection:
         assert program_work_storage.read(connection, LINEAGE) == {
             "event_sources": {"source_a": {"cursor": "a�b"}},
             "event_wires": {"wire_a": {"pending_events": [{"claim_token": "c1", "event": {"id": "e1"}}]}},
-            "operators": {"operator_a": {"pending_deliveries": {}}},
+            "component_states": {"operator_a": {"pending_deliveries": {}}},
             "delivery_profiles": {"message_a": {"wire_id": "wire_a"}},
             "expired_deliveries": [{"wire_id": "wire_a", "cursor": "2"}],
         }

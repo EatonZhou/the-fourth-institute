@@ -60,9 +60,24 @@ def test_usage_move_uses_current_resident_lineage_instead_of_old_index_relation(
     target.index.adapter_layer.refresh_now("collaboration", force=True)
     monkeypatch.setattr(resource_client, "get_resource_service", lambda: target.resource)
     before = resource_client.visible_resident_usage_roots(actor="fixture-query-owner")
-    moved = canonical_projection(resident, title="Moved worker", lineage_id=destination,
-                                 updated_at="2026-10-08T11:59:55Z")
-    target.resource.sync_collaboration_resource(moved["descriptor"])
+    from management_common.directory.move_store import DirectoryMoveStore
+    from management_portal.society_service.directory_relocation import relocate_nested
+    from management_portal.society_service.lineage.locations import lineage_folder
+    from management_portal.society_service import state_store
+
+    old_home = lineage_folder(source) / 'residents' / resident
+    new_home = lineage_folder(destination) / 'residents' / resident
+    (old_home / 'workspace').mkdir(parents=True, exist_ok=True)
+    new_home.parent.mkdir(parents=True, exist_ok=True)
+
+    def publish(connection, old, new):
+        relocate_nested(connection, old, new)
+        canonical_projection(resident, title="Moved worker", lineage_id=destination,
+                             updated_at="2026-10-08T11:59:55Z")
+
+    DirectoryMoveStore().move(old_home, new_home, owner_id=resident, actor='fixture-query-owner',
+                              database=state_store.get_lineage_data_store().database, update=publish,
+                              terminate=lambda *_: None, dependencies=lambda *_: None)
     target.index.adapter_layer.refresh_now("collaboration", force=True)
     after = resource_client.visible_resident_usage_roots(actor="fixture-query-owner")
     assert before[resident]["lineage_id"] == source

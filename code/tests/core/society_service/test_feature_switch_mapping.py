@@ -156,7 +156,7 @@ def test_native_pause_owner_is_consumed_by_event_and_effect_admission(monkeypatc
     """Real reducers and admission checks; only persistence/authority is in memory."""
     from management_portal.society_service.lineage import program_runtime as runtime, program_effect_execution as effect, program_event_dispatch as events, primitives as lineage_primitives; from management_portal.society_service import system_workflow_switches; from management_portal.society_service.graph import paths as trigger_paths
     cr = switches.component_runtime
-    data = {"event_sources": {}, "operators": {}}
+    data = {"event_sources": {}, "component_states": {}}
     plan = {"event_sources": {key: {"kind": "event_source", "event_type": "manual.triggered"}
                               for key in ("event_daily", "event_manual")},
             "effects": {"effect_custom": {"kind": "effect", "script": ""}}}
@@ -167,17 +167,17 @@ def test_native_pause_owner_is_consumed_by_event_and_effect_admission(monkeypatc
     @contextmanager
     def operator(lid, cid):
         with transaction(lid) as state:
-            yield state["operators"].setdefault(cid, {})
+            yield state["component_states"].setdefault(cid, {})
     monkeypatch.setattr(switches, "read_site_config", site)
     monkeypatch.setattr(cr, "_plan", lambda lid, actor: plan)
     monkeypatch.setattr(runtime, "_runtime_transaction", transaction)
-    monkeypatch.setattr(runtime, "operator_state_transaction", operator)
-    monkeypatch.setattr(runtime, "read_operator_state", lambda lid, cid: data["operators"].get(cid, {}))
+    monkeypatch.setattr(runtime, "component_state_transaction", operator)
+    monkeypatch.setattr(runtime, "read_component_state", lambda lid, cid: data["component_states"].get(cid, {}))
     monkeypatch.setattr(lineage_aggregate, "execution_authority", lambda lid: nullcontext())
     monkeypatch.setattr(system_workflow_switches, "project_after_commit", lambda lid: None)
     def views(lid, actor, *, component_id):
         kind = "effect" if component_id in plan["effects"] else "event_source"
-        state = data["operators" if kind == "effect" else "event_sources"].get(component_id, {})
+        state = data["component_states" if kind == "effect" else "event_sources"].get(component_id, {})
         return [{"component_id": component_id, "kind": kind, "paused": bool(state.get("paused"))}]
     monkeypatch.setattr(cr, "views", views)
     monkeypatch.setattr(trigger_paths, "accepted_input", lambda *args: pytest.fail("paused event admitted"))

@@ -602,8 +602,9 @@ def unfamilize(lineage_id: str, family_id: str, actor: str, *, successor_id: str
                 body["leader_resident_id"] = successor
             internals = {e["id"] for e in current["elements"] if facts.is_generated(e)} | set(roles)
             from ..family import roles as family_roles
-            for role in family_roles.role_blocks(body, current):
-                scope, _ = function_block_authoring.deletion_scope(body, role['id'])
+            owned_blocks = [*family_roles.role_blocks(body, current), *family_roles.organization_duties(body, current)]
+            for owned_block in owned_blocks:
+                scope, _ = function_block_authoring.deletion_scope(body, owned_block['id'])
                 internals.update(scope)
             body['function_blocks'] = [b for b in body['function_blocks'] if b['id'] not in internals]
             review = find_review_duty(body, current)
@@ -676,7 +677,7 @@ class FamilizeKind:
         if refs and tasks:
             raise TemplateError('独立角色的指南与触发提示词请在角色模板编辑；Family 仅保存角色引用')
         defaults=_values(body)
-        fields={key:defaults[key] for key in body} if refs else defaults
+        fields={key:defaults[key] for key in body if key in defaults} if refs else defaults
         normalized = {**fields, "resident_settings": settings, **({'role_templates': refs} if refs else {}),
             **({'duty_templates':duty_refs} if duty_refs else {}), **({'duty_parameters':duty_parameters} if duty_parameters else {}),
             **({"tasks": tasks} if tasks else {})}

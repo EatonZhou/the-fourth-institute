@@ -33,7 +33,7 @@ def question_round(facade, monkeypatch):
     message = resident_input_queue_domain.build_message('agent', '', MEMBER, content_parts=[part])
     message['reply_to_message_id'] = inner['message_id']
     repo.append_message(MEMBER, message)
-    service = Mock()
+    service = Mock(wraps=execution_client.service())
     service.append_input.return_value = {'status': 'delivered'}
     monkeypatch.setattr(execution_client, 'service', lambda: service)
     monkeypatch.setattr(resident_access, 'can_manage_resident', lambda record, actor, **kw:

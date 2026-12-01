@@ -128,6 +128,7 @@ def test_trigger_prompt_joins_the_duty_wires(lineage):
     assert "先读昨天的记录。" not in preview_parts(worker)["duty_memory"]["content"]
 
 
+@pytest.mark.isolated_storage_shape
 def test_first_step_duty_table_gains_memory_columns(lineage):
     """已有职责表保留到显式升级；实际读写报告缺列，升级后记录仍可用。"""
     from management_portal.society_service.graph import duty_storage
@@ -138,7 +139,7 @@ def test_first_step_duty_table_gains_memory_columns(lineage):
     database = state_store.get_lineage_data_store().database
     with database.transaction() as connection:
         connection.execute("DROP INDEX IF EXISTS function_block_duties_holder_idx")
-        connection.execute("ALTER TABLE function_block_duties DROP COLUMN memory_level, DROP COLUMN memory_prompt")
+        connection.execute("ALTER TABLE function_block_duties DROP COLUMN memory_level CASCADE, DROP COLUMN memory_prompt CASCADE")
 
     state_store.LineageDataStore(database)
     with pytest.raises(UndefinedColumn, match="memory_level"):

@@ -131,6 +131,11 @@ function residentFamilyManagedWireIds(lineage, {residentId}) {
         if (duty) scopes.push(duty);
       }
     }
+    for (const id of Object.values(block.family.duty_bindings ?? {})) {
+      const duty = blocks.get(id);
+      if (!duty) throw new Error('Family duty missing from formal graph');
+      scopes.push(duty);
+    }
     const reviewId = block.elements?.find(element=>element.key==='duty:review')?.id;
     const review = blocks.get(reviewId);
     if (review?.duty?.holder_id === block.family.steward && review) scopes.push(review);
