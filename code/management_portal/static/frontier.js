@@ -30,7 +30,7 @@ const mapCall = async args => {
 let presented = true, openDialogs = [], loading, editDocument;
 const uid = () => crypto.randomUUID().replaceAll('-','');
 let lineage='', project='', doc=null, rows=[], members=[], selected=null, editing=null, filter='all', epoch=0, busy=false, actor='', prefs, later=[];
-let graph, positions={}, scopeTitle=config.title||t('Map'), projectMap=config.map, projectTeams=[];
+let graph, layoutPrefs, positions={}, scopeTitle=config.title||t('Map'), projectMap=config.map, projectTeams=[];
 const states=new Map(), sources=new Map();
 const labels={all:t('全部节点'),decision:t('需要决定'),active:t('正在推进'),explore:t('留待探索'),later:t('稍后关注'),history:t('结果与历史')};
 const notice = text => {$('#notice').textContent=t(text);};
@@ -77,7 +77,8 @@ async function load() {
   const generation=++epoch;
   let incomplete=false;
   try {
-    detail.hidden=true;
+    detail.hidden=true;$('#detail-body').replaceChildren();
+    config.onSelection?.(null);
     root.style.visibility='hidden';
     states.clear();sources.clear();
     if(lineage) {
@@ -108,8 +109,22 @@ async function load() {
   } catch(error) {if(controller.signal.aborted)return;rows=[];render();notice(error.message);throw error;}
   finally {busy=false;$('#refresh').disabled=false;if(presented)root.style.visibility='';}
 }
+function clearDetail() {
+  selected=null;
+  detail.hidden=true;
+  $('#detail-body').replaceChildren();
+  if(config.rememberSelection)layoutPrefs.write({selectedItem:null});
+  graph?.clearSelection();
+  config.onSelection?.(null);
+}
+function focusRow(row) {
+  filter=isHistory(row,inputOf(row))?'history':later.includes(rowKey(row))?'later':'all';
+  render();return graph.select(rowKey(row));
+}
 function openDetail(id) {
-  selected=rows.find(r=>rowKey(r)===id && permitted(r)); if(!selected){config.onSelection?.(null);return;}
+  selected=rows.find(r=>rowKey(r)===id && permitted(r));
+  if(!selected){clearDetail();return;}
+  if(config.rememberSelection)layoutPrefs.write({selectedItem:selected.id});
   const r=selected,s=inputOf(r),history=isHistory(r,s);
   config.onSelection?.({address:r._lineage,label:r.title,kind:'frontier',lineage_id:r._lineage,item_id:r.id,focus:r.id,sources:[...r.sources]});
   $('#detail-body').innerHTML=window.PortalI18n.html`<div class="dialog-heading"><span class="tag ${esc(r.attention)}">${t(LABELS[r.attention])}</span><button data-close="detail" aria-label="关闭">×</button></div><h1 style="font-size:27px">${esc(r.title)}</h1><div class="muted">${esc(r.line)} · ${esc(t(progressOf(r,s)))}</div><h3>已经推进到哪里</h3><p>${esc(r.progress)}</p><h3>为什么值得继续</h3><p>${esc(r.reason)}</p><h3>下一步</h3><p>${esc(r.next)}</p><h3>依据与来路</h3><ul>${r.sources.map(address=>`<li><a href="/r/${encodeURI(address)}" target="_blank" rel="noopener">${esc(sources.get(address)?.resource?.title || address)} ↗</a></li>`).join('')}</ul>${r.dispatch?window.PortalI18n.html`<h3>这次交付</h3><p class="muted">${esc(t(progressOf(r,s)))}${s?.error?' · '+esc(typeof s.error==='string'?s.error:JSON.stringify(s.error)):''}</p><a href="/lineage?resident=${encodeURIComponent(r.dispatch.owner)}" target="_blank" rel="noopener">打开负责 Agent 的对话与结果 ↗</a><p class="muted">${(s?.reply_message_ids||[]).length?t('已收到回复，结论请以原对话和产物为准。'):t('投递成功不代表任务完成。')}</p>`:''}<footer><button data-action="later">${later.includes(rowKey(r))?t('恢复关注'):t('稍后关注')}</button>${lineage?`<button data-action="edit">${esc(t('更新节点'))}</button>`:`<a href="/lineage?view=frontier&lineage=${r._lineage}">进入团队继续 ↗</a>`}${lineage&&!history?`<button class="primary" data-action="dispatch">${r.dispatch?t('查看 / 重试投递'):t('交给 Agent')}</button>`:''}</footer>`;
@@ -193,7 +208,7 @@ root.addEventListener('click', e=>{
     }
   }
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.close==='detail')detail.hidden=true;
+  if(b.dataset.close==='detail')clearDetail();
   else if(b.dataset.close)$('#'+b.dataset.close).close();
   if(b.dataset.open)openDetail(b.dataset.open);
   if(b.dataset.filter){filter=b.dataset.filter;render();}
@@ -220,8 +235,9 @@ async function init() {
     lineage=config.lineage||'';project=lineage?'':config.project||'';
     await loadGraphVendor(window.PortalUIPrimitives.staticAssetUrl);
     if(controller.signal.aborted)return;
-    const layoutPrefs=window.PortalPageState.create('frontier-layout-'+(lineage||project),{user:()=>actor});
-    positions=layoutPrefs.read({positions:{}}).positions;
+    layoutPrefs=window.PortalPageState.create('frontier-layout-'+(lineage||project),{user:()=>actor});
+    const saved=layoutPrefs.read({positions:{}});
+    positions=saved.positions;
     graph=createGraph($('#graph'),{d3,
       onSelect:r=>openDetail(rowKey(r)),onNew:()=>edit(),
       onDirection:d=>{config.onSelection?.({address:d.direction_id,label:d.title,kind:'direction',project_id:project});contextDetail(d.title,d.question || t('通过负责团队展开 Map 节点。团队关联不表示每个 Map 节点都直接属于该方向。'),config.onDirection?{label:'管理研究方向',run:()=>config.onDirection(d.direction_id)}:null);},
@@ -234,6 +250,11 @@ async function init() {
     });
     loading=load();await loading;
     if(config.focusDirection)graph.select(config.focusDirection);
+    else if(config.rememberSelection && saved.selectedItem) {
+      // Only the locator survives a remount. Use the freshly authorized row.
+      const row=rows.find(r=>r.id===saved.selectedItem && permitted(r));
+      if(row)focusRow(row);else clearDetail();
+    }
   }catch(error){if(!controller.signal.aborted)notice(error.message);throw error;}
 }
 const ready=init();
@@ -243,7 +264,7 @@ return {ready,fit(){graph?.fit();},editing:()=>$('#editor').open || $('#dispatch
     await ready;
     const id=typeof value==='string'?value:value?.item_id||value?.direction_id||value?.id;
     const row=rows.find(r=>r.id===id||rowKey(r)===id);
-    if(row && permitted(row)) {filter=isHistory(row,inputOf(row))?'history':later.includes(rowKey(row))?'later':'all';render();return graph.select(rowKey(row));}
+    if(row && permitted(row))return focusRow(row);
     return graph?.select(id)||false;
   },
   async setPresented(value) {
@@ -262,5 +283,5 @@ return {ready,fit(){graph?.fit();},editing:()=>$('#editor').open || $('#dispatch
       }
     }catch(error){presented=false;root.style.visibility='hidden';throw error;}
   },
-  destroy(){epoch++;graph?.destroy();controller.abort();root.querySelectorAll('dialog').forEach(d=>d.close());root.remove();}};
+  destroy(){epoch++;graph?.destroy();layoutPrefs?.destroy();prefs?.destroy();controller.abort();root.querySelectorAll('dialog').forEach(d=>d.close());root.remove();}};
 }

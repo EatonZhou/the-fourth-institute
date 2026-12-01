@@ -43,6 +43,7 @@ export default (() => {
     const older = button('chatRoundOlder', t('加载更早消息'), '');
     older.innerHTML = controlIcon('M10 16V4m-5 5 5-5 5 5');
     const directory = button('chatRoundDirectory', t('浏览已加载轮次'), '');
+    directory.dataset.portalInboxAvoid = '';
     directory.innerHTML = controlIcon('M7 5h9M7 10h9M7 15h9M3 5h.1M3 10h.1M3 15h.1');
     directory.setAttribute('aria-haspopup', 'dialog'); directory.setAttribute('aria-expanded', 'false');
     const lane = el('div', 'chatRoundLane');

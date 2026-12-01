@@ -1,18 +1,16 @@
-"""Compile static JS edges once, outside the HTTP serving path.
+"""Build the digest-indexed dependency graph for shipped Portal modules.
 
-This preserves the native import subset used by Portal's document versioner.
 The output is private build metadata; it never grants public asset access.
 """
 import hashlib
 import json
 from pathlib import Path
-import re
+import sys
 
-EDGE = re.compile(
-    rb"""^(?:import|export)\s+(?:[^;'"\n]+?\s+from\s+)?["']((?:/static/|\./|\.\./)[^"']+)["']""",
-    re.MULTILINE,
-)
-DYNAMIC = re.compile(rb"""\bimport\(\s*["'](/static/[^"']+)["']\s*\)""")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# Keep EDGE available to the release-unit collector.
+from management_common.frontend_module_edges import EDGE as EDGE, module_edges
 
 
 def output(root: Path, generated: dict[Path, bytes]) -> tuple[Path, bytes]:
@@ -28,9 +26,6 @@ def output(root: Path, generated: dict[Path, bytes]) -> tuple[Path, bytes]:
     modules = {}
     for path in sorted(sources):
         data = generated[path] if path in generated else path.read_bytes()
-        modules['sha256-' + hashlib.sha256(data).hexdigest()] = {
-            'imports': [edge.decode() for edge in EDGE.findall(data)],
-            'dynamic': [edge.decode() for edge in DYNAMIC.findall(data)],
-        }
+        modules['sha256-' + hashlib.sha256(data).hexdigest()] = module_edges(data)
     data = json.dumps({'schema': 'portal.module-graph.v1', 'modules': modules}, sort_keys=True).encode()
     return root / 'web/module_graph.json', data

@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -77,6 +78,9 @@ def source(tmp_path):
     (root / 'scripts').mkdir(parents=True)
     shutil.copyfile((Path(__file__).resolve().parents[3] / 'scripts/build_frontend_assets.py'), root / 'scripts/build_frontend_assets.py')
     shutil.copyfile((Path(__file__).resolve().parents[3] / 'scripts/build_portal_module_graph.py'), root / 'scripts/build_portal_module_graph.py')
+    scanner = Path('management_common/frontend_module_edges.py')
+    (root / scanner.parent).mkdir()
+    shutil.copyfile(Path(__file__).resolve().parents[3] / scanner, root / scanner)
     (root / 'scripts/build_portal_translations.py').write_text(
         'from pathlib import Path\nROOT=Path(__file__).resolve().parents[1]\n'
         'OUTPUT=ROOT/"static/translations.js"\n'
@@ -101,6 +105,19 @@ def source(tmp_path):
     workflow.dev.git(root, 'init', '-q')
     workflow.dev.git(root, 'add', '.')
     return root
+
+
+def test_package_check_rejects_stale_module_graph(source):
+    entry = source / 'management_portal/static/entry.mjs'
+    entry.parent.mkdir(parents=True)
+    entry.write_text('export const value = 1;')
+    prepare(source)
+    check = [sys.executable, str(source / 'scripts/build_frontend_assets.py'), '--without-paper', '--check']
+    subprocess.run(check, cwd=source, check=True, capture_output=True)
+    entry.write_text('export const value = 2;')
+    stale = subprocess.run(check, cwd=source, capture_output=True, text=True)
+    assert stale.returncode != 0
+    assert 'Generated asset missing or stale: management_portal/web/module_graph.json' in stale.stderr
 
 
 def test_real_generator_honors_feature_slice_and_propagates_vendor_failure(source):

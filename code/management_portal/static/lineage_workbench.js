@@ -1121,7 +1121,7 @@
         openingHatgNavigationApplied = true;
         // Bind the explicit graph before any Resident reads can fail. Ordinary
         // navigation retains the restored layout, including a hidden canvas.
-        if (openingNavigation.view !== "hatg") return applied;
+        if (!["hatg", "frontier"].includes(openingNavigation.view)) return applied;
         // A restored workshop stack is part of this canvas session. Keep its
         // tabs/split when the same HATG URL is refreshed.
         const hiddenPanels = lineageWorkbench.getState().hidden;

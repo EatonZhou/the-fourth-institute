@@ -17,6 +17,7 @@ from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlencode, urljoin, unquote, urlparse, urlunparse
 
+from management_common.frontend_module_edges import module_edges as scan_module_edges
 from management_portal.web import frontend_assets, http_files
 from management_portal.web import http_auth, http_instance, http_responses
 from management_portal.web.http_routes import RouteDefinition
@@ -63,16 +64,21 @@ def _version_static_asset_urls(data: bytes) -> bytes:
     native_assets: dict[str, Path] = {}
     assets: dict[str, tuple[bytes, str]] = {}
     graph = None
+    live_edges = {}
 
     def module_edges(entry: tuple[bytes, str]) -> dict:
         nonlocal graph
         if graph is None:
             payload, _, _ = _cached_static_payload(ROOT / 'web/module_graph.json', gzip_variant=False)
             graph = _module_graph(payload)
-        try:
-            return graph[entry[1]]
-        except KeyError:
-            raise ValueError('Frontend module changed; rebuild frontend assets') from None
+        source, version = entry
+        if version in graph:
+            return graph[version]
+        # A shared source edit or per-file publication can precede its graph.
+        # Use the exact bytes already selected for this document's version URL.
+        if version not in live_edges:
+            live_edges[version] = scan_module_edges(source)
+        return live_edges[version]
 
     def asset(url_path: str) -> tuple[bytes, str] | None:
         if url_path not in assets:
@@ -143,6 +149,8 @@ def _version_static_asset_urls(data: bytes) -> bytes:
             if path in found or (entry := asset(path)) is None:
                 return
             found.add(path)
+            if not path.endswith((".js", ".mjs")):
+                return
             declaration = loader_entry(path)
             if declaration is None:
                 pending.update(module_edges(entry)['dynamic'])

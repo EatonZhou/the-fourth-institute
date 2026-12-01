@@ -60,7 +60,7 @@
         } else {
           const { mountFrontier } = await import('/static/frontier.js');
           if (destroyed) return;
-          entry.view = mountFrontier(host, { lineage: target.id,
+          entry.view = mountFrontier(host, { lineage: target.id, rememberSelection: true,
             // Reuse the native, authorized GetLineage result; no second title lookup.
             onTitleChange: label => { entry.label = label; if (entry === active) heading(entry); },
             onSelection: value => selected(entry, value), onOpen: value => open(entry, value) });
@@ -113,7 +113,7 @@
     async function setPresented(value) {
       if (destroyed || presented === Boolean(value)) return;
       presented = Boolean(value); shell.hidden = !presented;
-      if (!presented) { generation++; await hide(active); }
+      if (!presented) { generation++; onSelection?.(null); await hide(active); }
       // Visibility hooks are often fire-and-forget; show owns the visible retry state.
       else if (active) return show({ ...active.target, focus: active.pendingFocus }, { requestId: active.requestId, view: active.pendingLayer }).catch(error => ({ error }));
     }

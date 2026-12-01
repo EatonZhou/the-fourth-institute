@@ -33,24 +33,47 @@ print(json.dumps(sorted((r.path, r.match) for r in s.routes() if r.phase == 'pub
     assert routes() == before
 
 
-def test_document_uses_built_graph_not_source_import_parsing(tmp_path, monkeypatch):
+def test_document_uses_built_graph_and_resolves_edits_before_rebuild(tmp_path, monkeypatch):
     from scripts.build_portal_module_graph import output
+
     monkeypatch.setattr(static, 'ROOT', tmp_path)
     assets = tmp_path / 'static'
     assets.mkdir()
     module = assets / 'entry.mjs'
-    module.write_text('import {value} from "./child.js";\nwindow.result = value;')
+    module.write_text('import {value} from "./child.js";')
     (assets / 'child.js').write_text('export const value = 7;')
-    manifest, data = output(tmp_path, {})
-    manifest.parent.mkdir(exist_ok=True)
-    manifest.write_bytes(data)
-    rendered = static._version_static_asset_urls(b'<head><script type="module" src="/static/entry.mjs"></script></head>')
-    assert b'/static/child.js?portal_v=sha256-' in rendered
+    manifest, original_graph = output(tmp_path, {})
+    manifest.parent.mkdir()
+    manifest.write_bytes(original_graph)
+    html = b'<head><script type="module" src="/static/entry.mjs"></script></head>'
+
+    def unexpected_scan(_source):
+        raise AssertionError('a current graph already supplies these edges')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(static, 'scan_module_edges', unexpected_scan)
+        assert b'/static/child.js?portal_v=sha256-' in static._version_static_asset_urls(html)
+
     module.write_text('import "./changed.js";')
-    # A changed dependency graph must be rebuilt, not silently inferred by Web.
-    import pytest
-    with pytest.raises(ValueError, match='build'):
-        static._version_static_asset_urls(b'<head><script type="module" src="/static/entry.mjs"></script></head>')
+    (assets / 'changed.js').write_text('import "./style.css";\nexport const load = () => import("/static/lazy.mjs");')
+    (assets / 'style.css').write_text('/* import("/static/unrelated.js") */')
+    (assets / 'unrelated.js').write_text('window.unrelated = true;')
+    (assets / 'lazy.mjs').write_text('export {value} from "./leaf.js";')
+    (assets / 'leaf.js').write_text('export const value = 8;')
+
+    rendered = static._version_static_asset_urls(html)
+    assert b'/static/child.js' not in rendered
+    assert b'/static/unrelated.js' not in rendered
+    for name in ('entry.mjs', 'changed.js', 'lazy.mjs', 'leaf.js', 'style.css'):
+        digest = hashlib.sha256((assets / name).read_bytes()).hexdigest()
+        assert f'/static/{name}?portal_v=sha256-{digest}'.encode() in rendered
+    assert manifest.read_bytes() == original_graph
+
+    _, rebuilt = output(tmp_path, {})
+    manifest.write_bytes(rebuilt)
+    with monkeypatch.context() as patch:
+        patch.setattr(static, 'scan_module_edges', unexpected_scan)
+        assert static._version_static_asset_urls(html) == rendered
 
 
 def test_graph_contains_only_shipped_assets_and_current_dictionaries(tmp_path):

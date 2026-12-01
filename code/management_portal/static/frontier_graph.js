@@ -90,10 +90,15 @@ export function createGraph(host,{d3,onSelect,onNew,onDirection,onTeam,onLayout}
   });
   svg.call(zoom).on('dblclick.zoom',null).on('click',e=>{if(e.target===svg.node()){selection='';focus=false;paint();}});
   const box=()=>{const ns=data.nodes.filter(n=>!n.hidden);return {x:d3.min(ns,n=>n.x)-145||-145,y:d3.min(ns,n=>n.y)-55||-55,w:(d3.max(ns,n=>n.x)-d3.min(ns,n=>n.x)||0)+290,h:(d3.max(ns,n=>n.y)-d3.min(ns,n=>n.y)||0)+110};};
+  let pendingFit=null;
   function fit(ids) {
     if(!data.nodes.length)return;
+    // Home keeps the surface hidden while reauthorizing its data.
+    const w=host.clientWidth,h=host.clientHeight;
+    if(!w || !h){pendingFit=ids || [];return;}
+    pendingFit=null;
     let b=box();if(ids?.length){const ns=data.nodes.filter(n=>ids.includes(n.id));if(ns.length)b={x:d3.min(ns,n=>n.x)-160,y:d3.min(ns,n=>n.y)-70,w:d3.max(ns,n=>n.x)-d3.min(ns,n=>n.x)+320,h:d3.max(ns,n=>n.y)-d3.min(ns,n=>n.y)+140};}
-    const w=host.clientWidth||900,h=host.clientHeight||600,k=Math.min(1.1,Math.max(.12,Math.min((w-100)/b.w,(h-100)/b.h)));
+    const k=Math.min(1.1,Math.max(.12,Math.min((w-100)/b.w,(h-100)/b.h)));
     svg.call(zoom.transform,d3.zoomIdentity.translate(w/2-(b.x+b.w/2)*k,h/2-(b.y+b.h/2)*k).scale(k));
   }
   function drawMini() {
@@ -150,8 +155,7 @@ export function createGraph(host,{d3,onSelect,onNew,onDirection,onTeam,onLayout}
     location();
   }
   // A container resize or hide/show must not discard the reader's camera.
-  let sized = false;
-  const observer=new ResizeObserver(()=>{if(alive&&host.clientWidth&&host.clientHeight){if(!sized){sized=true;fit();}else drawMini();}});observer.observe(host);
+  const observer=new ResizeObserver(()=>{if(alive&&host.clientWidth&&host.clientHeight){if(pendingFit)fit(pendingFit);else drawMini();}});observer.observe(host);
   svg.on('keydown',event=>{if(event.target!==svg.node())return;if(event.key==='f')fit();if(event.key==='Escape'){selection='';focus=false;paint();}if(event.key==='+'||event.key==='=')svg.call(zoom.scaleBy,1.2);if(event.key==='-')svg.call(zoom.scaleBy,1/1.2);});
   return {
     update(next,saved) {const nextSignature=next.nodes.map(n=>n.id).join('|');if(saved)positions=saved;data=next;data.nodes.forEach(n=>Object.assign(n,positions[n.id]));paint();if(signature!==nextSignature){signature=nextSignature;fit();}},
@@ -159,6 +163,7 @@ export function createGraph(host,{d3,onSelect,onNew,onDirection,onTeam,onLayout}
     fit, zoom(factor){svg.call(zoom.scaleBy,factor);},focus(){focus=!focus;paint();return focus;},
     undo(){if(!undo.length)return;positions=undo.pop();onLayout?.(positions);return positions;},
     reset(){undo.push(structuredClone(positions));positions={};collapsed.clear();onLayout?.(positions);return positions;},
+    clearSelection(){selection='';paint();},
     select(id){const node=data.nodes.find(n=>n.id===id);if(!node)return false;collapsed.delete(node.group);activate(node);fit([id]);return true;},
     destroy(){alive=false;observer.disconnect();svg.on('.zoom',null).remove();mini.remove();}
   };
