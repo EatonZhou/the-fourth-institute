@@ -4218,6 +4218,7 @@ modules:
   - management_portal/features/test_framework/resource_index.py
   - management_portal/features/test_framework/run_cleanup.py
   - management_portal/features/test_framework/run_ids.py
+  - management_portal/features/test_framework/run_source.py
   - management_portal/features/test_framework/runner_adapters.py
   - management_portal/features/test_framework/runner_ids.py
   - management_portal/features/test_framework/service.py
