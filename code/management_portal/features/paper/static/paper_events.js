@@ -538,7 +538,7 @@
       [["yearFilter", "year"], ["venueFilter", "venue"], ["tagFilter", "tag"], ["projectFilter", "project"]].forEach(([id, key]) => {
         $(id).addEventListener("change", event => {
           if (!isCollectionMode()) state.mode = "library";
-          state.filters[key] = event.target.value;
+          state.filters[key] = key === "year" ? window.PortalPaperLibraryView.selectedYears($(id)) : event.target.value;
           writeUiState();
           loadLibrary({ keepDetail: false }).catch(alertError);
         });

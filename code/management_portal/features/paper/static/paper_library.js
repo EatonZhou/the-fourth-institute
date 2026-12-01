@@ -421,7 +421,7 @@
     function renderFilters() {
       if ($("searchInput").value !== state.query) $("searchInput").value = state.query;
       const filters = state.library?.filters || {};
-      fillSelect("yearFilter", "All years", filters.years || [], state.filters.year);
+      window.PortalPaperLibraryView.renderYearFilter($("yearFilter"), filters.years || [], state.filters.year);
       fillSelect("venueFilter", "All venues", filters.venues || [], state.filters.venue);
       fillSelect("tagFilter", "All tags", [...(filters.tags || []), ...(filters.workload || []), ...(filters.platform || []), ...(filters.architecture || []), ...(filters.optimization || [])], state.filters.tag);
       fillSelect("projectFilter", "All projects", filters.projects || [], state.filters.project);
@@ -438,6 +438,11 @@
       let changed = false;
       for (const key of ["year", "venue", "tag", "project"]) {
         const value = String(state.filters?.[key] || "").trim();
+        if (key === "year" && value) {
+          const valid = value.split(",").filter(year => allowed.year.has(year)).join(",");
+          if (valid !== value) { state.filters.year = valid; changed = true; }
+          continue;
+        }
         if (value && !allowed[key].has(value)) {
           state.filters[key] = "";
           changed = true;

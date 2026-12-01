@@ -30,6 +30,27 @@
     return count === 1 ? window.PortalI18n.text`${count} paper` : window.PortalI18n.text`${count} papers`;
   }
 
+  function renderYearFilter(container, values, selection) {
+    const years = [...new Set(values.map(String))].sort((a,b) => b.localeCompare(a));
+    const selected = new Set(String(selection || "").split(",").filter(Boolean));
+    const summary = container.parentElement.querySelector("summary");
+    summary.textContent = window.PortalI18n.t("Year") + (selected.size ? " · " + [...selected].join(", ") : "");
+    const inputs = [...container.querySelectorAll("input")];
+    if (years.length === inputs.length && inputs.every((el, i) => el.value === years[i])) {
+      inputs.forEach(el => { el.checked = selected.has(el.value); });
+      return;
+    }
+    container.replaceChildren(...years.map(year => {
+      const label = document.createElement("label"), input = document.createElement("input");
+      input.type = "checkbox"; input.value = year; input.checked = selected.has(year);
+      label.append(input, document.createTextNode(year)); return label;
+    }));
+  }
+
+  function selectedYears(container) {
+    return [...container.querySelectorAll("input:checked")].map(el => el.value).join(",");
+  }
+
   function createLibraryView(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalPaperLibraryView is missing: ${missing.join(", ")}`);
@@ -38,33 +59,11 @@
       paperStateHtml, paperTags, renderCcfTree, state, updateLeftFaceTabs,
     } = dependencies;
 
-    function paperTreeFolderKey(venue, year = "", session = "") {
-      return JSON.stringify([String(venue || ""), String(year || ""), String(session || "")]);
-    }
-
-    function folderLabel(value) {
-      return ["Unsorted", "Unknown", "General"].includes(value) ? window.PortalI18n.t(value) : value;
-    }
-
     function paperTreeNodeExpanded(key, defaultExpanded, expansion = state.paperTreeExpansion) {
       if (Object.prototype.hasOwnProperty.call(expansion || {}, key)) {
         return !!expansion[key];
       }
       return !!defaultExpanded;
-    }
-
-    function paperTreePapersByFolder(papers = state.library?.papers || []) {
-      const result = new Map();
-      for (const paper of papers) {
-        const key = paperTreeFolderKey(
-          paper.venue || "Unsorted",
-          paper.year || "Unknown",
-          paper.session || "General",
-        );
-        if (!result.has(key)) result.set(key, []);
-        result.get(key).push(paper);
-      }
-      return result;
     }
 
     function renderTree(options = null) {
@@ -76,8 +75,8 @@
       if (!options) updateLeftFaceTabs();
       const meta = options?.summary || state.library?.summary || {};
       if (!options) $("libraryMeta").textContent = paperCountLabel(meta.paper_count ?? state.paperOverview?.paper_count ?? 0);
-      const folders = options?.folders || state.library?.folders || [];
-      if (!folders.length) {
+      const papers = options?.papers || state.library?.papers || [];
+      if (!papers.length) {
         const hasAny = Number(meta.paper_count || 0) > 0;
         target.innerHTML = hasAny
           ? paperStateHtml("No paper matches current filters.", { density: "inline" })
@@ -86,7 +85,6 @@
           });
         return;
       }
-      const papersByFolder = !options && state.library?.indexedFolders ? new Map() : paperTreePapersByFolder(options?.papers);
       const paperLeafHtml = paper => window.PortalI18n.html`
           <div class="paperLeaf">
             <button class="folderLine ${!isCollectionMode() && paper.id === state.selectedId ? "selected" : ""}" type="button" data-paper-id="${esc(paper.id)}">
@@ -102,47 +100,27 @@
         visibleCount += 1;
         if (visibleCount <= limit) rendered.push(markup());
       };
-      folders.forEach(venue => {
-        const venueKey = paperTreeFolderKey(venue.name);
-        const venueExpanded = paperTreeNodeExpanded(venueKey, true, options?.expansion);
+      const projects = new Map();
+      for (const paper of papers) {
+        const names = paper.projects?.length ? paper.projects : paper.project_ids?.length ? paper.project_ids : [paper.session || ""];
+        for (const name of new Set(names)) {
+          if (!projects.has(name)) projects.set(name, []);
+          projects.get(name).push(paper);
+        }
+      }
+      const ordered = [...projects].sort(([a, first], [b, second]) =>
+        second.length - first.length || a.localeCompare(b));
+      for (const [name, members] of ordered) {
+        const key = JSON.stringify(["project", name]);
+        const expanded = paperTreeNodeExpanded(key, !!options, options?.expansion);
         append(() => window.PortalI18n.html`
-            <div class="folderNode">
-              <button class="folderLine" type="button" data-paper-tree-toggle="${esc(venueKey)}" aria-expanded="${venueExpanded ? "true" : "false"}">
-                ${disclosureIcon(venueExpanded)}<svg class="paperFolderIcon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4V3h5l1.5 2h6.5v8h-13z"/></svg><strong>${esc(folderLabel(venue.name))}</strong><span class="folderCount">${venue.count}</span>
-              </button>
-            </div>
-          `);
-        if (!venueExpanded) return;
-        (venue.children || []).forEach(year => {
-          const yearKey = paperTreeFolderKey(venue.name, year.name);
-          const yearExpanded = paperTreeNodeExpanded(yearKey, true, options?.expansion);
-          append(() => window.PortalI18n.html`
-              <div class="folderNode" style="padding-left: 12px;">
-                <button class="folderLine" type="button" data-paper-tree-toggle="${esc(yearKey)}" aria-expanded="${yearExpanded ? "true" : "false"}">
-                  ${disclosureIcon(yearExpanded)}<svg class="paperFolderIcon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4V3h5l1.5 2h6.5v8h-13z"/></svg><span>${esc(folderLabel(year.name))}</span><span class="folderCount">${year.count}</span>
-                </button>
-              </div>
-            `);
-          if (!yearExpanded) return;
-          (year.children || []).forEach(session => {
-            const sessionKey = paperTreeFolderKey(venue.name, year.name, session.name);
-            const sessionExpanded = paperTreeNodeExpanded(sessionKey, !!options, options?.expansion);
-            const papers = (session.papers || []).length
-              ? session.papers
-              : (papersByFolder.get(sessionKey) || []);
-            append(() => window.PortalI18n.html`
-                <div class="folderNode" style="padding-left: 24px;">
-                  <button class="folderLine" type="button" data-paper-tree-toggle="${esc(sessionKey)}" aria-expanded="${sessionExpanded ? "true" : "false"}">
-                    ${disclosureIcon(sessionExpanded)}<svg class="paperFolderIcon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4V3h5l1.5 2h6.5v8h-13z"/></svg><span>${esc(folderLabel(session.name))}</span><span class="folderCount">${session.count}</span>
-                  </button>
-                </div>
-              `);
-            if (sessionExpanded) papers.forEach(paper => append(() => window.PortalI18n.html`
-                ${paperLeafHtml(paper)}
-              `));
-          });
-        });
-      });
+          <div class="folderNode"><button class="folderLine" type="button"
+            data-paper-tree-toggle="${esc(key)}" aria-expanded="${expanded}">
+            ${disclosureIcon(expanded)}<svg class="paperFolderIcon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4V3h5l1.5 2h6.5v8h-13z"/></svg>
+            <strong>${esc(name || window.PortalI18n.t("Unsorted"))}</strong><span class="folderCount">${members.length}</span>
+          </button></div>`);
+        if (expanded) for (const paper of members) append(() => paperLeafHtml(paper));
+      }
       if (visibleCount > limit) rendered.push(window.PortalI18n.html`
           <button class="folderLine" type="button" data-paper-tree-more>
             ${window.PortalI18n.t("显示更多目录")} (${visibleCount - limit})
@@ -256,7 +234,8 @@
       for (const id of [previousId, nextId]) {
         const cleanId = String(id || "").trim();
         if (!cleanId) continue;
-        tree.querySelector(`[data-paper-id="${CSS.escape(cleanId)}"]`)?.classList.toggle("selected", cleanId === String(nextId || ""));
+        tree.querySelectorAll(`[data-paper-id="${CSS.escape(cleanId)}"]`).forEach(button =>
+          button.classList.toggle("selected", cleanId === String(nextId || "")));
       }
     }
 
@@ -266,5 +245,5 @@
     });
   }
 
-  window.PortalPaperLibraryView = Object.freeze({ createLibraryView, abstractPlainText, paperCountLabel, dependencies: DEPENDENCIES });
+  window.PortalPaperLibraryView = Object.freeze({ renderYearFilter, selectedYears, createLibraryView, abstractPlainText, paperCountLabel, dependencies: DEPENDENCIES });
 })();

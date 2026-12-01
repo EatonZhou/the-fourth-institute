@@ -1029,3 +1029,16 @@ body:has(#paperPageFrame) #portalButtonTooltip { display:none!important; }
 #paperLibraryPane :is([data-scopes], [data-personal-tabs]) { display: none; }
 #paperChatTrigger { position: absolute; z-index: 41; margin: 0; touch-action: none; user-select: none; }
 #paperChatDrawer { width: min(424px, 100%); }
+#paperLibraryPane .folderLine[data-paper-tree-toggle] {
+  background: transparent; height: 32px; gap: 8px; padding-inline: 7px;
+}
+#paperLibraryPane .folderLine[data-paper-tree-toggle]:hover { background: var(--panel-2); }
+#paperLibraryPane .folderNode { contain-intrinsic-size: auto 32px; }
+#paperLibraryPane .folderNode strong { font-weight: 550; }
+#paperLibraryPane .folderNode .paperFolderIcon { color: var(--muted); }
+#paperLibraryPane :is(.folderTree, [data-rows]) > .folderNode ~ .paperLeaf { padding-inline-start: 28px; }
+.paperYearFilter { min-width: 0; align-self: start; }
+.paperYearFilter summary { cursor: pointer; padding: 6px; font-size: 13px; }
+.paperYearFilter > div { display: grid; max-height: 11rem; overflow-y: auto; }
+#paperLibraryPane .paperYearFilter label { display: flex; align-items: center; gap: 6px; padding: 3px 6px; }
+#paperLibraryPane .paperYearFilter input { width: 1em; height: 1em; }

@@ -22,7 +22,7 @@
           <button class="portalButton is-compact" type="button" data-new-folder data-portal-i18n-text="新建子目录">新建子目录</button>
         </div>
         <label><span data-portal-i18n-text="搜索">搜索</span><input class="portalControl" data-personal-query type="search" placeholder="标题、作者、关键词、ID…" data-portal-i18n-attrs='{"placeholder":"标题、作者、关键词、ID…"}'></label>
-        <label><span data-portal-i18n-text="年份">年份</span><select class="portalControl" data-personal-year><option value="">全部年份</option></select></label>
+        <details class="paperYearFilter"><summary>年份</summary><div data-personal-year></div></details>
         <label><span data-portal-i18n-text="出版地点">出版地点</span><select class="portalControl" data-personal-venue><option value="">全部出版地点</option></select></label>
         <button class="portalButton is-compact" type="button" data-personal-clear data-portal-i18n-text="清除筛选">清除筛选</button>
       </div><div data-rows></div>
@@ -219,26 +219,15 @@
       const tokens = normalize(filter.query).trim().split(/\s+/).filter(Boolean);
       const papers = all.filter(paper => {
         const text = normalize([paper.id, paper.title, paper.authors, paper.tags, paper.keywords, paper.venue, paper.session].flat().filter(Boolean).join(' '));
-        return tokens.every(token => text.includes(token)) && (!filter.year || String(paper.year || '') === filter.year)
+        return tokens.every(token => text.includes(token)) && (!filter.year || filter.year.split(',').includes(String(paper.year || '')))
           && (!filter.venue || paper.venue === filter.venue);
       });
       const active = tokens.length || filter.year || filter.venue;
       status.textContent = !all.length ? window.PortalI18n.t('暂无记录') : !papers.length ? window.PortalI18n.t('没有符合筛选条件的论文') : active ? window.PortalPaperLibraryView.paperCountLabel(papers.length) : '';
       if (view === 'favorites' && state.paperArchive) { renderDirectories(papers); return; }
       publishPersonalList(papers);
-      const folders = [];
-      for (const paper of papers) {
-        const venue = paper.venue || 'Unsorted', year = String(paper.year || 'Unknown');
-        let children = folders, node;
-        for (const name of [venue, year, paper.session || 'General']) {
-          node = children.find(item => item.name === name);
-          if (!node) { node = {name, count: 0, children: []}; children.push(node); }
-          node.count++; children = node.children;
-        }
-        (node.papers ||= []).push(paper);
-      }
       if (!expansions.has(view)) expansions.set(view, {});
-      renderTree({target: rows, folders, papers, expansion: expansions.get(view),
+      renderTree({target: rows, papers, expansion: expansions.get(view),
         summary: {paper_count: papers.length, visible_count: papers.length}});
       rows.querySelectorAll('[data-paper-id]').forEach(el => el.closest('.paperLeaf').dataset.row = el.dataset.paperId);
       if (!papers.length) rows.replaceChildren();
@@ -249,19 +238,16 @@
     function syncFilters() {
       const filter = filterState(), papers = scopeData.get(view) || [];
       controls.query.value = filter.query;
-      for (const key of ['year', 'venue']) {
-        const select = controls[key];
-        select.replaceChildren(new Option(window.PortalI18n.t(key === 'year' ? '全部年份' : '全部出版地点'), ''));
-        const values = [...new Set(papers.map(p => String(p[key] || '')).filter(Boolean))].sort((a, b) => key === 'year' ? b.localeCompare(a) : a.localeCompare(b));
-        // Keep an active value even when the last matching favorite is removed.
-        if (filter[key] && !values.includes(filter[key])) values.push(filter[key]);
-        values.forEach(value => select.add(new Option(value, value)));
-        select.value = filter[key];
-      }
+      window.PortalPaperLibraryView.renderYearFilter(controls.year, papers.map(p => p.year).filter(Boolean), filter.year);
+      const select = controls.venue;
+      const venues = [...new Set(papers.map(p => p.venue).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+      if (filter.venue && !venues.includes(filter.venue)) venues.push(filter.venue);
+      select.replaceChildren(new Option(tr('全部出版地点'), ''), ...venues.map(venue => new Option(venue, venue)));
+      select.value = filter.venue;
     }
     for (const [key, control] of Object.entries(controls)) control.addEventListener(key === 'query' ? 'input' : 'change', () => {
       accountChanged();
-      filterState()[key] = control.value;
+      filterState()[key] = key === 'year' ? window.PortalPaperLibraryView.selectedYears(control) : control.value;
       renderPersonalTree(); sync();
     });
     async function page(reset = false) {

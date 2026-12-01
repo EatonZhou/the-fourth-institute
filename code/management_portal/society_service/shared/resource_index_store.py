@@ -924,8 +924,8 @@ class IndexStore:
         clauses = [f"{document}->>'resource_type' = 'paper'"]
         parameters: list[Any] = []
         if options.get("year"):
-            clauses.append(f"COALESCE({document}->'attributes'->>'year', '') = %s")
-            parameters.append(str(options["year"]))
+            clauses.append(f"COALESCE({document}->'attributes'->>'year', '') = ANY(%s)")
+            parameters.append(str(options["year"]).split(","))
         if options.get("analysis") in {"ready", "missing"}:
             clauses.append(f"COALESCE({document}->'attributes'->>'has_analysis', 'false') = %s")
             parameters.append("true" if options["analysis"] == "ready" else "false")

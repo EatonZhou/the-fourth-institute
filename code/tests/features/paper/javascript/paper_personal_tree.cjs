@@ -17,7 +17,7 @@ async function capture(page,name){
  window.PortalI18n={t:x=>x,html:(s,...v)=>s.reduce((a,x,i)=>a+x+(v[i]??''),'')};window.calls=[];window.opens=[];window.reader=document.querySelector('#reader');
  window.PortalI18n.text=window.PortalI18n.html;
  window.state={principalId:'A',selectedId:'p0',favoriteIds:new Set(),favoritePending:new Set(),paperTreeExpansion:{},paperTreeRenderLimit:200};
- const papers=Array.from({length:51},(_,i)=>({id:'p'+i,title:'Synthetic recent '+i,venue:'CoRL',year:2026,session:i<50?'General':'RoboLab',has_pdf:true}));
+ const papers=Array.from({length:51},(_,i)=>({id:'p'+i,title:'Synthetic recent '+i,venue:'CoRL',year:i%2?2025:2026,projects:['Robotics'],session:i<50?'General':'RoboLab',has_pdf:true}));
  const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
  const archives=new Map([['',new Set(['p0','p1'])]]);
  const record=operation=>{
@@ -66,7 +66,12 @@ async function capture(page,name){
  await page.locator('[data-personal-query]').fill('ＳＹＮＴＨＥＴＩＣ 50');
  assert.equal(await page.locator('[data-row]').count(),1,'keyword search includes second page and normalizes full width/case');
  assert.equal(await page.locator('[data-row]').getAttribute('data-row'),'p50');
- await page.locator('[data-personal-year]').selectOption('2026');
+ await page.locator('.paperYearFilter summary').click();
+ await page.locator('[data-personal-query]').fill('');
+ await page.locator('[data-personal-year] input[value="2026"]').check();
+ assert.equal(await page.locator('[data-row]').count(),26);
+ await page.locator('[data-personal-year] input[value="2025"]').check();
+ assert.equal(await page.locator('[data-row]').count(),51);
  await page.locator('[data-personal-venue]').selectOption('CoRL');
  await page.locator('[data-personal-query]').fill('absent-keyword');
  assert.equal(await page.locator('[data-row]').count(),0);
@@ -98,7 +103,7 @@ async function capture(page,name){
  await page.locator('[data-scope=personal]').click();
  assert(await page.evaluate(()=>reader===document.querySelector('#reader')&&opens.length===0&&document.querySelector('#chat').textContent==='UNCHANGED CHAT'));
  assert.equal(await page.locator('[data-layout]').count(),0);
- assert.equal(await page.locator('[data-paper-tree-toggle] strong').first().textContent(),'CoRL');
+ assert.equal(await page.locator('[data-paper-tree-toggle] strong').first().textContent(),'Robotics');
  await page.locator('[data-view=favorites]').click();
  page.once('dialog',dialog=>dialog.accept('Robotics'));
  await page.locator('[data-new-archive]').click();

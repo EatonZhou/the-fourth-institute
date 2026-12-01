@@ -49,6 +49,7 @@ def _paper_library_list_item(paper: dict) -> dict:
         "semantic_rank", "semantic_score", "semantic_reason", "collection_rank",
     )
     item = {key: paper.get(key) for key in keys if paper.get(key) not in (None, "", [])}
+    item["projects"] = _paper_project_filter_values(paper)
     abstract = str(paper.get("abstract") or "").strip()
     if abstract:
         if len(abstract) > 300:
@@ -70,7 +71,7 @@ def _paper_library_list_item(paper: dict) -> dict:
 
 def _paper_library_tree_item(paper: dict) -> dict:
     """Fields needed to browse and export papers before their row is shown."""
-    return {
+    return {"projects": _paper_project_filter_values(paper)} | {
         key: paper.get(key)
         for key in ("id", "title", "venue", "year", "session", "has_pdf")
         if paper.get(key) not in (None, "")
@@ -331,7 +332,7 @@ def sync_catalog(request: dict, actor: str) -> dict:
             papers[paper["id"]] = paper
 
     counts = paper_state_store.catalog_review_counts(papers)
-    upserts = [{**_paper_library_list_item(paper), "projects": _paper_project_filter_values(paper),
+    upserts = [{**_paper_library_list_item(paper),
                 "review_count": counts.get(identifier, 0)} for identifier, paper in papers.items()]
     return {"cursor": {"principal": actor, "index": index["cursor"],
                        "reviews": review_cursor, "favorites": favorite_cursor},

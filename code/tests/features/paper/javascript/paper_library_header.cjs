@@ -1,8 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {createHarness}=require("../../../core/javascript/workbench_visibility_state.cjs");
 (async()=>{const h=createHarness();try{
- const w=h.window;h.root.innerHTML='<div id="libraryMeta">Loading...</div><input id="searchInput"><select id="yearFilter"></select><select id="venueFilter"></select><select id="tagFilter"></select><select id="projectFilter"></select>';
- w.eval(fs.readFileSync(path.resolve(__dirname,'../../../../management_portal/features/paper/static/paper_library.js'),'utf8'));
+ const w=h.window;h.root.innerHTML='<div id="libraryMeta">Loading...</div><input id="searchInput"><details><summary></summary><div id="yearFilter"></div></details><select id="venueFilter"></select><select id="tagFilter"></select><select id="projectFilter"></select>';
+ for(const name of ['paper_library_view','paper_library']) w.eval(fs.readFileSync(path.resolve(__dirname,'../../../../management_portal/features/paper/static/'+name+'.js'),'utf8'));
  w.PortalI18n={t:x=>x,html:(s,...v)=>s.reduce((a,x,i)=>a+x+(v[i]??''),'')};
  const state={libraryRequestSeq:0,favoriteRevision:0,favoritePending:new Set(),filters:{},mode:'library',leftFace:'library'};
  let request,resolveOld;

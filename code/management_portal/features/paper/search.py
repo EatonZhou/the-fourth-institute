@@ -24,7 +24,7 @@ def _paper_search_text(paper: dict) -> str:
 
 def _filter_papers(papers: list[dict], params: dict) -> list[dict]:
     query = str(params.get("q") or "").strip().casefold()
-    year = str(params.get("year") or "").strip()
+    years = set(filter(None, str(params.get("year") or "").split(",")))
     venue = str(params.get("venue") or "").strip().casefold()
     tag = str(params.get("tag") or "").strip().casefold()
     project = str(params.get("project") or "").strip().casefold()
@@ -34,7 +34,7 @@ def _filter_papers(papers: list[dict], params: dict) -> list[dict]:
     result = []
     for paper in papers:
         public = paper if {"has_pdf", "has_analysis", "has_summary"}.issubset(paper.keys()) else _paper_public(paper)
-        if year and str(paper.get("year") or "") != year:
+        if years and str(paper.get("year") or "") not in years:
             continue
         if venue and str(paper.get("venue") or "").casefold() != venue:
             continue
