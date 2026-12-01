@@ -200,3 +200,26 @@ def test_default_pool_reclaims_a_connection_burst_without_capping_concurrency(mo
             assert connection.execute("SELECT 2").fetchone()[0] == 2
     finally:
         database.close()
+
+
+@pytest.mark.parametrize("scope", ["owner", "process"])
+def test_close_drains_idle_advisory_sessions_without_interrupting_held_locks(scope):
+    """关闭数据库或进程池时回收空闲会话，仍持锁的调用释放后退出，随后可重新使用。"""
+    from management_common.postgres.database import close_all_database_pools
+
+    owner = portal_database(schema="advisory_owner")
+    peer = portal_database(schema="advisory_peer")
+    close = owner.close if scope == "owner" else close_all_database_pools
+    with owner.advisory_lock(1):
+        with owner.advisory_lock(2):
+            pass
+        idle = owner._lock_connections[-1]
+        close()
+        assert idle.closed
+        with peer.advisory_lock(1, blocking=False) as acquired:
+            assert not acquired
+    assert not owner._lock_connections
+    with owner.advisory_lock(1, blocking=False) as acquired:
+        assert acquired
+    owner.close()
+    peer.close()

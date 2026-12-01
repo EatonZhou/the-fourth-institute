@@ -6,6 +6,7 @@ import logging
 import re
 import threading
 import time
+import weakref
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -33,6 +34,7 @@ class _SharedPool:
 _POOL_REGISTRY_LOCK = threading.Lock()
 # Idle advisory-lock sessions kept per database for reuse.
 _IDLE_LOCK_CONNECTIONS = 8
+_ADVISORY_OWNERS: weakref.WeakSet[PostgresDatabase] = weakref.WeakSet()
 _POOL_REGISTRY: dict[tuple[int, str, str, int, int, float, bool], _SharedPool] = {}
 
 
@@ -59,6 +61,7 @@ def close_all_database_pools() -> None:
 
     process_id = os.getpid()
     with _POOL_REGISTRY_LOCK:
+        advisory_owners = [owner for owner in _ADVISORY_OWNERS if owner._lock_connections_pid == process_id]
         pools = {
             shared.pool
             for key, shared in list(_POOL_REGISTRY.items())
@@ -66,6 +69,8 @@ def close_all_database_pools() -> None:
         }
         for key in [key for key in _POOL_REGISTRY if key[0] == process_id]:
             del _POOL_REGISTRY[key]
+    for owner in advisory_owners:
+        owner._drain_idle_lock_connections()
     for pool in pools:
         pool.close()
 
@@ -577,7 +582,7 @@ class PostgresDatabase:
     @contextmanager
     def advisory_lock(self, key: int, *, blocking: bool = True, shared: bool = False) -> Iterator[bool]:
         suffix = '_shared' if shared else ''
-        connection = self._take_lock_connection()
+        connection, cache = self._take_lock_connection()
         held = False
         try:
             if blocking:
@@ -593,24 +598,28 @@ class PostgresDatabase:
             self._discard_lock_connection(connection)
             raise
         else:
-            self._release_lock_connection(connection, key, suffix, held)
+            self._release_lock_connection(connection, key, suffix, held, cache)
 
-    def _take_lock_connection(self) -> Any:
+    def _take_lock_connection(self) -> tuple[Any, list[Any]]:
         psycopg, _row_factory, _pool = _postgres_modules()
         with self._pool_lock:
             if self._lock_connections_pid != os.getpid():
                 # A forked child must not use its parent's sessions.
                 self._lock_connections = []
                 self._lock_connections_pid = os.getpid()
-            while self._lock_connections:
-                connection = self._lock_connections.pop()
+                with _POOL_REGISTRY_LOCK:
+                    _ADVISORY_OWNERS.add(self)
+            cache = self._lock_connections
+            while cache:
+                connection = cache.pop()
                 if not connection.closed:
-                    return connection
+                    return connection, cache
         connection = psycopg.connect(self.dsn, autocommit=True, connect_timeout=30)
         connection.execute("SET lock_timeout = '90s'")
-        return connection
+        return connection, cache
 
-    def _release_lock_connection(self, connection: Any, key: int, suffix: str, held: bool) -> None:
+    def _release_lock_connection(self, connection: Any, key: int, suffix: str, held: bool,
+                                 cache: list[Any]) -> None:
         try:
             if held:
                 connection.execute(f"SELECT pg_advisory_unlock{suffix}(%s)", (key,))
@@ -618,8 +627,8 @@ class PostgresDatabase:
             self._discard_lock_connection(connection)
             return
         with self._pool_lock:
-            if len(self._lock_connections) < _IDLE_LOCK_CONNECTIONS and not connection.closed:
-                self._lock_connections.append(connection)
+            if cache is self._lock_connections and len(cache) < _IDLE_LOCK_CONNECTIONS and not connection.closed:
+                cache.append(connection)
                 return
         self._discard_lock_connection(connection)
 
@@ -630,7 +639,18 @@ class PostgresDatabase:
         except Exception as exc:
             logging.getLogger(__name__).warning("Failed to close discarded advisory lock connection (%s)", type(exc).__name__)
 
+    def _drain_idle_lock_connections(self) -> None:
+        with self._pool_lock:
+            if self._lock_connections_pid != os.getpid():
+                return
+            # Checked-out sessions finish their lock scope and then close instead
+            # of returning to a cache that was retired while they were active.
+            idle, self._lock_connections = self._lock_connections, []
+        for connection in idle:
+            self._discard_lock_connection(connection)
+
     def close(self) -> None:
+        self._drain_idle_lock_connections()
         with self._pool_lock:
             pool = self._pool
             key = self._pool_key
