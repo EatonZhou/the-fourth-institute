@@ -723,7 +723,34 @@
 
 #nodeMenuRuntime .residentQuotaPercent { display: flex; flex-wrap: nowrap; align-items: center; gap: .4rem; margin-block: .5rem; }
 .residentQuotaPercent input { flex: 0 0 5em; width: 5em; }
-.residentQuotaOrder { padding-inline-start: 2em; }
-.residentQuotaOrder li { padding-block: .25rem; overflow-wrap: anywhere; }
+.residentQuotaOrder {
+  counter-reset: quota-rank;
+  list-style: none;
+  margin: .35rem 0 1rem;
+  padding: 0;
+  max-width: 30rem;
+}
+.residentQuotaOrder li {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  min-height: 2rem;
+  border-bottom: 1px solid var(--line, #8883);
+  counter-increment: quota-rank;
+}
+.residentQuotaOrder li::before {
+  content: counter(quota-rank);
+  min-width: 1.5em;
+  text-align: center;
+  opacity: .65;
+  font-variant-numeric: tabular-nums;
+}
+.residentQuotaName { flex: 1; overflow-wrap: anywhere; }
 .residentQuotaOrder li[draggable="true"] { cursor: grab; }
-.residentQuotaOrder button { margin-inline-start: .4rem; }
+.residentQuotaOrder button.residentQuotaMove {
+  width: 1.6rem; height: 1.6rem; min-height: 0; padding: 0;
+  border: 0; border-radius: .25rem; background: transparent; color: inherit;
+  font: inherit; cursor: pointer;
+}
+.residentQuotaMove:enabled:hover, .residentQuotaMove:focus-visible { background: var(--line, #8883); }
+.residentQuotaMove:disabled { opacity: .3; cursor: default; }

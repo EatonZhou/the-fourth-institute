@@ -26,10 +26,13 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model']}};
       const contextOptions = [{id: 'preserve', enabled: true, description: '摘要重组'}];
       const account = (account_id, provider, models) => ({account_id, provider,
+        quota_reserve: {fresh: true, status: "available", remaining: 50},
         migration_type: {id: provider + ':subscription_login', label: provider},
         selection_catalog: {models, fresh: true}});
       const directory = [account('one', 'codex', ['m']), account('B', 'codex', ['m', 'other']),
         account('A', 'codex', ['m', 'other']), account('C', 'claude', ['z', 'a']),
+        ...[14,15,20].map(n => ({...account('quota' + n, 'codex', ['m']),
+          quota_reserve: {fresh: true, status: 'available', remaining: n}})),
         {...account('disabled', 'kimi', ['excluded']), enabled: false},
         {...account('stale', 'codex', ['m']), selection_catalog: {fresh:false, models:['m']}}];
       window.registerNewPeer = () => directory.push(account('D', 'codex', ['m']));
@@ -94,9 +97,9 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     const emergency = page.locator('[data-menu-emergency-switch]');
     const peers = page.getByRole('list', {name:'同类账号优先级（保持当前模型）'});
     const backups = page.getByRole('list', {name:'备用顺序'});
-    assert.deepEqual(await peers.locator('li').allTextContents(), ['A↑↓', 'B↑↓', 'stale↑↓']);
+    assert.deepEqual(await peers.locator('li').allTextContents(), ['A↑↓', 'B↑↓', 'quota20↑↓', 'stale↑↓']);
     await peers.getByRole('button', {name:'上移 B'}).press('Enter');
-    await page.waitForFunction(() => saves.at(-1)?.changes.quota_account_order?.join() === 'B,A,stale');
+    await page.waitForFunction(() => saves.at(-1)?.changes.quota_account_order?.join() === 'B,A,quota20,stale');
     assert.equal(await page.getByRole('spinbutton').first().inputValue(), '3');
     assert.equal(await page.getByRole('spinbutton').last().inputValue(), '15');
     // Use the production menu surface: its generic label rule previously stacked each row.
@@ -133,6 +136,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.getByRole('spinbutton').last().fill('22');
     await page.getByRole('spinbutton').last().press('Tab');
     await page.waitForFunction(() => saves.at(-1)?.changes.quota_candidate_percent === 22);
+    await page.waitForFunction(() => !document.querySelector('.residentQuotaOrder')?.textContent.includes('quota20'));
     await emergency.click();
     await backups.waitFor();
     const codexModel = backups.getByRole('checkbox', {name:'codex · other'});

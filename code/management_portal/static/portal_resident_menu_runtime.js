@@ -219,7 +219,10 @@ window.PortalResidentMenuRuntime ??= (() => {
             check.onchange = () => persist(order, id, {...value, enabled: check.checked});
             item.append(check);
           }
-          item.append(name);
+          const caption = document.createElement("span");
+          caption.className = "residentQuotaName";
+          caption.textContent = name;
+          item.append(caption);
           item.draggable = !disabled && order.length > 1;
           item.ondragstart = event => {
             dragging = index;
@@ -237,7 +240,7 @@ window.PortalResidentMenuRuntime ??= (() => {
           for (const [offset, glyph, direction] of [[-1, "↑", "上移"], [1, "↓", "下移"]]) {
             const button = document.createElement("button");
             button.type = "button";
-            button.className = "portalButton is-compact";
+            button.className = "residentQuotaMove";
             button.textContent = glyph;
             button.setAttribute("aria-label", t(direction) + " " + name);
             button.disabled = disabled || index + offset < 0 || index + offset >= order.length;
@@ -277,7 +280,17 @@ window.PortalResidentMenuRuntime ??= (() => {
         const kind = current.migration_type.id;
         const model = settings.model || current.selection_catalog?.default_model;
         const rows = accounts.filter(a => a.account_id !== current.account_id && a.migration_type?.id
-          && a.enabled !== false);
+          && a.enabled !== false && !["logged_out", "login_expired"].includes(a.login_state))
+          .filter(account => {
+            const quota = account.quota_reserve;
+            if (!quota?.fresh || quota.status !== "available" || quota.complete === false || quota.used_up
+                || (quota.close_threshold?.metric ?? "percent") !== "percent") return false;
+            const valid = value => Number.isFinite(value) && value >= 0 && value <= 100;
+            const values = (quota.windows || []).map(window => window.remaining_percent);
+            if (!values.every(valid)) return false;
+            if (valid(quota.remaining)) values.push(quota.remaining);
+            return values.length > 0 && Math.min(...values) > (settings.quota_candidate_percent ?? 15);
+          });
         const accountEntries = rows.filter(a => a.migration_type.id === kind)
           .sort((a, b) => compare(a.account_id, b.account_id)).map(a => ({
             value: a.account_id, label: a.registration?.label || a.label || a.account_id,
@@ -492,7 +505,7 @@ window.PortalResidentMenuRuntime ??= (() => {
             note.textContent = window.PortalI18n.text`当前已保存：主动性 ${window.PortalI18n.t(names[latest.reporting.initiative])}；质量 ${window.PortalI18n.t(names[latest.reporting.quality])}。请核对后选择。`;
             const choose = (label, apply) => {
               const button = document.createElement("button");
-              button.type = "button"; button.className = "portalButton is-compact";
+              button.type = "button"; button.className = "residentQuotaMove";
               button.textContent = window.PortalI18n.t(label);
               button.onclick = () => {
                 if (!current() || context.reportingSaving) return;
