@@ -119,12 +119,12 @@ def test_upload_modes_have_distinct_inputs_and_preserve_real_caller(tmp_path, mo
 
 
 def test_upload_application_purposes_are_installed_owner_contributions(tmp_path, monkeypatch):
-    from management_portal.features import registry as portal_features
+    from management_common import feature_contributions
 
     monkeypatch.setattr(isa, "upload_root", lambda: tmp_path / "uploads")
     for name in ("CreateUpload", "CreateUploadFromFile"):
         assert not next(p for p in declaration(name).parameters if p.name == "purpose").enum
-    monkeypatch.setattr(portal_features, "contributions", lambda hook: ())
+    monkeypatch.setattr(feature_contributions, "contributions", lambda hook: ())
     for purpose in ("paper_pdf", "undeclared_purpose"):
         with pytest.raises(InstructionError):
             isa.create_upload(invoke("CreateUpload", {"purpose": purpose, "file_name": "a.pdf",
@@ -152,12 +152,12 @@ def test_installed_application_upload_policy_checks_bytes_for_both_modes(tmp_pat
 
 def test_upload_completion_rechecks_installed_purpose_before_writing(tmp_path, monkeypatch):
     from pathlib import Path
-    from management_portal.features import registry as portal_features
+    from management_common import feature_contributions
 
     monkeypatch.setattr(isa, "upload_root", lambda: tmp_path / "uploads")
     upload = isa.create_upload(invoke("CreateUpload", {"purpose": "paper_pdf", "file_name": "a.pdf",
         "media_type": "application/pdf", "size": 5}))
-    monkeypatch.setattr(portal_features, "contributions", lambda hook: ())
+    monkeypatch.setattr(feature_contributions, "contributions", lambda hook: ())
     with pytest.raises(InstructionError):
         isa.complete_upload(upload["upload_id"], b"%PDF-", actor="alice")
     meta = isa.read_upload(upload["upload_id"])
@@ -165,10 +165,10 @@ def test_upload_completion_rechecks_installed_purpose_before_writing(tmp_path, m
 
 
 def test_notice_board_upload_purpose_is_absent_without_its_application(tmp_path, monkeypatch):
-    from management_portal.features import registry as portal_features
+    from management_common import feature_contributions
 
     monkeypatch.setattr(isa, "upload_root", lambda: tmp_path / "uploads")
-    monkeypatch.setattr(portal_features, "contributions", lambda hook: ())
+    monkeypatch.setattr(feature_contributions, "contributions", lambda hook: ())
     with pytest.raises(InstructionError):
         isa.create_upload(invoke("CreateUpload", {"purpose": "post_image", "file_name": "a.png",
             "media_type": "image/png", "size": 3}))
