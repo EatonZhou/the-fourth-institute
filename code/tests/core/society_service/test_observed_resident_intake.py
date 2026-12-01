@@ -54,6 +54,28 @@ def test_observe_close_manual_takeover_and_recovery(catalog, monkeypatch):
     assert wake == [first]
 
 
+def test_arrival_rechecks_threshold_without_waiting_for_observer(catalog, monkeypatch):
+    automatic, manual = populate(2, routes=[("codex", "one")])
+    account = observation()
+    monkeypatch.setattr(observer.execution_port, "service",
+                        lambda: SimpleNamespace(accounts=lambda: {"accounts": [account]}))
+    wake = []
+    monkeypatch.setattr(observer, "wake_execution_binding", wake.append)
+    read = resident_catalog.get_catalog().get_admission
+    observer.reconcile_quota_intake()
+    observer.recheck_quota_closed_intake(read(automatic))
+    assert not read(automatic)["intake_open"]
+    stale = read(manual)
+    management._commit_manual_resident_intake_state(resident_catalog.get_catalog().get(manual), "closed", allow_quota_override=True)
+    account["quota_reserve"].update(status="available", remaining=96)
+    account["quota_reserve"]["close_threshold"]["value"] = 0
+    observer.recheck_quota_closed_intake(stale)
+    observer.recheck_quota_closed_intake(read(manual))
+    observer.recheck_quota_closed_intake(read(automatic))
+    assert read(automatic)["intake_open"] and not read(manual)["intake_open"]
+    assert wake == [automatic]
+
+
 @pytest.mark.parametrize("quota_changes", [{"fresh": False}, {"status": "unknown"}, {}, {"credits_active": True}])
 def test_only_owned_close_recovers_when_low_reading_no_longer_applies(catalog, monkeypatch, quota_changes):
     automatic, manual = populate(2, routes=[("codex", "one")])

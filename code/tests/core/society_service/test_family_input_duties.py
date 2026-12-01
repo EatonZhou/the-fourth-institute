@@ -301,6 +301,11 @@ def test_missing_receipt_and_intake_closes_after_admission(configured_family, mo
         assert not c.execute("SELECT 1 FROM family_input_duties WHERE message_id='missing'").fetchone()
     intake[rid] = "closed"
     expedite()
+    assert not sent  # The persisted gate has already opened.
+    from management_portal.society_service.resident import catalog, management_domain
+    management_domain._commit_manual_resident_intake_state(
+        catalog.get_catalog().get(rid), "closed", allow_quota_override=True)
+    expedite()
     assert len(sent) == 1
     repo.set_input_state(rid, mid, "cancelled")
     with database.read() as c:

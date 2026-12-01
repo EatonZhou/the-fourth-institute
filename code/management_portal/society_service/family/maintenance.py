@@ -167,6 +167,13 @@ def recover(database, repo, item, family, states):
         return "progressing"
     if states[family["facade"]].get("intake_state") == "closed":
         return "waiting"
+    if status == "queued" and rid != family["facade"]:
+        from ..resident import catalog
+        from ..resident_quota_intake import recheck_quota_closed_intake
+
+        records = catalog.get_catalog().get_identity_records([rid])
+        if records and (records[0].get("intake_open") or recheck_quota_closed_intake(records[0])):
+            return "progressing"
     with database.read() as c:
         notice = c.execute(
             """SELECT resident_id,message_id,steward,notice_id,attempt FROM family_recovery_notices

@@ -118,6 +118,24 @@ def reconcile_quota_intake(after=""):
     return ids[-1] if len(ids) == PAGE_SIZE else ""
 
 
+def recheck_quota_closed_intake(record):
+    """Let waiting work recheck an automatic close without waiting for a catalog sweep."""
+    if not _needs_change(record, "open"):
+        return
+    try:
+        accounts = execution_port.service().accounts()["accounts"]
+        binding = resident_backend.session_record(record)
+        resolve = _resident_quota_account_resolver(accounts)
+        account_id = resolve(record, binding)
+        account = next((item for item in accounts if item["account_id"] == account_id), None)
+        if account and _observed_intake(account, time.time()) == "open":
+            return _apply(record, "open", account_id, account, resolve, binding, released=False)
+    except (ExecutionServiceUnavailable, ExecutionResponseUnknown, TimeoutError, ValueError) as error:
+        # Keep accepting the input into its queue; the observer retries independently.
+        logging.getLogger(__name__).warning("Quota recheck deferred for %s: %s",
+                                            record["resident_id"], type(error).__name__)
+
+
 def _apply(snapshot, target, account_id, account, resolve, binding, *, released):
     rid = snapshot["resident_id"]
     with resident_record_domain.state_lock(rid):
@@ -136,3 +154,4 @@ def _apply(snapshot, target, account_id, account, resolve, binding, *, released)
             resident_input_queue_domain.commit_resident_intake_state(current, target, quota_close=target == "closed")
     if target == "open":
         wake_execution_binding(rid)
+    return True

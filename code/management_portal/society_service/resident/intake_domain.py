@@ -1066,7 +1066,10 @@ def _queue_input(
 ) -> dict[str, Any]:
     """Resolve the input outside the state lock, then answer it as a command or queue it as work."""
 
+    from ..resident_quota_intake import recheck_quota_closed_intake
+
     prepared = _prepared_input(request, input_record, environment, has_media)
+    recheck_quota_closed_intake(input_record)
     resident_id, message_id = request.resident_id, request.message_id
     with resident_intake_admission.scope(resident_id, message_id), resident_record_domain.state_lock(resident_id):
         record = _deliverable_record(request)
