@@ -295,10 +295,11 @@ window.PortalResidentMenuRuntime ??= (() => {
         }
         const selected = new Map((settings.quota_model_order || []).map(row =>
           [JSON.stringify([row.kind, row.model]), row]));
+        const currentKind = kind;
         const entries = [...kinds.keys()].sort(compare).flatMap(kind =>
           [...kinds.get(kind).models].sort(compare).map(model => ({
             label: kinds.get(kind).label + " · " + model,
-            value: selected.get(JSON.stringify([kind, model])) || {kind, model, enabled: false},
+            value: selected.get(JSON.stringify([kind, model])) || {kind, model, enabled: kind === currentKind || kind.endsWith(":subscription_login")},
           })));
         orderedList(backups, t("备用顺序"), "quota_model_order", entries);
       }).catch(error => { if (root.contains(peers)) peers.textContent = error.message; });
