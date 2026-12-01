@@ -30,15 +30,15 @@ def test_existing_residents_and_conversation_work_without_optional_column_or_met
     repo.append_message(rid, {"message_id":mid,"role":"user","author_id":ACTOR,
         "content_parts":[{"type":"text","text":"persisted body"}]})
     repo.set_input_state(rid, mid, "completed")
+    with db.transaction() as c:
+        c.execute("ALTER TABLE resident_execution_configuration DROP COLUMN reporting_json CASCADE")
+        if metadata == "table_missing":
+            c.execute("ALTER TABLE lineage_meta RENAME TO startup_saved_meta")
+        elif metadata == "different":
+            c.execute("UPDATE lineage_meta SET value='other-implementation' WHERE key='schema'")
+        else:
+            c.execute("DELETE FROM lineage_meta WHERE key='schema'")
     try:
-        with db.transaction() as c:
-            c.execute("ALTER TABLE resident_execution_configuration DROP COLUMN reporting_json")
-            if metadata == "table_missing":
-                c.execute("ALTER TABLE lineage_meta RENAME TO startup_saved_meta")
-            elif metadata == "different":
-                c.execute("UPDATE lineage_meta SET value='other-implementation' WHERE key='schema'")
-            else:
-                c.execute("DELETE FROM lineage_meta WHERE key='schema'")
         reopened = state_store.LineageDataStore(db)
         assert reopened.health()["schema"] == ("other-implementation" if metadata == "different" else "")
         assert any(item["resident_id"] == rid for item in reopened.residents.all_residents())
@@ -63,7 +63,9 @@ def test_existing_residents_and_conversation_work_without_optional_column_or_met
         assert instruction(team,"GetConversation",{"resident_id":rid,"input_message_id":mid}).status == "committed"
     finally:
         with db.transaction() as c:
+            from management_portal.society_service.lineage import release_snapshot
             c.execute("ALTER TABLE resident_execution_configuration ADD COLUMN reporting_json JSONB")
+            release_snapshot.install(c, db.schema)
             if metadata == "table_missing":
                 c.execute("ALTER TABLE startup_saved_meta RENAME TO lineage_meta")
             c.execute("INSERT INTO lineage_meta(key,value) VALUES('schema',%s) "

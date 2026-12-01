@@ -1,4 +1,4 @@
-"""Template reporting is an initial value for both new and fork roles.
+"""Template reporting initializes new roles. Retired fork roles cannot create children.
 
 :module: workflow.repository
 """
@@ -17,13 +17,13 @@ HIGH = {"initiative": "high", "quality": "high"}
 def test_role_and_application_reporting_are_persisted_in_one_creation(lineage, kind, chosen):
     roles = {}
     role = {"key": "child", "from": kind, "reporting": LOW, "settings": {"permission_preset": "ask"}}
-    if kind == "fork":
-        from tests.support.fork_context_test_support import record_session_turn
-        rid = resident(lineage, "Source")
-        record_session_turn(resident_catalog.get_catalog().get(rid))
-        roles["source"] = {"id": rid, "title": "Source"}
-        role["fork_of"] = "source"
     ctx = ApplyContext(lineage, {}, {}, {}, ACTOR, "Child", {"child": chosen})
+    if kind == "fork":
+        before = graph(lineage)["nodes"]
+        with pytest.raises(TemplateError, match="target 或 new"):
+            create_role(ctx, role, roles)
+        assert graph(lineage)["nodes"] == before
+        return
     result = create_role(ctx, role, roles)
     record = resident_catalog.get_catalog().get(result["id"])
     assert record["reporting"] == (HIGH if chosen else LOW)
@@ -52,15 +52,18 @@ def test_conflicting_top_and_nested_policy_is_not_silently_discarded(lineage):
 
 @pytest.mark.parametrize("kind", ["new", "fork"])
 def test_apply_template_preserves_application_top_level_reporting(lineage, kind):
-    from tests.support.fork_context_test_support import record_session_turn
     source = resident(lineage, "Source")
-    if kind == "fork":
-        record_session_turn(resident_catalog.get_catalog().get(source))
     role = {"key": "child", "from": kind, "reporting": LOW, "settings": {"permission_preset": "ask"}}
+    payload = {"kind": "structure", "title": "Applied", "body": {"roles": [
+        {"key": "source", "from": "target"}, role]}}
     if kind == "fork":
         role["fork_of"] = "source"
-    template = templates.create({"kind": "structure", "title": "Applied", "body": {"roles": [
-        {"key": "source", "from": "target"}, role]}}, ACTOR)
+        before = graph(lineage)["nodes"]
+        with pytest.raises(TemplateError, match="未知角色来源"):
+            templates.create(payload, ACTOR)
+        assert graph(lineage)["nodes"] == before
+        return
+    template = templates.create(payload, ACTOR)
     before = {node["id"] for node in graph(lineage)["nodes"]}
     templates.apply(lineage, template["template_id"], {"kind": "selection", "resident_ids": [source]}, ACTOR,
         resident_settings={"child": {"reporting": HIGH}})
