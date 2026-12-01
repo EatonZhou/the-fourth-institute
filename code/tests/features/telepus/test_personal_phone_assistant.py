@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from tests.support.personal_assistant_test_support import personal, future_creation_store, charters  # noqa: F401
-from management_portal.society_service import personal_phone_assistant as phone; from management_portal.society_service.resident import record_domain as records, runtime_domain as resident_runtime_domain, protocol as resident_protocol, intake_domain as resident_intake_domain, conversation_stream as resident_conversation_stream; from management_portal.society_service.family import facade as family_facade, chat_preferences as prefs, role_intake as family_quota
+from management_portal.society_service import personal_phone_assistant as phone; from management_portal.society_service.resident import record_domain as records, runtime_domain as resident_runtime_domain, protocol as resident_protocol, intake_domain as resident_intake_domain, conversation_stream as resident_conversation_stream; from management_portal.society_service.family import routing_policy, facade as family_facade, chat_preferences as prefs, role_intake as family_quota
 REAL_DELIVER = resident_protocol.deliver_resident_input
 REAL_INTAKE = resident_intake_domain.deliver_resident_message_content
 
@@ -71,7 +71,7 @@ def test_mobile_ignores_web_solo_mute_but_keeps_quotes_and_answers(personal, mon
     assert family_facade.direct_member(facade, message) == rid
     prefs.validate_target(facade, message, rid)
     assert family_facade.direct_member(facade, {**message, 'origin': {}}) == ama['resident_id']
-    monkeypatch.setattr(family_facade, 'quoted_member', lambda *a: ama['resident_id'])
+    monkeypatch.setattr(routing_policy, 'quoted_member', lambda *a: ama['resident_id'])
     assert family_facade.direct_member(facade, message) == ama['resident_id']
     assert family_facade.direct_member(facade, {**message, 'content_parts': [
         {'type': 'async_question_answer', 'source_message_id': 'question', 'answers': []}]}) == ama['resident_id']

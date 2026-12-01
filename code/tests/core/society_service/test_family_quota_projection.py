@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import json
 import pytest
 
+from management_portal.society_service import facade_members
 from management_portal.society_service.family import quota_projection as projection
 from management_portal.society_service.resident import protocol as resident_protocol
 from tests.support.resident_execution_test_support import resident_record, input_delivery  # noqa: F401
@@ -40,8 +41,8 @@ def view(monkeypatch):
     def rosters(connection, ids):
         membership_batches.append(set(ids))
         return {rid: roster(rid) for rid in ids if roster(rid)}
-    monkeypatch.setattr(projection.family_facade.facade_members, 'read_many', rosters)
-    monkeypatch.setattr(projection.family_facade.facade_members, 'read', lambda connection, rid: roster(rid))
+    monkeypatch.setattr(facade_members, 'read_many', rosters)
+    monkeypatch.setattr(facade_members, 'read', lambda connection, rid: roster(rid))
     monkeypatch.setattr(projection.family_task_receipts, 'task_targets', lambda lineage, fid, mids: [task for task in tasks
                         if task['facade'] == fid and task['facts']['message_id'] in mids])
     monkeypatch.setattr(projection.resident_access, 'resident_visible_to_actor', lambda record, actor: record['resident_id'] not in hidden)

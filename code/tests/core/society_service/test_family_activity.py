@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from management_portal.society_service import facade_members
 from management_portal.society_service.family import activity as family_activity, facade as family_facade; from management_portal.society_service.resident import protocol as resident_protocol
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 from management_portal.society_service.resident import conversation_records as resident_conversation_records
@@ -57,10 +58,15 @@ def family(facade, monkeypatch):
             if family['facade'] == facade_id:
                 return family.get('members', [])
         return []
-    monkeypatch.setattr(family_facade.facade_members, 'read', relay_targets)
-    monkeypatch.setattr(family_facade.facade_members, 'read_many', lambda conn, ids: {
+    monkeypatch.setattr(facade_members, 'read', relay_targets)
+    monkeypatch.setattr(facade_members, 'read_many', lambda conn, ids: {
         item: relay_targets(conn, item) for item in ids if any(
             block['family']['facade'] == item for block in definition['function_blocks'])})
+    def participants(connection, ids):
+        return {block['id']: [*block['family'].get('members', []), block['family'].get('router'),
+                              block['family'].get('steward')] for block in definition['function_blocks']
+                if block['id'] in ids}
+    monkeypatch.setattr(family_activity.roster, 'activity_participants', participants)
     mock_family_rosters(monkeypatch, lambda: definition['function_blocks'])
     return facade, repo, instance, definition
 

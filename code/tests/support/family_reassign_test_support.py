@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from tests.support.family_test_support import set_role
+from management_portal.society_service.family import roster
 import pytest
 from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, domain as resident_domain, protocol as resident_protocol
 from tests.support.isa_test_support import run
@@ -36,7 +37,7 @@ def family(delivery_resident, monkeypatch):
     monkeypatch.setattr(family_facade, "family_steward_id", lambda record: steward)
     # Only the facade has relay targets; any other record with some would count as a facade, and an
     # info sent to the steward would then be forwarded to it again.
-    monkeypatch.setattr(family_facade, "relay_target_ids",
+    monkeypatch.setattr(roster, "relay_target_ids",
                         lambda record: sorted({*members, steward}) if record.get("resident_id") == facade else [])
     marks = {}
     monkeypatch.setattr(family_facade, "validate_relay", lambda business_ref, actor: marks.get(business_ref))

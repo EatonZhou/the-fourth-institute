@@ -12,6 +12,7 @@ from management_portal.society_service.family import chat_preferences as family_
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, input_queue_domain as resident_input_queue_domain
 from management_portal.society_service.resident.record_domain import find_resident
 from management_portal.society_service.state_store import get_lineage_data_store
+from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
 from tests.support.isa_test_support import ACTOR, ok
 from tests.support.family_tasks_test_support import charters, configured_family, future_creation_store, lineage  # noqa: F401
 
@@ -41,7 +42,6 @@ def test_dispatch_does_not_prefetch_summaries_and_keeps_retry_text(configured_fa
     from management_portal.society_service.resident_context.store import ResidentContextStore
     from management_portal.society_service.family import definition as family_definition; from management_portal.society_service.resident import intake_domain as resident_intake_domain, protocol as resident_protocol
     from tests.support.family_tasks_test_support import deliver_resident_message_content
-    from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
     from tests.support.family_tasks_test_support import _evaluate_task_effect
     monkeypatch.setattr(ResidentContextStore, "documents", lambda *a: pytest.fail("automatic summary prefetch"))
     _, block = configured_family
@@ -85,9 +85,8 @@ def test_member_reader_honors_scope_and_is_read_only(configured_family):
         assert family_chat_storage.read_snapshot(connection, family["facade"], args["message_id"]) is None
 
     # After admission the reader observes the request's frozen sender policy.
-    from management_portal.society_service.family import facade as family_facade
-    family_facade.routing_snapshot(find_resident(family["facade"]),
-        resident_conversation_stream.get_repository().message(family["facade"], args["message_id"]))
+    get_lineage_data_store().database.write(lambda connection: family_chat_storage.capture(
+        connection, family["facade"], ACTOR, args["message_id"]))
     family_chat_preferences.change(family["facade"], ACTOR, b, "mute", False)
     frozen = ok("GetRelayContext", args, actor=family["router"])
     assert [m["resident_id"] for m in frozen["members"]] == [a, family["steward"]]

@@ -3,6 +3,7 @@
 :aspects: functional, performance
 :design: decision_71aa039e3211, decision_15f7df737ed5
 """
+from management_portal.society_service import facade_members
 from management_portal.society_service import business_fact_views
 """State refresh reuses checked records and scans Chat user facts once."""
 from contextlib import contextmanager
@@ -14,7 +15,7 @@ import pytest
 
 from management_portal.execution.agent_data import data_chat as agent_data_chat, data_chat_activity as agent_data_chat_activity, data_chat_writes as agent_data_chat_writes
 from management_portal.execution.agent_data.data_store import AgentDataStore, finish_conversation_summary
-from management_portal.society_service.family import activity as family_activity, facade as family_facade; from management_portal.society_service.resident import access as resident_access, catalog as resident_catalog, conversation_stream as resident_conversation_stream, protocol as resident_protocol
+from management_portal.society_service.family import activity as family_activity, roster as family_facade; from management_portal.society_service.resident import access as resident_access, catalog as resident_catalog, conversation_stream as resident_conversation_stream, protocol as resident_protocol
 from tests.support.database_test_support import guard_queries
 
 
@@ -359,10 +360,9 @@ def test_nested_activity_batches_facade_checks_and_counts_shared_worker_once(mon
                             resident_identity_records=lambda ids: [records[rid] for rid in ids])
     monkeypatch.setattr(family_activity, 'get_lineage_data_store', lambda: store)
     monkeypatch.setattr(family_facade, 'get_lineage_data_store', lambda: store)
-    monkeypatch.setattr(family_facade.facade_members, 'read_many', rosters)
-    monkeypatch.setattr(family_facade.facade_members, 'read', lambda *_: pytest.fail('per-member query'))
-    monkeypatch.setattr(family_activity.family_storage, 'roles_of', lambda conn, fid: {
-        'member': members[fid], 'router': [], 'steward': []})
+    monkeypatch.setattr(facade_members, 'read_many', rosters)
+    monkeypatch.setattr(facade_members, 'read', lambda *_: pytest.fail('per-member query'))
+    monkeypatch.setattr(family_facade, 'activity_participants', lambda conn, ids: {fid: members[fid] for fid in ids})
     states = {root: {'state': {'work_state': 'idle'}}, inner: {'state': {'work_state': 'queued'}},
               worker: {'state': {'work_state': 'running'}}}
     monkeypatch.setattr(resident_conversation_stream, 'get_repository', lambda: SimpleNamespace(

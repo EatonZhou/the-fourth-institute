@@ -2,8 +2,7 @@
 
 The caller owns preferences; the message author owns the immutable routing
 snapshot. Neither changes Family membership, intake or another viewer's chat.
-``family_chat_storage`` holds both; ``family_facade.routing_snapshot`` freezes
-a request's snapshot.
+Admission captures the policy in the same transaction as the facade input.
 """
 from management_common.actor_identity import canonical_actor_id
 
@@ -90,11 +89,11 @@ def allowed(facade, policy):
 def validate_target(facade, message, member_id):
     from management_common.async_questions import answered_set
     from management_common.resident_handoff_cards import selected_card
-    from . import facade as family_facade
+    from . import routing_policy
     if resident_domain_port.is_personal_mobile_message(facade, message):
         return  # Web preferences do not constrain mobile delivery; roster/quota still apply.
-    policy = family_facade.routing_snapshot(facade, message)
-    quoted = family_facade.quoted_member(facade, message)
+    policy = routing_policy.routing_snapshot(facade, message)
+    quoted = routing_policy.quoted_member(facade, message)
     if (answered_set(message) or selected_card(message)) and quoted == member_id:
         return
     solo = policy['solo_member_id']

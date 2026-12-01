@@ -140,7 +140,19 @@ def speaks_for(facade_id: str, member_id: str) -> bool:
     )
 
 
-def _member_view(resident_id: str) -> dict[str, str]:
+def member_view(resident_id: str) -> dict[str, str]:
 
     record = resident_record_domain.find_resident_for_admission(resident_id) or {}
     return {"title": str(record.get("title") or "")}
+
+
+def activity_participants(connection, family_ids):
+    """Read business members and operating roles of several Families together."""
+    participants = {fid: [] for fid in family_ids}
+    for row in connection.execute("""
+        SELECT family_id, resident_id FROM family_residents
+        WHERE family_id = ANY(%s) AND role IN ('member', 'router', 'steward')
+        ORDER BY family_id, resident_id
+    """, (list(family_ids),)):
+        participants[row['family_id']].append(row['resident_id'])
+    return participants

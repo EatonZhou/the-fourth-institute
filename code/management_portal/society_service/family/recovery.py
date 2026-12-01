@@ -12,7 +12,9 @@ from management_common.actor_identity import same_actor
 from management_common.principal.principal_core import message_quote
 
 from .message_facts import message_time
-from . import facade as family_facade; from ..resident import conversation_stream as resident_conversation_stream, lineage as resident_lineage
+from . import relay_ledger, relay_marks, reply_lookup, roster
+from .message_facts import INFO_MARKS
+from ..resident import conversation_stream as resident_conversation_stream, lineage as resident_lineage
 from ..state_store import get_lineage_data_store
 
 
@@ -64,8 +66,8 @@ def _request_statuses(facade, message_ids, *, status_only=False):
 
     facade_id = facade["resident_id"]
     repository = resident_conversation_stream.get_repository()
-    links = family_facade.relay_links(facade, message_ids)
-    batch = family_facade._RelayBatch(links, via=(facade_id,))
+    links = relay_ledger.relay_links(facade, message_ids)
+    batch = relay_ledger.RelayBatch(links, via=(facade_id,))
     targets = {mid: batch.holders.get(mid, ([], (facade_id, mid))) for mid in message_ids}
     read_states = repository.input_statuses_by_id if status_only else repository.input_states_by_id
     states = read_states([pair for _, pair in targets.values()])
@@ -120,7 +122,7 @@ def _select(facade, message):
         quoted = str((entries.get(quoted) or {}).get("request_message_id") or quoted)
         found = repository.message(facade_id, quoted)
         if not found:
-            reply = family_facade.relayed_reply(facade, quoted)
+            reply = reply_lookup.relayed_reply(facade, quoted)
             quoted = str((reply or {}).get("request_message_id") or "")
             found = repository.message(facade_id, quoted) if quoted else None
         if found and found.get("role") == "user" and not records(facade, [quoted]) and can_recover(facade, found, message["author_id"]):
@@ -150,7 +152,7 @@ def _select(facade, message):
         if mid in seen or mid in entries:
             continue
         seen.add(mid)
-        if any(item.get(key) for key in family_facade.INFO_MARKS):
+        if any(item.get(key) for key in INFO_MARKS):
             continue
         selected[mid] = (item, historical)
     statuses = _request_statuses(facade, list(selected), status_only=True)
@@ -311,7 +313,7 @@ def route_task_failed(resident_id: str, message_id: str) -> None:
         return
     original = repository.message(resident_id, message_id) or {}
     ref = repository.message_business_ref(resident_id, message_id)
-    source = family_facade.parse_relay_mark(ref.removeprefix("family-route/")) if ref.startswith("family-route/") else None
+    source = relay_marks.parse_relay_mark(ref.removeprefix("family-route/")) if ref.startswith("family-route/") else None
     family = router.get("family") or {}
     if not source or family.get("role") != "router" or original.get("author_id") != source[0]:
         return
@@ -338,11 +340,11 @@ def routing_failed(event, error: str, *, node_id: str = ""):
     facade_id, request_id = str(payload.get("resident_id") or ""), str(payload.get("message_id") or "")
     ref = str(payload.get("input_business_ref") or "")
     if ref.startswith("family-route/"):
-        parsed = family_facade.parse_relay_mark(ref.removeprefix("family-route/"))
+        parsed = relay_marks.parse_relay_mark(ref.removeprefix("family-route/"))
         if parsed:
             facade_id, request_id = parsed
     facade = resident_record_domain.find_resident(facade_id) if facade_id else None
-    if not family_facade.is_facade(facade) or not request_id or request_id in family_facade.relay_links(facade, [request_id]):
+    if not roster.is_facade(facade) or not request_id or request_id in relay_ledger.relay_links(facade, [request_id]):
         return
     if node_id:
         from . import storage as family_storage
@@ -358,7 +360,7 @@ def routing_failed(event, error: str, *, node_id: str = ""):
         if related and max(_instant(item.get("requested_at")) for _, item in related) > _instant(event.get("occurred_at")):
             return  # An earlier attempt cannot fail a newer retry.
         repository = resident_conversation_stream.get_repository()
-        if request_id in family_facade.relay_links(facade, [request_id]) or _state(repository, facade_id, request_id)["state"] != "queued":
+        if request_id in relay_ledger.relay_links(facade, [request_id]) or _state(repository, facade_id, request_id)["state"] != "queued":
             return
         if _instant(repository.routing_retry_at(facade_id, request_id)) > _instant(event.get("occurred_at")):
             return
@@ -378,7 +380,7 @@ def view(facade, entry):
         result["status"] = current["state"]
     if "via" in result:
         result["via"] = [
-            {"resident_id": resident_id, **family_facade._member_view(resident_id)}
+            {"resident_id": resident_id, **roster.member_view(resident_id)}
             for resident_id in result["via"]
         ]
     return result

@@ -2,9 +2,11 @@
 
 :module: platform.core
 """
+from management_portal.society_service.family.relay_ledger import RelayBatch
 from tests.support.family_test_support import set_test_members
 import pytest
 
+from management_portal.society_service import facade_members
 from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, record_domain as resident_record_domain
 from management_portal.society_service.resident.input_queue_domain import build_message
 from management_portal.society_service.state_store import get_lineage_data_store
@@ -196,19 +198,19 @@ def test_legacy_lookup_limits_holders_to_selected_reply_inputs(facade, monkeypat
         with store.family_relays.transaction(facade['lineage_id'], MEMBER) as ledger:
             ledger['links'] = {inner['message_id']: {'resident_id': worker, 'message_id': request['message_id']}}
     holders = []
-    original = family_facade._RelayBatch.holder
+    original = RelayBatch.holder
     def holder(self, rid, mid):
         holders.append((rid, mid))
         return original(self, rid, mid)
-    monkeypatch.setattr(family_facade._RelayBatch, 'holder', holder)
+    monkeypatch.setattr(RelayBatch, 'holder', holder)
     roster_reads = []
-    read_many = family_facade.facade_members.read_many
+    read_many = facade_members.read_many
 
     def count_rosters(connection, ids):
         roster_reads.append(tuple(ids))
         return read_many(connection, ids)
 
-    monkeypatch.setattr(family_facade.facade_members, "read_many", count_rosters)
+    monkeypatch.setattr(facade_members, "read_many", count_rosters)
     found = family_facade.relayed_reply(facade, reply['message_id'])
     assert found['request_message_id'] == 'original'
     assert found['worker_id'] == worker

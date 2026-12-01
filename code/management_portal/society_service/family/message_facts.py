@@ -15,3 +15,6 @@ def message_time(value):
     except ValueError:
         return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+INFO_MARKS = ("held_info", "released_with", "held_info_steward")

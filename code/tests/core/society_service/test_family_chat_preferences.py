@@ -12,7 +12,7 @@ from tests.support.runtime_configuration_support import configure_runtime, confi
 from management_common.runtime_configuration import configuration
 from pathlib import Path
 import pytest
-from management_portal.society_service.family import facade as family_facade
+from management_portal.society_service.family import facade as family_facade, routing_policy
 from tests.support.isa_test_support import ACTOR
 
 
@@ -40,7 +40,9 @@ def test_admission_snapshot_survives_later_toggle(family_chat):
     from management_portal.society_service.family import chat_preferences as p
     f, m = family_chat
     msg = {'message_id': 'msg_chat_1', 'author_id': ACTOR}
-    family_facade.routing_snapshot(f, msg)
+    from management_portal.society_service.family import chat_storage
+    from management_portal.society_service.state_store import get_lineage_data_store
+    get_lineage_data_store().database.write(lambda conn: chat_storage.capture(conn, f["resident_id"], ACTOR, msg["message_id"]))
     p.change(f['resident_id'], ACTOR, m, 'mute', True)
     assert p.allowed(f, family_facade.routing_snapshot(f, msg)) == [m]
     assert p.allowed(f, family_facade.routing_snapshot(f, {**msg, 'message_id': 'msg_chat_2'})) == []
@@ -99,7 +101,7 @@ def test_mute_hides_entire_round_and_nested_replies(family_chat):
 def test_direct_route_and_relay_validation_respect_solo_and_mute(family_chat, monkeypatch):
     from management_portal.society_service.family import chat_preferences as p
     f, m = family_chat
-    monkeypatch.setattr(family_facade, 'quoted_member', lambda *a: '')
+    monkeypatch.setattr(routing_policy, 'quoted_member', lambda *a: '')
     p.change(f['resident_id'], ACTOR, m, 'solo', True)
     msg = {'message_id': 'msg_direct', 'author_id': ACTOR}
     assert family_facade.direct_member(f, msg) == m
@@ -149,13 +151,13 @@ def test_mute_allows_explicit_quote_but_blocks_automatic_continuation(family_cha
     from management_portal.society_service.family import chat_preferences as p
     f, m = family_chat
     p.change(f['resident_id'], ACTOR, m, 'mute', True)
-    monkeypatch.setattr(family_facade, 'quoted_member', lambda *_: '')
-    monkeypatch.setattr(family_facade, 'continued_member', lambda *_: m)
+    monkeypatch.setattr(routing_policy, 'quoted_member', lambda *_: '')
+    monkeypatch.setattr(routing_policy, 'continued_member', lambda *_: m)
     msg = {'message_id':'msg_auto', 'author_id':ACTOR}
     assert family_facade.direct_member(f, msg) == ''
     with pytest.raises(ValueError, match='Mute'):
         p.validate_target(f, msg, m)
-    monkeypatch.setattr(family_facade, 'quoted_member', lambda *_: m)
+    monkeypatch.setattr(routing_policy, 'quoted_member', lambda *_: m)
     explicit = {**msg, 'message_id':'msg_explicit'}
     assert family_facade.direct_member(f, explicit) == m
     p.validate_target(f, explicit, m)
@@ -167,7 +169,7 @@ def test_question_answer_keeps_original_owner_despite_solo(family_chat, monkeypa
     f, m = family_chat
     p.change(f['resident_id'], ACTOR, m, 'solo', True)
     original = 'resident_original_question_owner'
-    monkeypatch.setattr(family_facade, 'quoted_member', lambda *a: original)
+    monkeypatch.setattr(routing_policy, 'quoted_member', lambda *a: original)
     message = {'message_id':'msg_answer', 'author_id':ACTOR,
                'content_parts':[{'type':ANSWER_PART, 'source_message_id':'msg_questions'}]}
     assert family_facade.direct_member(f, message) == original

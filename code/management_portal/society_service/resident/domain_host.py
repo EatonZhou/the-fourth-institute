@@ -6,6 +6,9 @@ from typing import Any
 from ..family import direct_delivery as family_direct_delivery, quality_reviewers as family_quality_reviewers, role_intake; from . import directory_domain as resident_directory_domain, execution_domain as resident_execution_domain, fork_domain as resident_fork_domain, intake_domain as resident_intake_domain, lifecycle_domain as resident_lifecycle_domain, lifecycle_steps_domain as resident_lifecycle_steps_domain, lineage as resident_lineage, management_domain as resident_management_domain, media_domain as resident_media_domain, record_domain as resident_record_domain, registration_domain as resident_registration_domain, restart_domain as resident_restart_domain, workspace_domain as resident_workspace_domain
 
 
+from . import protocol as resident_protocol
+
+
 class ResidentDomainHost:
     """Application adapter for capabilities owned by the Resident domain."""
 
@@ -53,6 +56,7 @@ class ResidentDomainHost:
     _delegates = {
         name: module
         for module, names in (
+            (resident_protocol, ("cancel_resident_input", "_stored_resident_input_state")),
             (role_intake, (
                 "reserve_candidate",
                 "auto_migration_enabled", "auto_migration_priority",

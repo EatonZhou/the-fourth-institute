@@ -365,16 +365,21 @@ class ConversationMessages:
         return members
 
     def tool_status_messages(self, messages: list[dict[str, Any]], *, resident_id: str) -> list[dict[str, Any]]:
-        parts = [part for message in messages if message.get("role") == "agent"
+        self.project_tool_statuses((resident_id, message) for message in messages)
+        return messages
+
+    def project_tool_statuses(self, replies):
+        """Resolve interactive tools in one read, checking each reply's original author."""
+        parts = [(rid, part) for rid, message in replies if message.get("role") == "agent"
                  for part in message.get("content_parts") or [] if part.get("type") == "tool_call"
                  and part.get("tool_name") in {"request_user_input", "request_approval", "mcp_elicitation"}]
         if parts:
             segments, executions = self.agent_data.interactive_tool_facts(
-                [part.get(key) for part in parts for key in ("segment_id","result_segment_id")],
-                {part["execution_id"] for part in parts if part.get("execution_id")},
+                [part.get(key) for _, part in parts for key in ("segment_id","result_segment_id")],
+                {part["execution_id"] for _, part in parts if part.get("execution_id")},
             )
-            for part in parts:
-                source = segments[str(part.get("segment_id") or "")]
+            for resident_id, part in parts:
+                source = segments.get(str(part.get("segment_id") or "")) or {}
                 if source.get("created_by_agent_id") != resident_id:
                     part["status"] = "expired"
                     continue
@@ -387,7 +392,6 @@ class ConversationMessages:
                     turn_id = str(execution.get("provider_turn_id") or "")
                     if execution.get("status") in TERMINAL_STATUSES or (turn_id and turn_id != part.get("turn_id")):
                         part["status"] = "expired"
-        return messages
 
     def message(self, resident_id: object, message_id: object) -> dict[str, Any] | None:
         stored = self.stored_message(resident_id, message_id)

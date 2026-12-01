@@ -10,6 +10,8 @@ from tests.support.resident_execution_test_support import resident_record  # noq
 from tests.support.family_facade_test_support import MEMBER, _register_test_member, _upload, facade
 from pathlib import Path
 
+from management_portal.society_service.resident import mailbox as resident_mailbox
+from management_portal.society_service.family import chat_projection, relay_ledger, steward_notifications
 import pytest
 
 from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.resident import access as resident_access, conversation_stream as resident_conversation_stream, execution_work as resident_execution_work, intake_domain as resident_intake_domain, record_domain as resident_record_domain
@@ -104,7 +106,7 @@ def test_facade_preserves_request_blocks_without_confirmed_append(facade, monkey
     outside = "msg_0000000000000020"
     original = {identity: f"msg_{i:016x}" for i, identity in enumerate([head, injected, injected_again, queued], 101)}
     links = {original[identity]: {"resident_id": MEMBER, "message_id": identity} for identity in original}
-    monkeypatch.setattr(family_facade, "relay_links", lambda _, ids=None: links)
+    monkeypatch.setattr(relay_ledger, "relay_links", lambda _, ids=None: links)
 
     def message(identity, role="user"):
         return {"message_id": identity, "role": role, "author_id": "CASE-A" if role == "user" else MEMBER,
@@ -275,7 +277,7 @@ def test_a_facade_info_goes_to_the_steward_and_shows_with_the_next_request(facad
 
     steward = "resident_cccccccccccc"
     forwarded = []
-    monkeypatch.setattr(family_facade, "family_steward_id", lambda record: steward)
+    monkeypatch.setattr(steward_notifications, "family_steward_id", lambda record: steward)
     monkeypatch.setattr(
         resident_intake_domain, "deliver_resident_message_content",
         lambda resident_id, actor, content, **options: forwarded.append((resident_id, actor, content, options)) or {},
@@ -911,8 +913,8 @@ def test_a_nested_family_follows_the_relay_chain_to_the_member_doing_the_work(mo
         def message_positions(self, requests):
             return {}
 
-        def tool_status_messages(self, messages, *, resident_id):
-            return messages
+        def project_tool_statuses(self, replies):
+            pass
 
         def message_business_ref(self, resident_id, message_id):
             return refs.get((resident_id, message_id), "")
@@ -925,14 +927,14 @@ def test_a_nested_family_follows_the_relay_chain_to_the_member_doing_the_work(mo
             }}
 
     monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: Repository())
-    monkeypatch.setattr(family_facade.resident_mailbox, "_groups_of", lambda *_: {})
+    monkeypatch.setattr(resident_mailbox, "_groups_of", lambda *_: {})
     monkeypatch.setattr(resident_record_domain, "find_resident",
                         lambda resident_id: {"resident_id": resident_id, "title": titles.get(resident_id, "")})
     monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", resident_record_domain.find_resident)
-    monkeypatch.setattr(family_facade, "is_facade", lambda record: (record or {}).get("resident_id") in links)
-    monkeypatch.setattr(family_facade, "relay_links", lambda record, ids=None: links.get(record["resident_id"], {}))
-    _mock_batch_facts(monkeypatch, family_facade.relay_links)
-    monkeypatch.setattr(family_facade, "facade_configuration", lambda record: {"family_id": "fbi_outer"})
+    monkeypatch.setattr(relay_ledger, "is_facade", lambda record: (record or {}).get("resident_id") in links)
+    monkeypatch.setattr(relay_ledger, "relay_links", lambda record, ids=None: links.get(record["resident_id"], {}))
+    _mock_batch_facts(monkeypatch, relay_ledger.relay_links)
+    monkeypatch.setattr(chat_projection, "facade_configuration", lambda record: {"family_id": "fbi_outer"})
 
     assert family_facade.relay_sources_of(MEMBER, "msg_00000000000000c1") == [(inner, "msg_00000000000000b1"), (outer, "msg_00000000000000a1")]
     assert family_facade.relay_holder(inner, "msg_00000000000000b1") == ([inner], (MEMBER, "msg_00000000000000c1"))
@@ -994,12 +996,12 @@ def test_facade_batches_only_the_page_and_reuses_nested_member_lookups(monkeypat
 
     monkeypatch.setattr(resident_record_domain, "find_resident", record)
     monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", record)
-    monkeypatch.setattr(family_facade, "is_facade", lambda record: record.get("resident_id") in links)
-    monkeypatch.setattr(family_facade, "relay_links", relays)
+    monkeypatch.setattr(relay_ledger, "is_facade", lambda record: record.get("resident_id") in links)
+    monkeypatch.setattr(relay_ledger, "relay_links", relays)
     _mock_batch_facts(monkeypatch, relays)
     monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: SimpleNamespace(
         reply_blocks=replies, message_positions=lambda requests: {}))
-    monkeypatch.setattr(family_facade.resident_mailbox, "_groups_of", lambda *_: {})
+    monkeypatch.setattr(resident_mailbox, "_groups_of", lambda *_: {})
     messages = [{"message_id": f"outer_{i}", "role": "user"} for i in range(90, 100)]
     shown = family_facade.project_messages({"resident_id": outer, "lineage_id": "lineage_000000000001"}, messages)
     assert rounds == [[(MEMBER, f"input_{i}") for i in range(90, 100)]]
@@ -1038,9 +1040,9 @@ def test_facade_outcomes_read_each_resident_on_the_relay_path_once(monkeypatch):
 
     monkeypatch.setattr(resident_record_domain, "find_resident", record)
     monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", record)
-    monkeypatch.setattr(family_facade, "is_facade", lambda record: record.get("resident_id") in links)
-    monkeypatch.setattr(family_facade, "relay_links", lambda record, ids=None: links.get(record["resident_id"], {}))
-    _mock_batch_facts(monkeypatch, family_facade.relay_links)
+    monkeypatch.setattr(relay_ledger, "is_facade", lambda record: record.get("resident_id") in links)
+    monkeypatch.setattr(relay_ledger, "relay_links", lambda record, ids=None: links.get(record["resident_id"], {}))
+    _mock_batch_facts(monkeypatch, relay_ledger.relay_links)
     monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: SimpleNamespace(
         latest_notifiable_input_states_for_messages=latest))
     outcomes = family_facade.relayed_outcomes({outer: [f"outer_{i}" for i in range(20)]})
@@ -1093,8 +1095,8 @@ def test_the_facade_conversation_reads_like_a_resident_answering_its_requests(mo
         def message_positions(self, requests):
             return {}
 
-        def tool_status_messages(self, messages, *, resident_id):
-            return messages
+        def project_tool_statuses(self, replies):
+            pass
 
         def message_business_ref(self, resident_id, message_id):
             return ""
@@ -1134,23 +1136,23 @@ def test_the_facade_conversation_reads_like_a_resident_answering_its_requests(mo
                               + [{"message_id": mid} for mid in queued]}}
 
     monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: Repository())
-    monkeypatch.setattr(family_facade.resident_mailbox, "_groups_of", lambda *_: {})
+    monkeypatch.setattr(resident_mailbox, "_groups_of", lambda *_: {})
     monkeypatch.setattr(resident_record_domain, "find_resident", lambda resident_id: {
         "resident_id": resident_id, "title": {first: "权限内核", second: "admin 页面"}.get(resident_id, "门面"),
         "lineage_id": "lineage_000000000001",
     })
     monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", resident_record_domain.find_resident)
-    monkeypatch.setattr(family_facade, "is_facade", lambda record: (record or {}).get("resident_id") == facade_id)
-    monkeypatch.setattr(family_facade, "relay_links", lambda record, ids=None: links if record.get("resident_id") == facade_id else {})
-    _mock_batch_facts(monkeypatch, family_facade.relay_links)
-    monkeypatch.setattr(family_facade, "facade_configuration", lambda record: {"family_id": "fbi_family0001"})
+    monkeypatch.setattr(relay_ledger, "is_facade", lambda record: (record or {}).get("resident_id") == facade_id)
+    monkeypatch.setattr(relay_ledger, "relay_links", lambda record, ids=None: links if record.get("resident_id") == facade_id else {})
+    _mock_batch_facts(monkeypatch, relay_ledger.relay_links)
+    monkeypatch.setattr(chat_projection, "facade_configuration", lambda record: {"family_id": "fbi_family0001"})
     monkeypatch.setattr(family_facade, "family_members", lambda _: [first, second])
     # This fixture isolates reply grouping; real role health is covered through
     # the conversation API in test_resident_quota_gate.
-    monkeypatch.setattr(family_facade, "chat_presentation", lambda _: {})
+    monkeypatch.setattr(chat_projection, "chat_presentation", lambda _: {})
     # The synthetic facade has no persisted routing policy; its queued request
     # is deliberately waiting for Router, outside this projection-only fixture.
-    monkeypatch.setattr(family_facade, "direct_member", lambda *_, **kwargs: "")
+    monkeypatch.setattr(chat_projection, "direct_member", lambda *_, **kwargs: "")
 
     def request(message_id, at, text):
         return {"message_id": message_id, "role": "user", "created_at": at, "author_id": "CASE-A",
@@ -1509,8 +1511,9 @@ def test_withdrawing_or_stopping_a_relayed_request_reaches_the_member_doing_the_
     monkeypatch.setattr('management_portal.society_service.resident.record_domain.find_resident',
                         lambda resident_id: {"resident_id": resident_id, "lineage_id": "lineage_000000000001"})
     monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", resident_record_domain.find_resident)
-    monkeypatch.setattr(family_facade, "is_facade", lambda record: (record or {}).get("resident_id") in links)
-    monkeypatch.setattr(family_facade, "relay_links", lambda record, ids=None: links.get(record["resident_id"], {}))
+    monkeypatch.setattr(relay_ledger, "is_facade", lambda record: (record or {}).get("resident_id") in links)
+    monkeypatch.setattr(relay_ledger, "relay_links", lambda record, ids=None: links.get(record["resident_id"], {}))
+    monkeypatch.setattr(family_facade, "is_facade", relay_ledger.is_facade)
     monkeypatch.setattr(execution, "lineage_of_resident", lambda _: "lineage_000000000001")
     monkeypatch.setattr(execution, "lineage_resident_controls", lambda: SimpleNamespace(
         cancel_lineage_resident_execution=cancel,

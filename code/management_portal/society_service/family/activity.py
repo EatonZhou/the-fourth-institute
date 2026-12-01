@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from . import facade as family_facade, storage as family_storage; from ..resident import conversation_stream as resident_conversation_stream, lineage as resident_lineage
+from . import roster, storage as family_storage
+from .relay_reference import MAX_RELAY_HOPS
+from ..resident import conversation_stream as resident_conversation_stream, lineage as resident_lineage
 from ..state_store import get_lineage_data_store
 from ..resident import conversation_records as resident_conversation_records
 
@@ -15,7 +17,7 @@ class _FamilyRead:
         self.store = get_lineage_data_store()
         self.records: dict[str, dict[str, Any]] = dict(records or {})
         self.rosters: dict[str, list[str]] = {}
-        self.facades = family_facade.facade_ids(self.records)
+        self.facades = roster.facade_ids(self.records)
         self.load_records(resident_ids)
 
     def load_records(self, resident_ids: list[str]) -> None:
@@ -25,36 +27,35 @@ class _FamilyRead:
         if missing:
             found = {resident_lineage.resident_id(record): record
                      for record in self.store.resident_identity_records(missing)}
-            self.facades.update(family_facade.facade_ids(found))
+            self.facades.update(roster.facade_ids(found))
             self.records.update(dict.fromkeys(missing, {}))
             self.records.update(found)
 
-    def members(self, record: Mapping[str, Any]) -> list[str]:
-        family_id = family_facade.facade_configuration(record).get("family_id")
-        if not family_id:
-            return []
-        if family_id not in self.rosters:
-            with self.store.database.read() as connection:
-                roles = family_storage.roles_of(connection, family_id)
-            self.rosters[family_id] = [*roles["member"], *roles["router"], *roles["steward"]]
-        return self.rosters[family_id]
+    def load_trees(self, roots):
+        pending = set(roots)
+        visited = set()
+        while pending:
+            self.load_records(list(pending))
+            families = {roster.facade_configuration(self.records[rid]).get("family_id")
+                        for rid in pending & self.facades if not self.records[rid].get("deleted_at")}
+            missing = families - self.rosters.keys() - {None}
+            if missing:
+                with self.store.database.read() as connection:
+                    self.rosters.update(roster.activity_participants(connection, missing))
+            visited.update(pending)
+            pending = {rid for fid in missing for rid in self.rosters[fid]} - visited
 
     def tree(self, facade_id: str) -> set[str]:
-        found: set[str] = set()
+        found = set()
         pending = [facade_id]
         while pending:
-            self.load_records(pending)
-            next_ids = []
-            for resident_id in pending:
-                if resident_id in found:
-                    continue
-                record = self.records[resident_id]
-                if not record or record.get("deleted_at"):
-                    continue
-                found.add(resident_id)
-                if resident_id in self.facades:
-                    next_ids.extend(self.members(record))
-            pending = list(set(next_ids) - found)
+            rid = pending.pop()
+            record = self.records[rid]
+            if rid in found or not record or record.get("deleted_at"):
+                continue
+            found.add(rid)
+            if rid in self.facades:
+                pending.extend(self.rosters.get(roster.facade_configuration(record).get("family_id"), ()))
         return found
 
 
@@ -70,6 +71,7 @@ def project_states(
     """
     result = dict(snapshots)
     view = _FamilyRead(list(snapshots), records=resident_records)
+    view.load_trees(snapshots.keys() & view.facades)
     trees = {resident_id: view.tree(resident_id) for resident_id in snapshots
              if resident_id in view.facades}
     if not trees:
@@ -101,5 +103,5 @@ def projection_targets(event: Mapping[str, Any]) -> list[str]:
         return []
     with get_lineage_data_store().database.read() as connection:
         return sorted({item["facade_id"] for item in family_storage.families_around(
-            connection, resident_id, max_hops=family_facade.MAX_RELAY_HOPS,
+            connection, resident_id, max_hops=MAX_RELAY_HOPS,
         ) if item["facade_id"] != resident_id})
