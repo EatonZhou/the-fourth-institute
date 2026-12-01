@@ -8,24 +8,35 @@ from management_portal.society_service.family import facade as family_facade, ta
 from management_portal.society_service.templates import role_recipes
 
 
-def test_steward_defaults_have_separate_info_forward_contract():
-    duties={row['key']:row for row in role_recipes.definition('steward')['duties']}
+def test_steward_defaults_have_separate_info_forward_contract(lineage):
+    duties={row['key']:row for row in role_recipes.duties(role_recipes.definition('steward'))}
     assert set(duties)=={'queue','summary','review','organization','info_forward','recruit','route_review','recovery','quota'}
     assert duties['info_forward']['title']=='门面收到告知时，判断它与哪些成员有关，只向这些成员定向转告'
     assert '名册' in duties['organization']['guide']
     assert '背景' not in duties['organization']['title']
 
 
-def test_customized_steward_source_adds_info_without_replacing_organization_text():
+def test_customized_steward_source_adds_info_without_replacing_organization_text(lineage):
     from copy import deepcopy
-    current=role_recipes.definition('steward');old=deepcopy(current)
-    old['duties']=[d for d in old['duties'] if d['key']!='info_forward']
-    org=next(d for d in old['duties'] if d['key']=='organization')
-    org.update(title='我的初始化职责',guide='自定义组织指南',prompt='自定义组织提示 ${facts}')
-    upgraded=role_recipes.add_info_forward(old,current)
-    assert next(d for d in upgraded['duties'] if d['key']=='organization')==org
-    assert next(d for d in upgraded['duties'] if d['key']=='info_forward')==next(d for d in current['duties'] if d['key']=='info_forward')
-    assert role_recipes.add_info_forward(upgraded,current)==upgraded
+    from management_portal.society_service.templates.persistence import get_persisted
+
+    body = role_recipes.definition('steward')
+    duties = {row['key']: row for row in role_recipes.duties(body)}
+    organization = duties['organization']['template_id']
+    info = duties['info_forward']['template_id']
+    customized = deepcopy(get_persisted(organization))
+    customized['body']['duty']['description'] = '我的初始化职责'
+    customized['body']['duty']['memory']['prompt'] = '自定义组织指南'
+    body['duty_snapshots'] = {organization: customized}
+    body['duties'].remove(info)
+    before = role_recipes.duties(body)
+    body['duties'].append(info)
+    after = role_recipes.duties(body)
+    assert after[:-1] == before
+    assert after[-1] == duties['info_forward']
+    organization_duty = next(d for d in after if d['key'] == 'organization')
+    assert organization_duty['title'] == '我的初始化职责'
+    assert organization_duty['guide'] == '自定义组织指南'
 
 
 @pytest.mark.parametrize('trigger',[None,'unknown','route'])
@@ -56,15 +67,16 @@ def test_family_organization_projection_has_its_own_duties_without_changing_exec
     from management_portal.society_service.family import roles as family_roles
     source=next(t for t in ok('ListTemplates')['templates'] if t.get('builtin_key')=='family')
     body,parent,roles=family_graph.generate(source['body'],resolve_roles=True)
-    scopes=[parent,*family_roles.role_blocks(body,parent)]
+    scopes=[parent,*family_roles.organization_duties(body,parent),*family_roles.role_blocks(body,parent)]
     for role in family_roles.role_blocks(body,parent):scopes.extend(family_roles.duties(body,role))
     before=deepcopy(body)
     projection=family_graph.project_body(body,parent,roles,scopes,source=source)
     assert body==before
     meta=projection['body']['presentation']
     assert {d['key'] for d in meta['organization']['duties']}=={'summary_registration','role_intake_assurance'}
-    assert meta['owners']['summary_check']=='binding_platform'
-    assert any(i['source']=='summary_check' and '归纳' in i['label'] for i in meta['interactions'])
+    summary = next(d for d in meta['organization']['duties'] if d['key']=='summary_registration')
+    assert summary['members']
+    assert all(meta['owners'][key]=='facade_resident' for key in summary['members'])
     assert all(d['trigger'] for r in meta['residents'].values() for d in r['duties'])
     steward=next(t for t in ok('ListTemplates')['templates'] if t.get('builtin_key')=='family_role_steward')
     assert len(steward['body']['duties'])==9

@@ -34,8 +34,7 @@ from tests.support.effect_script_support import effect_config, lower_effect_call
 QUIET = {"script": "ListComponentTypes", "endpoints": []}
 HANDOFF = {"script": "CreateWorkspaceHandoff", "endpoints": ["source", "target"]}
 WORK_D = "resident_dddddddddddd"
-REDUCER = "reducer_eeeeeeeeeeee"
-REDUCER_EXECUTOR = "resident_eeeeeeeeeeee"
+PROCESSOR = "resident_eeeeeeeeeeee"
 
 
 def _event_payload_without_path_id(event: dict) -> dict:
@@ -54,36 +53,6 @@ def _packet_reply(prompt: str) -> str:
         )
         + "</packet>"
     )
-
-
-def _reducer_reply(prompt: str) -> str:
-    return _packet_reply(prompt).replace("packet>", "reducer-result>")
-
-
-def _reducer_executor() -> dict:
-    return {
-        **_worker(REDUCER_EXECUTOR, "Reducer executor"),
-        "operator_executor": {
-            "component_id": REDUCER,
-            "kind": "reducer",
-        },
-    }
-
-
-def _reducer_component() -> dict:
-    return {
-        "id": REDUCER,
-        "kind": "reducer",
-        "title": "Reducer",
-        "config": {
-            "operator_implementation": "resident",
-            "resident_executor_id": REDUCER_EXECUTOR,
-            "prompt": "Reduce.",
-            "reduce_strategy": "join",
-            "reduce_separator": "\n\n",
-            "output_key": "reduced",
-        },
-    }
 
 
 @pytest.mark.parametrize("entry", ["create", "patch", "clone", "initial"])
@@ -2944,11 +2913,10 @@ def test_packet_retargets_the_same_typed_wire(
                 _worker(WORK_A, "Worker A"),
                 _worker(WORK_B, "Worker B"),
                 _worker(WORK_D, "Critic"),
-                _reducer_executor(),
+                _worker(PROCESSOR, "Packet processor"),
             ],
             "program": {
                 "components": [
-                    _reducer_component(),
                     {
                         "id": "effect_endpoint_edit",
                         "kind": "effect",
@@ -2956,7 +2924,7 @@ def test_packet_retargets_the_same_typed_wire(
                     }
                 ],
                 "wires": [
-                    {'id': 'wire_packet_endpoint_edit', 'kind': 'route', 'source': WORK_D, 'target': REDUCER},
+                    {'id': 'wire_packet_endpoint_edit', 'kind': 'route', 'source': WORK_D, 'target': PROCESSOR},
                 ],
             },
         },
@@ -3030,7 +2998,7 @@ def test_event_can_drive_reducer_then_effect(
     primitive_store: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """事件先驱动 Reducer，Reducer 完成后触发 Effect 并投递到下游 Resident"""
+    """事件先驱动处理 Packet 的 Resident，完成后触发 Effect 并投递到下游 Resident"""
     lineage_test_support.install_registered_lineage_members(monkeypatch)
     sent: list[tuple[str, str]] = []
     dispatch_actors: list[str] = []
@@ -3047,19 +3015,18 @@ def test_event_can_drive_reducer_then_effect(
         "RESIDENT_MESSAGE_EVIDENCE_RESOLVER",
         lambda _resident_id, job_id, _actor: {
             "job_id": job_id,
-            "reply": _reducer_reply("Reducer transformed the Event input."),
+            "reply": _packet_reply("Processed the Event input."),
         },
     )
     created = lineage_test_support.create_lineage_with_resident_members(
         {
             "title": "Event to Reducer to Effect",
             "nodes": [
-                _reducer_executor(),
+                _worker(PROCESSOR, "Packet processor"),
                 _worker(WORK_B, "Downstream worker"),
             ],
             "program": {
                 "components": [
-                    _reducer_component(),
                     {
                         "id": "event_source_direct_reducer",
                         "kind": "event_source",
@@ -3081,8 +3048,8 @@ def test_event_can_drive_reducer_then_effect(
                     },
                 ],
                 "wires": [
-                    {'id': 'wire_event_direct_reducer', 'kind': 'route', 'source': 'event_source_direct_reducer', 'target': REDUCER},
-                    {'id': 'wire_direct_reducer_emit', 'kind': 'route', 'source': REDUCER, 'target': 'effect_emit_direct_reducer'},
+                    {'id': 'wire_event_direct_reducer', 'kind': 'route', 'source': 'event_source_direct_reducer', 'target': PROCESSOR},
+                    {'id': 'wire_direct_reducer_emit', 'kind': 'route', 'source': PROCESSOR, 'target': 'effect_emit_direct_reducer'},
                     {
                         "id": "wire_watch_direct_reducer_emit",
                         "kind": "watch",
@@ -3103,22 +3070,20 @@ def test_event_can_drive_reducer_then_effect(
         ACTOR,
     )
     assert emitted["matched_count"] == 1
-    assert sent == [(REDUCER_EXECUTOR, "job_1")]
+    assert sent == [(PROCESSOR, "job_1")]
 
     completed = lineage_test_support.complete_resident_message(
-        REDUCER_EXECUTOR,
+        PROCESSOR,
         ACTOR,
         "job_1",
         lineage_id=created["lineage_id"],
     )
-    assert completed["operator_result_count"] == 1
+    assert completed["agent_result_count"] == 1
     assert sent == [
-        (REDUCER_EXECUTOR, "job_1"),
+        (PROCESSOR, "job_1"),
         (WORK_B, "job_2"),
     ], json.dumps(completed, ensure_ascii=False)
-    assert completed["operator_results"][0]["status"] == "reduced"
-    # The logical operator continues the human-initiated batch; graph ISA
-    # retains its verified human delegation instead of inventing a new input.
+    assert completed["agent_results"][0]["packet_results"][0]["deliveries"][0]["status"] == "executed"
     assert dispatch_actors[-1] == ACTOR
 
 
@@ -3126,7 +3091,7 @@ def test_resident_packet_can_drive_reducer_then_endpoint_free_effect(
     primitive_store: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Resident 回复的 packet 可经 Reducer 驱动无端点的 Effect，再投递到下游 Resident"""
+    """Resident 回复的 packet 可经处理 Packet 的 Resident 驱动无端点的 Effect，再投递到下游 Resident"""
     lineage_test_support.install_registered_lineage_members(monkeypatch)
     sent: list[tuple[str, str]] = []
     dispatch_actors: list[str] = []
@@ -3143,7 +3108,7 @@ def test_resident_packet_can_drive_reducer_then_endpoint_free_effect(
         "RESIDENT_MESSAGE_EVIDENCE_RESOLVER",
         lambda resident_id, job_id, _actor: {
             "job_id": job_id,
-            "reply": (_reducer_reply if resident_id == REDUCER_EXECUTOR else _packet_reply)(
+            "reply": _packet_reply(
                 "Merged instruction from the reducer."
             ),
         },
@@ -3153,12 +3118,11 @@ def test_resident_packet_can_drive_reducer_then_endpoint_free_effect(
             "title": "Reducer to endpoint-free Effect",
             "nodes": [
                 _worker(WORK_D, "Proposer"),
-                _reducer_executor(),
+                _worker(PROCESSOR, "Packet processor"),
                 _worker(WORK_B, "Downstream worker"),
             ],
             "program": {
                 "components": [
-                    _reducer_component(),
                     {
                         "id": "event_source_reducer",
                         "kind": "event_source",
@@ -3181,8 +3145,8 @@ def test_resident_packet_can_drive_reducer_then_endpoint_free_effect(
                 ],
                 "wires": [
                     {'id': 'wire_event_producer', 'kind': 'route', 'source': 'event_source_reducer', 'target': WORK_D},
-                    {'id': 'wire_producer_reducer', 'kind': 'route', 'source': WORK_D, 'target': REDUCER},
-                    {'id': 'wire_reducer_emit', 'kind': 'route', 'source': REDUCER, 'target': 'effect_emit_reduced'},
+                    {'id': 'wire_producer_reducer', 'kind': 'route', 'source': WORK_D, 'target': PROCESSOR},
+                    {'id': 'wire_reducer_emit', 'kind': 'route', 'source': PROCESSOR, 'target': 'effect_emit_reduced'},
                     {
                         "id": "wire_watch_reduced_emit",
                         "kind": "watch",
@@ -3216,22 +3180,21 @@ def test_resident_packet_can_drive_reducer_then_endpoint_free_effect(
         lineage_id=created["lineage_id"],
     )
     assert proposed["agent_result_count"] == 1
-    assert sent == [(WORK_D, "job_1"), (REDUCER_EXECUTOR, "job_2")]
+    assert sent == [(WORK_D, "job_1"), (PROCESSOR, "job_2")]
 
     completed = lineage_test_support.complete_resident_message(
-        REDUCER_EXECUTOR,
+        PROCESSOR,
         ACTOR,
         "job_2",
         lineage_id=created["lineage_id"],
     )
-    assert completed["operator_result_count"] == 1
+    assert completed["agent_result_count"] == 1
     assert sent == [
         (WORK_D, "job_1"),
-        (REDUCER_EXECUTOR, "job_2"),
+        (PROCESSOR, "job_2"),
         (WORK_B, "job_3"),
     ]
-    reducer_result = completed["operator_results"][0]
-    assert reducer_result["status"] == "reduced"
+    assert completed["agent_results"][0]["packet_results"][0]["deliveries"][0]["status"] == "executed"
     assert dispatch_actors[-1] == ACTOR
 
 
@@ -3239,7 +3202,7 @@ def test_pre_dispatch_reducer_failure_releases_generic_event_route_claim(
     primitive_store: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Reducer 在派发前失败时释放事件路由占用，存储恢复后由积压重试投递到全部目标"""
+    """派发前失败的连线释放占用，其他连线正常投递，恢复后重试失败的目标"""
     sent: list[str] = []
     monkeypatch.setattr(
         lineage_test_support,
@@ -3253,13 +3216,12 @@ def test_pre_dispatch_reducer_failure_releases_generic_event_route_claim(
         {
             "title": "Retry before executable intent",
             "nodes": [
-                _reducer_executor(),
+                _worker(PROCESSOR, "Packet processor"),
                 _worker(WORK_A),
                 _worker(WORK_B),
             ],
             "program": {
                 "components": [
-                    _reducer_component(),
                     {
                         "id": "event_source_retry",
                         "kind": "event_source",
@@ -3281,11 +3243,9 @@ def test_pre_dispatch_reducer_failure_releases_generic_event_route_claim(
                     },
                 ],
                 "wires": [
-                    # The barrier belongs to this Event's operator branch.
-                    # A Resident reply would start a separate occurrence.
-                    {'id': 'wire_retry_producer', 'kind': 'route', 'source': 'event_source_retry', 'target': REDUCER},
+                    {'id': 'wire_retry_producer', 'kind': 'route', 'source': 'event_source_retry', 'target': PROCESSOR},
                     {'id': 'wire_retry_worker', 'kind': 'route', 'source': 'event_source_retry', 'target': WORK_A},
-                    {'id': 'wire_retry_emit', 'kind': 'route', 'source': REDUCER, 'target': 'effect_emit_retry'},
+                    {'id': 'wire_retry_emit', 'kind': 'route', 'source': PROCESSOR, 'target': 'effect_emit_retry'},
                     {
                         "id": "wire_watch_retry_emit",
                         "kind": "watch",
@@ -3303,33 +3263,21 @@ def test_pre_dispatch_reducer_failure_releases_generic_event_route_claim(
         "manual.triggered",
         correlation="generic-route-retry",
     )
-    real_prepare = (
-        lineage_state.lineage_operator_runtime.prepare_inbox
-    )
+    from management_portal.society_service.lineage import program_event_dispatch
+    dispatch = program_event_dispatch._dispatch_program_foundational_event_route
 
-    def fail_prepare(*_args: object, **_kwargs: object) -> None:
-        raise RuntimeError("reducer storage unavailable")
+    def fail_processor(*args, **kwargs):
+        if args[4]["wire_id"] == "wire_retry_producer":
+            raise RuntimeError("processor temporarily unavailable")
+        return dispatch(*args, **kwargs)
 
-    monkeypatch.setattr(
-        lineage_state.lineage_operator_runtime,
-        "prepare_inbox",
-        fail_prepare,
-    )
-    with pytest.raises(RuntimeError, match="reducer storage unavailable"):
+    with monkeypatch.context() as patch:
+        patch.setattr(program_event_dispatch, "_dispatch_program_foundational_event_route", fail_processor)
         lineage_domain.dispatch_lineage_program_event(
-            created["lineage_id"],
-            "event_source_retry",
-            event,
-            ACTOR,
+            created["lineage_id"], "event_source_retry", event, ACTOR,
             cursor="manual:retry-same-occurrence",
         )
-    assert sent == []
-
-    monkeypatch.setattr(
-        lineage_state.lineage_operator_runtime,
-        "prepare_inbox",
-        real_prepare,
-    )
+    assert sent == [WORK_A]
     # Storage recovery does not bypass the failed attempt's retry delay.
     from management_portal.society_service.lineage import program_backlog as lineage_program_backlog
     waiting = lineage_program_backlog.drain_event_backlog(
@@ -3344,8 +3292,8 @@ def test_pre_dispatch_reducer_failure_releases_generic_event_route_claim(
     retried = lineage_program_backlog.drain_event_backlog(
         created["lineage_id"], ACTOR, authority=lineage_domain._program_control_authority(),
     )
-    assert retried["delivered_count"] == 2, json.dumps(retried)
-    assert sorted(sent) == sorted([WORK_A, REDUCER_EXECUTOR])
+    assert retried["delivered_count"] == 1, json.dumps(retried)
+    assert sorted(sent) == sorted([WORK_A, PROCESSOR])
 
 def test_expired_shared_state_observed_once_without_matching_missing(primitive_store, monkeypatch):
     from datetime import datetime, timedelta, timezone
