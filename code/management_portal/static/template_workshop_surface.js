@@ -1,6 +1,73 @@
 import { PortalHatgPanelBindings } from "/static/hatg_panel_bindings.js";
 
 export const TemplateWorkshopSurface = (() => {
+  function bindLibraryWidth(root, signal) {
+    const library = root.querySelector('[data-workshop-library]');
+    if (!library) return () => {};
+    const shelf = library.querySelector('[data-workshop-library-items]');
+    const separator = document.createElement('div');
+    separator.className = 'workshopLibrarySeparator';
+    separator.tabIndex = 0;
+    separator.setAttribute('role', 'separator');
+    separator.setAttribute('aria-label', window.PortalI18n.t('模板栏宽度'));
+    separator.setAttribute('aria-orientation', 'vertical');
+    separator.setAttribute('aria-controls', shelf.id);
+    library.after(separator);
+
+    const identity = window.PortalIdentity?.username?.() || '';
+    const key = window.PortalState.storage.key('portal.workshop.library-width.' + JSON.stringify([identity, shelf.id]));
+    let preferred = null, drag = null;
+    try {
+      const stored = Number(localStorage.getItem(key));
+      if (Number.isFinite(stored) && stored > 0) preferred = stored;
+    } catch {}
+    const min = 84;
+    const max = () => Math.max(min, Math.min(480, Math.floor(root.clientWidth / 2)));
+    const clamp = value => Math.min(max(), Math.max(min, Math.round(value)));
+    const current = () => clamp(preferred ?? (root.clientWidth <= 760 ? 120 : 144));
+    function apply() {
+      const width = current();
+      root.style.setProperty('--workshop-toolbox-width', width + 'px');
+      separator.setAttribute('aria-valuemin', min);
+      separator.setAttribute('aria-valuemax', max());
+      separator.setAttribute('aria-valuenow', width);
+    }
+    function save() {
+      try {
+        if (preferred === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, String(preferred));
+      } catch {}
+    }
+    separator.addEventListener('keydown', event => {
+      if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      preferred = clamp(current() + (event.key === 'ArrowRight' ? 16 : -16));
+      apply(); save();
+    }, {signal});
+    separator.addEventListener('dblclick', () => { preferred = null; apply(); save(); }, {signal});
+    separator.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || drag) return;
+      drag = {id:event.pointerId, start:event.clientX, width:current(), previous:preferred};
+      separator.setPointerCapture(event.pointerId);
+    }, {signal});
+    separator.addEventListener('pointermove', event => {
+      if (event.pointerId !== drag?.id || event.clientX === drag.start && preferred === drag.previous) return;
+      preferred = clamp(drag.width + event.clientX - drag.start);
+      apply();
+    }, {signal});
+    separator.addEventListener('pointerup', event => {
+      if (event.pointerId !== drag?.id) return;
+      drag = null; save();
+    }, {signal});
+    separator.addEventListener('lostpointercapture', event => {
+      if (event.pointerId !== drag?.id) return;
+      preferred = drag.previous; drag = null; apply();
+    }, {signal});
+    signal.addEventListener('abort', () => separator.remove(), {once:true});
+    apply();
+    return apply;
+  }
+
   // Only component presentation: the existing Chat controller owns its session.
   function mount({root}) {
     const dock = root.querySelector('[data-workshop-dock]'), icon = root.querySelector('[data-workshop-assistant]');
@@ -35,7 +102,8 @@ export const TemplateWorkshopSurface = (() => {
       if(event.key==='Escape'){event.stopPropagation();hide();icon.focus({preventScroll:true});hide();}
       else if(event.target===icon && ['Enter',' '].includes(event.key)) {event.preventDefault();if(panel.hidden)show();else hide();}
     });
-    const observer = new ResizeObserver(()=>{if(!disposed)place();});observer.observe(root);
+    const applyWidth = bindLibraryWidth(root, abort.signal);
+    const observer = new ResizeObserver(()=>{if(!disposed){applyWidth();place();}});observer.observe(root);
     function syncRegion() {
       const next = root.querySelector('.workshopEditorContent > [data-page="body"], .dutyWorkshopContent');
       if(next===region)return;

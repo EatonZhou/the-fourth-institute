@@ -1,6 +1,6 @@
 import { default as PortalJSON } from "/static/portal_json.mjs";
 import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
-import { PortalHatgPanelBindings } from "/static/hatg_panel_bindings.js";
+import { bindDutySummaryPopover } from "/static/template_duty_summary.js";
 import { PortalHatgGraph } from "/static/lineage_graph.js";
 
 export const LineageTemplateGraph = (() => {
@@ -658,12 +658,11 @@ export const LineageTemplateGraph = (() => {
       dutySummary.className='templateDutySummary';dutySummary.hidden=true;dutySummary.tabIndex=0;
       dutySummary.dataset.residentSummary=nodeId;
       dutySummary.setAttribute('role','region');dutySummary.setAttribute('aria-label',t('模板职责清单'));root.append(dutySummary);
-      const hide=()=>{dutySummary.hidden=true;};
+      const hide=()=>popover.close();
       let content = '';
-      const refresh=()=>{
-        if(dutySummary.hidden)return;
+      const renderContent=()=>{
         const meta=residentInfo(nodeId) || residentContexts(body())[nodeId] || currentNodesById.get(nodeId)._template_menu;
-        const next=`<strong>${esc(meta.title)}</strong><ol>${meta.duties.map(duty=>`<li>${onOpenDuty?`<button type="button" class="portalButton is-quiet is-compact" data-summary-duty="${esc(duty.key)}">${esc(duty.title)}</button>`:esc(duty.title)}</li>`).join('')}</ol>${meta.duties.length?'':`<p>${esc(t('暂无职责'))}</p>`}<button type="button" class="portalButton is-compact" data-summary-menu>${esc(t('打开模板 Resident 菜单'))}</button>`;
+        const next=`<strong>${esc(meta.title)}</strong><ol>${meta.duties.map(duty=>`<li>${onOpenDuty?`<button type="button" class="portalButton is-quiet is-compact" data-portal-tooltip-opt-out="1" data-summary-duty="${esc(duty.key)}">${esc(duty.title)}</button>`:esc(duty.title)}</li>`).join('')}</ol>${meta.duties.length?'':`<p>${esc(t('暂无职责'))}</p>`}<button type="button" class="portalButton is-compact" data-portal-tooltip-opt-out="1" data-summary-menu>${esc(t('打开模板 Resident 菜单'))}</button>`;
         if (content !== next) {
           dutySummary.innerHTML=next;
           content=next;
@@ -672,25 +671,9 @@ export const LineageTemplateGraph = (() => {
           hide();onOpenDuty(nodeId,button.dataset.summaryDuty);
         });
         }
-        const host=root.getBoundingClientRect(),anchor=element.getBoundingClientRect();
-        dutySummary.style.width=`${Math.max(0,Math.min(360,host.width-16))}px`;
-        dutySummary.style.maxHeight=`${Math.max(0,host.height-16)}px`;
-        const width=dutySummary.offsetWidth;
-        let x=anchor.right-host.left+8,y=Math.max(8,Math.min(anchor.top-host.top,host.height-dutySummary.offsetHeight-8));
-        if(x+width>host.width-8){
-          if(anchor.left-host.left-width-8>=8)x=anchor.left-host.left-width-8;
-          else {
-            x=Math.max(8,Math.min(anchor.left-host.left,host.width-width-8));
-            const below=host.bottom-anchor.bottom-16,above=anchor.top-host.top-16;
-            dutySummary.style.maxHeight=`${Math.max(0,Math.max(below,above))}px`;
-            y=below>=above?anchor.bottom-host.top+8:anchor.top-host.top-dutySummary.offsetHeight-8;
-          }
-        }
-        dutySummary.style.left=`${x}px`;dutySummary.style.top=`${y}px`;
       };
-      const show=()=>{if(canvas.matches(':active'))return;dutySummary.hidden=false;refresh();};
-      const binding=PortalHatgPanelBindings.bindHoverPanel({trigger:element,panel:dutySummary,open:show,close:hide,isOpen:()=>!dutySummary.hidden});
-      return {refresh,destroy(){binding.destroy();dutySummary.remove();}};
+      const popover = bindDutySummaryPopover(element, dutySummary, renderContent, () => !canvas.matches(':active'));
+      return popover;
     }
     const states = root.appendChild(document.createElement('style'));
     const hintNode = root.querySelector('[data-graph-hint]');
@@ -726,7 +709,7 @@ export const LineageTemplateGraph = (() => {
         const node=currentNodesById.get(element.dataset.nodeId);
         element.classList.toggle('is-template-binding',!!node?._template_binding);
         element.classList.toggle('is-template-external',!!node?._template_external && !node?._template_binding);
-        if(node?._template_menu){element.tabIndex=0;element.setAttribute('aria-label',`${node.title} · ${t('模板 Resident 菜单')}`);element.removeAttribute('title');element.querySelectorAll('[title]').forEach(n=>n.removeAttribute('title'));summaryCards.add(element);if(!summaryBindings.has(element))summaryBindings.set(element,bindDutySummary(element,node.id));summaryBindings.get(element).refresh();}
+        if(node?._template_menu){element.tabIndex=0;element.setAttribute('aria-label',`${node.title} · ${t('模板 Resident 菜单')}`);element.removeAttribute('title');element.querySelectorAll('[title],button,[role=button]').forEach(n=>{n.removeAttribute('title');n.dataset.portalTooltipOptOut='1';n.removeAttribute('data-portal-tooltip');});summaryCards.add(element);if(!summaryBindings.has(element))summaryBindings.set(element,bindDutySummary(element,node.id));summaryBindings.get(element).refresh();}
       });
       for (const [element,binding] of summaryBindings) {if(!summaryCards.has(element)){binding.destroy();summaryBindings.delete(element);}}
       canvas.querySelectorAll('[data-node-open-menu]').forEach(button=>{button.dataset.templateResidentMenu=button.dataset.nodeOpenMenu;});

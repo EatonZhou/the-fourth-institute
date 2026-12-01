@@ -75,30 +75,18 @@
 .workspacePinnedJump > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspacePinnedMessage > .portalButton { flex-shrink: 0; }
 .workspacePinnedJump:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+/* Keep the destination frame visible while a new conversation is authorized.
+   Its previous history, controls, attachments and draft stay out of view. */
 .portalWorkspaceLoading {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  align-items: stretch;
-  justify-content: stretch;
-  background: var(--panel, #fff);
+  padding: 12px;
+  color: var(--muted);
 }
-
-.portalWorkspaceLoading[hidden] {
+.portalChatWorkspaceRoot.is-workspace-loading > :not(.portalWorkspaceHead, .portalWorkspaceBody, .composer, .composerSplitter, .portalWorkspaceLoading),
+.portalChatWorkspaceRoot.is-workspace-loading .portalWorkspaceHead > :not([data-workspace-pending-title]) {
   display: none;
 }
-
-.portalWorkspaceLoading > .portalAsyncState {
-  width: 100%;
-  min-height: 0;
-}
-
-.portalChatWorkspaceRoot.is-workspace-loading > .portalWorkspaceBody,
-.portalChatWorkspaceRoot.is-workspace-loading > .composerSplitter,
-.portalChatWorkspaceRoot.is-workspace-loading > .composer {
+.portalChatWorkspaceRoot.is-workspace-loading > .portalWorkspaceBody > *,
+.portalChatWorkspaceRoot.is-workspace-loading > .composer > * {
   visibility: hidden;
 }
 

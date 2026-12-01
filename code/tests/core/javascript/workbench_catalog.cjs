@@ -165,6 +165,50 @@ const TEAMS = {
     await mount([WORKBENCHES[2]], { initialState: { project: '' } });
     assert.equal(await page.$('[data-workbench-filter="publish"]'), null);
 
+    // Hold the real studio entry's ISA at the transport boundary.
+    await page.evaluate(() => {
+      history.replaceState(null, "", "/workbenches");
+      document.body.innerHTML = '<div id="projectionError"></div><main id="projectionContent"></main>';
+      window.PortalSocietyService = { createClient: () => ({ listLineages: async () => ({ lineages: [] }) }) };
+      window.pendingLists = [];
+      window.PortalInstructionClient = { execute(name) {
+        if (name !== 'ListWorkbenchEntries') throw Error(name);
+        return new Promise((resolve, reject) => pendingLists.push({ resolve, reject }));
+      } };
+    });
+    await page.addScriptTag({ path: path.join(root, 'static', 'workbench_studio.js') });
+    const catalog = page.locator('#projectionContent');
+    const finish = (index, rows) => page.evaluate(([i, workbenches]) =>
+      pendingLists[i].resolve({ workbenches, favorites: [] }), [index, rows]);
+    await catalog.getByRole('heading', { name: 'Workbenches' }).waitFor();
+    const query = catalog.getByRole('searchbox');
+    await query.fill('Beta');
+    await query.focus();
+    await query.evaluate(node => { window.firstQuery = node; });
+    assert.equal(await catalog.locator('.workbenchCatalogEmpty').count(), 0);
+    await finish(0, WORKBENCHES);
+    await catalog.getByText('Beta Report', { exact: true }).first().waitFor();
+    assert.equal(await query.evaluate(node => node === firstQuery && node === document.activeElement), true);
+    await catalog.locator('[data-workbench-refresh]').click();
+    assert.equal(await catalog.getByText('Beta Report', { exact: true }).first().isVisible(), true);
+    await page.evaluate(() => pendingLists[1].reject(Error('offline')));
+    await catalog.getByRole('alert').waitFor();
+    await catalog.getByRole('button', { name: '重新加载' }).click();
+    await finish(2, [WORKBENCHES[2]]);
+    await catalog.locator('[data-workbench-groups]:not([aria-busy])').waitFor();
+    assert.equal(await catalog.getByRole('alert').count(), 0);
+    assert.equal(await query.evaluate(node => node === firstQuery && node.value === 'Beta'), true);
+    await catalog.locator('[data-workbench-refresh]').click();
+    await page.evaluate(() => {
+      window.PortalIdentity.username = () => 'second-reader';
+      window.dispatchEvent(new Event('portal:identity-changed'));
+    });
+    assert.equal(await catalog.locator('[data-workbench-id]').count(), 0);
+    await finish(4, []);
+    await finish(3, WORKBENCHES);
+    await catalog.locator('.workbenchCatalogEmpty').waitFor();
+    assert.equal(await catalog.locator('[data-workbench-id]').count(), 0);
+
     // In English the directory carries no untranslated Chinese.
     const english = await browser.newPage();
     english.on('pageerror', error => errors.push(error.message));

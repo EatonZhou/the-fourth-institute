@@ -934,6 +934,10 @@ html[data-portal-viewport="mobile"] .portalWorkbenchTabMarks {
   color: var(--text-secondary);
 }
 
+.portalPreviewPanelComponent[data-pending-preview] > :is(.previewBox:not([role="status"]), .portalDocumentToolbar, .portalPreviewSelectionToolbar, .portalPreviewStatus, [data-preview-read-error], [data-preview-save-error]) {
+  display: none;
+}
+
 .portalPreviewPanelComponent > .previewBox {
   flex: 1 1 auto;
   min-height: 0;

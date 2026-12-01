@@ -730,7 +730,7 @@ export default (() => {
       activate: (...args) => activate(...args), active, close: (...args) => close(...args), documentTabsState,
       options, orderedDocuments, renderDocumentTabs, reportError, resolveRoot, snapshot,
     });
-    const { activate, close, open, togglePin } = PortalWorkspaceSurfaceTabsOpening.createTabsOpening({
+    const { activate, close, open, togglePin, endPending } = PortalWorkspaceSurfaceTabsOpening.createTabsOpening({
       active, createDocumentSession, documentTabsState, documents, notify, options, pendingSessions, render,
       reportError, restoreToken,
     });
@@ -744,7 +744,7 @@ export default (() => {
       activate,
       active,
       close,
-      destroy,
+      destroy() { endPending(); destroy(); },
       get,
       isActive,
       open,

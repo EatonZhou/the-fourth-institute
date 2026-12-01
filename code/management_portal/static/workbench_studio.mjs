@@ -93,8 +93,9 @@ export default (() => {
     }
     return teams;
   }
-  let catalogRevision = 0;
+  let catalogRevision = 0, directoryUser;
   function mountCatalog() {
+    directoryUser = window.PortalIdentity?.username?.();
     content.replaceChildren();
     return PortalWorkbenchCatalog.mount(content, {
       onRefresh: catalog,
@@ -122,8 +123,9 @@ export default (() => {
       directory.failRead(error);
     }
   }
-  function resetCatalog() {
+  function resetCatalog(event) {
     if (!directory || disposed) return;
+    if (event.type === "portal:identity-changed" && directoryUser === window.PortalIdentity?.username?.()) return;
     directory.destroy();
     directory = null;
     void catalog();

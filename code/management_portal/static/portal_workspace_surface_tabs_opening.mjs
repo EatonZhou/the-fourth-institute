@@ -19,9 +19,19 @@ export default (() => {
       reportError, restoreToken,
     } = dependencies;
 
+    // A pending location is presentation only. Keep the last readable tab and
+    // its draft in the model until the destination can replace it.
+    let clearPending;
+    const endPending = () => { clearPending?.(); clearPending = null; };
+    const showPending = request => {
+      endPending();
+      clearPending = options.onPending?.(request);
+      return clearPending;
+    };
     const activate = (key, meta = {}) => {
       const documentState = documents.get(String(key || ""));
       if (!documentState) return false;
+      endPending();
       documentTabsState.navigationSequence += 1;
       documentTabsState.activeKey = documentState.key;
       notify(meta.reason || "activate", { ...meta, document: documentState });
@@ -40,6 +50,20 @@ export default (() => {
       const navigation = background ? documentTabsState.navigationSequence : ++documentTabsState.navigationSequence;
       const restoring = request.__portalPreviewRestoreToken === restoreToken;
       if (!restoring) documentTabsState.restoreSequence += 1;
+      if (!background) endPending();
+      if (request.prepare) {
+        const finish = background ? null : showPending(request);
+        try {
+          const prepared = await request.prepare();
+          if (!background && navigation !== documentTabsState.navigationSequence) return { accepted: false, stale: true };
+          request = { ...request, ...prepared };
+        } catch (error) {
+          if (!background && navigation !== documentTabsState.navigationSequence) return { accepted: false, stale: true };
+          throw error;
+        } finally {
+          if (finish && finish === clearPending) endPending();
+        }
+      }
       const key = String(request.key || "").trim();
       if (!key) return { accepted: false, stale: false };
       const existing = documents.get(key);
@@ -48,11 +72,14 @@ export default (() => {
           // A history locator must still be readable before showing even a pinned tab.
           const superseded = () => navigation !== documentTabsState.navigationSequence || documents.get(key) !== existing;
           let payload;
+          const finish = background ? null : showPending(request);
           try {
             payload = await request.load();
           } catch (error) {
             if (superseded()) return { accepted: false, stale: true };
             throw error;
+          } finally {
+            if (finish && finish === clearPending) endPending();
           }
           if (superseded()) return { accepted: false, stale: true };
           if (!payload) return { accepted: false, stale: false };
@@ -115,6 +142,7 @@ export default (() => {
         // Read into a detached session. Persistence and the visible document
         // retain the old identity until the new resource is actually readable.
         const before = previous.session?.snapshot?.() || {};
+        const finish = showPending(request);
         pendingSessions.add(documentState.session);
         let result;
         try {
@@ -125,6 +153,7 @@ export default (() => {
           result = { accepted: true, stale: false, error };
         } finally {
           pendingSessions.delete(documentState.session);
+          if (finish && finish === clearPending) endPending();
         }
         const after = previous.session?.snapshot?.() || {};
         const superseded = navigation !== documentTabsState.navigationSequence || active() !== previous
@@ -171,6 +200,7 @@ export default (() => {
       if (!documentState) return false;
       const discardApproved = await documentState.session?.guardDiscard?.(meta);
       if (discardApproved === false) return false;
+      endPending();
       documentTabsState.navigationSequence += 1;
       const index = documentTabsState.tabs.indexOf(documentState.key);
       const wasActive = documentState.key === documentTabsState.activeKey;
@@ -195,6 +225,7 @@ export default (() => {
     const togglePin = () => {
       const documentState = active();
       if (!documentState || options.canPin?.(documentState) === false) return false;
+      endPending();
       documentTabsState.navigationSequence += 1;
       documentState.pinned = !documentState.pinned;
       notify("pin-change", { document: documentState, pinned: documentState.pinned });
@@ -204,7 +235,7 @@ export default (() => {
     };
 
     return {
-      activate, close, open, togglePin,
+      activate, close, open, togglePin, endPending,
     };
   }
 

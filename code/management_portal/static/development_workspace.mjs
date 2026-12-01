@@ -76,11 +76,6 @@ export default (() => {
       }).catch(error => { templates.delete(view); throw error; }));
       const source = await templates.get(view);
       if (disposed) return;
-      const [{ mountNativeView }] = await Promise.all([
-        loadModule(source.entry),
-        ...source.assets.styles.map(url => window.PortalUIPrimitives.loadAsset(url)),
-      ]);
-      if (disposed) return;
       const host = views[view];
       const fragment = source.template.content.cloneNode(true);
       // Toolbars and dialogs may move their controls out of the view subtree
@@ -88,9 +83,17 @@ export default (() => {
       const elements = new Map([...fragment.querySelectorAll("[id]")].map(node => [node.id, node]));
       host.replaceChildren(fragment);
       if (source.template.dataset.hostClass) host.classList.add(source.template.dataset.hostClass);
-      host.firstElementChild.hidden = false;
+      const content = host.firstElementChild;
+      content.hidden = false;
+      content.inert = true;
       window.PortalI18n.renderStatic(host);
       if (host.getAttribute("aria-busy") === "true") showLoading(host);
+      const [{ mountNativeView }] = await Promise.all([
+        loadModule(source.entry),
+        ...source.assets.styles.map(url => window.PortalUIPrimitives.loadAsset(url)),
+      ]);
+      if (disposed) return;
+      content.inert = false;
       controllers.set(view, mountNativeView(host, { elements }));
       host.dataset.mounted = "true";
       window.PortalUIPrimitives?.mountIcons?.(views[view]);
@@ -157,7 +160,7 @@ export default (() => {
       }
       try {
         const native = view !== "development" && view !== "packaging";
-        if (native) { views[view].setAttribute("aria-busy", "true"); showLoading(views[view]); }
+        if (native && !controllers.has(view)) { views[view].setAttribute("aria-busy", "true"); showLoading(views[view]); }
         await ensure(view);
         if (disposed || revision !== generation) return false;
         if (native && !controllers.has(view)) throw new Error(window.PortalI18n.t("工作区未能完成初始化，请刷新后重试。"));

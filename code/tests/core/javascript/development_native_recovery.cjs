@@ -48,6 +48,9 @@ test('native workspace shows progress through asset loading and activation, then
     const first = owner.selectView('test');
     const host = () => root.querySelector('[data-development-view="test"]');
     await until(() => failModule);
+    const pendingView = [...host().children].find(node => node.textContent === 'Native content');
+    assert.equal(pendingView.hidden, false, 'native markup is visible while its module is pending');
+    assert.equal(pendingView.inert, true);
     assert.equal(host().getAttribute('aria-busy'), 'true');
     assert.match(host().querySelector('[role="status"]').textContent, /加载/);
     failModule(new Error('无法加载模块'));

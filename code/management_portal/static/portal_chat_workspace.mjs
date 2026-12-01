@@ -891,7 +891,7 @@ export default (function () {
       heading.hidden = false;
       root.classList.add("is-workspace-loading");
       root.setAttribute("aria-busy", "true");
-      for (const node of [els.composer, els.composerSplitter]) {
+      for (const node of [els.body, els.composer, els.composerSplitter]) {
         if (!node) continue;
         node.inert = true;
         node.setAttribute("aria-hidden", "true");
@@ -909,7 +909,7 @@ export default (function () {
       root.querySelector("[data-workspace-pending-title]").hidden = true;
       root.classList.remove("is-workspace-loading");
       root.removeAttribute("aria-busy");
-      for (const node of [els.composer, els.composerSplitter]) {
+      for (const node of [els.body, els.composer, els.composerSplitter]) {
         if (!node) continue;
         node.inert = false;
         node.removeAttribute("aria-hidden");

@@ -3,6 +3,7 @@
 .workbenchCatalog { display: grid; gap: 22px; min-width: 0; padding: 18px 6px 48px; color: var(--text); }
 .workbenchCatalog *, .workbenchCatalog *::before, .workbenchCatalog *::after { box-sizing: border-box; }
 /* Folded groups hide their cards with the hidden attribute. */
+.workbenchCatalog [data-workbench-status]:empty,
 .workbenchCatalog [hidden] { display: none !important; }
 
 /* Heading, figures and tools */

@@ -134,10 +134,16 @@ export default (() => {
       currentLineageWorkbench()?.getPanel("preview")?.registerPreviewHost("lineage", async request => {
         if (request.displayIntent) {
           ensurePreviewVisible();
-          const document = await window.PortalPreview.displayDocument(request);
-          await openAgentPreviewDocument({key:document.identity, path:document.path, title:document.title,
-            mode:request.mode, sourceType:"display", displayIntent:document.displayIntent,
-            messageOrigin:document.messageOrigin, load:async()=>document});
+          const locator = window.PortalDisplayProtocol.previewRequest(request.displayIntent, request.messageOrigin);
+          await openAgentPreviewDocument({
+            ...locator, displayIntent: request.displayIntent, key: locator.identity, mode: request.mode,
+            async prepare() {
+              const document = await window.PortalPreview.displayDocument(request);
+              return { key: document.identity, path: document.path, title: document.title,
+                sourceType: "display", displayIntent: document.displayIntent,
+                messageOrigin: document.messageOrigin, load: async () => document };
+            },
+          });
           return true;
         }
 

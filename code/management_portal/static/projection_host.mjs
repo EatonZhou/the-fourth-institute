@@ -626,13 +626,13 @@ export default (() => {
   }
   async function open(root, id, options = {}) {
     const { signal } = options;
-    let disposed = signal?.aborted === true, openingConversation;
+    let disposed = signal?.aborted === true, openingConversation, layout;
     const dispose = () => { disposed = true; openingConversation?.destroy(); openingConversation = null; };
-    const checkActive = () => { if (disposed) throw fail("cancelled", "工作台已关闭"); };
+    const checkActive = () => { if (disposed || (layout && layout.shell.parentNode !== root)) throw fail("cancelled", "工作台已关闭"); };
     signal?.addEventListener("abort", dispose, { once: true });
     try {
       checkActive();
-      const layout = createLayout(root, null, options);
+      layout = createLayout(root, null, options);
       // The revision declares whether a conversation exists. Do not preload a
       // stale facade for a page which has intentionally removed its Chat.
       const app = await execute("GetWorkbenchDefinition", {workbench_id: id, published: true, panel: options.region === "packaging" ? "packaging" : ""});
@@ -640,7 +640,10 @@ export default (() => {
       if (app.builtin && !app.manifest && !app.html) return { app, destroy() {} };
       layout.title.textContent = app.title;
       const facade = (!options.region && app.manifest?.chat ? readFacade(id) : Promise.resolve(null)).then(result => {
-        if (!disposed && result?.target) {
+        checkActive();
+        const binding = app.bindings?.[app.manifest?.chat?.binding];
+        if (result?.target?.resident_id && result.target.resident_id === binding?.residents?.facade
+            && result.target.lineage_id === binding?.lineage_id) {
           openingConversation = window.PortalResidentProtocol.acquire(result.target.resident_id, () => {}, { load: false });
           void window.PortalChatWorkspace.loadResidentConversation(result.target).catch(() => {});
         }
@@ -660,9 +663,11 @@ export default (() => {
   async function mount(root, app, options = {}) {
     if (options.signal?.aborted) throw fail("cancelled", "工作台已关闭");
     // A Studio preview may share a populated root with its replacement.
-    const layout = root.childNodes.length ? null : createLayout(root, app, options);
+    const previous = root.firstChild;
+    const layout = previous ? null : createLayout(root, app, options);
     const facade = app.manifest?.chat && !options.region ? await readFacade(app.workbench_id, !!options.preview) : null;
     if (options.signal?.aborted) throw fail("cancelled", "工作台已关闭");
+    if (root.firstChild !== (layout?.shell || previous)) throw fail("cancelled", "工作台已关闭");
     return mountWorkbench(root, app, options, facade, layout || createLayout(root, app, options));
   }
   async function mountWorkbench(root, app, options, facade, layout) {
@@ -709,14 +714,14 @@ export default (() => {
         return { id: panelId, type: "chat", title: `${item.title} · ${window.PortalI18n.t("团队对话")}`, closable: false,
           options: { target, submissionContext: submittedTarget => page.context(submittedTarget, item.id), onDetail: options.region ? options.onFacadeDetail : undefined } };
       } catch (error) {
-        if (options.signal?.aborted) return null;
-        const alert = document.createElement("p"); alert.setAttribute("role", "alert"); alert.textContent = `${item.title}：${error.message}`; root.prepend(alert);
+        if (options.signal?.aborted || shell.parentNode !== root) return null;
+        const alert = document.createElement("p"); alert.setAttribute("role", "alert"); alert.textContent = `${item.title}：${error.message}`; shell.prepend(alert);
         return null;
       }
     }));
     // Region facade reads also yield: an old preview must not register stable
     // workbench IDs after its replacement has taken ownership of the root.
-    if (options.signal?.aborted) { shell.remove(); throw fail("cancelled", "工作台已关闭"); }
+    if (options.signal?.aborted || shell.parentNode !== root) { shell.remove(); throw fail("cancelled", "工作台已关闭"); }
     panelRoot.removeAttribute("aria-busy");
     panelRoot.replaceChildren();
     editors.push(...regionChats.filter(Boolean));
@@ -784,7 +789,7 @@ export default (() => {
       return true;
     };
     page?.attach(workbench, openRegion, pagesMode ? panelId => panelOwners.get(panelId) : null);
-    if (facadeError) { const alert = document.createElement("p"); alert.setAttribute("role", "alert"); alert.textContent = `${facadeError.code || "projection.resident_unbound"}：${facadeError.message}`; root.prepend(alert); }
+    if (facadeError) { const alert = document.createElement("p"); alert.setAttribute("role", "alert"); alert.textContent = `${facadeError.code || "projection.resident_unbound"}：${facadeError.message}`; shell.prepend(alert); }
     if (showRail) rail = PortalWorkbench.createActivityRail({ id, root: railRoot, label: app.title, activeView: activeRegion, itemsLabel: window.PortalI18n.t("门面对话"), onItemSelect: () => pagesMode ? openRegion("facade") : workbench.showPanel("facade"), views: regions.map(item => ({ id: item.id, icon: item.icon || "window", label: item.title })), onViewSelect: view => {
       openRegion(typeof view === "string" ? view : view.id);
     } });

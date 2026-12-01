@@ -1,5 +1,5 @@
 import { default as PortalTemplateStore } from "/static/template_store.mjs";
-import { PortalHatgPanelBindings } from "/static/hatg_panel_bindings.js";
+import { bindDutySummaryPopover } from "/static/template_duty_summary.js";
 import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
 
 export const LineageTemplatesShelf = (() => {
@@ -130,45 +130,21 @@ export const LineageTemplatesShelf = (() => {
     document.body.append(dropHint, ghost);
     function bindRoleDuties(item,tile,body) {
       const holder=Object.values(body.presentation?.residents || {}).find(resident=>resident.duties?.length);
-      if(!holder || !tile?.isConnected || !PortalHatgPanelBindings)return;
+      if(!holder || !tile?.isConnected)return;
       const panel=document.createElement('aside');
       panel.className='templateDutySummary';panel.hidden=true;
-      panel.style.cssText='position:fixed;z-index:10040;padding:12px;overflow:auto;border:1px solid var(--border);border-radius:10px;background:var(--lg-surface-popover,var(--panel));color:var(--text);box-shadow:0 8px 24px #0003';
       panel.innerHTML=`<strong>${esc(item.title)}</strong><ol>${holder.duties.map(duty=>
-        `<li><button class="portalButton is-quiet is-compact" type="button" data-shelf-duty="${esc(duty.key)}">${esc(duty.title)}</button></li>`).join('')}</ol>`;
-      document.body.append(panel);
-      tile.removeAttribute('data-portal-tooltip');
-      const close=()=>{panel.hidden=true;};
-      const open=()=>{
-        panel.hidden=false;
-        const rect = tile.getBoundingClientRect();
-        const bounds = shelf.getBoundingClientRect();
-        const width = Math.min(350, innerWidth - 16);
-        const right = innerWidth - bounds.right - 14;
-        const left = bounds.left - 14;
-        panel.style.boxSizing = 'border-box';
-        panel.style.width = width + 'px';
-        panel.style.maxHeight = (innerHeight - 16) + 'px';
-        if (Math.max(right, left) >= width) {
-          panel.style.left = (right >= width ? bounds.right + 6 : bounds.left - width - 6) + 'px';
-          panel.style.top = Math.max(8, Math.min(rect.top, innerHeight - panel.offsetHeight - 8)) + 'px';
-        } else {
-          const below = innerHeight - rect.bottom - 14;
-          const above = rect.top - 14;
-          panel.style.maxHeight = Math.max(0, below, above) + 'px';
-          panel.style.left = Math.max(8, Math.min(rect.left, innerWidth - width - 8)) + 'px';
-          panel.style.top = (below >= above ? rect.bottom + 6 : rect.top - panel.offsetHeight - 6) + 'px';
-        }
-      };
+        `<li><button class="portalButton is-quiet is-compact" type="button" data-portal-tooltip-opt-out="1" data-shelf-duty="${esc(duty.key)}">${esc(duty.title)}</button></li>`).join('')}</ol>`;
+      tile.after(panel);
+      const hover = bindDutySummaryPopover(tile, panel, () => {});
       panel.addEventListener('click',event=>{
         const key=event.target.closest('[data-shelf-duty]')?.dataset.shelfDuty;
         if(!key)return;
-        close();cancelPlacement();
+        hover.close();cancelPlacement();
         void Promise.resolve((config.onTemplateDuty || openEditor)(item.template_id,key)).catch(report);
       });
-      const hover=PortalHatgPanelBindings.bindHoverPanel({trigger:tile,panel,open,close,isOpen:()=>!panel.hidden});
-      if(tile.matches(':hover'))open();
-      dutyHover.push(()=>{hover.destroy();panel.remove();});
+      if(tile.matches(':hover'))hover.open();
+      dutyHover.push(hover.destroy);
     }
     function render() {
       if (templatesState.disposed) return;

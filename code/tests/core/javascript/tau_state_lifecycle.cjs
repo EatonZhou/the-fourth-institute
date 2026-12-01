@@ -244,7 +244,7 @@ test('HATG pending deletion with no selectable Resident clears the old chat targ
   assert.equal(f.state.chatTarget, null);
 });
 
-function previewFixture({restoreDocument, onEmpty} = {}) {
+function previewFixture({restoreDocument, onEmpty, onPending} = {}) {
   const emptySnapshots = [], rendered = [], saved = [];
   const ctx = vm.createContext({window: {PortalI18n: i18n, PortalPreview: {dispose: noop}}, console,
     options: {emit: event => {
@@ -252,7 +252,7 @@ function previewFixture({restoreDocument, onEmpty} = {}) {
       saved.push({binding: {...ctx.binding}, tabs: JSON.parse(JSON.stringify(tabs.persistenceSnapshot()))});
     }}, destroyed: false, persistenceScheduled: false,
     tabControllers: new Set(), restoredTabSnapshots: [], ownDocumentSession: x => x,
-    resolveRoot: () => null, previewRoot: {textContent: ''}, requestRevision: 0, binding: {},
+    resolveRoot: () => null, previewRoot: {textContent: '', setAttribute: noop, removeAttribute: noop}, requestRevision: 0, binding: {},
     documentValue: null, navigationHistory: [], pendingBindingRestore: {path: 'old'}, previewRender: null,
     surface: {setDocumentStatistics: noop, setDownload: noop, setPath: noop, setState: noop},
     updateDocumentHeader: noop, updateBackAction: noop, hasPreviewTarget: x => Boolean(x?.path),
@@ -269,6 +269,7 @@ function previewFixture({restoreDocument, onEmpty} = {}) {
   let dirty = false;
   const errors = [];
   const tabs = ctx.createOwnedTabsController({
+    onPending,
     createSession: document => {
       const session = ctx.createDocumentSession({onPresent: payload => {
         if (tabs.isActive(document.key)) void ctx.openResource({path: document.path, document: payload});
@@ -448,6 +449,39 @@ test('a late Preview read cannot revive a closed document, and a new open still 
   await f.tabs.open({key: 'B', path: '/B', document: {path: '/B'}});
   assert.equal(f.ctx.binding.path, '/B');
   assert.equal(f.rendered.length, 1);
+});
+
+test('the Preview shows the selected path before reading and ignores a superseded response', async () => {
+  const f = previewFixture();
+  const headings = [], downloads = [];
+  f.ctx.updateDocumentHeader = doc => headings.push(doc?.title);
+  f.ctx.surface.setDownload = url => downloads.push(url);
+  const slow = deferred();
+  await f.ctx.openResource({ path: '/old', document: { path: '/old', content: 'old content' } });
+  const pending = f.ctx.openResource({ path: '/slow', title: 'Slow file', load: () => slow.promise });
+  assert.equal(headings.at(-1), 'Slow file');
+  assert.equal(downloads.at(-1), '');
+  assert.equal(f.ctx.documentValue, null);
+  await f.ctx.openResource({ path: '/new', document: { path: '/new', content: 'new content' } });
+  slow.resolve({ path: '/slow', content: 'late' });
+  assert.equal(await pending, null);
+  assert.equal(f.ctx.documentValue.content, 'new content');
+});
+
+test('a late canonical display location cannot select over a newer file', async () => {
+  const shown = new Set();
+  const f = previewFixture({onPending: request => {
+    shown.add(request.path);
+    return () => shown.delete(request.path);
+  }});
+  const report = deferred();
+  const pending = f.tabs.open({key: 'report', path: '/report', prepare: () => report.promise});
+  assert.deepEqual([...shown], ['/report']);
+  await f.tabs.open({key: 'file', path: '/file', document: {path: '/file', content: 'current'}});
+  assert.equal(shown.size, 0);
+  report.resolve({key: 'fixed', path: '/fixed', document: {path: '/fixed', content: 'old'}});
+  assert.equal((await pending).stale, true);
+  assert.equal(f.tabs.active().key, 'file');
 });
 
 test('unreadable replacement keeps the prior session, document and persisted locator', async () => {

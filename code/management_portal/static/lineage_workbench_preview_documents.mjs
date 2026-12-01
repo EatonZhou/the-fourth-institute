@@ -258,6 +258,17 @@ export default (() => {
           || documentState.title
           || documentState.path
         ),
+        onPending(request) {
+          const box = $id("previewBox");
+          const status = document.createElement("div");
+          status.className = "previewBox";
+          status.setAttribute("role", "status");
+          status.textContent = window.PortalI18n.text`正在读取 ${request.title || request.path || request.key}…`;
+          box.before(status);
+          const panel = box.closest(".portalPreviewPanelComponent");
+          panel?.setAttribute("data-pending-preview", "");
+          return () => { status.remove(); panel?.removeAttribute("data-pending-preview"); };
+        },
         onActivate: activateAgentPreviewDocument,
         onEmpty: meta => resetAgentPreviewToEmpty(meta),
         onRender: snapshot => {
@@ -297,6 +308,7 @@ export default (() => {
           && (!workbench.isPanelExpanded("preview") || workbench.descriptors.get("preview")?.element.hidden)) {
         return { accepted: await window.PortalPreview.openLinkPreview(request) };
       }
+      if (request.prepare && !previewState.previewTabsController) request = { ...request, ...await request.prepare() };
       return await (previewState.previewTabsController
         ? previewState.previewTabsController.open(request)
         : previewState.previewController.open(request));

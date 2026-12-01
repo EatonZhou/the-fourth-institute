@@ -71,11 +71,11 @@ window.PortalWorkspaceSurfacePanelDocument ??= (() => {
       });
       surface.setDocumentStatistics(previewPanelState.documentValue);
       await previewRender.promise;
-      surface.setPath(String(previewPanelState.documentValue.path || previewPanelState.documentValue.resourceAddress || ""));
       return previewPanelState.documentValue;
     };
     const clearPreview = (config = {}) => {
       previewPanelState.requestRevision += 1;
+      previewRoot.removeAttribute("aria-busy");
       previewPanelState.binding = {};
       previewPanelState.pendingBindingRestore = null;
       previewPanelState.documentValue = null;
@@ -95,10 +95,17 @@ window.PortalWorkspaceSurfacePanelDocument ??= (() => {
       if (!hasPreviewTarget(resource)) return clearPreview();
       const previousBinding = previewPanelState.binding;
       const revision = ++previewPanelState.requestRevision;
-      surface.setState(window.PortalI18n.t("加载中…"));
+      const request = resource?.request || resource;
+      window.PortalPreview.dispose(previewRoot);
+      previewPanelState.documentValue = null;
+      surface.setDownload("");
+      surface.setDocumentStatistics(null);
+      updateDocumentHeader({ title: request.title || request.label || request.path || request.resourceAddress,
+        path: request.path || request.resourceAddress || request.href });
+      previewRoot.textContent = window.PortalI18n.t("正在读取资源…");
+      previewRoot.setAttribute("aria-busy", "true");
       try {
         const embedded = resource?.document || resource?.payload;
-        const request = resource?.request || resource;
         const document = embedded || await (typeof request?.load === "function"
           ? request.load()
           : options.load
@@ -124,6 +131,8 @@ window.PortalWorkspaceSurfacePanelDocument ??= (() => {
           density: "panel",
         });
         throw error;
+      } finally {
+        if (revision === previewPanelState.requestRevision) previewRoot.removeAttribute("aria-busy");
       }
     };
     const goBack = async () => {

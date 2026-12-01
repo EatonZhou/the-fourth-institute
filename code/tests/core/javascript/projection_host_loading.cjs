@@ -65,7 +65,10 @@ const server = http.createServer(async (req, res) => {
     const {instruction, arguments: args} = JSON.parse(input);
     call.instruction = instruction;
     let result;
-    if (instruction === 'GetWorkbenchDefinition') result = s.app;
+    if (instruction === 'GetWorkbenchDefinition') {
+      result = s.app;
+      if (s.options.delays) delay = 120;
+    }
     else if (instruction === 'GetWorkbenchFacade' && s.target) result = s.target;
     else if (instruction === 'ResolveWorkbenchObject') result = args.object;
     else if (instruction === 'ObserveWorkbenchReferences') {
@@ -151,8 +154,14 @@ async function typography(browser) {
       delete h.s.app.manifest; delete h.s.app.application_build;
       h.s.app.html = '<style>' + css + '</style>' + markup;
     }
-    await h.page.evaluate(() => start());
+    await h.page.evaluate(() => {
+      start();
+      window.firstShell = document.querySelector('.projectionWorkbenchShell');
+      if (!firstShell?.querySelector('.projectionWorkbenchRoot[aria-busy=true] .paneTitle'))
+        throw Error('Missing destination frame before the definition read');
+    });
     await h.page.waitForFunction(() => settled);
+    assert.equal(await h.page.evaluate(() => document.querySelector('.projectionWorkbenchShell') === firstShell), true);
     assert.equal(await h.page.evaluate(() => window.openError), undefined);
     let frame;
     for (const candidate of h.page.frames()) if (await candidate.locator('#regular').count()) { frame = candidate; break; }
