@@ -85,6 +85,56 @@ def test_catalog_sync_queues_new_residents_and_deletes_missing_ones(context: Res
     assert context.store.resident(B)["active"] is False
 
 
+def test_resident_projection_rebuild_preserves_summary_version_until_authoritative_removal(
+    context: ResidentContext, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """清除可重建目录后从 Lineage 重建，不改摘要版本；只有已记录删除才清除事实。
+
+    :risk: no-external-side-effects
+    :profiles: local.fixture
+    """
+    assert context.sync_catalog()["created"] == 2
+    _summarize(context, A, "保留的摘要事实")
+    monkeypatch.setattr(discovery_domain, "resident_context", lambda: context)
+
+    before = discovery_domain.get_resident_contexts("reader", [A])["residents"][0]
+    assert before["title"] == "Lineage 页面 Preview"
+    assert before["summary"]["current_focus"] == "保留的摘要事实"
+    revision = before["summary_generation"]
+    assert revision > 0
+
+    # The catalog is a rebuildable read model. Its row and dependent snapshot
+    # can be lost without rewriting the independently owned work summary.
+    with context.store.transaction() as connection:
+        connection.execute("DELETE FROM residents WHERE resident_id=%s", (A,))
+    assert context.store.work_summary(A)["revision"] == revision
+    assert context.sync_catalog()["created"] == 1
+
+    rebuilt = discovery_domain.get_resident_contexts("reader", [A])["residents"][0]
+    assert rebuilt["title"] == before["title"]
+    assert rebuilt["lineage_id"] == before["lineage_id"]
+    assert rebuilt["summary"] == before["summary"]
+    assert rebuilt["summary_generation"] == revision
+    assert rebuilt["summary_stale"] is True
+
+    source = context.source
+    source.records = [item for item in source.records if item["resident_id"] != A]
+    assert context.sync_catalog()["purged"] == 0
+    assert context.store.work_summary(A)["revision"] == revision
+    assert discovery_domain.get_resident_contexts("reader", [A])["residents"] == []
+
+    source.records.append(_record(A, "Lineage 页面 Preview"))
+    assert context.sync_catalog()["purged"] == 0
+    assert discovery_domain.get_resident_contexts("reader", [A])["residents"][0]["summary_generation"] == revision
+
+    source.records = [item for item in source.records if item["resident_id"] != A]
+    source.removed.add(A)
+    assert context.sync_catalog()["purged"] == 1
+    assert context.store.resident(A) is None
+    assert context.store.work_summary(A)["revision"] == 0
+    assert discovery_domain.get_resident_contexts("reader", [A])["residents"] == []
+
+
 def test_a_removed_resident_is_forgotten_at_once_and_an_unreadable_one_kept(context: ResidentContext) -> None:
     """已删除的Resident立即清除摘要，未删除但无法读取的Resident保留
 
