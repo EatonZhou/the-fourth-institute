@@ -47,6 +47,14 @@ def storage(request,monkeypatch):
         c.execute(f'DROP SCHEMA {old} CASCADE');c.execute(f'DROP SCHEMA {new} CASCADE')
 
 
+@pytest.fixture
+def installed_storage(storage):
+    layout, store, _, _ = storage
+    if layout.alias:
+        store.install()
+    return storage
+
+
 def fill(layout,store,n=1):
     if layout.alias:store.append('execution-a','alice',{'change_id':f'c{n}','text':f'private-{n}'})
     else:store.update('paper',bool(n%2),n-1,'alice')
@@ -119,8 +127,8 @@ def test_two_connection_cas_old_lock_and_new_layout(storage):
     assert sorted(map(str,results))==['3','conflict']
 
 
-def test_content_old_prepared_connection_and_invoker_privileges(storage):
-    layout,store,old,new=storage
+def test_content_old_prepared_connection_and_invoker_privileges(installed_storage):
+    layout,store,old,new=installed_storage
     if not layout.alias:pytest.skip('Old SQL bridge belongs to content')
     role='reader_'+uuid4().hex[:12]
     with psycopg.connect(portal_database_url()) as c:
@@ -144,8 +152,8 @@ def test_content_old_prepared_connection_and_invoker_privileges(storage):
         with psycopg.connect(portal_database_url()) as c:c.execute(f'DROP OWNED BY {role}');c.execute(f'DROP ROLE {role}')
 
 
-def test_busy_transaction_aborts_only_migration(storage):
-    layout,store,old,new=storage
+def test_busy_transaction_aborts_only_migration(installed_storage):
+    layout,store,old,new=installed_storage
     fill(layout,store)
     with psycopg.connect(portal_database_url()) as busy:
         busy.execute(f'SELECT * FROM {old}.{layout.source}')
@@ -157,8 +165,8 @@ def test_busy_transaction_aborts_only_migration(storage):
 
 
 @pytest.mark.parametrize('phase',['legacy','current'])
-def test_raw_dump_restore_layout_and_new_writes(storage,tmp_path,phase):
-    layout,store,old,new=storage
+def test_raw_dump_restore_layout_and_new_writes(installed_storage,tmp_path,phase):
+    layout,store,old,new=installed_storage
     fill(layout,store)
     if phase=='current':
         with psycopg.connect(portal_database_url()) as c:layout.move(c,retired=True)
@@ -184,8 +192,8 @@ def test_raw_dump_restore_layout_and_new_writes(storage,tmp_path,phase):
         finally:admin.execute(f'DROP DATABASE {dbname}')
 
 
-def test_preserve_commit_owner_during_other_resource_rollback(storage):
-    layout,store,old,new=storage
+def test_preserve_commit_owner_during_other_resource_rollback(installed_storage):
+    layout,store,old,new=installed_storage
     from management_common.postgres.database import PostgresDatabase
     other=PostgresDatabase(portal_database_url(),schema=new)
     try:
@@ -235,8 +243,8 @@ def test_cli_preflight_apply_readback_rollback(tmp_path,monkeypatch,kind):
         assert run('--rollback')['state']=='legacy'
 
 
-def test_portable_dump_excludes_execution_content_after_merge(storage,tmp_path,monkeypatch):
-    layout,store,old,new=storage
+def test_portable_dump_excludes_execution_content_after_merge(installed_storage,tmp_path,monkeypatch):
+    layout,store,old,new=installed_storage
     if not layout.alias:pytest.skip('Only content is execution-private')
     from management_portal.distribution import database as exporter
     from management_common.postgres import configuration as pgconfig
@@ -264,11 +272,11 @@ def test_portable_dump_excludes_execution_content_after_merge(storage,tmp_path,m
     assert len(store.for_execution('execution-a','alice'))==1
 
 
-def test_original_backups_preserve_acl_and_sequence_permissions(storage,tmp_path):
+def test_original_backups_preserve_acl_and_sequence_permissions(installed_storage,tmp_path):
     """Persist synthetic source/merged archives; restore proves ACL, not only rows."""
     from pathlib import Path
     from shutil import copyfile
-    layout,store,old,new=storage
+    layout,store,old,new=installed_storage
     role='acl_'+uuid4().hex[:12]
     with psycopg.connect(portal_database_url()) as c:
         c.execute(f'CREATE ROLE {role}')
@@ -314,8 +322,8 @@ def test_original_backups_preserve_acl_and_sequence_permissions(storage,tmp_path
         with psycopg.connect(portal_database_url()) as c:c.execute(f'DROP OWNED BY {role}');c.execute(f'DROP ROLE {role}')
 
 
-def test_content_two_connections_compete_for_same_change_id(storage):
-    layout,store,old,new=storage
+def test_content_two_connections_compete_for_same_change_id(installed_storage):
+    layout,store,old,new=installed_storage
     if not layout.alias:pytest.skip('Content uniqueness competition')
     with psycopg.connect(portal_database_url()) as c:layout.move(c,retired=True)
     ready=Barrier(2)

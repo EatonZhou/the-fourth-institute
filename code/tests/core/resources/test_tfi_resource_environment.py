@@ -76,7 +76,10 @@ def test_standalone_credential_environment(helper, mode, tmp_path):
     if mode in ('new', 'both', 'empty'): env['PORTAL_' + suffix] = '' if mode == 'empty' else str(paths['new'])
     env['PORTAL_PYTHON'] = sys.executable
     before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in paths.values()}
-    command = (['/bin/sh'] if ssh else [sys.executable]) + [str(ROOT / 'management_portal' / helper)]
+    directory = ROOT / 'management_portal'
+    if not ssh:
+        directory = directory / 'resources/git'
+    command = (['/bin/sh'] if ssh else [sys.executable]) + [str(directory / helper)]
     if helper == 'git_credential_portal.py': command.append('get')
     result = subprocess.run(command, env=env, cwd=tmp_path, input='protocol=https\nhost=example.test\n\n',
                             text=True, capture_output=True)

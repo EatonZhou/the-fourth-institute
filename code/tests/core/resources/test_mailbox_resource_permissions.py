@@ -91,17 +91,20 @@ def test_only_user_can_order_delete_and_spoofed_scope_is_rejected(scoped, permis
 
 @pytest.mark.parametrize("size", [1, 17])
 def test_scoped_read_filter_batches_owner_lookup_before_counts(scoped, permissions, monkeypatch, size):
-    from management_portal.resources.providers import mailbox_todo as provider
+    from dataclasses import replace
+    from management_portal.permission_system import resource_scopes
+
     service, call = scoped
     items = [todos.create("CASE-A", f"private {i}", user_id="CASE-A") for i in range(size)]
     permissions.grant(R, "CASE-A", "@admin")
     # Deny discovery of one item; the total/count/page must all use that decision.
     permissions.grant(R, items[0]["resource_id"], "ResolveResource", effect="deny")
     calls = []
-    original = provider.permission_users
+    facts = resource_scopes.resource_facts()
     def observe(ids):
-        calls.append(list(ids)); return original(ids)
-    monkeypatch.setattr(provider, "permission_users", observe)
+        calls.append(list(ids))
+        return facts.todo_owners(ids)
+    monkeypatch.setattr(resource_scopes, "resource_facts", lambda: replace(facts, todo_owners=observe))
     result = call(R, "SearchResources", {"resource_type": "mailbox_todo", "user_id": "CASE-A", "limit": 1})
     assert result.status == "committed", result.error
     assert result.result["total"] == size - 1

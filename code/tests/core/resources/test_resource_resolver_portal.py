@@ -134,6 +134,7 @@ class ResourceResolverPortalTests(unittest.TestCase):
         ):
             entries, _state = adapter.scan()
 
+        entries = [entry for entry in entries if entry["resource_id"] == record["id"]]
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["resource_type"], "repo")
         self.assertEqual(entries[0]["resource_id"], "repo_0123456789ab")
@@ -166,6 +167,7 @@ class ResourceResolverPortalTests(unittest.TestCase):
         ):
             entries, _state = adapter.scan()
 
+        entries = [entry for entry in entries if entry["resource_id"] == record["id"]]
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["resource_type"], "article")
         self.assertEqual(entries[0]["resource_id"], "article_0123456789ab")

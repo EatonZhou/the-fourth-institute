@@ -21,6 +21,30 @@ from tests.support.lineage_catalog_test_support import _record, _lineage_definit
 
 
 
+def move_resident_home(canonical, destination):
+    from management_common.directory.move_store import DirectoryMoveStore
+    from management_portal.society_service.directory_relocation import relocate_nested
+    from management_portal.society_service.lineage.locations import lineage_folder
+
+    source = lineage_folder(L) / 'residents' / R
+    target = lineage_folder(destination) / 'residents' / R
+    (source / 'workspace').mkdir(parents=True, exist_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    def publish(connection, old, new):
+        relocate_nested(connection, old, new)
+        record = canonical.residents.get(R)
+        moved = _record(R, lineage_id=destination)
+        for field in ("lineage_id", "workspace_path", "default_cwd", "owned_workspace"):
+            record[field] = moved[field]
+        record["updated_at"] = T2
+        canonical.residents.upsert(record)
+
+    DirectoryMoveStore().move(source, target, owner_id=R, actor='sample_admin',
+                              database=canonical.state.database, update=publish,
+                              terminate=lambda *_: None, dependencies=lambda *_: None)
+
+
 @pytest.mark.parametrize('kind', ['resident', 'lineage'])
 def test_live_old_payload_retries_descriptor_only_and_preserves_independent_fields(canonical, projection, kind):
     """旧活跃投影重试只写描述并保留描述的独立修改"""
@@ -52,7 +76,7 @@ def test_resident_projection_keeps_only_its_current_home_in_the_permission_trees
     canonical.lineages.upsert(_lineage_definition(lineage_id=destination, updated_at=T2))
     first = payload(canonical, 'resident')
     projection.service.sync_collaboration_resources([first], domain_identity='society-service')
-    canonical.residents.upsert({**canonical.residents.get(R), 'lineage_id': destination, 'updated_at': T2})
+    move_resident_home(canonical, destination)
     latest = payload(canonical, 'resident')
     if replay:
         # A saved source receipt can coexist with a descriptor whose old
@@ -91,7 +115,7 @@ def test_lineage_projection_removes_members_that_moved_and_keeps_independent_rel
     projection.descriptors.put(current)
     destination = 'lineage_aaaaaaaaaaaa'
     canonical.lineages.upsert(_lineage_definition(lineage_id=destination, updated_at=T2))
-    canonical.residents.upsert({**canonical.residents.get(R), 'lineage_id': destination, 'updated_at': T2})
+    move_resident_home(canonical, destination)
     canonical.lineages.upsert({**canonical.lineages.get(L), 'updated_at': later, 'graph_updated_at': later})
     result = projection.service.sync_collaboration_resources([payload(canonical, 'lineage')], domain_identity='society-service')
     saved = result['resources'][0]['descriptor']

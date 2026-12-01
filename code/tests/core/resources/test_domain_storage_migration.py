@@ -5,7 +5,7 @@
 from tests.support.runtime_configuration_support import configure_runtime
 from management_common.runtime_configuration import configuration
 from pathlib import Path
-import os
+from management_common.portal.database import portal_database_url
 
 import psycopg
 import pytest
@@ -48,7 +48,7 @@ def test_existing_store_starts_without_waiting_for_its_table_locks():
     from management_portal.resources.workspace.store import WorkspaceStore as start
     table = 'workspaces'
     schema = start().database.schema
-    with psycopg.connect(os.environ['PORTAL_DATABASE_URL']) as holder:
+    with psycopg.connect(portal_database_url()) as holder:
         # Any open write on the table blocks a startup DDL statement.
         holder.execute(sql.SQL('LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE').format(sql.Identifier(schema, table)))
         starting = threading.Thread(target=start, daemon=True)
@@ -69,7 +69,7 @@ def test_search_identity_notifications_observe_commit_and_skip_rollback(monkeypa
     def notify(identifiers):
         # Independent index readers must see the committed search, even when
         # the surface lock was nested inside an identity-wide transaction.
-        with psycopg.connect(os.environ['PORTAL_DATABASE_URL']) as connection:
+        with psycopg.connect(portal_database_url()) as connection:
             rows = connection.execute(sql.SQL('SELECT search_id FROM {}').format(
                 sql.Identifier(configuration().database_namespace + '_semantic_search', 'jobs'))).fetchall()
         seen.append((set(identifiers), {row[0] for row in rows}))

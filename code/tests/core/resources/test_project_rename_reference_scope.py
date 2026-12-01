@@ -112,6 +112,8 @@ def test_permission_owner_preserves_principals_evidence_and_unrelated_scheme(wor
         assert set(objects)=={'New'}
 
 
+# The whole-registry snapshot must exclude unrelated asynchronous index writers.
+@pytest.mark.isolated_storage_shape
 def test_late_failure_rolls_back_registry_permission_and_directory(world, monkeypatch):
     before=registry_rows()
     original=permission_system.rename_element
