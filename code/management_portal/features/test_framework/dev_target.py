@@ -149,7 +149,18 @@ def expected_build_id(deployment: PortalDeployment, source_root: Path) -> str:
             ).strip()
 
         head = git('rev-parse', '--verify', 'HEAD^{commit}')
-        git('merge-base', '--is-ancestor', head, 'main@{upstream}')
+        published = git('rev-parse', '--verify', 'main@{upstream}^{commit}')
+        try:
+            git('merge-base', '--is-ancestor', head, published)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode != 1:
+                raise
+            # Dev HEAD advances before the push. The adapter can wait for a
+            # publication, but a local-only revision must never pass preflight.
+            raise DevBuildMismatch(
+                '所选 Dev 源码尚未发布。',
+                details={'source_head': head, 'published_head': published},
+            ) from exc
         if not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', active):
             raise DevBuildMismatch('无法核对当前 Dev Web 的本机启动版本。')
         git('merge-base', '--is-ancestor', active, head)

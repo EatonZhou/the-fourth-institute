@@ -52,16 +52,20 @@ def test_development_uses_local_web_start_despite_later_publication(development_
 
 
 def test_development_rejects_unpublished_head_and_other_source(development_source):
-    target, code, _, git = development_source
+    target, code, launched, git = development_source
     other = code / 'other'
     other.mkdir()
     with pytest.raises(DevTargetError, match='与实例配置不一致'):
         dev_target.expected_build_id(target, other)
     git('commit', '-qm', 'Local-only Dev work', '--allow-empty')
-    with pytest.raises(DevTargetError, match='已发布的源码版本'):
+    with pytest.raises(dev_target.DevBuildMismatch, match='尚未发布') as rejected:
         dev_target.expected_build_id(target, code)
+    assert rejected.value.details == {'source_head': git('rev-parse', 'HEAD'),
+                                      'published_head': git('rev-parse', 'main@{upstream}')}
     pinned = replace(target, build_id='candidate-123')
     assert dev_target.expected_build_id(pinned, other) == 'candidate-123'
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    assert dev_target.expected_build_id(target, code) == 'dev-' + launched[:12]
 
 
 @pytest.mark.parametrize('active,error', [('', '本机启动版本'), ('a' * 40, '已发布的源码版本')])
