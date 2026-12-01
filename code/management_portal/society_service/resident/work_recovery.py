@@ -375,7 +375,7 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
                        and bool(resident_domain_port.reserve_candidate(record)))
         pending = recovery.get("pending_restart")
         settings = record.get("execution_settings") or {}
-        policy = [settings.get("auto_switch_on_quota") is True,
+        policy = [settings.get("auto_switch_on_quota") is True, settings.get("emergency_switch_on_quota") is True,
                   resident_domain_port.auto_migration_priority(record), settings.get("quota_candidate_percent", 15),
                   settings.get("quota_account_order", []), settings.get("model", ""), settings.get("reasoning_effort", "")]
         admitted = pending and (record.get("session_restart") or {}).get("request_id") == pending["idempotency_key"]
@@ -430,6 +430,7 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
                 accounts = list(execution_port.service().accounts().get("accounts") or [])
                 context["accounts"] = accounts
             target = fallback_account(accounts or [], provider, route, tried,
+                                      include_discovered=settings.get("emergency_switch_on_quota") is True,
                                       priority=resident_domain_port.auto_migration_priority(record),
                                       threshold=settings.get("quota_candidate_percent", 15),
                                       account_order=settings.get("quota_account_order", []),

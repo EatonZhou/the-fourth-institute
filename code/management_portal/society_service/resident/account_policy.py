@@ -54,7 +54,8 @@ def _migration_model(source, configured):
 
 
 def fallback_account(accounts: list[dict], provider: str, route: str, tried: list[str], *,
-                     priority=None, account_order=(), threshold=15, model="", effort="") -> dict:
+                     priority=None, account_order=(), threshold=15, model="", effort="",
+                     include_discovered=False) -> dict:
     from management_portal.execution.accounts.migration_types import migration_type
     from management_portal.execution.accounts.selection import same_model_candidates
 
@@ -88,7 +89,24 @@ def fallback_account(accounts: list[dict], provider: str, route: str, tried: lis
     own = first(eligible, source, _migration_model(source, model))
     if own:
         return own
-    for row in priority or ():
+    ordered = list(priority or ())
+    if include_discovered:
+        current_kind = migration_type(source)["id"]
+        current_pair = (current_kind, _migration_model(source, model))
+        known = {(row["kind"], row["model"]) for row in ordered}
+        discovered = set()
+        for account in eligible:
+            catalog = account.get("selection_catalog") or {}
+            if account["account_id"] == source["account_id"] or catalog.get("fresh") is not True:
+                continue
+            kind = migration_type(account)["id"]
+            # Newly observed paid scopes require explicit billing consent.
+            if kind != current_kind and account.get("kind") != "subscription_login":
+                continue
+            discovered.update((kind, name) for name in catalog.get("models") or [] if name)
+        ordered.extend({"kind": kind, "model": name}
+                       for kind, name in sorted(discovered - known - {current_pair}))
+    for row in ordered:
         if not row["model"] or row.get("enabled") is False:
             continue
         group = [a for a in eligible if migration_type(a)["id"] == row["kind"]]

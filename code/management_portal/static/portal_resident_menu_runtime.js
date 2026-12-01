@@ -278,7 +278,7 @@ window.PortalResidentMenuRuntime ??= (() => {
         const model = settings.model || current.selection_catalog?.default_model;
         const rows = accounts.filter(a => a.account_id !== current.account_id && a.migration_type?.id
           && a.enabled !== false);
-        const accountEntries = rows.filter(a => a.migration_type.id === kind && a.selection_catalog?.fresh === true && a.selection_catalog.models?.includes(model))
+        const accountEntries = rows.filter(a => a.migration_type.id === kind)
           .sort((a, b) => compare(a.account_id, b.account_id)).map(a => ({
             value: a.account_id, label: a.registration?.label || a.label || a.account_id,
           }));

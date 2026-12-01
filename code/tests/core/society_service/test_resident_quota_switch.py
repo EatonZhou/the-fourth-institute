@@ -118,3 +118,21 @@ def test_cross_provider_uses_only_selected_model():
             assert options["model"] == "explicit"
         else:
             assert chosen == {}
+
+
+def test_catalog_order_without_saved_preferences_and_after_discovery():
+    source = _account("source", 0)
+    peer = _account("peer", 80, provider="claude")
+    models = peer["selection_catalog"]["models"] = ["z", "b"]
+    def pick(rows):
+        return policy.fallback_account([source, peer], "codex", "source", [],
+            include_discovered=True, priority=rows).get("migration_model")
+    assert pick([]) == "b"
+    kind = "claude:subscription_login"
+    saved = [{"kind": kind, "model": "z"}, {"kind": kind, "model": "b", "enabled": False}]
+    models.append("a")
+    assert pick(saved) == "z"
+    models.remove("z")
+    assert pick(saved) == "a"
+    peer["selection_catalog"]["fresh"] = False
+    assert pick(saved) is None
