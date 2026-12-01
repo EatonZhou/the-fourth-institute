@@ -76,7 +76,7 @@
     },
     {
       "path": "knowledge/decision/20260731__decision__HATG_Instruction_Set作为Lineage统一指令层__decision_898b8911a2ff.md",
-      "sha256": "2271d058ff9ba0b8865dd68b3201c8372eb262a7c33c085fb454a60fde15dfe0"
+      "sha256": "563c170c342007c676aecbbb7433e55d779c43b8cc9566243b8f49cda64f90c4"
     },
     {
       "path": "knowledge/decision/20260803__decision__Portal_Core_NATS变化通知与浏览器实时刷新__decision_abaedeefca6f.md",
@@ -540,7 +540,7 @@
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：Lineage_定义指令__decision_4637ca4a69e2.md",
-      "sha256": "225d601bb72bcf13e179da95cb3b7e559b19396374621c45ed6a1ab816d3c5bf"
+      "sha256": "50b5e830817ece7c351dbe8445c75aa502440f504d5f16244f4c594bd8fa3709"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：Lineage_运行指令__decision_68215b3a825b.md",
@@ -552,15 +552,15 @@
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：Resident_指令__decision_d19b9909a674.md",
-      "sha256": "ff18098277156ce1e00dc715213af48019742960159bd69a8a852a2375e14a35"
+      "sha256": "fea2d96a72c03b5ec74c49aebb8afa83ebce5b9ff619a39525fd59aadc3ce103"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：公共讨论指令__decision_3e063aac15b3.md",
-      "sha256": "042fb5139431d397af5860fc12c21e4ace5ca104867fb62128425d05d94dd7d0"
+      "sha256": "fd6e0e242141d92e740e1afbd6c0383e7a1243cf10e951f9fbfb0b26ec85c123"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：对话与上下文指令__decision_2fe6fd5367fb.md",
-      "sha256": "ddb6e380afcbf322619f4c65e1a3b5c400ba9ae0b78490176fed6d721153c041"
+      "sha256": "88f5691c6b035b569a1f5566c1af724f4dab8708f3742d50b700f88f336ae973"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：指令集自描述指令__decision_aa4fdbac8364.md",
@@ -572,7 +572,7 @@
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：用户指令__decision_6eac174d85bf.md",
-      "sha256": "9724ba3551b708712f653c22587f7252dc4358873fe9391ebdba36c1652c0e9b"
+      "sha256": "60d7411c20a2db4d5abd2564fd10eb16443d7d64ae90ebb9a2c3d49f0288f3c3"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：组织与分工指令__decision_6591e7793116.md",
@@ -580,11 +580,11 @@
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：资源指令__decision_ad3e21094f14.md",
-      "sha256": "fa01f364840846ce65271aab2f2692ae24d6e846e783fc5bdd256e66f5acc646"
+      "sha256": "592cb904b8631f5d4fdf1ba7292f1931ce0915b8a7eb5fe3dcaf96689e139c78"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：运行环境指令__decision_4527448ad07f.md",
-      "sha256": "c82cde8b8275e3e13cdf896f36fef8fb237720cdc30f1f87bb08db1cf8f0b91c"
+      "sha256": "1750d234e5772ec15003118668a334547818ed9b326798d5faa6b9ccbc3e83dd"
     },
     {
       "path": "knowledge/decision/20260930__decision__DeepSeek_Harness_Provider_的会话接入__decision_276105b5d67b.md",
@@ -628,7 +628,7 @@
     },
     {
       "path": "knowledge/decision/20261013__decision__HATG_ISA：模板与指令__decision_b04cac4188bb.md",
-      "sha256": "7587e9c8cf978b65cfe61868a45bdd6433e52bbd55923f7b1575e0319dcd85cf"
+      "sha256": "6e279ae248a18b0b47f4ac493f25c685b10c1a1d520d0fd01ad5e62707e9da5f"
     },
     {
       "path": "knowledge/decision/20261013__decision__Mailbox：Resident_和_User_的收件__decision_15f7df737ed5.md",
@@ -716,7 +716,7 @@
     },
     {
       "path": "knowledge/decision/20261029__decision__研究地图：项目研发方向的地图、修订与指令__decision_9d15ae2053c4.md",
-      "sha256": "93ec87bf39844629c532ddc0fe1dea3dd77970f8ea9b442ea0be0998b779257a"
+      "sha256": "b762f36de7e4d2a53d0d78f2be80103a21fe573a8d501762faae67c90512cafe"
     },
     {
       "path": "knowledge/decision/20261030__decision__Antigravity_Provider_的_ACP_会话与订阅账号接入__decision_44f8f67d7390.md",
