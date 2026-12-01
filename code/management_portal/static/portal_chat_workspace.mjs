@@ -283,11 +283,11 @@ export default (function () {
     const bodyId = options.bodyId || "";
     const loadingId = options.loadingId || "";
     return window.PortalI18n.html`<div class="paneHead chatHead portalWorkspaceHead">
-      <div class="paneTitle" data-workspace-pending-title hidden></div>
       <div class="paneHeadText chatHeadText">
         <div class="chatTitleLine"><div class="paneTitle" ${titleId ? `id="${escapeHtml(titleId)}"` : ""}>${escapeHtml(title)}</div><div class="familySoloProxy" data-family-solo="header" role="status" hidden></div>
         <div class="chatSubline"><div class="paneNote" ${statusId ? `id="${escapeHtml(statusId)}"` : ""} data-workspace-status>${escapeHtml(subtitle)}</div></div></div>
       </div>
+      <div class="paneTitle" data-workspace-pending-title hidden></div>
       <div class="paneHeadActions actionGroup">
         <button class="portalButton is-icon is-quiet iconBtn" type="button" data-workspace-history-search aria-label="查找当前对话" title="浏览当前对话片段，输入关键词查找并跳转" aria-expanded="false">${window.PortalUIPrimitives.iconHtml("search")}</button>
         ${refreshId ? window.PortalI18n.html`<button class="portalButton is-icon is-quiet iconBtn" id="${escapeHtml(refreshId)}" type="button" aria-label="刷新 Chat Workspace" title="刷新">${iconSvg("refresh")}</button>` : ""}
