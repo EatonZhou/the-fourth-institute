@@ -17,11 +17,11 @@ from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
-from prepare_install import prepare
 from scripts import tfi_seed_selection as selection
 from scripts import tfi_windows_launcher as launcher
 from scripts.desktop_package import bundle_seed
 from tests.fixtures.published_seed import published_seed
+from tests.support.engineering_bundle_test_support import build_bundle
 
 
 class SeedSelection(unittest.TestCase):
@@ -77,7 +77,6 @@ INSERT INTO "s"."t" ("a") VALUES ('body\nINSERT INTO "x"."y" ("z") VALUES (1);')
 
     def test_real_seed_excludes_owned_graph_and_retains_platform(self):
         """Optional project selection retains knowledge without copied runtime graphs."""
-        from tests.fixtures.published_seed import published_seed
         with published_seed(REPO) as seed:
             manifest = json.loads((seed / 'manifest.json').read_text())['engineering']
             planned, sql, paths = selection.plan(seed, manifest, include_examples=False)
@@ -110,11 +109,9 @@ INSERT INTO "s"."t" ("a") VALUES ('body\nINSERT INTO "x"."y" ("z") VALUES (1);')
 class SeedDatabase(unittest.TestCase):
     def test_selected_seed_imports_with_all_constraints_and_no_dangling_nodes(self):
         """Real packaged code initializes an empty disposable PostgreSQL instance."""
-        import os
         import subprocess
-        from prepare_install import prepare
-        bundle = prepare(REPO, target_platforms=['linux'], include_examples=False)
         with tempfile.TemporaryDirectory(prefix='minimal-install-') as temporary:
+            bundle = build_bundle(Path(temporary), target_platforms=['linux'], include_examples=False)
             root = Path(temporary) / 'instance'
             environment = {k: v for k, v in os.environ.items()
                            if not k.startswith(('PORTAL_', 'TFI_', 'PYTHONPATH'))}
