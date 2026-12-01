@@ -29,11 +29,17 @@ host.querySelector('[data-view=favorites]').click();await new Promise(r=>setTime
 let wb;const create=w.PortalWorkbench.create;w.PortalWorkbench={...w.PortalWorkbench,create:options=>{wb=create(options);return wb;}};
 w.PortalWorkbench.registerPanelPackage({type:'authored',version:1,presentation:{title:'Fixture',icon:'book'},sizing:{minWidth:180,minHeight:140},instances:'multiple',capabilities:[],behavior:{canHide:true,canCollapse:true,canMove:true,closable:false},context:{channels:['*']},persistence:{schemaVersion:1},create:options=>w.document.querySelector(options.source)});
 const deps=Object.fromEntries(w.PortalPaperLayout.dependencies.map(k=>[k,()=>{}]));Object.assign(deps,{$:id=>w.document.getElementById(id),state,paperChatDescriptor:()=>({id:'chat',type:'authored',options:{source:'#chat'}})});
-const layout=w.PortalPaperLayout.createLayout(deps);layout.initPaperWorkbench();await h.settle();
+const layout=w.PortalPaperLayout.createLayout(deps);const lib=w.document.getElementById('paperLibraryPane');
+root.before(lib);
+for(const [tag,id] of [['button','paperLibraryTrigger'],['button','paperChatTrigger'],['aside','paperChatDrawer']]){
+ const el=w.document.createElement(tag);el.id=id;root.before(el);
+}
+layout.initPaperWorkbench();await h.settle();
 const original=w.document.getElementById('paperLibraryPane'),filter=w.document.getElementById('filter');filter.value='retained filter';body.scrollTop=123;state.selectedId='selected-paper';
-layout.togglePane('left');await h.settle();assert(wb.isPanelCollapsed('library'));assert(wb.isPanelVisible('library'));
-const stack=original.closest('.portalWorkbenchStack');assert.equal(stack.style.flexBasis,'44px');
-layout.togglePane('left');await h.settle();assert(!wb.isPanelCollapsed('library'));
+assert(original.hidden);
+layout.togglePane('left');await h.settle();assert(!original.hidden);
+layout.togglePane('left');await h.settle();assert(original.hidden);
+layout.togglePane('left');assert(!original.hidden);
 assert.equal(w.document.getElementById('paperLibraryPane'),original);assert.equal(filter.value,'retained filter');assert.equal(body.scrollTop,123);assert.equal(state.selectedId,'selected-paper');assert(body.classList.contains('is-personal'));
 const beforeAccount=calls.length;state.principalId='userB';w.dispatchEvent(new w.CustomEvent('portal:paper-principal-changed'));await new Promise(r=>setTimeout(r,0));assert.equal(calls.length,beforeAccount+1);assert(calls.at(-1).includes('recent-reading'));assert.equal(host.querySelector('[data-scope=personal]').getAttribute('aria-pressed'),'true');
 feed=url=>url.includes('cursor=next')?{papers:[{id:'paper_two',title:'Two'}],next_cursor:null}:{papers:[{id:'paper_one',title:'One'}],next_cursor:'next'};
@@ -42,6 +48,6 @@ assert(calls.at(-1).includes('cursor=next'),'personal tree automatically loads t
 const loadedCalls=calls.length;host.querySelector('[data-scope=repository]').click();host.querySelector('[data-scope=personal]').click();assert.equal(calls.length,loadedCalls);assert.equal(host.querySelectorAll('[data-row]').length,2);assert(host.querySelector('[data-more]').hidden);
 feed=()=>{throw Error('temporary list failure');};state.principalId='userD';w.dispatchEvent(new w.CustomEvent('portal:paper-principal-changed'));await new Promise(r=>setTimeout(r,0));assert.equal(host.querySelector('[data-status]').textContent,'temporary list failure');
 feed=()=>({papers:[],next_cursor:null});host.querySelector('[data-view=recent]').click();await new Promise(r=>setTimeout(r,0));assert.equal(host.querySelector('[data-status]').textContent,'暂无记录','failed load is retryable, not cached forever');
-wb.closePanel('library');await h.settle();assert(!wb.isPanelVisible('library'));wb.showPanel('library');await h.settle();assert(wb.isPanelVisible('library'));assert.equal(w.document.getElementById('paperLibraryPane'),original);assert.equal(filter.value,'retained filter');
-console.log('PASS Paper personal default/empty/repository/favorites and real Workbench collapse strip vs close/reopen, retained DOM/filter/scroll/selection');
+assert.equal(w.document.getElementById('paperLibraryPane'),original);assert.equal(filter.value,'retained filter');
+console.log('PASS Paper personal default/empty/repository/favorites and navigation drawer close/reopen, retained DOM/filter/scroll/selection');
 }finally{await h.cleanup();}})().catch(e=>{console.error(e);process.exitCode=1;});

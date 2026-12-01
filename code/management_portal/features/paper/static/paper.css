@@ -969,3 +969,57 @@ body:has(#paperPageFrame) #portalButtonTooltip { display:none!important; }
 .paperPersonal [data-paper-favorite] { flex-shrink: 0; }
 
 .paperArchiveMenu select { min-width: 0; max-width: 100%; }
+
+#paperPageFrame {
+  --paper-rail-width: 48px;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--paper-rail-width) minmax(0, 1fr);
+  gap: 0;
+  isolation: isolate;
+}
+#paperPageFrame > .paperActivityRail {
+  position: relative;
+  inset: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 8px 2px;
+}
+.paperAssistantTrigger {
+  margin-top: auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--accent);
+  box-shadow: 0 2px 8px #0002;
+}
+.paperActivityRail button[aria-expanded="true"] { color: var(--accent); background: var(--panel-2); }
+#paperLibraryPane, #paperChatDrawer {
+  position: absolute;
+  inset: 0 auto 0 var(--paper-rail-width);
+  z-index: 40;
+  width: min(360px, calc(100% - var(--paper-rail-width)));
+  height: auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  animation: portalWorkbenchFlyoutIn 140ms ease-out;
+}
+#paperChatDrawer {
+  top: auto;
+  height: min(640px, 100%);
+  width: min(424px, calc(100% - var(--paper-rail-width)));
+  border-radius: var(--radius);
+}
+#paperLibraryPane[hidden], #paperChatDrawer[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  #paperLibraryPane, #paperChatDrawer { animation: none; }
+}

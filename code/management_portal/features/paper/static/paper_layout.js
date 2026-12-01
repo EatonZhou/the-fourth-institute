@@ -36,55 +36,96 @@
     }
     window.addEventListener("portal:paper-main-list-save", rememberMainList);
 
+    let activePane = "";
+    let chatPanel = null;
+    let closeTimer;
+    const drawers = () => ({
+      library: [$("paperLibraryTrigger"), $("paperLibraryPane")],
+      chat: [$("paperChatTrigger"), $("paperChatDrawer")],
+    });
+
     function applyPaneCollapse() {
-      const leftBtn = $("toggleLibraryPaneBtn");
-      window.PortalWorkbench.layout.syncCollapseButton(leftBtn, paperWorkbench?.isPanelCollapsed("library"), {
-        expand: "Expand Paper Library",
-        collapse: "Collapse Paper Library",
-      });
-      const chatBtn = $("toggleChatPaneBtn");
-      window.PortalWorkbench.layout.syncCollapseButton(chatBtn, !paperWorkbench?.isPanelVisible("chat"), {
-        expand: "Expand Research Chat",
-        collapse: "Collapse Research Chat",
-      });
+      for (const [name, [trigger, drawer]] of Object.entries(drawers())) {
+        trigger.setAttribute("aria-expanded", String(activePane === name));
+        drawer.hidden = activePane !== name;
+      }
+    }
+
+    function setPane(name) {
+      clearTimeout(closeTimer);
+      if (name === activePane) return;
+      activePane = name;
+      applyPaneCollapse();
+      if (name === "chat" && !chatPanel) {
+        const descriptor = paperChatDescriptor();
+        chatPanel = window.PortalChatWorkspace.panelPackage.create({
+          ...descriptor.options, root: $("paperChatMount"),
+        });
+        descriptor.onShow({panel: {runtime: chatPanel}});
+      }
+      chatPanel?.setPresented?.(name === "chat");
     }
 
     function togglePane(which) {
-      const panelId = which === "left" ? "library" : which === "chat" ? "chat" : "";
-      if (panelId === "library") paperWorkbench?.toggleCollapsed(panelId);
-      else if (panelId) paperWorkbench?.togglePanel(panelId);
-      applyPaneCollapse();
+      const name = which === "left" ? "library" : which;
+      if (activePane === name) {
+        drawers()[name][0].focus({preventScroll:true});
+        setPane("");
+      } else setPane(name);
     }
 
     function initPaperWorkbench() {
-      const { split, stack } = window.PortalWorkbench.model;
-      const research = split("horizontal", [stack(["library"]), stack(["workspace"]), stack(["chat"])], researchSizes);
-      const reading = split("horizontal", [stack(["workspace"]), stack(["chat"])], [900, 420]);
-      const library = split("horizontal", [stack(["library"]), stack(["workspace"])], [340, 980]);
-      paperWorkbench = window.PortalWorkbench.create({
-        id: "paper",
-        root: "#paperWorkbench",
-        label: window.PortalI18n.t("Paper Workbench"),
-        initialEditors: [
-          { id: "library", type: "authored", presentation: "navigation", options: { source: "#paperLibraryPane" }, title: window.PortalI18n.t("Paper Library"), icon: "book" },
-          // Header-derived en/zh maximum after moving Deep Read into Analysis:
-          // Analysis 306 + PDF 248 + splitter 7 + workspace padding/borders 26.
-          // Workbench still owns its proportional visibility-floor fallback.
-          { id: "workspace", type: "authored", presentation: "document", options: { source: "#paperWorkspacePane" }, title: window.PortalI18n.t("Research Workspace"), minWidth: 588 },
-          paperChatDescriptor(),
-        ],
-        defaultLayout: research,
-        presets: [
-          { id: "research", name: window.PortalI18n.t("研究"), layout: research },
-          { id: "reading", name: window.PortalI18n.t("阅读与讨论"), layout: reading, hidden: ["library"] },
-          { id: "library", name: window.PortalI18n.t("论文库"), layout: library, hidden: ["chat"] },
-        ],
-        defaultPreset: "research",
-        onChange: () => {
-          applyPaneCollapse();
-          if (state.mode === "reader") window.requestAnimationFrame(() => renderWorkspace());
-        },
+      const workspaceEditor = {id: "workspace", type: "authored", presentation: "document",
+        options: {source: "#paperWorkspacePane"}, title: window.PortalI18n.t("Research Workspace"), minWidth: 0};
+      window.PortalWorkbench.create({
+        id: "paper", root: "#paperWorkbench", label: window.PortalI18n.t("Paper Workbench"),
+        initialEditors: [workspaceEditor], defaultLayout: window.PortalWorkbench.model.stack(["workspace"]),
+        onChange: () => { if (state.mode === "reader") window.requestAnimationFrame(() => renderWorkspace()); },
       });
+      const panels = drawers();
+      function within(name, target) {
+        return target instanceof Node && panels[name].some(el => el.contains(target));
+      }
+      function holdInteraction() {
+        return document.querySelector("dialog[open], :popover-open, [data-research-title-menu]:not([hidden])");
+      }
+      for (const [name, [trigger, drawer]] of Object.entries(panels)) {
+        trigger.addEventListener("pointerenter", event => {
+          if (event.pointerType === "mouse" && !holdInteraction()) setPane(name);
+        });
+        trigger.addEventListener("click", event => {
+          if (event.detail && matchMedia("(hover: hover)").matches) setPane(name);
+          else togglePane(name);
+          if (!event.detail && activePane === name) drawer.querySelector("button:not([disabled]),input,select")?.focus();
+        });
+        for (const el of [trigger, drawer]) {
+          el.addEventListener("pointerenter", () => clearTimeout(closeTimer));
+          el.addEventListener("pointerleave", event => {
+            if (event.pointerType !== "mouse" || activePane !== name || within(name, event.relatedTarget)) return;
+            closeTimer = setTimeout(() => {
+              if (activePane === name && !drawer.contains(document.activeElement) && !holdInteraction()) setPane("");
+            }, 240);
+          });
+        }
+      }
+      document.addEventListener("pointerdown", event => {
+        if (activePane && !within(activePane, event.target) && !holdInteraction()) setPane("");
+      }, true);
+      document.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || !activePane || event.defaultPrevented || holdInteraction()) return;
+        panels[activePane][0].focus({preventScroll:true});
+        setPane("");
+      });
+      document.addEventListener("focusin", event => {
+        if (activePane && !within(activePane, event.target) && !holdInteraction()) setPane("");
+      });
+      // Reader selection, fullscreen and deep links use the same Chat instance as the rail.
+      paperWorkbench = {
+        isPanelVisible: name => activePane === name,
+        showPanel: setPane,
+        hidePanel: name => { if (activePane === name) setPane(""); },
+      };
+      applyPaneCollapse();
     }
 
     function toggleReaderPanel(which) {
