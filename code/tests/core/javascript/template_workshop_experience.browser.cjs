@@ -109,17 +109,20 @@ module.exports=async function experience(page) {
     await page.evaluate(async()=>{exPanel.hide();await exPanel.show();});
     assert.equal(await composer.evaluate(node=>node.value??node.textContent),'Unsent workshop input');
     await page.evaluate(() => {
-      window.PortalConversationStore = {subscribe(listener) {
+      window.PortalConversationStore ??= {subscribe(listener) {
         listener({entries: [], unreadCount: 0, loaded: true, ready: true});
         return () => {};
       }};
     });
-    await page.addScriptTag({url:"/static/portal_mailbox_todos.js"});
-    await page.addScriptTag({url:"/static/portal_agent_inbox.js"});
     await page.evaluate(target=>{
-      window.exInboxNav=PortalNav;window.PortalNav={...PortalNav,personalAssistantTarget:async()=>target,loadChatWorkspace:async()=>{}};
-      PortalAgentInbox.destroy();PortalAgentInbox.mount();
+      window.exInboxNav=PortalNav;
+      window.PortalNav={...PortalNav,personalAssistantTarget:async()=>target,loadChatWorkspace:async()=>{}};
     },{resident_id:process.env.WORKSHOP_PERSONAL_ASSISTANT,lineage_id:process.env.WORKSHOP_PERSONAL_LINEAGE,title:'Fixture AMA'});
+    await page.evaluate(async () => {
+      window.PortalAgentInbox = (await import('/static/portal_agent_inbox.mjs')).default;
+      PortalAgentInbox.mount();
+      window.dispatchEvent(new Event('focus'));
+    });
     const inbox=page.locator('[data-portal-agent-inbox]');
     await page.waitForFunction(()=>document.querySelector('[data-portal-agent-inbox]')?.dataset.hasAssistant==='true');
     await inbox.locator('[data-inbox-trigger="mailbox"]').hover();

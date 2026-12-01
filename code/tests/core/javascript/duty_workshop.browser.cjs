@@ -45,44 +45,44 @@ module.exports = async function dutyWorkshop(page) {
   await root.locator('.hatgCanvas').focus(); await page.keyboard.press('Delete');
   assert.equal(await page.evaluate(()=>dutyWorkshop.dirty()),false);
   // Build a component through the same toolbox and semantic inspector as templates.
-  await root.locator('[data-template-id="workshop_loop"]').click();
+  await root.locator('[data-template-id="workshop_event_source"]').click();
   await root.locator('[data-duty-config]').evaluate(node=>{node.closest('details').open=true;});
-  await root.locator('[data-duty-config]').fill(JSON.stringify({max_rounds:4}));
-  await root.locator('[data-duty-element-title]').fill('Bounded loop');
+  await root.locator('[data-duty-config]').fill(JSON.stringify({event_type:'manual.triggered'}));
+  await root.locator('[data-duty-element-title]').fill('Duty trigger');
   await root.locator('[data-duty-save]').click();
   await page.getByRole('alertdialog').getByRole('button',{name:'保存',exact:true}).click();
   await page.waitForFunction(()=>!dutyWorkshop.dirty());
   assert.equal(await page.evaluate(async()=>{
     const graph=(await execute('GetLineage',{lineage_id:sourceLineageId})).lineage;
-    const component=graph.program.components.find(c=>c.title==='Bounded loop');
+    const component=graph.program.components.find(c=>c.title==='Duty trigger');
     return Boolean(component && graph.function_blocks.find(b=>b.id===dutyId).elements.some(e=>e.id===component.id));
   }),true);
-  const savedLoop=await page.evaluate(async()=>{
+  const savedTrigger=await page.evaluate(async()=>{
     const graph=(await execute('GetLineage',{lineage_id:sourceLineageId})).lineage;
-    return {id:graph.program.components.find(row=>row.title==='Bounded loop').id,revision:graph.revision};
+    return {id:graph.program.components.find(row=>row.title==='Duty trigger').id,revision:graph.revision};
   });
   await root.locator('[data-workshop-history="undo"]').click();
-  assert.equal(await root.locator(`.hatgNode[data-node-id="${savedLoop.id}"]`).count(),1,'undo retains the stable server identity');
-  assert.equal(await page.evaluate(async()=>(await execute('GetLineage',{lineage_id:sourceLineageId})).lineage.revision),savedLoop.revision,'local undo does not write the Lineage');
+  assert.equal(await root.locator(`.hatgNode[data-node-id="${savedTrigger.id}"]`).count(),1,'undo retains the stable server identity');
+  assert.equal(await page.evaluate(async()=>(await execute('GetLineage',{lineage_id:sourceLineageId})).lineage.revision),savedTrigger.revision,'local undo does not write the Lineage');
   const previewOnly=async expected=>{
     await root.locator('[data-duty-save]').click();
     await page.getByRole('alertdialog').waitFor();
     const operations=await page.evaluate(()=>calls.filter(call=>call.instruction==='GetLineageChangesPreview').at(-1).args.operations);
-    assert.ok(operations.length>0&&operations.every(row=>row.op===expected&&row.id===savedLoop.id),JSON.stringify(operations));
+    assert.ok(operations.length>0&&operations.every(row=>row.op===expected&&row.id===savedTrigger.id),JSON.stringify(operations));
     await page.getByRole('alertdialog').getByRole('button',{name:'取消',exact:true}).click();
   };
   await previewOnly('update');
   await root.locator('[data-workshop-history="undo"]').click();await previewOnly('update');
   await root.locator('[data-workshop-history="undo"]').click();await previewOnly('delete');
-  assert.equal(await root.locator(`.hatgNode[data-node-id="${savedLoop.id}"]`).count(),0,'undo creation means a pending deletion of that ID');
+  assert.equal(await root.locator(`.hatgNode[data-node-id="${savedTrigger.id}"]`).count(),0,'undo creation means a pending deletion of that ID');
   for(let step=0;step<3;step++)await root.locator('[data-workshop-history="redo"]').click();
   assert.equal(await page.evaluate(()=>dutyWorkshop.dirty()),false);
   const saveSameIdentity=async()=>{
     await root.locator('[data-duty-save]').click();await page.getByRole('alertdialog').getByRole('button',{name:'保存',exact:true}).click();
     await page.waitForFunction(()=>!dutyWorkshop.dirty());
     const operations=await page.evaluate(()=>calls.filter(call=>call.instruction==='ApplyLineageChanges').at(-1).args.operations);
-    assert.ok(operations.length>0&&operations.every(row=>row.op==='update'&&row.id===savedLoop.id),JSON.stringify(operations));
-    assert.equal(await page.evaluate(async id=>(await execute('GetLineage',{lineage_id:sourceLineageId})).lineage.program.components.filter(row=>row.id===id).length,savedLoop.id),1);
+    assert.ok(operations.length>0&&operations.every(row=>row.op==='update'&&row.id===savedTrigger.id),JSON.stringify(operations));
+    assert.equal(await page.evaluate(async id=>(await execute('GetLineage',{lineage_id:sourceLineageId})).lineage.program.components.filter(row=>row.id===id).length,savedTrigger.id),1);
   };
   await root.locator('[data-workshop-history="undo"]').click();await saveSameIdentity();
   await root.locator('[data-workshop-history="undo"]').click();await saveSameIdentity();
@@ -116,7 +116,7 @@ module.exports = async function dutyWorkshop(page) {
   await page.getByRole('alertdialog').getByRole('button',{name:'保存',exact:true}).click();
   await page.waitForFunction(()=>!dutyWorkshop.dirty());
   await page.waitForFunction(()=>{
-    const node=[...document.querySelectorAll('#dutyTest .hatgNode')].find(item=>item.textContent.includes('Bounded loop'));
+    const node=[...document.querySelectorAll('#dutyTest .hatgNode')].find(item=>item.textContent.includes('Duty trigger'));
     if(!node)return false;
     const rect=node.getBoundingClientRect();
     return rect.width>0 && rect.height>0 && rect.left>=0 && rect.top>=0 && rect.right<innerWidth && rect.bottom<innerHeight && Number(getComputedStyle(node).opacity)>.1;

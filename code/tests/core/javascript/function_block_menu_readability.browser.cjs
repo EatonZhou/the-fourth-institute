@@ -1,5 +1,4 @@
 'use strict';
-const { loadHatgModules } = require('./hatg_browser_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // Production menu shell, Function Block renderer and trigger rows; isolated data/services.

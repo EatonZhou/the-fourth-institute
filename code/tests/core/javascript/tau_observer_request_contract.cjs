@@ -328,11 +328,10 @@ async function residentContract(observe) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,
     '../../../management_portal/static/portal_resident_service.js'), 'utf8'),
     { window, URLSearchParams, PortalUIPrimitives: { randomUUID: () => 'request-fixture' } });
-  const client = window.PortalResidentService.createClient({ api: {
-    get: async url => { actualReads.push({ url: `${url}&token=query-secret` }); return {}; },
+  const client = window.PortalResidentService.createClient({ execute: async (instruction, args) => {
+    actualReads.push({url:'/api/instructions/execute?token=query-secret', method:'POST', body:{instruction, arguments:args}});
+    return {};
   }});
-  // Exercise the real client routes: hand-written obsolete ID-in-path examples
-  // previously passed while every actual Resident GET lost target identity.
   await client.projection({ residentId: resident_id });
   await client.navigationTarget(resident_id);
   await client.sessionRestartOptions(resident_id);
@@ -361,9 +360,11 @@ async function residentContract(observe) {
   await capture(inputs, ({ starts, output }) => {
     const scopes = starts.map(row => row.resource_scope);
     const known = actualReads.length + operations.length;
-    assert.deepEqual(scopes.slice(0, known).map(scope => scope.mode),
-      ['projection', 'navigation_target', 'restart_options', 'watchboard', 'forward_targets', 'runtime_catalog',
-        ...operations], 'Resident lifecycle modes');
+    const modes = ['GetResidentChatProjection','GetResidentNavigationTarget','GetResidentRestartOptions',
+      'GetResidentWatchboard','ListResidentForwardTargets','GetResidentRuntimeCatalog'];
+    assert.deepEqual(actualReads.map(input => input.body.instruction), modes);
+    assert.deepEqual(scopes.slice(0, known).map(scope => scope?.mode ?? null),
+      [...modes, ...operations], 'each original Resident instruction must retain its target scope');
     assert.deepEqual(starts.slice(0, actualReads.length).map(row => row.path),
       actualReads.map(input => new URL(input.url, origin).pathname), 'complete public route retained');
     assert.equal(new Set(scopes.slice(0, known).map(scope => scope.target_sha256)).size, 1,

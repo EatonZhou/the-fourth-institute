@@ -1,3 +1,4 @@
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
 import { default as PortalJSON } from "/static/portal_json.mjs";
 import { default as PortalTemplateStore } from "/static/template_store.mjs";
 import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
@@ -295,7 +296,7 @@ export const LineageTemplateWorkshop = (() => {
         return true;
       },
       async load() {
-        await templates.load();
+        await Promise.all([PortalLineageProgram.loadPrimitiveDefinitions(), templates.load()]);
         if (storeId) {
           previewItem = (await execute('GetTemplateStoreItem',{store_id:storeId})).item;
           if (!previewItem) throw new Error(t('商店模板不存在或已下架'));

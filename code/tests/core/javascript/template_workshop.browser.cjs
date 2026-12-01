@@ -21,6 +21,9 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
       window.calls=[];
       window.execute=async(instruction,args={},options={})=>{
         calls.push({instruction,args,options});
+        if (instruction==='GetResidentChatProjection') return fetch('/api/agent-workbench/residents/projection?id='+encodeURIComponent(args.resident_id)).then(response=>response.json());
+        if (instruction==='GetConversationIndexPage') return fetch('/api/agent-conversations?resident='+encodeURIComponent(args.resident_id || '')).then(response=>response.json());
+        if (instruction==='GetLineageDirectory') return fetch('/lineage/api/lineages').then(response=>response.json());
         if(instruction==='GetTemplate' && args.template_id===window.deferTemplateId) await new Promise(resolve=>window.releaseTemplate=resolve);
         if(instruction==='GetTemplateCreatePreview' && window.holdCopyPreview && args.template?.title==='Workshop updated') {
           await new Promise(resolve=>window.releaseCopyPreview=resolve);
@@ -160,33 +163,38 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
       await workshop.load();
       await workshop.acceptDraft({...prompt,title:'Prompt draft',body:{message:'From assistant'}});
     });
-    assert.equal(await page.locator('#workshopTools button:enabled').count(),0);
+    assert.equal(await page.locator('#workshopTools').isVisible(),false);
     assert.equal(await page.locator('[data-body-field="message"]').inputValue(),'From assistant');
     assert.equal(await page.evaluate(()=>workshop.dirty()),true);
-    for(const kind of ['script','explore','familize','family_duty']) {
+    for(const kind of ['script','explore','familize','review']) {
       await page.evaluate(async kind=>{
         workshop.destroy();
-        const prototype=(await execute('ListTemplates')).templates.find(template=>template.kind===kind);
+        const prototype=(await execute('ListTemplates')).templates.find(template=>kind==='review' ? template.builtin_key==='family_review' : template.kind===kind);
         const payload=prototype?LineageTemplateWorkshopDraft.payload(prototype):{kind:'script',title:'Script recipe',body:{script:'ListTemplates',endpoints:[]}};
-        // Keep the old per-Family task recipe contract covered. New Families
-        // reference independent roles, exercised by family_roles.browser.cjs.
-        if(kind==='familize')delete payload.body.role_templates;
         const source=(await execute('CreateTemplate',{template:{...payload,title:'Module '+kind}})).template;
         window.workshop=LineageTemplateWorkshop.mount({root:document.querySelector('#templateWorkshop'),lineageId:'',templateId:source.template_id,execute,listLineages:()=>fetch('/lineage/api/lineages').then(r=>r.json())});
         await workshop.load();
-        await workshop.acceptDraft({...source,title:'Assistant '+kind});
+        const draft=structuredClone(source);
+        draft.title='Assistant '+kind;
+        if (kind==='review') {
+          draft.parameters.find(p=>p.name==='review_interval_seconds').default=1800;
+          draft.body.duty.memory.prompt='Review only completed business work.';
+        }
+        await workshop.acceptDraft(draft);
       },kind);
-      assert.equal(await page.locator('#workshopTools button:enabled').count(),0);
+      assert.equal(await page.locator('#workshopTools').isVisible(),kind==='review');
       assert.equal(await page.locator('[data-meta="title"]').inputValue(),'Assistant '+kind);
       if(kind==='script') await page.waitForSelector('.monaco-editor');
       if(kind==='familize') {
         assert.equal(await page.locator('.hatgNode[data-node-id="router_resident"]').count(),1);
-        await page.locator('[data-recipe-select]').selectOption('route');
-        await page.locator('[data-recipe-task="route"][data-task-field="guide"]').fill('Choose by relevant expertise.');
+        await page.locator('[data-workshop-info]').click();
+        await page.locator('[data-meta="description"]').fill('Choose by relevant expertise.');
+        await page.locator('[data-close-template-info]').click();
         await page.locator('[data-workshop-save]').click();
         await page.waitForFunction(()=>!workshop.dirty());
         const saved=await page.evaluate(async()=>(await execute('GetTemplate',{template_id:workshop.template().template_id})).template);
-        assert.equal(saved.body.tasks.route.guide,'Choose by relevant expertise.');
+        assert.equal(saved.description,'Choose by relevant expertise.');
+        assert.ok(saved.body.role_templates.router);
         const destination=await page.evaluate(async()=>(await execute('ListTemplates')).templates.find(t=>t.builtin_key==='family').template_id);
         await library.locator(`[data-template-id="${destination}"]`).click();
         await page.waitForFunction(id=>workshop.template().template_id===id,destination);
@@ -219,15 +227,12 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
         await page.waitForFunction(id=>lastCompletedGet===id,destination);
         assert.equal(await page.locator('[data-meta="title"]').inputValue(),'Keep editing while loading');
       }
-      if(kind==='family_duty') {
-        await page.locator('[data-recipe-parameters]').click();
-        await page.locator('[data-body-field="interval_seconds"]').fill('1800');
-        await page.locator('[data-body-field="guide"]').fill('Review only completed business work.');
+      if(kind==='review') {
         await page.locator('[data-workshop-save]').click();
         await page.waitForFunction(()=>!workshop.dirty());
         const saved=await page.evaluate(async()=>(await execute('GetTemplate',{template_id:workshop.template().template_id})).template);
-        assert.equal(saved.body.interval_seconds,1800);
-        assert.equal(saved.body.guide,'Review only completed business work.');
+        assert.equal(saved.parameters.find(p=>p.name==='review_interval_seconds').default,1800);
+        assert.equal(saved.body.duty.memory.prompt,'Review only completed business work.');
       }
     }
     const builtinOriginal=await page.evaluate(async()=>{

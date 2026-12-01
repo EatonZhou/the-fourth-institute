@@ -53,7 +53,7 @@ def test_workshop_browser_with_real_instructions(lineage, script):
     html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S)
     groups = json.loads((ROOT / 'management_portal/script_groups.json').read_text())
     modules = list(dict.fromkeys(groups['portal-foundation'] + groups['portal-shell'] + [
-        '/static/portal_command_registry.js', '/static/portal_workbench_context.js', '/static/portal_editor_open_service.js',
+        '/static/portal_api.js', '/static/portal_command_registry.js', '/static/portal_workbench_context.js', '/static/portal_editor_open_service.js',
         *groups['portal-workbench'], '/static/resident_protocol.js',
         '/static/resident_projection.js', '/static/portal_resident_runtime_controller.js',
         '/static/portal_resource_routes.js', '/static/portal_resource_chips.js',
