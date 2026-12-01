@@ -12,6 +12,8 @@ Dev worktree，`deployments.release.code_root` 的上一级目录是 Release wor
 目录同时存在，各自绑定一个分支；本站分支名为 `dev` 和 `main`（Release），只从
 Release 推送远端 `main`。功能、修复和审计都在共用的 Dev worktree 里进行；不要为它们创建额外分支或工作树，草稿、候选、过程记录和临时文件放在自己的 Workspace，不放进代码仓库。
 
+审阅、候选检查和正式回归需要干净副本时，在自己的 Workspace 用 `git archive <提交>` 导出。用 `python3 code/scripts/repo_guard.py report` 检查额外工作树。搬迁源码目录时，在 Dev 仓库根运行 `python3 code/scripts/move_source_directory.py move OLD NEW`，发布后用同一工具的 `finish OLD NEW` 处理旧位置残留的依赖和缓存，再用 `verify OLD` 检查两个部署。
+
 **开发 Portal 前先读取当前 SPEC 索引中的《Portal 共享运行基础与 Dev 到 Release
 的快速发布流程》（当前 Design 为 `decision_08bb2d9141f9`）。** 两个入口共用本站数据、
 账号、Session、队列和后台；Dev/Release 切换是访问两个 Web 服务，不是在一个目录

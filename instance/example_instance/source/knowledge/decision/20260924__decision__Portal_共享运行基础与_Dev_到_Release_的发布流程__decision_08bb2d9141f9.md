@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-24'
 version:
-  number: 60
+  number: 61
   created_at: "2026-09-24"
   created_by:
     user: ""
     agent: "resident_403556d33f74"
-  updated_at: "2026-11-30T06:06:35Z"
+  updated_at: "2026-12-01T07:05:55Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -44,6 +44,10 @@ Dev 与 Release 是同一 Git 仓库登记的两个 worktree，即两个同时�
 本机路径从所选实例的 `instance.json` 读取：`deployments.dev.code_root` 和 `deployments.release.code_root` 分别指向共享开发与 Release 工作树的 `code/` 目录。两棵树各绑定一个分支，当前实现分别是 `dev` 和 `main`；main 是 Release 的远端发布分支。分支名称不代表额外代码目录。所有 Resident 共用 Dev，不再为功能、修复、审计或发布创建任务分支和工作树。
 
 Release 不承担并行开发，普通修改始终写在 Dev；只有 Release 工作树向远端推送 main，不推 Dev 分支。Release 接收 Dev 已提交历史并快进，不 squash、不建立另一套开发历史，也不通过强制推送覆盖远端。
+
+安装双部署实例和开始发布时，工具检查并修复该仓库的 Git 守卫。引用事务钩子限制新建的本地分支，清完额外工作树后将工作树登记目录设为只读。按提交审阅、准备候选检查或执行正式回归时，在负责 Resident 的 Workspace 用 `git archive` 导出固定提交。正式回归在该副本中准备生成资产与运行依赖。
+
+架构审计在 `working_state` 列出额外工作树、可清理登记、双部署的未提交路径以及可取得的修改时间和属主。清理命令按已核对的工作树指纹处理；有独有提交或文件时先取得属主对其内容的裁定。目录重排由同一工具携带忽略的依赖、清理已识别的缓存，并在发布后复核两个部署的旧路径。
 
 ## 一套运行源码与两个 Web 入口
 
