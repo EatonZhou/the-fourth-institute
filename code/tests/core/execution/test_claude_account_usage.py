@@ -136,6 +136,9 @@ Last 24h · 150 requests · 42 sessions
         parse_native_usage("Last 24h · 10 requests · 0% used", now=now)
     data = parse_native_usage("Current session: 0% used · resets Jan 1, 3am (Asia/Hong_Kong)\nCurrent week (all models): 0% used", now=now)
     assert data["five_hour"]["resetsAt"] is None
+    weekly = parse_native_usage("Current week (all models): 95% used\nCurrent week (Fable): 66% used")
+    assert set(weekly) == {"seven_day", "seven_day_overage_included"}
+    assert weekly["seven_day"]["utilization"] == .95
 
 
 def test_partial_sdk_event_keeps_native_percentage_without_freshening_it():

@@ -182,7 +182,9 @@ def parse_native_usage(text: str, *, now: float | None = None) -> dict[str, Any]
                     continue
         windows[_USAGE_LABELS[match[1]]] = {"utilization": used / 100, "resetsAt": reset,
                                           "status": "rejected" if used == 100 else "allowed"}
-    if not {"five_hour", "seven_day"}.issubset(windows):
+    # /usage can omit Current session after its window ends. Keep the
+    # measured weekly pools; the missing short window has no known value.
+    if "seven_day" not in windows:
         raise ValueError("Claude 未返回完整的订阅用量，请稍后刷新")
     return windows
 

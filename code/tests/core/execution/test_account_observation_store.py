@@ -318,3 +318,15 @@ def test_restore_latest_full_bucket_without_reset_time():
     store.append('antigravity', 'one', value, started_at=1000, finished_at=1001)
     assert store.restore_sample('antigravity', 'one', now=1200)['rate_limits'] == value['rate_limits']
     assert store.restore_sample('antigravity', 'one', now=1000 + READING_EXPIRES_SECONDS)['rate_limits'] == []
+
+
+def test_async_result_is_collected_during_read_cooldown(monkeypatch):
+    from management_portal.execution.accounts import monitor as module
+    monitor, account, accounts, history = make_monitor()
+    accounts.observes_passively.return_value = True
+    monkeypatch.setattr(module.time, 'time', lambda: 1000)
+    monitor.refresh_account(account)
+    monkeypatch.setattr(module.time, 'time', lambda: 1015)
+    monitor.refresh_account(account)
+    accounts.observe.assert_called_with(account, force=False, passive=True)
+    assert monitor._last_read_attempt[account.account_id] == 1000

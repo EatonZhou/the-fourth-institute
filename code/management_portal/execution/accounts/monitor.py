@@ -111,8 +111,13 @@ class AccountMonitor:
                     state = self._observation_store.state(account.provider, account.account_id)
                     self._refresh_refused = True
                     self._last_refresh_request = state.get('attempted_at') or now
-                    return
-                self._last_read_attempt[account.account_id] = now
+                    if not self._passive_read(account):
+                        return
+                    # An admitted asynchronous /usage may have finished since
+                    # the last poll. Read its result during the query cooldown.
+                    passive = True
+                else:
+                    self._last_read_attempt[account.account_id] = now
         # Every refresh the monitor already performs is appended to the history log;
         # recording never triggers an extra Provider read.
         started_at, error_code = time.time(), ''
