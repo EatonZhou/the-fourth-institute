@@ -399,6 +399,16 @@ def resident_locks(resident_ids: Iterable[object], *, operation: str = "") -> It
 
 
 @contextmanager
+def resident_deletion_locks(resident_ids: Iterable[object], *, operation: str) -> Iterator[None]:
+    """Take lifecycle and conversation locks before a deletion transaction locks rows."""
+    participants = sorted({str(item).strip() for item in resident_ids})
+    with resident_locks(participants, operation=operation), ExitStack() as conversations:
+        for resident_id in participants:
+            conversations.enter_context(resident_conversation_lock(resident_id, operation=operation))
+        yield
+
+
+@contextmanager
 def resident_continuation_lock(resident_id: object) -> Iterator[bool]:
     """Try to own one Resident waiter across Portal processes."""
 

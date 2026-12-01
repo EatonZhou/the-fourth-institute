@@ -11,7 +11,7 @@ import logging
 import threading
 from typing import TYPE_CHECKING, Any, Callable
 
-from .codex_app_server_protocol import CodexRequestTimeouts, PendingRequest, TurnWaiter
+from .codex_app_server_protocol import CodexAppServerError, CodexRequestTimeouts, PendingRequest, TurnWaiter
 
 if TYPE_CHECKING:
     from .codex_app_server_events import CodexActiveWork
@@ -43,6 +43,14 @@ class CodexTurnControls:
         self._state_lock: threading.RLock = work.state_lock
         self.timeouts = timeouts
 
+    def _request_interrupt(self, params: dict[str, str]) -> dict[str, Any]:
+        try:
+            return self._rpc.request("turn/interrupt", params)
+        except CodexAppServerError as error:
+            if str(error) == "Codex app-server request failed: no active turn to interrupt":
+                return {}
+            raise
+
     def interrupt_turn(self, thread_id: str, turn_id: str) -> dict[str, Any]:
         safe_thread_id = str(thread_id or "").strip()
         safe_turn_id = str(turn_id or "").strip()
@@ -62,10 +70,10 @@ class CodexTurnControls:
                     waiter.interrupt_requests[safe_turn_id] = pending
                     owns_request = True
         if pending is None:
-            return self._rpc.request("turn/interrupt", params)
+            return self._request_interrupt(params)
         if owns_request:
             try:
-                pending.result = self._rpc.request("turn/interrupt", params)
+                pending.result = self._request_interrupt(params)
             except BaseException as exc:
                 pending.error = exc
             finally:

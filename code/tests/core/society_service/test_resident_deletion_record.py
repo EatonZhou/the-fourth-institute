@@ -44,6 +44,48 @@ def _assert_deletion_ends_workspace_use(store, before, bindings_before, deletion
         assert workspaces[workspace_id]["deleted_at"] is None
 
 
+@pytest.mark.parametrize("entry", ["graph_objects", "lineage_edit"])
+def test_deletion_takes_conversation_lock_before_writing_rows(future_creation_store, monkeypatch, entry):
+    from contextlib import contextmanager
+    from management_portal.society_service import invariant_locks
+
+    source = resident_domain.register_resident(_new_session_payload("Deletion lock order"), "sample_admin")
+    lineage_id = source["lineage_id"]
+    child = lineage_resident_nodes.create_lineage_resident(
+        lineage_id, _new_session_payload("Deleted member"), "sample_admin",
+    )["resident"]["resident_id"]
+    database = resident_catalog.get_catalog().state_store.database
+    lock = invariant_locks.resident_conversation_lock
+    acquired = []
+    depth = 0
+
+    @contextmanager
+    def observe(resident_id, **kwargs):
+        nonlocal depth
+        with lock(resident_id, **kwargs):
+            if resident_id != child:
+                yield
+                return
+            if not depth:
+                connection = database._current_connection()
+                assert connection is None or not connection.in_transaction
+                acquired.append(resident_id)
+            depth += 1
+            try:
+                yield
+            finally:
+                depth -= 1
+
+    monkeypatch.setattr(invariant_locks, "resident_conversation_lock", observe)
+    if entry == "graph_objects":
+        lineage_graph_edits.delete_lineage_graph_objects(lineage_id, {"resident_ids": [child]}, "sample_admin")
+    else:
+        lineage_graph_edits.commit_lineage_edit(lineage_id, "sample_admin", lambda body: None,
+                                                reason="remove member", resident_ids=[child])
+    assert child in acquired
+    assert resident_catalog.get_catalog().get_historical(child)["deleted_at"]
+
+
 @pytest.mark.parametrize("entry", ["ordinary", "fork"])
 def test_deleting_a_resident_records_it_and_keeps_its_conversation(future_creation_store, entry):
     """删除 Resident 时数据库写入删除记录，对话与轨迹保留

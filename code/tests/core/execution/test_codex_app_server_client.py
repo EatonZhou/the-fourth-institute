@@ -2227,6 +2227,18 @@ class CodexAppServerClientTest(unittest.TestCase):
             })
         client.close()
 
+    def test_interrupt_acknowledges_a_turn_which_ended_before_the_request(self) -> None:
+        client = CodexAppServerClient(self.socket_path)
+        self.addCleanup(client.close)
+        ended = CodexAppServerError("Codex app-server request failed: no active turn to interrupt")
+        waiter = TurnWaiter(thread_id="ended-thread", turn_id="ended-turn")
+        with mock.patch.object(client.rpc, "request", side_effect=ended) as request:
+            self.assertEqual(client.interrupt_turn(waiter.thread_id, waiter.turn_id), {})
+            client.work.turns[waiter.thread_id] = waiter
+            self.assertEqual(client.interrupt_turn(waiter.thread_id, waiter.turn_id), {})
+            self.assertEqual(client.interrupt_turn(waiter.thread_id, waiter.turn_id), {})
+            self.assertEqual(request.call_count, 2)
+
     def test_interrupt_turn_does_not_retry_an_ambiguous_control_in_same_waiter(self) -> None:
         """中断请求结果不明时，同一轮次不再重发中断"""
         client = CodexAppServerClient(self.socket_path)

@@ -468,7 +468,7 @@ def prepare_resident_lineage_deletion(resident_id: str, actor: str):
         operation="resident.delete",
     ):
         participants = [resident_domain_common.record_resident_id(item) for item in lineage_registry_records_locked(lineage_id)]
-        with invariant_locks.resident_locks(participants, operation="resident.delete"):
+        with invariant_locks.resident_deletion_locks(participants, operation="resident.delete"):
             previous = retry_deleted_resident(resident_id, actor)
             if previous is not None:
                 yield lambda: previous

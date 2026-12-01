@@ -204,7 +204,7 @@ def commit_lineage_edit(
 
         with (
             lineage_state._program_contract_authority(lineage_id, impact),
-            invariant_locks.resident_locks(deleted, operation="lineage.edit"),
+            invariant_locks.resident_deletion_locks(deleted, operation="lineage.edit"),
         ):
             store = lineage_aggregate.lineage_catalog_store().state_store
             store.transaction(commit)
@@ -582,7 +582,7 @@ def delete_lineage_graph_objects(
 
         with (
             lineage_state._program_contract_authority(lineage_id, program_contract_impact),
-            invariant_locks.resident_locks(resident_ids, operation="lineage.objects.delete"),
+            invariant_locks.resident_deletion_locks(resident_ids, operation="lineage.objects.delete"),
         ):
             lineage_aggregate.lineage_catalog_store().state_store.transaction(commit_identity_and_graph)
             completion_baselines = lineage_state._execute_program_contract_cleanup(
