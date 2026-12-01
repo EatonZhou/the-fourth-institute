@@ -135,6 +135,6 @@ def test_admin_cannot_publish_resident_installed_copy(lineage, users):
 def test_structure_effect_and_rewrite_instruction_summary():
     from management_portal.society_service.templates.marketplace import instructions_used
     assert instructions_used({'kind':'structure','body':{
-        'roles':[{'from':'fork'}], 'match':[{'kind':'route','op':'delete'},{'kind':'effect','op':'update'}],
+        'roles':[{'from':'new'}], 'match':[{'kind':'route','op':'delete'},{'kind':'effect','op':'update'}],
         'components':[{'kind':'effect','config':{'script':'ListTemplates\nListTemplates'}}],
-        'wires':[{}], 'function_block':True}}) == ['ForkResident','ApplyLineageChanges','Functionalize','ListTemplates']
+        'wires':[{}], 'function_block':True}}) == ['CreateResident','ApplyLineageChanges','Functionalize','ListTemplates']

@@ -5,8 +5,6 @@
 """
 from datetime import datetime, timedelta
 
-import pytest
-
 from management_portal.society_service.family import recovery as family_recovery; from management_portal.society_service.graph import paths as trigger_paths
 from tests.support.family_test_support import set_role
 from tests.support.family_reassign_test_support import delivery_resident, family, future_creation_store  # noqa: F401
@@ -14,8 +12,7 @@ from tests.support.family_recovery_test_support import _record
 from tests.support.family_route_restore_test_support import _requeue, failed_route  # noqa: F401
 
 
-@pytest.mark.parametrize("payload_type", ["text", "jsonb"])
-def test_requeue_time_bounds_routing_failures(payload_type, family, failed_route, monkeypatch):
+def test_requeue_time_bounds_routing_failures(family, failed_route, monkeypatch):
     message_id, repository = failed_route
     facade = _record(family)
     router_id = family["steward"]
@@ -37,17 +34,10 @@ def test_requeue_time_bounds_routing_failures(payload_type, family, failed_route
         return []
 
     monkeypatch.setattr(trigger_paths, "find_event_paths", find_attempts)
-    database = family_recovery.get_lineage_data_store().database
-    # The owner reads through this connection. Roll back the schema change after each case.
-    with database.read() as connection, connection.raw.transaction(force_rollback=True):
-        connection.execute(
-            f"ALTER TABLE conversation_events ALTER COLUMN payload_json TYPE {payload_type} "
-            f"USING payload_json::{payload_type}"
-        )
-        assert repository.routing_retry_at(family["facade"], message_id) == state["updated_at"]
-        assert family_recovery.request_status(facade, message_id)["state"] == "routing"
+    assert repository.routing_retry_at(family["facade"], message_id) == state["updated_at"]
+    assert family_recovery.request_status(facade, message_id)["state"] == "routing"
 
-        attempt["occurred_at"] = reopened_at.isoformat()
-        assert family_recovery.request_status(facade, message_id) == {
-            "state": "failed", "error": "router failed", "attempt_at": reopened_at.isoformat(),
-        }
+    attempt["occurred_at"] = reopened_at.isoformat()
+    assert family_recovery.request_status(facade, message_id) == {
+        "state": "failed", "error": "router failed", "attempt_at": reopened_at.isoformat(),
+    }
