@@ -4093,12 +4093,15 @@ modules:
   - scripts/portal_services.py
   - scripts/publication_receipts.py
   - scripts/publish_release.py
+  - scripts/repo_guard.py
+  - scripts/repo_guard_cleanup.py
   - scripts/tfi_dev.py
   - scripts/tfi_development_runtime.py
   - scripts/tfi_instance_manager.py
   - scripts/tfi_move_area.py
   - scripts/tfi_release_dependencies.py
   - scripts/tfi_release_initialization.py
+  - scripts/move_source_directory.py
   - scripts/portal_content_install.py
   - scripts/tfi_release_install.py
   - scripts/tfi_release_native_dependencies.py
@@ -5418,6 +5421,7 @@ modules:
   - tests/core/management_common/test_manifest_paths.py
   - tests/core/management_common/test_manifest_provider_control.py
   - tests/core/management_common/test_manifest_service_startup.py
+  - tests/core/management_common/test_move_source_directory.py
   - tests/core/management_common/test_native_dependency_download.py
   - tests/core/management_common/test_native_directory_lifetimes.py
   - tests/core/management_common/test_native_host_identity.py
@@ -5455,6 +5459,7 @@ modules:
   - tests/core/management_common/test_refactor_backbone.py
   - tests/core/management_common/test_release_linux_unit_directory.py
   - tests/core/management_common/test_release_native_dependencies.py
+  - tests/core/management_common/test_repo_guard.py
   - tests/core/management_common/test_reserved_identity_registration.py
   - tests/core/management_common/test_resident_creation_path_lock_order.py
   - tests/core/management_common/test_resident_workspace_long_paths.py
@@ -6369,6 +6374,7 @@ modules:
   - tests/core/test_reader_chat_style.py
   - tests/core/test_refresh_repair_interval.py
   - tests/core/test_repo_editor_rename.py
+  - tests/core/test_repo_guard_cleanup.py
   - tests/core/test_repo_header.py
   - tests/core/test_report_authored_ui.py
   - tests/core/test_report_preview.py
@@ -6840,6 +6846,7 @@ modules:
   - tests/features/test_framework/test_distribution_test_projection.py
   - tests/features/test_framework/test_family_resources.py
   - tests/features/test_framework/test_family_tau_catalog.py
+  - tests/features/test_framework/test_formal_run_source.py
   - tests/features/test_framework/test_framework_site_compatibility.py
   - tests/features/test_framework/test_lifetime_execution_leases.py
   - tests/features/test_framework/test_owned_path_deletion.py
