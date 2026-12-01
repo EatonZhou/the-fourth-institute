@@ -127,79 +127,35 @@ HttpGet = Callable[[str, dict[str, str]], bytes]
 
 
 def expected_build_id(deployment: PortalDeployment, source_root: Path) -> str:
-    # The explicitly selected development target follows the same local HEAD
-    # identity as service_runtime.build_identity. Never learn an expectation
-    # from the remote health response; pinned candidate/release builds stay pinned.
-    if deployment.kind == 'dev' and deployment.build_id == 'development':
-        try:
-            commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source_root,
-                                             text=True, stderr=subprocess.DEVNULL, timeout=10).strip()
-            if re.fullmatch(r'[0-9a-f]{40,64}', commit):
-                activated = _published_web_build(source_root, commit) or _static_successor_build(source_root)
-                if activated:
-                    return 'dev-' + activated[:12]
-                return 'dev-' + commit[:12]
-        except (OSError, subprocess.SubprocessError):
-            pass
-        raise DevTargetError('无法核对所选 Dev 源码版本。')
-    return deployment.build_id
+    if deployment.kind != 'dev' or deployment.build_id != 'development':
+        return deployment.build_id
 
-
-def _published_web_build(source_root: Path, head: str) -> str:
-    """Use the last Web activation proved by the current publication's receipts."""
     from management_common.instance.manifest import load
+    from management_common.service_launch_environment import active_dev_web_commit
 
     try:
         instance = load()
         code = instance.code_root('dev').resolve()
         if source_root.resolve() not in {code, code.parent}:
-            return ''
-        receipts = [path for path in (instance.root / 'runtime').glob('tfi-pair-publish-*-result.json')
-                    if re.fullmatch(r'tfi-pair-publish-[0-9a-f]{32}-result\.json', path.name)
-                    and path.is_file() and not path.is_symlink()]
-        receipts.sort(key=lambda path: (path.stat().st_mtime_ns, path.name), reverse=True)
-        if not receipts:
-            return ''
-        current = json.loads(receipts[0].read_text())
-        if current.get('commit') != head:
-            return ''  # Never bless an unpublished HEAD.
-        for path in receipts:
-            receipt = current if path == receipts[0] else json.loads(path.read_text())
-            if receipt.get('ok') is not True or receipt.get('health', {}).get('dev', {}).get('ok') is not True:
-                return ''
-            if 'dev-web' not in receipt.get('components', []):
-                continue
-            commit = receipt.get('commit', '')
-            if not re.fullmatch(r'[0-9a-f]{40,64}', commit):
-                return ''
-            subprocess.check_output(['git', 'merge-base', '--is-ancestor', commit, head],
-                                    cwd=source_root, stderr=subprocess.DEVNULL, timeout=10)
-            return commit
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        pass
-    return ''
+            raise DevTargetError('所选 Dev 源码与实例配置不一致。')
+        # Read the live receipt first so a concurrent publication can advance
+        # HEAD without making a genuine startup commit appear to be from the future.
+        active = active_dev_web_commit(instance)
 
+        def git(*arguments: str) -> str:
+            return subprocess.check_output(
+                ['git', *arguments], cwd=source_root, text=True,
+                stderr=subprocess.DEVNULL, timeout=10,
+            ).strip()
 
-def _static_successor_build(source_root: Path) -> str:
-    """A no-activate static publication does not change a process's build ID."""
-    from management_common.instance.manifest import load
-    try:
-        instance=load()
-        code=instance.code_root('dev').resolve()
-        if source_root.resolve() not in {code,code.parent}:
-            return ''
-        record=json.loads((instance.root/'runtime/development-activation.json').read_text())
-        commit=record.get('commit','')
-        if not record.get('ok') or 'dev-web' not in record.get('components',[]) or not re.fullmatch(r'[0-9a-f]{40,64}',commit):
-            return ''
-        subprocess.check_output(['git','merge-base','--is-ancestor',commit,'HEAD'],cwd=source_root,stderr=subprocess.DEVNULL,timeout=10)
-        changed=subprocess.check_output(['git','diff','--name-only','-z',commit,'HEAD'],cwd=source_root,text=True,stderr=subprocess.DEVNULL,timeout=10)
-        paths=list(filter(None,changed.split('\0')))
-        if all(path.startswith(('code/management_portal/static/','code/tests/','instance/example_instance/seed/')) or path.endswith('.md') for path in paths):
-            return commit
-    except (OSError,ValueError,KeyError,subprocess.SubprocessError):
-        pass
-    return ''
+        head = git('rev-parse', '--verify', 'HEAD^{commit}')
+        git('merge-base', '--is-ancestor', head, 'main@{upstream}')
+        if not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', active):
+            raise DevBuildMismatch('无法核对当前 Dev Web 的本机启动版本。')
+        git('merge-base', '--is-ancestor', active, head)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        raise DevTargetError('无法核对所选 Dev 已发布的源码版本。') from exc
+    return 'dev-' + active[:12]
 
 
 def _http_get(url: str, headers: dict[str, str]) -> bytes:

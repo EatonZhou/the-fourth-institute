@@ -2,76 +2,74 @@
 
 :module: platform.core
 """
+from dataclasses import replace
 import json
+import subprocess
+from types import SimpleNamespace
 
 import pytest
 
+from management_common import service_launch_environment
+from management_common.instance import manifest as instance_manifest
 from management_portal.features.test_framework import dev_target
+from management_portal.features.test_framework.dev_target import DevTargetError, DevTargetVerifier, resolve_test_target
+from management_portal.runtime.portal_deployment_registry import PortalDeployment
 from tests.support.instance_test_support import select_instance
 
 
-def test_development_target_uses_local_source_identity_without_trusting_health(monkeypatch,tmp_path):
-    from management_portal.runtime.portal_deployment_registry import PortalDeployment
-    target=PortalDeployment.from_payload({'id':'dev','kind':'dev','label':'Dev','origin':'http://127.0.0.1:28401','build_id':'development'})
-    monkeypatch.setattr(dev_target.subprocess,'check_output',lambda *a,**kw:'a'*40)
-    assert dev_target.expected_build_id(target,tmp_path)=='dev-'+'a'*12
-    from dataclasses import replace
-    pinned=replace(target,build_id='candidate-123')
-    assert dev_target.expected_build_id(pinned,tmp_path)=='candidate-123'
+@pytest.fixture
+def development_source(tmp_path, monkeypatch):
+    def git(*args):
+        return subprocess.check_output(['git', *args], cwd=tmp_path, text=True).strip()
 
-
-def test_development_static_successor_uses_verified_activation_but_backend_successor_does_not(monkeypatch,tmp_path):
-    from types import SimpleNamespace
-    from management_common.instance import manifest as instance_manifest
-    from management_portal.runtime.portal_deployment_registry import PortalDeployment
-    root=tmp_path/'instance';(root/'runtime').mkdir(parents=True)
-    activated='a'*40;head='b'*40
-    (root/'runtime/development-activation.json').write_text(json.dumps({'ok':True,'commit':activated,'components':['dev-web']}))
-    monkeypatch.setattr(instance_manifest,'load',lambda:SimpleNamespace(root=root,code_root=lambda _:tmp_path/'code'))
-    changes=['code/management_portal/static/template_workshop.css']
-    def git(arguments,**options):
-        if arguments[1]=='rev-parse':return head
-        if arguments[1]=='merge-base':return b''
-        return '\0'.join(changes)+'\0'
-    monkeypatch.setattr(dev_target.subprocess,'check_output',git)
-    target=PortalDeployment.from_payload({'id':'dev','kind':'dev','label':'Dev','origin':'http://127.0.0.1:28401','build_id':'development'})
-    assert dev_target.expected_build_id(target,tmp_path)=='dev-'+activated[:12]
-    changes[:]=['code/management_portal/society_service/family/tasks.py']
-    assert dev_target.expected_build_id(target,tmp_path)=='dev-'+head[:12]
-
-def test_current_published_successor_keeps_last_dev_web_build(monkeypatch, tmp_path):
-    """发布未重启 Dev Web 时沿用其已证版本，未发布或失败时拒绝这一回退。"""
-    from types import SimpleNamespace
-    from management_common.instance import manifest as instance_manifest
-    from management_portal.runtime.portal_deployment_registry import PortalDeployment
-
-    root = tmp_path / 'instance'
-    runtime = root / 'runtime'
-    runtime.mkdir(parents=True)
+    git('init', '-q', '-b', 'main')
+    git('config', 'user.name', 'Test')
+    git('config', 'user.email', 'test@example.invalid')
+    git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*')
+    git('config', 'branch.main.remote', 'origin')
+    git('config', 'branch.main.merge', 'refs/heads/main')
+    git('commit', '-qm', 'Web startup source', '--allow-empty')
+    launched = git('rev-parse', 'HEAD')
+    git('switch', '-qc', 'dev')
+    git('commit', '-qm', 'Publication without activation', '--allow-empty')
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
     code = tmp_path / 'code'
-    head, web, later = 'b' * 40, 'a' * 40, 'c' * 40
-    monkeypatch.setattr(instance_manifest, 'load', lambda: SimpleNamespace(root=root, code_root=lambda _: code))
-    monkeypatch.setattr(dev_target.subprocess, 'check_output',
-                        lambda argv, **_: head if argv[1] == 'rev-parse' else b'')
-    target = PortalDeployment.from_payload({'id': 'dev', 'kind': 'dev', 'label': 'Dev',
-                                            'origin': 'http://127.0.0.1:28401', 'build_id': 'development'})
-
-    def receipt(digit, commit, components, ok=True):
-        import os
-        path = runtime / f'tfi-pair-publish-{digit * 32}-result.json'
-        path.write_text(json.dumps({'ok': ok, 'commit': commit, 'components': components,
-                                    'health': {'dev': {'ok': ok}}}))
-        os.utime(path, (int(digit), int(digit)))
-
-    receipt('1', web, ['dev-web'])
-    assert dev_target.expected_build_id(target, code) == 'dev-' + head[:12]
-    receipt('2', head, ['society'])
-    assert dev_target.expected_build_id(target, code) == 'dev-' + web[:12]
-    receipt('3', later, ['dev-web'], ok=False)
-    assert dev_target.expected_build_id(target, code) == 'dev-' + head[:12]
+    code.mkdir()
+    instance = SimpleNamespace(code_root=lambda deployment: code)
+    monkeypatch.setattr(instance_manifest, 'load', lambda: instance)
+    monkeypatch.setattr(service_launch_environment, 'active_dev_web_commit', lambda selected: launched)
+    target = PortalDeployment.from_payload({
+        'id': 'dev', 'kind': 'dev', 'label': 'Dev', 'origin': 'http://127.0.0.1:28401',
+        'build_id': 'development',
+    })
+    return target, code, launched, git
 
 
-from management_portal.features.test_framework.dev_target import DevTargetError, DevTargetVerifier, resolve_test_target
+def test_development_uses_local_web_start_despite_later_publication(development_source):
+    target, code, launched, git = development_source
+    assert git('rev-parse', 'HEAD') != launched
+    assert dev_target.expected_build_id(target, code) == 'dev-' + launched[:12]
+
+
+def test_development_rejects_unpublished_head_and_other_source(development_source):
+    target, code, _, git = development_source
+    other = code / 'other'
+    other.mkdir()
+    with pytest.raises(DevTargetError, match='与实例配置不一致'):
+        dev_target.expected_build_id(target, other)
+    git('commit', '-qm', 'Local-only Dev work', '--allow-empty')
+    with pytest.raises(DevTargetError, match='已发布的源码版本'):
+        dev_target.expected_build_id(target, code)
+    pinned = replace(target, build_id='candidate-123')
+    assert dev_target.expected_build_id(pinned, other) == 'candidate-123'
+
+
+@pytest.mark.parametrize('active,error', [('', '本机启动版本'), ('a' * 40, '已发布的源码版本')])
+def test_development_requires_a_proven_launch(development_source, monkeypatch, active, error):
+    target, code, _, _ = development_source
+    monkeypatch.setattr(service_launch_environment, 'active_dev_web_commit', lambda instance: active)
+    with pytest.raises(DevTargetError, match=error):
+        dev_target.expected_build_id(target, code)
 
 
 @pytest.mark.parametrize("schema_label", [{}, {"schema": "different-format-label"}])
