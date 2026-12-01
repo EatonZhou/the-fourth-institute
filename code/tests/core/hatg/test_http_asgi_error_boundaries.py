@@ -36,13 +36,16 @@ def test_cancelled_instruction_wait_preserves_unknown_owner_outcome(monkeypatch,
 
     monkeypatch.setattr(asgi, "_instruction_principal", lambda request: ("alice", "web"))
     monkeypatch.setattr(asgi, "_same_origin", lambda request: True)
-    monkeypatch.setattr(routing, "declaration_for", lambda name, **kwargs: SimpleNamespace(streaming=False, mutates=mutates))
+    instruction = "ForkResident" if mutates else "GetLineage"
+    arguments = {"lineage_id": "lineage_test"}
+    if mutates:
+        arguments["source_resident_id"] = "resident_test"
     monkeypatch.setattr(routing, "execute", execute)
 
     async def run():
         request = _request(
             "/api/instructions/execute", method="POST", app=SimpleNamespace(state=SimpleNamespace()),
-            body=json.dumps({"instruction": "ForkResident", "arguments": {}, "idempotency_key": key}).encode(),
+            body=json.dumps({"instruction": instruction, "arguments": arguments, "idempotency_key": key}).encode(),
         )
         task = asyncio.create_task(asgi._independent_api_error_boundary(asgi.instruction_execute)(request))
         try:
@@ -53,7 +56,7 @@ def test_cancelled_instruction_wait_preserves_unknown_owner_outcome(monkeypatch,
             assert response.status_code == 503
             assert response.headers["content-type"] == "application/json"
             assert response.headers["cache-control"] == "no-store"
-            assert payload["instruction"] == "ForkResident"
+            assert payload["instruction"] == instruction
             assert payload["status"] == "failed"
             assert payload["error"]["code"] == "instruction.owner_unavailable"
             assert payload["error"]["commit_state"] == "unknown"

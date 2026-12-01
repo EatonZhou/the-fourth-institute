@@ -112,7 +112,7 @@ def test_publish_advances_release_and_records_one_healthy_publication(tmp_path, 
 
     from management_common import code_environment; from management_common.portal import release_events as portal_release_events
     from management_portal.execution.shared import service_runtime
-    from scripts import tfi_dev, tfi_development_runtime
+    from scripts import portal_content_install, tfi_dev, tfi_development_runtime
     from tests.support.instance_test_support import select_instance
 
     main = tmp_path / "release"
@@ -144,6 +144,15 @@ def test_publish_advances_release_and_records_one_healthy_publication(tmp_path, 
     runtime = instance.root / "runtime"
     runtime.mkdir(exist_ok=True)
     (dev / "code/marker.txt").write_text("after")
+    # This miniature worktree contains publisher inputs and a marker. A full
+    # distribution exercises the content installers in test_release_native_switches_pg.
+    def install_marker(repo, commit, *, code_directory, instance_root, python):
+        assert repo == main and commit == git(main, "rev-parse", "HEAD")
+        assert Path(instance_root) == instance.root and Path(python).is_file()
+        assert git(main, "show", f"{commit}:{code_directory}/marker.txt") == "after"
+        return {"source": {"kind": "publication", "commit": commit}, "owners": {}}
+
+    monkeypatch.setattr(portal_content_install, "install_published_content", install_marker)
     publish = tfi_dev.publish("backbone publish", paths=("code/marker.txt",), activate=False)
     sha = publish["commit"]
     assert sha != before and publish["push"]["ok"]
