@@ -45,6 +45,14 @@ def registration(isolated_instruction_store, monkeypatch, tmp_path):
     from management_portal.execution.service import ExecutionService
     monkeypatch.setattr(ExecutionService, "binding_quota_states",
                         lambda _self, bindings: {key: {"state": "open", "reason": ""} for key in bindings})
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    from management_portal.society_service import execution_client
+    history = get_agent_data_store()
+    monkeypatch.setattr(execution_client, "agent_context_snapshot", history.agent_context_snapshot)
+    def fork(source_agent_id, target_agent_id, *, actor, segment_ids):
+        return history.fork_agent(source_agent_id=source_agent_id, target_agent_id=target_agent_id,
+                                  segment_ids=segment_ids, actor_ref=actor)
+    monkeypatch.setattr(execution_client, "fork_agent_data", fork)
     resources = install_resource_boundary(monkeypatch, synthetic_residents=False)
     parent = resident_domain.register_resident(_new_session_payload("ACK parent"), "sample_admin")
     return parent, resources
