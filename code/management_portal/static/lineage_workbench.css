@@ -603,6 +603,25 @@
       .watchboardCompactItem span {
         overflow-wrap: anywhere;
       }
+      .watchboardCompactItem[data-weixin-row] {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      [data-weixin-row] .watchboardNotificationSettings,
+      [data-weixin-row] > span:last-child {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 12px;
+      }
+      .watchboardNotificationSettings label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      [data-weixin-row] .portalButton {
+        width: auto;
+        padding-inline: 8px;
+      }
       .watchboardUserActions {
         display: flex;
         align-items: center;
