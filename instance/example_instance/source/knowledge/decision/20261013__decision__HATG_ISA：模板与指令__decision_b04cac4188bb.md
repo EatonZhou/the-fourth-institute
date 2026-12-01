@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 70
+  number: 74
   created_at: "2026-10-13"
   created_by:
     user: ""
     agent: "resident_e8fc8c899f00"
-  updated_at: "2026-12-01T03:17:26Z"
+  updated_at: "2026-12-01T12:41:56Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_25ac6961fafb"
 importance: 8
 ai_generated: false
 links:
@@ -498,7 +498,7 @@ Family 配方 role_templates 按角色键引用同一模板 ID；新组装解析
 
 角色源版本记录于角色及每条职责来源；实际指南只归职责的按需记忆，触发提示词只归职责参数，工作指南文件是这些记录的投影。ApplyLineageChanges 的 duty_changes 对 Family 角色职责支持 task_prompt，保留 ${facts} 并仅允许 facts、guide_path、guide_version。工坊原子预览／保存、冲突检查和草稿历史沿用同一职责责任方。
 
-职责的定义、命名（中文“职责”，键名 `duty`）、拆分粒度与 Family 逐条拆解以 decision_13725a7900f6 为准。Router 拥有 1 条 route 职责，包含门面收到消息事件、平台直达快速路径、调用其 Resident 的选人结构与指南及转交所选成员。Steward 拥有 queue、summary、review、organization、info_forward、recruit、route_review、recovery、quota 共 9 条职责：organization 只承接 Family 初始化与名册变化，门面转来的告知由 info_forward 承接，发给 Steward 的投递都须对应一条职责，不以 organization 作兜底；recruit／route_review／quota 是交接自 route 的消息型职责，引用 Family 单份 relay，不另造 Event 或投递。摘要登记提醒（成员完成事件→检查摘要）与 Router／Steward 接单保障是 Family 持有的组织职责，在组织菜单与组织图中逐条呈现，不归入 Steward。周边触发／Effect／连线按职责真实归属收拢；member_done、名册、门面、原请求转交账本和平台公共接口作为共享接口留在 Family。角色和职责的折叠只改变图呈现，工坊可展开实际组成与灰显外部引用。
+职责的定义、命名（中文“职责”，键名 `duty`）、拆分粒度与 Family 逐条拆解以 decision_13725a7900f6 为准。Router 拥有 1 条 route 职责，包含门面收到消息事件、平台直达快速路径、调用其 Resident 的选人结构与指南及转交所选成员。Steward 拥有 queue、summary、review、organization、info_forward、recruit、route_review、recovery 共 8 条职责（承接成员额度不足时的换号与接单恢复由平台负责）：organization 只承接 Family 初始化与名册变化，门面转来的告知由 info_forward 承接，发给 Steward 的投递都须对应一条职责，不以 organization 作兜底；recruit／route_review 是交接自 route 的消息型职责，引用 Family 单份 relay，不另造 Event 或投递。摘要登记提醒（成员完成事件→检查摘要）是 Family 持有的组织职责（Router／Steward 的接单恢复由平台负责），在组织菜单与组织图中逐条呈现，不归入 Steward。周边触发／Effect／连线按职责真实归属收拢；member_done、名册、门面、原请求转交账本和平台公共接口作为共享接口留在 Family。角色和职责的折叠只改变图呈现，工坊可展开实际组成与灰显外部引用。
 
 名册同步仅刷新显式 Family 引用，保留用户编辑的事件参数、脚本确认和内部连线。已撤职责及单独删除的结构不自动重建；显式 ApplyTemplate 可从角色源重装缺失职责，复用原 Resident，不覆盖其他职责／记忆。周期回顾与独立回顾安装互斥，撤下后可显式重装，共享完成事件仍单份。角色整体撤除使用 Unfamilize／DeleteFamily 的停止与在途任务检查，通用删除／拆框不能绕过。已受理任务继续由原冻结意图和原请求生命周期负责，本地撤销不撤销服务端投递。
 
@@ -520,9 +520,9 @@ Router／Steward 接口保持原协议：target 仅本层直属成员或本 Fami
 
 ## 职责、视图状态与界面交互
 
-Steward 的 organization 仅接 Family 初始化与名册变化。门面告知独立进入 info_forward：“门面收到告知时，判断它与哪些成员有关，只向这些成员定向转告”。投递须显式选择职责，无法归类时报错，不以 organization 兜底。Steward 原资源保留 queue、summary、review、organization、info_forward、recruit、route_review、recovery、quota 九条职责；已有 Family 按原身份对账补入 info_forward，保留已编辑的 organization 指南和提示词，已撤下的新职责不重建。默认指南只按已发布默认值指纹更新，角色原来源版本继续冻结；新增声明另记来源摘要。
+Steward 的 organization 仅接 Family 初始化与名册变化。门面告知独立进入 info_forward：“门面收到告知时，判断它与哪些成员有关，只向这些成员定向转告”。投递须显式选择职责，无法归类时报错，不以 organization 兜底。Steward 原资源保留 queue、summary、review、organization、info_forward、recruit、route_review、recovery 八条职责（额度处理已移交平台）；已有 Family 按原身份对账补入 info_forward，保留已编辑的 organization 指南和提示词，已撤下的新职责不重建。默认指南只按已发布默认值指纹更新，角色原来源版本继续冻结；新增声明另记来源摘要。
 
-成员摘要登记提醒与 Router／Steward 接单保障属于组织职责，组织菜单分角色、组织职责和共享接口；Steward 的摘要归纳通过带用途的交接关系引用组织检查，不把检查再复制为角色运行正文。每条职责显示事件、定时、条件、职责交接或收到告知等触发方式；跨职责关系标明用途。运行中的 Family 不重建，除上述职责拆分外保留原脚本、连线、Resident 身份及请求／取消／续谈／权限／幂等协议。
+成员摘要登记提醒属于组织职责（Router／Steward 的接单恢复由平台负责，不作为职责），组织菜单分角色、组织职责和共享接口；Steward 的摘要归纳通过带用途的交接关系引用组织检查，不把检查再复制为角色运行正文。每条职责显示事件、定时、条件、职责交接或收到告知等触发方式；跨职责关系标明用途。运行中的 Family 不重建，除上述职责拆分外保留原脚本、连线、Resident 身份及请求／取消／续谈／权限／幂等协议。
 
 角色和组织配方图的拖动、展开与相机属于每个面板、每个编辑资源的持久视图状态；重绘、选中、Menu、隐藏恢复及整页刷新保持位置，不进入模板正文、dirty 或 Undo。结构／职责模板的节点位置写入 body.layout，是可撤销的正文编辑。“整理”复用 HATG 分层布局：结构模板产生一步正文历史，配方图重置视图位置。适配保留约 60% 的可读下限；较大结构以主链为中心并可平移浏览。绑定在外侧，同名事件按来源区分；按钮缩放以可用视口中心为锚点。工具箱拖入组合整体避让已有节点。
 
@@ -556,7 +556,6 @@ Steward 的 organization 仅接 Family 初始化与名册变化。门面告知�
 **原语条与检查器。** 工坊原语条只有一组：Resident、Event、Effect、Seed、黑板。Resident 按钮展开后选择“新建 Resident”或“目标 Resident（留空，施加时绑定）”，检查器中可以切换来源；拖放默认新建。循环、Filter、Selector、Reducer 不再作为组件加入。检查器在执行节点上编辑输入端口“任一到达／全部到齐才做”和输出端口“全部送出／由节点挑选”，在触发线上编辑阀门条件、次数上限（按每次触发来源计数）及达到上限后的去向。内置“循环评审”在评审选择“完成”输出，或回流线达到次数上限时结束循环。运行时规则见 decision_4adcc1ff2f2c 的同日更新。
 
 **视图按钮。** 工坊顶栏的视图切换是一个按钮，固定显示“视图”（英文界面为 View）；展开后列出图、列表、JSON，并高亮当前视图。切换视图不算作修改。
-
 ## 更新（2026-12-01）：职责存回角色、统一模板信息卡、交办与 Seed
 
 本节记录已确认的设计更新，依据为 decision_13725a7900f6 同日更新节。与前文“职责模板引用与单条 HATG 视图的实现契约”、模板目录分组及探索模块冲突时，以本节为准；ET 同意后再整体改写前文。

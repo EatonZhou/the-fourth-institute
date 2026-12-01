@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-18'
 version:
-  number: 34
+  number: 35
   created_at: "2026-10-18"
   created_by:
     user: ""
     agent: "resident_7765faecc45a"
-  updated_at: "2026-12-01T05:24:15Z"
+  updated_at: "2026-12-01T09:06:23Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_f47a0dd1be92"
 importance: 5
 ai_generated: false
 links:
@@ -86,7 +86,7 @@ Family 门面接收对外请求。从仍有效的 Family 名册中，以门面�
 
 ### 兼容调用
 
-已保存的程序可继续使用 `RelayMessage`。指定原请求与成员执行普通转交，`notice=true` 收下告知，`reassign=true` 改派请求。`continue_previous` 仅用于普通转交。回复分支提供 `reply_to_message_id` 和 `message`，可附 `business_ref`，并与原请求转交参数互斥。两种权限分支与各专用入口一致。
+已保存的程序可继续使用 `RelayMessage`。指定原请求与成员执行普通转交，`notice=true` 收下告知，`reassign=true` 改派请求。`continue_previous` 仅用于普通转交。回复分支提供 `reply_to_message_id` 和 `message`，可附 `business_ref`，并与原请求转交参数互斥。默认方案对两种权限分支与对应专用指令要求相同的权限级别。改派撤回原成员排队副本时，平台核对发起本次改派的指令权限，并检查原消息、当前承接者和已登记的改派意图。
 
 ## 读取转交材料
 

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-01'
 version:
-  number: 178
+  number: 179
   created_at: "2026-10-01"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-12-01T05:24:14Z"
+  updated_at: "2026-12-01T09:06:51Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_f47a0dd1be92"
 importance: 8
 ai_generated: false
 links:
@@ -56,7 +56,7 @@ metaness: 3
 
 Family 把同一 Lineage 中的业务 Resident 组合成一个对外入口：门面保存外部请求，Router 选择承接者，成员完成实际工作，Steward 维护分工、记忆、积压与恢复。平台维护转交关系和运行保障，使请求、执行结果与故障都能回到原入口。
 
-Family 是一种特殊 Function Block，不新增执行主体层级。门面、Router、Steward、成员各有 Resident 身份；门面不运行模型。生命周期指令的回执用 `family_id` 标识正式资源（`family_…`），兼容字段 `resource_id` 与它相同。`function_block_id` 是画布区块键（`fbi_…`）。在指定 Lineage 内操作已有 Family 时，`family_id` 参数兼容这两种标识。
+Family 是一种特殊 Function Block，不新增执行主体层级。门面、Router、Steward、成员各有 Resident 身份；门面不运行模型。生命周期指令的回执用 `family_id` 标识正式资源（`family_…`），兼容字段 `resource_id` 与它相同。`function_block_id` 是画布区块键（`fbi_…`）。调用方从 `function_blocks[].family.resource_id` 取得正式 Family 身份，用于成员增删、创建、改名和解除组合。已有调用提供区块键时，平台在指定 Lineage 内解析其 Family。Lineage 共享状态统一采用 `family.<区块键>.<用途>`，以同一画布区块定位其更正记录和偏好。
 
 ## 专题与权威边界
 
@@ -113,7 +113,7 @@ CreateResident/ForkResident 优先遵循显式 family_id；否则成员或 Stewa
 | `Unfamilize` | 是 | 解除组合，保留业务成员、子 Family 与普通工作流 | 对 `lineage_id` 有 @contributor |
 | `DeleteFamily` | 是 | 删除整个 Family 及内部业务对象 | 对 `lineage_id` 有 @admin |
 
-`Familize` 可直接设置 `route_threshold`（0 至 100）和 `review_interval_seconds`（正整数）。既有调用可在 `parameters` 中传这两项；同一项在两处提供时必须相等。画布位置可用 `canvas` 对象，也可用顶层 `near_resident_id`、`placement`、`x`、`y`。两种位置写法互斥。
+`Familize` 可直接设置 `route_threshold`（0 至 100）和 `review_interval_seconds`（正整数）。既有调用可在 `parameters` 中传这两项；同一项在两处提供时必须相等。新调用在 `canvas` 对象中传画布位置和节点尺寸。已保存调用可继续使用顶层 `near_resident_id`、`placement`、`x`、`y`。两种位置写法互斥。
 
 权限由当前启用方案判定，表中默认规则不替代实际核权。通用 UpdateFunctionBlock 对 Family 只改坐标，不能绕开专用生命周期指令改角色。
 

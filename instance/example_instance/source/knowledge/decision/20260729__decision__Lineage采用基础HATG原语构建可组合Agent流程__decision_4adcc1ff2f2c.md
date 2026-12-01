@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-29'
 version:
-  number: 203
+  number: 205
   created_at: "2026-07-29"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T20:36:31Z"
+  updated_at: "2026-12-01T01:49:37Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -31,7 +31,6 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/graph/block_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/templates/__init__.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/port_migration.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_effect_execution.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_effect_rules.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/primitives.py

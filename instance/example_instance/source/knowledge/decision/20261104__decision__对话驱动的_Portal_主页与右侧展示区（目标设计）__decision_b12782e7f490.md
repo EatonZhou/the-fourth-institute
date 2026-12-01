@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-04'
 version:
-  number: 49
+  number: 50
   created_at: "2026-11-04"
   created_by:
     user: ""
     agent: "resident_37dd0dcc31bf"
-  updated_at: "2026-11-29T05:31:12Z"
+  updated_at: "2026-11-29T15:02:17Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_9edb49ed68fb"
 importance: 5
 ai_generated: false
 links:
@@ -293,9 +293,9 @@ Home 传入 `origin_context={resident_id,message_id,fence_index}`；报告服务
 
 ## 跨题材创作标准与独立检查
 
-独立检查先核对用户已经委托的理解任务，再识别页面必须讲清的核心关系；作者自行缩小的局部目标不能替代原要求。事实与数值正确性、读者理解体验分别提供证据。涉及演化、连续变化或多对象关联时，页面须让读者观察过程、定位当前状态与差异，并在适合时通过控制条件检验关系。外层按钮、折叠区或旁支小实验不能代替核心机制的表达，静态数表可作为核对材料。检查者实际完成关键观察或干预，指出仍需读者自行想象的步骤和具体缺口；不得以控件存在或局部算数正确作为整体通过依据。简单事实保持简单表达，不以D3、动画或控件数量作为门槛。旧固定版的结论保留原范围；发现用户目标尚未满足时，以新固定修订和关联复审接续。
+独立检查先核对用户已经委托的理解任务，再识别页面必须讲清的核心关系；作者自行缩小的局部目标不能替代原要求。事实与数值正确性、读者理解体验分别提供证据。涉及演化、连续变化或多对象关联时，页面须让读者观察过程、定位当前状态与差异，并在适合时通过控制条件检验关系。外层按钮、折叠区或旁支小实验不能代替核心机制的表达，静态数表可作为核对材料。检查者实际完成关键观察或干预，指出仍需读者自行想象的步骤和具体缺口；不得以控件存在或局部算数正确作为整体通过依据。简单事实保持简单表达，不以D3、动画或控件数量作为条件。旧固定版的结论保留原范围；发现用户目标尚未满足时，以新固定修订和关联复审接续。
 
-作者指南位于 Portal 同源 /static/home_explanation_authoring.md。三个参照为 [Transformer Circuits Global Workspace](https://transformer-circuits.pub/2026/workspace/index.html)、[Distill Paths Perspective on Value Learning](https://distill.pub/2019/paths-perspective-on-value-learning/) 和 [Distill Handwriting](https://distill.pub/2016/handwriting/)。学习其图文论证、可检验操作与因果反馈；不把某个主题、固定布局、D3、视频或控件数量作为质量门槛。简单事情采用清楚而完整的简单表达，复杂关系提供足以理解的交互与材料。
+作者指南位于 Portal 同源 /static/home_explanation_authoring.md。三个参照为 [Transformer Circuits Global Workspace](https://transformer-circuits.pub/2026/workspace/index.html)、[Distill Paths Perspective on Value Learning](https://distill.pub/2019/paths-perspective-on-value-learning/) 和 [Distill Handwriting](https://distill.pub/2016/handwriting/)。学习其图文论证、可检验操作与因果反馈；不把某个主题、固定布局、D3、视频或控件数量作为质量要求。简单事情采用清楚而完整的简单表达，复杂关系提供足以理解的交互与材料。
 
 高质量请求的两类检查者属于实际负责 Resident 自己的直接 Family，分别承担“生成内容审核”和“视频内容审核”。Society 负责 Family 解析、真实成员生命周期与按角色幂等补齐；首次实际 high 请求进入时一次确保两类成员存在，后续请求复用同一 Family 的对应成员。显式 high 创作、生成和送审入口使用同一能力补齐，普通 GET、历史恢复、设置保存和提示预览不创建成员。用户选择 high 所要求的固定审核角色由该请求创建，不等同于授权 steward 自由调整其他组织成员。
 
@@ -327,5 +327,3 @@ Family 归属取自服务端已核验的负责 Resident，不取外部转发者�
 解释页直接以内容标题和必要摘要开始，不添加“探索与理解”等通用装饰标签。正文使用阅读字体及正常空白流，不继承 Preview 代码视图的等宽字体或保留空白样式。标题、章节与视频控制紧凑排列，宽屏同一行容纳视频标题与低／中／高单选，窄屏自然换行；章节入口使用清晰的时间与标题列表，不用大面积独立按钮卡片。文字放大、键盘及触屏操作仍保持可用。
 
 独立审核的过程、SHA 核对和操作记录不作为读者正文或页头说明。审核记录放在默认收起的入口内，仍可明确查看状态、证据和有权限的操作；尚未通过的状态在入口名称中标明，未要求审核的档位不显示无关审核说明。内容、固定版本与审核事实不因显示调整而改变。
-
-
