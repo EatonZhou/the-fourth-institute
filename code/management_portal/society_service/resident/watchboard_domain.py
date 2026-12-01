@@ -159,7 +159,7 @@ def main(argv: list[str]) -> int:
     command = argv[1] if len(argv) > 1 else "status"
     status = read_status()
     if command == "status":
-        status.setdefault("schema", "tfi.resident_watchboard_status.v1")
+        status["schema"] = "tfi.resident_watchboard_status.v1"
         status.setdefault("state", "idle")
         status["updated_at"] = now_iso()
         write_status(status)

@@ -20,6 +20,12 @@
 
 运行时路径读取通过 `instance_manifest.current_instance()` 复用已校验的核心配置，`portal_paths` 与登记位置解析共用此入口。每次读取核对所选实例及清单文件的身份、修改时间、变更时间与大小，修改、替换、删除或切换实例立即使旧版本失效；清单不能是软链接。此复用只保存配置，文件遍历、资源授权、个人空间边界和正文仍按各自领域的当前事实检查。
 
+## 每日资讯与发行团队
+
+在 `site.json` 的 `deployment.daily_news.editions` 中为每个栏目设置 `title` 和本实例的 `lineage_id`。栏目键供页面选择，配置中的第一项是默认栏目。资讯从所选 Lineage 的报告目录读取。
+
+启动发行任务前，在 `deployment.distribution` 填写本实例的 `facade_resident_id`、`responsible_resident_id` 和 `supervisor_resident_id`。缺少任一角色时，启动入口会列出待配置的键。
+
 ## 主机工具和磁盘监控
 
 `instance.json` 的 `dependencies` 登记 `rclone`、`direct_rclone_program`、`colab_cli`、`drive_archive` 和可选的 `disk_resources`。工具可使用区域引用或规范绝对路径。磁盘监控的本机路径和 SSH 配置使用相同的规则，远端磁盘路径按远端主机的路径填写。站点功能开关、Colab 会话名和传输网络路由保留在 `site.json`。

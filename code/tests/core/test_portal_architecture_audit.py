@@ -813,9 +813,14 @@ def test_site_content_lists_ids_account_names_and_host_paths_without_blocking(tm
     tests.mkdir()
     (tests / 'fixture.py').write_text('X = "resident_5f7d890fc033"\n')
 
+    skill = tmp_path / 'core_skills' / 'example'
+    skill.mkdir(parents=True)
+    (skill / 'SKILL.md').write_text('See account codex_two.')
+    (skill / 'outside.md').symlink_to(tests / 'fixture.py')
+
     report = check.site_content(check.Repository(tmp_path))
 
-    assert report['scanned_files'] == 1
+    assert report['scanned_files'] == 2
     assert report['kinds']['resident_or_lineage_id'] == {'count': 1, 'files': {'management_portal/feature.py': 1}}
-    assert report['kinds']['account_or_site_name']['count'] == 1
+    assert report['kinds']['account_or_site_name']['files'] == {'core_skills/example/SKILL.md': 1, 'management_portal/feature.py': 1}
     assert report['kinds']['absolute_path']['count'] == 1

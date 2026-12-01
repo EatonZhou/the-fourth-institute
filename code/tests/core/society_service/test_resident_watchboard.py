@@ -261,13 +261,19 @@ class ResidentWatchboardTest(unittest.TestCase):
         :module: workbench.panels"""
         self.install()
         script_root = self.owned_workspace / "watchboard"
+        state = script_root / "state" / "status.json"
+        state.parent.mkdir(exist_ok=True)
+        state.write_text(json.dumps({"schema": "previous.resident_watchboard_status.v1", "saved": True}))
         for command, outcome in (("status", "success"), ("run-once", "no_op")):
             completed = subprocess.run(
                 [sys.executable, "-I", str(script_root / "src" / "main.py"), command],
                 capture_output=True, text=True, timeout=30, check=False,
             )
             self.assertEqual(completed.returncode, 0, completed.stderr)
-            self.assertEqual(json.loads(completed.stdout)["status"], outcome)
+            receipt = json.loads(completed.stdout)
+            self.assertEqual(receipt["status"], outcome)
+            self.assertEqual(receipt["summary"]["schema"], "tfi.resident_watchboard_status.v1")
+            self.assertTrue(receipt["summary"]["saved"])
         status = json.loads((script_root / "state" / "status.json").read_text(encoding="utf-8"))
         self.assertEqual(status["state"], "idle")
         self.assertTrue(status["last_run_at"])

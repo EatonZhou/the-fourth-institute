@@ -10223,17 +10223,17 @@
     "en": "Project path already registered: {p0}",
     "zh-CN": "Project 路径已注册：{p0}"
   },
-  "Project path is fixed: /share/Projects/{p0}": {
-    "en": "Project path is fixed: /share/Projects/{p0}",
-    "zh-CN": "Project 路径固定为：/share/Projects/{p0}"
+  "Project path is fixed: {p0}": {
+    "en": "Project path is fixed: {p0}",
+    "zh-CN": "Project 路径固定为：{p0}"
   },
   "Project path is outside the projects root.": {
     "en": "Project path is outside the projects root.",
     "zh-CN": "Project 路径位于 projects 根目录之外。"
   },
-  "Project path must be under /share.": {
-    "en": "Project path must be under /share.",
-    "zh-CN": "Project 路径必须在 /share 下。"
+  "Project path must be under {p0}.": {
+    "en": "Project path must be under {p0}.",
+    "zh-CN": "Project 路径必须在 {p0} 下。"
   },
   "Project principal cannot move to another Project": {
     "en": "Project principal cannot move to another Project",
@@ -19086,10 +19086,6 @@
   "task-specific Skill 不存在：{p0}": {
     "en": "task-specific Skill does not exist: {p0}",
     "zh-CN": "task-specific Skill 不存在：{p0}"
-  },
-  "task-specific Skill 必须位于 /share/Skills": {
-    "en": "task-specific Skill must be located in /share/Skills",
-    "zh-CN": "task-specific Skill 必须位于 /share/Skills"
   },
   "telegram id": {
     "en": "telegram id",
@@ -29431,10 +29427,6 @@
     "en": "Reject",
     "zh-CN": "拒绝"
   },
-  "拒绝删除 /share/Projects 之外的 project": {
-    "en": "Reject deleting projects outside /share/Projects",
-    "zh-CN": "拒绝删除 /share/Projects 之外的 project"
-  },
   "拒绝删除共享根目录": {
     "en": "Reject deleting shared root directory",
     "zh-CN": "拒绝删除共享根目录"
@@ -34002,10 +33994,6 @@
   "用量账号": {
     "en": "Usage account",
     "zh-CN": "用量账号"
-  },
-  "由 Portal 的 Lineage 文件夹解析器管理；新 Lineage 默认位于 /share/Agents/<lineage_id>，不能通过 Resident 编辑功能修改。": {
-    "en": "Managed by Portal's Lineage folder resolver; new Lineages are located at /share/Agents/<lineage_id> by default and cannot be modified through Resident editing.",
-    "zh-CN": "由 Portal 的 Lineage 文件夹解析器管理；新 Lineage 默认位于 /share/Agents/<lineage_id>，不能通过 Resident 编辑功能修改。"
   },
   "由 SSH config 决定": {
     "en": "Determined by SSH config",
@@ -42155,9 +42143,9 @@
     "en": "Loaded {p0}/{p1}",
     "zh-CN": "已加载 {p0}/{p1}"
   },
-  "粘贴文本、链接或 /share 路径；也可以拖放文件/图片到这里": {
-    "en": "Paste text, links, or a /share path; you can also drop files or images here.",
-    "zh-CN": "粘贴文本、链接或 /share 路径；也可以拖放文件/图片到这里"
+  "粘贴文本、链接或文件路径；也可以拖放文件/图片到这里": {
+    "en": "Paste text, links, or a file path; you can also drop files or images here.",
+    "zh-CN": "粘贴文本、链接或文件路径；也可以拖放文件/图片到这里"
   },
   "ResourceService 当前没有返回匹配的 {p0} 资源。": {
     "en": "No matching {p0} resources were returned.",

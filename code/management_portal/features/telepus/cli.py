@@ -225,7 +225,7 @@ def main(argv: list[str], *, status_path: Path | None = None) -> int:
         return run_telegram_refresh_daemon(rest)
     status = read_status(status_path)
     if command == "status":
-        status.setdefault("schema", "tfi.resident_watchboard_status.v1")
+        status["schema"] = "tfi.resident_watchboard_status.v1"
         status.setdefault("state", "idle")
         status["router_store_schema"] = router_store_schema()
         status["updated_at"] = now_iso()

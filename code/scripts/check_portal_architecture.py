@@ -69,7 +69,7 @@ FEATURE_DECLARATIONS = FEATURE_ROOT + 'registry.py'
 CORE_PACKAGES = ('management_portal/', 'management_common/', 'knowledge_board_lan/', 'skill_board_lan/')
 # Code, scripts and documents that ship with the product. Fixtures, vendored
 # libraries and translation catalogs are outside this scan.
-SITE_SCAN_PREFIXES = CORE_PACKAGES + ('scripts/', 'docs/', 'systemd/')
+SITE_SCAN_PREFIXES = CORE_PACKAGES + ('scripts/', 'docs/', 'systemd/', 'core_skills/', 'config/', 'distribution/', 'architecture/', 'examples/')
 SITE_SCAN_SUFFIXES = ('.py', '.js', '.mjs', '.cjs', '.json', '.md', '.html', '.yaml', '.yml', '.sh', '.toml', '.service')
 SITE_SCAN_SKIPPED_PARTS = {'tests', 'vendor', 'node_modules', 'projection_libraries', 'upstream', '__pycache__', 'translations'}
 SITE_SCAN_SKIPPED_NAMES = ('package-lock.json', 'THIRD_PARTY_NOTICES.md', 'portal_translations.json')
@@ -614,10 +614,20 @@ class Repository:
             files = self.files
         elif self.has_worktree:
             listed = self.git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
-            files = {path for path in listed if path and (self.root / path).is_file()}
+            files = {path for path in listed if path and not (self.root / path).is_symlink()
+                     and (self.root / path).is_file()}
         else:
-            files = {path.relative_to(self.root).as_posix() for path in self.root.rglob('*')
-                     if path.is_file() and not path.is_symlink() and not {'.git', 'node_modules'}.intersection(path.parts)}
+            files = []
+            for directory, children, names in os.walk(self.root):
+                base = Path(directory)
+                children[:] = [
+                    name for name in children
+                    if not name.startswith('.') and name not in SITE_SCAN_SKIPPED_PARTS
+                    and (base != self.root or name + '/' in SITE_SCAN_PREFIXES)
+                    and not (base / name).is_symlink()
+                ]
+                files.extend((base / name).relative_to(self.root).as_posix() for name in names
+                             if not (base / name).is_symlink() and (base / name).is_file())
         def wanted(path):
             parts = PurePosixPath(path).parts
             return ((path.startswith(SITE_SCAN_PREFIXES) or (len(parts) == 1 and path.endswith('.md')))
