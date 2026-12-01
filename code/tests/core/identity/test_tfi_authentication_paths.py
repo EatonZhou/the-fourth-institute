@@ -6,8 +6,6 @@ remain under ``deployment.auth`` are the cookie name and the public origin.
 
 :module: platform.core
 """
-from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
-from management_common.runtime_configuration import configuration
 from pathlib import Path
 import subprocess
 import sys
@@ -57,7 +55,7 @@ def web_paths():
     # Web captures instance paths at import. Use a fresh interpreter per instance.
     output = subprocess.check_output(
         [sys.executable, '-c',
-         'import json; from management_portal import web_accounts as web; '
+         'import json; from management_portal.web import web_accounts as web; '
          'print(json.dumps([str(web._SESSION_SIGNING_KEY_PATH), str(web._PORTAL_TWO_FACTOR.key_path)]))'],
         text=True, cwd=Path(__file__).resolve().parents[3],
     )
@@ -129,9 +127,9 @@ def test_origin_unconfigured_then_site_then_environment(isolated, monkeypatch):
     write_site(root, {'public_origin': 'https://site.example.invalid/'})
     mail = PortalSmtpMailer.from_environment()
     assert mail.public_origin == 'https://site.example.invalid' and mail.configured
-    configure_option('PORTAL_PUBLIC_ORIGIN', 'https://env.example.invalid')
+    monkeypatch.setenv('PORTAL_PUBLIC_ORIGIN', 'https://env.example.invalid')
     assert PortalSmtpMailer.from_environment().public_origin == 'https://env.example.invalid'
-    configure_option('PORTAL_PUBLIC_ORIGIN', '')
+    monkeypatch.setenv('PORTAL_PUBLIC_ORIGIN', '')
     mail = PortalSmtpMailer.from_environment()
     assert mail.public_origin == '' and not mail.configured
 
