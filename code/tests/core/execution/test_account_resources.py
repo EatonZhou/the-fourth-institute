@@ -67,9 +67,12 @@ def test_native_billing_normalization_preserves_zero_and_debt():
     assert native._normalize_openrouter_credits({'data': {}})['display'] == ''
 
 
-def test_registered_adapters_declare_billing_identity():
+def test_registered_adapters_declare_billing_identity(monkeypatch):
     """注册的模型 API 为 kimi、DeepSeek、dsh 执行账号声明计费账号，codex 账号无计费账号"""
+    from management_portal.execution.providers import kimi_code_server
     from tests.support.model_api_test_support import DEEPSEEK_PRIMARY, KIMI_PRIMARY, register_apis
+
+    monkeypatch.setattr(kimi_code_server, "settings", lambda: {"provider_profile": "kimi_primary"})
 
     register_apis(KIMI_PRIMARY, {**DEEPSEEK_PRIMARY, "routes": [{"backend": "dsh", "route_id": "deepseek"}]})
     accounts = {a.account_id: a for a in default_execution_accounts().accounts()}

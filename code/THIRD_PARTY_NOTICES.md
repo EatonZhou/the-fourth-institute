@@ -202,7 +202,7 @@ the table's top-level package names do not replace those requirements.
 | [cytoscape](https://registry.npmjs.org/cytoscape/3.33.1) | 3.33.1 | MIT | [development projection](management_portal/workbench/development_app/package.json) |
 | [marked](https://registry.npmjs.org/marked/18.1.1) | 18.1.1 | MIT | [development projection](management_portal/workbench/development_app/package.json) |
 | [dompurify](https://registry.npmjs.org/dompurify/3.4.17) | 3.4.17 | (MPL-2.0 OR Apache-2.0) | [development projection](management_portal/workbench/development_app/package.json) |
-| [esbuild](https://registry.npmjs.org/esbuild/0.25.12) | 0.25.12 | MIT | [development projection](management_portal/workbench/development_app/package.json); [research projection](management_portal/workbench/research_apps/package.json) |
+| [esbuild](https://registry.npmjs.org/esbuild/0.25.12) | 0.25.12 | MIT | [development projection](management_portal/workbench/development_app/package.json) |
 
 The first-party npm manifests use Apache-2.0 for Portal's own code. Their
 `private` setting controls npm publication and does not change the license of

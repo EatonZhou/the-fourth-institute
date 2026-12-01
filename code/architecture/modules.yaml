@@ -1580,8 +1580,6 @@ modules:
   - management_portal/web/templates/reset_password.html
   - management_portal/web/templates/template_workshop.html
   - management_portal/web/templates/workbenches.html
-  - management_portal/workbench/research_apps/src/matrix/view.html
-  - management_portal/workbench/research_apps/src/semantic/view.html
   designs: []
   layer: frontend
   runtime: 浏览器标签页、投影 iframe
@@ -7538,9 +7536,6 @@ modules:
   - management_portal/workbench/personal_bindings.py
   - management_portal/workbench/project_deletion.py
   - management_portal/workbench/prompt_context.py
-  - management_portal/workbench/research_apps/definition.py
-  - management_portal/workbench/research_apps/tests/test_build.py
-  - management_portal/workbench/research_apps/tests/test_definition.py
   - management_portal/workbench/resource_access.py
   - management_portal/workbench/resource_lifecycle.py
   - management_portal/workbench/sdk.md

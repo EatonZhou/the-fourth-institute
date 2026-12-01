@@ -12,7 +12,6 @@ import json
 import pytest
 
 from management_portal.workbench.development_projection import application_definition
-from management_portal.workbench.research_apps import definition as research
 from management_portal.workbench.store import ProjectionError, validate_manifest
 from tests.support.instance_test_support import select_instance
 from tests.support.tfi_projection_format_compatibility_test_support import _read_only
@@ -52,31 +51,3 @@ def test_new_page_output_and_legacy_validation_preserve_payload(example, monkeyp
         assert error.value.code == "projection.source"
         value["bindings"].setdefault("main", {}).setdefault("events", {})["test"] = "local"
         assert application_definition(COMMIT, example=example) == original
-
-
-def test_research_outputs_preserve_historical_source_and_revision(monkeypatch, tmp_path):
-    select_instance(monkeypatch, tmp_path / 'instance', site={'deployment': {
-        'development_projection': {'repo_id': 'repo_123456789abc'}}})
-    source = research.ROOT / "data/legacy-definitions.json"
-    before = (source.read_bytes(), source.stat().st_mtime_ns)
-    old = json.loads(before[0])["applications"]
-    with _read_only():
-        outputs = research.definitions(COMMIT)
-        for (entry, previous), row in zip(old.items(), outputs, strict=True):
-            value = row["fields"]
-            assert value["manifest"]["schema"] == "tfi.projection.v2"
-            assert row["resource_id"] == previous["workbench_id"]
-            assert row["previous_published_revision"] == previous["published_revision"]
-            assert value["expected_revision"] == previous["revision"]
-            assert value["application"]["commit"] == COMMIT
-            assert value["application"]["entries"] == {entry: entry + ".html"}
-            bindings = deepcopy(previous["bindings"])
-            bindings["main"]["residents"]["facade"] = bindings["main"]["residents"]["coordinator"]
-            assert value["bindings"] == bindings
-            assert not set(value) & {"title", "owner_ids", "project_ids", "navigation"}
-        expected = deepcopy(outputs)
-        outputs[0]["fields"]["bindings"]["main"]["residents"]["facade"] = "local"
-        assert research.definitions(COMMIT) == expected
-        with pytest.raises(ValueError):
-            research.definitions("short")
-    assert (source.read_bytes(), source.stat().st_mtime_ns) == before
