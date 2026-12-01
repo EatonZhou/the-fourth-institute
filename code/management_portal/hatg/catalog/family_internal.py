@@ -77,17 +77,17 @@ DECLARATIONS = (
        "读取需要门面可见权限，并逐次核验上述身份。无变化时 needs_update=false。", (
         R("resident_id", description="门面 Resident"),
         P("overview_only", "boolean", "只返回是否变化及待归纳 Resident/版本/层级，不返回摘要正文"),
-    ), (R("resident_id", description="门面 Resident"), R("title", description="Family 名称"), R("goal", description="Family 共同目标"),
-        R("members", "array", "每个成员 {resident_id, title, summary, summary_stale}"),
+    ), (R("resident_id", description="门面 Resident"), P("title", description="Family 名称"), P("goal", description="Family 共同目标"),
+        P("members", "array", "每个成员 {resident_id, title, summary, summary_stale}"),
         P("notices", "array", "门面作为告知收下的最近结果报告 {message_id, author_id, kept_at, reason, text}；按需写入门面摘要，供成员查阅"),
-        R("source_versions", "object", "来源版本：名册 roster、各成员摘要与门面收下的告知 notices 的指纹；提交时原样交回"),
-        R("previous_summary", "object", "门面当前的工作摘要"),
-        R("consolidation_due", "array", "达到时间、轮次或容量条件的成员及内部角色；按需读取其维护视图"),
+        P("source_versions", "object", "来源版本：名册 roster、各成员摘要与门面收下的告知 notices 的指纹；提交时原样交回"),
+        P("previous_summary", "object", "门面当前的工作摘要"),
+        R("consolidation_due", "array", "达到归纳条件的直属业务成员及其版本、层级和原因"),
         R("facade_needs_update", "boolean", "门面来源是否变化"),
         P("notification", "object", "overview_only 时返回可直接交给 DeliverMessage 的短通知；同材料使用相同消息 ID"),
         P("notification_delivery", "object", "概览有待办且已确定 Steward 时返回 {resident_id,status}。"
           "unsubmitted 表示暂无受理记录，accepted 表示本门面的同批任务已受理，conflict 表示身份或受理证据冲突。"),
-        R("needs_update", "boolean", "来源版本与门面摘要上次保存的不同时为 true")),
+        R("needs_update", "boolean", "来源版本已变化或有业务成员需要归纳时为 true")),
        mutates=False),
 )
 
