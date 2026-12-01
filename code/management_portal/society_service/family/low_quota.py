@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from management_portal.execution.accounts.quota import MAX_SAMPLE_AGE_SECONDS, finite_number
 
+from ..resident import execution_storage, execution_work
 from ..resident.account_policy import fallback_account
 from . import maintenance, storage
 
@@ -40,6 +41,13 @@ def observe(database, record, account, accounts):
             "WHERE family_id=%s AND resident_id=%s AND account_id=%s", key).fetchone()
         if row and row["delivered"]:
             return None
+        queued = c.execute(
+            "SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND place='queue' LIMIT 1", (rid,)
+        ).fetchone()
+        if not queued:
+            _, turn = execution_storage.read(c, [rid], content=False).get(rid, (0, {}))
+            if not execution_work.is_active(turn) or turn.get("stop_requested_at"):
+                return None
         roles = storage.roles_of(c, family_id)
         if not roles["facade"] or not roles["steward"]:
             return None

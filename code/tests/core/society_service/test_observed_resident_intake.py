@@ -187,6 +187,9 @@ def test_steward_low_quota_episodes(catalog, monkeypatch):
     assert not sends
     configure(auto_switch_on_quota=True)
     tick()
+    assert not sends  # A configured but idle member needs no assessment.
+    from management_portal.society_service.lineage.data_mailbox import sync_mailbox_queue
+    owner.database.write(lambda c: sync_mailbox_queue(c, member, [{"user_message_id": "quota-work"}]))
     quota["remaining"] = 2.4
     tick()
     tick()
