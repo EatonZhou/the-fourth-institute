@@ -54,7 +54,7 @@ def _paper_store_path(path: Path) -> Path:
 
 
 def _paper_watch_directories() -> list[Path]:
-    root = Path(paper_store.PAPER_STORE.items_root)
+    root = _resolved_root(Path(paper_store.PAPER_STORE.items_root))
     directories = set(_watch_tree(root, max_depth=2))
     for paper_dir in tuple(directories):
         try:
@@ -92,8 +92,7 @@ class PaperManifestAdapter(_PathsAdapter):
             "files": [],
         }
 
-    def watch_directories(self) -> list[Path]:
-        return _paper_watch_directories()
+    watch_directories = staticmethod(_paper_watch_directories)
 
     def _record_for_paper(self, paper: dict[str, Any]) -> dict[str, Any]:
         paper_id = stripped_text(paper.get("id"))
@@ -275,8 +274,7 @@ class PaperReviewAdapter(_PathsAdapter):
             }],
         }
 
-    def watch_directories(self) -> list[Path]:
-        return sorted((path for path in _paper_watch_directories() if path.is_dir()), key=str)
+    watch_directories = staticmethod(_paper_watch_directories)
 
     def owns_path(self, path: Path) -> bool:
         resolved = _resolved_path(path)

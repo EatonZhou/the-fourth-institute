@@ -54,6 +54,14 @@ def provision(username: str) -> dict[str, Any]:
     return {**result, "associated": associated, "personal_assistant": assistant}
 
 
+def _entry_resident(namespaces, read_value):
+    for namespace in namespaces:
+        resident = str((read_value(namespace) or {}).get("resident_id") or "")
+        if resident:
+            return resident
+    return ""
+
+
 def public_entry_title(resident_id: str) -> str:
     """The name of a User's personal assistant entry, which every signed-in viewer may see.
 
@@ -73,15 +81,35 @@ def public_entry_title(resident_id: str) -> str:
         return ""
     store = get_portal_ui_state_store()
     # The facade is the entry once the Family exists; before that, the AMA.
-    entry = next((resident for resident in (
-        str(((store.get(owner, namespace, KEY) or {}).get("value") or {}).get("resident_id") or "")
-        for namespace in (assistant_namespace, NAMESPACE)) if resident), "")
+    entry = _entry_resident((assistant_namespace, NAMESPACE),
+                            lambda namespace: (store.get(owner, namespace, KEY) or {}).get("value"))
     if clean != entry:
         return ""
     try:
         return str(CollaborationDescriptorStore().get(clean).get("title") or "")
     except (KeyError, ValueError):
         return ""
+
+
+def public_entry_titles(resident_ids):
+    """Only the current primary entry for an owner may publish its title."""
+    from .portal_ui_state import get_portal_ui_state_store
+    from ..resources.collaboration_registry import CollaborationDescriptorStore
+    from ..society_service.personal_assistant import NAMESPACE as assistant_namespace
+
+    records = CollaborationDescriptorStore().resident_descriptors(resident_ids)
+    owners = {rid: str(record["attributes"].get("personal_owner_id") or "").strip()
+              for rid, record in records.items()}
+    owners = {rid: owner for rid, owner in owners.items() if owner}
+    if not owners:
+        return {}
+    namespaces = (assistant_namespace, NAMESPACE)
+    values = get_portal_ui_state_store().values_for_actors(set(owners.values()), namespaces, KEY)
+    titles = {}
+    for rid, owner in owners.items():
+        if rid == _entry_resident(namespaces, lambda namespace: values.get((owner, namespace))):
+            titles[rid] = records[rid]["title"]
+    return titles
 
 
 def provision_account(username: str) -> dict[str, Any]:

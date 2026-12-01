@@ -246,6 +246,16 @@ class CollaborationDescriptorStore:
             raise KeyError(resource_id)
         return self.normalize(stored, expected_id=clean_id)
 
+    def resident_descriptors(self, ids):
+        """Read the requested Resident descriptors with their current owner and title."""
+        records = {}
+        for rid, raw in self._registry.get_many("resident", ids).items():
+            try:
+                records[rid] = self.normalize(raw, expected_id=rid)
+            except (KeyError, TypeError, ValueError):
+                continue
+        return records
+
     def attributes_for_records(
         self,
         records: Iterable[Mapping[str, Any]],
@@ -263,12 +273,7 @@ class CollaborationDescriptorStore:
         for resource_type, identifiers in grouped.items():
             mark = time.perf_counter()
             if resource_type == "workspace":
-                from .workspace.store import get_workspace_store
-                documents = get_workspace_store().descriptors(identifiers)
-                mark = timing.lap("descriptor_workspace_fetch", mark)
-                for resource_id, stored in documents.items():
-                    projected[resource_id] = descriptor_attributes(self.normalize(stored, expected_id=resource_id, _identities=identities))
-                timing.lap("descriptor_workspace_normalize", mark)
+                projected.update(self.workspace_attributes(identifiers))
                 continue
 
             revisions = self._registry.document_revisions(resource_type, identifiers)
@@ -305,6 +310,21 @@ class CollaborationDescriptorStore:
             projected.update(available)
             timing.lap("descriptor_copy", mark)
         return projected
+
+    def workspace_attributes(self, ids: Iterable[str]) -> dict[str, dict[str, Any]]:
+        """Current ownership and lifecycle from the same typed rows, including tombstones."""
+        from .workspace.store import get_workspace_store
+
+        mark = time.perf_counter()
+        documents = get_workspace_store().descriptors(ids)
+        mark = timing.lap("descriptor_workspace_fetch", mark)
+        identities = {}
+        attributes = {
+            rid: descriptor_attributes(self.normalize(doc, expected_id=rid, _identities=identities))
+            for rid, doc in documents.items()
+        }
+        timing.lap("descriptor_workspace_normalize", mark)
+        return attributes
 
     def put_with_change(
         self,

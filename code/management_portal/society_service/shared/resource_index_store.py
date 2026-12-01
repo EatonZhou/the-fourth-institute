@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -983,6 +983,7 @@ class IndexStore:
         records_projector: ResourceRecordsProjector | None = None,
         records_projector_types: frozenset[str] | None = None,
         projector_preserves_modified_at: bool = False,
+        workspace_attributes: Callable[[list[str]], dict[str, dict[str, Any]]] | None = None,
     ) -> dict[str, str]:
         """Latest visible source timestamp per Project, with fresh ownership and access."""
         query = ResourceQuery.from_kwargs({"actor": actor, "projects": projects})
@@ -1011,6 +1012,7 @@ class IndexStore:
                 scanned += len(batch)
                 records, mark = self._visible_query_batch(
                     batch, query, timer, mark, records_projector, records_projector_types,
+                    workspace_attributes=workspace_attributes,
                 )
                 if not records:
                     continue
@@ -1074,10 +1076,23 @@ class IndexStore:
         records_projector_types: frozenset[str] | None,
         *,
         scores: dict[int, float] | None = None,
+        workspace_attributes: Callable[[list[str]], dict[str, dict[str, Any]]] | None = None,
     ) -> tuple[list[dict[str, Any]], float]:
         """Read live facts before applying project, lifecycle and personal AMA filters."""
         from management_portal.society_service import business_fact_views
 
+        # ListProjects can supply the Workspace owner's complete projection.
+        # A missing owner row leaves the historical index row as it was.
+        workspaces = []
+        if workspace_attributes is not None:
+            workspaces = [row for row in records if row["resource_type"] == "workspace"]
+            if workspaces:
+                attrs = workspace_attributes([row["resource_id"] for row in workspaces])
+                workspaces = [
+                    {**row, "attributes": attrs[row["resource_id"]]} if row["resource_id"] in attrs else row
+                    for row in workspaces
+                ]
+                records = [row for row in records if row["resource_type"] != "workspace"]
         if records_projector is not None and (
             records_projector_types is None or
             any(record["resource_type"] in records_projector_types for record in records)
@@ -1091,6 +1106,8 @@ class IndexStore:
         if current_facts_needed:
             records = self._project_business_facts(records)
         mark = timer.add("business_facts", mark)
+        if workspaces:
+            records = [*records, *workspaces]
         records = filter_query_candidates(records, query, scores=scores)
         mark = timer.add("filter", mark)
         records = self._filter_private_records(records, actor=query.actor)

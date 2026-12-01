@@ -3,7 +3,7 @@
 from management_common.principal.principal_core import actor_principal
 from management_portal.identity import avatar_store, user_avatar
 from management_portal.society_service.resident import avatar as resident_avatar
-from management_portal.web.personal_ama import public_entry_title
+from management_portal.web.personal_ama import public_entry_title, public_entry_titles
 
 
 def settings(actor: str) -> dict:
@@ -28,6 +28,43 @@ def principal(target: str) -> dict:
     if title:
         result["title"] = title
     return result
+
+
+def principals(ids):
+    if not isinstance(ids, list) or len(ids) > 100:
+        raise ValueError("ids must be an array of at most 100 principal IDs")
+    groups = {"user": set(), "resident": set()}
+    padded_residents = {}
+    results = {}
+    for target in dict.fromkeys(item for item in ids if isinstance(item, str)):
+        try:
+            kind = actor_principal(target).kind
+        except ValueError:
+            continue
+        if kind in groups and target == target.strip():
+            groups[kind].add(target)
+        elif kind == "resident":
+            groups[kind].add(target.strip())
+            padded_residents[target] = target.strip()
+    for kind, targets in groups.items():
+        if not targets:
+            continue
+        try:
+            store = user_avatar.user_avatar_store() if kind == "user" else resident_avatar.resident_avatar_store()
+            items = store.display_many(targets)
+            if kind == "resident":
+                for target, title in public_entry_titles(targets).items():
+                    if target in items and title:
+                        items[target]["title"] = title
+            results.update(items)
+            if kind == "resident":
+                for raw, target in padded_residents.items():
+                    if target in items:
+                        results[raw] = {**items[target], "avatar": None}
+        except Exception:
+            # A failed store cannot suppress results from the other subject kind.
+            continue
+    return [results.get(item) if isinstance(item, str) else None for item in ids]
 
 
 def scope(kind: str, target: str) -> dict:

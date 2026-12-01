@@ -75,6 +75,13 @@ class PortalUIStateStore:
                 "SELECT association_key,value_json,updated_at FROM associations WHERE actor=%s AND namespace=%s ORDER BY association_key",
                 (_actor(actor), _name(namespace, "namespace")))]
 
+    def values_for_actors(self, actors, namespaces, key):
+        with self.database.read() as connection:
+            return {(row[0], row[1]): row[2] for row in connection.execute(
+                "SELECT actor,namespace,value_json FROM associations WHERE actor=ANY(%s) "
+                "AND namespace=ANY(%s) AND association_key=%s",
+                (list(actors), list(namespaces), _key(key)))}
+
     def list_namespace(self, namespace: object) -> list[dict[str, Any]]:
         with self.database.read() as connection:
             return [{"actor": row[0], "key": row[1], "value": row[2]} for row in connection.execute(

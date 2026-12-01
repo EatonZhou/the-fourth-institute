@@ -34,7 +34,12 @@ DECLARATIONS = (
 
 DECLARATIONS += (
     view("GetPortalAvatarSettings", "读取自己的头像与可选头像。", (), (P("avatar", "object", "当前选定的头像描述"), R("sprites", "array", "可选的头像素材列表"))),
-    view("GetDisplayAvatar", "读取主体或范围的公开展示头像。", (R("kind", description="头像所属对象的种类", enum=("principal", "lineage", "project")), R("id", description="要读取头像的主体、Lineage 或 Project 标识")), (P("avatar", "object", "当前选定的头像描述"), P("title", description="显示标题"))),
+    view("GetDisplayAvatar", "读取主体或范围的公开展示头像。",
+         (R("kind", description="头像所属对象的种类", enum=("principal", "lineage", "project")),
+          P("id", description="单个主体、Lineage 或 Project 标识，与 ids 互斥"),
+          P("ids", "array", "仅限 principal，按输入顺序批量读取，最多 100 个", items={"type": "string"}, max_length=100)),
+         (P("avatar", "object", "当前选定的头像描述"), P("title", description="显示标题"),
+          P("items", "array", "批量时按输入顺序返回单项对象或 null"))),
     view("ListMentionPrincipals", "列出原生提及目录中的人类和智能体。", (), (R("items", "array", "可被提及的主体列表"),)),
     view("ListBackpackPrincipals", "列出当前用户背包目录中的主体。", (P("query", description="用于匹配候选项的查询文本"), CURSOR(), P("offset", "integer", "从排序后第几项开始读取，从 0 起算"), P("limit", "integer", "本次最多返回的条目数")), (NEXT_CURSOR(), R("users", "array", "符合查询的用户列表，Resident 分页独立"), R("residents", "array", "当前调用者可见的 Resident 列表")), session=True),
     view("GetPrincipalBackpack", "读取选中主体对当前用户可见的背包。", (R("principal", description="要查看背包的主体标识"),), (P("possessions", "array", "该主体背包中可见的持有物"),), session=True),

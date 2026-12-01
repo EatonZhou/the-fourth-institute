@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 51
+  number: 52
   created_at: "2026-09-28T12:30:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-01T03:17:23Z"
+  updated_at: "2026-12-01T14:35:10Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -261,7 +261,7 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `DeleteWorkbenchDefinition` | `workbench_id` |
 | `GenerateWorkbench` | `request_id`、`lineage_id`、`requirements`、`title`、`workbench_id` |
 | `GetDailyNews` | `edition` |
-| `GetDisplayAvatar` | `kind`、`id` |
+| `GetDisplayAvatar` | `kind`、`id`；`kind=principal` 也可用 `ids` 替代 `id`，每批最多 100 个。批量结果 `items` 保留输入顺序和重复项，每项为原单项结果或 `null`。 |
 | `GetNativeWorkbench` | `name`、`panel` |
 | `GetNavigationFavoriteStatuses` | 无 |
 | `GetPortalAvatarSettings` | 无 |

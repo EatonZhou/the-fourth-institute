@@ -95,6 +95,28 @@ class DatabaseAvatarStore:
             row = self._row(connection, subject)
         return self._avatar(subject, row) if row is not None else None
 
+    def display_many(self, subjects):
+        """Public metadata only. Missing Residents keep their unassigned avatar."""
+        keys = {subject: self._key(subject)[1] for subject in subjects}
+        with database().read() as connection:
+            rows = {row["subject"]: row for row in connection.execute(
+                "SELECT subject, kind, sprite_index, version FROM avatars "
+                "WHERE subject_kind=%s AND subject=ANY(%s)", (self.kind, list(keys.values())))}
+        result = {}
+        for subject, key in keys.items():
+            try:
+                avatar = self._avatar(subject, rows.get(key))
+                if avatar is None and self.default_sprite and not self.persist_default:
+                    avatar = sprite(self.default_sprite())
+                result[subject] = {"avatar": avatar}
+            except (ValueError, OSError):
+                if self.kind == "resident":
+                    result[subject] = {"avatar": None}
+            except Exception:
+                # An unprojectable row leaves only its own output position unresolved.
+                continue
+        return result
+
     def get_existing(self, subject):
         return self.read(subject)
 

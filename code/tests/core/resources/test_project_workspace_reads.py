@@ -1,0 +1,124 @@
+"""Workspace owner reads on the ListProjects change-time path.
+
+:module: resource.service
+"""
+from collections import Counter
+import json
+from types import SimpleNamespace
+
+from management_portal.resources import isa
+from management_portal.resources.resource_index_records import resource_record
+from management_portal.resources.service import ResourceService
+from management_portal.resources.workspace.store import get_workspace_store
+from management_portal.society_service.shared.resource_index_store import IndexStore
+
+
+def workspace_record(n, moment):
+    return resource_record(resource_id=f'workspace_{n:012x}', resource_type='workspace',
+                           title='Workspace', adapter='sample', modified_at=moment,
+                           attributes={'project_ids': ['Example'], 'status': 'active'})
+
+
+def test_workspace_owner_reads_and_historical_fallback(isolated_portal_case, monkeypatch, record_property):
+    with isolated_portal_case() as root:
+        store = IndexStore()
+        service = ResourceService(index_provider=store)
+        owner = get_workspace_store()
+        # Current Workspace descriptors have no project; legacy index-only rows
+        # retain their stored project and timestamp. Force a second query batch.
+        registered = [workspace_record(i, '2026-05-10') for i in range(270)]
+        legacy = workspace_record(275, '2026-04-01')
+        with owner.database.transaction() as connection:
+            for row in registered:
+                rid = row['resource_id']
+                owner.ensure(rid, str(root / rid), connection=connection)
+            owner.mark_deleted(registered[0]['resource_id'], deleted_at='2026-06-01',
+                               deleted_by='test', connection=connection)
+        project = resource_record(resource_id='Example', resource_type='project', title='Example',
+                                  adapter='sample', modified_at='2026-03-01')
+        store.publish_snapshot('sample', [project, *registered, legacy], {})
+        monkeypatch.setattr(isa, '_service', lambda: service)
+        monkeypatch.setattr(service, 'projection_state', lambda adapter: {'project_ids': ['Example']})
+        monkeypatch.setattr(isa, '_read_teams', lambda *args: None)
+        calls = Counter()
+        for name in ('rows', 'lifecycle_facts'):
+            original = getattr(owner, name)
+
+            def counted(ids, *args, _name=name, _original=original, **kwargs):
+                calls[_name] += 1
+                return _original(ids, *args, **kwargs)
+
+            monkeypatch.setattr(owner, name, counted)
+        response = isa.list_projects(SimpleNamespace(caller='alice'))
+        assert [(r['project_id'], r['last_changed_at']) for r in response['projects']] == [('Example', '2026-04-01')]
+        record_property('workspace_owner_batch_reads', json.dumps(calls, sort_keys=True))
+        assert calls == {'rows': 2}
+        # A custom descriptor must still be corrected by the authoritative
+        # tombstone, even if it tries to resurrect the newest indexed Workspace.
+        def custom(rows):
+            return [{**r, 'attributes': {'project_ids': ['custom'], 'status': 'active'}}
+                    for r in rows if r['resource_id'] in {registered[0]['resource_id'], legacy['resource_id']}]
+
+        before = calls.copy()
+        assert store.project_changes(['custom'], actor='alice', records_projector=custom) == {'custom': '2026-04-01'}
+        assert calls - before == {'lifecycle_facts': 1}
+
+
+def test_missing_workspace_keeps_ama_filter_and_checks_revocation(isolated_portal_case, monkeypatch):
+    from management_portal.permission_system.facts import Fact
+    from management_portal.society_service.lineage import access_policy
+    from tests.support.permission_test_support import enable
+
+    with isolated_portal_case() as root:
+        store = IndexStore()
+        service = ResourceService(index_provider=store)
+        public = workspace_record(10, '2026-05-01')
+        personal = workspace_record(11, '2026-05-02')
+        personal['attributes']['path'] = str(root / 'personal' / 'workspace')
+        store.publish_snapshot('sample', [public, personal], {})
+        monkeypatch.setattr(access_policy, 'personal_folders', lambda: [
+            (str(root / 'personal'), 'lineage_000000000001', 'alice'),
+        ])
+        permissions = enable(monkeypatch)
+        permissions.users('alice', 'bob', category='intern')
+        permissions.place(*(Fact('workspace', r['resource_id']) for r in (public, personal)))
+        with permissions.store.transaction() as connection:
+            permissions.store.delete(connection,
+                                     where='p_node=%s AND a_node=%s AND r_node=%s AND effect=%s',
+                                     parameters=('@principals', '@viewer', '@shared', 'permit'))
+        grant = permissions.grant('bob', public['resource_id'], '@viewer')
+        permissions.grant('bob', personal['resource_id'], '@viewer')
+        permissions.grant('alice', personal['resource_id'], '@viewer')
+        assert service.project_changes(['Example'], actor='bob') == {'Example': '2026-05-01'}
+        assert service.project_changes(['Example'], actor='alice') == {'Example': '2026-05-02'}
+        with permissions.store.transaction() as connection:
+            permissions.store.delete(connection, where='entry_id=%s', parameters=(grant.entry_id,))
+        assert service.project_changes(['Example'], actor='bob') == {}
+
+
+def test_owner_descriptor_membership_and_tombstone_from_same_row(isolated_portal_case, monkeypatch):
+    with isolated_portal_case() as root:
+        store = IndexStore()
+        service = ResourceService(index_provider=store)
+        owner = get_workspace_store()
+        row = workspace_record(61, '2026-03-01')
+        rid = row['resource_id']
+        owner.ensure(rid, str(root / rid))
+        store.publish_snapshot('sample', [row], {})
+        # Exercise a nonempty owner membership without changing the product
+        # Workspace descriptor, which currently publishes an empty project list.
+        descriptor = owner.descriptor
+        monkeypatch.setattr(owner, 'descriptor', lambda stored: {**descriptor(stored), 'project_ids': ['Now']})
+        assert service.project_changes(['Example', 'Now'], actor='alice') == {'Now': '2026-03-01'}
+        with owner.database.transaction() as connection:
+            owner.mark_deleted(rid, deleted_at='2026-06-01', deleted_by='test', connection=connection)
+        assert service.project_changes(['Example', 'Now'], actor='alice') == {}
+        class CustomDescriptors:
+            def attributes_for_records(self, rows):
+                return {r['resource_id']: {'project_ids': ['Custom'], 'status': 'active'} for r in rows}
+
+        # A custom projector can change membership but cannot clear the actual tombstone.
+        injected = ResourceService(index_provider=store, collaboration_store=CustomDescriptors())
+        live = workspace_record(62, '2026-02-01')
+        store.publish_snapshot('sample', [row, live], {})
+        assert injected.project_changes(['Custom'], actor='alice') == {'Custom': '2026-02-01'}

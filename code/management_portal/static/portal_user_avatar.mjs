@@ -24,28 +24,48 @@ export default (() => {
   // principal -> {at, promise, avatar}; `avatar` is the last avatar read, kept
   // while a newer read is pending or failed so a re-render never falls back to
   // the letter.  `null` means the principal has no avatar to show.
-  const portraits = new Map();
+  let portraits = new Map();
+  let viewer = window.PortalIdentity?.username?.() || window.__PORTAL_IDENTITY_BOOTSTRAP__?.username || "";
+  const MAX_BATCH = 100;
 
-  function portrait(principal) {
-    const cached = portraits.get(principal);
-    if (cached && Date.now() - cached.at < FRESH_MS) return cached.promise;
-    const entry = {at: Date.now(), promise: null, avatar: cached?.avatar};
-    entry.promise = window.PortalInstructionClient.execute("GetDisplayAvatar", { kind: "principal", id: principal })
-      .then(result => {
-        entry.avatar = result?.avatar || null;
-        return entry.avatar;
-      }, error => {
-        // 400/404: this principal has no avatar; asking again changes nothing.
-        if (error?.status === 400 || error?.status === 404) {
-          entry.avatar = null;
-          return null;
-        }
-        if (portraits.get(principal) === entry) entry.at = 0;
-        throw error;
+  function readPortraits(principals) {
+    const entries = new Map();
+    const unread = [];
+    function read(ids) {
+      const single = ids.length === 1;
+      const args = single ? {id: ids[0]} : {ids};
+      const result = window.PortalInstructionClient.execute("GetDisplayAvatar", {kind: "principal", ...args});
+      ids.forEach((id, index) => {
+        const entry = {at: Date.now(), avatar: portraits.get(id)?.avatar};
+        entry.promise = result.then(response => {
+          if (!single && (!Array.isArray(response?.items) || response.items.length !== ids.length || !response.items[index])) {
+            throw new Error("Missing avatar result");
+          }
+          entry.avatar = (single ? response : response.items[index])?.avatar || null;
+          entry.settled = true;
+          return entry.avatar;
+        }).catch(error => {
+          if (single && (error?.status === 400 || error?.status === 404)) {
+            entry.settled = true;
+            entry.avatar = null;
+            return null;
+          }
+          entry.at = 0;
+          throw error;
+        });
+        entries.set(id, entry);
+        portraits.set(id, entry);
+        if (portraits.size > 200) portraits.delete(portraits.keys().next().value);
       });
-    portraits.set(principal, entry);
-    if (portraits.size > 200) portraits.delete(portraits.keys().next().value);
-    return entry.promise;
+    }
+    for (const id of principals) {
+      const cached = portraits.get(id);
+      if (cached && Date.now() - cached.at < FRESH_MS) entries.set(id, cached);
+      else if (cached?.at === 0) read([id]); // Recover each failed slot with its original single-item semantics.
+      else unread.push(id);
+    }
+    for (let start = 0; start < unread.length; start += MAX_BATCH) read(unread.slice(start, start + MAX_BATCH));
+    return entries;
   }
 
   function sameAvatar(left, right) {
@@ -93,7 +113,9 @@ export default (() => {
     const image = node.querySelector("img");
     if (!image) retryStep = 0;
     image?.addEventListener("load", () => { retryStep = 0; }, {once: true});
+    const owner = portraits;
     image?.addEventListener("error", () => {
+      if (portraits !== owner || !node.contains(image)) return;
       if (node.dataset.messageAvatarPrincipal !== principal) return;
       showInitial(node, principal);
       const entry = portraits.get(principal);
@@ -103,24 +125,27 @@ export default (() => {
   }
 
   function bind(root) {
-    root?.querySelectorAll?.("[data-message-avatar-principal]").forEach(node => {
+    const nodes = Array.from(root?.querySelectorAll?.("[data-message-avatar-principal]") || []);
+    const owner = portraits;
+    const entries = readPortraits(new Set(nodes.map(node => node.dataset.messageAvatarPrincipal).filter(Boolean)));
+    nodes.forEach(node => {
       const principal = node.dataset.messageAvatarPrincipal;
       if (!principal) return;
-      const entry = portraits.get(principal);
-      const fresh = entry && Date.now() - entry.at < FRESH_MS && entry.avatar !== undefined;
+      const entry = entries.get(principal);
+      const fresh = entry && Date.now() - entry.at < FRESH_MS && entry.settled;
       if (fresh && node.dataset.messageAvatarApplied === principal) return;
-      const request = portrait(principal);
+      const request = entry.promise;
       if (pending.get(node) === request) return;
       pending.set(node, request);
       const shown = node.dataset.messageAvatarApplied === principal ? entry?.avatar : undefined;
       request.then(avatar => {
-        if (pending.get(node) !== request) return;
+        if (portraits !== owner || pending.get(node) !== request) return;
         pending.delete(node);
         if (portraits.has(principal) && portraits.get(principal).promise !== request) return;
         if (shown !== undefined && sameAvatar(shown, avatar)) return;
         apply(node, principal, avatar);
       }, () => {
-        if (pending.get(node) !== request) return;
+        if (portraits !== owner || pending.get(node) !== request) return;
         pending.delete(node);
         if (portraits.has(principal) && portraits.get(principal).promise !== request) return;
         scheduleRetry();
@@ -128,10 +153,20 @@ export default (() => {
     });
   }
 
+  window.addEventListener("portal:identity-changed", event => {
+    const next = event.detail?.identity?.username || "";
+    if (next === viewer) return;
+    viewer = next;
+    portraits = new Map();
+    window.clearTimeout(retryTimer);
+    retryTimer = retryStep = 0;
+    document.querySelectorAll("[data-message-avatar-principal]").forEach(node => showInitial(node, node.dataset.messageAvatarPrincipal));
+    bind(document);
+  });
   window.addEventListener("portal:user-avatar-changed", event => {
     const {username, avatar} = event.detail || {};
     if (!username) return;
-    portraits.set(username, {at: Date.now(), promise: Promise.resolve(avatar || null), avatar: avatar || null});
+    portraits.set(username, {settled: true, at: Date.now(), promise: Promise.resolve(avatar || null), avatar: avatar || null});
     document.querySelectorAll("[data-message-avatar-principal]").forEach(node => {
       if (node.dataset.messageAvatarPrincipal === username) delete node.dataset.messageAvatarApplied;
     });

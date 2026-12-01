@@ -5669,6 +5669,7 @@ modules:
   - tests/core/resources/test_resource_identity_backend.py
   - tests/core/resources/test_resource_index_adapter_scheduling.py
   - tests/core/resources/test_project_changes_read_path.py
+  - tests/core/resources/test_project_workspace_reads.py
   - tests/core/resources/test_resource_index_backend.py
   - tests/core/resources/test_resource_index_efficiency.py
   - tests/core/resources/test_resource_index_metadata_writes.py
@@ -6529,6 +6530,7 @@ modules:
   - tests/core/web/test_resource_error_contract.py
   - tests/core/web/test_resource_favorites.py
   - tests/core/web/test_resource_reference_batch.py
+  - tests/core/web/test_display_avatar_batch.py
   - tests/core/web/test_resource_portal_routes.py
   - tests/core/web/test_resource_service_status.py
   - tests/core/web/test_script_run_pages.py

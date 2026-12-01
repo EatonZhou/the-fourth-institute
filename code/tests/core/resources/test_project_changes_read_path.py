@@ -10,7 +10,6 @@ import pytest
 
 from management_portal import permission_system
 from management_portal.permission_system import personal_ama
-from management_portal.resources import service_index
 from management_portal.resources.resource_index_records import resource_record
 from management_portal.resources.service import ResourceService
 from management_portal.society_service import business_fact_views
@@ -62,8 +61,7 @@ def test_list_projects_work_and_visibility(monkeypatch, record_property, case):
         assert actor == 'alice'
         return {rid for rid, owner in owners.items() if owner != actor}
 
-    service = SimpleNamespace(_index=lambda: store, _collaboration=SimpleNamespace(attributes_for_records=attributes))
-    service._collaboration_descriptors = lambda records: service_index.collaboration_descriptors(service, records)
+    service = ResourceService(index_provider=store, collaboration_store=SimpleNamespace(attributes_for_records=attributes))
     monkeypatch.setattr(business_fact_views, '_lifecycle_facts', lifecycle)
     monkeypatch.setattr(personal_ama, 'hidden', hidden)
     monkeypatch.setattr(permission_system, 'permitted', permitted)

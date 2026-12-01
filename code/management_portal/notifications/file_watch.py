@@ -5,6 +5,7 @@ import os
 import select
 import struct
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Iterable
 from management_common.clock import utc_now_iso
@@ -66,6 +67,7 @@ class RecursiveFileChangeWatcher:
         self._watch_by_path: dict[Path, int] = {}
         self._add_watch: object | None = None
         self._ready = False
+        self._discovery_seconds = None
         self._last_event_at = ""
         self._last_error = ""
         self._thread = threading.Thread(
@@ -79,8 +81,9 @@ class RecursiveFileChangeWatcher:
 
     def stop(self) -> None:
         self._stopped.set()
-        fd = self._fd
-        self._fd = -1
+        with self._lock:
+            fd = self._fd
+            self._fd = -1
         if fd >= 0:
             try:
                 os.close(fd)
@@ -95,6 +98,7 @@ class RecursiveFileChangeWatcher:
                 "recursive": self.recursive,
                 "track_new_directories": self.track_new_directories,
                 "ready": self._ready,
+                "initial_directory_discovery_seconds": self._discovery_seconds,
                 "watch_count": len(self._paths_by_watch),
                 "last_event_at": self._last_event_at,
                 "last_error": self._last_error,
@@ -135,13 +139,12 @@ class RecursiveFileChangeWatcher:
         if not resolved.is_dir():
             return
         with self._lock:
-            if resolved in self._watch_by_path:
+            if self._stopped.is_set() or resolved in self._watch_by_path:
                 return
-        watch = int(add_watch(self._fd, os.fsencode(resolved), self._WATCH_MASK))
-        if watch < 0:
-            error_number = ctypes.get_errno()
-            raise OSError(error_number, os.strerror(error_number), str(resolved))
-        with self._lock:
+            watch = int(add_watch(self._fd, os.fsencode(resolved), self._WATCH_MASK))
+            if watch < 0:
+                error_number = ctypes.get_errno()
+                raise OSError(error_number, os.strerror(error_number), str(resolved))
             self._paths_by_watch[watch] = resolved
             self._watch_by_path[resolved] = watch
 
@@ -163,7 +166,12 @@ class RecursiveFileChangeWatcher:
         try:
             if self._discover_directories is not None:
                 with cancellable_scan(self._stopped):
-                    self.add_directories(self._discover_directories())
+                    started = time.monotonic()
+                    try:
+                        self.add_directories(self._discover_directories())
+                    finally:
+                        with self._lock:
+                            self._discovery_seconds = time.monotonic() - started
             libc = ctypes.CDLL(None, use_errno=True)
             init = libc.inotify_init1
             init.argtypes = [ctypes.c_int]
@@ -175,8 +183,8 @@ class RecursiveFileChangeWatcher:
             if fd < 0:
                 error_number = ctypes.get_errno()
                 raise OSError(error_number, os.strerror(error_number))
-            self._fd = fd
             with self._lock:
+                self._fd = fd
                 self._add_watch = add_watch
                 directories = tuple(
                     sorted(self._configured_directories, key=str)
@@ -234,7 +242,7 @@ class RecursiveFileChangeWatcher:
                     if mask & self._IN_IGNORED:
                         with self._lock:
                             removed = self._paths_by_watch.pop(watch, None)
-                            if removed is not None:
+                            if removed is not None and self._watch_by_path.get(removed) == watch:
                                 self._watch_by_path.pop(removed, None)
                         continue
                     if mask & self._IN_ISDIR and mask & (
@@ -254,8 +262,8 @@ class RecursiveFileChangeWatcher:
             with self._lock:
                 self._ready = False
                 self._add_watch = None
-            fd = self._fd
-            self._fd = -1
+                fd = self._fd
+                self._fd = -1
             if fd >= 0:
                 try:
                     os.close(fd)

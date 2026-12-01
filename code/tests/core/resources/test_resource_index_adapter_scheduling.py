@@ -300,6 +300,13 @@ def test_publication_and_notification_are_serial_across_sources(isolated_portal_
     configure_runtime(watch_filesystem=False)
     notifying, second_scanned, release = threading.Event(), threading.Event(), threading.Event()
     order = []
+    reports = {}
+
+    def capture_timing(label, duration, **details):
+        if label == "resource index refresh":
+            reports[details["adapter"]] = details
+
+    monkeypatch.setattr(resource_index_refresh.timing, "report_slow", capture_timing)
 
     class Adapter:
         def __init__(self, name):
@@ -337,6 +344,8 @@ def test_publication_and_notification_are_serial_across_sources(isolated_portal_
             assert not layer.wait(["second"], timeout=.05)
             release.set()
             assert layer.wait(timeout=3)
+            assert reports["first"]["commit"] >= .04
+            assert reports["second"]["publish_lock_wait"] >= .04
             assert order == [(action, name) for name in ("first", "second")
                              for action in ("write", "notify", "done")]
         finally:
@@ -421,3 +430,89 @@ def test_queued_paths_during_direct_scan_are_published_together(isolated_portal_
         finally:
             release.set()
             layer.stop()
+
+
+def test_watch_discovery_does_not_hold_publication_lock(isolated_portal_case, monkeypatch, tmp_path):
+    """慢源安装目录监听期间，快源可以提交和通知。"""
+    entered, release = threading.Event(), threading.Event()
+    configure_runtime(watch_filesystem=True)
+    reports = {}
+
+    class Watcher:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+        def add_directories(self, directories):
+            assert list(directories) == [tmp_path]
+
+    class Adapter:
+        def __init__(self, name):
+            self.name = name
+
+        def fingerprint(self):
+            return self.name
+
+        def scan(self):
+            if self.name == "fast":
+                assert entered.wait(3)
+            return [], {"projection_signature": self.name}
+
+        def watch_directories(self):
+            if self.name == "slow":
+                entered.set()
+                assert release.wait(3)
+            return [tmp_path]
+
+    monkeypatch.setattr(resource_index_refresh, "RecursiveFileChangeWatcher", Watcher)
+    monkeypatch.setattr(resource_index_refresh.timing, "report_slow",
+                        lambda label, seconds, **details: reports.update({details["adapter"]: details})
+                        if label == "resource index refresh" else None)
+    notified = []
+    with isolated_portal_case():
+        layer = resource_index_refresh.AdapterLayer(backend.IndexStore(), [Adapter("slow"), Adapter("fast")],
+            on_projection_changed=lambda name, result: notified.append(name))
+        try:
+            assert entered.wait(3)
+            assert layer.wait(["fast"], timeout=2)
+            assert notified == ["fast"]
+            assert not release.wait(.05)
+            release.set()
+            assert layer.wait(timeout=3)
+            assert notified == ["fast", "slow"]
+            slow = reports["slow"]
+            assert slow["directory_discovery"] >= .05
+            for phase in ("scan", "commit", "publish_lock_wait", "directory_discovery", "waited"):
+                assert slow[phase] >= 0
+            assert abs(sum(slow[k] for k in ("scan", "commit", "publish_lock_wait", "directory_discovery"))
+                       - slow["ran"]) < .004
+        finally:
+            release.set()
+            layer.stop()
+
+
+def test_paper_watch_discovery_shared_per_pass(monkeypatch, tmp_path):
+    from management_portal.features.paper import resource_index as paper
+    root = tmp_path / "items"
+    reviews = root / "2026" / "package" / "reviews"
+    reviews.mkdir(parents=True)
+    monkeypatch.setattr(paper.paper_store.PAPER_STORE, "items_root", root)
+    walks = []
+    walk = paper._watch_tree
+
+    def counted(path, **kwargs):
+        walks.append(path)
+        return walk(path, **kwargs)
+
+    monkeypatch.setattr(paper, "_watch_tree", counted)
+    layer = resource_index_refresh.AdapterLayer(None, [paper.PaperManifestAdapter(), paper.PaperReviewAdapter()],
+                                               start_worker=False)
+    assert reviews in layer._watch_roots()
+    reviews.rmdir()
+    assert reviews not in layer._watch_roots()
+    assert walks == [root, root]

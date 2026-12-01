@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
@@ -126,6 +127,7 @@ class AdapterLayer:
         self._running: set[str] = set()
         self._stop_event = threading.Event()
         self._workers: list[threading.Thread] = []
+        self._phase_times = threading.local()
         self._publish_lock = threading.RLock()
         self._deferred: set[str] = set()
         self._next_reconcile = time.monotonic() + self._reconcile_seconds
@@ -167,8 +169,6 @@ class AdapterLayer:
     ) -> dict[str, Any]:
         if self._stop_event.is_set():
             return result
-        if result.get("scanned") and not result.get("incremental"):
-            self._sync_file_watches()
         callback = self._on_projection_changed
         if callback is not None and (forced or bool(result.get("changed"))):
             try:
@@ -181,19 +181,33 @@ class AdapterLayer:
         return result
 
     def _watch_roots(self) -> list[Path]:
-        return _watch_directories({
-            path
-            for adapter in self.adapters.values()
-            for path in (
-                adapter.watch_directories()
-                if callable(getattr(adapter, "watch_directories", None))
-                else []
-            )
-        })
+        # Paper manifests and reviews share one account-independent tree.
+        discoveries = dict.fromkeys(getattr(adapter, "watch_directories", None)
+                                    for adapter in self.adapters.values())
+        return _watch_directories(path for discover in discoveries if callable(discover)
+                                  for path in discover())
 
-    def _sync_file_watches(self) -> None:
-        if self._file_detector is not None:
-            self._file_detector.add_directories(self._watch_roots())
+    def _sync_file_watches(self, adapter: ResourceAdapter) -> None:
+        discover = getattr(adapter, "watch_directories", None)
+        if self._file_detector is None or not callable(discover):
+            return
+        started = time.monotonic()
+        try:
+            self._file_detector.add_directories(discover())
+        finally:
+            self._phase_times.discovery = time.monotonic() - started
+
+    @contextmanager
+    def _publishing(self):
+        started = time.monotonic()
+        with self._publish_lock:
+            acquired = time.monotonic()
+            phases = self._phase_times
+            phases.lock_wait = getattr(phases, "lock_wait", 0.0) + (acquired - started)
+            try:
+                yield
+            finally:
+                phases.commit = getattr(phases, "commit", 0.0) + (time.monotonic() - acquired)
 
     def stop(self, *, timeout: float = 180.0) -> None:
         with self._condition:
@@ -517,7 +531,7 @@ class AdapterLayer:
                     and self.store.adapter_has_snapshot(adapter_name)
                     and stripped_text(previous_state.get("fingerprint")) == fingerprint
                 ):
-                    with self._publish_lock:
+                    with self._publishing():
                         check_scan_cancelled()
                         self.store.mark_checked(
                             adapter_name,
@@ -541,7 +555,7 @@ class AdapterLayer:
             )
         except Exception as exc:
             succeeded = False
-            with self._publish_lock:
+            with self._publishing():
                 self.store.mark_error(
                     adapter_name,
                     exc,
@@ -646,7 +660,8 @@ class AdapterLayer:
                 source_state,
             )
         check_scan_cancelled()
-        with self._publish_lock:
+        self._sync_file_watches(adapter)
+        with self._publishing():
             check_scan_cancelled()
             published = self.store.publish_snapshot(
                 adapter_name,
@@ -746,7 +761,7 @@ class AdapterLayer:
             paths,
         )
         check_scan_cancelled()
-        with self._publish_lock:
+        with self._publishing():
             check_scan_cancelled()
             published = self.store.apply(
                 ChangeSet(
@@ -846,7 +861,7 @@ class AdapterLayer:
         ))
         state = {**tracking, "checked_at": _now_iso()}
         if not changed_paths:
-            with self._publish_lock:
+            with self._publishing():
                 check_scan_cancelled()
                 self.store.mark_checked(
                     adapter_name,
@@ -1030,6 +1045,8 @@ class AdapterLayer:
                 pending = self._pending.pop(name)
                 self._running.add(name)
             started = time.monotonic()
+            phases = self._phase_times
+            phases.discovery = phases.lock_wait = phases.commit = 0.0
             ok = False
             try:
                 with cancellable_scan(self._stop_event):
@@ -1058,6 +1075,10 @@ class AdapterLayer:
                     adapter=name,
                     waited=round(waited, 3),
                     ran=round(ran, 3),
+                    scan=round(max(0., ran - phases.discovery - phases.lock_wait - phases.commit), 3),
+                    directory_discovery=round(phases.discovery, 3),
+                    publish_lock_wait=round(phases.lock_wait, 3),
+                    commit=round(phases.commit, 3),
                     paths=0 if pending.full else len(pending.paths),
                     queued=self._queue.qsize(),
                 )

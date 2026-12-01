@@ -50,10 +50,14 @@ class ResourceService:
         self._resolver_loader = resolver_loader
         self._mutation_provider_loader = mutation_provider_loader
         self._access = access_policy or ResourceAccessPolicy()
+        self._project_workspace_attributes = None
         if collaboration_store is None:
             from .collaboration_registry import CollaborationDescriptorStore
 
             collaboration_store = CollaborationDescriptorStore()
+            # Only this owner read also supplies authoritative Workspace tombstones.
+            # Injected projections still go through the independent lifecycle filter.
+            self._project_workspace_attributes = collaboration_store.workspace_attributes
         self._collaboration = collaboration_store
         self._registrations = registration_store or ResourceRegistrationStore()
         self._loaded_provider_types: dict[str, set[str]] = {"resolver": set(), "mutation": set()}
@@ -427,6 +431,7 @@ class ResourceService:
             records_projector=self._collaboration_descriptors,
             records_projector_types=COLLABORATION_RESOURCE_TYPES,
             projector_preserves_modified_at=True,
+            workspace_attributes=self._project_workspace_attributes,
         )
 
     def suggest(self, *, actor: str = "", q: str = "", limit: int = 30, resource_type: str = "") -> dict[str, Any]:
