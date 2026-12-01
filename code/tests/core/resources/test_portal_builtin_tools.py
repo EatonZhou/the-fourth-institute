@@ -37,7 +37,11 @@ def test_all_declarations_idempotent_refresh_and_retired_identity(monkeypatch):
     from management_portal.resources import tool_gateway as tools
     first = install_portal_tools(module_definitions())
     definitions = tools.builtin_tool_definitions()
-    assert set(first) == {"builtin:" + name for name in ("hatg_instruction", "paper", "pulse", "telepus", "notice_board", "research_map")}
+    assert set(first) == {
+        "builtin:hatg_instruction", "builtin:home_report", "builtin:notice_board",
+        "builtin:paper", "builtin:pulse", "builtin:repo", "builtin:research_map",
+        "builtin:telepus", "builtin:test_framework", "builtin:wall",
+    }
     for key, record in first.items():
         assert record["mount"] == {"type": "builtin", "name": record["name"]}
         assert tool_store.get_tool_by_key(key) == record

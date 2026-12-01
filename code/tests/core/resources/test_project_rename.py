@@ -196,7 +196,7 @@ def test_a_dry_run_reports_and_changes_nothing(world):
     """
     result = project_rename.rename_project("Old", "New", "alice", dry_run=True, execution_control=_Residents())
     assert result["dry_run"] and result["blockers"] == [] and result["busy_resident_ids"] == []
-    assert result["database"]["tables"]["resource_registry.registry_documents"] == 1
+    assert result["database"]["tables"]["resource_registry.project_registration_records"] == 1
     assert result["database"]["tables"]["permission.scheme_nodes.path"] == 3
     assert set(_permission_nodes(world)) == {"Old", "Taken", "article_aaaaaaaaaaaa"}
     assert result['files']['rewritten'] == []
