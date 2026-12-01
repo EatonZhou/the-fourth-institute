@@ -1,5 +1,5 @@
 schema: tfi.portal-evolution.v2
-observed_at: '2026-10-15T03:26:26Z'
+observed_at: '2026-12-01T02:56:43Z'
 sources:
   design: decision_13e1a748cf04
   design_version: '9'
@@ -232,11 +232,8 @@ directions:
       storage.artifacts: 按版本保存生成的投影应用包与脚本产物，供宿主读取。
       web.projections: 托管生成工作台的页面与应用绑定，将产品反馈交回工作室团队。
       interface.workbenches: 在浏览器装载生成的产品界面与团队工作台，并发送对象焦点。
-    plans: [plan_f9e0b86ba4b9]
-    plan_contributions:
-      plan_f9e0b86ba4b9: >-
-        从有效协作中提炼可参数化流程，可作为工作室团队生成的一个起点。
-        该 Plan 不包含产品界面生成，也不代表整条方向已经形成实施计划。
+    plans: []
+    plan_contributions: {}
     visual:
       kind: storyboard
       status: simulated
@@ -308,241 +305,32 @@ deleted_directions:
     replaced_by: []
 
 plans:
-  - id: plan_2d3d04345a3c
-    title: 跨资源编辑时保住草稿，并让每次保存可确认
+  - id: plan_af52d8b6e5ad
+    title: Family 恢复记录按条存放，处理后删除
     status: proposed
-    source: {ref: plan_2d3d04345a3c, version: '2'}
-    modules: [interface.content, resources.types]
+    source: {ref: plan_af52d8b6e5ad, version: '4'}
+    modules: [lineage.family]
     depends_on: []
     suggested_after: []
     cost_level: high
-    cost: 高（定性估计）。Document Session 与各资源版本适配器需贯通保存回执、冲突比较、切换事务及乱序响应保护。
+    cost: 需要迁移已有恢复记录，并验证并发处理、完成后清理和故障恢复。
 
-  - id: plan_b299e94aa941
-    title: 后台操作离开页面后仍能追踪到结果
+  - id: plan_d2359e5f19fb
+    title: Plan 增加“已实现”状态，知识库直接区分进行中、已实现和已过时
     status: proposed
-    source: {ref: plan_b299e94aa941, version: '2'}
-    modules: [web.workflows, resources.types, interface.workbenches]
-    depends_on: []
-    suggested_after: []
-    cost_level: high
-    cost: 高（定性估计）。保留各业务任务的事实所有权，连接稳定操作、尝试、终态与产物；中断和投影延迟需分别验证。
-
-  - id: plan_47ca2579a590
-    title: 从用量峰值追到具体执行，并解释统计差额
-    status: proposed
-    source: {ref: plan_47ca2579a590, version: '2'}
-    modules: [execution.scheduling, lineage.conversation, interface.home]
-    depends_on: []
-    suggested_after: []
-    cost_level: high
-    cost: 高（定性估计）。需连接执行明细与汇总口径，处理重复增量、晚到终值、跨日校正和历史缺失，并测量查询成本。
-
-  - id: plan_387d48bfd22c
-    title: 资源目录能查完整，并稳定翻到后续结果
-    status: proposed
-    source: {ref: plan_387d48bfd22c, version: '2'}
-    modules: [resources.access, interface.content]
-    depends_on: []
-    suggested_after: []
-    cost_level: medium
-    cost: 中（定性估计）。需确定稳定排序与续页失效规则，保证筛选统计同权同范围，并验证翻页失败和旧查询迟到。
-
-  - id: plan_25be497a0539
-    title: 归档确认精确对应逐项写入的正式知识
-    status: proposed
-    source: {ref: plan_25be497a0539, version: '2'}
-    modules: [web.workflows, resources.types, interface.content]
-    depends_on: []
-    suggested_after:
-      - id: plan_2d3d04345a3c
-        reason: 若归档扩展到更新既有知识，可复用版本冲突与回执约定；新建条目的逐项登记可独立完成。
-    cost_level: high
-    cost: 高（定性估计）。确认版本、正式登记、逐项持久回执与重试需要一致；还涉及外部 KnowledgeArchiveAgent 和 material 分支。
-
-  - id: plan_6977e2c74543
-    title: 团队启动前可预演一次事件将推动的协作
-    status: proposed
-    source: {ref: plan_6977e2c74543, version: '2'}
-    modules: [lineage.automation, lineage.definition, interface.workbenches]
-    depends_on: []
-    suggested_after: []
-    cost_level: high
-    cost: 高（定性估计）。需复用编译和映射语义，在所有有副作用的边界停止，仅记录意图，并准确保留未知分支与图版本。
-
-  - id: plan_187e56a424f1
-    title: 测试启动严格对应已经审阅的预览范围
-    status: proposed
-    source: {ref: plan_187e56a424f1, version: '2'}
-    modules: [engineering.validation, interface.workbenches]
-    depends_on: []
-    suggested_after: []
-    cost_level: medium
-    cost: 中（定性估计）。Planner、启动入口与 Run 需共享不可变范围和目标快照，解释失效差异，再逐个接入运行器。
-
-  - id: plan_a7181f513fd2
-    title: 每轮交给 AI 的上下文有可核对的来源说明
-    status: proposed
-    source: {ref: plan_a7181f513fd2, version: '2'}
-    modules: [lineage.conversation, execution.providers, interface.conversation]
-    depends_on: []
-    suggested_after: []
-    cost_level: high
-    cost: 高（定性估计）。多个组装入口需提供来源、版本与采用理由，贯通发送预览和实际执行；Provider 原生继承的未知范围必须保留。
-
-  - id: plan_4ce30e7bf164
-    title: 停止 AI 时明确作用范围，并等待真实停止结果
-    status: proposed
-    source: {ref: plan_4ce30e7bf164, version: '2'}
-    modules: [execution.providers, execution.scheduling, lineage.conversation, interface.conversation]
-    depends_on: []
-    suggested_after: []
-    cost_level: high
-    cost: 高（定性估计）。各 Provider 控制粒度不同，需关联请求和真实终态，验证自然完成竞争、迟到停止以及未知或不支持的结果。
-
-  - id: plan_4546b76a169c
-    title: 仓库提交只包含用户已审阅的变更集
-    status: proposed
-    source: {ref: plan_4546b76a169c, version: '2'}
-    modules: [resources.types, interface.content]
-    depends_on: []
-    suggested_after: []
-    cost_level: high
-    cost: 高（定性估计）。快照比较与提交需在同一受控边界内完成，保留既有暂存区与未选改动，并覆盖删除、重命名和并行编辑。
-    review_notes:
-      - 范围为 Repo 工作台的提交；Plan 明确排除发布和推送，不构成 Portal Release 发布策略变更。
-
-  - id: plan_e3b4ef59be38
-    title: TAU 使用报告清楚呈现过程、问题与性能体验
-    status: proposed
-    source: {ref: plan_e3b4ef59be38, version: '4'}
-    modules: [engineering.validation, interface.workbenches]
-    depends_on: []
-    suggested_after:
-      - id: plan_187e56a424f1
-        reason: 先固定已审阅用例与运行目标，有助于解释使用报告的范围；TAU 的过程、问题与性能体验可独立交付。
-    cost_level: medium
-    cost: 中（定性估计）。运行器与页面需使用同一报告协议，区分产品、用例、执行偏差与工具问题，材料缺项注明未记录；仍需真实使用检查。
-
-  - id: plan_fdc5a650ef28
-    title: 默认先看现在需要我处理的事情
-    status: proposed
-    source: {ref: plan_fdc5a650ef28, version: '2'}
-    modules: [web.workflows, web.community, interface.home, interface.workbenches]
-    depends_on: []
-    suggested_after:
-      - id: plan_211b6e985cf2
-        reason: 扩展“可体验成果”卡片时可直接指向经过核对的步骤；现有 WALL 和 Project Overview 的关注视图可先独立实现。
-    cost_level: medium
-    cost: 中（定性估计）。需按真实工作关系归组、说明处理理由，保持阅读排序稳定，并把处理动作写回原业务对象。
-
-  - id: plan_de6f182d4521
-    title: 重新审核时看清相较上次审核的变化
-    status: proposed
-    source: {ref: plan_de6f182d4521, version: '2'}
-    modules: [web.workflows, resources.types, interface.workbenches]
-    depends_on: []
-    suggested_after: []
-    cost_level: medium
-    cost: 中（定性估计）。需保存可读取且受权限控制的审核基线，处理文档身份变化与缺少历史正文，并提供可靠的段落差异。
-
-  - id: plan_211b6e985cf2
-    title: 每项开发成果附上可直接照做的体验步骤
-    status: proposed
-    source: {ref: plan_211b6e985cf2, version: '2'}
-    modules: [web.workflows, interface.workbenches, engineering.validation]
-    depends_on: []
-    suggested_after:
-      - id: plan_e3b4ef59be38
-        reason: 引用 TAU 时可复用有动作和观察依据的结论；人工核对步骤不要求先完成 TAU 改造。
-      - id: plan_b299e94aa941
-        reason: 覆盖通用长任务成果时可复用稳定的结果入口；WALL 已有完成记录，首版体验说明可独立提供。
-    cost_level: medium
-    cost: 中（定性估计）。主要投入是核对真实入口、前提、预期与证据，关联用户反馈，并维护步骤随共享 Dev 变化的有效性。
-
-  - id: plan_7130a0308c69
-    title: 模糊需求先澄清再形成正式任务
-    status: proposed
-    source: {ref: plan_7130a0308c69, version: '2'}
-    modules: [web.workflows, interface.workbenches]
-    module_mapping: needs_review
-    depends_on: []
-    suggested_after: []
-    cost_level: unknown
-    cost: 待评估。原 Big Mouth/Todo 入口已无法在当前 Dev 找到；需先确定承接领域，再估计澄清持久化、确认和幂等建单成本。
-    review_notes:
-      - 原 links.source 的 todo_board_lan/todo_backend.py 与 todo_board_lan/todo_board.html 均不存在，派生 Design decision_90999f413177 不在当前 SPEC.md。
-      - modules 仅标出拟议的业务工作流与工作台影响面，不能据此认定这两个模块已拥有正式任务或 Big Mouth。
-
-  - id: plan_e61b5ce0cd2c
-    title: 开工前发现已有成果和正在进行的相同工作
-    status: proposed
-    source: {ref: plan_e61b5ce0cd2c, version: '2'}
-    modules: [resources.access, web.workflows, interface.workbenches]
-    module_mapping: needs_review
-    depends_on: []
-    suggested_after:
-      - id: plan_387d48bfd22c
-        reason: 复用完整查询与范围说明可降低漏查风险；语义候选和建单前选择可以在明确范围内独立实现。
-      - id: plan_7130a0308c69
-        reason: 对模糊需求先确定目标与范围可改善匹配；目标明确时可直接检查相关工作，不必经过澄清流程。
-    cost_level: unknown
-    cost: 待评估。搜索与 WALL 已有来源可复用，但原 Todo 建单入口已失效；重定参与和复用入口后才能评估跨领域接入成本。
-    review_notes:
-      - links.source 中 todo_board_lan/todo_backend.py 不存在，Todo 派生 Design decision_90999f413177 不在当前 SPEC.md；建单与加入任务的承接位置待核对。
-
-  - id: plan_b015b7ebb766
-    title: 按一项工作收拢资料和对话并继续阅读
-    status: proposed
-    source: {ref: plan_b015b7ebb766, version: '2'}
-    modules: [interface.workbenches, interface.content, interface.conversation, resources.access]
-    depends_on: []
-    suggested_after:
-      - id: plan_2d3d04345a3c
-        reason: 先验证草稿保留与事务式切换可降低批量恢复资料时的编辑风险；只读清单和续读入口可先行。
-    cost_level: medium
-    cost: 中（定性估计）。跨资源打开入口、共享资料清单与个人阅读位置需适配，恢复乱序、部分缺失和当前草稿必须分别处理。
-
-  - id: plan_635fb83ed8fa
-    title: 长讨论收敛为有依据的待决定问题
-    status: proposed
-    source: {ref: plan_635fb83ed8fa, version: '2'}
-    modules: [web.community, web.workflows, interface.content]
-    depends_on: []
-    suggested_after:
-      - id: plan_25be497a0539
-        reason: 正式归档讨论结论时可复用逐项写入回执；固定消息范围、整理草稿和确认分歧本身可独立交付。
-    cost_level: medium
-    cost: 中（定性估计）。需固定原消息范围并保留事实、条件性同意和分歧的引用，维护草稿与确认关系，防止把相似表述当作共识。
-
-  - id: plan_39a117d6a467
-    title: 论文比较形成可核查并持续更新的证据表
-    status: proposed
-    source: {ref: plan_39a117d6a467, version: '2'}
+    source: {ref: plan_d2359e5f19fb, version: '3'}
     modules: [resources.types, web.workflows, interface.content]
     depends_on: []
     suggested_after: []
-    cost_level: high
-    cost: 高（定性估计）。证据定位、结论性质区分、人工修订保留和按来源版本局部更新需贯通，质量仍需研究者逐项核查。
+    cost_level: medium
+    cost: 需要协调知识条目状态的保存、修改和展示，并核对已有条目的显示。
 
-  - id: plan_c9feb7060e35
-    title: 实验结果在可比条件下解释差异
+  - id: plan_0392b85f7862
+    title: 代码仓库只放代码：不建额外工作树，搬迁不留残留，过程文件放进 Workspace
     status: proposed
-    source: {ref: plan_c9feb7060e35, version: '2'}
-    modules: [resources.types, interface.content]
+    source: {ref: plan_0392b85f7862, version: '2'}
+    modules: [engineering, engineering.validation]
     depends_on: []
     suggested_after: []
-    cost_level: medium
-    cost: 中（定性估计）。先限定一类实验的条件集，核对版本、单位、多次运行和结果来源；历史缺失保持未知，人工纠正需保留依据。
-
-  - id: plan_f9e0b86ba4b9
-    title: 把有效的团队协作整理为可再次使用的流程
-    status: proposed
-    source: {ref: plan_f9e0b86ba4b9, version: '2'}
-    modules: [lineage.definition, lineage.automation, interface.workbenches]
-    depends_on: []
-    suggested_after:
-      - id: plan_6977e2c74543
-        reason: 参数化新实例后可用预演解释调用和效果范围；流程提炼与实例准备可以先复用现有编译诊断。
     cost_level: high
-    cost: 高（定性估计）。从运行证据筛选稳定分工，移除旧路径与运行状态，将输入参数化并隔离版本；需不同真实实例验证适用边界。
+    cost: 涉及命令环境、目录搬迁工具、审计统计和存量工作树清理，需保留未提交成果。
