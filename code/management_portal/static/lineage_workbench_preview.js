@@ -358,7 +358,8 @@ window.PortalLineageWorkbenchPreview ??= (() => {
     const previewOpenHandler = event => {
       const request = event.detail;
       if (!request || typeof request.load !== "function") return;
-      void openAgentPreviewDocument(request).then(() => ensurePreviewVisible()).catch(error =>
+      ensurePreviewVisible();
+      void openAgentPreviewDocument(request).catch(error =>
         window.PortalUI?.toast?.(window.PortalI18n.text`Preview 打开失败：${error.message || error}`, "error"));
     };
     window.PortalLineageWorkbenchPreviewOpenHandler = previewOpenHandler;

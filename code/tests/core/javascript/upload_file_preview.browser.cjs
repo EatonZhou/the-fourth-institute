@@ -51,6 +51,10 @@ const server = http.createServer(async (request, response) => {
       const call = await bodyJson(request); calls.push(call);
       let result;
       if (call.instruction === 'CreateUpload') result = { upload_id: ids[0], upload_url: '/api/uploads/' + ids[0] };
+      else if (call.instruction === 'ReadLinkedWorkspaceFile') {
+        assert.equal(call.arguments.path, '/srv/普通文件.txt');
+        result = {name: '普通文件.txt', path: call.arguments.path, kind: 'text', content: 'local text'};
+      }
       else {
         assert.equal(call.instruction, 'ReadResource');
         const id = call.arguments.address.upload_id;
@@ -100,6 +104,19 @@ const server = http.createServer(async (request, response) => {
     const page = await context.newPage();
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin);
+    await page.evaluate(id => {
+      const anchor = document.createElement('a');
+      anchor.href = '/api/uploads/' + id;
+      anchor.textContent = '预览附件';
+      document.querySelector('#links').append(anchor);
+      PortalFileLinks.bind(anchor);
+    }, ids[1]);
+    await page.getByText('预览附件', {exact:true}).click();
+    const popup = page.getByRole('dialog', {name:'预览'});
+    await popup.getByText('upload text', {exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await popup.waitFor({state:'detached'});
+    assert.equal(page.url(), origin+'/');
     const facts = await page.evaluate(async ids => {
       const check = (value, message) => { if (!value) throw Error(message); };
       const links = PortalFileLinks, relative = '/api/uploads/' + ids[0];

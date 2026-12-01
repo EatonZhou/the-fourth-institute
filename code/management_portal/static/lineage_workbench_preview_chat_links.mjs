@@ -27,6 +27,7 @@ export default (() => {
     } = dependencies;
 
     async function renderChatLinkPreview(href, label = "", options = {}) {
+      ensurePreviewVisible();
       const displayHref = safeDecodeLink(href);
       const displayLabel = String(label || "").trim();
       return openAgentPreviewDocument({
@@ -132,8 +133,8 @@ export default (() => {
     function bindWorkspacePreviewHost() {
       currentLineageWorkbench()?.getPanel("preview")?.registerPreviewHost("lineage", async request => {
         if (request.displayIntent) {
-          const document = await window.PortalPreview.displayDocument(request);
           ensurePreviewVisible();
+          const document = await window.PortalPreview.displayDocument(request);
           await openAgentPreviewDocument({key:document.identity, path:document.path, title:document.title,
             mode:request.mode, sourceType:"display", displayIntent:document.displayIntent,
             messageOrigin:document.messageOrigin, load:async()=>document});

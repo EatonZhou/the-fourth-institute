@@ -1091,7 +1091,7 @@
 
     const { openResource, startEditorOpening } = PortalWorkbenchEditorOpening.createEditorOpening({
       addPanel, canFocusFixedPanel, clone, descriptors, findPanel, isLayoutLocked, lastOpenTargetByType, options,
-      render, shellState, uid,
+      focusPanel, shellState, uid,
     });
 
     shellState.controller = Object.freeze({

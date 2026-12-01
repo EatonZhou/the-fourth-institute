@@ -12,6 +12,42 @@ const ANSWERS = {
   '/lineage/api/service-status': { ready: true, state: 'ready' },
 };
 
+test('requesting Preview restores hidden and collapsed panels and selects an inactive Preview tab', async t => {
+  const page = startWorkbenchPage({answers: ANSWERS});
+  t.after(page.close);
+  const layout = page.parts.PortalLineageWorkbenchLayout;
+  await page.until(() => layout.dependencies.state.loadAllComplete);
+  const wb = layout.dependencies.currentLineageWorkbench();
+  const { stack } = page.window.PortalWorkbench.model;
+  wb.setLayoutLocked(false);
+  assert.ok(wb.applyWorkspace({name: 'Preview tabs', layout: stack(['chat', 'preview'])}));
+  const preview = wb.descriptors.get('preview').element;
+  const reveal = layout.exports.ensurePreviewVisible;
+  wb.focusPanel('chat');
+  assert.equal(wb.isPanelExpanded('preview'), true);
+  assert.equal(preview.hidden, true);
+  reveal();
+  assert.equal(preview.hidden, false);
+  assert.ok(wb.collapsePanel('preview'));
+  reveal();
+  assert.equal(wb.isPanelExpanded('preview'), true);
+  assert.ok(wb.hidePanel('preview'));
+  reveal();
+  assert.equal(wb.isPanelVisible('preview'), true);
+  assert.equal(wb.getActiveOpenTarget(), 'preview');
+  wb.hidePanel('preview');
+  wb.setLayoutLocked(true);
+  let popupRequest;
+  page.window.PortalPreview = { ...page.window.PortalPreview, openLinkPreview: request => {
+    popupRequest = request;
+    return true;
+  }};
+  const detail = {path: 'result.txt', load: async () => ({content: 'fixture'})};
+  page.window.dispatchEvent(new page.window.CustomEvent('portal:open-agent-preview-document', {detail}));
+  assert.equal(popupRequest, detail);
+  assert.equal(wb.isPanelVisible('preview'), false, 'the popup preserves the locked layout');
+});
+
 test('the navigation slides out on rail hover and the pin docks it', async t => {
   const page = startWorkbenchPage({ instructions: {GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [], principal_hierarchy: { user_residents: [], projects: [
     { project_id: 'alpha', title: 'Alpha', lineage_id: 'lineage_aaaaaaaaaaaa', lineages: [] },

@@ -225,7 +225,7 @@ window.PortalLineageWorkbenchPreviewDocuments ??= (() => {
         serialize: resource => previewPersistenceLocator(resource),
         restore: locator => restorePreviewDocumentRequest(locator),
         async openHistory(request) {
-          const result = await openAgentPreviewDocument({ ...request, revalidateExisting: true, recordHistory: false });
+          const result = await openAgentPreviewDocument({ ...request, revealPanel: false, revalidateExisting: true, recordHistory: false });
           return result?.accepted && !result.stale && !result.error ? result.payload : null;
         },
       });
@@ -292,6 +292,11 @@ window.PortalLineageWorkbenchPreviewDocuments ??= (() => {
     }
 
     async function openAgentPreviewDocument(request = {}) {
+      const workbench = currentLineageWorkbench();
+      if (request.revealPanel !== false && workbench?.isLayoutLocked()
+          && (!workbench.isPanelExpanded("preview") || workbench.descriptors.get("preview")?.element.hidden)) {
+        return { accepted: await window.PortalPreview.openLinkPreview(request) };
+      }
       return await (previewState.previewTabsController
         ? previewState.previewTabsController.open(request)
         : previewState.previewController.open(request));

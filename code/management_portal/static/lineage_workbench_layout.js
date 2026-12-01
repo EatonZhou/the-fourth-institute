@@ -254,15 +254,13 @@ window.PortalLineageWorkbenchLayout ??= (() => {
 
     function setPreviewPanelVisible(visible) {
       if (!currentLineageWorkbench()) return;
-      if (visible) {
-        if (currentLineageWorkbench().isPanelVisible("preview")) currentLineageWorkbench().expandPanel("preview");
-        else currentLineageWorkbench().showPanel("preview");
-      } else currentLineageWorkbench().collapsePanel("preview");
+      if (visible) currentLineageWorkbench().focusPanel("preview");
+      else currentLineageWorkbench().collapsePanel("preview");
       syncPreviewPanelControl();
     }
 
     function ensurePreviewVisible() {
-      if (!currentLineageWorkbench()?.isPanelExpanded("preview")) setPreviewPanelVisible(true);
+      setPreviewPanelVisible(true);
     }
 
     function bindWatchboardSplitter() {

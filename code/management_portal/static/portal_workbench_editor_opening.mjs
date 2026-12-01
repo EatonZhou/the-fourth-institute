@@ -7,7 +7,7 @@ export default (function (global) {
 
   const DEPENDENCIES = Object.freeze([
     "addPanel", "canFocusFixedPanel", "clone", "descriptors", "findPanel", "isLayoutLocked", "lastOpenTargetByType",
-    "options", "render", "shellState", "uid",
+    "focusPanel", "options", "shellState", "uid",
   ]);
 
   function createEditorOpening(dependencies) {
@@ -15,7 +15,7 @@ export default (function (global) {
     if (missing.length) throw new Error(`PortalWorkbenchEditorOpening is missing: ${missing.join(", ")}`);
     const {
       addPanel, canFocusFixedPanel, clone, descriptors, findPanel, isLayoutLocked, lastOpenTargetByType, options,
-      render, shellState, uid,
+      focusPanel, shellState, uid,
     } = dependencies;
 
     let editorOpenService = null;
@@ -39,14 +39,8 @@ export default (function (global) {
       descriptor.binding = clone(resource);
       const nextTitle = String(options.editorTitle?.(intent.type, resource, descriptor) || resource.title || resource.label || "").trim();
       if (nextTitle) descriptor.title = nextTitle;
-      shellState.activeOpenTargetPanelId = descriptor.openSource ? shellState.activeOpenTargetPanelId : descriptor.id;
-      const placement = findPanel(shellState.model, descriptor.id);
-      if (placement?.stack) {
-        placement.stack.activePanelId = descriptor.id;
-        shellState.focusedStackId = placement.stack.id;
-      }
       lastOpenTargetByType.set(descriptor.type, descriptor.id);
-      render("reuse-editor");
+      focusPanel(descriptor.id);
       return result;
     }
 

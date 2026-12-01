@@ -92,6 +92,7 @@ export default (() => {
       stopPreviewRefresh();
       await openAgentPreviewDocument({
         key: `resident:${residentId}:${directoryId}:${relPath}`,
+        revealPanel: options.revealPanel,
         mode: options.mode,
         path,
         title: fileBaseName(path),

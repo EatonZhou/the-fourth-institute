@@ -11,6 +11,7 @@
   const mounted = new WeakMap();
   const contract = window.PortalPreviewContract;
   let fileMenu = null;
+  let closeLinkPreview = null;
 
   const escapeHtml = window.PortalUIPrimitives.escapeHtml;
 
@@ -29,7 +30,77 @@
     for (const host of ordered) {
       if (await host.handler(normalized) !== false) return true;
     }
-    return false;
+    return openLinkPreview(normalized);
+  }
+
+  // Pages without an available preview host use the same document renderers.
+  async function openLinkPreview(target) {
+    let read;
+    if (target.displayIntent && target.displayIntent.action !== "back") {
+      read = signal => displayDocument({ ...target, signal });
+    } else if (typeof target.load === "function") {
+      read = () => target.load();
+    } else if (target.resourceAddress && window.PortalResourceChips?.loadPreview) {
+      read = signal => window.PortalResourceChips.loadPreview(target.resourceAddress, { signal, allowCached: false });
+    } else if (!target.displayIntent && (!target.locatorKind || target.locatorKind === "local" || target.locatorKind === "upload")) {
+      const file = window.PortalFileLinks?.describe(target.path);
+      if (file) read = signal => window.PortalFileLinks.load(file.path, { signal });
+    }
+    if (!read) return false;
+
+    closeLinkPreview?.();
+    const controller = new AbortController();
+    const { signal } = controller;
+    const dialog = document.createElement("dialog");
+    dialog.className = "portalDetailSurface";
+    dialog.setAttribute("aria-label", window.PortalI18n.t("预览"));
+    const header = document.createElement("header");
+    header.className = "portalDetailHeader";
+    const title = document.createElement("h2");
+    title.textContent = target.title || target.path;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "portalDetailClose";
+    button.textContent = "×";
+    button.setAttribute("aria-label", window.PortalI18n.t("关闭"));
+    const body = document.createElement("div");
+    body.className = "portalDetailBody";
+    body.textContent = window.PortalI18n.t("加载中…");
+    header.append(title, button);
+    dialog.append(header, body);
+    const close = () => {
+      if (signal.aborted) return;
+      controller.abort();
+      dispose(body);
+      dialog.close();
+      dialog.remove();
+      closeLinkPreview = null;
+    };
+    button.addEventListener("click", close);
+    dialog.addEventListener("close", close);
+    for (const event of ["pagehide", "portal:identity-changed", "portal:permissions-changed"]) {
+      window.addEventListener(event, close, { signal });
+    }
+    closeLinkPreview = close;
+    document.body.append(dialog);
+    dialog.showModal();
+    try {
+      const payload = await read(signal);
+      if (!signal.aborted) {
+        if (!payload) {
+          if (target.onEmpty) {
+            close();
+            target.onEmpty();
+          } else body.textContent = window.PortalI18n.t("这个资源没有可在 Preview 中显示的内容。");
+          return true;
+        }
+        title.textContent = payload.title || target.title || target.path;
+        await render({ root: body, document: payload }).promise;
+      }
+    } catch (error) {
+      if (!signal.aborted) body.textContent = window.PortalI18n.text`预览失败：${error.message || error}`;
+    }
+    return true;
   }
 
   async function downloadFile(input) {
@@ -598,6 +669,7 @@
     resolveDisplayIntent,
     displayDocument,
     openFileMenu,
+    openLinkPreview,
     registerSource,
     render,
     mountZoom,
