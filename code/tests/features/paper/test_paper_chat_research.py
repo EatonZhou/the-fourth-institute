@@ -67,22 +67,31 @@ def test_provision_rejects_shared_lineage_without_creating_or_changing_slot(monk
 
 def test_adapter_research_identity_stable_across_documents_and_no_code_root(monkeypatch):
     from management_portal.web.views import resident_workspace_adapter as adapter
-    calls = []
-    slot = dict(slot_id='research_'+'a'*24, title='Research', state='bound',
-                resident_id='resident_own', lineage_id='lineage_private')
-    monkeypatch.setattr(research, 'get_slot', lambda **k: slot)
-    monkeypatch.setattr(research, 'material_index', lambda **k: {'documents': [], 'warnings': []})
-    monkeypatch.setattr(research, '_document', lambda actor, document: document)
-    monkeypatch.setattr(research, 'index_document', lambda **k: calls.append(k))
-    for paper in ['paper_000000000001', 'paper_000000000002']:
+    slot = research.reserve_slot(actor='alice', operation_id='identity', title='Research')
+    slot.update(state='bound', resident_id='resident_own', lineage_id='lineage_private')
+    with research.presentation_store.database().transaction() as connection:
+        research._put(connection, 'alice', research.SLOTS, slot['slot_id'], slot)
+
+    def get_resident(actor, operation, arguments):
+        assert (actor, operation, arguments) == ('alice', 'GetResident', {'resident_id': 'resident_own'})
+        return {'resident': {'lineage_id': 'lineage_private'}}
+
+    papers = ['paper_000000000001', 'paper_000000000002']
+    def read(actor, document):
+        assert actor == 'alice' and document['paper_id'] in papers
+
+    monkeypatch.setattr(research.isa_client, 'call', get_resident)
+    monkeypatch.setattr(paper_reader_service, 'production_service', lambda: SimpleNamespace(read=read))
+    for paper in papers:
         context = {'expected_principal': 'alice', 'document': {'paper_id': paper,
             'attachment_id': 'attachment', 'attachment_version': 'v1'}}
         shown = adapter._context_for('paper', 'research:' + slot['slot_id'], '', context,
                                     actor='alice', include_prompt_context=True)
         identity = adapter._ensure('alice', 'paper', 'research:' + slot['slot_id'], shown, create=True)
-        assert identity['resident_id'] == 'resident_own'
+        assert identity == {'resident_id': 'resident_own', 'lineage_id': 'lineage_private'}
         assert 'working_directory' not in shown
-    assert len(calls) == 2
+    indexed = research.material_index(actor='alice', slot_id=slot['slot_id'])
+    assert [doc['paper_id'] for doc in indexed['documents']] == papers
     with pytest.raises(PermissionError):
         research.workspace_context(actor='bob', slot_id=slot['slot_id'],
             context={'expected_principal': 'alice'}, include_materials=True)
