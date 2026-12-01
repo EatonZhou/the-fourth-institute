@@ -75,15 +75,15 @@ DECLARATIONS += tuple(
 )
 
 PRINCIPAL = P("expected_principal", "string", "打开阅读器时的账户，用于检测账户切换", required=True)
-TRANSLATION_RESULT = (R("task_id"), R("status"), P("text"), P("error", "object"), P("provider"),
-                      P("cache"), R("total_ms", "number"), P("task_total_ms", "number"))
+TRANSLATION_RESULT = (R("task_id", description="选区翻译任务标识"), R("status", description="当前操作或任务的状态"), P("text", description="选中文本的译文"), P("error", "object", "翻译失败的原因"), P("provider", description="执行选区翻译的模型提供者"),
+                      P("cache", description="翻译缓存命中状态"), R("total_ms", "number", "本次请求耗时，单位毫秒"), P("task_total_ms", "number", "整个翻译任务耗时，单位毫秒"))
 for name, parameter, typ, title, writes, result in (
     ("OpenPaperReader", "paper_id", "string", "打开指定 Paper 的 PDF 版本", True,
-     (R("document", "object"), R("principal"))),
+     (R("document", "object", "绑定论文、附件及不可变版本的文档描述"), R("principal", description="打开阅读器的认证主体"))),
     ("ReadPaperAnnotations", "document", "object", "读取当前账户在指定附件版本的批注和 revision", False,
-     (R("document", "object"), R("revision"), R("annotations", "array"))),
+     (R("document", "object", "绑定论文、附件及不可变版本的文档描述"), R("revision", description="当前对象的修订版本"), R("annotations", "array", "当前主体在该文档版本上的批注列表"))),
     ("CommitPaperAnnotations", "batch", "object", "按 operation_id 和 expected_revision 原子保存批注", True,
-     (R("document", "object"), R("revision"), R("acknowledged_operation_id"))),
+     (R("document", "object", "绑定论文、附件及不可变版本的文档描述"), R("revision", description="当前对象的修订版本"), R("acknowledged_operation_id", description="服务端确认已提交的批注操作标识"))),
     ("RequestPaperReaderTranslation", "request", "object", "提交所选文本的翻译任务", True, TRANSLATION_RESULT),
     ("GetPaperReaderTranslation", "task_id", "string", "读取已绑定任务的翻译状态", False, TRANSLATION_RESULT),
 ):

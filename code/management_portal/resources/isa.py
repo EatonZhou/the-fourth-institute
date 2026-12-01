@@ -27,7 +27,7 @@ from management_common.upload.layout import new_payload_metadata, payload_parts,
 from management_common.file.lock import lock_stream
 
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
-from management_portal.hatg.declarations import cursor_offset, offset_cursor
+from management_portal.hatg.declarations import cursor_offset, offset_cursor, page_arguments
 from management_portal.hatg.kernel import InstructionKernel, Invocation, OwnerBinding
 from management_portal.hatg.maintenance import recover_projections
 
@@ -1174,6 +1174,16 @@ def correct_resource_lifecycle_association(inv):
     return correct(inv, _service())
 
 
+def query_resource_catalog(inv):
+    args = page_arguments(inv.arguments)
+    page = _service().query(actor=inv.caller, **args)
+    count = len(page["resources"])
+    following = max(0, args.get("offset", 0)) + count
+    if count and following < page["total"]:
+        return {**page, "next_cursor": offset_cursor(following)}
+    return page
+
+
 def catalog_record(inv):
     resource_id = inv.argument("resource_id").strip()
     if not resource_id or "/" in resource_id:
@@ -1190,7 +1200,7 @@ def refresh_resource_index(inv):
 
 
 HANDLERS = {
-    "QueryResourceCatalog": lambda inv: _service().query(actor=inv.caller, **inv.arguments),
+    "QueryResourceCatalog": query_resource_catalog,
     "SuggestCatalogResources": lambda inv: _service().suggest(actor=inv.caller, q=inv.argument("q", ""),
         resource_type=inv.argument("resource_type", ""), limit=min(inv.argument("limit", 30), 100)),
     "GetCatalogRecord": catalog_record,

@@ -1,16 +1,22 @@
 """Knowledge projections and archive operations for the signed-in native page."""
 from knowledge_board_lan import knowledge_backend
 from management_portal.hatg.contracts import InstructionError
+from management_portal.hatg.declarations import page_arguments, offset_cursor
 from management_portal.resources import get_resource_service, knowledge_archive_backend, resource_views, semantic_search_jobs
 from . import knowledge_item_chat_backend, web_resources
 
 
 def index(inv):
-    return resource_views.knowledge_index(
+    args = page_arguments(inv.arguments)
+    result = resource_views.knowledge_index(
         active_only=inv.argument("active_only", True), semantic_search_id=inv.argument("semantic", ""),
-        offset=inv.argument("offset", 0), limit=inv.argument("limit"), refresh=inv.argument("refresh", False),
+        offset=args.get("offset", 0), limit=inv.argument("limit"), refresh=inv.argument("refresh", False),
         wait_seconds=inv.argument("wait", 0), excluded_resource_types=("skill", "experiment") if inv.argument("exclude_specialized") else (),
         actor=inv.caller, service=get_resource_service())
+    page = result["page"]
+    if page["has_more"]:
+        return {**result, "next_cursor": offset_cursor(page["next_offset"])}
+    return result
 
 
 def item(inv):

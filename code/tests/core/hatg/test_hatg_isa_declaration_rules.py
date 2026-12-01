@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.permission_test_support import permissions
+
 from management_portal.hatg import routing
 from management_portal.hatg.catalog import declaration, instruction_catalog
 from management_portal.hatg.contracts import InstructionContext, InstructionError
@@ -49,9 +51,9 @@ def test_every_instruction_declares_what_it_is_judged_on():
 
     只有一个槽时 A 元素就是指令名，有多个槽时是“指令:参数”或“指令:固定槽名”；元素名在整个目录中不重复。
     """
-    catalog = instruction_catalog()
+    catalog = instruction_catalog(scope="script")
     assert [name for name, declaration in catalog.items() if not declaration.decides] == []
-    elements = [element for declaration in catalog.values() for element in declaration.elements]
+    elements = [element for declaration in catalog.values() for element, _ in declaration.elements]
     assert len(elements) == len(set(elements))
     assert all(declaration.elements[0][0] == name for name, declaration in catalog.items() if len(declaration.decides) == 1)
 
@@ -134,7 +136,7 @@ DERIVED_BY_OWNER = {"RunScript"}
 def _undecided() -> set[str]:
     """Instructions with a legal call that makes no permission request."""
     undecided = set()
-    for name, declaration in instruction_catalog().items():
+    for name, declaration in instruction_catalog(scope="script").items():
         if name in DERIVED_BY_OWNER:
             continue
         slots = declaration.decides
@@ -160,6 +162,27 @@ def test_every_legal_call_makes_a_permission_request():
     Owner 从正式调用上下文补齐的参数还须经过下面的真实鉴权路径检查；不能仅因参数可省略就认作免检。
     """
     assert _undecided() == set()
+
+    from management_portal.hatg.catalog import administration
+    from management_portal.permission_system.scheme.repository import Schemes
+
+    scheme = Schemes(None).compiled("default")
+    original_grants = {
+        "DiscoverProviderAccountDirectories": scheme.slots("RegisterProviderAccount")[0],
+        "BrowseProviderAccountDirectories": scheme.slots("RegisterProviderAccount")[0],
+        "GetPortalAccessControl": scheme.slots("CreateUser")[0],
+    }
+    for command in administration.DECLARATIONS:
+        assert routing.instruction_schema(command.name)["page_access"] == "session"
+        slot, = scheme.slots(command.name)
+        if command.name in original_grants:
+            original = original_grants[command.name]
+            assert (slot.a, slot.resource) == (original.a, original.resource)
+        elif command.name == "GetKnowledgeTagsBinding":
+            assert (slot.a, slot.resource) == ("@viewer", "@shared")
+        else:
+            assert (slot.a, slot.resource) == ("@admin", "@operations")
+        assert slot.classified and not slot.argument
 
 
 @pytest.mark.parametrize("caller,explicit,activation,expected", [
@@ -241,6 +264,29 @@ def test_via_slots_on_records_that_may_be_unowned_have_a_fixed_slot_beside_them(
     assert wrong == []
 
 
+def test_admin_page_grants_keep_the_original_delegation(permissions):
+    from management_portal.web import admin_isa
+
+    actor = "catalog_delegate"
+    permissions.users(actor)
+    context = InstructionContext(actor, "web")
+    def authorize(name):
+        admin_isa.authorize(declaration(name), {}, context)
+
+    permissions.grant(actor, "@shared", "CreateUser")
+    authorize("GetPortalAccessControl")
+    with pytest.raises(InstructionError, match="新增执行账号"):
+        authorize("BrowseProviderAccountDirectories")
+    permissions.grant(actor, "@shared", "RegisterProviderAccount")
+    authorize("BrowseProviderAccountDirectories")
+    authorize("DiscoverProviderAccountDirectories")
+    # A scheme entry for a newly classified operation cannot turn a
+    # delegated human into the Portal administrator required by the owner.
+    permissions.grant(actor, "@operations", "SetPortalWallScheduling")
+    with pytest.raises(InstructionError, match="administrator"):
+        authorize("SetPortalWallScheduling")
+
+
 def test_each_object_has_one_parameter_name():
     """同一对象在所有指令中使用同一个参数名，知识文件写入声明必填的根版本
 
@@ -251,8 +297,13 @@ def test_each_object_has_one_parameter_name():
                      for parameter in declaration.parameters if parameter.name in OBJECT_NAMES)
     assert aliases == []
     repeated = {name for name, declaration in catalog.items() if "expected_version" in declaration.parameter_map}
-    assert repeated == {"CreateKnowledgeFile", "UpdateKnowledgeFileName"}
-    for name in repeated:
+    root_version_writes = {"CreateKnowledgeFile", "UpdateKnowledgeFileName"}
+    assert repeated == root_version_writes | {"SaveKnowledgeDetail"}
+    detail = catalog["SaveKnowledgeDetail"]
+    assert detail.target == "kb_id" and detail.page_access == "session"
+    detail_version = detail.parameter_map["expected_version"]
+    assert detail_version.type == "any" and not detail_version.required
+    for name in root_version_writes:
         declaration = catalog[name]
         version = declaration.parameter_map["expected_version"]
         assert declaration.target == "resource_id"
@@ -267,7 +318,14 @@ def test_each_object_has_one_parameter_name():
 # Neither operation has a single resource version to use as scalar CAS.
 WITHOUT_TARGET = {"ClaimResidentSummaryJobs", "RestartPortal",
                   "UpdateExecutionSettings",
-                  "AcceptUserAuthorization", "CorrectResourceLifecycleAssociation"}
+                  "AcceptUserAuthorization", "CorrectResourceLifecycleAssociation",
+                  # The authenticated caller owns these preferences and compound keys.
+                  "UpdatePortalPreferences", "PutUIAssociation", "RemoveUIAssociation",
+                  # Start a job, record feedback, or refresh the installed index.
+                  "StartResidentRecommendation", "StartCatalogSemanticSearch", "GenerateWorkbench",
+                  "SubmitRoutingEvalCorrection", "RefreshResourceIndex",
+                  # Single installation settings with no object identifier.
+                  "UpdatePortalNetworkProxy", "SetPortalWallScheduling", "SetResidentPaperArchiveCollaboration"}
 
 
 def test_changes_to_an_existing_object_declare_it_as_target():
@@ -314,16 +372,29 @@ def test_paged_lists_use_cursor_limit_and_next_cursor():
     :design: decision_898b8911a2ff
     """
     catalog = instruction_catalog()
+    # Native pages already deployed in G5 still send these parameters.
+    native_compat = {
+        "GetConversationIndexPage": ({"page_token", "page_size"}, {"next_page_token"}),
+        "GetKnowledgeIndex": ({"offset"}, set()),
+        "ListBackpackPrincipals": ({"offset"}, set()),
+        "QueryResourceCatalog": ({"offset"}, set()),
+        "GetProjectDiscussions": ({"offset"}, {"offset"}),
+    }
     wrong = {}
     for name, declaration in catalog.items():
         parameters = set(declaration.parameter_map)
         results = {item.name for item in declaration.result}
         other = (parameters | results) & OTHER_PAGING_NAMES
+        if name in native_compat:
+            inputs, outputs = native_compat[name]
+            assert inputs | {"cursor", "limit"} <= parameters, name
+            assert outputs | {"next_cursor"} <= results, name
+            other -= inputs | outputs
         if name in READ_BY_POSITION:
             other -= {"offset", "next_offset"}
         if other:
             wrong[name] = sorted(other)
-        elif "cursor" in parameters and not {"limit", "next_cursor"} <= parameters | results:
+        elif "cursor" in parameters and ("limit" not in parameters or "next_cursor" not in results):
             wrong[name] = ["cursor without limit and next_cursor"]
     assert wrong == {}
     assert all("offset" in catalog[name].parameter_map for name in READ_BY_POSITION)
@@ -336,9 +407,12 @@ def test_every_parameter_and_result_field_says_what_it_is():
 
     :design: decision_898b8911a2ff
     """
-    missing = sorted(f"{name}.{field.name}" for name, declaration in instruction_catalog().items()
-                     for field in (*declaration.parameters, *declaration.result) if not field.description.strip())
-    assert missing == []
+    for name, command in instruction_catalog(scope="script").items():
+        schema = routing.instruction_schema(name) if command.surface == "instruction" else command.schema()
+        for side in ("parameters", "result"):
+            assert [field["name"] for field in schema[side]] == [field.name for field in getattr(command, side)]
+            for field in schema[side]:
+                assert field["description"].strip(), (name, side, field["name"])
 
 
 def test_at_least_one_group_rejects_a_call_without_any_of_its_parameters():
@@ -387,7 +461,13 @@ def test_d066_dry_run_matches_the_documented_exceptions():
     ("UpdateResidentWorkSummary", ("source_versions", "consolidation")),
 ])
 def test_d066_removed_parameters_are_rejected_by_declarations(name, legacy):
-    command = declaration(name)
+    if name == "UpdatePostReadVersion":
+        with pytest.raises(InstructionError, match="builtin:notice_board"):
+            declaration(name)
+        command = declaration(name, scope="tool")
+        assert command.tool == "notice_board"
+    else:
+        command = declaration(name)
     for parameter in legacy:
         with pytest.raises(InstructionError) as raised:
             command.validate_arguments({parameter: True})
@@ -466,7 +546,10 @@ def test_d066_alternative_arguments_are_declared_and_enforced(name, left, right)
 
 def test_post_marks_declares_a_partial_update_on_a_post():
     """置顶和精华独立可选，显式 false 是有效更新，必须给出至少一个标记。"""
-    marks = declaration("UpdatePostMarks")
+    with pytest.raises(InstructionError, match="builtin:notice_board"):
+        declaration("UpdatePostMarks")
+    marks = declaration("UpdatePostMarks", scope="tool")
+    assert marks.tool == "notice_board"
     assert marks.target == "post_id"
     assert marks.mutates
     assert [(param.name, param.type, param.required) for param in marks.parameters] == [
@@ -522,3 +605,70 @@ def _contract_values(value):
     if isinstance(value, (list, tuple)):
         return [_contract_values(item) for item in value]
     return value
+
+
+@pytest.mark.parametrize("name,legacy", [
+    ("ListBackpackPrincipals", {"offset": 1}),
+    ("QueryResourceCatalog", {"offset": 1}),
+    ("GetKnowledgeIndex", {"offset": 1}),
+    ("GetProjectDiscussions", {"offset": 1}),
+    ("GetConversationIndexPage", {"page_token": "opaque", "page_size": 1}),
+    ("BrowseProviderAccountDirectories", {"cursor": "opaque"}),
+])
+def test_native_paging_resumes_using_the_declared_cursor(name, legacy, monkeypatch):
+    from types import SimpleNamespace
+    from management_portal import resources
+    from management_portal.execution.accounts import directory_discovery
+    from management_portal.features.projects import discussion_isa
+    from management_portal.hatg.contracts import InstructionCall
+    from management_portal.hatg.kernel import Invocation
+    from management_portal.resources import isa as resource_isa
+    from management_portal.web import admin_isa, native_knowledge_isa, native_view_isa, project_resource_discussions, web_inbox
+
+    token = "opaque" if "page_token" in legacy or "cursor" in legacy else "1"
+    fixed = {"project_id": "p"} if name == "GetProjectDiscussions" else {}
+    caller = InstructionContext("reader", "web")
+
+    def page(args):
+        command = declaration(name)
+        command.validate_arguments(args)
+        inv = Invocation(command, InstructionCall(name, args), caller, "")
+        return handler(inv)
+
+    def result(offset, key):
+        return {key: ["second" if offset else "first"], "total": 2, "offset": offset}
+
+    if name == "QueryResourceCatalog":
+        owner = SimpleNamespace(query=lambda actor, offset=0, **kw: result(offset, "resources"))
+        monkeypatch.setattr(resource_isa, "_service", lambda: owner)
+        handler = resource_isa.query_resource_catalog
+    elif name == "GetKnowledgeIndex":
+        monkeypatch.setattr(native_knowledge_isa, "get_resource_service", lambda: object())
+        def index(*, offset, **kw):
+            return {**result(offset, "items"), "page": {"has_more": not offset, "next_offset": offset + 1}}
+        monkeypatch.setattr(native_knowledge_isa.resource_views, "knowledge_index", index)
+        handler = native_knowledge_isa.index
+    elif name == "GetProjectDiscussions":
+        monkeypatch.setattr(resources, "get_resource_service", lambda: object())
+        monkeypatch.setattr(project_resource_discussions, "list_discussions",
+                            lambda service, actor, project, offset: result(offset, "items"))
+        handler = discussion_isa.get_project_discussions
+    elif name == "ListBackpackPrincipals":
+        def catalog(actor, *, offset=0, **kw):
+            return {**result(offset, "residents"), "has_more": not offset}
+        monkeypatch.setattr(native_view_isa, "_backpack", lambda: SimpleNamespace(catalog=catalog))
+        handler = native_view_isa.backpack_principals
+    elif name == "BrowseProviderAccountDirectories":
+        monkeypatch.setattr(directory_discovery, "browse",
+                            lambda path, cursor, limit: {"next_cursor": "" if cursor else token})
+        handler = admin_isa.browse_directories
+    else:
+        monkeypatch.setattr(web_inbox, "_agent_conversation_payload",
+                            lambda actor, page_size, page_token="": {"next_page_token": "" if page_token else token})
+        handler = native_view_isa.conversation_page
+
+    first = page({**fixed, "limit": 1})
+    assert first["next_cursor"] == token
+    last = page({**fixed, "limit": 1, "cursor": first["next_cursor"]})
+    assert not last.get("next_cursor")
+    assert last == page({**fixed, "limit": 1, **legacy})

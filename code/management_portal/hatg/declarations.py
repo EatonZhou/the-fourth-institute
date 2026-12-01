@@ -244,6 +244,22 @@ def cursor_offset(value: Any) -> int:
     return int(text)
 
 
+def page_arguments(arguments: Mapping[str, Any], *, token=False) -> dict[str, Any]:
+    """Translate canonical paging controls to the native page owner's existing contract."""
+    values = {key: value for key, value in arguments.items() if value is not None}
+    for canonical, legacy in (("cursor", "page_token" if token else "offset"),
+                              ("limit", "page_size" if token else "limit")):
+        if canonical == legacy or canonical not in values:
+            continue
+        value = values.pop(canonical)
+        if legacy == "offset":
+            value = cursor_offset(value)
+        if legacy in values and values[legacy] != value:
+            raise invalid(f"{canonical} 与 {legacy} 的分页位置或大小不一致")
+        values[legacy] = value
+    return values
+
+
 def offset_cursor(offset: Any) -> str:
     """The ``next_cursor`` of a list paged by position: empty when no page follows (``offset`` is None)."""
     return "" if offset is None else str(int(offset))
@@ -439,6 +455,8 @@ class InstructionDeclaration:
         payload["parameters"] = [param.schema() for param in self.parameters]
         payload["result"] = [param.schema() for param in self.result]
         payload["target"] = self.target
+        if self.page_access:
+            payload["page_access"] = self.page_access
         if self.one_of:
             payload["one_of"] = [list(group) for group in self.one_of]
         if self.any_of:
@@ -482,7 +500,7 @@ def merge(*groups: tuple[InstructionDeclaration, ...]) -> dict[str, InstructionD
     return catalog
 
 
-def page_view(name, description, parameters, result, *, owner="web", category="user", write=False, session=False):
+def page_view(name, description, parameters, result, *, owner="web", category="user", write=False, session=False, target=""):
     return InstructionDeclaration(name=name, owner=owner, category=category, description=description,
-                                  parameters=parameters, result=result, decides=FIXED, mutates=write,
+                                  parameters=parameters, result=result, decides=FIXED, mutates=write, target=target,
                                   page_access="session" if session else "principal", discovery_group="application")

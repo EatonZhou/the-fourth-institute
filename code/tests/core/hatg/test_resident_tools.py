@@ -118,10 +118,15 @@ def test_tool_call_uses_business_permission_without_selection_read(operation):
 def test_actual_catalog_and_permission_union():
     from management_portal.permission_system.scheme.compiler import declared_decisions
 
+    from management_portal.features.paper.tool_declarations import DECLARATIONS as paper_tools
+
     capabilities = instruction_catalog(scope="tool")
     modules = {module: {name for name, item in capabilities.items() if item.tool == module}
                for module in ("paper", "pulse", "telepus")}
-    assert modules["paper"] == {"ExportPaperBibtex", "GetPaperTranslationBinding"}
+    assert modules["paper"] == {item.name for item in paper_tools}
+    assert {"ExportPaperBibtex", "GetPaperTranslationBinding", "OpenPaperReader",
+            "CommitPaperAnnotations", "StartPaperCollection", "GetPaperReviewStatus"} <= modules["paper"]
+    assert {"RegisterPaper", "SetPaperFavorite"} <= instruction_catalog().keys()
     assert modules["pulse"] == {"GetPulse", "PublishPulseItem", "UnpublishPulseItem"}
     assert len(modules["telepus"]) == 10
     assert instruction_catalog().keys().isdisjoint(capabilities)
@@ -377,7 +382,15 @@ def test_missing_feature_contributions(monkeypatch, registered_portal_tools, mis
             assert all(row["name"] != "pulse" for row in tools.list_tools("alice")["tools"])
             with pytest.raises(InstructionError):
                 declaration("GetPulse", scope="script")
-            assert not repository.Schemes(store=None).compiled("default").slots("GetPulse")
+            # Installation publishes the declarations of the selected package.
+            # A process restart alone keeps using its previous publication.
+            from scripts.portal_content_install import install_owner
+            install_owner("permission")
+            owner = repository.Schemes(store=None)
+            assert "GetPulse" not in owner.declarations()
+            assert "GetPulse" not in owner.get("default")["rules"]["instructions"]
+            assert not owner.compiled("default").slots("GetPulse")
+            assert owner.compiled("default").slots("GetTelepusStatus")
             outcome = tools.execute({"tool": "builtin:pulse", "operation": "GetPulse", "arguments": {}}, WEB)
             assert outcome["error"]["code"] == "instruction.unknown"
     finally:

@@ -39,15 +39,19 @@ def authorize(declaration, arguments, context, *, instruction_id=""):
             raise InstructionError("instruction.forbidden", "Portal administrator account required")
 
 
-def _result(handler=None, *, unavailable=False, failure_message=None, bad_input=False, invalid_message=None):
+def _result(handler=None, *, unavailable=False, failure_message=None, bad_input=False, invalid_message=None, paged=False):
     if handler is None:
         return partial(_result, unavailable=unavailable, failure_message=failure_message,
-                       bad_input=bad_input, invalid_message=invalid_message)
+                       bad_input=bad_input, invalid_message=invalid_message, paged=paged)
 
     @wraps(handler)
     def execute(inv):
         try:
-            return {"administration": handler(inv)}
+            value = handler(inv)
+            result = {"administration": value}
+            if paged and value.get("next_cursor"):
+                result["next_cursor"] = value["next_cursor"]
+            return result
         except InstructionError:
             raise
         except PermissionError as exc:
@@ -152,7 +156,7 @@ def discover_directories(inv):
     return discover(inv.argument("provider"))
 
 
-@_result(bad_input=True)
+@_result(bad_input=True, paged=True)
 def browse_directories(inv):
     from management_portal.execution.accounts.directory_discovery import browse
     return browse(inv.argument("path"), cursor=inv.argument("cursor") or "", limit=inv.argument("limit"))

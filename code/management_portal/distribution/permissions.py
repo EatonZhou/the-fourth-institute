@@ -109,14 +109,16 @@ from management_portal.distribution.permissions import project_scheme
 from management_portal.permission_system.scheme import vocabulary
 from management_portal.permission_system.scheme.repository import builtin_documents, installed
 from management_portal.permission_system.scheme.compiler import compile_scheme, declared_decisions
+declarations = declared_decisions()
 results = []
 for path in sorted(Path('management_portal/permission_system/scheme/builtin').glob('*.json')):
     document, evidence = project_scheme(json.loads(path.read_text()), vocabulary.OBJECT_TYPES)
+    document = installed(document, declarations=declarations)
     path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + '\\n')
     results.append(evidence)
 documents = builtin_documents()
 for evidence in results:
-    compiled = compile_scheme(installed(documents[evidence['scheme_id']]), instructions=declared_decisions())
+    compiled = compile_scheme(documents[evidence['scheme_id']], instructions=declarations)
     evidence['compiled_digest'] = compiled.digest
 print(json.dumps({'status':'passed','object_types':{k:sorted(v) for k,v in vocabulary.OBJECT_TYPES.items()},'schemes':results}))
 '''

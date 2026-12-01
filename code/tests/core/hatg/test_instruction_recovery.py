@@ -25,11 +25,16 @@ from management_portal.hatg.store import ExecutionStore
         'account_id': 'acct', 'max_concurrency': 2,
         'dispatch_interval_min_seconds': 1, 'dispatch_interval_max_seconds': 5,
     }),
-])
-def owner(request, monkeypatch):
+], ids=["owner0", "owner1", "owner2"])
+def owner_case(request):
+    return request.param
+
+
+@pytest.fixture
+def owner(owner_case, monkeypatch):
     from management_portal.society_service.lineage import domain as lineage_domain
 
-    module, instruction, arguments = request.param
+    module, instruction, arguments = owner_case
     binding = importlib.import_module(module).binding()
     binding.handlers = dict(binding.handlers)
     effects, projections = [], []
@@ -294,10 +299,10 @@ def test_authorized_query_settles_fresh_owner_exit_without_repeating_business(ow
     assert effects == [instruction_id] and business == {'published_revision': 70}
 
 
-def test_live_handler_stays_executing_during_query_retry_and_maintenance(owner, monkeypatch):
+def test_live_handler_stays_executing_during_query_retry_and_maintenance(owner, owner_case, monkeypatch):
     """处理函数仍在运行时，查询、重试和维护都不把执行判为中断"""
     kernel, call, effects, _ = owner
-    other = InstructionKernel(kernel.binding, store=ExecutionStore(kernel.store.database),
+    other = InstructionKernel(importlib.import_module(owner_case[0]).binding(), store=ExecutionStore(kernel.store.database),
                               authorize=lambda *_: None)
     entered, release = Event(), Event()
 

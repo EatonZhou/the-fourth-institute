@@ -79,7 +79,8 @@ def install_published_builtins(documents, *, store=None):
     for scheme_id, document in documents.items():
         if not isinstance(document, dict) or document.get("scheme_id") != scheme_id:
             raise ValueError("Published permission scheme identity mismatch")
-        compiled = compile_scheme(installed(document, declarations=declarations), instructions=declarations)
+        documents[scheme_id] = installed(document, declarations=declarations)
+        compiled = compile_scheme(documents[scheme_id], instructions=declarations)
         if missing := compiled.unmapped():
             raise SchemeError([{"path": f"instructions.{element}",
                                 "message": "内置权限模板必须显式分类此判定槽"} for element in missing])

@@ -436,6 +436,70 @@
     }
   ],
   "instructions": {
+    "ListPortalInstances": {
+      "a": "@admin",
+      "r": "@operations"
+    },
+    "SubmitPortalInstanceAction": {
+      "a": "@admin",
+      "r": "@operations"
+    },
+    "GetPortalNetworkSettings": {
+      "a": "@admin",
+      "r": "@operations"
+    },
+    "UpdatePortalNetworkProxy": {
+      "a": "@admin",
+      "r": "@operations"
+    },
+    "GetPortalDataDirectories": {
+      "a": "@admin",
+      "r": "@operations"
+    },
+    "MeasurePortalDataDirectory": {
+      "a": "@admin",
+      "r": "@operations"
+    },
+    "SubmitPortalDataAreaMove": {
+      "a": "@admin",
+      "r": "@operations"
+    },
+    "GetPortalInstanceOperation": {
+      "a": "@admin",
+      "r": "@operations"
+    },
+    "GetPortalWallScheduling": {
+      "a": "@admin",
+      "r": "@operations"
+    },
+    "SetPortalWallScheduling": {
+      "a": "@admin",
+      "r": "@operations"
+    },
+    "GetPortalFeatureSwitch": {
+      "a": "@admin",
+      "r": "@operations"
+    },
+    "SetPortalFeatureSwitch": {
+      "a": "@admin",
+      "r": "@operations"
+    },
+    "GetPortalAccessControl": {
+      "a": "@admin",
+      "r": "@shared"
+    },
+    "DiscoverProviderAccountDirectories": {
+      "a": "@admin",
+      "r": "@shared"
+    },
+    "BrowseProviderAccountDirectories": {
+      "a": "@admin",
+      "r": "@shared"
+    },
+    "GetKnowledgeTagsBinding": {
+      "a": "@viewer",
+      "r": "@shared"
+    },
     "ResolveMessageContextReferences": {
       "a": "@viewer"
     },

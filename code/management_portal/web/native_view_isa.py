@@ -1,5 +1,6 @@
 """Actor-bound native page projections at their Web owner."""
 from management_portal.hatg.contracts import InstructionError
+from management_portal.hatg.declarations import page_arguments, offset_cursor
 from management_portal.permission_system.access.portal_access_control import list_users
 from . import web_clients, web_read_caches
 from .views import account_avatars, agent_status_backend, resident_chat_projection, resident_recommendation_backend, resident_sidebar_backend
@@ -43,6 +44,13 @@ HANDLERS = {
     "SetResourceFavorite": lambda inv: resource_favorites.set_favorite(inv.caller, reference=_resource_reference_payload, **inv.arguments),
     "ListNavigationPages": navigation_pages,
 }
+
+
+def backpack_principals(inv):
+    page = _backpack().catalog(inv.caller, **page_arguments(inv.arguments))
+    if page["has_more"] and page["residents"]:
+        return {**page, "next_cursor": offset_cursor(page["offset"] + len(page["residents"]))}
+    return page
 
 
 def display_avatar(inv):
@@ -98,7 +106,7 @@ HANDLERS.update({
     "GetPortalAvatarSettings": lambda inv: account_avatars.settings(inv.caller),
     "GetDisplayAvatar": display_avatar,
     "ListMentionPrincipals": lambda inv: {"items": list_users()},
-    "ListBackpackPrincipals": lambda inv: _backpack().catalog(inv.caller, **inv.arguments),
+    "ListBackpackPrincipals": backpack_principals,
     "GetPrincipalBackpack": lambda inv: _backpack().detail(inv.caller, inv.argument("principal")),
     "GetAgentStatusSummary": lambda inv: web_read_caches._cached_agent_status_summary(inv.caller),
     "RefreshAgentStatusSummary": lambda inv: agent_status_backend.get_agent_status_summary(inv.caller, force_refresh=True),
@@ -146,8 +154,11 @@ def watchboard_action(inv):
 
 def conversation_page(inv):
     from .web_inbox import _agent_conversation_payload
-    return _agent_conversation_payload(inv.caller, resident_id=inv.argument("resident_id", ""),
-                                      page_token=inv.argument("page_token", ""), page_size=inv.argument("page_size", 50))
+    args = page_arguments(inv.arguments, token=True)
+    page = _agent_conversation_payload(inv.caller, **args)
+    if page.get("next_page_token"):
+        return {**page, "next_cursor": page["next_page_token"]}
+    return page
 
 
 def daily_news(inv):
