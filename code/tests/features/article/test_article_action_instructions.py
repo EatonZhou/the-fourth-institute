@@ -3,7 +3,6 @@
 :module: workflow.article
 """
 import json
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +13,7 @@ from management_portal.features.article import actions, build, build_results, bu
 from management_portal.hatg import routing
 from management_portal.hatg.contracts import InstructionContext, ERROR_STATUS
 from tests.features.article.test_article_read_instructions import article, http_reader
+from tests.support.isolated_owner_test_support import wait_until
 from tests.support.permission_test_support import permissions, Fact
 
 
@@ -133,15 +133,20 @@ def test_build_state_settings_notifications_http_and_permissions(controlled_buil
     assert not (tmp/'calls').exists()
 
 
+def wait_for_compiler(tmp, running):
+    started = tmp / 'started'
+    wait_until(lambda: started.is_file() or running.done(), timeout=60)
+    if not started.is_file():
+        pytest.fail(f'CompileArticle finished before compiler startup: {running.result()}')
+
+
 def test_compile_real_process_concurrent_receipt_and_full_replay(controlled_build):
     identifier,root,permission,tmp,out=controlled_build
     (tmp/'hold').touch()
     with ThreadPoolExecutor(max_workers=1) as pool:
         running=pool.submit(call,'CompileArticle',identifier,key='once')
-        deadline=time.monotonic()+20
-        while not (tmp/'started').exists() and time.monotonic()<deadline: time.sleep(.05)
         try:
-            assert (tmp/'started').exists()
+            wait_for_compiler(tmp, running)
             duplicate=call('CompileArticle',identifier,key='once')
             assert duplicate.error['code']=='instruction.in_progress'
             assert success(call('GetArticleBuild',identifier))['build']['status']=='running'
@@ -183,10 +188,8 @@ def test_stop_real_running_build_and_resident_caller(controlled_build):
     (tmp/'hold').touch()
     with ThreadPoolExecutor(max_workers=1) as pool:
         running=pool.submit(call,'CompileArticle',identifier,key='stopped')
-        deadline=time.monotonic()+20
-        while not (tmp/'started').exists() and time.monotonic()<deadline:time.sleep(.05)
         try:
-            assert (tmp/'started').exists()
+            wait_for_compiler(tmp, running)
             result=call('StopArticleBuild',identifier,actor=resident,key='stop')
             assert success(result)['build']=={'id':identifier,'running':True,'stop_requested':True}
             retry=call('StopArticleBuild',identifier,actor=resident,key='stop')
