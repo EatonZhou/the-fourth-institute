@@ -58,7 +58,7 @@ def test_isa_forwards_only_boolean_positive(monkeypatch, value):
     monkeypatch.setattr(relay_domain, "relay_message", lambda *args, **kwargs: received.append(kwargs) or {})
     arguments = {"resident_id": "facade", "message_id": "message", "member_id": "member",
                  "continue_previous": value}
-    relay_message(SimpleNamespace(argument=arguments.get, caller="router"))
+    relay_message(SimpleNamespace(name="RelayRequest", argument=arguments.get, caller="router"))
     assert received[0]["continue_previous"] is (value is True)
 
 

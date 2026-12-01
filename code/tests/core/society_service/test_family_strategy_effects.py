@@ -2,12 +2,9 @@
 
 :module: platform.core
 """
-from copy import deepcopy
-from types import SimpleNamespace
 
-import pytest
-
-from management_portal.society_service.family import definition as family_definition, tasks as family_tasks
+from management_portal.society_service.family import definition as family_definition, maintenance
+from management_portal.society_service.resident_context import work_summary
 from management_portal.society_service.lineage.effect_script import CallResult, Interpreter, parse
 
 
@@ -35,45 +32,51 @@ def run(script, results, *, event=None, packet=None):
     return result.outputs, calls
 
 
-def test_missing_completed_round_attaches_the_same_reminder_on_replay():
-    event = {"subject_resident_id": MEMBER, "payload": {"message_id": COMPLETED}}
-    notification = {"message_id": REMINDER, "content_parts": [{"type": "text", "text": "摘要提醒"}]}
-    results = {
-        "GetResidentSummaries": {"summaries": [{"resident_id": MEMBER, "missing_message_ids": [COMPLETED],
-                                               "reminder": notification}]},
-        "DeliverMessage": {"message_id": REMINDER},
-    }
-    script = family_definition.FAMILY_SUMMARY_CHECK_SCRIPT
-    outcome, calls = run(script, results, event=event)
-    assert calls[0] == ("GetResidentSummaries", {"resident_ids": [MEMBER], "include_maintenance": True})
-    name, delivery = calls[1]
-    assert name == "DeliverMessage"
-    assert delivery["resident_id"] == MEMBER
-    assert delivery["activation_policy"] == "attach_to_next"
-    assert delivery["business_ref"] == "duty/work-summary-reminder"
-    assert delivery["message"] == notification
-    assert outcome == {"status": "reminder_attached", "message_id": REMINDER}
-    assert run(script, results, event=event)[1] == calls
+def test_missing_completed_round_attaches_the_same_reminder_on_replay(monkeypatch):
+    reminder = {"message_id": REMINDER, "content_parts": [{"type": "text", "text": "摘要提醒"}]}
+    family = {"facade": FACADE, "steward": STEWARD}
+    def view(facade, member):
+        assert (facade, member) == (FACADE, MEMBER)
+        return {"missing_message_ids": [COMPLETED], "reminder": reminder}
+
+    monkeypatch.setattr(work_summary, "maintenance_view", view)
+    deliveries = []
+    monkeypatch.setattr(maintenance, "deliver_resident_message", lambda **args: deliveries.append(args))
+    for _ in range(2):
+        assert maintenance.summarize(family, MEMBER, COMPLETED, {"work_state": "running"}) == "waiting"
+    assert deliveries == [dict(actor=FACADE, identity={"resident_id": MEMBER}, message=reminder,
+                               business_ref="duty/work-summary-reminder", activation_policy="attach_to_next",
+                               idempotency_key=REMINDER)] * 2
 
 
-def test_rollup_delivers_the_read_owners_message_without_rendering_a_second_one():
+def test_rollup_delivers_the_read_owners_message_without_rendering_a_second_one(monkeypatch):
     notification = {"message_id": ROLLUP, "content_parts": [{"type": "text", "text": "本次摘要材料"}]}
-    results = {
-        "ListResidentStates": {"states": [{"state": {"work_state": "idle", "queued_count": 0}}]},
-        "GetFacadeSummaryStatus": {"needs_update": True, "notification": notification},
-        "DeliverMessage": {"message_id": ROLLUP},
-    }
-    outcome, calls = run(family_definition.FAMILY_SUMMARY_ROLLUP_SCRIPT, results)
-    assert calls[-1] == ("DeliverMessage", {"resident_id": STEWARD, "message": notification,
-                                          "business_ref": "duty/family-work-summary"})
-    assert outcome == {"status": "requested", "message_id": ROLLUP}
+    def overview(facade, actor, *, overview_only):
+        assert (facade, actor, overview_only) == (FACADE, FACADE, True)
+        return {"needs_update": True, "notification": notification, "notification_delivery": {"status": "unsubmitted"}}
+
+    monkeypatch.setattr(work_summary, "get_facade_summary_inputs", overview)
+    monkeypatch.setattr(work_summary, "maintenance_view", lambda *args: {})
+    deliveries = []
+    monkeypatch.setattr(maintenance, "deliver_resident_message", lambda **args: deliveries.append(args))
+    assert maintenance.summarize({"facade": FACADE, "steward": STEWARD}, MEMBER, COMPLETED,
+                                 {"work_state": "idle", "queued_count": 0}) == "closed"
+    assert deliveries == [dict(actor=FACADE, identity={"resident_id": STEWARD}, message=notification,
+                              business_ref="duty/family-work-summary", activation_policy="enqueue_and_trigger",
+                              idempotency_key=ROLLUP)]
 
 
-def test_rollup_stops_for_busy_steward():
-    results = {"ListResidentStates": {"states": [{"state": {"work_state": "running", "queued_count": 0}}]}}
-    outcome, calls = run(family_definition.FAMILY_SUMMARY_ROLLUP_SCRIPT, results)
-    assert outcome == {"status": "busy"}
-    assert len(calls) == 1
+def test_rollup_stops_for_busy_steward(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(work_summary, "maintenance_view", lambda *args: {})
+    overview, delivery = Mock(), Mock()
+    monkeypatch.setattr(work_summary, "get_facade_summary_inputs", overview)
+    monkeypatch.setattr(maintenance, "send", delivery)
+    assert maintenance.summarize({"facade": FACADE, "steward": STEWARD}, MEMBER, COMPLETED,
+                                 {"work_state": "running", "queued_count": 0}) == "waiting"
+    overview.assert_not_called()
+    delivery.assert_not_called()
 
 
 def test_router_delivers_once_per_event_with_original_reference_and_request():

@@ -19,6 +19,7 @@ from tests.support.isa_test_support import run
 from tests.support.family_reassign_test_support import family
 from tests.support.resident_mailbox_requeue_test_support import _round
 from tests.support.family_test_support import set_role
+from tests.support.lineage_lifecycle_test_support import lineage, graph, resident  # noqa: F401
 
 
 
@@ -426,36 +427,44 @@ def test_completed_retry_is_observed_and_other_users_cannot_resume_the_request(f
     assert _view(family, command)["status"] == "completed"
 
 
-def test_script_quota_review_is_visible_until_a_new_routing_attempt(family):
+def test_script_quota_review_is_visible_until_a_new_routing_attempt(lineage, monkeypatch):
+    """A scope handoff remains visible until a newer attempt for this original request."""
+    from management_portal.society_service.family.definition import family_elements
     from management_portal.society_service.graph import paths as trigger_paths, path_storage as trigger_path_storage
 
-    root = _send(family, "quota review")
+    from management_portal.society_service.resident import protocol
+    from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
+
+    monkeypatch.setattr(protocol, "deliver_resident_input", REAL_DELIVER_RESIDENT_INPUT)
+    result = run("Familize", {"lineage_id": lineage, "resident_ids": [resident(lineage, "A")]}).raise_for_error()
+    body = graph(lineage)
+    block = next(block for block in body["function_blocks"] if block["id"] == result["function_block_id"])
+    family = block["family"]
+    effect = next(e["id"] for e in family_elements(body, block) if e["key"] == "route_relay")
+    root = _send(family, "scope review")
     facade = _record(family)
-    lineage_id, family_id = facade['lineage_id'], facade['family']['family_id']
-    facade_id = family['facade']
+    lineage_id, facade_id = lineage, family["facade"]
     notice = run("DeliverMessage", {"resident_id": family["steward"],
-        "message": {"content_parts": [{"type": "text", "text": "quota review"}]}}).raise_for_error()["message_id"]
+        "message": {"content_parts": [{"type": "text", "text": "scope review"}]}}).raise_for_error()["message_id"]
     payload = {"input_business_ref": f"family-route/{facade_id}/message/{root}"}
     event = {"id": "event_route_review", "occurred_at": trigger_paths.now(), "payload": payload}
     path = trigger_paths.begin_event(lineage_id, "router", event, cause_kind="input", cause_id=root)
     with trigger_paths.data_store().database.transaction() as connection:
-        connection.execute("INSERT INTO function_block_elements VALUES (%s,%s,'component','route_relay')",
-                           (family_id, "effect_review"))
-        step = trigger_path_storage.admit_step(connection, trigger_path_id=path, node_id="effect_review",
+        step = trigger_path_storage.admit_step(connection, trigger_path_id=path, node_id=effect,
                                               kind="effect", activation_key="relay", created_at=event["occurred_at"])
         trigger_path_storage.transition_step(connection, step, status="completed", at=event["occurred_at"],
-            result={"outputs": {"state": "waiting_for_quota_review", "steward_message_id": notice}})
+            result={"outputs": {"state": "waiting_for_steward", "steward_message_id": notice}})
 
     def progress():
         shown = family_facade.project_messages(facade, [{"role": "user", "message_id": root}],
                                                input_states={root: "queued"})
         return shown[0]["relay"]
 
-    assert progress()["state"] == "quota_review"
+    assert progress()["state"] == "scope_review"
     repo = resident_conversation_stream.get_repository()
     for state in ("running", "completed"):
         repo.set_input_state(family["steward"], notice, state)
-        assert progress()["review_task_state"] == state
+        assert progress()["state"] == "scope_review"
     trigger_paths.begin_event(lineage_id, "router", {**event, "id": "event_retry", "occurred_at": trigger_paths.now()},
                               cause_kind="input", cause_id=root)
     assert progress()["state"] == "routing"

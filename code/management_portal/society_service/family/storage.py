@@ -322,8 +322,12 @@ def routing_nodes(connection: Any, family_id: str) -> set[str]:
     """Only these Family elements own request routing and delivery failures."""
     return {row["node_id"] for row in connection.execute(
         "SELECT resident_id node_id FROM family_residents WHERE family_id=%s AND role='router' "
-        "UNION SELECT element_id node_id FROM function_block_elements WHERE function_block_id=%s "
-        "AND element_key IN ('inbox','router','route_relay')", (family_id, family_id),
+        "UNION SELECT e.element_id FROM families f "
+        "LEFT JOIN function_blocks role ON role.function_block_id=f.role_bindings->>'router' "
+        "JOIN function_block_elements e ON e.function_block_id IN "
+        "(f.family_id, role.role_json->'duties'->>'route') "
+        "WHERE f.family_id=%s AND f.deleted_at IS NULL AND e.element_kind='component' "
+        "AND e.element_key IN ('inbox','router','route_relay')", (family_id, family_id),
     ).fetchall()}
 
 

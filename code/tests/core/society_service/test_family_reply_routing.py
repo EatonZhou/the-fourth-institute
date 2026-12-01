@@ -223,7 +223,8 @@ def test_the_resident_reads_how_to_answer_a_message_the_facade_sent(sent_out):
     arrived = _prepare_resident_prompt(_find_resident(outsider), arrived)
     assert f"reply_to_message_id={asked}" in arrived["actual_sent_prompt"]
     assert f"门面 {facade}" in arrived["actual_sent_prompt"]
-    assert 'RelayMessage' in arrived['actual_sent_prompt']
+    assert f"本轮用 DeliverMessage 发给 {facade}" in arrived["actual_sent_prompt"]
+    assert f"ReplyToFacadeMessage，传 resident_id={facade}、reply_to_message_id={asked}" in arrived["actual_sent_prompt"]
     # Rebuilt later, the facade's record still shows it.
     rebuilt = _build_resident_prompt(_find_resident(outsider), {"actor": facade, "user_message_id": asked,
                                                                  "message": "接口什么时候能冻结？"})

@@ -534,6 +534,8 @@ def latest_family_attempts(lineage_id, facade_id, message_ids):
 
 def family_review_progress(lineage_id, family_id, facade_id, message_ids):
     """Read the latest route attempt for each unresolved input, including script-driven reviews."""
+    from ..family.storage import routing_nodes
+
     if not message_ids:
         return {}
     with data_store().database.read() as connection:
@@ -546,10 +548,10 @@ def family_review_progress(lineage_id, family_id, facade_id, message_ids):
             "p.input_json->'payload' @> jsonb_build_object('input_business_ref', %s::text || inputs.mid)) "
             "ORDER BY p.occurred_at DESC,p.trigger_path_id DESC LIMIT 1) attempt "
             "JOIN trigger_path_steps step ON step.trigger_path_id=attempt.trigger_path_id "
-            "JOIN function_block_elements elem ON elem.function_block_id=%s AND elem.element_id=step.node_id "
-            "WHERE elem.element_key IN ('inbox','route_relay') AND step.kind='effect' AND step.status='completed' "
+            "WHERE step.node_id=ANY(%s::text[]) AND step.kind='effect' AND step.status='completed' "
             "AND COALESCE(step.result_json->'outputs'->>'steward_message_id', '') <> ''",
-            (list(message_ids), lineage_id, facade_id, f"family-route/{facade_id}/message/", family_id),
+            (list(message_ids), lineage_id, facade_id, f"family-route/{facade_id}/message/",
+             sorted(routing_nodes(connection, family_id))),
         ).fetchall()
     states = {"waiting_for_steward": "scope_review"}
     return {row["mid"]: {"state": states[row["review_state"]]} for row in rows if row["review_state"] in states}

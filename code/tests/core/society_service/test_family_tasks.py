@@ -196,32 +196,38 @@ def test_router_failure_closes_original_without_trigger_path(configured_family, 
     assert repository.input_state(family["facade"], root)["state"] == expected
 
 
-def test_queue_task_preserves_actual_pressure_facts_without_bulk_context(configured_family):
-    from management_portal.society_service.family.definition import FAMILY_QUEUE_NOTICE_SCRIPT
+def test_queue_task_preserves_actual_pressure_facts_without_bulk_context(configured_family, monkeypatch):
+    from management_portal.society_service.family import maintenance, maintenance_store
+    from management_portal.society_service.state_store import get_lineage_data_store
 
     _, block = configured_family
     family = block["family"]
     member = family["members"][0]
-    event = {"id": "event_1234567890abcdef", "type": "resident.queue_pressure_exceeded",
-             "subject_resident_id": member,
-             "payload": {"pressure_value": 3, "member_summaries": "DO_NOT_INJECT"}}
+    items = [{"message_id": f"msg_{i:032x}"} for i in range(3)]
+    db = get_lineage_data_store().database
+    with db.transaction() as connection:
+        maintenance_store.observe_queue(connection, member, items)
+        item = maintenance_store.claim(connection)
+    assert (item["kind"], item["family_id"], item["resident_id"], item["message_id"]) == (
+        "queue", block["id"], member, items[0]["message_id"])
+    repo = resident_conversation_stream.get_repository()
+    def snapshots(ids):
+        return {rid: {"state": {"queued_count": len(items) if rid == member else 0,
+                                "member_summaries": "DO_NOT_INJECT"}} for rid in ids}
+
+    monkeypatch.setattr(repo, "state_snapshots", snapshots)
     deliveries = []
-    message_id = "msg_1123456789abcdef0123456789abcdef"
-
-    def deliver(arguments):
-        deliveries.append(arguments)
-        return {"message_id": message_id}
-
-    arguments = {**family, "family_tasks": {"queue": {"prompt": "处理队列压力", "guide": "核对等待输入"}}}
-    output = _evaluate_task_effect(FAMILY_QUEUE_NOTICE_SCRIPT, arguments, event, deliver_message=deliver)
+    monkeypatch.setattr(maintenance, "deliver_resident_message", lambda **args: deliveries.append(args))
+    assert maintenance.process(db, item) == "closed"
     delivery, = deliveries
-    assert output == {"status": "requested", "message_id": message_id}
-    assert delivery["resident_id"] == family["steward"]
+    assert delivery["actor"] == family["facade"]
+    assert delivery["identity"] == {"resident_id": family["steward"]}
     assert delivery["business_ref"] == "duty/family-queue"
     text = delivery["message"]["content_parts"][0]["text"]
-    assert family["facade"] in text and member in text and "队列压力为 3" in text
-    assert "处理队列压力" in text and "核对等待输入" in text
-    assert "DO_NOT_INJECT" not in text
+    assert text == family_tasks.render(_find_resident(family["steward"]), "queue",
+                                     {"resident_id": member, "queue_length": 3})
+    assert member in text and '"queue_length": 3' in text and "DO_NOT_INJECT" not in text
+
 
 
 @pytest.mark.parametrize("trigger", ["review", "summary", "queue"])

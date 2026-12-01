@@ -28,12 +28,11 @@ def test_requeue_time_bounds_routing_failures(family, failed_route, monkeypatch)
         "failures": [{"node_id": router_id, "result": {"error": "router failed"}}],
     }
 
-    def find_attempts(lineage_id, query):
-        if query.get("message_id") == message_id and lineage_id == facade["lineage_id"]:
-            return [attempt]
-        return []
+    def latest_attempts(lineage_id, facade_id, message_ids):
+        assert (lineage_id, facade_id, message_ids) == (facade["lineage_id"], family["facade"], [message_id])
+        return {message_id: attempt}
 
-    monkeypatch.setattr(trigger_paths, "find_event_paths", find_attempts)
+    monkeypatch.setattr(trigger_paths, "latest_family_attempts", latest_attempts)
     assert repository.routing_retry_at(family["facade"], message_id) == state["updated_at"]
     assert family_recovery.request_status(facade, message_id)["state"] == "routing"
 
