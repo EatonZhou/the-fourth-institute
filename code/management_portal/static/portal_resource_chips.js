@@ -55,7 +55,7 @@
     route.types.add(item.resource_type);
     PORTAL_RESOURCE_ROUTE_CONTRACT.set(path, routes);
   }
-  const RESOURCE_LAZY_PREVIEW_KINDS = new Set(["image", "video", "audio", "pdf", "office", "binary"]);
+  const RESOURCE_LAZY_PREVIEW_KINDS = new Set(["image", "video", "audio", "pdf", "office", "step", "binary"]);
   const RESOURCE_TEXT_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
   const EXCLUDED_TAGS = new Set([
     "A",

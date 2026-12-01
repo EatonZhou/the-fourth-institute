@@ -28,6 +28,7 @@
     if (type.startsWith("video/")) return "video";
     if (type.startsWith("audio/")) return "audio";
     if (type === "application/pdf") return "pdf";
+    if (type === "model/step") return "step";
     if (["text/markdown", "text/x-markdown"].includes(type)) return "markdown";
     if (["application/json", "application/ld+json"].includes(type) || type.endsWith("+json")) return "json";
     if (["application/jsonl", "application/x-ndjson"].includes(type)) return "jsonl";
@@ -56,6 +57,7 @@
     if ([".mp4", ".webm", ".ogv", ".ogg", ".mov", ".m4v"].includes(ext)) return "video";
     if ([".mp3", ".wav", ".m4a", ".aac", ".flac", ".oga"].includes(ext)) return "audio";
     if (ext === ".pdf") return "pdf";
+    if (ext === ".step" || ext === ".stp") return "step";
     if ([".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".odt", ".ods", ".odp"].includes(ext)) return "office";
     return "";
   }
@@ -73,12 +75,17 @@
 
   function normalizeKind(document = {}) {
     const explicit = String(document.contentKind || document.kind || "").trim().toLowerCase();
+    if (explicit === "step") return "step";
+    const media = kindFromMediaType(document.mediaType || document.mime_type || document.content_type);
+    if (["", "binary"].includes(explicit) && (media === "step"
+      || (!media && [document.filename, document.name, document.path, document.rel_path, document.downloadName]
+        .some(path => kindFromPath(path) === "step")))) return "step";
     // File metadata uses binary for unparsed Office containers, not a format decision.
     if ((!explicit || explicit === "binary") && supportsOfficePreview(document)) return "office";
     if (explicit === "directory" || explicit === "remote-link" || explicit === "office" || explicit === "binary") return explicit;
     if (["xml", "yaml", "yml"].includes(explicit)) return "code";
     if (mediaKinds.has(explicit) || textKinds.has(explicit)) return explicit;
-    return kindFromMediaType(document.mediaType || document.mime_type || document.content_type)
+    return media
       || kindFromPath(document.path || document.rel_path || document.rawUrl || document.raw_url)
       || (document.binary ? "binary" : "text");
   }

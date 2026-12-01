@@ -640,6 +640,31 @@
   });
 
   register({
+    id: "step",
+    priority: 65,
+    accepts: document => document.contentKind === "step",
+    render(root, document, context) {
+      const controller = new AbortController();
+      let view;
+      root.className = "previewBox";
+      root.textContent = window.PortalI18n.t("正在加载 3D 预览…");
+      const promise = Promise.all([
+        asset("portal_step_preview.js", "PortalStepPreview"),
+        asset("portal_step_preview.css"),
+      ]).then(() => {
+        if (controller.signal.aborted) return;
+        view = window.PortalStepPreview.mount(root, {
+          url: versionedUrl(document.rawUrl || context.rawUrl?.(document), document),
+          filename: document.downloadName,
+          downloadUrl: document.downloadUrl,
+        });
+        return view.promise;
+      });
+      return { promise, dispose() { controller.abort(); view?.dispose(); } };
+    },
+  });
+
+  register({
     id: "text",
     priority: 50,
     accepts: document => window.PortalPreviewContract.isTextDocument(document),
