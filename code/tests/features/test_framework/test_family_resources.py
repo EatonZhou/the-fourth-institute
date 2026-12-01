@@ -62,7 +62,8 @@ def test_family_resource_lifecycle_and_legacy_function_block_address(lineage, ch
     """Family 资源支持完整生命周期和旧功能块地址"""
     member = resident(lineage, "Family member")
     made = ok("Familize", {"lineage_id": lineage, "resident_ids": [member], "title": "Resource Family"})
-    rid, bid = made["resource_id"], made["family_id"]
+    rid, bid = made["family_id"], made["function_block_id"]
+    assert made["resource_id"] == rid
     assert rid.startswith("family_") and bid.startswith("fbi_") and rid != made["facade_resident_id"]
     service = get_resource_service()
     drain()
@@ -78,7 +79,8 @@ def test_family_resource_lifecycle_and_legacy_function_block_address(lineage, ch
     assert json.loads(legacy["text"])["item"]["family"]["resource_id"] == rid
 
     changed = ok("UpdateFamily", {"lineage_id": lineage, "family_id": rid, "title": "Updated Family", "goal": "Updated goal"})
-    assert changed["resource_id"] == rid and changed["family_id"] == bid
+    assert changed["family_id"] == changed["resource_id"] == rid
+    assert changed["function_block_id"] == bid
     drain()
     assert service.reference(rid, actor="sample_admin")["title"] == "Updated Family"
     extra = ok("CreateResident", {"lineage_id": lineage, "family_id": rid, "title": "Added member"})["resident_id"]
@@ -94,7 +96,8 @@ def test_family_resource_lifecycle_and_legacy_function_block_address(lineage, ch
 
     removed = ok("Unfamilize", {"lineage_id": lineage, "family_id": rid})
     drain()
-    assert removed["resource_id"] == rid and removed["family_id"] == bid
+    assert removed["family_id"] == removed["resource_id"] == rid
+    assert removed["function_block_id"] == bid
     assert service.resolve(rid, actor="sample_admin")["exists"] is False
     assert service.query(q=rid, resource_types=["family"], actor="sample_admin")["total"] == 0
     with pytest.raises(KeyError):
@@ -106,7 +109,8 @@ def test_empty_lineage_family_has_stable_resource_id_and_follows_lineage_deletio
     """空 Lineage 的 Family 标识稳定且随 Lineage 删除"""
     made = ok("Familize", {"lineage_id": lineage, "scope": "lineage"})
     repeated = ok("Familize", {"lineage_id": lineage, "scope": "lineage"})
-    assert repeated["resource_id"] == made["resource_id"]
+    assert repeated["family_id"] == made["family_id"] == made["resource_id"]
+    assert repeated["function_block_id"] == made["function_block_id"]
     drain()
     payload = json.loads(ok("ReadResource", {"address": made["resource_id"]})["text"])
     assert payload["lineage_scope"] is True and payload["members"] == []
@@ -115,7 +119,7 @@ def test_empty_lineage_family_has_stable_resource_id_and_follows_lineage_deletio
     # The Family record itself is deleted, not left live under a deleted Lineage.
     with get_lineage_data_store().database.read() as connection:
         row = connection.execute("SELECT deleted_at FROM families WHERE resource_id=%s", (made["resource_id"],)).fetchone()
-        roster = connection.execute("SELECT count(*) AS n FROM family_residents WHERE family_id=%s", (made["family_id"],)).fetchone()
+        roster = connection.execute("SELECT count(*) AS n FROM family_residents WHERE family_id=%s", (made["function_block_id"],)).fetchone()
     assert row["deleted_at"] is not None and roster["n"] == 0
 
 

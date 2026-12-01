@@ -118,6 +118,10 @@ def _keyed(value: Any) -> dict[str, dict[str, Any]] | None:
 def _merge(base: Any, ours: Any, current: Any, path: tuple[str, ...]) -> Any:
     if ours == base:
         return copy.deepcopy(current)
+    if path == ("function_blocks", "*", "family", "members") and current != base and ours != current:
+        # UpdateFamily also derives block elements and wiring from the roster.
+        # Rebuild its edit on the committed roster instead of merging the list alone.
+        raise ConcurrentChangeConflict("Family 成员已并发变更，请按当前成员重新计算")
     if isinstance(base, dict) and isinstance(ours, dict) and isinstance(current, dict):
         result: dict[str, Any] = {}
         for key in [*current, *(key for key in ours if key not in current)]:
