@@ -103,6 +103,7 @@ def serve(root, port):
     # Use the production server/app, without its asset-build CLI side effect.
     import uvicorn
     from management_portal.web.web_server import APP, PortalWebServer
+    (root / 'owners-ready').touch()
     try:
         PortalWebServer(uvicorn.Config(APP, host='127.0.0.1', port=port,
             access_log=False, timeout_graceful_shutdown=5)).run()
@@ -134,6 +135,7 @@ def exercise_example(workspace):
 def exercise_browser(client, root, source, request):
     """Exercise the production module using only the already authenticated local origin."""
     from playwright.sync_api import sync_playwright, expect
+    from management_portal.hatg.catalog import instruction_catalog
     from urllib.parse import urlsplit
 
     origin = client.origin
@@ -158,12 +160,22 @@ def exercise_browser(client, root, source, request):
                                  'secure': cookie.secure}
                                 for cookie in client.cookies])
 
+            config_instructions = {'ListReleaseConfigurations', 'SaveReleaseConfiguration'}
+            allowed_instructions = {name for name, item in instruction_catalog().items() if not item.mutates}
+            allowed_instructions.add('SaveReleaseConfiguration')
+
             def local_only(route):
                 url = urlsplit(route.request.url)
                 if f'{url.scheme}://{url.netloc}' != origin:
                     blocked.append({'path': url.path, 'reason': 'external origin'})
                     route.abort()
                     return
+                if url.path == '/api/instructions/execute' and route.request.method == 'POST':
+                    instruction = route.request.post_data_json.get('instruction', '')
+                    if instruction not in allowed_instructions:
+                        blocked.append({'path': url.path, 'instruction': instruction})
+                        route.abort()
+                        return
                 if url.path == '/api/workbenches/release' and route.request.method == 'POST':
                     operation = route.request.post_data_json.get('operation')
                     if operation not in {'configs.list', 'configs.save'}:
@@ -178,9 +190,10 @@ def exercise_browser(client, root, source, request):
 
             def observe(response):
                 path = urlsplit(response.url).path
-                if path == '/api/workbenches/release':
-                    release_receipts.append({'operation': response.request.post_data_json['operation'],
-                                             'status': response.status})
+                if path == '/api/instructions/execute' and response.request.method == 'POST':
+                    instruction = response.request.post_data_json.get('instruction')
+                    if instruction in config_instructions:
+                        release_receipts.append({'instruction': instruction, 'status': response.status})
                 if path in {'/api/workbenches/native', '/static/minimal_installation.js'}:
                     responses.append({'path': path, 'status': response.status})
 
@@ -203,8 +216,9 @@ def exercise_browser(client, root, source, request):
             assert not blocked, blocked
             assert not page_errors, page_errors
             assert all(item['status'] == 200 for item in release_receipts + responses)
-            operations = [item['operation'] for item in release_receipts]
-            assert operations.count('configs.save') == 1 and operations.count('configs.list') >= 3
+            operations = [item['instruction'] for item in release_receipts]
+            assert operations.count('SaveReleaseConfiguration') == 1, operations
+            assert operations.count('ListReleaseConfigurations') >= 3, operations
             assert any(item['path'] == '/static/minimal_installation.js' for item in responses)
 
             def release(operation):
@@ -289,16 +303,24 @@ def exercise(root, include_examples, engineering, *, browser_only=False):
                                stdout=errors, stderr=errors, env=os.environ.copy())
         try:
             with HttpClient(origin) as client:
+                # Cold Resource indexing precedes even the construction of the
+                # HTTP server. Give each stage its own bounded readiness check.
+                owner_deadline = time.monotonic() + 120
+                while not (root / 'owners-ready').exists():
+                    if web.poll() is not None or time.monotonic() >= owner_deadline:
+                        raise AssertionError(f'isolated owners did not become ready (exit={web.poll()})')
+                    time.sleep(.2)
                 deadline = time.monotonic() + 60
                 while True:
                     try:
                         response = client.get('/api/auth/setup-status')
                         if response.status_code == 200:
                             break
-                    except (URLError, TimeoutError):
-                        pass
+                        last = f'HTTP {response.status_code}'
+                    except (URLError, TimeoutError) as exc:
+                        last = str(exc)
                     if web.poll() is not None or time.monotonic() >= deadline:
-                        raise AssertionError('isolated Web did not become ready')
+                        raise AssertionError(f'isolated Web did not become ready (exit={web.poll()}, last={last})')
                     time.sleep(.2)
 
                 def request(method, path, expected=200, **kwargs):
