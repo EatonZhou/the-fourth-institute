@@ -10,7 +10,7 @@
 Dev worktree，`deployments.release.code_root` 的上一级目录是 Release worktree（`main`）；终端里的
 `PORTAL_INSTANCE_ROOT` 指向本实例，开发位置以这份清单为准。两个
 目录同时存在，各自绑定一个分支；本站分支名为 `dev` 和 `main`（Release），只从
-Release 推送远端 `main`。功能、修复和审计都在共用的 Dev worktree 里进行。
+Release 推送远端 `main`。功能、修复和审计都在共用的 Dev worktree 里进行；不要为它们创建额外分支或工作树，草稿、候选、过程记录和临时文件放在自己的 Workspace，不放进代码仓库。
 
 **开发 Portal 前先读取当前 SPEC 索引中的《Portal 共享运行基础与 Dev 到 Release
 的快速发布流程》（当前 Design 为 `decision_08bb2d9141f9`）。** 两个入口共用本站数据、

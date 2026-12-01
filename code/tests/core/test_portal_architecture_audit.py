@@ -760,3 +760,27 @@ def test_empty_modern_inventory_is_reported_when_map_expects_packages(tmp_path):
     assert report['feature_inventory']['packages'] == []
     assert report['by_code']['feature.inventory_missing'] == 1
     assert not report['audit_failed']
+
+
+def test_working_state_lists_extra_worktrees_and_untracked_paths(tmp_path):
+    """工作状态报告只列出额外工作树和未纳入版本管理的路径，不计入偏差"""
+    repo_dir = tmp_path / 'repo'
+    repo_dir.mkdir()
+
+    def git(*args, cwd=repo_dir):
+        subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True,
+                       env={'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't',
+                            'GIT_COMMITTER_EMAIL': 't@t', 'PATH': '/usr/bin:/bin'})
+
+    git('init', '-b', 'dev')
+    (repo_dir / 'tracked.txt').write_text('x')
+    git('add', 'tracked.txt')
+    git('commit', '-m', 'init')
+    git('worktree', 'add', '--detach', str(tmp_path / 'candidate'))
+    (repo_dir / 'stray').mkdir()
+    (repo_dir / 'stray/file.txt').write_text('y')
+    state = check.working_state(check.Repository(repo_dir))
+    assert state['worktrees']['total'] == 2
+    assert state['worktrees']['extra'] == 1
+    assert state['worktrees']['extra_paths'] == [str(tmp_path / 'candidate')]
+    assert state['untracked']['paths'] == ['stray/']

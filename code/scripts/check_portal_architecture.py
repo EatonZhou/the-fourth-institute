@@ -936,6 +936,44 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
             'findings': findings, 'external_references': external_references}
 
 
+def working_state(repo, listed=50):
+    """Report only: linked worktrees and untracked paths of this checkout.
+
+    The checkout pair (branches ``dev`` and ``main``) is expected; every other
+    linked worktree and every untracked path outside .gitignore is listed so a
+    growing count is visible. Nothing here is a deviation and nothing blocks.
+    """
+    try:
+        listing = repo.git('worktree', 'list', '--porcelain', '-z')
+        status = repo.git('status', '--porcelain', '-z', '--untracked-files=normal')
+    except subprocess.CalledProcessError:
+        return {}
+    entries, current = [], {}
+    for field in listing.split('\0'):
+        if not field:
+            if current:
+                entries.append(current)
+                current = {}
+            continue
+        key, _, value = field.partition(' ')
+        current[key] = value
+    if current:
+        entries.append(current)
+    expected = {'refs/heads/dev', 'refs/heads/main'}
+    extra = [e for e in entries if e.get('branch') not in expected]
+    root = str(repo.root.resolve())
+    untracked = sorted(field[3:] for field in status.split('\0') if field.startswith('?? '))
+    return {
+        'worktrees': {
+            'total': len(entries), 'extra': len(extra),
+            'prunable': sum('prunable' in e for e in entries),
+            'inside_checkout': sum(str(Path(e['worktree']).resolve()).startswith(root + os.sep) for e in extra),
+            'extra_paths': sorted(e['worktree'] for e in extra)[:listed],
+        },
+        'untracked': {'count': len(untracked), 'paths': untracked[:listed]},
+    }
+
+
 def isa_client(resident_id):
     if os.environ.get('PORTAL_ISA_SOCKET'):
         from portal_script import isa
@@ -990,6 +1028,7 @@ def run(repo, call):
         report['findings'].append({'code': 'input.missing', 'subject': 'IMPROVE.md'})
         report['counts']['deviations'] += 1
         report['by_code']['input.missing'] = 1
+    report['working_state'] = working_state(repo)
     report['sources'] = {'files': {name: hashlib.sha256(text.encode()).hexdigest() for name, text in inputs.items()},
                          'resources': versions, 'instruction_catalog_sha256': hashlib.sha256(
                              json.dumps(instructions, sort_keys=True, ensure_ascii=False).encode()).hexdigest()}
@@ -1028,6 +1067,8 @@ def main(argv=None):
     (destination / 'architecture-audit.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     output = {'has_deviations': bool(report['counts']['deviations']), 'audit_failed': report['audit_failed'],
               'commit': commit, 'counts': report['counts'], 'by_code': report['by_code'],
+              'working_state': {key: {name: value for name, value in section.items() if not name.endswith('paths')}
+                                for key, section in report.get('working_state', {}).items()},
               'report': 'architecture-audit.json'}
     if os.environ.get('PORTAL_SCRIPT_OUTPUT'):
         from portal_script import set_output
