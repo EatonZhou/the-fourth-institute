@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import chatModules from "./chat_workspace_modules.cjs";
 import { typescript as ts } from "../../../node_modules/monaco-editor/esm/vs/languages/features/typescript/lib/typescriptServices.js";
 
 const sourceRoot = new URL("../../../management_portal/static/", import.meta.url);
@@ -13,15 +14,21 @@ const PARTS = {
   lineage: /^lineage_workbench(?:_[a-z_]+)?\.m?js$/,
   chat: /^(?:chat_workspace_[a-z_]+|portal_chat_workspace)\.m?js$/,
 };
-const lineagePage = fs.readFileSync(new URL("../web/templates/lineage.html", sourceRoot), "utf8");
 const pageScripts = new Set();
+const selected = process.argv[2];
+const resetSelected = selected.startsWith("reset_");
 function collectScript(file) {
   if (!Object.values(PARTS).some(part => part.test(file)) || pageScripts.has(file)) return;
+  pageScripts.add(file);
   const text = fs.readFileSync(new URL(file, sourceRoot), "utf8");
   for (const [, peer] of text.matchAll(/^import [^;\n]+? from ["']\.\/([a-z_]+\.m?js)["'];/gm)) collectScript(peer);
-  pageScripts.add(file);
 }
-for (const [, file] of lineagePage.matchAll(/<script\b[^>]*\bsrc="\/static\/([a-z_]+\.m?js)"/g)) collectScript(file);
+if (resetSelected) {
+  for (const file of chatModules.chatWorkspaceScripts()) pageScripts.add(file);
+} else {
+  const lineagePage = fs.readFileSync(new URL("../web/templates/lineage.html", sourceRoot), "utf8");
+  for (const [, file] of lineagePage.matchAll(/<script\b[^>]*\bsrc="\/static\/([a-z_]+\.m?js)"/g)) collectScript(file);
+}
 
 function extract(part, name, method = false) {
   const files = [...pageScripts].filter(file => PARTS[part].test(file));
@@ -61,10 +68,12 @@ const context = vm.createContext({
 
 vm.runInContext(fs.readFileSync(new URL("portal_text.js", sourceRoot), "utf8"), context);
 
-for (const name of ["whichResidentPanelHtml", "whichResidentCorrectionSearchHtml", "compactWhichResidentResult",
-  "persistWhichResidentState", "restoreWhichResidentState", "initialResidentIdFromUrl",
-  "initialLineageIdFromUrl", "syncChatTargetLocation"]) {
-  vm.runInContext(extract("lineage", name), context);
+if (!resetSelected) {
+  for (const name of ["whichResidentPanelHtml", "whichResidentCorrectionSearchHtml", "compactWhichResidentResult",
+    "persistWhichResidentState", "restoreWhichResidentState", "initialResidentIdFromUrl",
+    "initialLineageIdFromUrl", "syncChatTargetLocation"]) {
+    vm.runInContext(extract("lineage", name), context);
+  }
 }
 
 const candidate = { resident_id: "resident_111111111111", title: "Target", lineage_id: "lineage_222222222222", reason: "fixture reason", recommended_action: "fork" };
@@ -173,7 +182,6 @@ async function resetCase(failure) {
 
 cases.reset_success = () => resetCase(false);
 cases.reset_failure = () => resetCase(true);
-const selected = process.argv[2];
 assert.ok(Object.hasOwn(cases, selected), selected);
 await cases[selected]();
 process.stdout.write(JSON.stringify({ case: selected, passed: true, fixture: "Node VM; production AST functions; no browser/network/Ground Truth", source_spans: spans }) + "\n");
