@@ -274,12 +274,13 @@ def test_contended_installation_wakes_pending_provider(monkeypatch, tmp_path):
     with ThreadPoolExecutor(1) as pool:
         with updates._update_state() as locked:
             assert locked
-            result = pool.submit(updates.activate_pending_provider, "codex", candidate, time.monotonic() + 5)
-            assert waiting.wait(2)
+            deadline = time.monotonic() + 5
+            result = pool.submit(updates.activate_pending_provider, "codex", candidate, deadline)
+            assert waiting.wait(max(0, deadline - time.monotonic()))
             with activation_window("codex") as available:
                 assert available
             switch.assert_not_called()
-        assert result.result(timeout=2) == {"status": "activated"}
+        assert result.result(timeout=max(0, deadline - time.monotonic())) == {"status": "activated"}
         switch.assert_called_once()
 
 
