@@ -34,6 +34,10 @@ def question_round(facade, monkeypatch):
     message['reply_to_message_id'] = inner['message_id']
     repo.append_message(MEMBER, message)
     service = Mock()
+    def read_chat(command, payload):
+        assert command == "agent_data.chat_read"
+        return getattr(repo.agent_data, payload["method"])(*payload["args"], **payload["kwargs"])
+    service.client.request.side_effect = read_chat
     service.append_input.return_value = {'status': 'delivered'}
     monkeypatch.setattr(execution_client, 'service', lambda: service)
     monkeypatch.setattr(resident_access, 'can_manage_resident', lambda record, actor, **kw:

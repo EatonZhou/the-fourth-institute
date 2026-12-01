@@ -148,3 +148,47 @@ def test_facade_closes_member_question_without_sending_or_stopping_work(question
     assert repo.message(MEMBER, answer_id) is None
     assert repo.message(facade_id, answer_id) is None
     service.append_input.assert_not_called()
+
+
+def test_direct_answer_continues_the_projected_question(question_round, monkeypatch):
+    facade, repo, outer, inner, _, _, _ = question_round
+    build = resident_input_queue_domain.build_message
+    question = build('agent', '', MEMBER)
+    question['reply_to_message_id'] = inner['message_id']
+    question['content_parts'] = question_message_parts(
+        '', [{'question_index': 0, 'title': 'Scope?', 'options': ['Small']}], MEMBER, question['message_id'])
+    repo.append_message(MEMBER, question)
+    slot = question['content_parts'][0]['answer_message_id']
+    repo.set_input_state(MEMBER, slot, 'cancelled', error={'code': 'queue_withdrawn'})
+    def snapshot():
+        return {m['message_id']: m for m in family_facade.project_messages(facade, [outer])}
+
+    assert snapshot()[question['message_id']]['content_parts'][0]['state'] == 'withdrawn'
+    assert repo.question_set_state(MEMBER, question['message_id']) == 'open'
+    content, checked = prepare_question_answer(MEMBER, {'message_id': slot, 'content_parts': [{
+        'type': 'async_question_answer', 'source_message_id': question['message_id'],
+        'answers': [{'question_index': 0, 'answer': 'Small'}]}]}, repo)
+    answer = build('user', content, inner['author_id'], message_id=slot, content_parts=checked['content_parts'])
+    repo.append_message(MEMBER, answer)
+    after = build('agent', 'Work after the answer', MEMBER)
+    repo.append_message(MEMBER, {**after, 'reply_to_message_id': slot})
+    other = build('user', content, inner['author_id'])
+    repo.append_message(MEMBER, other)
+    private = build('agent', 'Separate direct work', MEMBER)
+    repo.append_message(MEMBER, {**private, 'reply_to_message_id': other['message_id']})
+    shown = snapshot()
+    assert shown[question['message_id']]['content_parts'][0]['state'] == 'answered'
+    assert shown[after['message_id']]['family_reply']['request_message_id'] == outer['message_id']
+    assert private['message_id'] not in shown
+    assert family_facade.projected_reply(facade, private['message_id']) is None
+    single = family_facade.projected_reply(facade, after['message_id'])
+    assert single['family_reply'] == shown[after['message_id']]['family_reply']
+    # A change on the direct answer wakes the facade of the request that asked it.
+    mark = family_facade.relay_mark(facade['resident_id'], outer['message_id'])
+    read_ref = repo.message_business_ref
+    monkeypatch.setattr(repo, 'message_business_ref', lambda owner, mid:
+                        mark if (owner, mid) == (MEMBER, inner['message_id']) else read_ref(owner, mid))
+    family_facade._UNMARKED.pop((MEMBER, inner['message_id']), None)
+    event = {'resident_id': MEMBER, 'event_type': 'conversation.message.appended', 'payload': {'message': after}}
+    event['payload']['message'] = {**after, 'reply_to_message_id': slot}
+    assert facade['resident_id'] in family_facade.projection_targets(event)

@@ -94,7 +94,8 @@ class ConversationInputs:
                 self._question_slots.popitem(last=False)
         return answers
 
-    def question_set_states(self, requests: Sequence[tuple[str, str]], *, reuse_slots: bool = False) -> dict[tuple[str, str], str]:
+    def question_set_states(self, requests: Sequence[tuple[str, str]], *, reuse_slots: bool = False,
+                            include_withdrawn: bool = False) -> dict[tuple[str, str], str]:
         """Current question states by identity; missing/invalid questions are omitted.
 
         Read only selected sources and answer slots. Historical trace membership
@@ -126,10 +127,16 @@ class ConversationInputs:
                     ([resident for resident, _ in unanswered.values()], [message for _, message in unanswered.values()]),
                 ).fetchall()
             from management_common.location_records import located_record
-            closed = {(row['resident_id'], row['message_id']) for row in rows
-                      if located_record(row['error_json']).get('code') == QUESTION_SET_CLOSED}
+            outcomes = {(row['resident_id'], row['message_id']): located_record(row['error_json']).get('code')
+                        for row in rows}
             for key, slot in unanswered.items():
-                result[key] = 'closed' if slot in closed else 'open'
+                code = outcomes.get(slot)
+                if code == QUESTION_SET_CLOSED:
+                    result[key] = 'closed'
+                elif include_withdrawn and code == 'queue_withdrawn':
+                    result[key] = 'withdrawn'
+                else:
+                    result[key] = 'open'
         return result
 
     def close_question_set(self, resident_id: object, message_id: object, *, actor: str) -> str:

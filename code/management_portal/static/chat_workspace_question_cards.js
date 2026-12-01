@@ -110,7 +110,8 @@ window.PortalChatWorkspaceQuestionCards ??= (() => {
                 recipient_title: message.family_reply?.title || "",
                 questions: (part.questions || []).map(question => ({ id: question.question_index, title: question.title, options: question.options || [],
                   credentials: Array.isArray(question.credentials) ? question.credentials : [] })),
-                state: answered ? "answered" : closed.has(part.answer_message_id) ? "closed" : part.state || "open",
+                state: closed.has(part.answer_message_id) ? "closed" : part.state === "withdrawn" ? "withdrawn"
+                  : answered ? "answered" : part.state || "open",
                 answers: answers.get(message.message_id) || receipt?.answers || {},
                 delivery: states.get(part.answer_message_id) || receipt?.delivery || "",
               });
@@ -147,7 +148,8 @@ window.PortalChatWorkspaceQuestionCards ??= (() => {
         // One open group at a time is answered where it was asked: the one
         // picked from its summary or already being edited, else the newest;
         // the others wait in summary.
-        const answerable = canSend ? groups.filter(group => group.state === "open" && hosts.has(group.key)) : [];
+        const answerable = canSend ? groups.filter(group => hosts.has(group.key) && (group.state === "open"
+          || (group.state === "withdrawn" && this.chosen === group.key))) : [];
         const open = answerable.find(group => group.key === this.chosen) || answerable.at(-1) || null;
         for (const group of groups) {
           const host = hosts.get(group.key);
@@ -157,7 +159,7 @@ window.PortalChatWorkspaceQuestionCards ??= (() => {
         for (const group of groups) {
           // Discard the choices of a group that has closed; a group off this
           // page keeps them until it is seen again.
-          if (group.state !== "open") this.progress.delete(group.key);
+          if (group.state !== "open" && group.state !== "withdrawn") this.progress.delete(group.key);
         }
         if (this.progress.size !== progressCount) this.saveProgress();
         if (open) this.renderActive(open, hosts.get(open.key), target, scope);
@@ -170,6 +172,7 @@ window.PortalChatWorkspaceQuestionCards ??= (() => {
           open: canSend ? window.PortalI18n.t("等待回答") : window.PortalI18n.t("只有拥有发送权限的用户可以回答。"),
           expired: group.kind === "native" ? window.PortalI18n.t("请求已失效") : window.PortalI18n.t("已失效：原对话已清空"),
           closed: window.PortalI18n.t("已关闭，不再回答"),
+          withdrawn: window.PortalI18n.t("回答已撤回，未送达"),
           cancelled: window.PortalI18n.t("请求已取消"),
           answered: ({
             accepted: window.PortalI18n.t("回答已接收"),
@@ -179,7 +182,7 @@ window.PortalChatWorkspaceQuestionCards ??= (() => {
           })[group.delivery] || window.PortalI18n.t("回答已送达"),
         };
         const status = labels[group.state] || window.PortalI18n.t("请求已结束");
-        const pick = canSend && group.state === "open";
+        const pick = canSend && ["open", "withdrawn"].includes(group.state);
         const closing = this.sending.has(`${this.scope}:${group.key}`);
         const approvalPending = this.progress.get(group.key)?.approvalPending;
         const signature = JSON.stringify([group.state, status, group.answers, pick, closing, approvalPending]);

@@ -180,3 +180,38 @@ def test_runtime_exchange_keeps_trace_position_without_owning_work(delivered_wor
     repo.append_message(rid, {'message_id': 'receipt2', 'role': 'system', 'reply_to_message_id': 'fast2',
         'content_parts': [{'type': 'text', 'text': 'applied'}]})
     assert repo.message(rid, 'fast2')['conversation_context'] == {'request_message_id': primary}
+
+
+def test_facade_direct_question_answer_injected_in_same_execution(team, delivered_work, monkeypatch):
+    from management_common.async_questions import question_message_parts
+    from management_portal.execution.appended_input_projection import materialize_delivered_input
+    from management_portal.execution.contracts import ExecutionInputControl
+    from management_portal.society_service.resident.questions import prepare_question_answer
+
+    rid, repo, store, head, appended, execution, turn = delivered_work
+    facade = team.source
+    request = {'message_id': 'msg_external_request', 'role': 'user',
+               'author_id': repo.message(rid, appended)['author_id']}
+    monkeypatch.setattr(family_facade, 'relay_links', lambda _: {
+        request['message_id']: {'resident_id': rid, 'message_id': appended}})
+    question_id = 'msg_direct_question'
+    parts = question_message_parts('', [{'question_index': 0, 'title': 'Scope?', 'options': ['One']}],
+                                   rid, question_id)
+    def output(identity, content_parts):
+        repo.append_message(rid, {'message_id': identity, 'role': 'agent', 'author_id': rid,
+            'reply_to_message_id': head, 'execution_id': execution, 'content_parts': content_parts})
+    output(question_id, parts)
+    slot = parts[0]['answer_message_id']
+    content, answer = prepare_question_answer(rid, {'message_id': slot, 'content_parts': [{
+        'type': 'async_question_answer', 'source_message_id': question_id,
+        'answers': [{'question_index': 0, 'answer': 'One'}]}]}, repo)
+    repo.append_message(rid, {**answer, 'author_id': request['author_id']})
+    control = ExecutionInputControl.new(execution_id=execution, actor=request['author_id'], expected_turn_id=turn,
+        source_segment_id=store.chat_message_provenance(rid, slot)['segment_id'], input=[{'type': 'text', 'text': content}])
+    materialize_delivered_input(store, {**control.to_payload(), 'status': 'delivered', 'updated_at': '2026-10-01T00:00:04Z'})
+    output('msg_after_answer', [{'type': 'text', 'text': 'continued'}])
+    shown = family_facade.project_messages(facade, [request])
+    assert [item['message_id'] for item in shown] == [request['message_id'], question_id, 'msg_after_answer']
+    assert shown[1]['content_parts'][0]['state'] == 'answered'
+    assert shown[2]['family_reply']['response_input_message_id'] == slot
+    assert family_facade.projected_reply(facade, 'msg_after_answer')['family_reply'] == shown[2]['family_reply']

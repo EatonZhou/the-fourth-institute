@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from management_common.actor_identity import canonical_actor_id, same_actor
+from management_common.async_questions import answered_set, question_answer_id, question_set
 from management_common.clock import utc_now_iso
 from management_portal.execution.chat.position_index import RELAYED_COPY_PATTERN
 
@@ -1078,6 +1079,59 @@ def projected_reply(facade: Mapping[str, Any], message_id: str) -> dict[str, Any
     return _facade_reply(resident_lineage.resident_id(facade), found["reply"], relay, found["request_message_id"], channel=channel)
 
 
+def _reply_input(reply):
+    reply = reply or {}
+    return str((reply.get("conversation_context") or {}).get("request_message_id")
+               or reply.get("display_reply_to_message_id") or reply.get("reply_to_message_id") or "")
+
+
+def _direct_answer(owner, answer, question, request):
+    """A direct continuation belongs to the same sender and the exact question's answer slot."""
+    card = question_set(question)
+    return bool(card and answer and request and request.get("role") == "user"
+                and answer.get("role") == "user" and not answer.get("business_ref")
+                and answer.get("author_id") and answer["author_id"] == request.get("author_id")
+                and answer.get("message_id") == card.get("answer_message_id") == question_answer_id(owner, question["message_id"])
+                and answered_set(answer) == question["message_id"])
+
+
+def _include_question_replies(rounds, repository):
+    # A direct answer has its own display block on the worker. Only its
+    # verified question edge can extend a projected request into that block.
+    pending = [(key, reply) for key, value in rounds.items() for reply in value["replies"]
+               if question_set(reply)]
+    visited = set()
+    while pending:
+        candidates = []
+        for key, question in pending:
+            slot = (key[0], question_set(question)["answer_message_id"])
+            if (key, slot) not in visited:
+                visited.add((key, slot))
+                candidates.append((key, question, slot, (key[0], _reply_input(question))))
+        if not candidates:
+            break
+        stored = repository.messages.stored_messages_many(
+            list(dict.fromkeys(identity for _, _, slot, parent in candidates for identity in (slot, parent))))
+        verified = [(key, slot) for key, question, slot, parent in candidates
+                    if _direct_answer(key[0], stored.get(slot), question, stored.get(parent))]
+        blocks = repository.reply_blocks(list(dict.fromkeys(slot for _, slot in verified)),
+                                         limit=MAX_PROJECTED_REPLIES) if verified else {}
+        pending = []
+        for key, slot in verified:
+            replies = rounds[key]["replies"]
+            seen = {reply["message_id"] for reply in replies}
+            for reply in blocks[slot]["replies"]:
+                if reply["message_id"] not in seen:
+                    replies.append(reply)
+                    seen.add(reply["message_id"])
+                    if question_set(reply):
+                        pending.append((key, reply))
+            # The existing facade page keeps the latest replies in trace order.
+            if len(replies) > MAX_PROJECTED_REPLIES:
+                replies.sort(key=lambda item: (item.get("conversation_position") or {}).get("ordinal", 0))
+                del replies[:-MAX_PROJECTED_REPLIES]
+
+
 class _ReplyLookup:
     """One read's selected reply messages and current relay facts, never a global cache."""
 
@@ -1096,7 +1150,9 @@ class _ReplyLookup:
                 by_owner.setdefault(owner, []).append(identity)
         self.load_many([(owner, identity) for owner, messages in by_owner.items() for identity in messages])
         # The replies often belong to the same input. Read those inputs once.
-        parents = [(owner, self.reply_to(self.message(owner, identity)))
+        self.load_many([(owner, parent) for owner, identities in by_owner.items() for identity in identities
+                        if (parent := _reply_input(self.message(owner, identity)))])
+        parents = [(owner, self.request_for(owner, self.message(owner, identity)))
                    for owner, messages in by_owner.items() for identity in messages]
         parent_keys = [(owner, identity) for owner, identity in parents if identity]
         self.load_many(parent_keys)
@@ -1146,11 +1202,21 @@ class _ReplyLookup:
         stored = self.messages[(owner, identity)]
         return message_from_storage(stored) if stored is not None else None
 
-    @staticmethod
-    def reply_to(reply):
-        reply = reply or {}
-        return str(reply.get('conversation_context', {}).get('request_message_id')
-                   or reply.get('display_reply_to_message_id') or reply.get('reply_to_message_id') or '')
+    def request_for(self, owner, reply):
+        identity = _reply_input(reply)
+        seen = set()
+        while identity and identity not in seen:
+            seen.add(identity)
+            answer = self.message(owner, identity)
+            source = answered_set(answer)
+            if not source or (self.messages.get((owner, identity)) or {}).get("business_ref"):
+                break
+            question = self.message(owner, source)
+            parent = _reply_input(question)
+            if not parent or not _direct_answer(owner, answer, question, self.message(owner, parent)):
+                break
+            identity = parent
+        return identity
 
     def members(self, owner, identity):
         key = (owner, identity)
@@ -1254,8 +1320,7 @@ def _relayed_reply(facade: Mapping[str, Any], message_id: str, lookup) -> dict[s
         reply = lookup.message(worker_id, clean)
         if reply is None or (reply.get("role") != "agent" and not reply.get("conversation_context")):
             continue
-        reply_to = str(reply.get("conversation_context", {}).get("request_message_id")
-                       or reply.get("display_reply_to_message_id") or reply.get("reply_to_message_id") or "")
+        reply_to = lookup.request_for(worker_id, reply)
         found = requests.get(reply_to)
         if found is None:
             members = lookup.members(worker_id, reply_to)
@@ -1288,8 +1353,7 @@ def _reply_by_source(facade, message_id, repository, lookup):
         reply = lookup.message(worker_id, message_id)
         if not reply or (reply.get("role") != "agent" and not reply.get("conversation_context")):
             continue
-        reply_to = str(reply.get("conversation_context", {}).get("request_message_id")
-                       or reply.get("display_reply_to_message_id") or reply.get("reply_to_message_id") or "")
+        reply_to = lookup.request_for(worker_id, reply)
         if not reply_to:
             continue
         members = lookup.members(worker_id, reply_to)
@@ -1328,16 +1392,19 @@ def projection_targets(event: Mapping[str, Any]) -> list[str]:
         *(member for message_id in message_ids
           for member in resident_mailbox.members_of({"resident_id": resident_id}, message_id)),
     ]))
-    targets = [
-        facade_id
-        for message_id in expanded
-        if _carries_relay_mark(resident_id, message_id)
-        for facade_id, _ in relay_sources_of(resident_id, message_id)
-    ]
+    targets = []
+    visited = set()
+    for message_id in expanded:
+        while message_id and message_id not in visited:
+            visited.add(message_id)
+            if _carries_relay_mark(resident_id, message_id):
+                targets.extend(facade_id for facade_id, _ in relay_sources_of(resident_id, message_id))
+                break
+            message_id = _UNMARKED.get((resident_id, message_id))
     return list(dict.fromkeys([*targets, *family_activity.projection_targets(event)]))
 
 
-_UNMARKED: dict[tuple[str, str], None] = {}
+_UNMARKED: dict[tuple[str, str], str] = {}
 _UNMARKED_LIMIT = 4096
 
 
@@ -1350,10 +1417,17 @@ def _carries_relay_mark(resident_id: str, message_id: str) -> bool:
     repository = resident_conversation_stream.get_repository()
     if parse_relay_mark(repository.message_business_ref(resident_id, message_id)) is not None:
         return True
-    if repository.message(resident_id, message_id) is not None:
+    message = repository.message(resident_id, message_id)
+    if message is not None:
+        parent = ""
+        if source := answered_set(message):
+            question = repository.message(resident_id, source)
+            parent = _reply_input(question)
+            if not parent or not _direct_answer(resident_id, message, question, repository.message(resident_id, parent)):
+                return False
         if len(_UNMARKED) >= _UNMARKED_LIMIT:
             _UNMARKED.pop(next(iter(_UNMARKED)))
-        _UNMARKED[key] = None
+        _UNMARKED[key] = parent
     return False
 
 
@@ -1367,6 +1441,7 @@ def _relay_views(
     batch = _RelayBatch(links)
     rounds = resident_mailbox.InputProjection(
         [holder for _, holder in batch.holders.values()], repository).rounds(limit=MAX_PROJECTED_REPLIES)
+    _include_question_replies(rounds, repository)
     # A leaf in this relay graph may itself be a facade awaiting admission,
     # rather than a worker with executable input. Read those ledgers together
     # so outer conversations expose the real wait without replaying routing.
@@ -1440,13 +1515,9 @@ def _facade_reply(
         if isinstance(part, dict) and part.get("type") == "async_questions":
             # The facade shows the member's set as the member has it: open
             # until the member's Conversation holds its answer.
-            try:
-                state = resident_conversation_stream.get_repository().question_set_state(
-                    str(relay.get("resident_id") or ""), str(reply.get("message_id") or ""),
-                )
-            except ValueError:
-                # A reply read by ID after its Conversation was cleared asks nothing any more.
-                state = "expired"
+            key = (str(relay["resident_id"]), str(reply["message_id"]))
+            states = resident_conversation_stream.get_repository().question_set_states([key], include_withdrawn=True)
+            state = states.get(key, "expired")
             if state != "open":
                 part["state"] = state
     origin = dict(projected.get("origin") or {})
