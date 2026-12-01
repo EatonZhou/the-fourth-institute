@@ -1022,8 +1022,8 @@
     }
     const userArea = document.querySelector(".portalUser");
     const navTop = document.querySelector(".portalNavTop");
-    const loginHeader = document.querySelector("header");
-    const target = userArea || navTop || loginHeader;
+    // Before navigation mounts, place the picker inside the host that will adopt it.
+    const target = userArea || navTop || document.querySelector("[data-portal-site-header]") || document.querySelector("header");
     if (!target) return;
     target.insertBefore(createThemePicker(), target.querySelector(":scope > [data-portal-user-menu]"));
     applyMode(readMode());

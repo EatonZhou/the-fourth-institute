@@ -7,7 +7,7 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, 'script_groups.json'),
 const errors = [];
 const console = new VirtualConsole();
 console.on('jsdomError', error => errors.push(error.message));
-const dom = new JSDOM('<header></header>', {url:'https://shell.fixture.invalid',
+const dom = new JSDOM('<header><div data-portal-site-header></div><div data-resource-section-header></div></header>', {url:'https://shell.fixture.invalid',
   runScripts:'outside-only', pretendToBeVisual:true, virtualConsole:console});
 (async () => {
   try {
@@ -19,6 +19,7 @@ const dom = new JSDOM('<header></header>', {url:'https://shell.fixture.invalid',
       dom.window.eval(fs.readFileSync(path.join(root, src.slice(1)), 'utf8'));
     }
     assert.deepEqual(errors, []);
-    assert.ok(dom.window.document.querySelector('[data-portal-theme-toggle]'), 'theme toggle mounts on the ready page');
+    const header = dom.window.document.querySelector('[data-portal-site-header]');
+    assert.ok(header.querySelector('[data-portal-theme-toggle]'), 'the site navigation can adopt the theme picker when it initializes');
   } finally { dom.window.close(); }
 })().catch(error => { process.stderr.write(String(error.stack)); process.exitCode=1; });
