@@ -22,7 +22,7 @@ def test_nonfamily_real_lifecycle_concurrency_and_idempotency(lineage, charters)
     result = results[0]
     assert result["reviewer_id"] == result["reviewers"]["page"]
     assert len(set(result["reviewers"].values())) == 2
-    block = next(b for b in graph(lineage)["function_blocks"] if b["id"] == result["function_block_id"])
+    block = next(b for b in graph(lineage)["function_blocks"] if b["id"] == result["family_id"])
     assert set(block["family"]["members"]) == {responsible, *result["reviewers"].values()}
     for kind, rid in result["reviewers"].items():
         record = find_resident(rid)
@@ -97,10 +97,10 @@ def test_actor_in_another_family_does_not_capture_target_reviewers(lineage, char
     other = ok("Familize", {"lineage_id":lineage, "resident_ids":[caller]})
     target = ok("Familize", {"lineage_id":lineage, "resident_ids":[a]})
     result = owner.ensure(a, caller, kind="page")
-    assert result["family_id"] == target["family_id"]
+    assert result["family_id"] == target["function_block_id"]
     blocks = {b["id"]:b for b in graph(lineage)["function_blocks"]}
-    assert set(blocks[other["family_id"]]["family"]["members"]) == {caller}
-    assert set(blocks[target["family_id"]]["family"]["members"]) == {a, *result["reviewers"].values()}
+    assert set(blocks[other["function_block_id"]]["family"]["members"]) == {caller}
+    assert set(blocks[target["function_block_id"]]["family"]["members"]) == {a, *result["reviewers"].values()}
     from pathlib import Path
     for kind, rid in result["reviewers"].items():
         folder = owner.resident_record_domain.resident_folder_path(find_resident(rid))

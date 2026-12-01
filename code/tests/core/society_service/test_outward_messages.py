@@ -656,8 +656,13 @@ def test_an_upload_crosses_real_nested_family_relays(nested_upload_route, monkey
                             if (rid, mid) == (outer, sent["message_id"]) else state(rid, mid))
     elif mutation == "unlinked":
         links = family_facade.relay_links
-        monkeypatch.setattr(family_facade, "relay_links", lambda record:
-                            {} if record["resident_id"] == outer else links(record))
+        def without_original(record, message_ids=None):
+            result = links(record, message_ids)
+            if record["resident_id"] == outer:
+                result.pop(sent["message_id"], None)
+            return result
+
+        monkeypatch.setattr(family_facade, "relay_links", without_original)
     args = {"resident_id": inner, "message_id": first["message_id"], "member_id": worker}
     receipt = run("RelayMessage", args, actor="sample_admin")
     if mutation not in {"none", "file"}:

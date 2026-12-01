@@ -143,7 +143,8 @@ def test_apply_review_and_reject_missing_handoff_before_creating_lineage_objects
     after=graph(lineage)
     replacement=next(row for row in after['function_blocks'] if row['id'] in applied['function_block_ids'])
     assert replacement['duty']['holder_id']==family['steward_resident_id']
-    assert sum(row['key']=='member_done' for block in after['function_blocks'] for row in block['elements'])==1
+    assert replacement['elements'] == []
+    assert not any(row['key'] == 'member_done' for block in after['function_blocks'] for row in block['elements'])
 
 
 def test_organization_overrides_and_confirmed_dependency_removal(lineage,charters):
@@ -160,8 +161,12 @@ def test_organization_overrides_and_confirmed_dependency_removal(lineage,charter
     body=graph(lineage)
     parent=next(block for block in body['function_blocks'] if block['id']==applied['function_block_ids'][0])
     assert [parent['family'][key] for key in ('goal','route_threshold','review_interval_seconds')]==['共同输入',71,92000]
-    assert next(row['config']['queue_length_threshold'] for row in body['program']['components']
-                if row['config'].get('event_type')=='resident.queue_pressure_exceeded')==3
+    from management_portal.society_service.state_store import get_lineage_data_store
+    with get_lineage_data_store().database.read() as conn:
+        policy = conn.execute('SELECT enabled,queue_threshold,review_seconds FROM family_maintenance_policy WHERE family_id=%s',
+                              (parent['id'],)).fetchone()
+    assert {'queue', 'review'} <= set(policy['enabled'])
+    assert (policy['queue_threshold'], policy['review_seconds']) == (3, 92000)
     identity=templates['family_role_router']['template_id']
     refs=ok('GetTemplate',{'template_id':identity})['template']['referenced_by']
     ids={entry['template_id'] for entry in refs}
