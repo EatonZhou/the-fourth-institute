@@ -381,7 +381,7 @@ def test_legacy_review_notice_and_unrelated_cells_survive_upgrade(db):
     ]["cells"] == {untouched: {"value": 1}}
 
 
-@pytest.mark.parametrize("disposition", ["verified", "blocked", "other-request", "other-author"])
+@pytest.mark.parametrize("disposition", ["verified", "legacy", "blocked", "other-request", "other-author"])
 def test_completed_recovery_disposition(configured_family, monkeypatch, disposition):
     from management_portal.society_service.family import maintenance, tasks
     from management_portal.society_service.resident.conversation_stream import get_repository
@@ -398,7 +398,7 @@ def test_completed_recovery_disposition(configured_family, monkeypatch, disposit
     repo.set_input_state(rid, mid, "failed", updated_at="2026-11-28T10:17:36.931000Z")
     notice_ids = []
     def send(family, target, ref, envelope, policy="enqueue_and_trigger"):
-        assert tasks.recovery_closure_line(mid) in envelope["content_parts"][0]["text"]
+        assert tasks.delivery_confirmation_line(mid) in envelope["content_parts"][0]["text"]
         source = build_message("user", envelope["content_parts"][0]["text"], family["facade"])
         source["message_id"] = envelope["message_id"]
         repo.append_message(target, source)
@@ -412,14 +412,15 @@ def test_completed_recovery_disposition(configured_family, monkeypatch, disposit
     steward = family["steward"]
     text = "需要人工处理"
     if disposition != "blocked":
-        text = "已核对发布回执。\n" + tasks.recovery_closure_line("other" if disposition == "other-request" else mid)
+        marker = tasks.recovery_closure_line if disposition == "legacy" else tasks.delivery_confirmation_line
+        text = "已核对发布回执。\n" + marker("other" if disposition == "other-request" else mid)
     reply = build_message("agent", text, rid if disposition == "other-author" else steward,
                           reply_to_message_id=notice_id)
     repo.append_message(steward, reply)
     repo.set_input_state(steward, notice_id, "completed")
     maintenance.drain()
-    assert len(alerts) == int(disposition != "verified")
-    assert repo.input_state(rid, mid)["state"] == "failed"
+    assert len(alerts) == int(disposition not in {"legacy", "verified"})
+    assert repo.input_state(rid, mid)["state"] == ("completed" if disposition == "verified" else "failed")
     with db.read() as c:
         assert not c.execute("SELECT 1 FROM family_input_duties WHERE message_id=%s AND kind='recovery'", (mid,)).fetchone()
 
@@ -452,3 +453,95 @@ def test_resumed_source_releases_finished_review_slot_only(db):
     store.finish(db, claim(), "progressing")
     assert not reserved()
     assert claim()["attempts"] == 2
+
+
+@pytest.mark.parametrize(("author", "ref", "needs_update", "current_id", "delivery", "retired", "sent"), [
+    ("front", "duty/family-work-summary", False, "old", None, True, []),
+    ("front", "duty/family-summary", True, "new", "accepted", True, []),
+    ("front", "duty/family-work-summary", True, "new", "unsubmitted", True, ["new"]),
+    ("front", "duty/family-work-summary", True, "old", "accepted", False, []),
+    ("front", "duty/family-work-summary", True, "new", "conflict", False, []),
+    ("front", "", False, "old", None, False, []),
+    ("user", "duty/family-work-summary", False, "old", None, False, []),
+])
+def test_only_superseded_steward_rollups_retire(monkeypatch, author, ref, needs_update, current_id,
+                                                 delivery, retired, sent):
+    from types import SimpleNamespace
+    from management_portal.society_service.family import maintenance
+    from management_portal.society_service.resident_context import work_summary
+
+    original = {"role": "user", "author_id": author, "business_ref": ref}
+    records = {("steward", "old"): original}
+    repo = SimpleNamespace(messages=SimpleNamespace(stored_messages_many=lambda keys: {k: records[k] for k in keys}))
+    rollup = {"needs_update": needs_update, "notification": {"message_id": current_id},
+              "notification_delivery": {"status": delivery}}
+    monkeypatch.setattr(work_summary, "get_facade_summary_inputs", lambda *args, **kwargs: rollup)
+    submissions = []
+    monkeypatch.setattr(maintenance, "send", lambda family, target, ref, notice: submissions.append(notice["message_id"]))
+    family = {"steward": "steward", "facade": "front"}
+    decision = maintenance.steward_duty_disposition(None, repo, family, "family", "old", {})
+    assert decision == ("closed" if retired else None)
+    if delivery == "unsubmitted":
+        assert maintenance.steward_duty_disposition(None, repo, family, "family", "old", {"intake_state": "closed"}) == "waiting"
+    assert submissions == sent
+
+
+def test_steward_inputs_do_not_wait_behind_unrelated_recovery(configured_family, monkeypatch):
+    from management_portal.society_service.family import maintenance
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    _, block = configured_family
+    family = block["family"]
+    steward = family["steward"]
+    rid = family["members"][0]
+    db = get_lineage_data_store().database
+    db.write(lambda c: c.execute("""INSERT INTO family_recovery_notices
+        (family_id,resident_id,message_id,notice_id,steward,attempt,expires_at)
+        VALUES (%s,%s,'source','review',%s,2,now()+interval '1 day')""", (block["id"], rid, steward)))
+    repo = get_repository()
+    mid = "msg_" + "a" * 32
+    repo.set_input_state(steward, mid, "failed")
+    item = db.write(store.claim)
+    monkeypatch.setattr(repo, "state_snapshots", lambda ids: {k: {"state": {"intake_state": "open"}} for k in ids})
+    alerts = []
+    monkeypatch.setattr(maintenance, "create_notification", lambda lid, **kw: alerts.append(kw))
+    assert maintenance.process(db, item) == "closed"
+    db.write(lambda c: store.finish(c, item, "closed"))
+    assert mid in alerts[0]["message"]
+    assert repo.input_state(steward, mid)["state"] == "failed"
+    with db.read() as c:
+        assert c.execute("SELECT notice_id FROM family_recovery_notices WHERE family_id=%s", (block["id"],)).fetchone()["notice_id"] == "review"
+
+
+def test_late_delivery_confirmation_cannot_close_reopened_input(configured_family):
+    from management_portal.society_service.resident.conversation_stream import get_repository
+
+    _, block = configured_family
+    repo = get_repository()
+    rid, steward = block["family"]["members"][0], block["family"]["steward"]
+    mid = "msg_" + "b" * 32
+    failed = repo.set_input_state(rid, mid, "failed")
+    repo.reopen_input(rid, mid)
+    assert not repo.inputs.resolve_verified_delivery(rid, mid, failed["updated_at"], steward, "review")
+    assert repo.input_state(rid, mid)["state"] == "queued"
+
+
+@pytest.mark.parametrize(("queued_count", "obsolete"), [(0, True), (2, False), (None, False)])
+def test_queue_notice_needs_a_current_backlog(configured_family, monkeypatch, queued_count, obsolete):
+    from management_portal.society_service.family import maintenance
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    _, block = configured_family
+    family = {**block["family"], "queue_threshold": 1}
+    repo = get_repository()
+    mid = "queue-notice"
+    monkeypatch.setattr(repo.messages, "stored_messages_many", lambda keys: {keys[0]: {
+        "role": "user", "author_id": family["facade"], "business_ref": "duty/family-queue",
+    }})
+    monkeypatch.setattr(repo, "state_snapshots", lambda ids: {
+        rid: {"state": {"queued_count": queued_count}} for rid in ids
+    })
+    decision = maintenance.steward_duty_disposition(get_lineage_data_store().database, repo, family, block["id"], mid, {})
+    assert decision == ("closed" if obsolete else None)

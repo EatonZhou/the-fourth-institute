@@ -259,6 +259,28 @@ class ConversationInputs:
                 value = self.state_store.database.write(write)
         return self._with_replies(stream_id, [value])[0]
 
+    def resolve_verified_delivery(self, resident_id: str, message_id: str, failed_at: str,
+                                  reviewer: str, review_id: str) -> bool:
+        """Advance the current input projection after explicit verification of original delivery."""
+        def write(connection):
+            row = connection.execute(
+                "UPDATE conversation_input_states SET state='completed',error_json='{}',updated_at=now() "
+                "WHERE resident_id=%s AND message_id=%s AND state='failed' AND updated_at=%s RETURNING *",
+                (resident_id, message_id, failed_at),
+            ).fetchone()
+            if row is None:
+                return False
+            self.events.record_event(
+                connection, resident_id, INPUT_STATE_CHANGED,
+                {"input_state": input_state_value(row), "verified_delivery": {
+                    "reviewer": reviewer, "review_message_id": review_id, "failed_at": failed_at,
+                }}, subject_id=message_id,
+            )
+            return True
+
+        with self.events.protocol_scope(resident_id):
+            return self.state_store.database.write(write)
+
     def publish_archived_input_state(self, resident_id: str, message_id: str) -> None:
         """Finish the input projection after its terminal turn has been archived.
 

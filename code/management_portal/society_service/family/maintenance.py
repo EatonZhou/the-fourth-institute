@@ -82,21 +82,66 @@ def reviewed_failure(repo, notice, source):
     return review.get("state") == "completed" and bool(review.get("reply_message_ids"))
 
 
-def review_closes_incident(repo, notice, message_id):
+def review_disposition(repo, notice, message_id):
     from .message_facts import text_parts
-    from .tasks import recovery_closure_line
+    from .tasks import delivery_confirmation_line, recovery_closure_line
 
     steward, review_id = notice["steward"], notice["notice_id"]
     review = repo.input_state(steward, review_id)
     if review.get("state") != "completed" or not review.get("reply_message_ids"):
-        return False
+        return None
     reply = repo.message(steward, review["reply_message_ids"][-1]) or {}
     if (reply.get("role"), reply.get("author_id"), reply.get("reply_to_message_id")) != (
         "agent", steward, review_id
     ):
-        return False
+        return None
     lines = "\n".join(text_parts(reply)).strip().splitlines()
-    return len(lines) > 1 and lines[-1].strip() == recovery_closure_line(message_id)
+    if len(lines) > 1:
+        if lines[-1].strip() == delivery_confirmation_line(message_id):
+            return "delivered"
+        if lines[-1].strip() == recovery_closure_line(message_id):
+            # Older prompts also allowed closing the incident after fixing the system.
+            return "closed"
+    return None
+
+
+def steward_duty_disposition(database, repo, family, family_id, message_id, state):
+    from management_common.actor_identity import same_actor
+    from ..resident_context import work_summary
+
+    steward, facade = family["steward"], family["facade"]
+    original = repo.messages.stored_messages_many([(steward, message_id)]).get((steward, message_id)) or {}
+    if original.get("role") != "user" or not same_actor(original.get("author_id"), facade):
+        return None
+    ref = original.get("business_ref")
+    if ref == "duty/family-queue":
+        from .storage import members_of
+
+        with database.read() as c:
+            members = members_of(c, family_id)
+        snapshots = repo.state_snapshots(members) if members else {}
+        cleared = all(
+            isinstance((count := snapshots.get(rid, {}).get("state", {}).get("queued_count")), int)
+            and count <= family["queue_threshold"] for rid in members
+        )
+        return "closed" if cleared else None
+    if ref not in work_summary.ROLLUP_RECEIPT_REFS:
+        return None
+    if family.get("enabled") is not None and "summary" not in family["enabled"]:
+        return "closed"
+    current = work_summary.get_facade_summary_inputs(facade, facade, overview_only=True)
+    if not current["needs_update"]:
+        return "closed"
+    notification = current["notification"]
+    if notification["message_id"] == message_id:
+        return None
+    delivery = current["notification_delivery"]["status"]
+    if delivery == "unsubmitted":
+        if state.get("intake_state") == "closed" or state.get("queued_count") or state.get("work_state", "idle") != "idle":
+            return "waiting"
+        submit_rollup(family, notification)
+        return "closed"
+    return "closed" if delivery == "accepted" else None
 
 
 def recover(database, repo, item, family, states):
@@ -125,7 +170,11 @@ def recover(database, repo, item, family, states):
             (item["family_id"],),
         ).fetchone()
     if notice and (notice["resident_id"], notice["message_id"]) != (rid, mid):
-        return "waiting"
+        # Only a member asking for the Steward's review needs the Family slot.
+        # An unrelated review may stay open for days.
+        if rid != family["steward"]:
+            return "waiting"
+        notice = None
     receipt = None
     if notice:
         key = (notice["steward"], notice["notice_id"])
@@ -136,8 +185,19 @@ def recover(database, repo, item, family, states):
     replay = notice and receipt is None and notice["steward"] == family["steward"]
     reviewed = (receipt == "completed" and source.get("state") == status == "failed"
                 and notice["steward"] == family["steward"] and reviewed_failure(repo, notice, source))
-    if reviewed and review_closes_incident(repo, notice, mid):
-        return "closed"
+    if reviewed:
+        disposition = review_disposition(repo, notice, mid)
+        if disposition == "delivered":
+            applied = repo.inputs.resolve_verified_delivery(
+                rid, mid, source["updated_at"], notice["steward"], notice["notice_id"]
+            )
+            return "closed" if applied else "waiting"
+        if disposition == "closed":
+            return "closed"
+    if rid == family["steward"] and status == "failed":
+        disposition = steward_duty_disposition(database, repo, family, item["family_id"], mid, states[rid])
+        if disposition:
+            return disposition
     if reviewed or (attempts >= 3 and not replay) or rid == family["steward"] or receipt in {"failed", "cancelled"}:
         from .owners import recovery_recipients
         recipients = recovery_recipients({"resident_id": rid, "lineage_id": family["lineage_id"],
@@ -205,7 +265,14 @@ def summarize(family, rid, mid, steward):
         return "closed"
     if receipt != "unsubmitted":
         return "waiting"
-    notification = inputs["notification"]
+    submit_rollup(family, inputs["notification"])
+    return "closed"
+
+
+def submit_rollup(family, notification):
+    from ..resident_context import work_summary
+
+    facade = family["facade"]
     try:
         send(family, family["steward"], "family-work-summary", notification)
     except Exception:
@@ -213,7 +280,6 @@ def summarize(family, rid, mid, steward):
         if (current.get("notification", {}).get("message_id") != notification["message_id"]
                 or current.get("notification_delivery", {}).get("status") != "accepted"):
             raise
-    return "closed"
 
 
 def process(database, item):
