@@ -63,7 +63,7 @@ def application_definition(commit: str, *, example: bool = False):
     regions = (("example", "D3 与 Worker 平台示例", "activity"),) if example else REGIONS
     sidebar = [{"id": key, "title": title, "icon": icon, "pattern": key, "source": f"package:{key}"}
                for key, title, icon in regions]
-    directory = _source_directory(config, "management_portal/workbench_projections/development_app")
+    directory = _source_directory(config, "management_portal/workbench/development_app")
     application = {"repo_id": config["repo_id"], "directory": directory,
                    "commit": commit, "entries": {key: f"{key}.html" for key, _, _ in regions}}
     validate_application(application)

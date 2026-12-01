@@ -28,13 +28,13 @@ try {
 
 ## 工作台定义与多功能区
 
-Portal 开发投影使用 `development_app` 中的应用工程。先提交源码，再在仓库运行以下命令生成固定提交的三区工作台定义：
+Portal 开发投影使用 `development_app` 中的应用工程。先提交源码，再从该提交的 `code/` 目录运行以下命令生成固定提交的工作台定义：
 
 ```sh
 python3 -m management_portal.workbench.development_projection --commit <完整40位Git提交SHA>
 ```
 
-`--commit` 必填；加 `--example` 可只生成 D3 与 Worker 平台示例。命令仅输出应用包定义，不保存或发布。输出包含 `application`、`manifest`、空 `panels` 与空 `html`；sidebar 的 source 使用 `package:architecture`、`package:progress`、`package:evolution`，三区共同发布和订阅 focus。通过 HATG `UpdateResource` 保存定义，宿主构建指定提交，成功后再独立提交 `published_revision` 发布。草稿不改变在线页面；生成和反投影动作也支持 manifest/panels/application。
+`--commit` 必填；加 `--example` 可只生成 D3 与 Worker 平台示例。命令仅输出应用包定义，不保存或发布。输出包含 `application`、`manifest`、空 `panels` 与空 `html`；sidebar 的 source 使用 `package:architecture`、`package:progress`、`package:evolution`、`package:packaging`，四个区域共同发布和订阅 focus。通过 HATG `UpdateResource` 保存定义，宿主构建指定提交，成功后再独立提交 `published_revision` 发布。草稿不改变在线页面；生成和反投影动作也支持 manifest/panels/application。
 
 工作台支持 1–32 个功能区。数据库中已有的 v1 单 `html` 工作台和 v2 `manifest`/`panels` 片段由宿主继续兼容；片段 source 必须与 panels 的相对 HTML 路径对应，清单与片段源码合计最多 400 KB，遵守下文片段模板约束。Portal 开发投影工程已移除旧片段源码和生成分支，新的定义均通过上述应用包入口生成。
 
@@ -105,7 +105,7 @@ Studio 每次替换预览都中止上一预览的挂载 signal，包括切换为
 
 登记库为 D3 7.9.0、dagre 1.1.5、Cytoscape 3.33.1、marked 18.1.1、DOMPurify 3.4.17 和 portal-graph 1.0.0。清单保留每个文件的 SHA-256、体积、类型、来源与许可证；读取时重新核对字节。`portal-graph` 加载为 `PortalGraphGeometry`，Lineage 同时使用它进行视图坐标变换、贝塞尔采样与命中计算。各库的 API 和更新步骤见 `static/projection_libraries/README.md`。
 
-Portal 开发投影模板在 `management_portal/workbench_projections/development_app`，区域 mount、共享权限读取、Markdown 渲染和生命周期合同见该目录 README。构建器由 application_build.py 负责，修订存储由 Store/tables 负责，资产鉴权由 application_http.py 负责，浏览器隔离与消息通道由 host/SDK 负责；这些机制由 `decision_7a5ae487e2e9` 约束。
+Portal 开发投影模板在仓库目录 `code/management_portal/workbench/development_app`，区域 mount、共享权限读取、Markdown 渲染和生命周期合同见该目录 README。构建器由 application_build.py 负责，修订存储由 Store/tables 负责，资产鉴权由 application_http.py 负责，浏览器隔离与消息通道由 host/SDK 负责；这些机制由 `decision_7a5ae487e2e9` 约束。
 
 ## 区域工程接入
 

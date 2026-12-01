@@ -34,6 +34,7 @@ def test_new_page_output_and_legacy_validation_preserve_payload(example, monkeyp
         value = application_definition(COMMIT, example=example)
         assert value["manifest"]["schema"] == "tfi.projection.v2"
         assert value["application"]["commit"] == COMMIT
+        assert value["application"]["directory"] == "code/management_portal/workbench/development_app"
         assert set(value["application"]["entries"]) == (
             {"example"} if example else {"architecture", "progress", "evolution", "packaging"}
         )

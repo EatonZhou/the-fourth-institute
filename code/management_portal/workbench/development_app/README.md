@@ -161,7 +161,7 @@ Lineage 共用画布底层通过 `await sdk.loadLibrary('portal-graph')` 加载�
 ```json
 {
   "repo_id": "repo_2ef1aca76139",
-  "directory": "management_portal/workbench_projections/development_app",
+  "directory": "code/management_portal/workbench/development_app",
   "commit": "完整的40位Git提交哈希",
   "entries": {"architecture": "architecture.html", "progress": "progress.html", "evolution": "evolution.html", "packaging": "packaging.html"}
 }
@@ -169,7 +169,7 @@ Lineage 共用画布底层通过 `await sdk.loadLibrary('portal-graph')` 加载�
 
 页面清单 sidebar 的 source 分别使用 `package:architecture`、`package:progress`、`package:evolution`、`package:packaging`，panels 为 `{}`，html 为空。平台示例可单独使用 entries `{example: 'example.html'}` 和 source `package:example`。保存成功后修订包含宿主生成的 application_build；失败不产生可发布修订。发布独立提交该已保存版本，旧在线版本在草稿构建期间继续运行。
 
-在 Portal 仓库运行 `python3 -m management_portal.workbench.development_projection --commit <完整SHA>` 可生成开发投影定义；加 `--example` 只生成平台示例。命令只输出定义，不修改或发布工作台。负责人使用 HATG UpdateResource 保存生成定义，并单独发布修订。
+在目标提交的 `code/` 目录运行 `python3 -m management_portal.workbench.development_projection --commit <完整SHA>` 可生成开发投影定义；加 `--example` 只生成平台示例。命令只输出定义，不修改或发布工作台。`deployment.development_projection.repo_id` 应指向含该提交的已登记仓库。重现旧版本时，使用该提交中的生成器、目录和入口清单。负责人使用 HATG UpdateResource 保存生成定义，并单独发布修订。开发投影从 `/development` 打开，独立发布的示例从 `/workbenches/view?id=<示例工作台 ID>&region=example` 打开。
 
 首版每个入口及 Worker 必须自包含，不支持运行时分块 import。HTML 可引用独立 JS/CSS；CSS 中的 import 必须在构建时展开，url 仅允许 data: 和 #fragment。模板已将常用图片与 woff2 字体配置为 data URL，剩余本地或外部 CSS URL 会使保存失败。宿主读取固定修订资产，再交给无同源权限的 iframe 执行；所有业务数据经过 SDK，CSP 禁止联网。
 
