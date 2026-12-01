@@ -14,6 +14,20 @@ from .history import response_items_from_segments
 from ...harness.history import approximate_value_tokens
 
 
+class CodexHistoryBudgetExceeded(ValueError):
+    error_code = "history_import_budget"
+
+    def __init__(self, estimated_tokens: int, available_tokens: int) -> None:
+        self.error_details = {
+            "provider": "codex", "estimated_tokens": estimated_tokens,
+            "available_tokens": available_tokens, "retryable": False,
+        }
+        super().__init__(
+            f"Codex history exceeds the import budget ({estimated_tokens:,} estimated tokens; "
+            f"{available_tokens:,} available). Select a shorter history or start with a fresh context."
+        )
+
+
 def fit_import(items, window, *, automatic=False, previous_tokens=0, input_tokens=0):
     """Return the exact wire history, or reject before recording an append intent."""
     limit = min(window * 9 // 10, window - input_tokens)
@@ -26,10 +40,7 @@ def fit_import(items, window, *, automatic=False, previous_tokens=0, input_token
     else:
         projected = False
     if window and previous_tokens + tokens > limit:
-        raise ValueError(
-            f"Codex history exceeds the import budget ({previous_tokens + tokens:,} estimated tokens; "
-            f"{limit:,} available). Select a shorter history or start with a fresh context."
-        )
+        raise CodexHistoryBudgetExceeded(previous_tokens + tokens, max(0, limit))
     return items, tokens, projected
 
 

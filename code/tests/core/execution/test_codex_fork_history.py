@@ -179,8 +179,14 @@ def test_oversized_history_stops_before_import_intent(already_imported):
         actor="owner", execution_id="execution", context_window_tokens=1000,
         send=lambda *_: pytest.fail("oversized history must not reach Codex"), store=History(),
     )
-    with pytest.raises(ValueError, match="exceeds the import budget"):
+    from management_portal.execution.worker import _failed_result
+    with pytest.raises(ValueError, match="exceeds the import budget") as rejected:
         delivery.initialize("target")
+    result = _failed_result("execution", rejected.value)
+    assert result.error_code == "history_import_budget"
+    assert result.error_details["available_tokens"] == 900
+    assert result.error_details["estimated_tokens"] > 900
+    assert result.error_details["retryable"] is False
 
 
 def test_automatic_start_replays_archived_output_once_and_keeps_original():
