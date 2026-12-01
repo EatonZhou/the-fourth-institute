@@ -296,7 +296,10 @@ const assertFresh = (workspace, label, contract = null) => {
     const uploads = [];
     const opened = [];
     w.PortalImageEditor = { ...w.PortalImageEditor, open: (src, title, config) => opened.push({ src, title, config }) };
-    w.PortalAPI = { get: async () => ({ address: 'repo_0123456789ab/logo.png', resource_type: 'repo' }) };
+    w.PortalInstructionClient = { execute: async (name, { address }) => {
+      assert.equal(name, 'GetResourceReference');
+      return { address, resource_type: 'repo' };
+    } };
     w.URL.createObjectURL = () => 'blob:https://chat.fixture.invalid/1';
     w.URL.revokeObjectURL = () => {};
     const image = 'https://chat.fixture.invalid/preview/share/images/view.png';

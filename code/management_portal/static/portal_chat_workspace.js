@@ -2072,7 +2072,7 @@
       const resultCard = target?.closest("[data-subagent-run]");
       const run = liveCard
         ? subagentLiveById.get(liveCard.dataset.subagentLive)
-        : (this.workspace.state?.messages || []).find(item => String(item?.id || "") === resultCard?.dataset.subagentRun)
+        : this.workspace.messages().find(item => String(item?.id || "") === resultCard?.dataset.subagentRun)
           ?.content_parts?.find(part => part?.type === "subagent_run");
       if (!run) return;
       event.preventDefault();
@@ -2219,7 +2219,7 @@
     }
 
     async reeditWithdrawnMessage(key) {
-      const item = this.workspace.state?.messages?.find(message => messageIdentity(message) === key);
+      const item = this.workspace.messages().find(message => messageIdentity(message) === key);
       const target = this.target();
       const revision = this.targetRevision;
       if (!item?.withdrawn || !messageAuthoredByViewer(item) || !target.resident_id
@@ -2252,7 +2252,7 @@
       if (action === "quote") return this.quoteMessage(key);
       if (!["fork-current", "fork-other"].includes(action)) return;
       const source = { ...this.target() };
-      const item = this.workspace.state?.messages?.find(message => messageIdentity(message) === key);
+      const item = this.workspace.messages().find(message => messageIdentity(message) === key);
       if (!item || messageRole(item) !== "human") return;
       const fork = async target => {
         const lineageId = target.lineage_id;

@@ -5,13 +5,12 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const {randomUUID} = require('node:crypto');
 const {JSDOM} = require('jsdom');
-const {homeStatements} = require('./home_modules.cjs');
 const [caseName, payloadFile, _routeFile, resultFile] = process.argv.slice(2);
 const monitor = JSON.parse(fs.readFileSync(payloadFile, 'utf8'));
 const root = path.resolve(__dirname, '../../../management_portal/static');
 const record = {case: caseName, status: 'running', monitor_reads: 0, instructions: [], page_errors: [], unexpected_requests: [], browser_launched: false};
 const plain = value => JSON.parse(JSON.stringify(value));
-const tick = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+const tick = () => new Promise(resolve => setImmediate(resolve));
 
 async function main() {
   const dom = new JSDOM('<section data-home-component="scheduled-triggered"></section>', {url: 'https://monitor.invalid/', runScripts: 'outside-only', pretendToBeVisual: true});
@@ -27,60 +26,59 @@ async function main() {
     await tick();
   };
   const tag = (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), '');
+  let component;
+  async function readMonitor({refresh, fresh}) {
+    record.monitor_reads++;
+    record.last_monitor_forced = refresh;
+    record.last_monitor_fresh = fresh;
+    if (caseName === 'post_mutation_fresh' && record.monitor_reads === 2) {
+      return new Promise(resolve => { releaseOldRead = () => resolve(plain(monitor)); });
+    }
+    if (caseName === 'post_mutation_fresh' && record.monitor_reads === 3) {
+      assert.equal(record.last_monitor_fresh, true, 'the queued control read must bypass the old plan');
+      const refreshed = plain(monitor);
+      refreshed.items[0].sources[0].paused = true;
+      refreshed.items[0].sources[0].runtime = {state: 'paused', paused: true};
+      return refreshed;
+    }
+    if (caseName === 'cold_loading' && record.monitor_reads === 1) return {status: 'loading', loaded: false, items: []};
+    return plain(monitor);
+  }
   Object.assign(w, {
     console, CSS: {escape: String},
     PortalI18n: {t: String, html: tag, text: tag, message: String},
     PortalUIPrimitives: {randomUUID},
     PortalUI: {toast(message, kind) { if (kind === 'error' || kind === 'warning') record.page_errors.push(message); }, errorMessage: (_, error) => String(error)},
     esc: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
-    displayDateTime: String, scheduledTriggeredExpanded: new Set(),
-    scheduledTriggeredStatusData: {}, agentStatusData: {}, scheduledTriggeredLoadInFlight: null,
-    scheduledTriggeredFollowupTimer: 0, scheduledTriggeredFollowupCount: 0,
-    SCHEDULED_TRIGGERED_FOLLOWUP_MS: 5000, SCHEDULED_TRIGGERED_IDLE_REFRESH_MS: 30000, SCHEDULED_TRIGGERED_FOLLOWUP_LIMIT: 120,
+    displayDateTime: String, agentStatusData: {},
     homeController: {isComponentVisible: () => visible},
     currentAgentStatusData: () => w.agentStatusData, currentHomeController: () => w.homeController,
     listen: (target, event, callback, signal) => target.addEventListener(event, callback, {signal}),
-    homeApi: {get: async url => {
-      assert.match(url, /^\/api\/agent-status\/scheduled-triggered(?:\?refresh=1(?:&fresh=1)?)?$/);
-      record.monitor_reads++;
-      record.last_monitor_forced = url.includes('refresh=1');
-      record.last_monitor_fresh = url.includes('fresh=1');
-      if (caseName === 'post_mutation_fresh' && record.monitor_reads === 2) {
-        return new Promise(resolve => { releaseOldRead = () => resolve(plain(monitor)); });
-      }
-      if (caseName === 'post_mutation_fresh' && record.monitor_reads === 3) {
-        assert.equal(record.last_monitor_fresh, true, 'the queued control read must bypass the old plan');
-        const fresh = plain(monitor);
-        fresh.items[0].sources[0].paused = true;
-        fresh.items[0].sources[0].runtime = {state: 'paused', paused: true};
-        return fresh;
-      }
-      if (caseName === 'cold_loading' && record.monitor_reads === 1) return {status: 'loading', loaded: false, items: []};
-      return plain(monitor);
-    }},
+    homeApi: {},
     PortalNav: {openResidentMenu: async options => { record.openedResidentSettings = options.residentId; }},
     PortalAPI: {requestResult: async (url, options) => {
       assert.equal(url, '/api/instructions/execute');
       assert.equal(options.method, 'POST');
+      if (options.body.instruction === 'GetScheduledTriggerOverview') {
+        const result = await readMonitor(options.body.arguments);
+        return {response: {ok: true, status: 200}, payload: {status: 'committed', result}};
+      }
       record.instructions.push(plain(options.body));
       return {response: {ok: true, status: 200}, payload: {status: 'committed', result: {}}};
     }},
     // Other Home panels are outside this contract; retain the monitor's state handoff.
     renderAgentStatus() {
-      w.agentStatusData = {scheduled_triggered: w.scheduledTriggeredStatusData};
-      w.renderScheduledTriggeredStatus(panel);
+      w.agentStatusData = {scheduled_triggered: component.currentScheduledTriggeredStatus()};
+      component.renderScheduledTriggeredStatus(panel);
     },
   });
   w.addEventListener('error', event => record.page_errors.push(event.error?.stack || event.message));
   w.eval(fs.readFileSync(path.join(root, 'portal_instruction_client.js'), 'utf8'));
-  const wanted = new Set(['scheduledTriggeredAllows', 'scheduledTriggeredScheduleText', 'scheduledTriggeredNextAt', 'scheduledTriggeredWaitingForPlan', 'scheduledTriggeredItemId', 'scheduledTriggeredScriptStatus', 'scheduledTriggeredSourceState', 'scheduledTriggeredSourceHtml', 'scheduledTriggeredTaskHtml', 'scheduledTriggeredLineageHtml', 'renderScheduledTriggeredStatus', 'controlScheduledTriggered', 'scheduledTriggeredWorkInFlight', 'scheduleScheduledTriggeredFollowup', 'loadScheduledTriggeredStatus', 'connectScheduledTriggered']);
-  const declared = node => node.type === 'FunctionDeclaration' ? [node.id] : node.type === 'VariableDeclaration' ? node.declarations.map(item => item.id) : [];
-  const selected = homeStatements().filter(({node}) => declared(node).some(id => wanted.has(id.name)));
-  // One evaluation retains the production lexical binding for the allows predicate.
-  w.eval(selected.map(({source}) => source).join('\n'));
+  w.eval(fs.readFileSync(path.join(root, 'home_scheduled_triggered.js'), 'utf8'));
+  component = w.PortalHomeScheduledTriggered.createScheduledTriggered(w);
   const controller = new w.AbortController();
   try {
-    w.connectScheduledTriggered({root: panel, context: {currentUserReady: Promise.resolve()}, signal: controller.signal});
+    component.connectScheduledTriggered({root: panel, context: {currentUserReady: Promise.resolve()}, signal: controller.signal});
     await tick();
     if (caseName === 'cold_loading') {
       assert.match(panel.textContent, /正在读取定时与自动触发/);
@@ -98,7 +96,7 @@ async function main() {
       button.click(); await tick();
     };
     if (caseName === 'post_mutation_fresh') {
-      const oldRead = w.loadScheduledTriggeredStatus();
+      const oldRead = component.loadScheduledTriggeredStatus();
       await tick();
       toggle();
       await act('[data-scheduled-triggered-action="pause_schedule"]');

@@ -5,13 +5,15 @@
 from pathlib import Path
 import json
 import subprocess
+import sys
+import os
 
 
 def test_lineage_workbench_chatrooms():
     """聊天室精确消息链接与站内导航、引用提及、列表置顶和活动排序。"""
     source = Path(__file__).resolve().parents[1] / "javascript/lineage_workbench_chatrooms.cjs"
     result = subprocess.run(
-        ["node", "--experimental-vm-modules", "--test", str(source)], capture_output=True, text=True, timeout=60,
+        ["node", "--experimental-vm-modules", "--test", str(source)], env={**os.environ, "TFI_TEST_PYTHON": sys.executable}, capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 

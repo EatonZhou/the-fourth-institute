@@ -51,7 +51,7 @@ async function destination(routeScript, canonicalUrl, source = fs.readFileSync(s
       escapeHtml: () => { throw new Error('Unexpected presentation dependency'); },
       registerEnhancer: () => {},
     },
-    PortalAPI: { get: url => { requests.push(url); return reference; } },
+    PortalInstructionClient: { execute: (name, {address}) => { requests.push({name, address}); return reference; } },
     PortalUI: { toast: (...args) => notices.push(args) },
     PortalI18n: {
       t: value => value,
@@ -79,7 +79,7 @@ async function destination(routeScript, canonicalUrl, source = fs.readFileSync(s
   assert.equal(event.prevented, true);
   assert.equal(event.stopped, true);
   assert.equal(link.getAttribute('aria-busy'), 'true');
-  assert.deepEqual(requests, [`/api/resources/reference?address=${MEMBER}`]);
+  assert.deepEqual(requests, [{name: 'GetResourceReference', address: MEMBER}]);
   assert.deepEqual(navigations, [], 'navigation waits for the resolved canonical reference');
   resolveReference({ resource_id: MEMBER, resource_type: 'resident', title: 'Actual worker', url: canonicalUrl });
   await pending;

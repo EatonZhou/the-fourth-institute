@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 module.exports = async ({ page, errors }) => {
   const own = 'resident_aaaaaaaaaaaa', other = 'resident_bbbbbbbbbbbb';
   const prepare = async () => page.evaluate(({ own, other }) => {
-    PortalAPI = { get: async href => {
-      const id = new URL(href, location.href).searchParams.get('address');
+    window.PortalInstructionClient = { execute: async (instruction, {address: id}) => {
+      if (instruction !== 'GetResourceReference') throw new Error(instruction);
       return { id, type: 'resident', title: id === own ? '当前 Resident' : '其他 Resident', url: `/lineage?resident=${id}` };
     } };
     PortalUserAvatar = { messageAvatarHtml: id => `<span class="messageAuthorAvatar" data-message-avatar-principal="${id}">头像</span>`, bind() {} };

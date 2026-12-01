@@ -2,10 +2,9 @@
 // not PDF parsing, a model request, or a user's annotations.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const path = require('node:path');
 const http = require('node:http');
 const {chromium} = require("../../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
-const root = path.resolve(__dirname, "../../../../management_portal");
+const { staticPath, isStaticPath } = require('../../../support/frontend_fixture_paths.cjs');
 const html = `<!doctype html><link rel="stylesheet" href="/static/paper.css">
 <style>#host{position:absolute;left:40px;top:80px;width:700px;height:450px}</style>
 <div id="host"></div><script>window.PortalI18n={t:s=>s};</script>
@@ -23,8 +22,8 @@ const server = http.createServer((req, res) => {
     // The transport never receives a native ready event. No read/write API runs.
     res.setHeader('Content-Type', 'text/html'); return res.end('<!doctype html><p>Document I/O isolated</p>');
   }
-  const file = path.resolve(root, '.' + pathname);
-  if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {res.statusCode=404;return res.end();}
+  const file = staticPath(pathname);
+  if (!isStaticPath(file) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {res.statusCode=404;return res.end();}
   res.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : 'text/javascript');res.end(fs.readFileSync(file));
 });
 (async () => {

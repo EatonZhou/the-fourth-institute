@@ -5,16 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const engines = require("../../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const root = path.resolve(__dirname, "../../../../management_portal");
-const baseline = new Map();
-if(process.env.PAPER_STARTUP_BASELINE) {
-  for(const name of ['paper.js','paper_library.js','paper_reader.js']) baseline.set('/static/'+name,
-    require('node:child_process').execFileSync('git',['show',`${process.env.PAPER_STARTUP_BASELINE}:code/management_portal/static/${name}`],{cwd:root}));
-}
-const groups = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/script_groups.json")));
-const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/features/paper/templates/paper.html"), 'utf8')
-  .replace(/<script data-portal-script-group="([^"]+)"><\/script>/g,
-    (_, key) => groups[key].map(src => `<script src="${src}"></script>`).join(''))
-  .replace('<head>', '<head><script>window.PortalSite={apply(){}};window.__PORTAL_IDENTITY_BOOTSTRAP__={username:"fixture",authenticated:true,principal_id:"fixture"};</script>');
+const html = fs.readFileSync(process.env.PAPER_TEST_DOCUMENT, 'utf8');
+const { paperOperations } = require('./paper_operation_fixture.cjs');
 const paper = {id:'paper_0123456789ab', title:'Independent Reader', has_pdf:true, pdf_url:'/fixture.pdf', tags:[], authors:[]};
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://fixture');
@@ -26,7 +18,6 @@ const server = http.createServer((req, res) => {
     if(url.pathname==='/static/portal_resource_routes.js') {
       res.setHeader('Content-Type','text/javascript');return res.end(fs.readFileSync(process.env.PORTAL_TEST_RESOURCE_ROUTES));
     }
-    if(baseline.has(url.pathname)) {res.setHeader('Content-Type','text/javascript');return res.end(baseline.get(url.pathname));}
     const file = fixtureStaticPath('.' + url.pathname);
     if (file.startsWith(root + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
       res.setHeader('Content-Type', file.endsWith('.css') ? 'text/css' : /\.m?js$/.test(file) ? 'text/javascript' : 'application/octet-stream');
@@ -53,17 +44,19 @@ const server = http.createServer((req, res) => {
       const requests=[];page.on('request',request=>{if(!request.url().includes('/static/'))requests.push(new URL(request.url()).pathname+new URL(request.url()).search);});
       let releaseCatalog, releaseAnalysis, catalogRequested=false, analysisRequested=false;
       const catalogGate=new Promise(resolve=>releaseCatalog=resolve), analysisGate=new Promise(resolve=>releaseAnalysis=resolve);
-      await page.route('**/paper/api/library/sync',async route=>{
-        catalogRequested=true;await catalogGate;
-        await route.fulfill({status:catalogFails?503:200,contentType:'application/json',body:JSON.stringify(catalogFails
-          ? {error:'Catalog temporarily unavailable'}
-          : {upserts:[paper],removed:[],favorite_ids:[],cursor:{page:1},reset:true,more:false})});
-      });
-      await page.route('**/paper/api/papers/detail?*',async route=>{
-        const url=new URL(route.request().url());
-        if(url.searchParams.get('sections')==='base')return route.continue();
-        analysisRequested=true;await analysisGate;
-        await route.fulfill({contentType:'application/json',body:JSON.stringify({paper,analysis:{body:'Analysis arrived'},summary:{content:''},loaded_sections:['analysis','summary']})});
+      await paperOperations(page, {
+        async SyncPaperLibrary() {
+          catalogRequested=true;
+          await catalogGate;
+          return catalogFails ? {error:'Catalog temporarily unavailable'}
+            : {upserts:[paper],removed:[],favorite_ids:[],cursor:{page:1},reset:true,more:false};
+        },
+        async GetPaperDetail({sections}) {
+          if (sections === 'base') return {paper,loaded_sections:['base']};
+          analysisRequested=true;
+          await analysisGate;
+          return {paper,analysis:{body:'Analysis arrived'},summary:{content:''},loaded_sections:['analysis','summary']};
+        },
       });
       try {
         await page.goto(`http://127.0.0.1:${server.address().port}/paper?paper=${paper.id}`,{waitUntil:'domcontentloaded'});
@@ -94,16 +87,13 @@ const server = http.createServer((req, res) => {
       const searches = Array.from({length:80}, (_, i) => ({
         search_id: "search_" + i, query:"Saved query " + i, status:"done", result_count:1,
       }));
-      await searchPage.route("**/paper/api/semantic-searches", route => route.fulfill({json:{searches}}));
-      await searchPage.route("**/paper/api/library/sync", route => route.fulfill({json:{
-        cursor:{page:1}, reset:true, more:false, upserts:[], removed:[], favorite_ids:[],
-      }}));
-      await searchPage.route("**/paper/api/library?*", route => route.fulfill({json:{
-        papers:[], folders:[], filters:{}, favorite_ids:[], summary:{
-          semantic_search: new URL(route.request().url()).searchParams.has("semantic") ? searches[0] : null,
-        },
-      }}));
-      await searchPage.goto(`http://127.0.0.1:${server.address().port}/paper`);
+      await paperOperations(searchPage, {
+        ListPaperSemanticSearches: () => ({searches}),
+        SyncPaperLibrary: () => ({cursor:{page:1}, reset:true, more:false, upserts:[], removed:[], favorite_ids:[]}),
+        ListPaperLibrary: ({semantic}) => ({papers:[], folders:[], filters:{}, favorite_ids:[],
+          summary:{semantic_search:semantic ? searches[0] : null}}),
+      });
+      await searchPage.goto(`http://127.0.0.1:${server.address().port}/paper?scope=library`);
       await searchPage.locator('[data-semantic-select="search_79"]').waitFor({state:"attached"});
       const work = await searchPage.evaluate(async () => {
         const panel = document.getElementById("semanticSearchList");
@@ -160,17 +150,19 @@ const server = http.createServer((req, res) => {
     let actor = "alice", revision = 1, gate = Promise.resolve(), unlock = () => {};
     const cursors = [];
     await page.route("**/api/me", r => r.fulfill({json:{username:actor, principal:{id:actor}}}));
-    await page.route("**/paper/api/library?*", () => { throw new Error("unexpected full catalog request"); });
-    await page.route("**/paper/api/library/sync", async route => {
-      const request = route.request().postDataJSON();
+    const handlers = {
+      ListPaperLibrary() { throw new Error("unexpected full catalog request"); },
+      async SyncPaperLibrary(request) {
       assert.equal(request.principal, actor);
       cursors.push(request.cursor);
       await gate;
       const row = {...paper, title: actor + "-" + revision, has_pdf: false, review_count: 1};
       const reset = !request.cursor;
-      await route.fulfill({json:{cursor:{revision}, reset, more:false, removed:[],
-        upserts:request.cursor?.revision === revision ? [] : [row], ...(reset ? {favorite_ids:[]} : {})}});
-    });
+      return {cursor:{revision}, reset, more:false, removed:[],
+        upserts:request.cursor?.revision === revision ? [] : [row], ...(reset ? {favorite_ids:[]} : {})};
+      },
+    };
+    await paperOperations(page, handlers);
     await page.addInitScript(() => {
       window.catalogRowWrites = 0;
       const put = IDBObjectStore.prototype.put;
@@ -180,7 +172,7 @@ const server = http.createServer((req, res) => {
       };
     });
     try {
-      await page.goto(`http://127.0.0.1:${server.address().port}/paper`);
+      await page.goto(`http://127.0.0.1:${server.address().port}/paper?scope=library`);
       await page.getByText("alice-1", {exact:true}).first().waitFor();
       revision++;
       gate = new Promise(resolve => {unlock = resolve;});
@@ -198,18 +190,16 @@ const server = http.createServer((req, res) => {
       // Search against a warm catalog while the authoritative full-text search is pending.
       const many = Array.from({length:4877}, (_, i) => ({...paper, id:"paper_"+i.toString(16).padStart(12,"0"),
         tags:["tag-"+i%2353], title:i===0?"CLIP fixture":"Fixture "+i, venue:"Venue "+i%24, year:2020+i%5, has_pdf:false}));
-      await page.unroute("**/paper/api/library/sync");
-      await page.route("**/paper/api/library/sync", r => r.fulfill({json:{
-        cursor:{revision:3},reset:true,more:false,upserts:many,removed:[],favorite_ids:[]}}));
-      await page.unroute("**/paper/api/library?*");
+      handlers.SyncPaperLibrary = () => ({
+        cursor:{revision:3},reset:true,more:false,upserts:many,removed:[],favorite_ids:[]});
       let releaseQuery;
       let pending = new Promise(resolve => {releaseQuery = resolve;});
-      await page.route("**/paper/api/library?*", async r => {
-        if (!new URL(r.request().url()).searchParams.has("q")) throw Error("unexpected full catalog read");
+      handlers.ListPaperLibrary = async ({q}) => {
+        if (!q) throw Error("unexpected full catalog read");
         await pending;
-        await r.fulfill({json:{papers:[{...many[0],title:"authoritative match"}],folders:[],filters:{},
-          favorite_ids:[],summary:{visible_count:1,paper_count:4877}}}).catch(()=>{});
-      });
+        return {papers:[{...many[0],title:"authoritative match"}],folders:[],filters:{},
+          favorite_ids:[],summary:{visible_count:1,paper_count:4877}};
+      };
       try {
         await page.reload();
         await page.waitForFunction(()=>document.querySelector('#libraryMeta').textContent.includes("4877"));
@@ -236,14 +226,19 @@ const server = http.createServer((req, res) => {
         const box = await candidate.boundingBox();
         await page.mouse.move(box.x + 20, box.y + 20);
         await page.mouse.down();
-        const formal = page.waitForResponse(r => new URL(r.url()).searchParams.get("q") === "clip");
+        const formal = page.waitForResponse(response => {
+          if (new URL(response.url()).pathname !== "/api/tools/execute") return false;
+          const call = response.request().postDataJSON();
+          return call.operation === "ListPaperLibrary" && call.arguments.input.q === "clip";
+        });
         releaseQuery();
         await formal;
         await page.waitForTimeout(150);
         assert(await candidate.isVisible(), "preserve the pressed candidate until pointer release");
-        const detail = page.waitForRequest(r => new URL(r.url()).pathname === "/paper/api/papers/detail");
+        const detail = page.waitForRequest(request => new URL(request.url()).pathname === "/api/tools/execute"
+          && request.postDataJSON().operation === "GetPaperDetail");
         await page.mouse.up();
-        assert.equal(new URL((await detail).url()).searchParams.get("id"), many[0].id);
+        assert.equal((await detail).postDataJSON().arguments.input.id, many[0].id);
         console.log("PASS 4877 cached papers: responsive keyword preview, authoritative results and local clear");
       } finally {releaseQuery();}
     } finally {unlock();await page.close();}

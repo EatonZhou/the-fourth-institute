@@ -51,7 +51,7 @@ def test_chat_switch_resume():
 
 def test_chat_shortcut_resume():
     result = subprocess.run(
-        ['node', '--test', str(Path(__file__).resolve().parents[1] / "javascript/lineage_shortcut_resume.cjs")],
+        ['node', '--experimental-vm-modules', '--test', str(Path(__file__).resolve().parents[1] / "javascript/lineage_shortcut_resume.cjs")],
         env={**os.environ, 'TFI_TEST_PYTHON': sys.executable},
         capture_output=True, text=True, timeout=40,
     )

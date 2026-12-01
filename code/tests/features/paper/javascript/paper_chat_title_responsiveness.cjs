@@ -5,11 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, "../../../../management_portal");
 const {chromium} = require(path.resolve(__dirname, "../../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const groups = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/script_groups.json")));
-const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/features/paper/templates/paper.html"), 'utf8')
-  .replace(/<script data-portal-script-group="([^"]+)"><\/script>/g,
-    (_, key) => groups[key].map(src => `<script src="${src}"></script>`).join(''))
-  .replace('<head>', '<head><script>window.PortalSite={apply(){}};window.__PORTAL_IDENTITY_BOOTSTRAP__={username:"fixture",principal:{kind:"user",id:"fixture"},access:{allows:{}}};</script>');
+const { paperOperations } = require('./paper_operation_fixture.cjs');
+const html = fs.readFileSync(process.env.PAPER_TEST_DOCUMENT, 'utf8');
 const paper = {id:'paper_000000000001', title:'Fixture paper', year:'2026', venue:'Fixture', session:'General', authors:[], tags:[], has_pdf:false};
 
 (async () => {
@@ -49,19 +46,23 @@ const paper = {id:'paper_000000000001', title:'Fixture paper', year:'2026', venu
           return send({status:'committed',result});
         }
         if (url.pathname.includes('/events')) return route.fulfill({contentType:'text/event-stream',body:': fixture\n\n'});
-        if (url.pathname === '/paper/api/library') return send({papers:[paper],favorite_ids:[],filters:{years:['2026'],venues:['Fixture'],tags:[],projects:[]},summary:{paper_count:1,visible_count:1,analysis_count:0,review_count:0},folders:[]});
-        if (url.pathname === '/paper/api/research/chats') return send({principal:'fixture',slots:[slot],legacy:[],selected:slot});
-        if (url.pathname === '/chat-workspace/api/prepare') return send({...projection,lineage_id:resident.lineage_id});
         if (url.pathname.endsWith('/residents/projection')) return send(projection);
-        if (url.pathname === '/chat-workspace/api/session') return send({binding_state:'unbound',chat_workspace:{schema:'portal.chat_workspace.v3',composer:{can_send:false,can_edit:true},messages:[]}});
         if (url.pathname.endsWith('/me')) return send({username:'fixture',principal:{kind:'user',id:'fixture'},user:{username:'fixture'},authenticated:true});
         if (url.pathname.endsWith('/semantic-searches')) return send({searches:[]});
         if (url.pathname.endsWith('/collector-jobs')) return send({jobs:[]});
         if (url.pathname.includes('navigation')) return send({modules:[]});
         return send({});
       });
+      await paperOperations(page, {
+        SyncPaperLibrary: () => ({upserts:[paper], removed:[], cursor:{revision:1}, reset:true, more:false, favorite_ids:[]}),
+        ListPaperLibrary: () => ({papers:[paper],favorite_ids:[],filters:{},summary:{paper_count:1,visible_count:1},folders:[]}),
+        ListPaperResearchChats: () => ({principal:'fixture',slots:[slot],legacy:[],selected:slot}),
+        PreparePaperChatWorkspace: () => ({...projection,lineage_id:resident.lineage_id}),
+        GetPaperChatWorkspace: () => ({...projection,lineage_id:resident.lineage_id}),
+      });
       try {
         await page.goto('http://portal.fixture/paper', {waitUntil:'domcontentloaded'});
+        await page.locator('[data-scope="repository"]').click();
         await page.waitForSelector('.paperRow');
         await page.waitForFunction(expected => document.querySelector('#paperResearchChatTitle')?.textContent === expected, displayed);
         const before=await page.evaluate(()=>window.__heartbeat);

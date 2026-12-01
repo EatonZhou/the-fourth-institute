@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
+const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const dom = new JSDOM('<section id="fixture"></section><section id="other"></section>', {
@@ -26,9 +27,9 @@ w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 w.matchMedia = query => Object.assign(new w.EventTarget(), { media: query, matches: false });
 w.PortalIdentity = { username: () => 'sample_admin' };
 w.eval(input.routeScript);
-for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
+for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_i18n.js', 'portal_ui_primitives.js', 'portal_ui.js',
   'portal_overlay.js', 'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js',
-  'portal_command_registry.js', 'portal_workbench_context.js', 'portal_workbench.js', 'resident_protocol.js', ...chatWorkspaceScripts()]) {
+  'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts()]) {
   w.eval(fs.readFileSync(fixtureStaticPath(name), 'utf8'));
 }
 const settle = async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise(resolve => setTimeout(resolve, 0)); };

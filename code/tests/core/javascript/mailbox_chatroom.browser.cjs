@@ -29,11 +29,12 @@ window.PortalResponsive={isMobile:()=>innerWidth<=640};
 window.PortalEvents={isConnected:()=>false,connect(){}};
 window.PortalResidentDiscoveryService={createClient:()=>({resolveNavigationTarget:async()=>({})})};
 window.PortalNav={personalAssistantTarget:async()=>null,loadChatWorkspace:async()=>{if(window.blockAssets)await new Promise(r=>window.releaseAssets=r);}};
-window.PortalAPI={get:async()=>({entries:structuredClone(items),ready:true,content_signature:JSON.stringify(items),unread_count:30})};
+
 window.messages=Array.from({length:25},(_,i)=>({message_id:'msg_'+i,ordinal:i+1,author_id:i%2?'alice':'bob',role:'user',created_at:'2026-11-12T06:00:00Z',content_parts:[{type:'text',text:i%2?'好的，在这里接着讨论。':'这是合成群聊消息 '+(i+1)}]}));
 window.fixtureRoom=()=>({chatroom_id:roomId,title:'产品讨论',members:['alice','bob'],permissions:{can_post:true},unread_mentions:[],unread_count:25,read_revision:1});
 window.PortalInstructionClient={execute:async(name,args)=>{
  calls.push({name,args});
+ if(name==='GetConversationIndexPage')return {entries:structuredClone(items),ready:true,content_signature:JSON.stringify(items),unread_count:30};
  if(name==='SearchResources')return {items:[]};
  if(name==='ListChatroomInputHistory')return {messages:[]};
  if(name==='GetChatroom'){if(denied)throw Error('没有访问这个聊天室的权限');return {chatroom:fixtureRoom()};}
@@ -49,7 +50,7 @@ const server = http.createServer((req,res)=>{
  let name=url.pathname.replace(/^\/static\//,'').replace(/^\//,'');
  let body,type='text/javascript';
  if(!name){type='text/html';body=`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${styles.map(n=>`<link rel="stylesheet" href="/static/${n}">`).join('')}<style>:root{--text:#172030;--muted:#64748b;--panel:#fff;--border:#cbd5e1;--bg:#f5f7f9;--accent:#0b7972}*{box-sizing:border-box}body{margin:0;background:var(--bg);font:15px sans-serif}.portalSiteHeader{height:56px;padding:18px;border-bottom:1px solid var(--border)}main{padding:40px}</style><header class="portalSiteHeader">TFI Portal</header><main><h1>工作台</h1><p>群聊可直接在 Mailbox 中打开。</p></main><script>window.__PORTAL_FRONTEND__={modules:{chatroom:"/static/portal_chatroom_view.js"}};
-${routeScript}\n${fixture}</script>${modules.map(n=>`<script src="/static/${n}"></script>`).join('')}</html>`;}
+${routeScript}\n${fixture}</script>${modules.map(n=>`<script src="/static/${n}"></script>`).join('')}<script>PortalAgentInbox.mount()</script></html>`;}
  else if(name==='portal_chatroom_view.js'){body=fs.readFileSync(path.join(repo,'management_portal/features/chatroom/static',name));}
  else if([...modules,...styles,'portal_feature_modules.js'].includes(name)){body=fs.readFileSync(fixtureStaticPath(name));if(name.endsWith('.css'))type='text/css';}
  res.writeHead(body===undefined?404:200,{'Content-Type':type+'; charset=utf-8'});res.end(body||'not found');

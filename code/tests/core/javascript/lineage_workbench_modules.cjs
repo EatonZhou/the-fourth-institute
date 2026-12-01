@@ -12,7 +12,10 @@ const { createModulePart } = require('./module_parts.cjs');
 const PORTAL = path.resolve(__dirname, '../../../management_portal');
 const STATIC = path.join(PORTAL, 'static');
 const read = file => fs.readFileSync(fixtureStaticPath(file), 'utf8');
-const registered = text => [...text.matchAll(/window\.([A-Za-z]+) \?\?= \(\(\) =>/g)].map(match => match[1]);
+function moduleName(file) {
+  const native = fixtureStaticPath(file.replace(/\.js$/, '.mjs'));
+  return fs.existsSync(native) && fs.readFileSync(native, 'utf8').match(/^\/\/ @classic (\w+)$/m)?.[1];
+}
 const nativeFiles = JSON.parse(fs.readFileSync(path.join(PORTAL, 'script_groups.json'), 'utf8'))['lineage-workbench']
   .map(source => path.basename(source));
 
@@ -41,7 +44,7 @@ function workbenchSources() {
 // Run a module script, after the part scripts it creates its parts from, with
 // `window` as their global object and return what the module script registers.
 function loadWorkbenchModule(file, window = {}) {
-  const [name] = registered(read(file));
+  const name = moduleName(file);
   const context = vm.createContext({ window });
   for (const script of [...modulePartFiles(file), file]) vm.runInContext(read(script), context, { filename: script });
   return window[name];
@@ -82,22 +85,29 @@ function startWorkbenchPage({ answers = {}, instructions = {}, url = 'https://po
   const python = code => execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', code],
     { cwd: path.dirname(PORTAL), encoding: 'utf8' });
   // lineage.html as the server sends it, with its script groups expanded.
-  let html = python('import sys; from management_portal import script_groups; '
+  let html = python('import sys; from management_portal.web import script_groups; '
     + 'sys.stdout.write(script_groups.expand_document(open("management_portal/web/templates/lineage.html", encoding="utf-8").read()))');
   // JSDOM has no HTML module-script execution. Legacy DOM-only suites
   // exercise the classic files generated from the same entry closure.
-  const classicGroups = JSON.parse(fs.readFileSync(path.join(PORTAL, 'script_groups.json'), 'utf8'));
-  for (const [group, entry] of Object.entries({
-    'portal-foundation': 'portal_foundation',
-    'portal-shell': 'portal_shell',
-    'portal-workbench': 'portal_workbench',
-    'portal-workspace-surface': 'portal_workspace_surface',
-    'chat-workspace': 'portal_chat_workspace',
-    'lineage-workbench': 'lineage_workbench',
-  })) {
-    html = html.replace(`<script type="module" src="/static/${entry}.mjs"></script>`,
-      classicGroups[group].map(source => `<script src="${source}"></script>`).join(''));
+  const loaded = new Set();
+  const scripts = [];
+  function visit(file) {
+    if (loaded.has(file)) return;
+    loaded.add(file);
+    if (file.endsWith('.mjs')) {
+      const source = read(file);
+      const { babelParse } = require('./babel_parse.cjs');
+      for (const node of babelParse(source, file).program.body) {
+        if (node.type === 'ImportDeclaration') visit(path.posix.join(path.posix.dirname(file), node.source.value));
+      }
+      if (!/^\/\/ @classic\b/m.test(source)) return;
+      file = file.replace(/\.mjs$/, '.js');
+      if (loaded.has(file)) return;
+      loaded.add(file);
+    }
+    scripts.push(file);
   }
+  for (const [, file] of html.matchAll(/<script\b[^>]*\bsrc="\/static\/([^"]+)"/g)) visit(file);
   const errors = [], requests = [];
   const log = new VirtualConsole();
   log.on('jsdomError', error => errors.push(String(error?.message || error)));
@@ -149,45 +159,51 @@ function startWorkbenchPage({ answers = {}, instructions = {}, url = 'https://po
   const chatroomUrl = '/static/portal_chatroom_view.js';
   w.__PORTAL_FRONTEND__ = {modules: {chatroom: chatroomUrl}};
   const modules = new Map();
-  async function importModule(specifier) {
-    if (!modules.has(specifier)) modules.set(specifier, (async () => {
-      const module = specifier === chatroomUrl && chatroomModule
-        ? new vm.SyntheticModule(['mount'], function () { this.setExport('mount', chatroomModule.mount); }, {context})
-        : new vm.SourceTextModule(
-          specifier === chatroomUrl
-            ? fs.readFileSync(path.join(PORTAL, 'features/chatroom/static/portal_chatroom_view.js'), 'utf8')
-            : read(specifier.replace(/^\/static\//, '')),
-          {context, identifier: specifier, importModuleDynamically: importModule});
-      await module.link(importModule);
+  function moduleFor(specifier, parent) {
+    const url = new URL(specifier, parent?.identifier || w.location.href);
+    const file = url.pathname;
+    if (modules.has(file)) return modules.get(file);
+    const module = file === chatroomUrl && chatroomModule
+      ? new vm.SyntheticModule(['mount'], function () { this.setExport('mount', chatroomModule.mount); }, {context})
+      : new vm.SourceTextModule(file === '/static/portal_resource_routes.js' ? routes : read(file), {context, identifier: url.href, importModuleDynamically: importModule});
+    modules.set(file, module);
+    return module;
+  }
+  const loads = new Map();
+  async function importModule(specifier, parent) {
+    const module = moduleFor(specifier, parent);
+    if (!loads.has(module)) loads.set(module, (async () => {
+      if (module.status === 'unlinked') await module.link(moduleFor);
       await module.evaluate();
       return module;
     })());
-    return modules.get(specifier);
+    return loads.get(module);
   }
   const partFiles = new Set(workbenchModuleFiles());
   const parts = {};
-  for (const [, file] of html.matchAll(/<script\b[^>]*\bsrc="\/static\/([^"]+)"/g)) {
+  for (const file of scripts) {
     if (file.startsWith('vendor/')) continue;
     try {
       vm.runInContext(file === 'portal_resource_routes.js' ? routes : read(file), context,
         {filename: file, importModuleDynamically: importModule});
     }
-    catch (error) { errors.push(`${file}: ${error?.stack || error}`); }
+    catch (error) { throw new Error(`Loading ${file}`, { cause: error }); }
     if (!partFiles.has(file)) continue;
-    for (const name of registered(read(file))) {
-      const module = w[name];
-      const factory = Object.keys(module).find(key => key.startsWith('create') && typeof module[key] === 'function');
-      w[name] = Object.freeze({ ...module, [factory]: dependencies => {
-        const exports = module[factory](dependencies);
-        parts[name] = { dependencies, exports };
-        return exports;
-      } });
-    }
+    const name = moduleName(file);
+    if (!name) continue;
+    const module = w[name];
+    const factory = Object.keys(module).find(key => key.startsWith('create') && typeof module[key] === 'function');
+    if (!factory) continue;
+    w[name] = Object.freeze({ ...module, [factory]: dependencies => {
+      const exports = module[factory](dependencies);
+      parts[name] = { dependencies, exports };
+      return exports;
+    } });
   }
   async function until(predicate, timeout = 8000) {
     const end = Date.now() + timeout;
     while (!predicate()) {
-      if (Date.now() > end) throw new Error(`The page did not reach the expected state; errors: ${errors.join('\n')}`);
+      if (Date.now() > end) throw new Error(`The page did not reach the expected state; requests: ${requests.slice(-12).map(r=>r.body?.instruction || r.path)}; errors: ${errors.join('\n')}`);
       await new Promise(resolve => setTimeout(resolve, 20));
     }
   }

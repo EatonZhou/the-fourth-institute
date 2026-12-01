@@ -21,7 +21,6 @@ test('Chatroom list and message links reopen a live Chat after closing the activ
   const page = startWorkbenchPage({
     answers: {
       '/api/me': { username: 'fixture' }, '/api/users': [],
-      '/api/agent-workbench/residents': { ready: true, residents: [], lineages: [], principal_hierarchy: { projects: [], user_residents: [] } },
     },
     instructions: {
       ListChatrooms: () => ({ chatrooms: ROOMS }),
@@ -72,7 +71,6 @@ test('Chatroom cold links and in-page Mailbox navigation preserve the exact mess
     answers: {
       '/api/me': { username: 'fixture' },
       '/api/users': [],
-      '/api/agent-workbench/residents': { ready: true, residents: [], lineages: [], principal_hierarchy: { projects: [], user_residents: [] } },
     },
     instructions: { ListChatrooms: () => ({ chatrooms: ROOMS }) },
   });
@@ -182,17 +180,16 @@ test('Chatrooms list pinned rooms first and pin from the card menu', async t => 
   const page = startWorkbenchPage({
     answers: {
       '/api/me': { username: 'fixture' },
-      '/api/agent-workbench/residents': { ready: true, residents: [], lineages: [], principal_hierarchy: { projects: [], user_residents: [] } },
-      '/api/ui-state/associations': at => ({ items: at.searchParams.get('namespace') !== NAMESPACE ? []
+    },
+    instructions: {
+      ListUIAssociations: ({ namespace }) => ({ items: namespace !== NAMESPACE ? []
         : [...pins].map(([key, pinnedAt]) => ({ key, value: { chatroom_id: key, pinned_at: pinnedAt } })) }),
-      '/api/ui-state/associations/put': (_at, body) => {
+      PutUIAssociation: body => {
         assert.equal(body.namespace, NAMESPACE);
         assert.equal(body.value.chatroom_id, body.key);
         pins.set(body.key, body.value.pinned_at);
         return { ok: true };
       },
-    },
-    instructions: {
       ListChatrooms: () => ({ chatrooms: ROOMS }),
       ListUsers: () => ({ users: [{ username: 'alice', display_name: 'Alice' }] }),
     },

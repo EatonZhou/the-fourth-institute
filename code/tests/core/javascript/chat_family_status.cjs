@@ -79,7 +79,6 @@ const snapshots = {
 const calls = [];
 const runtimes = new Map();
 let quotaFailure = null;
-w.PortalAPI = { get: async url => { calls.push(['get', url]); if (quotaFailure) throw quotaFailure; return { accounts }; } };
 let family = { title: 'Build Family', lineage_id: 'lineage_sample', nodes };
 w.PortalResidentService = {
   projection: async ({ residentId }) => { calls.push(['projection', residentId]); return { family_facade: family }; },
@@ -127,6 +126,10 @@ let chatPreference = {muted_member_ids: [], solo_member_id: ''};
 w.PortalInstructionClient = {
   execute: async (instruction, args) => {
     calls.push([instruction, { ...args }]);
+    if (instruction === 'GetAgentStatusSummary') {
+      if (quotaFailure) throw quotaFailure;
+      return { accounts };
+    }
     if (instruction === 'GetFamilyChatPreferences') return {...chatPreference};
     if (instruction === 'UpdateFamilyChatPreferences') {
       if (args.control === 'mute') chatPreference.muted_member_ids = args.enabled ? [args.member_id] : [];
@@ -159,7 +162,7 @@ async function membersQuotaAndSummary() {
     assert.equal(root().getAttribute('role'), 'dialog', 'opened from the Chat it is a popover');
     await settle();
     assert.equal(root().getAttribute('aria-label'), 'Build Family · 成员状态');
-    assert.deepEqual(calls.filter(call => call[0] === 'get'), [['get', '/api/agent-status']], 'the quota comes from the Home summary');
+    assert.deepEqual(calls.filter(call => call[0] === 'GetAgentStatusSummary'), [['GetAgentStatusSummary', {}]], 'the quota comes from the Home summary');
     assert.deepEqual(calls.filter(call => call[0] === 'acquire').map(call => call[2]), nodes.map(() => 'family_member'));
     assert.deepEqual(calls.filter(call => call[0] === 'GetMessage'), [['GetMessage', { resident_id: 'res_queue', message_id: 'msg_far' }]],
       'an active message missing from the snapshot is read');
@@ -459,7 +462,7 @@ async function quotaPollingLifecycle() {
   Object.defineProperty(w.document, 'hidden', {configurable: true, get: () => hidden});
   w.setInterval = (fn, delay) => delay === 15000 ? (pulses.set(--sequence, fn), sequence) : nativeInterval.call(w, fn, delay);
   w.clearInterval = id => { if (!pulses.delete(id)) nativeClear.call(w, id); };
-  const reads = () => calls.filter(call => call[0] === 'get' && call[1] === '/api/agent-status').length;
+  const reads = () => calls.filter(call => call[0] === 'GetAgentStatusSummary').length;
   const pulse = async () => { for (const fn of pulses.values()) fn(); await settle(); };
   const visibility = async value => { hidden = !value; w.document.dispatchEvent(new w.Event('visibilitychange')); await settle(); };
   const container = w.document.createElement('section'); w.document.body.append(container);

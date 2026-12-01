@@ -23,6 +23,10 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
       };
       window.PortalInstructionClient={execute:(name,args)=>execute(name,args)};
       await PortalHatgLoader.load();
+      const { PortalHatgPanelBindings } = await import('/static/hatg_panel_bindings.js');
+      const { LineageTemplates } = await import('/static/lineage_templates.js');
+      window.LineageTemplateWorkshop = (await import('/static/template_workshop_entry.js')).LineageTemplateWorkshop;
+      window.PortalTemplateStore = (await import('/static/template_store.mjs')).default;
       await PortalUIPrimitives.loadAsset('/static/template_workshop.css');
       await PortalUIPrimitives.loadAsset('/static/lineage_templates.css');
       window.recipe=(await execute('CreateTemplate',{template:{kind:'structure',title:'轮次复核',description:'每轮结束后检查交付内容',body:{roles:[{key:'target',from:'target'}],components:[{key:'done',kind:'event_source',config:{event_type:'manual.triggered'}},{key:'review',kind:'effect',config:{script:'ListTemplates',endpoints:[]}}],wires:[]}}})).template;

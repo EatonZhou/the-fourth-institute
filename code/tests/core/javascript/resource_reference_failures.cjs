@@ -18,7 +18,12 @@ function loadChips(routeScript, answer) {
       escapeHtml: () => { throw new Error('Unexpected presentation dependency'); },
       registerEnhancer: () => {},
     },
-    PortalAPI: { get: url => { requests.push(url); return answer(requests.length); } },
+    PortalInstructionClient: { execute: (name, {address}) => {
+      assert.equal(name, 'GetResourceReference');
+      assert.equal(address, DELETED);
+      requests.push(address);
+      return answer(requests.length);
+    } },
     PortalUI: { toast: () => {} },
     PortalI18n: {
       t: value => value,
@@ -37,7 +42,7 @@ function loadChips(routeScript, answer) {
 function failure(status, retryable) {
   const error = new Error(`HTTP ${status}`);
   error.status = status;
-  error.data = { retryable };
+  error.body = {error: {retryable}};
   return Promise.reject(error);
 }
 

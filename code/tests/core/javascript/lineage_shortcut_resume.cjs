@@ -8,14 +8,14 @@ test('shortcut A-B-C repeats restore while earlier background reads are pending'
   const residents = ids.map((resident_id, i) => ({ resident_id, title: `Shortcut ${i}`, lineage_id: `lineage_${String(i + 1).repeat(12)}` }));
   const page = startWorkbenchPage({ answers: {
     '/api/me': { username: 'fixture' },
-    '/api/agent-workbench/residents': { ready: true, principal_hierarchy: { projects: [], user_residents: [] },
-      lineages: residents.map(r => ({ lineage_id: r.lineage_id, title: r.title, leader_resident_id: r.resident_id })), residents },
-    '/api/agent-workbench/residents/projection': url => {
-      const resident = residents.find(r => r.resident_id === url.searchParams.get('id'));
+  }, instructions: {
+    GetResidentSidebar: () => ({ ready: true, principal_hierarchy: { projects: [], user_residents: [] },
+      lineages: residents.map(r => ({ lineage_id: r.lineage_id, title: r.title, leader_resident_id: r.resident_id })), residents }),
+    GetResidentChatProjection: ({ resident_id }) => {
+      const resident = residents.find(r => r.resident_id === resident_id);
       return { resident_id: resident.resident_id, resident,
         chat_workspace: { schema: 'portal.chat_workspace.v3', target: { kind: 'resident', id: resident.resident_id }, composer: { can_send: true } } };
     },
-  }, instructions: {
     GetLineage: ({ lineage_id }) => ({ lineage: { lineage_id, residents: residents.filter(r => r.lineage_id === lineage_id), components: [], wires: [] } }),
     GetResident: ({ resident_id }) => ({ resident: residents.find(r => r.resident_id === resident_id) }),
   } });

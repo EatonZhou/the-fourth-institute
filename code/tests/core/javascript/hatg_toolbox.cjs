@@ -5,7 +5,8 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
   const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{JSDOM}=require('jsdom');
   const parser=require('@babel/parser'),traverse=require('@babel/traverse').default;
   const root=path.resolve(__dirname,'../../..');
-  const source=name=>fs.readFileSync(fixtureStaticPath(name+'.js'),'utf8');
+  const {vmScript} = require('./hatg_module_vm.cjs');
+  const source = name => vmScript(name + '.js');
   const tick=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));};
   const pause=()=>new Promise(resolve=>setTimeout(resolve,280));
   const plain=value=>JSON.parse(JSON.stringify(value));
@@ -26,6 +27,9 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
     w.eval(source('portal_ui_primitives'));
     const disallow=path=>{forbidden.push(path);throw Error('toolbox must not access resource favorites: '+path);};
     w.PortalAPI={get:disallow,post:disallow};w.PortalResourceFavorites={set:disallow};
+    w.eval(source('portal_json'));w.eval(source('lineage_program'));
+    w.eval(source('lineage_graph_layout'));
+    w.PortalHatgGraph = { computeBranchAwareLayout: w.PortalHatgGraphLayout.computeBranchAwareLayout };
     w.eval(source('lineage_template_graph'));w.eval(source('lineage_templates_shelf'));
     shelf.addEventListener('portal:template-picked',()=>pickups.push(true));
     const part=w.LineageTemplatesShelf.createShelf({MIME:'template_transfer',apply:async(...args)=>applied.push(args),canvas,config:{},
@@ -129,7 +133,7 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
     const shared={window:{}};vm.runInNewContext(source('lineage_template_workshop_draft'),shared);
     const result=vm.runInNewContext(productionFunction('lineage_templates_editing','newTemplate')+'\nnewTemplate()',{
       templatesState:{kinds:[{key:'structure',targets:['resident','canvas'],editor:{fields:[]}}]},
-      editorHost:{},
+      editorHost:{draftCodec: shared.window.LineageTemplateWorkshopDraft},
       window:shared.window,
       t:String,edit:value=>{draft=plain(value);return 'editor';},
     });
@@ -173,11 +177,11 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
       assert.equal(drawer.hidden,true);assert(w.document.getElementById('hatgViewport').contains(drawer));
       assert.equal(toggle.textContent,'');assert.equal(toggle.getAttribute('aria-label'),'工具箱');
       assert(toggle.parentElement.classList.contains('hatgCanvasCornerTools'));
-      w.PortalI18n={t:String};w.eval(source('hatg_panel_bindings'));
+      w.PortalI18n={t:String};w.eval(source('hatg_toolbar'));w.eval(source('hatg_panel_bindings'));
       const none=()=>{},deps=Object.fromEntries(w.PortalHatgPanelBindings.dependencies.map(key=>[key,none]));
       Object.assign(deps,{$id:id=>w.document.getElementById(id),$queryAll:s=>[...w.document.querySelectorAll(s)],$eventRoot:()=>w.document,
         state:{},panelHost:{pageStateController:{listen:(_scope,node,event,handler)=>node.addEventListener(event,handler)}},
-        bindPrimitiveLibrary:none,bindGraphNodeSearch:none,hatgModule:()=>({observeNavigationHeight:()=>none})});
+        bindPrimitiveLibrary:none,bindGraphNodeSearch:none});
       w.ResizeObserver=class{observe(){} disconnect(){}};
       w.PortalOverlay={bindPopover:()=>({open(){},close(){},isOpen:()=>false,toggle(){},destroy(){}})};
       w.PortalHatgPanelBindings.createBindings(deps).bindActions();
