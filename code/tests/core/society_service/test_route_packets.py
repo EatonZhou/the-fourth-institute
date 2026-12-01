@@ -7,7 +7,7 @@ import json
 import pytest
 
 from management_portal.society_service.lineage import primitives as packets
-from management_portal.society_service.lineage import operators as lineage_operators, program_arguments as lineage_program_arguments, program_compilation as lineage_program_compilation
+from management_portal.society_service.lineage import program_arguments as lineage_program_arguments, program_compilation as lineage_program_compilation, program_packet_routing
 from management_portal.society_service.lineage.program_packet_routing import packet_envelopes
 from tests.support.lineage_primitives_test_support import primitive_store  # noqa: F401
 from tests.support import society_service_test_support as support
@@ -77,18 +77,12 @@ def test_packet_content_survives_serialization_filter_and_branch(text, with_even
     assert forwarded[0]["message"] == ({"text": text} if text else None)
 
 
-def test_reducer_combines_messages_and_keeps_unique_event_facts_and_parents():
-    """Reducer 合并多个 packet 的消息，事件去重并保留全部父 packet"""
-    event = packets.make_event("manual.triggered", correlation="shared-fact")
-    values = [packets.packet_envelope(packets.make_packet("part", text, data={"value": index}, events=[event.to_dict()]),
-                                    event_id=event.id, from_node_id=RESIDENT, source_wire_id=f"wire_input_{index}")
-              for index, text in enumerate(["first", "second"])]
-    result = lineage_operators.rule_reducer_result({"reduce_strategy": "join"}, values)
-    assert result.message == {"text": "first\n\nsecond", "data": {"items": [{"value": 0}, {"value": 1}]}}
-    assert result.events == [event.to_dict()]
-    assert result.parent_packet_ids == [value["id"] for value in values]
-    pure = lineage_operators.rule_reducer_result({}, [packets.make_packet("fact", events=[event.to_dict()]).to_dict()])
-    assert pure.message is None and pure.events == [event.to_dict()]
+def test_packet_output_port_selects_named_packets_without_reducer_runtime():
+    """Named output ports select only matching packet keys; route owns fanout."""
+    values = [packets.make_packet("approve", "yes").to_dict(),
+              packets.make_packet("reject", "no").to_dict()]
+    assert [item["key"] for item in program_packet_routing.packets_for_output_port(values, "output:approve")] == ["approve"]
+    assert [item["key"] for item in program_packet_routing.packets_for_output_port(values, "output")] == ["approve", "reject"]
 
 
 def test_packets_reject_empty_content_and_conflicting_facts():
@@ -101,38 +95,45 @@ def test_packets_reject_empty_content_and_conflicting_facts():
 
 
 def test_route_compiles_the_same_output_port_for_resident_and_event_source():
-    """Resident 和事件源发出的 route 连线编译为同一个 output 端口"""
-    program = {"components": [{"id": "event_source_start", "kind": "event_source", "config": {"event_type": "manual.triggered"}},
-                              {"id": "filter_pass", "kind": "filter", "config": {}}],
-               "wires": [{"id": "wire_event", "kind": "route", "source": "event_source_start", "target": "filter_pass"},
-                         {"id": "wire_resident", "kind": "route", "source": RESIDENT, "target": "filter_pass"}]}
+    """Resident and Event Source routes share output ports and invoke only valid targets."""
+    effect = "effect_222222222222"
+    source = "event_source_111111111111"
+    program = {"components": [{"id": source, "kind": "event_source", "config": {"event_type": "manual.triggered"}},
+                              {"id": effect, "kind": "effect", "config": {}}],
+               "wires": [{"id": "wire_111111111111", "kind": "route", "source": source, "target": effect},
+                         {"id": "wire_222222222222", "kind": "route", "source": RESIDENT, "target": effect}]}
     plan = lineage_program_compilation.compile_program(program, [{"id": RESIDENT}])
     assert {wire["source_port"] for wire in plan["wires"]} == {"output"}
-    assert set(plan["packet_operators"]["filter_pass"]["incoming_packet_wire_ids"]) == {"wire_event", "wire_resident"}
+    assert set(plan["invoke_routes"]) == {"wire_111111111111", "wire_222222222222"}
     event = packets.make_event("manual.triggered")
     value = packets.event_packet(event).to_dict()
-    assert lineage_program_arguments.resolve_invocation_argument_mapping({"kind": {"from": "packet.events.0.type"}}, event, packet=value) == {"kind": "manual.triggered"}
+    assert lineage_program_arguments.resolve_invocation_argument_mapping(
+        {"kind": {"from": "packet.events.0.type"}}, event, packet=value,
+    ) == {"kind": "manual.triggered"}
 
 
 @pytest.mark.parametrize("drop_all", [False, True])
-def test_event_fanout_waits_for_both_packet_branches_before_reducing(primitive_store, monkeypatch, drop_all):
-    """事件分叉到两个过滤分支后，Reducer 等两支都到齐才合并投递"""
-    sent = []
-    monkeypatch.setattr(support, "NODE_MESSAGE_SENDER", lambda node, prompt, actor: sent.append(prompt) or {"message_id": "packet_joined"})
-    components = [{"id": "event_source_start", "kind": "event_source", "config": {"event_type": "manual.triggered"}},
-                  *({"id": name, "kind": "filter", "config": {"selection": {"conditions": [
-                      {"from": "packet.events.0.type", "operator": "equals", "value": "ignored" if drop_all else "manual.triggered"}
-                  ]}}} for name in ["filter_left", "filter_right"]),
-                  {"id": "reducer_join", "kind": "reducer", "config": {"operator_implementation": "rules"}}]
-    pairs = [("event_source_start", "filter_left"), ("event_source_start", "filter_right"),
-             ("filter_left", "reducer_join"), ("filter_right", "reducer_join"), ("reducer_join", RESIDENT)]
-    wires = [{"id": f"wire_branch_{i}", "kind": "route", "source": source, "target": target, "config": {"include_envelope": False}}
-             for i, (source, target) in enumerate(pairs)]
-    lineage = lineage_lifecycle.create_lineage({"title": "Packet join", "nodes": [{"id": RESIDENT, "title": "Consumer", "provider": "codex"}],
-                                             "program": {"components": components, "wires": wires}}, "sample_admin")
-    result = lineage_domain.emit_program_manual_event(lineage["lineage_id"], {"event_source_id": "event_source_start", "prompt": "Input"}, "sample_admin")
-    assert result["matched_count"] == 2
-    assert sent == ([] if drop_all else ["Input\n\nInput"]), result
+def test_event_route_fanout_preserves_order_and_applies_route_valves(drop_all):
+    """Ordinary Route wires fan out independently; a route valve can drop each packet."""
+    from management_portal.society_service.lineage.program_packet_routing import iter_packet_batches
+    event = packets.make_event("manual.triggered", correlation="route-fanout")
+    packet = packets.event_packet(event).to_dict()
+    wires = [
+        {"id": "wire_111111111111", "kind": "route", "source": "event_source_111111111111",
+         "target": "resident_111111111111", "config": {"valve": {"mode": "all", "conditions": [
+             {"from": "packet.events.0.type", "operator": "equals", "value": "never" if drop_all else "manual.triggered"}]}}},
+        {"id": "wire_222222222222", "kind": "route", "source": "event_source_111111111111",
+         "target": "resident_222222222222", "config": {"valve": {"mode": "all", "conditions": [
+             {"from": "packet.events.0.type", "operator": "equals", "value": "never" if drop_all else "manual.triggered"}]}}},
+    ]
+    batches = list(iter_packet_batches({"nodes": [{"id": "resident_111111111111"}, {"id": "resident_222222222222"}]},
+        {"program": {"components": []}}, "event_source_111111111111", event, [packet], wires, None))
+    assert [item.target_id for item in batches] == ["resident_111111111111", "resident_222222222222"]
+    if drop_all:
+        assert [item.packets for item in batches] == [[], []]
+    else:
+        assert [[packet["key"] for packet in item.packets] for item in batches] == [["event"], ["event"]]
+        assert [item.packets[0]["source_wire_id"] for item in batches] == ["wire_111111111111", "wire_222222222222"]
 
 
 def test_queued_mixed_packet_preserves_large_message_and_fact():

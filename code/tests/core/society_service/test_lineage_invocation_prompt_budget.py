@@ -10,7 +10,7 @@ import json
 import pytest
 
 from management_portal.society_service.lineage import program_backlog as lineage_program_backlog
-from management_portal.society_service.lineage import domain as lineage_domain, operators as lineage_operators, primitives as primitives, program_arguments as lineage_program_arguments, program_packet_routing as lineage_program_packet_routing, program_runtime as lineage_program_runtime, program_wire_queue as lineage_program_wire_queue, reads as lineage_reads
+from management_portal.society_service.lineage import domain as lineage_domain, primitives as primitives, program_arguments as lineage_program_arguments, program_packet_routing as lineage_program_packet_routing, program_runtime as lineage_program_runtime, program_wire_queue as lineage_program_wire_queue, reads as lineage_reads
 from management_portal.society_service.lineage import program_execution as lineage_program_execution
 from management_portal.hatg.catalog.lineage_run import INPUT_MAX_CHARS
 from tests.support.effect_script_support import effect_config, lower_effect_call
@@ -210,12 +210,11 @@ def test_pending_packet_text_uses_runtime_budget_and_failure_is_atomic(isolated_
 def test_packet_operator_prompts_retain_full_runtime_input(kind):
     """Filter、Selector 和 Reducer 的 packet 提示保留完整的运行时输入"""
     event = primitives.make_event("manual.triggered")
-    kwargs = {"lineage_id": "lineage_aaaaaaaaaaaa", "event": event,
-              "packets": [{'id': 'packet_long', 'key': 'full', 'message': {'text': LONG_PROMPT}}]}
-    kwargs[kind + "_node"] = {"id": WORK_A, "config": {"branches": [
-        {"id": "accepted", "label": "Accepted"}, {"id": "rejected", "label": "Rejected"},
-    ]}}
-    if kind == "reducer":
-        kwargs["target_node"] = {"id": WORK_A}
-    prompt = getattr(lineage_operators, kind + "_event_prompt")(**kwargs)
+    from management_portal.society_service.lineage.program_packet_routing import packet_invoke_prompt
+    packet = {'id': 'packet_long', 'key': 'full', 'message': {'text': LONG_PROMPT}}
+    prompt = packet_invoke_prompt(
+        event, source_node_id=WORK_A, source_resident_id="", routed_by_node_id=kind,
+        prompt=LONG_PROMPT, include_envelope=True, packet_id=packet['id'],
+        packet_key=packet['key'], packet=packet,
+    )
     assert LONG_PROMPT in prompt
