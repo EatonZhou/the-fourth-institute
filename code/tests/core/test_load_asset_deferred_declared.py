@@ -1,6 +1,6 @@
 """loadAsset waits for a page-declared deferred script before loading a second copy.
 
-:module: portal.ui.primitives
+:module: platform.core
 """
 import subprocess
 from pathlib import Path

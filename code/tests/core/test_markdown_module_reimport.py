@@ -1,6 +1,6 @@
 """markdown.js keeps one renderer when a module re-imports the classic script.
 
-:module: portal.ui.markdown
+:module: platform.core
 """
 import subprocess
 from pathlib import Path

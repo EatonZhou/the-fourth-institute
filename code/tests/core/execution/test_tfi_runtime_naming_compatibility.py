@@ -116,11 +116,16 @@ def test_transport_sanitizer_alias_and_privacy(namespace):
 
 @pytest.mark.parametrize('kind', ['packet', 'operator', 'runtime', 'definitions', 'resident'])
 def test_society_readers_keep_non_schema_validation(tmp_path, monkeypatch, namespace, kind):
-    from management_portal.society_service.lineage import primitives as packets, operator_runtime as operators, state_domains as states, primitive_definitions as definitions; from management_portal.society_service.resident import catalog as resident_catalog, storage as resident_storage
+    from management_portal.society_service.lineage import primitives as packets, state_domains as states, primitive_definitions as definitions; from management_portal.society_service.resident import catalog as resident_catalog, storage as resident_storage
     if kind == 'packet':
         value = {'schema': tagged(packets.PACKET_SCHEMA, namespace), 'message': {'text': 'fixture'}}
         read = lambda: packets.normalize_packet(value).to_dict()
     elif kind == 'operator':
+        operators = pytest.importorskip(
+            "management_portal.society_service.lineage.operator_runtime",
+            reason="Legacy packet operator runtime was retired by the v32 port migration",
+            exc_type=ImportError,
+        )
         value = operators.empty_operator_runtime('resident_aaaaaaaaaaaa')
         value['schema'] = tagged(operators.OPERATOR_RUNTIME_SCHEMA, namespace)
         read = lambda: operators._normalize_runtime(value, 'resident_aaaaaaaaaaaa')
