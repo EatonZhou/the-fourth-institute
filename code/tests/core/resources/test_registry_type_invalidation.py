@@ -2,6 +2,8 @@
 
 :module: resource.service
 """
+from types import SimpleNamespace
+
 import pytest
 
 from management_portal.resources import tool_store
@@ -211,3 +213,53 @@ def test_saved_search_keeps_the_published_source_stamp_format(monkeypatch):
     for revision in ('v1', 'v2'):
         monkeypatch.setattr(registries.semantic_search_store, 'fingerprint', lambda: revision)
         assert adapter.fingerprint() == LEGACY_CORE_FINGERPRINT + ':' + revision
+
+
+def test_registry_migration_recognizes_only_its_published_members(monkeypatch):
+    # Workbench had its own adapter in v1. Its name alone cannot identify a
+    # v1 contribution to the resource registry.
+    extra = SimpleNamespace(resource_type='workbench', collection='workbench')
+    monkeypatch.setattr(registries, 'contributions', lambda hook: [('example', extra)])
+    adapter = registries.ResourceRegistryAdapter()
+    assert adapter.legacy_compatible_types() == {'repo', 'tool'}
+    for field, value in [('collection', 'replacement_repos'), ('name', 'new_owner'), ('resource_types', {'extra'})]:
+        with monkeypatch.context() as changes:
+            changes.setattr(adapter.projections['repo'], field, value, raising=False)
+            assert adapter.legacy_compatible_types() == {'tool'}
+
+
+@pytest.mark.parametrize('factory,broken,target', [
+    (registries.ResourceRegistryAdapter, 'tool', 'repo'),
+    (registries.CollaborationRegistryAdapter, 'family', 'lineage'),
+])
+def test_partial_refresh_preserves_unscanned_type_errors(factory, broken, target, monkeypatch):
+    adapter = factory()
+    if broken == 'tool':
+        source = adapter.projections[broken]
+        monkeypatch.setattr(source, 'documents', lambda: {'invalid': {}})
+    else:
+        original = CollaborationDescriptorStore.list
+
+        def list_items(store, kind):
+            if kind == broken:
+                return [{'resource_id': 'invalid'}]
+            return original(store, kind)
+
+        monkeypatch.setattr(CollaborationDescriptorStore, 'list', list_items)
+    rows, state = adapter.scan()
+    errors = state['resource_errors']
+    assert [(item['resource_type'], item['resource_id']) for item in errors] == [(broken, 'invalid')]
+    store = IndexStore()
+    store.publish_snapshot(adapter.name, rows, {**state, 'type_fingerprints': adapter.type_fingerprints()})
+    if target == 'repo':
+        monkeypatch.setattr(adapter.projections[target], 'projection_version', '2')
+    else:
+        monkeypatch.setitem(adapter.projection_versions, target, '2')
+    layer = AdapterLayer(store, [adapter], start_worker=False)
+    try:
+        assert layer.refresh_now(adapter.name)['scanned']
+        after = store.adapter_source_state(adapter.name)
+        assert after['resource_errors'] == errors
+        assert after['resource_error_count'] == 1
+    finally:
+        layer.stop()

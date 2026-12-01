@@ -354,6 +354,7 @@ class _RepoRegistryProjection:
 
 class ResourceRegistryAdapter(_PathsAdapter):
     name = "resource_registry"
+    _V1_MEMBERS = frozenset({"repo", "tool", "article", "report", "deliverable"})
 
     def __init__(self) -> None:
         self.roots = ()
@@ -385,8 +386,15 @@ class ResourceRegistryAdapter(_PathsAdapter):
         return canonical_json_digest(self.type_fingerprints())
 
     def legacy_compatible_types(self) -> set[str]:
-        return {kind for kind, source in self.projections.items()
-                if legacy_projection_fingerprint(source) and getattr(source, "projection_version", "1") == "1"}
+        # Each v1 contribution projected its namesake collection, with only
+        # resource_type as its identity and an implicit output version of 1.
+        return {
+            kind for kind, source in self.projections.items()
+            if kind in self._V1_MEMBERS and source.collection == kind
+            and _adapter_projection_code_fingerprint(source) == canonical_json(
+                [kind, [], "1"], ensure_ascii=True, compact=True
+            )
+        }
 
     def legacy_fingerprint(self) -> str:
         digest = hashlib.sha256(
