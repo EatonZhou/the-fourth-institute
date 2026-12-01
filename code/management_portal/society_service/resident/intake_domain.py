@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from management_common.terminal_status import TERMINAL_STATUSES
-from ..lineage import message_events as lineage_message_events; from ..family import facade as family_facade; from .. import invariant_locks, message_quotes; from . import backend as resident_backend, conversation_stream as resident_conversation_stream, execution_provider as resident_execution_provider, held_infos as resident_held_infos, input_scope as resident_input_scope, intake_admission as resident_intake_admission, execution_work as resident_execution_work, lineage as resident_lineage, message_contract as resident_message_contract, prepared_input_admission as resident_prepared_input_admission, state as resident_state, record_domain as resident_record_domain, prompt_domain as resident_prompt_domain, input_queue_domain as resident_input_queue_domain, lifecycle_domain as resident_lifecycle_domain, media_domain as resident_media_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain
+from ..lineage import message_events as lineage_message_events
+from ..family import chat_storage as family_chat_storage
+from ..family import facade as family_facade; from .. import invariant_locks, message_quotes; from . import backend as resident_backend, conversation_stream as resident_conversation_stream, execution_provider as resident_execution_provider, held_infos as resident_held_infos, input_scope as resident_input_scope, intake_admission as resident_intake_admission, execution_work as resident_execution_work, lineage as resident_lineage, message_contract as resident_message_contract, prepared_input_admission as resident_prepared_input_admission, state as resident_state, record_domain as resident_record_domain, prompt_domain as resident_prompt_domain, input_queue_domain as resident_input_queue_domain, lifecycle_domain as resident_lifecycle_domain, media_domain as resident_media_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain
 from ..domain_ports import execution_port, resident_domain_port
 from .access import resident_deliverable_to_actor as _resident_deliverable_to_actor, resident_visible_to_actor as _resident_visible_to_actor
 from management_common.actor_identity import canonical_actor_id
@@ -907,7 +909,8 @@ def _deliver_to_facade(
 
     replayed = existing_resident_delivery(record_id, facade_item)
     if not replayed:
-        with _input_commit(request):
+        with _input_commit(request) as connection:
+            family_chat_storage.capture(connection, record_id, facade_message["author_id"], facade_message_id)
             resident_lifecycle_domain.accept_resident_user_message(request.resident_id, facade_message)
             family_recovery.register(record, facade_message)
             resident_conversation_stream.get_repository().set_input_state(
@@ -966,9 +969,10 @@ def _deliver_projected_permission_answer(request: ResidentInput, record: dict, m
     # The outer state lock discards deferred publication/wakes on rollback.
     # Nested admissions join this transaction, so no facade can accept an
     # approval whose permissions failed to reach the final member.
-    with _input_commit(request):
+    with _input_commit(request) as connection:
         replayed = existing_resident_delivery(resident_id, message)
         if not replayed:
+            family_chat_storage.capture(connection, resident_id, message["author_id"], message_id)
             resident_lifecycle_domain.accept_resident_user_message(resident_id, message)
             family_recovery.register(record, message)
             repository.set_input_state(resident_id, message_id, "queued")
@@ -1276,6 +1280,20 @@ def _bootstrap_session(request: ResidentInput, record: dict[str, Any], prepared:
     return _receipt(request, deferred_delivery=prepared.deferred_delivery)
 
 
+def _check_start_history(request, record, prompt, settings):
+    if request.isolated or resident_backend.execution_backend(record) != "codex":
+        return
+    if request.lineage_id:
+        from ..lineage import program_resident_inputs
+        if program_resident_inputs.delivery_profile(request.lineage_id, request.message_id).get("isolated"):
+            return
+    execution_port.validate_codex_start_history(
+        request.resident_id, binding_id=resident_backend.execution_binding_id(record),
+        thread_id=resident_backend.record_session_id(record), route_id=record.get("backend_route_id") or "",
+        settings=settings, prompt=prompt,
+    )
+
+
 def _enqueue(
     request: ResidentInput,
     record: dict[str, Any],
@@ -1296,6 +1314,7 @@ def _enqueue(
         require_execution_binding=True,
     ):
         return _receipt(request, deferred_delivery=prepared.deferred_delivery)
+    _check_start_history(request, record, prepared.provider_input, runtime_settings)
     queue_item = _queue_item(request, record, prepared, runtime_settings, user_item, now)
     record_message = _user_message_recorder(
         request.activation,
@@ -1468,6 +1487,9 @@ def queue_bootstrap_resident_session(
         ):
             return resident_execution_work.read(record)
         user_message_id = str(user_item.get("message_id") or "")
+    if intake_request is not None:
+        _check_start_history(intake_request, record, provider_message,
+                             resident_runtime_domain.read_resident_runtime_settings(record))
     bootstrap_execution_id = f"execution-{secrets.token_hex(12)}"
     job = {
         "execution_id": bootstrap_execution_id,

@@ -89,13 +89,16 @@ class CodexSession:
         *,
         agent_id: str | None = None,
         store: Any = None,
+        automatic: bool = False,
     ) -> CodexHistoryDelivery:
         request = self.request
+        from ...harness.history import approximate_value_tokens
         return CodexHistoryDelivery(
             references=references, route_id=self.route.account_id,
             agent_id=agent_id or request.agent_id, actor=request.actor,
             execution_id=request.execution_id, store=store,
-            context_window_tokens=self.context_window_tokens(),
+            context_window_tokens=self.context_window_tokens(), automatic=automatic,
+            input_tokens=approximate_value_tokens(self.invocation.user_prompt) if automatic else 0,
             send=lambda target, items: self.client.request(
                 "thread/inject_items", {"threadId": target, "items": items},
                 cancellation_requested=self.provider_cancelled,
@@ -227,7 +230,9 @@ class CodexTurnRun:
         self.previous_compaction = self.backend._latest_compaction(session.route, session.thread_id)
         fork_history = self.request.metadata.get("fork_context_input") or {}
         if fork_history.get("segments") and not seed_reached_provider(self.invocation):
-            self.history_delivery = session.history_delivery(fork_history["segments"])
+            self.history_delivery = session.history_delivery(
+                fork_history["segments"], automatic=self.request.metadata.get("business_type") == "resident",
+            )
         with self.backend._compaction_recorded_on_failure(
             context=self.context,
             route=session.route,

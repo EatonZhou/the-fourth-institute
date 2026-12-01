@@ -770,13 +770,19 @@ class CodexBackend:
     ) -> ContextWindowObservation:
         """Resolve the effective model context window without a model call."""
 
-        options = dict(invocation.request.runtime_options)
+        session = invocation.session
+        return self.context_window_for_session(
+            invocation.request.runtime_options, session.backend_route_id,
+            session.backend_session_id if not invocation.is_new_backend_session else "",
+        )
+
+    def context_window_for_session(self, options, route_id, thread_id="") -> ContextWindowObservation:
         model = str(options.get("model") or "").strip()
         if not model:
             return ContextWindowObservation(0, "model_unspecified")
-        route_id, model_info = self._model_catalog_entry(
+        catalog_route_id, model_info = self._model_catalog_entry(
             model=model,
-            preferred_route_id=invocation.session.backend_route_id,
+            preferred_route_id=route_id,
         )
         raw_overrides = options.get("config_overrides")
         if raw_overrides is not None and not isinstance(
@@ -793,10 +799,9 @@ class CodexBackend:
         ) or positive_int(model_info.get("max_context_window"))
         context_window = configured_context_window or catalog_context_window
         if not context_window:
-            session = invocation.session
-            if session.backend_session_id and session.backend_route_id and not invocation.is_new_backend_session:
+            if thread_id and route_id:
                 rollout = self.account_registry.find_thread_rollout(
-                    session.backend_route_id, session.backend_session_id,
+                    route_id, thread_id,
                     include_archived=True,
                 )
                 observed_window = read_codex_context_window(rollout, model=model) if rollout else 0
@@ -807,7 +812,7 @@ class CodexBackend:
                             "model": model,
                             "effective_context_window": observed_window,
                             "context_window_source": "provider_thread_observation",
-                            "model_catalog_route_id": session.backend_route_id,
+                            "model_catalog_route_id": route_id,
                         },
                     )
             return ContextWindowObservation(
@@ -824,7 +829,7 @@ class CodexBackend:
         ) // 100
         metrics: dict[str, Any] = {
             "model": model,
-            "model_catalog_route_id": route_id,
+            "model_catalog_route_id": catalog_route_id,
             "catalog_context_window": catalog_context_window,
             "effective_context_window": effective_context_window,
             "effective_context_window_percent": effective_percent,
@@ -1136,7 +1141,7 @@ class CodexBackend:
                     "Fork context may only accompany compact_before_first_turn"
                 )
 
-            session.history_delivery(fork_history["segments"]).initialize(thread_id)
+            session.history_delivery(fork_history["segments"], automatic=True).initialize(thread_id)
         previous_compaction = self._latest_compaction(route, thread_id)
         try:
             usage = session.client.compact_thread(

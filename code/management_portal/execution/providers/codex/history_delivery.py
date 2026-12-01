@@ -14,14 +14,35 @@ from .history import response_items_from_segments
 from ...harness.history import approximate_value_tokens
 
 
+def fit_import(items, window, *, automatic=False, previous_tokens=0, input_tokens=0):
+    """Return the exact wire history, or reject before recording an append intent."""
+    limit = min(window * 9 // 10, window - input_tokens)
+    tokens = approximate_value_tokens(items)
+    if automatic and window and previous_tokens + tokens > limit:
+        from .overflow_compaction import archived_tool_outputs
+        items = archived_tool_outputs(items)
+        tokens = approximate_value_tokens(items)
+        projected = True
+    else:
+        projected = False
+    if window and previous_tokens + tokens > limit:
+        raise ValueError(
+            f"Codex history exceeds the import budget ({previous_tokens + tokens:,} estimated tokens; "
+            f"{limit:,} available). Select a shorter history or start with a fresh context."
+        )
+    return items, tokens, projected
+
+
 class CodexHistoryDelivery:
     def __init__(
         self, *, references: Sequence[Mapping[str, Any]], route_id: str,
         agent_id: str, actor: str, execution_id: str,
         send: Callable[[str, list[dict[str, Any]]], None],
         store: AgentDataStore | None = None,
-        context_window_tokens: int = 0,
+        context_window_tokens: int = 0, automatic: bool = False, input_tokens: int = 0,
     ) -> None:
+        self.automatic = automatic
+        self.input_tokens = input_tokens
         self.store = store or get_agent_data_store()
         self.references = list(references)
         self.route_id = route_id
@@ -37,13 +58,15 @@ class CodexHistoryDelivery:
         except KeyError:
             return None
 
-    def initialize(self, thread_id: str) -> None:
+    def initialize(self, thread_id: str, *, validate_only: bool = False) -> None:
         if not self.references:
             return
         # The first batch uses the original per-thread receipt key. Following
         # batches have consecutive slots under the same thread execution lock.
         key = hashlib.sha256(f"codex\0{self.route_id}\0{thread_id}".encode()).hexdigest()[:32]
         delivered = []
+        previous_tokens = 0
+        unmeasured = []
         batch = 0
         while True:
             slot = key if batch == 0 else f"{key}_{batch}"
@@ -52,7 +75,12 @@ class CodexHistoryDelivery:
             receipt = self._read(receipt_id)
             if receipt is None:
                 break
-            delivered.extend(receipt["content"]["segments"])
+            content = receipt["content"]
+            delivered.extend(content["segments"])
+            if "estimated_tokens" in content:
+                previous_tokens += content["estimated_tokens"]
+            else:
+                unmeasured.extend(content["segments"])
             batch += 1
         if self._read(intent_id) is not None:
             raise RuntimeError(
@@ -74,23 +102,21 @@ class CodexHistoryDelivery:
         items = response_items_from_segments(self.store.fork_context_segments(pending))
         if not items:
             return  # No provider append or acknowledgement is needed for display-only history.
-        if self.context_window_tokens:
-            # Reserve space for live instructions, schemas, and the next input.
-            history_budget = self.context_window_tokens * 9 // 10
-            estimated_tokens = approximate_value_tokens(items)
-            if delivered:
-                prior_items = response_items_from_segments(self.store.fork_context_segments(delivered))
-                estimated_tokens += approximate_value_tokens(prior_items)
-            if estimated_tokens > history_budget:
-                raise ValueError(
-                    f"Codex history exceeds the import budget ({estimated_tokens:,} estimated tokens; "
-                    f"{history_budget:,} available). Select a shorter history or start with a fresh context."
-                )
+        if unmeasured and self.context_window_tokens:
+            previous_tokens += approximate_value_tokens(response_items_from_segments(
+                self.store.fork_context_segments(unmeasured)))
+        items, tokens, projected = fit_import(
+            items, self.context_window_tokens, automatic=self.automatic,
+            previous_tokens=previous_tokens, input_tokens=self.input_tokens,
+        )
+        if validate_only:
+            return
         digest = canonical_json_digest(items)
         evidence = {
             "provider": "codex", "backend_route_id": self.route_id,
             "backend_session_id": thread_id, "history_sha256": digest,
-            "segments": pending,
+            "segments": pending, "estimated_tokens": tokens,
+            **({"projection": "archived_tool_outputs_v1"} if projected else {}),
         }
 
         def record(identity: str, state: str) -> None:

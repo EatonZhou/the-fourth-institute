@@ -184,15 +184,21 @@ def project_context_evidence(snapshot: dict[str, Any], *, resident_id: str = "")
         content = item["content"]
         key = tuple((segment["segment_id"], segment.get("provider_turn_id", ""))
                     for segment in item["segments"])
+        projection = content.get("projection")
+        key = (key, projection)
         if key not in summaries:
-            summaries[key] = _native_summary(response_items(item["segments"])) if response_items else None
+            history = response_items(item["segments"]) if response_items else None
+            if history is not None and projection == "archived_tool_outputs_v1":
+                from management_portal.execution.providers.codex.overflow_compaction import archived_tool_outputs
+                history = archived_tool_outputs(history)
+            summaries[key] = _native_summary(history) if history is not None else None
         summary = summaries[key]
         imports.append({"operation_id": item["operation_id"], "state": content["state"],
             "backend_session_id": content["backend_session_id"],
             "history_sha256": content["history_sha256"], "segment_count": len(item["segments"]),
             "references": _references(item["segments"]), "references_truncated": len(item["segments"]) > 1000,
             "matches_recorded_digest": summary is not None and summary["sha256"] == content["history_sha256"],
-            "history": summary})
+            "history": summary, **({"projection": projection} if projection else {})})
     return {"schema": "tfi.resident-context-evidence.v1",
             "trace": {"segment_count": sum(snapshot["trace_counts"].values()),
                       "segment_types": snapshot["trace_counts"], "positions": _trace_positions(snapshot)},

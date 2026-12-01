@@ -183,6 +183,32 @@ def test_oversized_history_stops_before_import_intent(already_imported):
         delivery.initialize("target")
 
 
+def test_automatic_start_replays_archived_output_once_and_keeps_original():
+    store = AgentDataStore()
+    result = "retained evidence" * 2000
+    content = {"tool_name": "inspect", "call_id": "call-1", "input": {"path": "a"}, "result": result}
+    tool = store.put_segment(segment_type="tool", content=content, content_type="application/json")
+    question = store.put_segment(segment_type="input", content="original question")
+    refs = [{"segment_id": question}, {"segment_id": tool}]
+    sent = []
+    delivery = CodexHistoryDelivery(references=refs, route_id="route", agent_id="child",
+        actor="owner", execution_id="first", context_window_tokens=2000, automatic=True,
+        send=lambda _, items: sent.append(items), store=store)
+    delivery.initialize("thread")
+    delivery.initialize("thread")
+    assert len(sent) == 1
+    message, call, output = sent[0]
+    assert message["content"][0]["text"] == "original question"
+    assert call["call_id"] == output["call_id"] == "call-1"
+    assert "Archived tool output" in output["output"]
+    assert store.fork_context_segments(refs)[1]["content"] == content
+
+    delivery.context_window_tokens = 20
+    with pytest.raises(ValueError, match="exceeds the import budget"):
+        delivery.initialize("too-small")
+    assert len(sent) == 1
+
+
 def test_import_ack_survives_new_worker_and_new_execution_contracts(tmp_path, subtests, isolated_portal_case):
     """历史导入回执跨 Worker 和执行保留并按账户与线程区分，结果不明时不盲目重导"""
     with subtests.test(contract='test_import_ack_survives_new_worker_and_new_execution'), isolated_portal_case() as case_path:

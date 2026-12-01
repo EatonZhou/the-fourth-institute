@@ -39,6 +39,12 @@ def projected_items(path: Path):
 
     if not items:
         raise ValueError("Codex rollout contains no history to compact")
+    return archived_tool_outputs(items)
+
+
+def archived_tool_outputs(items):
+    """Project large text results while retaining call IDs, arguments, media and ordering."""
+    items = list(items)
     for index, item in enumerate(items):
         if item.get("type") not in {"function_call_output", "custom_tool_call_output"}:
             continue

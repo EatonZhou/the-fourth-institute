@@ -87,6 +87,39 @@ def delivery_context_snapshot(agent_id: str, *, message_id: str, binding_id: str
     return _read_agent_context("delivery_context_snapshot", agent_id, message_id=message_id, binding_id=binding_id)
 
 
+def validate_codex_start_history(agent_id, *, binding_id, thread_id, route_id, settings, prompt):
+    """Check a Resident's first input before queueing, using its current binding and admission window."""
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    from management_portal.execution.harness.history import approximate_value_tokens
+    from management_portal.execution.providers.codex.backend import CodexBackend
+    from management_portal.execution.providers.codex.history import response_items_from_segments
+    from management_portal.execution.providers.codex.history_delivery import CodexHistoryDelivery
+    from management_portal.execution.providers.codex.runtime_settings import codex_cli_overrides
+
+    store = get_agent_data_store()
+    if store.binding_has_accepted_input(binding_id, agent_id=agent_id):
+        return
+    if not store.agent(agent_id):
+        return  # A new identity has no inherited history.
+    snapshot = store.delivery_context_snapshot(agent_id, message_id="", binding_id=binding_id)
+    segments = snapshot["segments"]
+    if segments:
+        options = {} if settings.get("inherit_session_runtime") else codex_cli_overrides(settings)
+        window = CodexBackend().context_window_for_session(options, route_id, thread_id)
+        if thread_id:
+            refs = [{"segment_id": item["segment_id"], "provider_turn_id": item.get("provider_turn_id", "")}
+                    for item in segments]
+            CodexHistoryDelivery(
+                references=refs, route_id=route_id, agent_id=agent_id, actor="", execution_id="",
+                store=store, send=None, context_window_tokens=window.tokens, automatic=True,
+                input_tokens=approximate_value_tokens(prompt),
+            ).initialize(thread_id, validate_only=True)
+        else:
+            from management_portal.execution.providers.codex.history_delivery import fit_import
+            fit_import(response_items_from_segments(segments), window.tokens, automatic=True,
+                       input_tokens=approximate_value_tokens(prompt))
+
+
 def prepare_context_preservation(agent_id: str, **kwargs: Any) -> dict[str, Any]:
     """In-process Execution owner port, like the other AgentData operations.
 
