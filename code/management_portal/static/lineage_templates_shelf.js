@@ -141,11 +141,24 @@ export const LineageTemplatesShelf = (() => {
       const close=()=>{panel.hidden=true;};
       const open=()=>{
         panel.hidden=false;
-        const rect=tile.getBoundingClientRect(),width=Math.min(350,innerWidth-16);
-        panel.style.width=width+'px';
-        panel.style.maxHeight=(innerHeight-16)+'px';
-        panel.style.left=Math.max(8,rect.right+width+16<innerWidth?rect.right+6:rect.left-width-6)+'px';
-        panel.style.top=Math.max(8,Math.min(rect.top,innerHeight-panel.offsetHeight-8))+'px';
+        const rect = tile.getBoundingClientRect();
+        const bounds = shelf.getBoundingClientRect();
+        const width = Math.min(350, innerWidth - 16);
+        const right = innerWidth - bounds.right - 14;
+        const left = bounds.left - 14;
+        panel.style.boxSizing = 'border-box';
+        panel.style.width = width + 'px';
+        panel.style.maxHeight = (innerHeight - 16) + 'px';
+        if (Math.max(right, left) >= width) {
+          panel.style.left = (right >= width ? bounds.right + 6 : bounds.left - width - 6) + 'px';
+          panel.style.top = Math.max(8, Math.min(rect.top, innerHeight - panel.offsetHeight - 8)) + 'px';
+        } else {
+          const below = innerHeight - rect.bottom - 14;
+          const above = rect.top - 14;
+          panel.style.maxHeight = Math.max(0, below, above) + 'px';
+          panel.style.left = Math.max(8, Math.min(rect.left, innerWidth - width - 8)) + 'px';
+          panel.style.top = (below >= above ? rect.bottom + 6 : rect.top - panel.offsetHeight - 6) + 'px';
+        }
       };
       panel.addEventListener('click',event=>{
         const key=event.target.closest('[data-shelf-duty]')?.dataset.shelfDuty;

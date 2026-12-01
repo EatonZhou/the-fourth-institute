@@ -63,14 +63,27 @@ const {chromium} = require('../../../../management_portal/features/test_framewor
     if(process.env.PAPER_REPO_SCREENSHOT) await page.screenshot({path:process.env.PAPER_REPO_SCREENSHOT,fullPage:true});
     // A failed mutation preserves the pointer and remains retryable.
     const endpoint='**/api/instructions/execute';
-    await page.route(endpoint,route=>route.request().postDataJSON().instruction==='SetPaperFavorite'
-      ? route.fulfill({status:503,json:{status:'failed',error:{code:'instruction.owner_unavailable',message:'synthetic write failure'}}})
-      : route.continue());
+    const failedKeys = [];
+    await page.route(endpoint, route => {
+      const call = route.request().postDataJSON();
+      if (call.instruction !== 'SetPaperFavorite') return route.continue();
+      failedKeys.push(call.idempotency_key);
+      return route.fulfill({status:503,json:{status:'failed',error:{code:'instruction.owner_unavailable',message:'synthetic write failure'}}});
+    });
     await page.locator(`[data-rows] [data-row="${p2}"] [data-paper-favorite]`).click();
     const saved=page.locator('.paperArchiveMenu label').filter({hasText:'Research'}).locator('input');
+    // Drive the client's backoff timers while the intercepted HTTP attempts still run in the browser.
+    await page.clock.install();
     await saved.uncheck();
-    // The shared client exhausts its bounded same-key retries before the manual retry.
-    await page.waitForFunction(()=>document.querySelector('.paperArchiveMenu').textContent.includes('synthetic write failure'), null, {timeout:45000});
+    const deadline = Date.now() + 10_000;
+    while (await saved.isDisabled()) {
+      assert.ok(Date.now() < deadline, 'the retry sequence must return control to the user');
+      await page.clock.fastForward(10_000);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+    assert.ok(failedKeys.length > 1 && failedKeys[0]);
+    assert.equal(new Set(failedKeys).size, 1);
+    assert.match(await page.locator('.paperArchiveMenu').innerText(), /synthetic write failure/);
     assert(await saved.isChecked());
     await page.unroute(endpoint);
     await saved.uncheck();
@@ -88,18 +101,31 @@ const {chromium} = require('../../../../management_portal/features/test_framewor
     await page.locator('[data-archive]').selectOption('');
     await page.locator(`[data-row="${p1}"]`).waitFor();
     // Delayed old-account archive responses must not repopulate B's controls or list.
-    let release, finish; const held=new Promise(r=>release=r), finished=new Promise(r=>finish=r), pending=[];
-    await page.route(endpoint,async route=>{
-      if(route.request().postDataJSON().instruction!=='ListPaperArchives')return route.continue();
-      pending.push(true);await held;
-      await route.fulfill({json:{status:'committed',result:{archives:[{name:'SECRET_ALICE'}]}}});finish();
+    const archiveList = request => request.url().endsWith('/api/instructions/execute')
+      && request.postDataJSON()?.instruction === 'ListPaperArchives';
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route(endpoint, async route => {
+      if (!archiveList(route.request())) return route.continue();
+      await held;
+      await route.fulfill({json:{status:'committed',result:{archives:[{name:'SECRET_ALICE'}]}}});
     });
-    await page.locator('[data-view=recent]').click();await page.locator('[data-view=favorites]').click();
-    await page.waitForFunction(()=>state.paperPersonalLists?.favorites?.length===1);
-    assert(pending.length);
-    await context.addCookies([{name:cookieName,value:bob,url:origin}]);
-    await page.evaluate(()=>{state.principalId='bob';window.dispatchEvent(new CustomEvent('portal:paper-principal-changed'));});
-    release(); await finished; await page.unroute(endpoint);
+    try {
+      await page.locator('[data-view=recent]').click();
+      await Promise.all([
+        page.waitForRequest(archiveList),
+        page.locator('[data-view=favorites]').click(),
+      ]);
+      await page.waitForFunction(()=>state.paperPersonalLists?.favorites?.length===1);
+      await context.addCookies([{name:cookieName,value:bob,url:origin}]);
+      await page.evaluate(()=>{state.principalId='bob';window.dispatchEvent(new CustomEvent('portal:paper-principal-changed'));});
+      const staleResponse = page.waitForResponse(response => archiveList(response.request()));
+      release();
+      await (await staleResponse).finished();
+    } finally {
+      release();
+      await page.unroute(endpoint);
+    }
     await page.waitForFunction(()=>state.paperPersonalLists?.recent?.length===0);
     assert.equal(await page.locator('[data-archive]').textContent(),'');
     assert.equal(await page.locator('[data-rows] [data-row]').count(),0);

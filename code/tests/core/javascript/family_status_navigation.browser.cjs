@@ -15,6 +15,14 @@ const lineage = 'lineage_222222222222';
 async function fixture(browser) {
   const page = await browser.newPage({viewport: {width: 1200, height: 900}});
   page.on('pageerror', error => console.error('pageerror:', error.message));
+  const styles = [...PORTAL_COMPONENTS_STYLES, 'portal_design_system', 'portal_themes'];
+  const scripts = ['portal_state', 'portal_text', 'portal_translations', 'portal_i18n', 'portal_ui_primitives',
+    'portal_ui', 'portal_overlay', 'resident_protocol', 'chat_workspace_family_status'];
+  const documentHtml = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+    ${styles.map(name => `<link rel="stylesheet" href="/static/${name}.css">`).join('')}
+    <script>window.__PORTAL_LANGUAGE__ = 'zh-CN';</script>
+    ${scripts.map(name => `<script defer src="/static/${name}.js"></script>`).join('')}
+    </head><body><button id="anchor">Family 成员</button><div id="inline"></div></body></html>`;
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.hostname !== 'family.fixture.invalid') return route.abort();
@@ -22,16 +30,9 @@ async function fixture(browser) {
       body: fs.readFileSync(fixtureStaticPath(url.pathname.slice(8))),
       contentType: url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript',
     });
-    return route.fulfill({contentType: 'text/html', body: '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><body><button id="anchor">Family 成员</button><div id="inline"></div></body></html>'});
+    return route.fulfill({contentType: 'text/html', body: url.search ? '<!doctype html>' : documentHtml});
   });
   await page.goto('http://family.fixture.invalid/lineage');
-  for (const name of [...PORTAL_COMPONENTS_STYLES, 'portal_design_system', 'portal_themes']) {
-    await page.addStyleTag({url: `/static/${name}.css`});
-  }
-  await page.evaluate(() => { window.__PORTAL_LANGUAGE__ = 'zh-CN'; });
-  for (const name of ['portal_state', 'portal_text', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_ui', 'portal_overlay', 'resident_protocol', 'chat_workspace_family_status']) {
-    await page.addScriptTag({url: `/static/${name}.js`});
-  }
   await page.evaluate(({resident, lineage}) => {
     window.listeners = new Map();
     window.policy = {muted_member_ids: [], solo_member_id: ''};

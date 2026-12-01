@@ -37,7 +37,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   assert.equal(await page.evaluate(()=>JSON.stringify(LineageTemplateWorkshopDraft.payload(workshop.template()))),content);
   await open('family');await root.locator('[data-organization-menu]').click();
   assert.match(await root.locator('.templateResidentOverlay').innerText(),/摘要.*登记|登记工作摘要/);
-  assert.match(await root.locator('.templateResidentOverlay').innerText(),/接单|承接/);await root.locator('.templateResidentOverlay [data-portal-detail-close]').click();
+  assert.match(await root.locator('.templateResidentOverlay').innerText(),/成员做完一轮而没有登记工作摘要时，提醒该成员补登记/);await root.locator('.templateResidentOverlay [data-portal-detail-close]').click();
   await open('expand_ideas');assert.equal(await root.locator('.workshopTools').isVisible(),false);assert.equal(await root.locator('[data-body-field="count"]').evaluate(n=>n.tagName),'INPUT');
   await open('family_role_router');
   await root.locator('[data-graph-arrange]').click();

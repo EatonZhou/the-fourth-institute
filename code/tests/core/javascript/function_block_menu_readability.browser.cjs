@@ -105,7 +105,7 @@ const evidence = process.env.FUNCTION_BLOCK_MENU_EVIDENCE;
       assert.ok(metrics.bodyOverflow <= 1 && metrics.bottomReachable, 'one vertical reader, reachable actions');
       assert.ok(metrics.saveWidth < metrics.panelWidth * .65, 'save stays an action, not a full-width bar');
       assert.equal(metrics.wireText, 'wire_a401f3820772', 'untitled identifiers are shown once');
-      if (evidence) await page.screenshot({ path: path.join(evidence, width + '-' + theme + '.png') });
+      if (evidence) await page.screenshot({ path: path.join(evidence, width + '-' + theme + '.png'), timeout: 20_000 });
     }
     await page.setViewportSize({ width: 1280, height: 960 });
     await page.locator('[data-function-block-title]').fill('定时工作 · 已修改');

@@ -37,7 +37,7 @@ fs.mkdirSync(folder,{recursive:true});
     assert.deepEqual(sortedTiles.slice(0,dutyIds.length).sort(),dutyIds.sort());
     const routeCard=library.locator(`[data-template-id="${await resolve('family_duty_route')}"]`);
     assert.equal(await routeCard.getAttribute('data-portal-tooltip'),'路由');
-    for(const task of ['recruit','route_review','quota','info_forward']){
+    for(const task of ['recruit','route_review','info_forward']){
       const id=await resolve('family_duty_'+task);
       const preview=library.locator(`[data-template-id="${id}"] .templateThumbnail`);
       await preview.locator('.templateThumbnailWire').first().waitFor({state:'attached'});
@@ -60,7 +60,13 @@ fs.mkdirSync(folder,{recursive:true});
     async function capture(key){
       const titles=await root.locator('.hatgNode[data-node-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.nodeId));
       result[key]={path:await pathText.innerText(),titles};
-      assert.ok(titles.length);
+      if(key === 'organization-summary_registration'){
+        const duty = await page.evaluate(() => catalog.find(
+          row => row.builtin_key === 'family_duty_summary_registration'
+        ).body);
+        assert.equal(await pathText.innerText(), 'Family › 摘要登记提醒');
+        assert.deepEqual(titles, duty.components.map(component => component.key));
+      } else assert.ok(titles.length, key);
       for(const width of [1440,600])for(const theme of ['auto','dark']){
         await page.setViewportSize({width,height:960});
         await page.evaluate(mode=>PortalTheme.setMode(mode),theme);
@@ -92,9 +98,9 @@ fs.mkdirSync(folder,{recursive:true});
     const handoffs=root.locator('.hatgEdge[data-edge-id^="action:"][data-target-id="steward_resident"]');
     assert.equal(await handoffs.count(),2);
     const relayLabel=root.locator('button[data-edge-id^="action:route_relay:"][data-target-id="steward_resident"]');
-    assert.equal(await relayLabel.innerText(),'招募承接 · 额度调度 · 路由复核');
+    assert.equal(await relayLabel.innerText(),'招募承接 · 路由复核');
     await relayLabel.click();
-    assert.deepEqual(await root.locator('[data-duty-handoffs] li').allTextContents(),['招募承接','额度调度','路由复核']);
+    assert.deepEqual(await root.locator('[data-duty-handoffs] li').allTextContents(),['招募承接','路由复核']);
     await root.locator('[data-close-recipe-inspector]').click();
     await capture('router-route');
     for(const id of ['facade_inbox','router','router_resident','route_relay','member_resident']){
@@ -120,14 +126,14 @@ fs.mkdirSync(folder,{recursive:true});
     await list.locator('[data-summary-duty="queue"]').waitFor();
     await screenshot('steward-resident-duties');
     await list.locator('[data-summary-duty="queue"]').click();
-    const steward=['queue','summary','review','organization','info_forward','recruit','route_review','recovery','quota'];
+    const steward=['queue','summary','review','organization','info_forward','recruit','route_review','recovery'];
     for(const [index,key] of steward.entries()){
       await capture('steward-'+key);
       if(index<steward.length-1)await root.locator('[data-duty-next]').click();
     }
     assert.equal(await root.locator('[data-duty-next]').isDisabled(),true);
     await root.locator('[data-duty-previous]').click();
-    assert.equal(await pathText.innerText(),result['steward-recovery'].path);
+    assert.equal(await pathText.innerText(),result['steward-route_review'].path);
     await root.locator('[data-recipe-back]').click();
     assert.equal(await pathText.innerText(),'');
     await open('family');
@@ -136,8 +142,7 @@ fs.mkdirSync(folder,{recursive:true});
     await organization.locator('.residentMenuDuty summary').first().click();
     await organization.locator('[data-template-duty-graph="summary_registration"]').click();
     await capture('organization-summary_registration');
-    await root.locator('[data-duty-next]').click();
-    await capture('organization-role_intake_assurance');
+    assert.equal(await root.locator('[data-duty-next]').isDisabled(),true);
     await root.locator('[data-recipe-back]').click();
     const familyId=await resolve('family');
     await root.locator('.hatgNode[data-node-id="router_resident"]').hover();

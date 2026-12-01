@@ -14,7 +14,8 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from management_common.projection_receipts import CommittedProjectionError
-from management_portal.society_service.lineage import reads as lineage_reads, resident_nodes as lineage_resident_nodes, state as lineage_state; from management_portal.society_service.resident import catalog as resident_catalog, domain as resident_domain
+from management_portal.society_service.lineage import reads as lineage_reads, resident_nodes as lineage_resident_nodes
+from management_portal.society_service.resident import catalog as resident_catalog, domain as resident_domain
 from tests.support.resident_creation_test_support import future_creation_store, _new_session_payload  # noqa: F401
 from tests.support.wall_test_support import wall_project  # noqa: F401
 
@@ -27,25 +28,30 @@ def test_keyed_creation_is_committed_before_external_projection(future_creation_
     """
     parent = resident_domain.register_resident(_new_session_payload("Parent"), "sample_admin")
     store = resident_catalog.get_catalog().state_store
-    original = lineage_state._sync_lineage_resource_identity
+    from management_portal.society_service import resource_client
+
+    original = resource_client.sync_resident_resource_bundles
     observations = []
 
-    def independently_read(projection):
+    def independently_read(records, *, updated_by):
+        schema = sql.Identifier(store.database.schema)
         with psycopg.connect(store.database.dsn, row_factory=dict_row) as connection:
-            row = connection.execute(
-                sql.SQL("SELECT revision FROM {}.lineages WHERE lineage_id=%s").format(sql.Identifier(store.database.schema)),
-                (parent["lineage_id"],),
-            ).fetchone()
-        observations.append((row["revision"], projection["revision"]))
-        assert row["revision"] == projection["revision"], "projection must see a committed graph"
-        original(projection)
+            for record in records:
+                row = connection.execute(
+                    sql.SQL("SELECT l.revision FROM {}.lineages l JOIN {}.lineage_nodes n USING (lineage_id) "
+                            "WHERE l.lineage_id=%s AND n.node_id=%s AND n.deleted_at IS NULL").format(schema, schema),
+                    (parent["lineage_id"], record["resident_id"]),
+                ).fetchone()
+                assert row, "projected Resident must already belong to the committed graph"
+                observations.append((record["resident_id"], row["revision"]))
+        return original(records, updated_by=updated_by)
 
-    monkeypatch.setattr(lineage_state, "_sync_lineage_resource_identity", independently_read)
+    monkeypatch.setattr(resource_client, "sync_resident_resource_bundles", independently_read)
     result = lineage_resident_nodes.create_lineage_resident(
         parent["lineage_id"], {**_new_session_payload("Child"), "creation_key": "wall-committed-test"}, "sample_admin",
     )
     assert result["resident"]["resident_id"] != parent["resident_id"]
-    assert observations and all(a == b for a, b in observations)
+    assert (result["resident"]["resident_id"], result["lineage"]["revision"]) in observations
 
 
 def test_keyed_projection_retry_reuses_committed_identity(future_creation_store, monkeypatch):
