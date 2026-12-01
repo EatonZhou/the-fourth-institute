@@ -1287,6 +1287,16 @@ def register_migrations(versions, claude_accounts, *, review=()):
         for key, (target, label) in targets.items():
             if key in pending and pending[key] != target:
                 previous = migrations.get(key, {})
+                # Discovery may queue an immutable package without a migration
+                # row. Use that package's validated edition, not the receipt
+                # for an older rollout already marked activated.
+                if key == "claude" and previous.get("target") != pending[key]:
+                    package = Path(pending[key])
+                    marker = package / ".portal-validated"
+                    if package.parent == RUNTIMES and marker.is_file():
+                        edition_label = marker.read_text().strip()
+                        if package.name == f"claude-provider-{edition_label}":
+                            previous = {"target": pending[key], "label": edition_label}
                 family, _, edition = label.rpartition("-")
                 old_family, _, old_edition = previous.get("label", "").rpartition("-")
                 if not (key not in review and previous.get("target") == pending[key]
