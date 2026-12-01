@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from management_common.provider.subagent_runs import PROGRESS_METHOD, STOPPING_METHOD, SubagentRuns
+from management_common.provider.subagent_runs import card_events, STOPPING_METHOD, SubagentRuns
 from management_portal.execution.native.transport import NativeAgentClient, NativeAgentError, NativeAgentUnavailable
 from management_portal.execution.providers import opencode_provider_catalog
 from management_portal.execution.resident.shell_environment import resident_identity_fingerprint, resident_identity_only, resident_process_environment
@@ -77,9 +77,6 @@ class OpenCodeSubagentCards:
         # updates its steps after its call failed; that is no new run.
         self.ended: set[str] = set()
 
-    def _event(self, method: str, item: dict) -> dict:
-        return {"method": method, "params": {"threadId": self.session_id, "turnId": self.turn_id, "item": item}}
-
     def _start(self, call: str, arguments: object = None) -> None:
         if not self.runs.knows(call):
             agent = str(arguments.get("subagent_type") or "general") if isinstance(arguments, dict) else "general"
@@ -87,10 +84,6 @@ class OpenCodeSubagentCards:
         if isinstance(arguments, dict):
             self.runs.describe(call, description=str(arguments.get("description") or ""),
                                prompt=str(arguments.get("prompt") or ""))
-
-    def _progress(self, call: str) -> list[dict]:
-        card = self.runs.live(call, turn_id=self.turn_id)
-        return [] if card is None else [self._event(PROGRESS_METHOD, card)]
 
     def observe(self, event: dict) -> list[dict]:
         method = str(event.get("method") or "")
@@ -109,7 +102,7 @@ class OpenCodeSubagentCards:
                 usage = (inner.get("params") or {}).get("usage") or {}
                 self._start(call)
                 self.runs.report_usage(call, {**usage, "reasoning_tokens": usage.get("reasoning_output_tokens", 0)})
-                return self._progress(call)
+                return self.runs.progress_events(call, self.session_id, self.turn_id)
             item = (inner.get("params") or {}).get("item") or {}
             if not call or inner.get("method") not in {"item/started", "item/completed"}:
                 return []
@@ -125,7 +118,7 @@ class OpenCodeSubagentCards:
             # The child session's own trace is keyed by its session, not by the call.
             self.runs.describe(call, trace_ref=str(params.get("traceKey") or ""))
             self.runs.observe(call, step, model=str(params.get("model") or ""))
-            return self._progress(call)
+            return self.runs.progress_events(call, self.session_id, self.turn_id)
         turn = params.get("turn") if isinstance(params.get("turn"), dict) else {}
         self.turn_id = str(turn.get("id") or params.get("turnId") or self.turn_id)
         item = params.get("item") if isinstance(params.get("item"), dict) else {}
@@ -134,7 +127,7 @@ class OpenCodeSubagentCards:
         call = str(item["id"])
         self._start(call, item.get("arguments"))
         if method == "item/started":
-            return self._progress(call)
+            return self.runs.progress_events(call, self.session_id, self.turn_id)
         if method != "item/completed":
             return []
         output = item.get("output")
@@ -148,7 +141,7 @@ class OpenCodeSubagentCards:
         self.ended.add(call)
         card = self.runs.finish(call, status="stopped" if stopped else "failed" if failed else "completed",
                                 result=text, end_id=call, turn_id=self.turn_id)
-        return [] if card is None else [self._event("item/completed", card)]
+        return card_events("item/completed", self.session_id, self.turn_id, card)
 
 
 def account_scope(route, identity, inherit_database):

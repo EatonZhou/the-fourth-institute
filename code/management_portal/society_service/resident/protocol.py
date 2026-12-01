@@ -1131,14 +1131,6 @@ def get_resident_message(
         return projected
 
 
-def _message_text(message: Mapping[str, Any]) -> str:
-    return "\n".join(
-        str(part.get("text") or "")
-        for part in message.get("content_parts") or []
-        if isinstance(part, Mapping) and part.get("type") == "text"
-    ).strip()
-
-
 # A round is read for its topic, so its texts are cut short; the rounds are
 # looked for among this many of the newest messages.
 ROUND_TEXT_CHARS = 400
@@ -1146,7 +1138,7 @@ ROUND_SCAN_MESSAGES = 200
 
 
 def _opening(message: Mapping[str, Any] | None) -> str:
-    text = _message_text(message or {})
+    text = resident_domain_common.protocol_message_text(message or {})
     return text if len(text) <= ROUND_TEXT_CHARS else text[:ROUND_TEXT_CHARS] + "…"
 
 
@@ -1410,10 +1402,10 @@ def get_completed_message_evidence(
     return {
         **reference,
         "started_at": str(user_message.get("created_at") or ""),
-        "prompt": _message_text(user_message),
+        "prompt": resident_domain_common.protocol_message_text(user_message),
         "reply": "\n".join(
             text
-            for text in (_message_text(item) for item in replies)
+            for text in (resident_domain_common.protocol_message_text(item) for item in replies)
             if text
         ),
         "reply_message_ids": list(state.get("reply_message_ids") or []),

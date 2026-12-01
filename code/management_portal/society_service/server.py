@@ -5,6 +5,7 @@ from importlib import import_module
 
 from management_common.clock import utc_now_offset_seconds as _now_iso
 from management_common.operation.errors import failure_payload
+from management_common.service_rpc import json_value
 
 import argparse
 import concurrent.futures
@@ -22,7 +23,6 @@ from management_common.service.endpoint import LocalServiceSocketMixin, service_
 import threading
 import time
 from concurrent.futures.process import BrokenProcessPool
-from collections.abc import Mapping as MappingABC
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
@@ -294,16 +294,6 @@ _TIMER_LEASE_HOLDER = (
 )
 
 
-def _json_value(value: Any) -> Any:
-    if isinstance(value, Path):
-        return str(value)
-    if isinstance(value, MappingABC):
-        return {str(key): _json_value(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return [_json_value(item) for item in value]
-    return value
-
-
 def _domain_module(domain: str) -> Any:
     if domain == "resident":
         from .resident import domain as resident_domain
@@ -369,7 +359,7 @@ def _invoke_domain(operation: Operation, handler: Any, bound: inspect.BoundArgum
 
 
 def _error_payload(exc: Exception) -> dict[str, Any]:
-    return _json_value(failure_payload(exc))
+    return json_value(failure_payload(exc))
 
 
 def _validate_domain_handlers() -> None:
@@ -483,7 +473,7 @@ class _LineageRequestHandler(socketserver.StreamRequestHandler):
                 self.server.serve_instruction(params, request_id, self._write_line, verified_caller=actor)
                 return
             result = self.server.dispatch(method, params)
-            response = {"id": request_id, "ok": True, "result": _json_value(result)}
+            response = {"id": request_id, "ok": True, "result": json_value(result)}
         except Exception as exc:
             response = {"id": request_id, "ok": False, "error": _error_payload(exc)}
         try:
@@ -500,10 +490,9 @@ class _LineageRequestHandler(socketserver.StreamRequestHandler):
 
 
     def _write_line(self, payload: dict[str, Any]) -> None:
-        self.wfile.write(
-            json.dumps(_json_value(payload), ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
-        )
-        self.wfile.flush()
+        from management_portal.hatg.socket_rpc import write_response_line
+
+        write_response_line(self.wfile, json_value(payload))
 
 
 class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):

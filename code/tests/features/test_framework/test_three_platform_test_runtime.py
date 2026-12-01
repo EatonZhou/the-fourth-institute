@@ -101,7 +101,7 @@ class ContainerBoundary(unittest.TestCase):
             child = Mock(); child.poll.return_value = 0
             try:
                 with patch.object(local, '_docker_control', side_effect=control), \
-                     patch.object(local, '_watch_container_parent', side_effect=lambda stopped: stop_reader.wait(30)), \
+                     patch.object(local.process_runtime, 'watch_parent_pipe', side_effect=lambda stopped: stop_reader.wait(30)), \
                      patch.object(process_runtime, 'spawn_process', return_value=child) as spawn, \
                      patch.object(process_runtime, 'terminate_process_tree'):
                     try:

@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from typing import Any, Mapping
 
-from management_common.provider.subagent_runs import PROGRESS_METHOD, STOPPING_METHOD, SubagentRuns
+from management_common.provider.subagent_runs import card_events, STOPPING_METHOD, SubagentRuns
 
 TOOL = "subagent"
 # DSH's ``spawn`` subagent starts in a fresh context with the parent's tools.
@@ -82,13 +82,6 @@ class DshSubagentCards:
         if isinstance(args, Mapping):
             self.runs.describe(call, description=str(args.get("description") or ""), prompt=str(args.get("prompt") or ""))
 
-    def _event(self, method: str, item: dict[str, Any]) -> dict[str, Any]:
-        return {"method": method, "params": {"threadId": self.session_id, "turnId": self.turn_id, "item": item}}
-
-    def _progress(self, call: str) -> list[dict[str, Any]]:
-        card = self.runs.live(call, turn_id=self.turn_id)
-        return [] if card is None else [self._event(PROGRESS_METHOD, card)]
-
     def observe(self, event: Mapping[str, Any]) -> list[dict[str, Any]]:
         """The card events this bridge event gives, to follow it in the same stream."""
 
@@ -107,7 +100,7 @@ class DshSubagentCards:
         call = str(item["id"])
         if method == "item/started":
             self._start(call, item.get("arguments"))
-            return self._progress(call)
+            return self.runs.progress_events(call, self.session_id, self.turn_id)
         if method != "item/completed":
             return []
         # A Worker that took the turn over may not have seen the call start.
@@ -119,7 +112,7 @@ class DshSubagentCards:
         card = self.runs.finish(call, status="stopped" if stopped else "failed" if failed else "completed",
                                 result=_text(item.get("output")), end_id=call, turn_id=self.turn_id)
         self.usage.pop(call, None)
-        return [] if card is None else [self._event("item/completed", card)]
+        return card_events("item/completed", self.session_id, self.turn_id, card)
 
     def _child(self, params: Mapping[str, Any]) -> list[dict[str, Any]]:
         call = str(params.get("parentToolUseId") or "")
@@ -135,7 +128,7 @@ class DshSubagentCards:
             for key, name in USAGE.items():
                 spent[name] = spent.get(name, 0) + _count(last.get(key))
             self.runs.report_usage(call, spent)
-            return self._progress(call)
+            return self.runs.progress_events(call, self.session_id, self.turn_id)
         if inner.get("method") not in {"item/started", "item/completed"}:
             return []
         step = step_item(body.get("item") if isinstance(body.get("item"), Mapping) else {})
@@ -145,4 +138,4 @@ class DshSubagentCards:
         # The child session's own trace is keyed by its session, not by the call.
         self.runs.describe(call, trace_ref=str(params.get("traceKey") or ""))
         self.runs.observe(call, step, model=str(params.get("model") or ""))
-        return self._progress(call)
+        return self.runs.progress_events(call, self.session_id, self.turn_id)

@@ -10,13 +10,14 @@ import threading
 import time
 from datetime import date, datetime, timezone
 from pathlib import Path
+
 from urllib.parse import quote
 
 import yaml
 
 from management_common.filesystem_paths import filesystem_path, logical_path
 
-from management_common.knowledge.metadata import document_metaness
+from management_common.knowledge.metadata import document_metaness, first_heading, first_non_heading_line
 from management_common.path_containment import path_is_within
 from management_common.scan_cancellation import check_scan_cancelled
 
@@ -419,40 +420,6 @@ def public_item_record(item: dict, *, include_files: bool = True) -> dict:
     return out
 
 
-def _first_non_empty_non_heading_line(text: str) -> str:
-    for raw in text.splitlines():
-        s = raw.strip()
-        if not s:
-            continue
-        if s.startswith("#"):
-            continue
-        if s.startswith("-"):
-            s = s[1:].strip()
-        if s:
-            return s
-    return ""
-
-
-def _first_heading(text: str) -> str:
-    """Return the document title only when it is an H1 (single #).
-
-    The original implementation returned the first heading of any level,
-    causing section headers like ``## 问题`` to be used as the card title.
-    Here we stop at the first heading found: if it is H1, return it;
-    if it is H2+, return "" so the caller falls back to filename extraction.
-    """
-    for raw in text.splitlines():
-        s = raw.strip()
-        if not s:
-            continue
-        if s.startswith("# ") and not s.startswith("##"):
-            return s[2:].strip()
-        if s.startswith("#"):
-            return ""   # first heading is H2+ — not a document title
-        # non-heading lines are skipped (continue scanning for H1)
-    return ""
-
-
 def _title_from_filename(filename: str, item_type: str) -> str:
     name = os.path.basename(filename)
     marker = f"__{item_type}__"
@@ -551,12 +518,12 @@ def _read_kb_file(
         importance = 0
 
     filename = os.path.basename(path)
-    title = _first_heading(body) or (
+    title = first_heading(body) or (
         _title_from_experiment_folder(entry_root)
         if item_type == "experiment"
         else ""
     ) or _title_from_filename(filename, item_type) or filename
-    preview = _first_non_empty_non_heading_line(body)
+    preview = first_non_heading_line(body)
     if len(preview) > 220:
         preview = preview[:220].rstrip() + "…"
 

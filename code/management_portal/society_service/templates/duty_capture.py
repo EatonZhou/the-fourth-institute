@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 
 from .registry import TemplateError
+from .values import replace_references
 
 
 def capture(lineage, block):
@@ -54,25 +55,17 @@ def capture(lineage, block):
                           "title": components[identity].get("title", ""), "config": deepcopy(components[identity].get("config", {}))}
                          for identity in sorted(owned & components.keys())]
 
-    def references(value):
-        if isinstance(value, dict):
-            return {key: references(item) for key, item in value.items()}
-        if isinstance(value, list):
-            return [references(item) for item in value]
-        if isinstance(value, str):
-            for identity, key in keys.items():
-                # Only the holder is an external role; all other identities
-                # belong to the captured structure.
-                if identity == holder and roles:
-                    value = value.replace(identity, "{{role." + key + ".id}}")
-        return value
+    role_references = {holder: "{{role.target.id}}"} if roles else {}
 
-    body = {"roles": roles, "components": references(copied_components), "wires": references(copied_wires),
+    body = {"roles": roles, "components": replace_references(copied_components, role_references),
+            "wires": replace_references(copied_wires, role_references),
             "function_block": True,
             "layout": {keys[identity]: {axis: items[identity][axis] for axis in ("x", "y")}
                        for identity in owned & components.keys() if all(isinstance(items[identity].get(axis), (int, float)) for axis in ("x", "y"))}}
     if roles:
-        body["duty"] = references({key: deepcopy(value) for key, value in block["duty"].items() if key in {"description", "category", "memory"}})
+        duty = {key: deepcopy(value) for key, value in block["duty"].items()
+                if key in {"description", "category", "memory"}}
+        body["duty"] = replace_references(duty, role_references)
     return {"kind": "structure", "category": "structure", "title": block["title"],
             "description": block["duty"]["description"], "parameters": [],
             "targets": ["resident"] if roles else ["canvas"], "body": body}

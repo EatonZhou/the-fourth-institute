@@ -38,6 +38,7 @@ from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL_STAT
 from management_common.actor_identity import canonical_actor_id
 
 from . import conversation_stream as resident_conversation_stream, execution_work as resident_execution_work, lineage as resident_lineage
+from .domain_common import protocol_message_text
 from ..state_store import get_lineage_data_store
 
 CONTENT_SCHEMA = "tfi.mailbox-content.v1"
@@ -143,18 +144,10 @@ def members_of_many(requests, *, stored_messages=None) -> dict[tuple[str, str], 
     return result
 
 
-def _text(message: Mapping[str, Any]) -> str:
-    return "\n".join(
-        str(part.get("text") or "")
-        for part in message.get("content_parts") or []
-        if isinstance(part, Mapping) and part.get("type") == "text"
-    ).strip()
-
-
 def _member_prompt(index: int, item: Mapping[str, Any], message: Mapping[str, Any]) -> str:
     author = str(message.get("author_id") or item.get("actor") or "")
     created = str(message.get("created_at") or item.get("enqueued_at") or "")
-    body = str(item.get("message") or item.get("actual_sent_prompt") or _text(message))
+    body = str(item.get("message") or item.get("actual_sent_prompt") or protocol_message_text(message))
     return f"--- 消息 {index} · {author} · {created} · {message.get('message_id') or item.get('user_message_id')} ---\n{body}"
 
 

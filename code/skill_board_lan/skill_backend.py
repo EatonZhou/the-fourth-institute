@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import unquote
 
 import yaml
+from management_common.knowledge.metadata import first_heading, first_non_heading_line
 from management_common.scan_cancellation import check_scan_cancelled, walk_paths
 from management_common.portal.paths import path as portal_path
 from management_common.text_values import strip_quotes
@@ -93,30 +94,6 @@ def _read_text(path: Path, max_bytes: int = 2_000_000) -> str:
 
 def _file_id_for_path(path: Path) -> str:
     return hashlib.sha1(str(path.resolve()).encode()).hexdigest()[:16]
-
-
-def _first_heading(text: str) -> str:
-    for raw in text.splitlines():
-        s = raw.strip()
-        if not s:
-            continue
-        if s.startswith("# ") and not s.startswith("##"):
-            return s[2:].strip()
-        if s.startswith("#"):
-            return ""
-    return ""
-
-
-def _first_non_empty_non_heading_line(text: str) -> str:
-    for raw in text.splitlines():
-        s = raw.strip()
-        if not s or s.startswith("#"):
-            continue
-        if s.startswith("-"):
-            s = s[1:].strip()
-        if s:
-            return s
-    return ""
 
 
 def _title_from_filename(path: Path, item_type: str = "skill") -> str:
@@ -286,13 +263,13 @@ def _build_item(
     skill_id = str(meta.get("kb_id") or meta.get("id") or "")
     name = str(meta.get("name") or "").strip() or root.name or primary_path.stem
     title = (
-        _first_heading(body)
+        first_heading(body)
         or name
         or _title_from_filename(primary_path)
         or root.name
     )
     description = str(meta.get("description") or "").strip()
-    preview = description or _first_non_empty_non_heading_line(body)
+    preview = description or first_non_heading_line(body)
     if len(preview) > 260:
         preview = preview[:260].rstrip() + "..."
     try:

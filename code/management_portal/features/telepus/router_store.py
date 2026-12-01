@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import json
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from management_common.clock import utc_now_iso as now_iso
+from management_common.json_columns import jsonb_text
 from . import postgres as telepus_postgres
 from .database_time import iso_time
 
@@ -17,23 +17,7 @@ MODES = ("assistant", "exact")
 
 
 def document(value: Any) -> str:
-    """JSON text for a JSONB column."""
-    text = json.dumps(value, ensure_ascii=False, sort_keys=True)
-    if "\\u0000" not in text:
-        return text
-    # PostgreSQL text cannot hold U+0000, so JSONB rejects its escape and the
-    # row would not save; the character is stored as U+FFFD instead.
-    return json.dumps(_without_nul(value), ensure_ascii=False, sort_keys=True)
-
-
-def _without_nul(value: Any) -> Any:
-    if isinstance(value, str):
-        return value.replace("\x00", "�")
-    if isinstance(value, dict):
-        return {_without_nul(key): _without_nul(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_without_nul(item) for item in value]
-    return value
+    return jsonb_text(value, ensure_ascii=False, sort_keys=True)
 
 
 SCHEMA_DDL = """

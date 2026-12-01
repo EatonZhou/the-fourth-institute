@@ -42,6 +42,13 @@ PROGRESS_METHOD = "subagent/progress"
 STOPPING_METHOD = "subagent/stopping"
 
 
+def card_events(method: str, thread_id: str, turn_id: str, card: dict | None) -> list[dict]:
+    """Emit the card on its parent turn, or nothing for an unknown run."""
+    if card is None:
+        return []
+    return [{"method": method, "params": {"threadId": thread_id, "turnId": turn_id, "item": card}}]
+
+
 def _clip(text: object, limit: int) -> tuple[str, bool]:
     value = str(text or "").strip()
     return (value, False) if len(value) <= limit else (value[:limit].rstrip() + "…", True)
@@ -378,6 +385,9 @@ class SubagentRuns:
                 step.setdefault("finished_at", moment)
         elif kind == "agentMessage" and str(item.get("text") or "").strip():
             run["items"].append({"kind": "message", "text": str(item["text"]), "at": moment})
+
+    def progress_events(self, key: str, thread_id: str, turn_id: str) -> list[dict]:
+        return card_events(PROGRESS_METHOD, thread_id, turn_id, self.live(key, turn_id=turn_id))
 
     def live(self, key: str, *, turn_id: str = "") -> dict[str, Any] | None:
         """The running card of a run the model waits on; ``None`` when it did not change since the last one."""

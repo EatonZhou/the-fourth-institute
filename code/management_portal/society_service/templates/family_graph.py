@@ -9,6 +9,7 @@ from . import role_recipes
 from .family_reconcile import reconcile_in_body, values as family_values
 from .presentation import annotate, task_entries
 from .registry import TemplateError
+from .values import replace_references
 from ..family import tasks as family_tasks
 
 
@@ -120,19 +121,11 @@ def project_body(body, parent, roles, scopes, *, duty=False, role_key='', source
     if role_key == 'steward':
         visible.update(identity for identity,key in keys.items() if key in {'router','route_relay'})
 
-    def local(value):
-        if isinstance(value, dict):
-            return {key: local(item) for key, item in value.items()}
-        if isinstance(value, list):
-            return [local(item) for item in value]
-        if isinstance(value, str):
-            for identity, key in keys.items():
-                value = value.replace(identity, '{{' + key + '}}')
-        return value
+    references = {identity: '{{' + key + '}}' for identity, key in keys.items()}
 
     def row(item):
         return {'key': keys[item['id']], 'kind': item['kind'], 'title': item.get('title', ''),
-                'config': local(item.get('config', {})),
+                'config': replace_references(item.get('config', {}), references),
                 **({end: keys[item[end]] for end in ('source', 'target')} if 'source' in item else {})}
 
     controls = {}

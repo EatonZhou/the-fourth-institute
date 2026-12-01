@@ -3,42 +3,33 @@
 The owner preserves unknown JSON and original revisions. Import runs only in an
 explicit offline restore transaction. Normal reads never migrate old records.
 """
+from management_portal.resources.registry_import import (
+    create_record_table, record_collection, restore_record_tables, validate_record as validate,
+)
+
 TABLES = {'deliverable': 'deliverable_records', 'deliverable_revisions': 'deliverable_revision_records'}
 PRIVATE_KINDS = frozenset([])
 
 
-def validate(document):
-    if not isinstance(document, dict):
-        raise ValueError('Owner record must be an object')
-
-
 def initialize(connection, schema):
-    s = '"' + schema.replace('"', '""') + '"'
-    for kind,table in TABLES.items():
-        parent = "resource_id TEXT GENERATED ALWAYS AS (split_part(document_id,'/',1)) STORED," if kind=='deliverable_revisions' else ''
-        connection.execute(f"""CREATE TABLE IF NOT EXISTS {s}.{table} (
-            collection TEXT NOT NULL CHECK(collection='{kind}'),
-            document_id TEXT NOT NULL, revision BIGINT NOT NULL,
-            document_json JSONB NOT NULL CHECK(jsonb_typeof(document_json)='object'),
-            {parent}
-            PRIMARY KEY(collection,document_id))""")
-        connection.execute(f'CREATE INDEX IF NOT EXISTS {table}_revision_idx ON {s}.{table}(revision)')
-        if kind=='deliverable_revisions':
-            connection.execute(f'CREATE INDEX IF NOT EXISTS {table}_resource_idx ON {s}.{table}(resource_id)')
+    for kind, table in TABLES.items():
+        if kind == 'deliverable_revisions':
+            relation = create_record_table(
+                connection, schema, kind, table,
+                extra_column_sql="resource_id TEXT GENERATED ALWAYS AS (split_part(document_id,'/',1)) STORED,",
+            )
+            connection.execute(f'CREATE INDEX IF NOT EXISTS {table}_resource_idx ON {relation}(resource_id)')
+        else:
+            create_record_table(connection, schema, kind, table)
 
 
 def restore(connection, resource_schema):
-    from management_portal.resources.registry_import import import_registrations
-    initialize(connection,resource_schema)
-    return sum(import_registrations(connection,resource_schema,table,[kind],
-        'Restored deliverable_archive owner facts disagree') for kind,table in sorted(TABLES.items()))
+    initialize(connection, resource_schema)
+    return restore_record_tables(connection, resource_schema, TABLES, 'Restored deliverable_archive owner facts disagree')
 
 
 def excluded_from_release(schema,table,row):
-    if schema != 'resource_registry':
-        return False
-    kind=row.get('collection') if table=='registry_documents' else next((k for k,v in TABLES.items() if v==table),None)
-    if kind not in TABLES:
+    if record_collection(schema, table, row, TABLES) not in TABLES:
         return False
     # A selected release is not an author's complete private archive.
     doc=row.get('document_json') or {}

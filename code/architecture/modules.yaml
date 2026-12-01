@@ -540,6 +540,7 @@ modules:
   - management_portal/static/portal_document_statistics.mjs
   - management_portal/static/portal_events.js
   - management_portal/static/portal_feature_modules.js
+  - management_portal/static/portal_native_workspace_foundation.mjs
   - management_portal/static/portal_file_preview.css
   - management_portal/static/portal_file_preview.js
   - management_portal/static/portal_file_tree.js
@@ -2167,6 +2168,7 @@ modules:
   - management_portal/hatg/receipt_schema.py
   - management_portal/hatg/store.py
   - scripts/portal_user.py
+  - management_common/portal/instruction_events.py
   - scripts/resident_hatg_instruction.py
   designs: []
   layer: entry
@@ -4769,6 +4771,7 @@ modules:
   - tests/core/execution/test_shared_provider_bindings.py
   - tests/core/execution/test_shared_workspace_environment.py
   - tests/core/execution/test_stateless_restart_handoff.py
+  - tests/core/execution/test_subagent_progress_contract.py
   - tests/core/execution/test_subagent_trace.py
   - tests/core/execution/test_subscription_native_link.py
   - tests/core/execution/test_subscription_profile.py
@@ -4812,6 +4815,7 @@ modules:
   - tests/core/hatg/test_instruction_failure_receipt.py
   - tests/core/hatg/test_instruction_recovery.py
   - tests/core/hatg/test_instruction_retention.py
+  - tests/core/hatg/test_instruction_socket_lines.py
   - tests/core/hatg/test_isa_client_projection_retry.py
   - tests/core/hatg/test_isa_g3_audit_fixes.py
   - tests/core/hatg/test_knowledge_file_create.py
@@ -5110,6 +5114,7 @@ modules:
   - tests/core/javascript/presentation_preview.browser.cjs
   - tests/core/javascript/presentation_preview.cjs
   - tests/core/javascript/presentation_preview_sources.cjs
+  - tests/core/javascript/preview_initial_line.browser.cjs
   - tests/core/javascript/preview_typed_resource.cjs
   - tests/core/javascript/principal_backpack_live.cjs
   - tests/core/javascript/projection_boundary_round3.cjs
@@ -6106,6 +6111,7 @@ modules:
   - tests/core/society_service/test_resource_index_lock_scope.py
   - tests/core/society_service/test_resource_tombstone_lifecycle.py
   - tests/core/society_service/test_retention_consumers.py
+  - tests/core/society_service/test_reused_text_contracts.py
   - tests/core/society_service/test_route_default_queue.py
   - tests/core/society_service/test_route_packets.py
   - tests/core/society_service/test_router_quota_handoff_graph.py

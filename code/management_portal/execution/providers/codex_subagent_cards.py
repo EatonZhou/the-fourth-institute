@@ -19,7 +19,7 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from management_common.provider.subagent_runs import PROGRESS_METHOD, SubagentRuns
+from management_common.provider.subagent_runs import card_events, SubagentRuns
 
 ENDS = {"completed": "completed", "interrupted": "stopped"}
 # A child turn that ends so ends its run: an interrupt from outside the parent
@@ -114,15 +114,6 @@ class CodexSubagentCards:
         self.ended.add(child)
         self.usage_before.pop(child, None)
 
-    def _finished(self, card: dict[str, Any] | None) -> list[dict[str, Any]]:
-        return [] if card is None else [{"method": "item/completed", "params": {
-            "threadId": self.thread_id, "turnId": self.turn_id, "item": card}}]
-
-    def _progress(self, child: str) -> list[dict[str, Any]]:
-        card = self.runs.live(child, turn_id=self.turn_id)
-        return [] if card is None else [{"method": PROGRESS_METHOD, "params": {
-            "threadId": self.thread_id, "turnId": self.turn_id, "item": card}}]
-
     def observe(self, event: Mapping[str, Any]) -> list[dict[str, Any]]:
         """The card events this Provider event gives, to follow it in the same stream."""
 
@@ -145,11 +136,11 @@ class CodexSubagentCards:
             self._start(child)
             path = str(item.get("agentPath") or "")
             self.runs.describe(child, description=path.rstrip("/").rsplit("/", 1)[-1], model=str(item.get("model") or ""))
-            return self._progress(child)
+            return self.runs.progress_events(child, self.thread_id, self.turn_id)
         if kind in ENDS and self.runs.knows(child):
             card = self.runs.finish(child, status=ENDS[kind], end_id=str(item.get("id") or ""), turn_id=self.turn_id)
             self._end(child)
-            return self._finished(card)
+            return card_events("item/completed", self.thread_id, self.turn_id, card)
         return []
 
     def _child(self, params: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -174,14 +165,14 @@ class CodexSubagentCards:
                 return []
             card = self.runs.finish(child, status=status, end_id=str(turn.get("id") or ""), turn_id=self.turn_id)
             self._end(child)
-            return self._finished(card)
+            return card_events("item/completed", self.thread_id, self.turn_id, card)
         if method == "thread/started":
             thread = body.get("thread") if isinstance(body.get("thread"), Mapping) else {}
             self._start(child)
             # The thread the client joined previews its first input: the task the model gave.
             self.runs.describe(child, agent_type=str(thread.get("agentRole") or thread.get("agentNickname") or ""),
                                model=str(thread.get("model") or ""), prompt=str(thread.get("preview") or ""))
-            return self._progress(child)
+            return self.runs.progress_events(child, self.thread_id, self.turn_id)
         if method == "thread/tokenUsage/updated":
             usage = body.get("tokenUsage") if isinstance(body.get("tokenUsage"), Mapping) else {}
             total = usage.get("total") if isinstance(usage.get("total"), Mapping) else {}
@@ -190,7 +181,7 @@ class CodexSubagentCards:
             # The run's first request tells what the thread had used before it.
             before = self.usage_before.setdefault(child, {key: _count(total.get(key)) - _count(last.get(key)) for key in USAGE})
             self.runs.report_usage(child, {name: max(_count(total.get(key)) - before[key], 0) for key, name in USAGE.items()})
-            return self._progress(child)
+            return self.runs.progress_events(child, self.thread_id, self.turn_id)
         if method not in {"item/started", "item/completed"}:
             return []
         step = step_item(body.get("item") if isinstance(body.get("item"), Mapping) else {})
@@ -201,7 +192,7 @@ class CodexSubagentCards:
             step["timestamp"] = moment
         self._start(child)
         self.runs.observe(child, step)
-        return self._progress(child)
+        return self.runs.progress_events(child, self.thread_id, self.turn_id)
 
 
 _THREADS: OrderedDict[str, CodexSubagentCards] = OrderedDict()

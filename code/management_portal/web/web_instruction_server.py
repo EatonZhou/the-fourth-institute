@@ -8,18 +8,19 @@ from __future__ import annotations
 from management_common.runtime_configuration import configuration
 
 import json
+from functools import partial
 import os
 import socket
 import socketserver
 import threading
 from pathlib import Path
-from typing import Any
 
 
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
-        from management_portal.hatg.socket_rpc import METHOD, serve
+        from management_portal.hatg.socket_rpc import METHOD, serve, write_response_line
 
+        write_line = partial(write_response_line, self.wfile)
         request_id = ""
         try:
             request = json.loads(self.rfile.readline() or b"{}")
@@ -33,7 +34,7 @@ class _Handler(socketserver.StreamRequestHandler):
             actor = self.server.rpc_auth.authenticate(method, params, request.get("auth"))
         except Exception as exc:  # noqa: BLE001
             code = "instruction.forbidden" if isinstance(exc, PermissionError) else "instruction.invalid_arguments"
-            self._write({"id": request_id, "ok": False, "error": {"code": code, "message": str(exc)}})
+            write_line({"id": request_id, "ok": False, "error": {"code": code, "message": str(exc)}})
             return
         try:
             if method != METHOD:
@@ -45,18 +46,13 @@ class _Handler(socketserver.StreamRequestHandler):
                                       execution_id=str(params.get("execution_id") or ""))))
                 except Exception as exc:
                     from ..hatg.contracts import normalize_error
-                    self._write({"id": request_id, "ok": False, "error": normalize_error(exc).to_dict()})
+                    write_line({"id": request_id, "ok": False, "error": normalize_error(exc).to_dict()})
                     return
-                self._write({"id": request_id, "ok": True, "result": result})
+                write_line({"id": request_id, "ok": True, "result": result})
                 return
-            serve(params, request_id, self._write, owner="web", verified_caller=actor)
+            serve(params, request_id, write_line, owner="web", verified_caller=actor)
         except (BrokenPipeError, ConnectionResetError):
             return
-
-    def _write(self, payload: dict[str, Any]) -> None:
-        self.wfile.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n")
-        self.wfile.flush()
-
 
 from management_common.service.endpoint import LocalServiceSocketMixin
 

@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 
 from .registry import ApplyContext, TemplateError, result
-from .values import NAME, render, render_script
+from .values import NAME, render, render_script, replace_references
 from ..lineage import aggregate as lineage_aggregate
 
 
@@ -637,24 +637,14 @@ def from_selection(lineage_id, element_ids, actor):
                 },
             }
         )
-    resident_keys = {
-        identity: key
+    resident_references = {
+        identity: "{{role." + key + ".id}}"
         for identity, key in keys.items()
         if identity.startswith("resident_")
     }
 
-    def references(value):
-        if isinstance(value, dict):
-            return {key: references(item) for key, item in value.items()}
-        if isinstance(value, list):
-            return [references(item) for item in value]
-        if isinstance(value, str):
-            for identity, key in resident_keys.items():
-                value = value.replace(identity, "{{role." + key + ".id}}")
-        return value
-
-    copied_components = references(copied_components)
-    copied_wires = references(copied_wires)
+    copied_components = replace_references(copied_components, resident_references)
+    copied_wires = replace_references(copied_wires, resident_references)
     # The graph editor starts from the arrangement the selection had on the canvas.
     layout = {
         keys[identity]: {"x": item["x"], "y": item["y"]}

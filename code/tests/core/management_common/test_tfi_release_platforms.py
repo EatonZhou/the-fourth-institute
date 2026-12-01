@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import PureWindowsPath
 import plistlib
 import struct
@@ -138,3 +139,45 @@ def test_windows_stop_waits_for_pending_service():
     control.run = lambda *args, **_kw: commands.append(args) or subprocess.CompletedProcess(args, 0, "", "")
     control.stop("tfi-test-web")
     assert commands == [("sc.exe", "stop", "tfi-test-web")]
+
+
+@pytest.mark.parametrize("adapter", [linux, macos], ids=["systemd", "launchd"])
+@pytest.mark.parametrize("second_failure", ["replace", "symlink"])
+def test_registration_rolls_back_second_definition_without_leaving_tempfiles(
+    adapter, second_failure, tmp_path, monkeypatch,
+):
+    """第二份定义失败时恢复原字节，保护链接目标并清除临时文件。"""
+    from pathlib import Path
+    import stat
+
+    directory = tmp_path / "definitions"
+    directory.mkdir()
+    first = adapter.unit_path(directory, "tfi-first.service")
+    second = adapter.unit_path(directory, "tfi-second.service")
+    first.write_text("old definition", encoding="utf-8")
+    target = tmp_path / "other"
+    target.write_text("keep", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(adapter.subprocess, "run", lambda *args, **kwargs: calls.append((args, kwargs)))
+    replace = Path.replace
+
+    if second_failure == "symlink":
+        second.symlink_to(target)
+        expected = ValueError
+    else:
+        def fail_second(temporary, destination):
+            if destination == second:
+                raise OSError("second write failed")
+            return replace(temporary, destination)
+
+        monkeypatch.setattr(Path, "replace", fail_second)
+        expected = OSError
+    with pytest.raises(expected):
+        adapter.register_services(directory, {"tfi-first.service": "new", "tfi-second.service": "second"})
+    assert first.read_text(encoding="utf-8") == "old definition"
+    if os.name != "nt":
+        assert stat.S_IMODE(first.stat().st_mode) == 0o600
+    assert target.read_text(encoding="utf-8") == "keep"
+    assert set(directory.iterdir()) == ({first, second} if second_failure == "symlink" else {first})
+    assert second.is_symlink() == (second_failure == "symlink")
+    assert [call[1]["check"] for call in calls] == ([False] if adapter is linux else [])

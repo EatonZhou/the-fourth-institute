@@ -159,12 +159,12 @@ def client_script(request, _parsed, _actor):
     """The standard-library User client, so an agent can fetch it from the Portal it is joining."""
     source = GUIDE_ROOT.parent.parent / "scripts" / "portal_user.py"
     common = source.parent.parent / "management_common"
-    # file_permissions and what it imports, dependencies first.
+    # Shared modules used by the downloadable client, dependencies first.
     bundled = {f"management_common.{name}": (common / (name.replace(".", "/") + ".py")).read_text(encoding="utf-8")
-               for name in ("filesystem_paths", "file.permissions")}
+               for name in ("filesystem_paths", "file.permissions", "portal.instruction_events")}
     body = source.read_text(encoding="utf-8").replace(
-        "_BUNDLED_PRIVATE_FILES = None",
-        "_BUNDLED_PRIVATE_FILES = " + repr(bundled),
+        "_BUNDLED_MODULES = None",
+        "_BUNDLED_MODULES = " + repr(bundled),
         1,
     ).encode("utf-8")
     return http_documents._serve_bytes(request, 200, body, "text/x-python; charset=utf-8",

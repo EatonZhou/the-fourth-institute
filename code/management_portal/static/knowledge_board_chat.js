@@ -95,10 +95,7 @@ function initChatWorkspaces() {
 
     placeholder: window.PortalI18n.t("讨论这个知识库条目，Ctrl/⌘ + Enter 发送"),
     refsScope: "detail",
-    resourceProjectContext: true,
-    resolveResident: target => window.PortalInstructionClient.execute("GetKnowledgeChat", { kb_id: target?.kb_id || "", ...(target.project_id ? { project_id: target.project_id } : {}) }),
-    resolveBeforeSend: (target, payload) => window.PortalInstructionClient.execute("PrepareKnowledgeChat", { kb_id: target.kb_id, ...(target.project_id ? { project_id: target.project_id } : {}), purpose: "send", message: payload.text || payload.plainText }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() }),
-    resolveBeforeSettings: target => window.PortalInstructionClient.execute("PrepareKnowledgeChat", { kb_id: target.kb_id, ...(target.project_id ? { project_id: target.project_id } : {}), purpose: "settings" }, { idempotencyKey: window.PortalUIPrimitives.randomUUID() }),
+    ...window.PortalChatWorkspace.resourceDiscussion({ includeEmptyMessage: true }),
     initialContext: (_target, detail) => detail.initial_context,
 
     onDetail: renderDetailChat,

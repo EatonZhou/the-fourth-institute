@@ -29,9 +29,10 @@ import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from management_common.portal.instruction_events import events  # noqa: E402
 from management_common.backoff import next_delay  # noqa: E402
 from management_common.execution.context_file import execution_context  # noqa: E402
 from management_common.portal.agent_http import urlopen  # noqa: E402
@@ -171,23 +172,6 @@ def execute(resident_id: str, body: dict[str, Any], *, request_timeout: float = 
         delay = next_delay(delay, 8.0)
 
 
-def _events(response: Any) -> Iterator[tuple[str, Any]]:
-    name, data = "message", []
-    for raw in response:
-        line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-        if not line:
-            if data:
-                try:
-                    yield name, json.loads("\n".join(data))
-                except json.JSONDecodeError:
-                    pass
-            name, data = "message", []
-        elif line.startswith("event:"):
-            name = line[6:].strip()
-        elif line.startswith("data:"):
-            data.append(line[5:].lstrip())
-
-
 def watch(resident_id: str, body: dict[str, Any]) -> int:
     """Print each streamed item as one JSON line until the stream ends."""
 
@@ -198,7 +182,7 @@ def watch(resident_id: str, body: dict[str, Any]) -> int:
             with urlopen(_request(resident_id, {**body, "arguments": arguments}, accept="text/event-stream"),
                          timeout=900) as response:
                 delay = 1.0
-                for name, value in _events(response):
+                for name, value in events(response):
                     if name == "batch":
                         for item in (value or {}).get("items") or []:
                             print(json.dumps(item, ensure_ascii=False), flush=True)

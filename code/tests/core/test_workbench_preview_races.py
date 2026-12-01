@@ -18,3 +18,9 @@ def test_workbench_preview_races(boundary):
     )
     print(result.stdout, end="")
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_workspace_and_lineage_preview_initial_line():
+    script = Path(__file__).with_name("javascript") / "preview_initial_line.browser.cjs"
+    result = subprocess.run(["node", str(script)], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr

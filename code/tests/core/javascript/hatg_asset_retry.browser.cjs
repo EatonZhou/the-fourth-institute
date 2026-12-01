@@ -44,10 +44,15 @@ const seed = '/static/hatg_seeds.js';
       const first = await page.evaluate(async () => {
         const a = PortalHatgLoader.load(), b = PortalHatgLoader.load();
         const shared = a === b;
-        try { const panel = await a; return { shared, ready: typeof panel.mountHatgPanel === 'function' }; }
-        catch (error) { return { shared, error: error.message }; }
+        const root = document.createElement('div');
+        const controller = PortalHatgLoader.panelPackage.create({root});
+        controller.show();
+        controller.destroy();
+        try { const panel = await a; return { shared, children: root.childElementCount, ready: typeof panel.mountHatgPanel === 'function' }; }
+        catch (error) { return { shared, children: root.childElementCount, error: error.message }; }
       });
       assert.equal(first.shared, true);
+      assert.equal(first.children, 0);
       assert.equal(failed, permanent ? 2 : 1);
       if (permanent) {
         assert.match(first.error, /无法加载 \/static\/hatg_seeds\.js/);
@@ -65,6 +70,32 @@ const seed = '/static/hatg_seeds.js';
       assert.equal(ready, true, 'native import gives both callers the same private module');
       assert.equal(requests.filter(request => request.kind === 'script' && request.name === entry).length, 1);
       console.log(JSON.stringify({ permanent, shared: first.shared, failed, recovered: ready }));
+      if (!permanent) {
+        const reads = [];
+        await page.route('**/fixture-*.mjs*', route => {
+          if (route.request().resourceType() === 'fetch') reads.push(new URL(route.request().url()).search);
+          return route.fulfill({contentType: 'text/javascript', body: 'export default true'});
+        });
+        const translations = await page.evaluate(async () => {
+          const a = '/static/fixture-feature.mjs', b = '/static/fixture-workshop.mjs';
+          const dependency = '/static/fixture-common.mjs?portal_v=one';
+          const graphs = document.querySelector('#portalLazyModuleGraphs');
+          graphs.textContent = JSON.stringify({[a]: [dependency], [b]: [dependency]});
+          const order = [];
+          window.PortalTranslationLoader = {async ensureSources(files) {order.push(files.join(','));}};
+          const {loadVersionedModule} = await import('/static/portal_feature_modules.js');
+          await Promise.all([loadVersionedModule(a), PortalHatgLoader.loadModule(b)]);
+          graphs.textContent = JSON.stringify({[b]: [dependency.replace('one', 'two')]});
+          await PortalHatgLoader.loadModule(b);
+          graphs.remove();
+          await loadVersionedModule('/static/fixture-no-manifest.mjs');
+          return order;
+        });
+        assert.deepEqual(reads, ['?portal_v=one', '?portal_v=two']);
+        assert.deepEqual(translations, ['/static/fixture-common.mjs?portal_v=one',
+          '/static/fixture-common.mjs?portal_v=one', '/static/fixture-common.mjs?portal_v=two',
+          '/static/fixture-no-manifest.mjs']);
+      }
       await page.close();
     }
   } finally { await browser.close(); }

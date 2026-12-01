@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib
+import tempfile
 from pathlib import Path
 
 
@@ -35,3 +36,16 @@ def render(instance: InstanceManifest, platform: str, *, windows_mode='user', wi
         filename = adapter.unit_path(Path('.'), name).name
         definitions[filename] = adapter.manifest_unit_text(instance, component, **options)
     return definitions
+
+
+def publish_definition(path: Path, content: str) -> None:
+    """Replace a service definition atomically on the target filesystem."""
+    stream = tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent,
+                                         prefix="." + path.name + ".", delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            stream.write(content)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)

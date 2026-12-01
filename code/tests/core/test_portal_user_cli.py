@@ -286,3 +286,31 @@ def test_cli_keeps_tls_verification_and_refuses_redirects(monkeypatch):
     req = opener.open.call_args.args[0]
     assert req.get_header("Authorization") == "Bearer dbu_secret"
     assert handlers[0].redirect_request(req, None, 302, "Found", {}, "https://other.example") is None
+
+
+def test_downloadable_and_resident_cli_share_sse_frame_contract(tmp_path):
+    """两种身份读取相同 SSE 样本，下载版仍可独立执行。"""
+    import io
+    import subprocess
+    from pathlib import Path
+    from scripts import resident_hatg_instruction
+
+    data = (
+        ": ignored\r\n"
+        "event: batch\r\n"
+        'data: {"items": [\r\n'
+        'data: {"cursor": 3, "text": "中文"}]}\r\n\r\n'
+        "event: malformed\ndata: not JSON\n\n"
+        'data: {"default": true}\n\n'
+        'event: error\ndata: {"code": "forbidden"}\n\n'
+        'event: batch\ndata: {"items": [{"cursor": 4}]}\n'
+    ).encode("utf-8")
+    expected = [("batch", {"items": [{"cursor": 3, "text": "中文"}]}),
+                ("message", {"default": True}), ("error", {"code": "forbidden"})]
+    assert list(cli.events(io.BytesIO(data))) == expected
+    assert list(resident_hatg_instruction.events(io.BytesIO(data))) == expected
+    standalone = tmp_path / "portal_user.py"
+    standalone.write_bytes(Path(cli.__file__).read_bytes())
+    result = subprocess.run([sys.executable, "-I", str(standalone), "--help"],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0 and "watch" in result.stdout, result.stderr

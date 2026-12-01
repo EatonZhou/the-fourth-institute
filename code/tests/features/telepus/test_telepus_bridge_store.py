@@ -73,7 +73,11 @@ def test_chat_state_inputs_links_and_documents_round_trip(telepus_schema):
 def test_a_nul_character_in_a_payload_is_still_saved(telepus_schema):
     """Telepus 审计载荷中的 NUL 字符改存为 U+FFFD，记录仍能保存"""
     store = RouterStore(telepus_schema)
-    store.append_audit("message", chat_id="chat", payload={"text": "before\x00after"})
+    literal = r"C:\notes\u0000\中文.md"
+    original = {"nested": [{"key\x00": ["前\x00后", literal]}], "text": literal}
+    expected = {"nested": [{"key�": ["前�后", literal]}], "text": literal}
+    store.append_audit("message", chat_id="chat", payload=original)
     with store.connect() as connection:
         payload = connection.execute("SELECT payload_json FROM audit_events").fetchone()[0]
-    assert payload == {"text": "before�after"}
+    assert payload == expected
+    assert original["nested"][0]["key\x00"][0] == "前\x00后"

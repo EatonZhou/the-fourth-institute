@@ -8,21 +8,7 @@
     `(^|[\\s([{<"'“‘,;:，、；：])((?:file:\\/\\/)?(?:\\/|~\\/|\\.\\.?\\/)(?:[^\\s<>"'\`|/]+\\/)*${FILE_NAME_SOURCE}(?:#L\\d+(?:-L\\d+)?|:\\d+(?::\\d+)?)?|(?:[A-Za-z0-9_.@+-]+\\/)+${FILE_NAME_SOURCE}(?:#L\\d+(?:-L\\d+)?|:\\d+(?::\\d+)?)?)(?=$|[\\s)\\]}>.,;:!?，。；：])`,
     "gi",
   );
-  const EXCLUDED_TEXT_TAGS = new Set([
-    "A",
-    "BUTTON",
-    "CODE",
-    "INPUT",
-    "KBD",
-    "OPTION",
-    "PRE",
-    "SAMP",
-    "SCRIPT",
-    "SELECT",
-    "STYLE",
-    "TEXTAREA",
-    "VAR",
-  ]);
+  const REFERENCE_SKIP = ".portalFileLink,[data-portal-file-link-skip]";
   const linkOptions = new WeakMap();
 
   function clean(value) {
@@ -369,19 +355,6 @@
     return target ? `/api/agent-workbench/link-file-raw?path=${encodeURIComponent(target)}&download=1` : "";
   }
 
-  function nodeExcluded(node) {
-    let element = node?.parentElement || null;
-    while (element) {
-      if (
-        EXCLUDED_TEXT_TAGS.has(element.tagName)
-        || element.classList?.contains("portalFileLink")
-        || element.hasAttribute?.("data-portal-file-link-skip")
-      ) return true;
-      element = element.parentElement;
-    }
-    return false;
-  }
-
   function linkElement(descriptor, options = {}) {
     const button = document.createElement("button");
     button.type = "button";
@@ -402,12 +375,7 @@
 
   function linkifyTextNodes(root, options = {}) {
     if (!root || typeof document === "undefined") return;
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const nodes = [];
-    while (walker.nextNode()) {
-      if (!nodeExcluded(walker.currentNode)) nodes.push(walker.currentNode);
-    }
-    nodes.forEach(node => {
+    global.PortalUIPrimitives.referenceNodes(root, "text", REFERENCE_SKIP).forEach(node => {
       const value = String(node.nodeValue || "");
       TEXT_FILE_PATH_RE.lastIndex = 0;
       let match = TEXT_FILE_PATH_RE.exec(value);
@@ -427,17 +395,15 @@
         cursor = start + raw.length;
         match = TEXT_FILE_PATH_RE.exec(value);
       } while (match);
+      if (!cursor) return;
       if (cursor < value.length) fragment.appendChild(document.createTextNode(value.slice(cursor)));
       node.replaceWith(fragment);
     });
   }
 
   function linkifyInlineCode(root, options = {}) {
-    root?.querySelectorAll?.("code").forEach(code => {
-      if (
-        code.closest("pre, a, button")
-        || code.closest("[data-portal-file-link-skip]")
-      ) return;
+    if (!root || typeof document === "undefined") return;
+    global.PortalUIPrimitives.referenceNodes(root, "code", REFERENCE_SKIP).forEach(code => {
       const descriptor = describe(code.textContent, options);
       if (!descriptor) return;
       code.replaceWith(linkElement(descriptor, { inlineCode: true }));

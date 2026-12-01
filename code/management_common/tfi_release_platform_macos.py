@@ -7,9 +7,9 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import tempfile
 
 from management_common.code_environment import runtime_python
+from management_common.instance_service_definitions import publish_definition
 
 
 def service_controller():
@@ -68,26 +68,15 @@ def register_services(directory, units):
                 raise ValueError(f"Refusing a linked launchd job: {name}")
             previous[name] = path.read_text(encoding="utf-8") if path.exists() else None
             if previous[name] != content:
-                _publish(path, content)
+                publish_definition(path, content)
     except Exception:
         for name, content in previous.items():
             if content is None:
                 unit_path(directory, name).unlink(missing_ok=True)
             else:
-                _publish(unit_path(directory, name), content)
+                publish_definition(unit_path(directory, name), content)
         raise
     return [name for name, content in previous.items() if content is None]
-
-
-def _publish(path, content):
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, prefix="." + path.name + ".",
-                                     delete=False) as stream:
-        temporary = Path(stream.name)
-        stream.write(content)
-    try:
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def remove_services(directory, names):
@@ -121,7 +110,7 @@ def launch_control_job(instance, record, arguments, environment, log):
         "RunAtLoad": True, "KeepAlive": False,
         "StandardOutPath": str(log), "StandardErrorPath": str(log),
     }
-    _publish(path, plistlib.dumps(definition).decode("utf-8"))
+    publish_definition(path, plistlib.dumps(definition).decode("utf-8"))
     try:
         subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(path)],
                        check=True, capture_output=True, timeout=45)

@@ -3,9 +3,9 @@ from pathlib import Path
 import json
 import shlex
 import subprocess
-import tempfile
 
 from management_common.code_environment import runtime_python
+from management_common.instance_service_definitions import publish_definition
 
 
 def service_controller():
@@ -74,17 +74,6 @@ def manifest_unit_text(instance, component):
             f"{stop_signal}{weight}{limits}TimeoutStopSec=270\n[Install]\nWantedBy=default.target\n")
 
 
-def _publish(path, content):
-    with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=path.parent, prefix='.' + path.name + '.',
-                                     delete=False) as stream:
-        temporary = Path(stream.name)
-        stream.write(content)
-    try:
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 def register_services(directory, units):
     """Write the given definitions; the caller has verified their ownership.
 
@@ -100,7 +89,7 @@ def register_services(directory, units):
                 raise ValueError(f"Refusing a linked service definition: {name}")
             previous[name] = path.read_text(encoding='utf-8') if path.exists() else None
             if previous[name] != content:
-                _publish(path, content)
+                publish_definition(path, content)
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, capture_output=True)
     except Exception:
         for name, content in previous.items():
@@ -108,7 +97,7 @@ def register_services(directory, units):
             if content is None:
                 path.unlink(missing_ok=True)
             else:
-                _publish(path, content)
+                publish_definition(path, content)
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=False, capture_output=True)
         raise
     return [name for name, content in previous.items() if content is None]

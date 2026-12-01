@@ -4,6 +4,7 @@ from management_common.runtime_configuration import configuration, configure_pro
 import argparse
 import gc
 import json
+from functools import partial
 import os
 import socket
 import socketserver
@@ -138,16 +139,11 @@ class _ResourceRequestHandler(socketserver.StreamRequestHandler):
 
 
     def _serve_instruction(self, params: dict[str, Any], request_id: str, verified_caller: str | None) -> None:
-        from management_portal.hatg.socket_rpc import serve
-
-        def write_line(payload: dict[str, Any]) -> None:
-            self.wfile.write(
-                json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
-            )
-            self.wfile.flush()
+        from management_portal.hatg.socket_rpc import serve, write_response_line
 
         try:
-            serve(params, request_id, write_line, owner="resource", verified_caller=verified_caller)
+            serve(params, request_id, partial(write_response_line, self.wfile),
+                  owner="resource", verified_caller=verified_caller)
         except (BrokenPipeError, ConnectionResetError):
             return
 

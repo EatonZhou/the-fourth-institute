@@ -679,19 +679,10 @@ def _container_executor_alive(plan: dict) -> bool:
         return True  # Retain the private receipt when liveness is uncertain.
 
 
-def _watch_container_parent(stopped: threading.Event) -> None:
-    # BufferedReader holds its lock while blocked and can abort CPython at exit.
-    try:
-        while os.read(0, 4096):
-            pass
-    finally:
-        stopped.set()
-
-
 def _container_worker(plan_file: Path) -> int:
     plan = json.loads(plan_file.read_text(encoding='utf-8'))
     stopped = threading.Event()
-    threading.Thread(target=_watch_container_parent, args=(stopped,), daemon=True).start()
+    threading.Thread(target=process_runtime.watch_parent_pipe, args=(stopped,), daemon=True).start()
     process = None
     create_attempted = False
     create_confirmed = False

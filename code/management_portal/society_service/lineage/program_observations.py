@@ -4,6 +4,7 @@ Resident completions, kept per source or per watched Resident and advanced by CA
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 from typing import Any
 
@@ -545,3 +546,24 @@ def commit_resident_completion(
             int(state.get("completion_generation") or 0),
         ) + 1
     return True
+
+
+class SequenceCursor:
+    """Persistent representation of one event source's integer sequence."""
+    def __init__(self, prefix: str):
+        self.prefix = prefix
+
+    def value(self, sequence: int) -> str:
+        return f"{self.prefix}{int(sequence)}"
+
+    def signature(self, sequence: int) -> str:
+        return "sha256:" + hashlib.sha256(self.value(sequence).encode("utf-8")).hexdigest()
+
+    def parse(self, value: object) -> int | None:
+        text = str(value or "")
+        if not text.startswith(self.prefix):
+            return None
+        try:
+            return max(0, int(text[len(self.prefix):]))
+        except ValueError:
+            return None

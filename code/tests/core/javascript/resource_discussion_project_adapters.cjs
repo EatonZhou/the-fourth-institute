@@ -10,13 +10,20 @@ async function checkAdapter(file) {
   const noop = () => {};
   const calls = [];
   let options;
-  const execute = async (name, args) => {
+  const writes = [];
+  let prepareResult = () => ({chat_workspace: {}});
+  const execute = async (name, args, config) => {
     calls.push([name, JSON.parse(JSON.stringify(args))]);
-    return {chat_workspace: {}};
+    if (name === 'PrepareKnowledgeChat') {
+      writes.push(config?.idempotencyKey);
+      return prepareResult();
+    }
+    return {binding_state: 'unbound', chat_workspace: {}};
   };
   w.PortalInstructionClient = {execute};
-  w.PortalI18n = {t: value => value};
-  w.PortalUIPrimitives = {randomUUID: () => 'fixture'};
+  w.PortalI18n = {t: String, text: String.raw};
+  let nextKey = 0;
+  w.PortalUIPrimitives = {randomUUID: () => 'fixture-' + ++nextKey};
   const panel = {workspace: {}, openSurface: async () => ({})};
   w.PortalWorkbench = {
     createPanel(_kind, config) {
@@ -31,20 +38,23 @@ async function checkAdapter(file) {
     createActivityRail: noop,
   };
   try {
+    w.eval(fs.readFileSync(staticPath('chat_workspace_surface_binding.js'), 'utf8'));
+    w.PortalChatWorkspace = {resourceDiscussion: w.ResidentChatSurface.resourceDiscussion};
     w.eval(fs.readFileSync(staticPath(file), 'utf8'));
     if (file === 'article_workspace_chat.js') {
       const host = w.PortalArticleWorkspaceChat;
       const deps = Object.fromEntries(host.dependencies.map(key => [key, noop]));
       await host.createChat({...deps, state: {selectedId: 'fixture'}, $: () => root}).loadArticleChat();
     } else if (file === 'knowledge_board_chat.js') {
-      Object.assign(w, {el: {}, alertError: noop, renderArchiveWorkspace: noop,
+      Object.assign(w, {el: {}, state: {detailChat: {}}, alertError: noop, renderArchiveWorkspace: noop,
         PortalRefreshCoordinator: {create: noop, portalSubscription: noop}});
       w.initChatWorkspaces();
     } else {
       w.PortalCommandRegistry = {root: {register: noop}};
       w.PortalRepositoryPanels = w.PortalSourceEditorPanel = {register: noop};
       w.PortalRepoDevelopment.mount({repoId: 'fixture', root, overview: {},
-        runInstruction: execute, writeInstruction: execute});
+        runInstruction: execute, writeInstruction: (name, args) =>
+          execute(name, args, {idempotencyKey: 'repo:' + name + ':' + w.PortalUIPrimitives.randomUUID()})});
     }
     assert.equal(options.resourceProjectContext, true);
     for (const project_id of [undefined, '项目 &/二', '@none']) {
@@ -59,6 +69,37 @@ async function checkAdapter(file) {
       ]);
       assert.match(options.initialContext(target, {initial_context: {context_text: 'fresh project summary'}}).context_text, /fresh project summary/);
     }
+    const resource = {kb_id: 'resource_fixture'};
+    prepareResult = () => ({resident_id: 'resident_fixture'});
+    await options.resolveBeforeSend(resource, {text: '', plainText: '', attachments: [{}]});
+    assert.deepEqual(calls.shift(), ['PrepareKnowledgeChat', {
+      ...resource, purpose: 'send', ...(file === 'knowledge_board_chat.js' ? {message: ''} : {}),
+    }]);
+    assert.deepEqual(calls.splice(0), file === 'repo_workspace_development.js' ? [['GetKnowledgeChat', resource]] : []);
+
+    const owner = {options, targetRevision: 0, workspace: {
+      setBusy: noop, setStatus: noop, setLoading: noop, clearLoading: noop, draftText: () => 'draft',
+      root: w.document.createElement('div'), target: () => ({}),
+    }, setResident() { this.targetRevision++; }, showState: noop, showError(error) { throw error; }};
+    const surface = new w.ResidentChatSurface(owner);
+    await surface.open(resource);
+    calls.length = 0;
+    prepareResult = () => { throw Object.assign(new Error('Load failed'), {name: 'TypeError'}); };
+    await assert.rejects(surface.prepare(options.resolveBeforeSend, {text:'draft'}), /Load failed/);
+    assert.deepEqual(calls.splice(0).map(([name]) => name), ['PrepareKnowledgeChat']);
+
+    let release;
+    prepareResult = () => new Promise(resolve => { release = resolve; });
+    const pending = surface.prepare(options.resolveBeforeSend, {text: 'draft'});
+    const next = {kb_id: 'resource_next', project_id: 'new'};
+    await surface.open(next);
+    release({resident_id:'resident_old', chat_workspace:{}});
+    assert.equal(await pending, null);
+    assert.equal(surface.target.kb_id, next.kb_id);
+    assert.deepEqual(calls.map(([name]) => name), ['PrepareKnowledgeChat', 'GetKnowledgeChat']);
+    assert.equal(writes.length, new Set(writes).size);
+    assert.ok(writes.every(key => key.startsWith(file === 'repo_workspace_development.js'
+      ? 'repo:PrepareKnowledgeChat:fixture-' : 'fixture-')));
   } finally {
     dom.window.close();
   }

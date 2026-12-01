@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 192
+  number: 193
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:42Z"
+  updated_at: "2026-12-01T13:28:28Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -314,6 +314,8 @@ Refs 让用户为下一条消息选择共享 Skill、第三方 Skill 和 Shared 
 - **Chatroom 是一个使用同一套消息渲染和输入框的 Workspace 实例。** 它的界面数据由聊天室指令组装（decision_a6bebf4ac283）：附件上传的目标是聊天室 ID（`attachmentUploadContext` 中的 `upload_target`），不提供 Resident 运行状态、队列、Stop、Refs 目录和运行设置；消息的“引用回复”继续使用共享引用条和消息菜单。
 
 ## 实现
+
+资源讨论的项目绑定由 Chat 的资源讨论适配器维护。知识条目、Article 和 Repo 使用相同的会话读取、发送准备及设置准备入口，页面提供资源身份、选区和指令客户端。切换项目时，工作区按目标隔离草稿与异步结果；Repo 收到缺少工作区的准备回执时按当前身份回读。
 
 ### 各部分保存什么
 

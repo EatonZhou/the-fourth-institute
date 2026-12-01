@@ -22,7 +22,7 @@ from .. import blackboard_storage; from . import primitives as lineage_primitive
 LOGGER = logging.getLogger(__name__)
 EVENT = "blackboard.entry_created"
 MAX_ENTRIES_PER_PASS = 200
-_CURSOR_PREFIX = "blackboard_seq:"
+_CURSOR = lineage_program_observations.SequenceCursor("blackboard_seq:")
 
 
 def locator(board_id: str) -> str:
@@ -30,22 +30,14 @@ def locator(board_id: str) -> str:
 
 
 def cursor_value(seq: int) -> str:
-    return f"{_CURSOR_PREFIX}{int(seq)}"
+    return _CURSOR.value(seq)
 
 
 def cursor_signature(seq: int) -> str:
-    return "sha256:" + hashlib.sha256(cursor_value(seq).encode("utf-8")).hexdigest()
+    return _CURSOR.signature(seq)
 
 
-def parse_cursor_value(value: object) -> int | None:
-    text = str(value or "")
-    if not text.startswith(_CURSOR_PREFIX):
-        return None
-    try:
-        return max(0, int(text[len(_CURSOR_PREFIX):]))
-    except ValueError:
-        return None
-
+parse_cursor_value = _CURSOR.parse
 
 def entry_sources(plan: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     return {

@@ -29,25 +29,16 @@ window.PortalWorkspaceSurfacePanelDocument ??= (() => {
       if (title) title.textContent = String(document?.title || document?.name || options.heading || window.PortalI18n.t("Preview"));
       surface.setPath(String(document?.path || document?.resourceAddress || ""));
     };
-    const initialPreviewLine = resource => {
-      const candidates = [resource, resource?.request, resource?.document, resource?.payload]
-        .filter(candidate => candidate && typeof candidate === "object");
-      const explicit = candidates
-        .map(candidate => Number(candidate.lineStart ?? candidate.line))
-        .find(value => Number.isInteger(value) && value > 0);
-      if (explicit) return explicit;
-      const locator = candidates.map(candidate => String(candidate.locator || "").trim()).find(Boolean) || "";
-      const parsed = Number(locator.match(/(?:#L|:)(\d+)/i)?.[1] || 0);
-      return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
-    };
-    const focusInitialPreviewLine = resource => {
-      const lineNumber = initialPreviewLine(resource);
+    const focusInitialPreviewLine = (resource, rendered, focus) => {
+      const { initialLine } = window.PortalPreviewContract;
+      const lineNumber = initialLine(resource) || initialLine(rendered);
       if (!lineNumber) return false;
       const target = previewRoot.querySelector(`[data-preview-line="${lineNumber}"]`);
       if (!target) return false;
       previewRoot.querySelector('[data-preview-line][aria-current="location"]')?.removeAttribute("aria-current");
       target.setAttribute("aria-current", "location");
       (target.querySelector(".previewLineContent") || target).scrollIntoView({ block: "center", inline: "nearest" });
+      if (focus) target.focus({ preventScroll: true });
       return true;
     };
     const renderDocument = async document => {
@@ -95,6 +86,7 @@ window.PortalWorkspaceSurfacePanelDocument ??= (() => {
       if (!hasPreviewTarget(resource)) return clearPreview();
       const previousBinding = previewPanelState.binding;
       const revision = ++previewPanelState.requestRevision;
+      const current = () => revision === previewPanelState.requestRevision && navigation.isCurrent?.() !== false;
       const request = resource?.request || resource;
       window.PortalPreview.dispose(previewRoot);
       previewPanelState.documentValue = null;
@@ -111,17 +103,17 @@ window.PortalWorkspaceSurfacePanelDocument ??= (() => {
           : options.load
             ? options.load(resource)
             : window.PortalPreview.load(request));
-        if (revision !== previewPanelState.requestRevision) return null;
+        if (!current()) return null;
         const rendered = await renderDocument(document);
-        if (revision !== previewPanelState.requestRevision) return null;
+        if (!current()) return null;
         previewPanelState.binding = { ...(resource || {}) };
-        focusInitialPreviewLine(resource);
+        if (!navigation.preserveScroll) focusInitialPreviewLine(resource, rendered, navigation.focusLine);
         if (navigation.recordHistory !== false) rememberPreviousResource(previousBinding, resource);
         updateBackAction();
         notifyPersistence();
         return rendered;
       } catch (error) {
-        if (revision !== previewPanelState.requestRevision) return null;
+        if (!current()) return null;
         previewPanelState.binding = previousBinding;
         surface.setState(window.PortalI18n.text`预览失败：${error?.message || error}`);
         window.PortalUIPrimitives?.renderAsyncState?.(previewRoot, {

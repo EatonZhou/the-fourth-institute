@@ -21,7 +21,11 @@ def json_value(value):
 
 
 def json_text(value, **options):
-    value = stored_record(value)
+    return jsonb_text(stored_record(value), **options)
+
+
+def jsonb_text(value, **options):
+    """Encode raw JSON content for PostgreSQL without rewriting location fields."""
     text = json.dumps(value, **options)
     if "\\u0000" not in text:
         return text

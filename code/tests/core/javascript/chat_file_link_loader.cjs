@@ -11,7 +11,7 @@ test('Resident Menu awaits shared file links before opening dynamically loaded C
   let releaseFileLinks;
   let opened = false;
   const document = {
-    readyState: 'loading', addEventListener() {}, querySelectorAll: () => [], querySelector: () => null,
+    readyState: 'loading', addEventListener() {}, removeEventListener() {}, getElementById() { return null; }, querySelectorAll: () => [], querySelector: () => null,
     body: { append() {} },
     createElement: () => ({ setAttribute() {}, append() {}, addEventListener() {}, showModal() { this.open = true; }, close() { this.open = false; }, remove() {} }),
     documentElement: { dataset: {}, style: { setProperty() {} } },
@@ -63,13 +63,13 @@ test('Resident Menu awaits shared file links before opening dynamically loaded C
   }
   vm.runInContext(fs.readFileSync(path.join(root, 'portal_theme.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'portal_nav.js'), 'utf8'), context, { importModuleDynamically: importModule });
-  const opening = window.PortalNav.openResidentMenu({ residentId: 'resident_0123456789ab' });
+  const opening = window.PortalNav.openResidentMenu({tab: "tools", residentId: 'resident_0123456789ab' });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(typeof releaseFileLinks, 'function', 'the dynamic Chat entry must request file links');
   assert.equal(opened, false, 'the component must wait for its shared dependencies');
   releaseFileLinks();
   assert.equal(await opening, '/api/uploads/upload_0123456789ab');
-  await window.PortalNav.openResidentMenu({ residentId: 'resident_0123456789ab' });
+  await window.PortalNav.openResidentMenu({tab: "tools", residentId: 'resident_0123456789ab' });
   assert.deepEqual(loaded, ['portal_file_links.js']);
 });
 
@@ -161,4 +161,36 @@ test('Windows markdown paths reach permission-checked Preview without allowing a
     if (!raw.startsWith('https:')) assert.doesNotMatch(window.MD.render(`[bad](<${raw}>)`), /<a /);
   }
   assert.doesNotMatch(window.MD.render('[bad](<C:/bad\u0001.md>)'), /<a /);
+});
+
+test('mixed references preserve the editor caret and original controls across repeated enhancement', async () => {
+  const {chromium} = require('../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<main>/tmp/test.md <code>/tmp/code.md</code> plan_0123456789ab <code>plan_abcdef012345</code>' +
+      '<a href="#existing">/tmp/already.md</a><div contenteditable>plan_0123456789ab <code>/tmp/edit.md</code></div></main>');
+    await page.evaluate(() => {
+      window.PortalResourceRoutes = {routes: [], text_resource_types: [], identity_parameters: []};
+    });
+    for (const name of ['portal_text','portal_ui_primitives','portal_preview_contract','portal_resource_chips','portal_file_links']) {
+      await page.addScriptTag({path: fixtureStaticPath(name + '.js')});
+    }
+    const result = await page.evaluate(() => {
+      const root = document.querySelector('main'), editor = root.querySelector('[contenteditable]');
+      const anchor = root.querySelector('a'), text = editor.firstChild;
+      editor.focus();
+      getSelection().collapse(text, 3);
+      for (let pass = 0; pass < 2; pass++) {
+        PortalResourceChips.enhance(root);
+        PortalFileLinks.enhance(root, {onOpen: request => window.openedFile = request.path});
+      }
+      return [root.querySelectorAll('.portalFileLink').length, root.querySelectorAll('.portalResourceChip').length,
+        root.querySelectorAll('button button, a button, button a, a a').length, anchor.isConnected,
+        getSelection().anchorNode === text && getSelection().anchorOffset === 3];
+    });
+    assert.deepEqual(result, [2, 2, 0, true, true]);
+    await page.locator('.portalFileInlineLink').press('Enter');
+    assert.equal(await page.evaluate(() => window.openedFile), '/tmp/code.md');
+  } finally { await browser.close(); }
 });

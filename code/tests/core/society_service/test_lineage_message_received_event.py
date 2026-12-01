@@ -79,15 +79,21 @@ def test_relay_depth_stops_at_cycles_and_the_lookup_limit():
 
 
 def test_cursor_values_round_trip_and_reject_foreign_values():
-    """消息到达游标可往返且拒绝外来值
+    """两种持久化事件游标保持原前缀、签名和损坏数据处理。"""
+    from management_portal.society_service.lineage import blackboard_events
 
-    对话游标写成运行基线后能原样解析，其他格式的基线值被视为无效。
-
-    :design: decision_44cf587c1721
-    """
-    assert events.parse_cursor_value(events.cursor_value(42)) == 42
-    assert events.parse_cursor_value("active:msg_1") is None
-    assert events.cursor_signature(1) != events.cursor_signature(2)
+    vectors = [
+        (events, "conversation_cursor:42", "sha256:af7ec0526ec15a33148c1678351424b99d972cb3c791bc3e41b599d504c9ef22"),
+        (blackboard_events, "blackboard_seq:42", "sha256:43738c35d3ba90b7b8ca99a0d2d98f957c62d631a5dc1f61269d87e8b71f27e6"),
+    ]
+    for (source, stored, signature), (_, foreign, _) in zip(vectors, reversed(vectors)):
+        prefix = stored.split(":")[0]
+        assert source.cursor_value(42) == stored
+        assert source.cursor_signature(42) == signature
+        assert source.parse_cursor_value(stored) == 42
+        assert source.parse_cursor_value(prefix + ":-9") == 0
+        for invalid in (foreign, prefix + ":bad", prefix + ":", "active:msg_1", None):
+            assert source.parse_cursor_value(invalid) is None
 
 
 def test_sources_watch_a_resident_and_the_event_type_is_registered():

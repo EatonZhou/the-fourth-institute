@@ -21,17 +21,17 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 # The download endpoint fills this from the same common source used in the repo:
-# module name -> source of management_common.file.permissions and what it imports,
+# module name -> source of the shared client modules,
 # dependencies first.
-_BUNDLED_PRIVATE_FILES = None
+_BUNDLED_MODULES = None
 
 
 @lru_cache(maxsize=1)
-def _private_storage():
-    if _BUNDLED_PRIVATE_FILES is not None:
+def _load_client_modules():
+    if _BUNDLED_MODULES is not None:
         import types
         # Registered under their own names, so the bundled modules' imports of each other resolve.
-        for name, source in _BUNDLED_PRIVATE_FILES.items():
+        for name, source in _BUNDLED_MODULES.items():
             parent = None
             parts = name.split(".")
             for i, part in enumerate(parts[:-1], 1):
@@ -44,9 +44,12 @@ def _private_storage():
             sys.modules[name] = module
             exec(compile(source, f"<{name}>", "exec"), module.__dict__)
             setattr(parent, parts[-1], module)
-        return sys.modules['management_common.file.permissions']
-    if __package__ in (None, ""):
+    elif __package__ in (None, ""):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+def _private_storage():
+    _load_client_modules()
     from management_common.file import permissions as file_permissions
     return file_permissions
 
@@ -86,21 +89,9 @@ def request(base, path, payload, token=""):
 
 
 def events(response):
-    """Server-sent events of a streaming instruction as (event name, JSON data)."""
-    name, data = "message", []
-    for raw in response:
-        line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-        if not line:
-            if data:
-                try:
-                    yield name, json.loads("\n".join(data))
-                except json.JSONDecodeError:
-                    pass
-            name, data = "message", []
-        elif line.startswith("event:"):
-            name = line[6:].strip()
-        elif line.startswith("data:"):
-            data.append(line[5:].lstrip())
+    _load_client_modules()
+    from management_common.portal.instruction_events import events as decode_events
+    return decode_events(response)
 
 
 def watch(base, payload, token):

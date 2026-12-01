@@ -72,3 +72,23 @@ def test_review_recipe_projects_its_real_owned_graph(lineage):
     assert body['components'] == [] and body['wires'] == []
     assert body['duty']['memory']['prompt'] and body['organization']['prompt']
     assert next(p for p in template['parameters'] if p['name'] == 'review_interval_seconds')['default'] == 86400
+
+
+def test_family_projection_rewrites_nested_values_without_rewriting_keys():
+    """Family 捕获只替换已映射 ID，递归保留嵌套键、外部 ID 及重复引用。"""
+    from management_portal.society_service.templates import family_graph
+
+    body, block, roles = family_graph.generate({})
+    component_id = next(entry["id"] for entry in block["elements"] if entry["key"] == "router")
+    component = next(item for item in body["program"]["components"] if item["id"] == component_id)
+    member = roles["member"]
+    external = "resident_ffffffffffff"
+    source = {member: [{"refs": [member, external, "prefix:" + member, member[:-1]]}, member]}
+    component["config"]["reference_probe"] = source
+    projected = family_graph.project_body(body, block, roles, [block])
+    router = next(item for item in projected["body"]["components"] if item["key"] == "router")
+    local = "{{member_resident}}"
+    assert router["config"]["reference_probe"] == {
+        member: [{"refs": [local, external, "prefix:" + local, member[:-1]]}, local],
+    }
+    assert component["config"]["reference_probe"] == source

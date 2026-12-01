@@ -518,6 +518,9 @@ def test_from_selection_copies_resident_settings_and_rewrites_references(lineage
     policy = {"initiative": "low", "quality": "high"}
     ok('UpdateResidentReporting', {'resident_id': source, 'reporting': policy})
     ok('UpdateResidentSettings', {'resident_id': source, 'changes': {'collaboration_mode': 'plan'}})
+    external = "resident_ffffffffffff"
+    partial = source[:-1]
+    script = f'GetResident resident_id="{source}"\nGetResident resident_id="{external}"\n# {partial} {source}'
     component = ok(
         "ApplyLineageChanges",
         {
@@ -526,7 +529,7 @@ def test_from_selection_copies_resident_settings_and_rewrites_references(lineage
                 "kind": "effect",
                 "title": "Judge",
                 "config": {
-                    "script": f'GetResident resident_id="{source}"',
+                    "script": script,
                     "endpoints": [],
                 },
             }}],
@@ -539,9 +542,9 @@ def test_from_selection_copies_resident_settings_and_rewrites_references(lineage
     role = template["body"]["roles"][0]
     assert role["settings"]['reporting'] == policy
     assert role["settings"]['collaboration_mode'] == 'plan'
-    assert (
-        "{{role." + role["key"] + ".id}}"
-        in template["body"]["components"][0]["config"]["script"]
+    role_ref = "{{role." + role["key"] + ".id}}"
+    assert template["body"]["components"][0]["config"]["script"] == (
+        f'GetResident resident_id="{role_ref}"\nGetResident resident_id="{external}"\n# {partial} {role_ref}'
     )
     # The graph editor opens with the selection's canvas arrangement.
     placed = {item["id"]: item for item in graph(lineage)["nodes"]}[source]
@@ -561,8 +564,10 @@ def test_from_selection_copies_resident_settings_and_rewrites_references(lineage
         for item in graph(lineage)["program"]["components"]
         if item["id"] == applied["created"]["component_ids"][0]
     )
-    assert applied["created"]["resident_ids"][0] in copied["config"]["script"]
-    assert source not in copied["config"]["script"]
+    new_resident = applied["created"]["resident_ids"][0]
+    assert copied["config"]["script"] == (
+        f'GetResident resident_id="{new_resident}"\nGetResident resident_id="{external}"\n# {partial} {new_resident}'
+    )
     copied_settings = ok('GetResidentSettings', {
         'resident_id': applied['created']['resident_ids'][0],
     })

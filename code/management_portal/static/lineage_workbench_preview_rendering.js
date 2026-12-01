@@ -150,12 +150,15 @@ window.PortalLineageWorkbenchPreviewRendering ??= (() => {
       return paintPreview(payload, options);
     }
 
+    let paintRevision = 0;
     function paintPreview(payload, options = {}) {
+      const revision = ++paintRevision;
       destroyPreviewCodeEditor();
       setPreviewSourceNotice(payload);
       const box = $id("previewBox");
       const session = previewState.previewController;
-      const isCurrent = () => box?.isConnected && session === previewState.previewController && activePreviewPayload() === payload;
+      const isCurrent = () => revision === paintRevision && box?.isConnected
+        && session === previewState.previewController && (!session || activePreviewPayload() === payload);
       const preserveScroll = options.preserveScroll === true;
       const previousScrollTop = box ? box.scrollTop : 0;
       const restorePreviewScroll = () => {

@@ -146,7 +146,9 @@
     const candidates = [resource, resource?.request, resource?.document, resource?.payload]
       .filter(candidate => candidate && typeof candidate === "object");
     const explicit = candidates
-      .map(candidate => Number(candidate.lineStart ?? candidate.line))
+      .map(candidate => candidate.lineStart ?? candidate.line)
+      .filter(value => typeof value === "number" || typeof value === "string")
+      .map(Number)
       .find(value => Number.isInteger(value) && value > 0);
     if (explicit) return explicit;
     const locator = candidates.map(candidate => String(candidate.locator || "").trim()).find(Boolean) || "";

@@ -16,7 +16,7 @@ import threading
 import time
 import math
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, BinaryIO, Callable, Iterator
 
 from management_common.service.socket import connect_service
 
@@ -26,6 +26,12 @@ from .contracts import InstructionCall, InstructionContext, InstructionError, In
 METHOD = "instruction.execute"
 DEFAULT_TIMEOUT_SECONDS = 2700.0
 STREAM_IDLE_TIMEOUT_SECONDS = 360.0
+
+
+def write_response_line(stream: BinaryIO, payload: dict[str, Any]) -> None:
+    """Make one compact UTF-8 response visible before the next batch is ready."""
+    stream.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n")
+    stream.flush()
 
 
 class StreamCancellation:

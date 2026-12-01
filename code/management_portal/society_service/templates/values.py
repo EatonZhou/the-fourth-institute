@@ -185,3 +185,15 @@ def validate_references(value, specs, role_keys, organization_keys=()):
                 or names[parts[1]]["type"] not in {"integer", "number", "duration"}
             ):
                 raise TemplateError(f"无效描述修饰符：{match.group(0)}")
+
+
+def replace_references(value, replacements):
+    """Replace captured identities inside template string values, in mapping order."""
+    if isinstance(value, dict):
+        return {key: replace_references(item, replacements) for key, item in value.items()}
+    if isinstance(value, list):
+        return [replace_references(item, replacements) for item in value]
+    if isinstance(value, str):
+        for identity, reference in replacements.items():
+            value = value.replace(identity, reference)
+    return value

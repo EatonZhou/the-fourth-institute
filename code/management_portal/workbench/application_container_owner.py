@@ -190,14 +190,7 @@ def worker(control: Path) -> int:
     ensure_private_directory(control)
     plan = _read(control / 'plan.json')
     stopped = threading.Event()
-    def watch_parent():
-        try:
-            while os.read(0, 4096):
-                pass
-        finally:
-            stopped.set()
-    # A blocked BufferedReader daemon can abort CPython during shutdown.
-    threading.Thread(target=watch_parent, daemon=True).start()
+    threading.Thread(target=process_runtime.watch_parent_pipe, args=(stopped,), daemon=True).start()
     receipt = {'cleanup_complete': True, 'error': '', 'code': ''}
     try:
         output = build._container_command_owned(

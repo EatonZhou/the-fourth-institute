@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import math
+import os
 import re
 import signal
 import subprocess
@@ -180,3 +181,12 @@ def run_process(*args, input=None, capture_output=False, timeout=None, check=Fal
         for stream in (process.stdin, process.stdout, process.stderr):
             if stream is not None and not reader.is_alive():
                 stream.close()
+
+
+def watch_parent_pipe(stopped: threading.Event) -> None:
+    """Set stopped when the parent closes stdin. Avoid BufferedReader locks at exit."""
+    try:
+        while os.read(0, 4096):
+            pass
+    finally:
+        stopped.set()

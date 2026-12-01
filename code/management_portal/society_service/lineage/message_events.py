@@ -35,7 +35,7 @@ ARRIVAL_STATES = frozenset({"queued", "running"})
 MAX_EVENTS_PER_PASS = 200
 MAX_RELAY_LOOKUP = 8
 RELAY_REF = re.compile(r"^(resident_[0-9a-f]{12})/message/([^/\s]+)$")
-_CURSOR_PREFIX = "conversation_cursor:"
+_CURSOR = lineage_program_observations.SequenceCursor("conversation_cursor:")
 _LATEST_CURSOR = 10**15
 _ARRIVAL_HANDLER: Callable[[str, str, str], None] | None = None
 
@@ -52,22 +52,14 @@ def message_locator(subject_id: str) -> str:
 
 
 def cursor_value(cursor: int) -> str:
-    return f"{_CURSOR_PREFIX}{int(cursor)}"
+    return _CURSOR.value(cursor)
 
 
 def cursor_signature(cursor: int) -> str:
-    return "sha256:" + hashlib.sha256(cursor_value(cursor).encode("utf-8")).hexdigest()
+    return _CURSOR.signature(cursor)
 
 
-def parse_cursor_value(value: object) -> int | None:
-    text = str(value or "")
-    if not text.startswith(_CURSOR_PREFIX):
-        return None
-    try:
-        return max(0, int(text[len(_CURSOR_PREFIX):]))
-    except ValueError:
-        return None
-
+parse_cursor_value = _CURSOR.parse
 
 def message_arrivals(events: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """The first arrival of each message and any explicit routing retry."""

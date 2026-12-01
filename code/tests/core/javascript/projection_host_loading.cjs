@@ -326,6 +326,62 @@ async function embeddedLayout(browser) {
     assert.equal(await h.page.getByLabel('Chat draft').inputValue(), 'retain chat draft');
   } finally { await h.close(); }
 }
+async function facadeIdentity(browser) {
+  const h = await pageFor(browser, {}, 'facade identity at prewarm, page and panel');
+  const expected = { resident_id: 'resident_fixture', lineage_id: 'lineage_fixture' };
+  try {
+    h.s.app.manifest.chat = { binding: 'team' };
+    h.s.app.manifest.sidebar[0].chat = { binding: 'team' };
+    await h.page.evaluate(() => {
+      window.prewarmed = [];
+      window.PortalResidentProtocol = { acquire(id) { prewarmed.push(id); return { destroy() {} }; } };
+      window.PortalChatWorkspace = { async loadResidentConversation() {} };
+      PortalWorkbench.registerPanelPackage({type:'chat', version:1, component:'FixtureChat',
+        presentation:{title:'Chat', icon:'chat'}, sizing:{minWidth:220,minHeight:180},
+        instances:'multiple', capabilities:[], behavior:{}, context:{channels:[]},
+        persistence:{schemaVersion:1}, create:({root, submissionContext}) => ({root, submissionContext})});
+    });
+    for (const [target, binding, valid] of [
+      [expected, expected, true],
+      [{...expected, resident_id:'other'}, expected, false],
+      [{...expected, lineage_id:'other'}, expected, false],
+      [expected, null, false],
+      [{}, {}, false],
+      [{resident_id:'resident_fixture'}, {resident_id:'resident_fixture'}, false],
+    ]) {
+      h.s.target = target;
+      h.s.app.bindings = binding ? {team:{lineage_id:binding.lineage_id, residents:{facade:binding.resident_id}}} : {};
+      const result = await h.page.evaluate(async id => {
+        prewarmed.length = 0;
+        const host = await PortalProjectionHost.open(document.getElementById('root'), id);
+        window.identityHost = host;
+        return {prewarmed, page:!!host.getPanel('facade'), region:!!host.getPanel('chat-architecture'),
+          errors:[...document.querySelectorAll('.projectionWorkbenchShell > [role="alert"]')].map(el => el.textContent)};
+      }, h.s.app.workbench_id);
+      assert.deepEqual(result.prewarmed, valid ? [target.resident_id] : []);
+      assert.equal(result.page, valid);
+      assert.equal(result.region, valid);
+      if (valid) {
+        h.s.target = {...expected, lineage_id:'new_lineage'};
+        const start = h.s.calls.length;
+        const codes = await h.page.evaluate(async submitted => {
+          const results = [];
+          for (const id of ['facade', 'chat-architecture']) {
+            try { await identityHost.getPanel(id).submissionContext(submitted); results.push('accepted'); }
+            catch (error) { results.push(error.code); }
+          }
+          return results;
+        }, expected);
+        assert.deepEqual(codes, ['projection.resident_unbound', 'projection.resident_unbound']);
+        assert.equal(h.s.calls.slice(start).filter(call => call.instruction === 'GetWorkbenchFacade').length, 2);
+      } else {
+        assert.ok(result.errors.some(message => message.includes('projection.conflict')));
+        assert.ok(result.errors.some(message => message.includes('分栏门面绑定已变化')));
+      }
+      await h.page.evaluate(() => identityHost.destroy());
+    }
+  } finally { await h.close(); }
+}
 async function pagesNavigation(browser) {
   const h = await pageFor(browser, { pages: true }, 'pages-navigation-old-split-and-chat');
   h.s.target = { lineage_id: 'lineage_fixture', resident_id: 'resident_fixture' };
@@ -470,7 +526,7 @@ async function pagesNavigation(browser) {
   try { browser = await chromium.launch({ headless: true });
     if (process.argv.includes('--typography-only')) await typography(browser);
     else if (process.argv.includes('--pages-only')) await pagesNavigation(browser);
-    else { if (!process.argv.includes('--contracts-only') && !process.argv.includes('--lifecycle-only') && !process.argv.includes('--embedded-only')) await timing(browser); if (!measureOnly) { if (!process.argv.includes('--embedded-only')) await contracts(browser); await embeddedLayout(browser); await pagesNavigation(browser); } }
+    else { if (!measureOnly) await facadeIdentity(browser); if (!process.argv.includes('--contracts-only') && !process.argv.includes('--lifecycle-only') && !process.argv.includes('--embedded-only')) await timing(browser); if (!measureOnly) { if (!process.argv.includes('--embedded-only')) await contracts(browser); await embeddedLayout(browser); await pagesNavigation(browser); } }
     passed = true;
   }
   finally {
