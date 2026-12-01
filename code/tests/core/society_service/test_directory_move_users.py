@@ -237,6 +237,9 @@ def test_project_rename_rpc_owns_cross_lineage_stop_and_restore(users, monkeypat
     monkeypatch.setattr(project_rename, 'external_blockers', lambda *_: [])
     monkeypatch.setattr(project_rename, 'external_references', lambda *_: [])
     monkeypatch.setattr(isa, '_project_record', lambda *_: {'resource_id': 'Old'})
+    from unittest.mock import Mock
+    projection = Mock(return_value={'finished': True})
+    monkeypatch.setattr(isa, '_service', lambda: SimpleNamespace(notify_source_changed=projection))
     server = SocietyServiceServer.__new__(SocietyServiceServer)
     server.read_pool = SimpleNamespace(workers=0)
     server._finish_changes = lambda _: None
@@ -275,6 +278,8 @@ def test_project_rename_rpc_owns_cross_lineage_stop_and_restore(users, monkeypat
         result = isa.rename_project(inv)
         assert result['project_id'] == 'New'
         assert users.source.with_name('New').is_dir()
+        projection.assert_called_once_with(path=str(users.source.with_name('New')),
+                                           resource_type='project', kind='moved', wait=True)
     assert copied
     assert wire[0]['domain'] == 'project' and wire[0]['name'] == 'rename_project'
     assert [resident_catalog.get_catalog().get(r['resident_id'])['intake_open']

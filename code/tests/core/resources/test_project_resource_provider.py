@@ -57,7 +57,8 @@ def test_project_registry_consumes_fields_and_keeps_declared_version(metadata) -
     """Format labels do not control reads, writes, rollback or CAS."""
     from management_portal.workbench.integration.resource_index_registries import ProjectRegistryAdapter
 
-    raw = {**metadata, "projects": [{"id": "Kept", "status": "active"}],
+    record = {"id": "Kept", "status": "active", "directory": {"owner_id": "Kept"}}
+    raw = {**metadata, "projects": [record],
            "status_vocab": ["active", "paused"], "tag_vocab": []}
     put_registry_document(project_registry.COLLECTION, project_registry.DOCUMENT_ID, raw)
     store = project_registry.get_registry_store()
@@ -91,7 +92,7 @@ def test_project_registry_consumes_fields_and_keeps_declared_version(metadata) -
 
     with project_registry.mutate() as document:
         document["projects"][0]["status"] = "paused"
-    expected = {**stored, "projects": [{"id": "Kept", "status": "paused"}]}
+    expected = {**stored, "projects": [{**record, "status": "paused"}]}
     assert store.get(project_registry.COLLECTION, project_registry.DOCUMENT_ID) == expected
     assert project_registry.revision() > before_revision
 
@@ -210,37 +211,38 @@ def test_a_project_is_named_only_by_its_id():
     # titled it and found it.  The ID is a Project's only name.
     from management_portal.workbench.integration import resource_index_registries
 
-    put_registry_document(project_registry.COLLECTION, project_registry.DOCUMENT_ID, {
-        "schema_version": 1, "projects": [{"id": "AI员工", "name": "AlignMe", "status": "active"}]})
+    record = {"id": "AI员工", "status": "active", "directory": {"owner_id": "AI员工"}}
+    write_projects({"projects": [record]})
     with pytest.raises(KeyError):
         project._project_record("AlignMe")
-    record = resource_index_registries.ProjectRegistryAdapter().project_record("project", project_registry.project("AI员工"))
-    assert record["title"] == "AI员工" and "name" not in record["attributes"]
-    # A record with a display name is not written, and blocks writes until it loses it.
-    with pytest.raises(ValueError, match="name"):
+    indexed = resource_index_registries.ProjectRegistryAdapter().project_record("project", project_registry.project("AI员工"))
+    assert indexed["title"] == "AI员工" and "name" not in indexed["attributes"]
+    with pytest.raises(ValueError, match="AI员工.name"):
         with project_registry.mutate() as document:
-            document["projects"][0]["status"] = "paused"
-    with pytest.raises(ValueError, match="name"):
-        write_projects("schema_version: 1\nprojects:\n  - id: RobotWorker\n    name: Robots\n")
-    with project_registry.mutate() as document:
-        document["projects"][0].pop("name")
-    assert project_registry.project("AI员工") == {"id": "AI员工", "status": "active"}
+            document["projects"][0]["name"] = "AlignMe"
+    with pytest.raises(ValueError, match="RobotWorker.name"):
+        write_projects({"projects": [{"id": "RobotWorker", "name": "Robots"}]})
+    assert project_registry.project("AI员工") == record
 
 
 def test_a_project_record_holds_only_the_fields_portal_reads():
     """项目注册记录仅保留 Portal 使用的字段"""
     # FlowTango and DRAM Stacking carried a legacy db_name that nothing read: a
     # copy nobody keeps current, like the display name.
-    put_registry_document(project_registry.COLLECTION, project_registry.DOCUMENT_ID, {
-        "schema_version": 1, "projects": [{"id": "FlowTango", "status": "active", "db_name": "flowtango_db"}]})
+    record = {"id": "FlowTango", "status": "active", "directory": {"owner_id": "FlowTango"}}
+    write_projects({"projects": [record]})
     with pytest.raises(ValueError, match="FlowTango.db_name"):
         with project_registry.mutate() as document:
-            document["projects"][0]["status"] = "paused"
+            document["projects"][0]["db_name"] = "flowtango_db"
     with project_registry.mutate() as document:
-        document["projects"][0].pop("db_name")
         document["projects"].append({"id": "Full", **{field: "" for field in project_registry.PROJECT_FIELDS - {"id", "directory"}},
                                      'directory': {'owner_id': 'Full'}})
-    assert project_registry.project("FlowTango") == {"id": "FlowTango", "status": "active"}
+    assert project_registry.project("FlowTango") == record
+    # An invalid persisted record is also rejected when read through the owner.
+    put_registry_document(project_registry.COLLECTION, project_registry.DOCUMENT_ID, {
+        "schema_version": 1, "projects": [{**record, "db_name": "flowtango_db"}]})
+    with pytest.raises(ValueError, match="FlowTango.db_name"):
+        project_registry.projects_readonly()
 
 
 @pytest.mark.parametrize("language, heading, placeholder", [
