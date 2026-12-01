@@ -21,7 +21,8 @@ def _light_model(provider: str, model: str) -> bool:
 
 
 def migration_settings(catalog: Mapping[str, Any], *, source_provider: str,
-                       target_provider: str, model: str = "", effort: str = "") -> dict[str, str]:
+                       target_provider: str, model: str = "", effort: str = "",
+                       target_model: str = "") -> dict[str, str]:
     """Preserve compatible values; map known tiers, then target defaults.
 
     Empty effort deliberately delegates to the target adapter's normal default.
@@ -29,7 +30,9 @@ def migration_settings(catalog: Mapping[str, Any], *, source_provider: str,
     """
     models = catalog.get("models") or []
     default = str(catalog.get("default_model") or "")
-    selected = model if source_provider == target_provider and model in models else ""
+    if target_model and target_model not in models:
+        raise ValueError("Configured migration model is unavailable")
+    selected = target_model or (model if source_provider == target_provider and model in models else "")
     if not selected and _light_model(source_provider, model):
         peers = [m for m in models if _light_model(target_provider, m)]
         selected = default if default in peers else next(iter(peers), "")

@@ -262,7 +262,7 @@ def test_fallback_selection_ignores_stale_quota_and_respects_tried_accounts():
     assert recovery.fallback_account(accounts, "codex", "one", []) == {}
     assert recovery.fallback_account(accounts, "codex", "one", ["codex_two"]) == {}
     assert recovery.fallback_account(accounts, "codex", "one", ["codex_two"],
-                                     priority=["claude:subscription_login"]) == accounts[2]
+                                     priority=[{"kind": "claude:subscription_login", "model": "default"}]) == dict(accounts[2], migration_model="default")
 
 
 @pytest.mark.parametrize("automatic", [True, False])

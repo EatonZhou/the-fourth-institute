@@ -71,7 +71,7 @@ def _prepare_fork_configuration(child, source, actor, now, settings, reporting):
     current = resident_runtime_domain.read_resident_runtime_settings(child)
     updates = resident_runtime_domain.validate_backend_runtime_updates(child, current, settings or {})
     effective = resident_runtime_settings.merge_settings(current, updates, backend=resident_backend.execution_backend(child), actor=actor, updated_at=now)
-    effective.update(initial_quota_policy())
+    effective.update({key: updates.get(key, default) for key, default in initial_quota_policy().items()})
     stage_runtime_settings(child, effective)
     policy = policy_for_record(source) if reporting is None else normalize(reporting)
     child["reporting"] = {key: policy[key] for key in ("initiative", "quality")}

@@ -191,23 +191,41 @@ export default (() => {
           return;
         }
         const saved = settings[field] || [];
-        const key = value => typeof value === "string" ? value : JSON.stringify([value.kind, value.model]);
+        const key = value => typeof value === "string" ? value : value.kind;
         const byKey = new Map(entries.map(entry => [key(entry.value), entry]));
         const order = [...new Set([...saved.map(key), ...byKey.keys()])].filter(id => byKey.has(id));
+        function persist(next, changedId, selection) {
+          // Keep preferences for other account types and temporarily absent routes.
+          const visible = next.map(id => id === changedId ? selection : byKey.get(id).value);
+          const merged = saved.map(value => byKey.has(key(value)) ? visible.shift() : value);
+          save({[field]: [...merged, ...visible]});
+        }
         function move(from, to) {
           if (disabled || from === to) return;
           const next = [...order];
           next.splice(to, 0, ...next.splice(from, 1));
-          // Keep preferences for other account types and temporarily absent routes.
-          const visible = next.map(id => byKey.get(id).value);
-          const merged = saved.map(value => byKey.has(key(value)) ? visible.shift() : value);
-          save({[field]: [...merged, ...visible]});
+          persist(next);
         }
         let dragging = null;
         for (const [index, id] of order.entries()) {
           const item = document.createElement("li");
-          const name = byKey.get(id).label;
+          const {label: name, models, value} = byKey.get(id);
           item.append(name);
+          if (models) {
+            const select = document.createElement("select");
+            select.setAttribute("aria-label", name + " · " + t("模型"));
+            select.add(new Option(t("未选择"), ""));
+            for (const model of models) select.add(new Option(model, model));
+            if (value.model && !models.includes(value.model)) {
+              const unavailable = new Option(value.model + " · " + t("不可用"), value.model);
+              unavailable.disabled = true;
+              select.add(unavailable);
+            }
+            select.value = value.model;
+            select.disabled = disabled;
+            select.onchange = () => persist(order, id, {kind: id, model: select.value});
+            item.append(select);
+          }
           item.draggable = !disabled && order.length > 1;
           item.ondragstart = event => {
             dragging = index;
@@ -265,25 +283,27 @@ export default (() => {
         const kind = current.migration_type.id;
         const model = settings.model || current.selection_catalog?.default_model;
         const rows = accounts.filter(a => a.account_id !== current.account_id && a.migration_type?.id
-          && a.enabled !== false && a.selection_catalog?.fresh === true);
-        const accountEntries = rows.filter(a => a.migration_type.id === kind && a.selection_catalog.models?.includes(model))
+          && a.enabled !== false);
+        const accountEntries = rows.filter(a => a.migration_type.id === kind && a.selection_catalog?.fresh === true && a.selection_catalog.models?.includes(model))
           .sort((a, b) => compare(a.account_id, b.account_id)).map(a => ({
             value: a.account_id, label: a.registration?.label || a.label || a.account_id,
           }));
         orderedList(peers, t("同类账号优先级（保持当前模型）"), "quota_account_order", accountEntries);
         if (!settings.emergency_switch_on_quota) return;
-        const pairs = new Map();
+        const kinds = new Map();
         for (const account of rows) {
           const type = account.migration_type;
+          if (!kinds.has(type.id)) kinds.set(type.id, {label: type.label, models: new Set()});
+          if (account.selection_catalog?.fresh !== true) continue;
           for (const choice of account.selection_catalog.models || []) {
-            if (type.id === kind && choice === model) continue;
-            pairs.set(JSON.stringify([type.id, choice]), {
-              value: {kind: type.id, model: choice}, label: type.label + " · " + choice,
-            });
+            if (type.id !== kind || choice !== model) kinds.get(type.id).models.add(choice);
           }
         }
-        const entries = [...pairs.values()].sort((a, b) =>
-          compare(a.value.kind, b.value.kind) || compare(a.value.model, b.value.model));
+        const selected = new Map((settings.quota_model_order || []).map(row => [row.kind, row.model]));
+        const entries = [...kinds.keys()].sort(compare).map(id => ({
+          label: kinds.get(id).label, models: [...kinds.get(id).models].sort(compare),
+          value: {kind: id, model: selected.get(id) || ""},
+        }));
         orderedList(backups, t("备用顺序"), "quota_model_order", entries);
       }).catch(error => { if (root.contains(peers)) peers.textContent = error.message; });
     }

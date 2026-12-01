@@ -30,6 +30,11 @@ def install(c):
     c.execute("""CREATE TABLE IF NOT EXISTS family_maintenance_policy (
         family_id text PRIMARY KEY REFERENCES families ON DELETE CASCADE,
         enabled text[] NOT NULL, queue_threshold integer NOT NULL, review_seconds integer NOT NULL)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS family_low_quota_notices (
+        family_id text NOT NULL, resident_id text NOT NULL, account_id text NOT NULL,
+        notice_id text NOT NULL, brief text NOT NULL, delivered boolean NOT NULL DEFAULT false,
+        PRIMARY KEY(family_id,resident_id,account_id),
+        FOREIGN KEY(family_id,resident_id) REFERENCES family_residents ON DELETE CASCADE)""")
     migrate(c)
 
 

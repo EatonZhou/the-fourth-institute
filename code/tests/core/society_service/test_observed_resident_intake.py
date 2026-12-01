@@ -147,3 +147,75 @@ def test_new_resident_is_closed_without_a_change_in_account_reading(catalog, mon
     assert get(added)["intake_open"]
     tick()
     assert not get(added)["intake_open"]
+
+
+def test_steward_low_quota_episodes(catalog, monkeypatch):
+    from tests.support.family_test_support import set_role
+
+    member, steward, facade = populate(3, routes=[("codex", "one"), ("codex", "two"), ("codex", "two")])
+    for rid, role in [(member, "member"), (steward, "steward"), (facade, "facade")]:
+        set_role(rid, family_id="fbi_000000000001", role=role)
+    owner = resident_catalog.get_catalog().state_store
+    def configure(**changes):
+        record = owner.resident_record(member)
+        record["execution_settings"] = {**record.get("execution_settings", {}), **changes}
+        owner.put_resident_record(member, record, commit_configuration=True)
+
+    account = observation()
+    account.update(kind="subscription_login", login_state="logged_in",
+                   selection_catalog={"fresh": True, "default_model": "original", "models": ["original"]})
+    peer = {**account, "account_id": "codex_two", "backend_route_id": "two",
+            "quota_reserve": {"fresh": True, "remaining": 40, "status": "available"}}
+    alternative = {**peer, "provider": "claude", "account_id": "claude_other", "backend_route_id": "other",
+                   "selection_catalog": {"fresh": True, "default_model": "standard", "models": ["standard", "backup"]}}
+    accounts = [account, peer, alternative]
+    quota = account["quota_reserve"]
+    quota.update(remaining=2.5, status="available")
+    quota["close_threshold"]["metric"] = "percent"
+    monkeypatch.setattr(observer.execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": accounts}))
+    sends = []
+    def deliver(sender, target, ref, envelope):
+        assert sender == {"facade": facade} and target == steward and ref == "low-quota-assessment"
+        sends.append(envelope)
+        if len(sends) == 1:
+            raise TimeoutError("lost receipt")
+
+    monkeypatch.setattr(observer.low_quota.maintenance, "send", deliver)
+    configure(auto_switch_on_quota=False)
+    tick = observer.reconcile_quota_intake
+    tick()
+    assert not sends
+    configure(auto_switch_on_quota=True)
+    tick()
+    quota["remaining"] = 2.4
+    tick()
+    tick()
+    assert len(sends) == 2 and sends[0] == sends[1]
+    assert member in sends[0]["content_parts"][0]["text"] and owner.resident_record(member)["intake_open"]
+    assert "codex_two，模型 original" in sends[0]["content_parts"][0]["text"]
+    configure(emergency_switch_on_quota=True, quota_model_order=[{"kind": "claude:subscription_login", "model": "backup"}],
+              quota_candidate_percent=40)
+    alternative["quota_reserve"] = {**peer["quota_reserve"], "remaining": 41}
+    quota.update(remaining=10, fresh=False)
+    tick()
+    quota.update(remaining=2.5, fresh=True)
+    tick()
+    assert len(sends) == 2
+    quota["remaining"] = 3
+    tick()
+    quota["remaining"] = 2.9
+    tick()
+    assert len(sends) == 3 and sends[-1]["message_id"] != sends[0]["message_id"]
+    assert "claude_other，模型 backup" in sends[-1]["content_parts"][0]["text"]
+    configure(quota_alert_percent=1, emergency_switch_on_quota=False)
+    tick()
+    quota["remaining"] = 1
+    tick()
+    assert len(sends) == 3
+    configure(auto_switch_on_quota=False)
+    quota["remaining"] = 0.5
+    tick()
+    assert len(sends) == 3
+    configure(auto_switch_on_quota=True)
+    tick()
+    assert len(sends) == 4 and "保留原绑定" in sends[-1]["content_parts"][0]["text"]

@@ -1605,18 +1605,20 @@ html:root[data-portal-theme="liquid-glass"] :where(select, .agent-status-usage-f
   padding-inline: 10px;
 }
 
-html:root[data-portal-theme="liquid-glass"] .portalRuntimeSettingsField select {
+html:root[data-portal-theme="liquid-glass"] :is(.portalRuntimeSettingsField select, .residentQuotaPercent input) {
+  border-radius: var(--lg-radius-pill);
+  padding-inline: 10px;
   border-color: var(--border-strong);
   background: color-mix(in srgb, var(--modal-card-bg) 24%, transparent);
   box-shadow: none;
 }
 
-html:root[data-portal-theme="liquid-glass"] .portalRuntimeSettingsField select:focus {
+html:root[data-portal-theme="liquid-glass"] :is(.portalRuntimeSettingsField select, .residentQuotaPercent input):focus {
   border-color: var(--accent);
   outline: none;
 }
 
-html:root[data-portal-theme="liquid-glass"] .portalRuntimeSettingsField select:focus-visible {
+html:root[data-portal-theme="liquid-glass"] :is(.portalRuntimeSettingsField select, .residentQuotaPercent input):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -2287,7 +2289,7 @@ html:root[data-portal-theme="liquid-glass"] .portalMailboxAlert {
     backdrop-filter: none;
   }
 
-  html:root[data-portal-theme="liquid-glass"] .portalRuntimeSettingsField select {
+  html:root[data-portal-theme="liquid-glass"] :is(.portalRuntimeSettingsField select, .residentQuotaPercent input) {
     background: var(--panel);
   }
   html:root[data-portal-theme="liquid-glass"] .portalSiteHeader::before,

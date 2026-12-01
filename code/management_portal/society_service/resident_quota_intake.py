@@ -8,6 +8,7 @@ from management_portal.execution.transport import ExecutionResponseUnknown, Exec
 
 from .family import facade as family_facade; from .resident import backend as resident_backend, catalog as resident_catalog, input_queue_domain as resident_input_queue_domain
 from .resident import record_domain as resident_record_domain, session_credits as resident_session_credits
+from .family import low_quota
 from .domain_ports import execution_port
 from .lifecycle import wake_execution_binding
 from .resident.intake_domain import _resident_quota_account_resolver
@@ -53,6 +54,8 @@ def _candidate_page(catalog, low, after):
         configured = connection.execute(
             "SELECT r.resident_id FROM residents r LEFT JOIN resident_execution_configuration c USING(resident_id) "
             "WHERE r.deleted_at IS NULL AND r.registration_state='ready' AND r.resident_id > %s AND ("
+            "(c.execution_settings_json->'auto_switch_on_quota' = 'true'::jsonb AND EXISTS "
+            "(SELECT 1 FROM family_residents m WHERE m.resident_id=r.resident_id AND m.role<>'facade')) OR "
             "r.intake_transition_id LIKE 'quota:%%' OR (r.intake_open AND EXISTS ("
             "SELECT 1 FROM unnest(%s::text[],%s::text[]) AS target(provider,route_id) "
             "WHERE (r.backend=target.provider AND "
@@ -101,6 +104,11 @@ def reconcile_quota_intake(after=""):
             binding = bindings.get(resident_backend.execution_binding_id(record), {})
             account_id = resolve(record, binding)
             account = by_id.get(account_id, {})
+            if record.get("family") and (record.get("execution_settings") or {}).get("auto_switch_on_quota") is True:
+                try:
+                    low_quota.observe(catalog.state_store.database, record, account, accounts)
+                except Exception:
+                    logging.getLogger(__name__).exception("Quota notice failed for %s", record["resident_id"])
             target = _observed_intake(account, time.time())
             released = target == "closed" and resident_session_credits.override_enabled(record)
             if released:

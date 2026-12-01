@@ -1,4 +1,48 @@
 {
+  "未选择": {
+    "en": "Not selected",
+    "zh-CN": "未选择"
+  },
+  "不可用": {
+    "en": "Unavailable",
+    "zh-CN": "不可用"
+  },
+  "自动账号切换": {
+    "en": "Automatic account switching",
+    "zh-CN": "自动账号切换"
+  },
+  "提醒 Steward 评估换号的剩余额度下限": {
+    "en": "Ask the Steward to review when remaining quota falls below",
+    "zh-CN": "提醒 Steward 评估换号的剩余额度下限"
+  },
+  "候选账号剩余额度必须高于": {
+    "en": "Candidate accounts must have remaining quota above",
+    "zh-CN": "候选账号剩余额度必须高于"
+  },
+  "允许切换为不同模型": {
+    "en": "Allow switching to a different model",
+    "zh-CN": "允许切换为不同模型"
+  },
+  "同类同模型无合格账号时使用备用顺序": {
+    "en": "Use the fallback order when no eligible account of the same type supports the current model",
+    "zh-CN": "同类同模型无合格账号时使用备用顺序"
+  },
+  "暂无可选项": {
+    "en": "No options available",
+    "zh-CN": "暂无可选项"
+  },
+  "无法确定当前绑定账号": {
+    "en": "The current account could not be identified",
+    "zh-CN": "无法确定当前绑定账号"
+  },
+  "同类账号优先级（保持当前模型）": {
+    "en": "Account priority for the current type and model",
+    "zh-CN": "同类账号优先级（保持当前模型）"
+  },
+  "备用顺序": {
+    "en": "Fallback order",
+    "zh-CN": "备用顺序"
+  },
   "无法保存或清除重命名恢复信息。请勿刷新或关闭此页，在此页完成操作后再核对。": {
     "en": "Rename recovery information could not be saved or cleared. Do not reload or close this page; finish the operation here and then verify its status.",
     "zh-CN": "无法保存或清除重命名恢复信息。请勿刷新或关闭此页，在此页完成操作后再核对。"

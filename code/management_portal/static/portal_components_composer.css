@@ -309,8 +309,8 @@
 .portalRuntimeSettingsGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 10px; }
 .portalRuntimeSettingsField { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 11px; font-weight: 700; }
 .portalRuntimeSettingsField[hidden] { display: none; }
-.portalRuntimeSettingsField select { min-width: 0; min-height: 34px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); padding: 0 9px; font: inherit; font-weight: 500; }
-.portalRuntimeSettingsField select:focus { border-color: var(--accent); outline: 2px solid color-mix(in srgb, var(--accent) 18%, transparent); outline-offset: 1px; }
+:is(.portalRuntimeSettingsField select, .residentQuotaPercent input) { min-width: 0; min-height: 34px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); padding: 0 9px; font: inherit; font-weight: 500; }
+:is(.portalRuntimeSettingsField select, .residentQuotaPercent input):focus { border-color: var(--accent); outline: 2px solid color-mix(in srgb, var(--accent) 18%, transparent); outline-offset: 1px; }
 .portalRuntimeSettingsHint { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
 .portalRuntimeSettingsEditor { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 10px; }
 .portalRuntimeSettingsEditor[hidden] { display: none; }
@@ -338,7 +338,7 @@
 .portalRuntimePanel .portalRuntimeSettingsGrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 8px 10px; }
 .portalRuntimePanel .portalRuntimeSettingsEditor { gap: 6px; }
 .portalRuntimePanel .portalRuntimeSettingsField { gap: 3px; font-size: 11px; font-weight: 600; }
-.portalRuntimePanel .portalRuntimeSettingsField select { min-height: 28px; height: 28px; padding: 0 6px; border-radius: 6px; font-size: 12px; text-overflow: ellipsis; }
+:is(.portalRuntimePanel .portalRuntimeSettingsField select, .residentQuotaPercent input) { min-height: 28px; height: 28px; padding: 0 6px; border-radius: 6px; font-size: 12px; text-overflow: ellipsis; }
 .portalRuntimePanel .portalRuntimeSettingsHint:empty { display: none; }
 .portalRuntimeCredits > span:last-child { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; color: var(--text); }
 .portalSessionRestartOverlay .portalDetailFooter { padding: 10px 16px; }

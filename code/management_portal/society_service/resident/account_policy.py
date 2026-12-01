@@ -53,50 +53,48 @@ def _migration_model(source, configured):
     return configured or (catalog.get("default_model", "") if catalog.get("fresh") is True else "")
 
 
-def _recovery_candidate(accounts: list[dict]) -> dict[str, Any]:
-    """Rank compatible failover routes using only the monitor's cached readings."""
-    from management_portal.execution.accounts.selection import account_load
+def fallback_account(accounts: list[dict], provider: str, route: str, tried: list[str], *,
+                     priority=None, account_order=(), threshold=15, model="", effort="") -> dict:
+    from management_portal.execution.accounts.migration_types import migration_type
+    from management_portal.execution.accounts.selection import same_model_candidates
 
-    ranked = []
-    for account in accounts:
-        remaining = reserve_remaining(account)
-        if remaining == 0:
-            continue
-        if remaining is None:
-            if account.get("kind") == "subscription_login":
-                continue
-            # Explicit API and service routes may have no percentage meter.
-            rank = (2, account_load(account))
-        elif remaining > 20:
-            rank = (0, account_load(account), -remaining)
-        else:
-            rank = (1, -remaining, account_load(account))
-        ranked.append((rank, account))
-    return min(ranked, key=lambda item: item[0])[1] if ranked else {}
-
-
-def fallback_account(accounts: list[dict[str, Any]], provider: str, route: str,
-                     tried: list[str], *, priority: list[str] | None = None,
-                     same_type: bool = True, model: str = "", effort: str = "") -> dict[str, Any]:
-    from management_portal.execution.accounts.selection import account_load, priority_candidates, same_model_candidates
     source = next((a for a in accounts if a.get("provider") == provider
-                   and str(a.get("backend_route_id") or "") == route), {})
+                   and str(a.get("backend_route_id") or "") == route), None)
     if not source:
         return {}
-    excluded = [*tried, source["account_id"]]
-    model = _migration_model(source, model)
-    own = _recovery_candidate(same_model_candidates(accounts, source, model=model, effort=effort, excluded=excluded))
-    if own:
-        return own if same_type else {}
-    eligible = [a for a in accounts if account_available(a) and account_load(a) < 1
-                and (a.get("selection_catalog") or {}).get("fresh")]
-    for kind in priority or []:
-        ordered = priority_candidates(eligible, [kind], source=source, model=model, effort=effort, excluded=excluded)
-        target = _recovery_candidate(ordered)
-        if target:
-            return target
-    return {}
+    positions = {key: index for index, key in enumerate(account_order)}
+    eligible = []
+    for account in accounts:
+        quota = account.get("quota_reserve") or {}
+        if (not account_available(account) or quota.get("status") != "available"
+                or quota.get("complete") is False or quota.get("fresh") is not True
+                or (quota.get("close_threshold") or {}).get("metric", "percent") != "percent"):
+            continue
+        remaining = quota.get("remaining")
+        if quota.get("windows"):
+            observed = reserve_remaining(account)
+            if observed is None:
+                continue
+            remaining = min(remaining, observed) if _percent(remaining) else observed
+        if _percent(remaining) and remaining > threshold and not quota.get("used_up"):
+            eligible.append(account)
 
+    def first(group, anchor, selected_model):
+        peers = same_model_candidates(group, anchor, model=selected_model, effort=effort,
+                                      excluded=[*tried, source["account_id"]])
+        return min(peers, key=lambda a: (positions.get(a["account_id"], len(positions)), a["account_id"]),
+                   default={})
+
+    own = first(eligible, source, _migration_model(source, model))
+    if own:
+        return own
+    for row in priority or ():
+        if not row["model"]:
+            continue
+        group = [a for a in eligible if migration_type(a)["id"] == row["kind"]]
+        if group and (target := first(group, group[0], row["model"])):
+            return {**target, "migration_model": row["model"]}
+    return {}
 
 
 def resident_account(record: Mapping[str, Any], accounts: list[dict[str, Any]]) -> dict[str, Any]:
@@ -133,7 +131,8 @@ def migration_target_options(account: Mapping[str, Any], source_provider: str,
         catalog = AGENT_PROVIDERS[provider].catalog(route)
     settings = source_settings or {}
     selected = migration_settings(catalog, source_provider=source_provider,
-                                  target_provider=provider, model=_migration_model(source_account or {}, settings.get("model")),
+                                  target_provider=provider, target_model=account.get("migration_model", ""),
+                                  model=_migration_model(source_account or {}, settings.get("model")),
                                   effort=str(settings.get("reasoning_effort") or ""))
     return {"target_provider": provider, "target_account": route,
             "context_strategy": "preserve", **selected}

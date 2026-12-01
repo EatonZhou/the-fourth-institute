@@ -47,7 +47,8 @@ def test_resident_controls_are_independent_from_site_order(switching, monkeypatc
     settings.update(auto_switch_on_quota=False, emergency_switch_order=["claude:subscription_login"])
     assert not quota.auto_migration_enabled(f.record)
     settings["emergency_switch_on_quota"] = True
-    assert quota.auto_migration_priority(f.record) == ["claude:subscription_login"]
+    assert not quota.auto_migration_enabled(f.record)
+    assert quota.auto_migration_priority(f.record) == []
 
 
 @pytest.mark.parametrize("gate", [{}, {"state": "unknown", "reason": "quota_unknown"},
@@ -71,17 +72,17 @@ def test_different_model_or_unconfirmed_support_yields_to_user_order(switching):
     for catalog in ({"fresh": False, "models": ["default"]},
                     {"fresh": True, "models": ["other"], "default_model": "other"}):
         f.accounts[1]["selection_catalog"] = catalog
-        assert policy.fallback_account(accounts, "codex", "one", [], priority=priority) == other
+        assert policy.fallback_account(accounts, "codex", "one", [], priority=[{"kind": k, "model": "default"} for k in priority]) == dict(other, migration_model="default")
         assert policy.fallback_account(accounts, "codex", "one", [], priority=[]) == {}
 
 
 @pytest.mark.parametrize("remaining,active,winner", [
-    ([21, 99], [0, 1], "peer0"), ([20, 21], [0, 1], "peer1"),
-    ([19, 20], [0, 1], "peer1"), ([0, 0], [0, 0], None),
-    ([80, 4], [2, 0], "peer1"), ([20, 0], [2, 0], None), ([90, 99], [2, 2], None),
+    ([21, 99], [0, 1], "peer0"), ([20, 21], [0, 1], "peer0"),
+    ([15, 16], [0, 1], "peer1"), ([0, 0], [0, 0], None),
+    ([80, 4], [2, 0], None), ([20, 0], [2, 0], None), ([90, 99], [2, 2], None),
 ])
 def test_quota_and_free_capacity(remaining, active, winner):
-    """有空位且额度高于 20% 时按负载选，否则选剩余额度最高的正值。"""
+    """仅从有空位且余额严格高于阈值的账号中按优先顺序选择。"""
     accounts = [_account("source", 0)]
     for index, (quota_left, busy) in enumerate(zip(remaining, active)):
         peer = _account(f"peer{index}", quota_left)
@@ -89,3 +90,31 @@ def test_quota_and_free_capacity(remaining, active, winner):
         accounts.append(peer)
     selected = policy.fallback_account(accounts, "codex", "source", [])
     assert selected.get("backend_route_id") == winner
+
+
+def test_preference_applies_after_strict_threshold_and_before_balance_or_load():
+    accounts = [_account("source", 0), _account("first", 15), _account("second", 16),
+                _account("rich", 95)]
+    accounts[2].update(active_count=1, max_concurrency=2)
+    order = ["codex_first", "codex_second"]
+    def pick(threshold, tried=()):
+        return policy.fallback_account(accounts, "codex", "source", tried, threshold=threshold,
+                                       account_order=order).get("backend_route_id")
+    assert pick(15) == "second"
+    assert pick(16) == "rich"
+    assert pick(15, ["codex_second"]) == "rich"
+    assert pick(95) is None
+
+
+def test_cross_provider_uses_only_selected_model():
+    source = _account("source", 3)
+    target = _account("peer", 90, provider="claude")
+    target["selection_catalog"]["models"].append("explicit")
+    for model in ("", "removed", "explicit"):
+        chosen = policy.fallback_account([source, target], "codex", "source", [],
+            priority=[{"kind": "claude:subscription_login", "model": model}])
+        if model == "explicit":
+            options = policy.migration_target_options(chosen, "codex", source_settings={"model": "default"})
+            assert options["model"] == "explicit"
+        else:
+            assert chosen == {}

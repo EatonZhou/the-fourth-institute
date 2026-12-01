@@ -9,7 +9,8 @@ def mode(value: object = "auto") -> str:
 
 
 # The first switch keeps its original key so explicit opt-ins survive upgrades.
-QUOTA_SETTINGS = ("auto_switch_on_quota", "emergency_switch_on_quota", "emergency_switch_order")
+QUOTA_SETTINGS = ("auto_switch_on_quota", "emergency_switch_on_quota", "emergency_switch_order",
+                 "quota_alert_percent", "quota_candidate_percent", "quota_account_order", "quota_model_order")
 
 
 def quota_updates(data):
@@ -22,8 +23,29 @@ def quota_updates(data):
             result[key] = data[key]
     if "emergency_switch_order" in data:
         result["emergency_switch_order"] = validate_priority(data["emergency_switch_order"])
+    for key in ("quota_alert_percent", "quota_candidate_percent"):
+        if key in data:
+            value = data[key]
+            if type(value) is not int or not 0 <= value <= 100:
+                raise ValueError(f"{key} must be an integer between 0 and 100")
+            result[key] = value
+    if "quota_account_order" in data:
+        ids = data["quota_account_order"]
+        if (not isinstance(ids, list) or any(not isinstance(i, str) or not i.strip() for i in ids)
+                or len(set(ids)) != len(ids)):
+            raise ValueError("quota_account_order must contain unique account IDs")
+        result["quota_account_order"] = list(ids)
+    if "quota_model_order" in data:
+        rows = data["quota_model_order"]
+        if not isinstance(rows, list) or any(
+                not isinstance(row, dict) or set(row) != {"kind", "model"}
+                or not isinstance(row["model"], str) for row in rows):
+            raise ValueError("quota_model_order requires kind and model")
+        validate_priority([row["kind"] for row in rows])
+        result["quota_model_order"] = [dict(row) for row in rows]
     return result
 
 
 def initial_quota_policy():
-    return {"auto_switch_on_quota": False, "emergency_switch_on_quota": False, "emergency_switch_order": []}
+    return {"auto_switch_on_quota": True, "emergency_switch_on_quota": False, "emergency_switch_order": [],
+            "quota_alert_percent": 3, "quota_candidate_percent": 15, "quota_account_order": [], "quota_model_order": []}

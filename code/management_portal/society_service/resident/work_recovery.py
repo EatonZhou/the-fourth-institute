@@ -376,8 +376,8 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
         pending = recovery.get("pending_restart")
         settings = record.get("execution_settings") or {}
         policy = [settings.get("auto_switch_on_quota") is True,
-                  resident_domain_port.auto_migration_priority(record),
-                  settings.get("model", ""), settings.get("reasoning_effort", "")]
+                  resident_domain_port.auto_migration_priority(record), settings.get("quota_candidate_percent", 15),
+                  settings.get("quota_account_order", []), settings.get("model", ""), settings.get("reasoning_effort", "")]
         admitted = pending and (record.get("session_restart") or {}).get("request_id") == pending["idempotency_key"]
         if pending and (not can_migrate or (not admitted and recovery.get("switch_policy") != policy)):
             _commit_switch_result(record, message_id, expected_pending=pending, pending_restart=None)
@@ -431,7 +431,8 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
                 context["accounts"] = accounts
             target = fallback_account(accounts or [], provider, route, tried,
                                       priority=resident_domain_port.auto_migration_priority(record),
-                                      same_type=settings.get("auto_switch_on_quota") is True,
+                                      threshold=settings.get("quota_candidate_percent", 15),
+                                      account_order=settings.get("quota_account_order", []),
                                       model=settings.get("model", ""), effort=settings.get("reasoning_effort", ""))
             if not target:
                 if explicit:

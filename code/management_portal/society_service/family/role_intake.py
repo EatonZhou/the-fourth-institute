@@ -55,16 +55,16 @@ def admission_diagnostics(record: dict[str, Any]) -> dict[str, Any]:
 
 def quota_switch_policy(record: dict) -> bool:
     settings = record.get("execution_settings") or {}
-    return settings.get("auto_switch_on_quota") is True or settings.get("emergency_switch_on_quota") is True
+    return settings.get("auto_switch_on_quota") is True
 
 
 def auto_migration_enabled(record: dict) -> bool:
     return quota_switch_policy(record) and not record.get("deleted_at") and not roster.is_facade(record)
 
 
-def auto_migration_priority(record: dict) -> list[str]:
+def auto_migration_priority(record: dict) -> list[dict]:
     settings = record.get("execution_settings") or {}
-    return list(settings.get("emergency_switch_order") or []) if settings.get("emergency_switch_on_quota") else []
+    return list(settings.get("quota_model_order") or []) if (quota_switch_policy(record) and settings.get("emergency_switch_on_quota")) else []
 
 
 def _follow_facade_quota_release(record: dict[str, Any], facade: dict[str, Any]) -> dict[str, Any]:

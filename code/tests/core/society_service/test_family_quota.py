@@ -45,8 +45,8 @@ def test_family_switching_stays_among_subscriptions_unless_a_kind_is_allowed():
         accounts, "codex", "one", [], **kwargs).get("account_id", "")
     assert pick([_account("one", 5), api, service]) == ""
     assert pick([_account("one", 5), api, service, _account("two", 40, provider="claude")]) == ""
-    assert pick([_account("one", 5), api, service], priority=["codex:api_profile:openai"]) == "codex_api"
-    assert pick([_account("one", 5), api, service], priority=["kimi:service"]) == "kimi_svc"
+    assert pick([_account("one", 5), api, service], priority=[{"kind": "codex:api_profile:openai", "model": "default"}]) == "codex_api"
+    assert pick([_account("one", 5), api, service], priority=[{"kind": "kimi:service", "model": "default"}]) == "kimi_svc"
     # General automatic selection uses the same billing and Provider boundary.
     assert accounts_policy.fallback_account([_account("one", 5), api], "codex", "one", []) == {}
     # The source's own non-subscription kind stays allowed.
@@ -61,7 +61,7 @@ def test_emergency_target_when_all_same_model_peers_are_depleted_stale_or_busy()
     # The only peer with usable quota has no free slots.
     candidates[3].update(max_concurrency=1, active_count=1)
     pick = lambda tried: accounts_policy.fallback_account(
-        candidates, "codex", "one", tried, priority=["claude:subscription_login"])["account_id"]
+        candidates, "codex", "one", tried, priority=[{"kind": "claude:subscription_login", "model": "default"}])["account_id"]
     assert pick([]) == "claude_claude_one"
     assert pick(["codex_three"]) == "claude_claude_one"
     assert pick(["codex_three", "codex_two"]) == "claude_claude_one"

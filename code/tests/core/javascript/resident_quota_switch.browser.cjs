@@ -25,10 +25,14 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       PortalI18n.apply('zh-CN');
       const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model']}};
       const contextOptions = [{id: 'preserve', enabled: true, description: '摘要重组'}];
-      window.PortalInstructionClient = {execute: async () => ({accounts: [
-        {provider: "claude", migration_type: {id: "claude:subscription_login", label: "Claude"}},
-        {provider: "codex", migration_type: {id: "codex:subscription_login", label: "Codex"}}
-      ]})};
+      const account = (account_id, provider, models) => ({account_id, provider,
+        migration_type: {id: provider + ':subscription_login', label: provider},
+        selection_catalog: {models, fresh: true}});
+      const directory = [account('one', 'codex', ['m']), account('B', 'codex', ['m', 'other']),
+        account('A', 'codex', ['m', 'other']), account('C', 'claude', ['z', 'a']),
+        {...account('disabled', 'kimi', ['excluded']), enabled: false},
+        {...account('stale', 'codex', ['m']), selection_catalog: {fresh:false, models:['m']}}];
+      window.registerNewPeer = () => directory.push(account('D', 'codex', ['m']));
       let settings = {model: 'm'}, revision = 'r0';
       let reporting = {initiative: 'off', quality: 'medium'}, reportingRevision = 'report-0';
       window.failRuntime = false;
@@ -42,7 +46,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         runtime_settings_resident_id: id, runtime_settings_revision: revision, quota_switch: {auto_switch_on_quota: settings.auto_switch_on_quota ?? false}});
       window.PortalResidentService = {
         projection: async () => detail(), runtimeSettings: async id => read(id), runtimeCatalog: async () => catalog,
-        runtimeAccounts: async () => ({accounts: []}), observeSessionRestart: () => () => {},
+        runtimeAccounts: async () => ({accounts: directory}), observeSessionRestart: () => () => {},
         updateReporting: async (id, changes, _key, expected) => {
           if (expected !== reportingRevision) throw Error('stale reporting revision');
           reportingWrites.push({id, changes, expected});
@@ -87,20 +91,84 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     assert.deepEqual(await page.evaluate(() => saves[0].changes), {auto_switch_on_quota: true});
     await page.evaluate(() => reloadMenu());
     assert.equal(await toggle.getAttribute('aria-checked'), 'true', 'readback retains setting');
-    await toggle.click();
-    await page.waitForFunction(() => saves.length === 2 && !document.querySelector('[data-menu-quota-switch]').disabled);
-    assert.deepEqual(await page.evaluate(() => saves[1].changes), {auto_switch_on_quota: false});
     const emergency = page.locator('[data-menu-emergency-switch]');
-    assert.equal(await emergency.getAttribute('aria-checked'), 'false');
+    const peers = page.getByRole('list', {name:'同类账号优先级（保持当前模型）'});
+    const backups = page.getByRole('list', {name:'备用顺序'});
+    assert.deepEqual(await peers.locator('li').allTextContents(), ['A↑↓', 'B↑↓']);
+    await peers.getByRole('button', {name:'上移 B'}).press('Enter');
+    await page.waitForFunction(() => saves.at(-1)?.changes.quota_account_order?.join() === 'B,A');
+    assert.equal(await page.getByRole('spinbutton').first().inputValue(), '3');
+    assert.equal(await page.getByRole('spinbutton').last().inputValue(), '15');
+    // Use the production menu surface: its generic label rule previously stacked each row.
+    await page.evaluate(() => document.querySelector('#nodeMenuRuntime').parentElement.classList.add('nodeSettingsSurface'));
+    for (const theme of ['light', 'liquid-glass']) {
+      await page.evaluate(value => document.documentElement.dataset.portalTheme = value, theme);
+      const dimensions = await page.evaluate(() => {
+        const control = element => {
+          const style = getComputedStyle(element);
+          return [element.getBoundingClientRect().height, style.fontFamily, style.fontSize,
+            style.fontWeight, style.borderRadius];
+        };
+        const expected = control(document.querySelector('[data-session-target]'));
+        return Array.from(document.querySelectorAll('.residentQuotaPercent'), row => {
+          const input = row.querySelector('input'), box = input.getBoundingClientRect();
+          const aligned = [row.firstChild, row.lastChild].every(node => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const text = range.getBoundingClientRect();
+            return text.top < box.bottom && text.bottom > box.top;
+          });
+          return {expected, actual: control(input), aligned};
+        });
+      });
+      for (const row of dimensions) {
+        assert.deepEqual(row.actual, row.expected);
+        assert.equal(row.aligned, true);
+      }
+    }
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.portalTheme;
+      document.querySelector('#nodeMenuRuntime').parentElement.classList.remove('nodeSettingsSurface');
+    });
+    await page.getByRole('spinbutton').last().fill('22');
+    await page.getByRole('spinbutton').last().press('Tab');
+    await page.waitForFunction(() => saves.at(-1)?.changes.quota_candidate_percent === 22);
     await emergency.click();
-    const order = page.locator('#nodeMenuRuntime select[aria-label="应急替换目标"]');
-    await order.selectOption('claude:subscription_login');
-    await page.locator('#nodeMenuRuntime').getByRole('button', {name:'添加', exact:true}).click();
-    await page.waitForFunction(() => saves.at(-1)?.changes.emergency_switch_order?.[0] === 'claude:subscription_login');
-    await page.locator('#nodeMenuRuntime').getByRole('button', {name:'移除', exact:true}).click();
-    await page.waitForFunction(() => saves.at(-1)?.changes.emergency_switch_order?.length === 0);
+    await backups.waitFor();
+    const codexModel = backups.getByRole('combobox', {name:'codex · 模型'});
+    const claudeModel = backups.getByRole('combobox', {name:'claude · 模型'});
+    assert.equal(await backups.getByRole('combobox').count(), 2);
+    assert.deepEqual(await claudeModel.locator('option').evaluateAll(options => options.map(o => o.value)), ['', 'a', 'z']);
+    assert.equal(await claudeModel.inputValue(), '');
+    assert.equal(await codexModel.inputValue(), '');
+    await backups.locator('li').last().dragTo(backups.locator('li').first());
+    await page.waitForFunction(() => saves.at(-1)?.changes.quota_model_order?.[0]?.kind === 'codex:subscription_login');
+    assert.deepEqual(await page.evaluate(() => saves.at(-1).changes.quota_model_order.map(row => row.model)), ['', '']);
+    await codexModel.selectOption('other');
+    await page.waitForFunction(() => saves.at(-1)?.changes.quota_model_order?.[0]?.model === 'other');
+    await claudeModel.selectOption('z');
+    await page.waitForFunction(() => saves.at(-1)?.changes.quota_model_order?.[1]?.model === 'z');
+    await claudeModel.selectOption('');
+    await page.waitForFunction(() => saves.at(-1)?.changes.quota_model_order?.[1]?.model === '');
+    assert.equal(await page.locator('#nodeMenuRuntime').getByRole('button', {name:/添加|移除/}).count(), 0);
     await emergency.click();
-    await order.waitFor({state:'detached'});
+    await backups.waitFor({state:'detached'});
+    assert.equal(await peers.count(), 1);
+    await toggle.click();
+    await emergency.waitFor({state:'detached'});
+    assert.equal(await page.getByRole('spinbutton').count(), 0);
+    await toggle.click();
+    await peers.waitFor();
+    assert.equal(await peers.locator('li').first().textContent(), 'B↑↓');
+    assert.equal(await page.getByRole('spinbutton').last().inputValue(), '22');
+    await page.evaluate(() => registerNewPeer());
+    await emergency.click();
+    await backups.waitFor();
+    assert.deepEqual(await peers.locator('li').allTextContents(), ['B↑↓', 'A↑↓', 'D↑↓']);
+    assert.equal(await backups.getByRole('combobox').first().getAttribute('aria-label'), 'codex · 模型');
+    assert.equal(await codexModel.inputValue(), 'other');
+    assert.equal(await claudeModel.inputValue(), '');
+    const quotaSaveCount = await page.evaluate(() => saves.length);
     const runtimeModel = page.locator('#nodeMenuRuntime [data-runtime-setting="model"]:visible');
     await page.evaluate(() => { failRuntime = true; });
     await runtimeModel.selectOption('m2');
@@ -113,7 +181,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     assert.deepEqual(await page.evaluate(() => reportingWrites), [
       {id: 'fixture', changes: {initiative: 'off', quality: 'high'}, expected: 'report-0'},
     ]);
-    assert.equal(await page.evaluate(() => saves.length), 6);
+    assert.equal(await page.evaluate(() => saves.length), quotaSaveCount);
     await page.evaluate(() => { failRuntime = false; return reloadMenu(); });
 
     await page.evaluate(() => quota({state: 'disabled', reason: 'auto_switch_disabled', message: '额度不足，请手动选择'}));

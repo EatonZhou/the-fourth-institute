@@ -34,7 +34,7 @@
         return { open: (...args) => panel.open(...args), destroy: () => panel.destroy() };
       },
     };
-    const state = e => ({ residentId: e.id, detail: e.detail, settings: e.settings, catalog: e.catalog,
+    const state = e => ({ residentId: e.id, detail: e.detail, runtimeDetail: e.runtimeDetail, settings: e.settings, catalog: e.catalog,
       runtimeSettingsResidentId: e.runtimeSettingsResidentId, settings_revision: e.settingsRevision, application: e.application, quotaSwitch: e.quotaSwitch,
       canEdit: canEditSettings(e), canRestart: e.detail?.allows?.RestartSession === true,
       loading: !!e.loading, busy: !!e.saving || !!e.opening, restart: e.restart, error: e.error });
@@ -162,7 +162,8 @@
             e.pendingSave = null;
             version.revision = result.runtime_settings_revision;
             invalidate(id); await load(e).catch(() => {}); changed(e, result);
-            if (Object.keys(changes).every(key => ["auto_switch_on_quota", "emergency_switch_on_quota", "emergency_switch_order"].includes(key))) {
+            if (Object.keys(changes).every(key => ["auto_switch_on_quota", "emergency_switch_on_quota", "emergency_switch_order", "quota_account_order", "quota_model_order",
+              "quota_alert_percent", "quota_candidate_percent"].includes(key))) {
               window.PortalUI.toast(window.PortalI18n.t("额度自动切换设置已保存。"));
             } else window.PortalChatWorkspace?.notifyRuntimeSettingsSaved?.(result);
             return result;

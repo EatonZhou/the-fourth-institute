@@ -22,19 +22,25 @@ def test_quota_setting_roundtrip_cas_and_no_provider_io(resident_record, monkeyp
     rid = resident_record["resident_id"]
     read = lambda: resident_execution_domain.read_resident_runtime_settings(rid, "CASE-A")
     initial = read()
-    assert initial["runtime_settings"]["auto_switch_on_quota"] is False
+    assert initial["runtime_settings"]["auto_switch_on_quota"] is True
+    assert initial["runtime_settings"]["quota_alert_percent"] == 3
+    assert initial["runtime_settings"]["quota_candidate_percent"] == 15
     assert initial["runtime_settings"]["emergency_switch_on_quota"] is False
     assert initial["runtime_settings"]["emergency_switch_order"] == []
+    preference = {"quota_alert_percent": 4, "quota_candidate_percent": 17,
+                  "quota_model_order": [{"kind": "claude:subscription_login", "model": "m"}],
+                  "quota_account_order": ["codex_b", "codex_a"]}
     for enabled in (True, False):
         before = read()
         result = resident_execution_domain.change_resident_runtime_settings(rid, "CASE-A", {
             "expected_revision": before["settings_revision"],
-            "runtime_settings": {"auto_switch_on_quota": enabled, "emergency_switch_on_quota": enabled,
+            "runtime_settings": {**preference, "auto_switch_on_quota": enabled, "emergency_switch_on_quota": enabled,
                                  "emergency_switch_order": ["claude:subscription_login"]},
         })
         assert result["runtime_settings"]["auto_switch_on_quota"] is enabled
         assert result["quota_switch"]["auto_switch_on_quota"] is enabled
         assert read()["runtime_settings"]["emergency_switch_order"] == ["claude:subscription_login"]
+        assert preference.items() <= read()["runtime_settings"].items()
         assert result["next_turn_fields"] == []
         assert resident_catalog.get_catalog().state_store.read_resident_execution_settings(rid)["auto_switch_on_quota"] is enabled
         assert read()["settings_revision"] == result["settings_revision"]
@@ -82,7 +88,20 @@ def test_fork_resets_quota_policy_even_if_target_also_has_settings():
                 "emergency_switch_order": ["codex:subscription_login"], "quota_switch_strategy": "legacy"}
     child = resident_runtime_domain.fork_runtime_settings(settings, settings, actor="test", updated_at="")
     assert child["model"] == settings["model"]
-    assert child["auto_switch_on_quota"] is child["emergency_switch_on_quota"] is False
+    assert child["auto_switch_on_quota"] is True
+    assert child["emergency_switch_on_quota"] is False
+    assert (child["quota_alert_percent"], child["quota_candidate_percent"]) == (3, 15)
     assert child["emergency_switch_order"] == []
     assert child.get("quota_switch_strategy") is None
     assert settings["emergency_switch_on_quota"]
+
+
+@pytest.mark.parametrize("invalid", [
+    {"quota_alert_percent": True}, {"quota_candidate_percent": -1}, {"quota_candidate_percent": 101},
+    {"quota_account_order": ["duplicate", "duplicate"]},
+    {"quota_model_order": [{"kind": "codex:subscription_login"}]},
+    {"quota_model_order": [{"kind": "codex:subscription_login", "model": 1}]},
+])
+def test_quota_policy_rejects_invalid_preferences(invalid):
+    with pytest.raises(ValueError):
+        resident_runtime_payload.runtime_settings_updates_from_payload(invalid)

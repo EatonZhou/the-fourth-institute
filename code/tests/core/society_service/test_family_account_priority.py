@@ -19,7 +19,7 @@ def test_cc_subscription_does_not_prefer_cc_api_over_codex():
     api=account('claude','deepseek','api_profile',api='deepseek_primary')
     codex=account('codex','codex_one')
     assert fallback_account([source,api,codex], 'claude','claude_one',[])=={}
-    assert fallback_account([source,api,codex], 'claude','claude_one',[], priority=['codex:subscription_login'])==codex
+    assert fallback_account([source,api,codex], 'claude','claude_one',[], priority=[{"kind": "codex:subscription_login", "model": "default"}])==dict(codex, migration_model="default")
 
 
 def test_priority_same_kind_and_unavailable_accounts():
@@ -30,12 +30,12 @@ def test_priority_same_kind_and_unavailable_accounts():
     order=['kimi:service','codex:subscription_login']
     choices=[source,same,codex,kimi]
     def pick(tried):
-        return fallback_account(choices,'claude','claude_one',tried,priority=order)
+        return fallback_account(choices,'claude','claude_one',tried,priority=[{"kind": k, "model": "default"} for k in order])
     assert pick([])==same
-    assert pick(['claude_two'])==kimi
+    assert pick(['claude_two'])==dict(kimi, migration_model="default")
     kimi['quota_reserve']['windows'][0]['remaining_percent']=0
-    assert pick(['claude_two'])==codex
-    assert pick(['claude_two', 'kimi_one'])==codex
+    assert pick(['claude_two'])==dict(codex, migration_model="default")
+    assert pick(['claude_two', 'kimi_one'])==dict(codex, migration_model="default")
 
 
 def test_family_custom_order_appends_subscriptions_without_new_billing_kinds():
@@ -47,16 +47,16 @@ def test_family_custom_order_appends_subscriptions_without_new_billing_kinds():
     accounts = [source, claude, paid, service, kimi]
     priority = ['missing:subscription_login', 'claude:subscription_login']
     def pick():
-        return fallback_account(accounts, 'codex', 'source', [], priority=priority)
+        return fallback_account(accounts, 'codex', 'source', [], priority=[{"kind": k, "model": "default"} for k in priority])
     assert pick() == {}
-    claude['quota_reserve']['remaining'] = claude['quota_reserve']['windows'][0]['remaining_percent'] = 10
-    assert pick() == claude
+    claude['quota_reserve']['remaining'] = claude['quota_reserve']['windows'][0]['remaining_percent'] = 16
+    assert pick() == dict(claude, migration_model="default")
     claude['enabled'] = False
     assert priority == ['missing:subscription_login', 'claude:subscription_login']
     kimi['enabled'] = False
     assert pick() == {}  # No implicit API or service authorization.
     priority.append('kimi:service')
-    assert pick() == service
+    assert pick() == dict(service, migration_model="default")
 
 
 def test_api_types_share_identity_only_with_the_same_api():

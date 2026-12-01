@@ -15,9 +15,9 @@ from tests.support.family_test_support import set_role
 def test_member_policies_are_local_after_migration(quota_family):
     first, second = _record(quota_family.steward), _record(quota_family.spare)
     first["execution_settings"] = {"auto_switch_on_quota": True, "emergency_switch_on_quota": True,
-                                   "emergency_switch_order": ["codex:subscription_login"]}
+                                   "quota_model_order": [{"kind": "codex:subscription_login", "model": "m"}]}
     second["execution_settings"] = {"account_selection": "auto"}
     assert quota.auto_migration_enabled(first)
-    assert quota.auto_migration_priority(first) == ["codex:subscription_login"]
+    assert quota.auto_migration_priority(first) == first["execution_settings"]["quota_model_order"]
     assert not quota.auto_migration_enabled(second)
     assert quota.auto_migration_priority(second) == []

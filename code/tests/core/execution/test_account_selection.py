@@ -295,14 +295,15 @@ def test_backend_priority_drives_first_choice_and_recovery(monkeypatch):
     assert selected["backend"] == "claude" and selected["runtime_settings"]["model"] == "sonnet"
     assert "reasoning_effort" not in selected["runtime_settings"]
     assert family_quota.auto_migration_priority(record) == []
-    record["execution_settings"].update(emergency_switch_on_quota=True, emergency_switch_order=order)
-    assert family_quota.auto_migration_priority(record) == order
+    models = [{"kind": order[0], "model": "sonnet"}]
+    record["execution_settings"].update(auto_switch_on_quota=True, emergency_switch_on_quota=True, quota_model_order=models)
+    assert family_quota.auto_migration_priority(record) == models
     # Existing sessions keep same-kind preference before crossing to the sorted fallback.
-    assert fallback_account(samples, "codex", "one", [], priority=order, model="model") == fuller
+    assert fallback_account(samples, "codex", "one", [], priority=models, model="model") == fuller
     fuller["quota_reserve"]["remaining"] = 0
     fuller["quota_reserve"]["used_up"] = True
-    assert fallback_account(samples, "codex", "one", [], priority=order, model="model") == claude
-    assert fallback_account(samples, "codex", "one", ["two"], priority=order, model="model") == claude
+    assert fallback_account(samples, "codex", "one", [], priority=models, model="model") == dict(claude, migration_model="sonnet")
+    assert fallback_account(samples, "codex", "one", ["two"], priority=models, model="model") == dict(claude, migration_model="sonnet")
     order.reverse()
     assert defaults.configuration(record, {})["backend_route_id"] == "one"
     claude["selection_catalog"]["fresh"] = False
