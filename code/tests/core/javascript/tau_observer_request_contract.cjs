@@ -322,22 +322,27 @@ async function resourceContract(observe) {
 async function residentContract(observe) {
   const resident_id = 'resident_111111111111';
   const actualReads = [];
-  // The service subscribes to portal:change on load and tags projection reads
-  // with a request ID; neither is part of this contract.
-  const window = { addEventListener() {} };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,
-    '../../../management_portal/static/portal_resident_service.js'), 'utf8'),
-    { window, URLSearchParams, PortalUIPrimitives: { randomUUID: () => 'request-fixture' } });
-  const client = window.PortalResidentService.createClient({ execute: async (instruction, args) => {
-    actualReads.push({url:'/api/instructions/execute?token=query-secret', method:'POST', body:{instruction, arguments:args}});
-    return {};
-  }});
-  await client.projection({ residentId: resident_id });
-  await client.navigationTarget(resident_id);
-  await client.sessionRestartOptions(resident_id);
-  await client.watchboard(resident_id);
-  await client.forwardTargets({ residentId: resident_id });
-  await client.runtimeCatalog({ residentId: resident_id });
+  // Let the page's real instruction client serialize each request and mint
+  // its transport ID. The HTTP peer supplies the same controlled 404 for all.
+  const window = {
+    addEventListener() {},
+    PortalI18n: {message: value => value},
+    PortalAPI: {requestResult: async (url, {method, headers, body}) => {
+      actualReads.push({url, method, headers: {'x-portal-request-id': headers['X-Portal-Request-ID']}, body});
+      return {response: {ok: false, status: 404}, payload: {error: {message: 'private-response-body'}}};
+    }},
+  };
+  const context = vm.createContext({window, URLSearchParams});
+  for (const name of ['portal_instruction_client', 'portal_resident_service']) {
+    const script = path.join(__dirname, '../../../management_portal/static', name + '.js');
+    vm.runInContext(fs.readFileSync(script, 'utf8'), context);
+  }
+  const client = window.PortalResidentService;
+  for (const read of [
+    () => client.projection({residentId: resident_id}), () => client.navigationTarget(resident_id),
+    () => client.sessionRestartOptions(resident_id), () => client.watchboard(resident_id),
+    () => client.forwardTargets({residentId: resident_id}), () => client.runtimeCatalog({residentId: resident_id}),
+  ]) await assert.rejects(read, error => error.status === 404);
   const operations = ['GetConversation', 'GetInputState', 'GetMailbox',
     'GetResidentInitialization', 'ListMessages', 'GetResidentRequest'];
   const inputs = [
@@ -352,21 +357,26 @@ async function residentContract(observe) {
       url: '/api/instructions/execute', method: 'POST',
       body: { instruction: 'GetResident', arguments: { resident_id: target } },
     })),
+    { url: '/api/instructions/execute', method: 'POST',
+      body: { instruction: 'GetResidentChatProjection', arguments: { resident_id: 'private-invalid-id' } } },
     { url: `/api/agent-workbench/residents/${resident_id}` },
-    { url: '/api/agent-workbench/residents/projection?id=private-invalid-id' },
+    { url: '/api/agent-workbench/residents/projection?id=private-invalid-id&token=query-secret' },
     { url: `/api/agent-workbench/residents/projection?id=${resident_id}&id=resident_222222222222` },
     { url: `/api/agent-workbench/residents/projection?resident_id=${resident_id}` },
   ];
   await capture(inputs, ({ starts, output }) => {
     const scopes = starts.map(row => row.resource_scope);
     const known = actualReads.length + operations.length;
-    const modes = ['GetResidentChatProjection','GetResidentNavigationTarget','GetResidentRestartOptions',
-      'GetResidentWatchboard','ListResidentForwardTargets','GetResidentRuntimeCatalog'];
-    assert.deepEqual(actualReads.map(input => input.body.instruction), modes);
-    assert.deepEqual(scopes.slice(0, known).map(scope => scope?.mode ?? null),
-      [...modes, ...operations], 'each original Resident instruction must retain its target scope');
-    assert.deepEqual(starts.slice(0, actualReads.length).map(row => row.path),
-      actualReads.map(input => new URL(input.url, origin).pathname), 'complete public route retained');
+    assert.deepEqual(scopes.slice(0, known).map(scope => scope.mode),
+      ['projection', 'navigation_target', 'restart_options', 'watchboard', 'forward_targets', 'runtime_catalog',
+        ...operations], 'Resident lifecycle modes');
+    const reads = starts.slice(0, actualReads.length);
+    assert.deepEqual(reads.map(row => row.instruction), ['GetResidentChatProjection', 'GetResidentNavigationTarget',
+      'GetResidentRestartOptions', 'GetResidentWatchboard', 'ListResidentForwardTargets', 'GetResidentRuntimeCatalog']);
+    assert(reads.every(row => row.path === '/api/instructions/execute' && row.method === 'POST'));
+    assert.deepEqual(reads.map(row => row.transport_id), actualReads.map(input => input.headers['x-portal-request-id']));
+    assert(reads.every(row => row.transport_id));
+    assert.equal(new Set(reads.map(row => row.transport_id)).size, reads.length);
     assert.equal(new Set(scopes.slice(0, known).map(scope => scope.target_sha256)).size, 1,
       'read and lifecycle operations share target identity');
     assert.equal(scopes[0].kind, 'resident');

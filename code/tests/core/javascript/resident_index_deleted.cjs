@@ -12,23 +12,25 @@ async function scenario(browser, patched) {
   const entry = id => ({ key: `resident:${id}`, resident_id: id, kind: 'resident-main', section: 'conversation', title: id, unread: false, pinned: true, updated_at: '2026-10-25T00:00:00Z', read_revision: 1 });
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
-    if (!url.pathname.startsWith('/api/')) { res.writeHead(200, {'content-type':'text/html'});res.end('<title>Isolated index tombstone</title>');return; }
+    if (req.method === 'GET' && url.pathname === '/lineage') { res.writeHead(200, {'content-type':'text/html'});res.end('<title>Isolated index tombstone</title>');return; }
     let raw = '';req.on('data', x => raw += x);req.on('end', () => {
-      const body = raw ? JSON.parse(raw) : {}, id = url.searchParams.get('id') || url.searchParams.get('resident');
+      const body = raw ? JSON.parse(raw) : {}, id = body.arguments?.resident_id;
       requests.push({ path: url.pathname, id, instruction: body.instruction || null });
       const reply = (status, data) => {res.writeHead(status, {'content-type':'application/json'});res.end(JSON.stringify(data));};
-      if (url.pathname === '/api/agent-conversations') {
-        if (!id) return reply(200, { entries: [entry(rid), entry(other)], ready: true, read_revision: 1, content_signature: 'initial' });
+      if (req.method !== 'POST' || url.pathname !== '/api/instructions/execute') return reply(400, {error:'unexpected fixture route'});
+      const commit = result => reply(200, {status:'committed', result});
+      if (body.instruction === 'GetConversationIndexPage') {
+        if (!id) return commit({ entries: [entry(rid), entry(other)], ready: true, read_revision: 1, content_signature: 'initial' });
         const present = id !== rid || targetState === 'present';
-        return reply(200, { resident_id: id, target_state: id === rid ? targetState : 'present', entries: present ? [entry(id)] : [], target_present: present, resident_cursor: eventCursor, projection_cursor: eventCursor, ready: true, read_revision: 2 });
+        return commit({ resident_id: id, target_state: id === rid ? targetState : 'present', entries: present ? [entry(id)] : [], target_present: present, resident_cursor: eventCursor, projection_cursor: eventCursor, ready: true, read_revision: 2 });
       }
       if (body.instruction === 'ListResidentStates') return reply(200, {status:'committed', result:{states:(body.arguments.resident_ids || []).map(id => ({resident_id:id, state:{status:'idle'},viewer_state:{unread:false},cursor:1}))}});
-      if (url.pathname.endsWith('/projection')) {
+      if (body.instruction === 'GetResidentChatProjection') {
         const finish = () => {
           if (id === rid && targetState === 'deleted') {failures.push(id);return reply(404, {code:'operation.not_found',error:'not found'});}
-          return reply(200, {resident_id:id, resident:{resident_id:id}, provider_session:{id:'bound'}});
+          return commit({resident_id:id, resident:{resident_id:id}, provider_session:{id:'bound'}});
         };
-        if (hold) {held = () => reply(200,{resident_id:id, resident:{resident_id:id},provider_session:{id:'bound'}});return;}
+        if (hold) {held = () => commit({resident_id:id, resident:{resident_id:id},provider_session:{id:'bound'}});return;}
         finish();return;
       }
       reply(500, {error:'unexpected fixture route'});
@@ -39,7 +41,7 @@ async function scenario(browser, patched) {
   page.setDefaultTimeout(8000);
   page.on('pageerror', e => pageErrors.push(e.message));
   try {
-    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.goto(`http://127.0.0.1:${server.address().port}/lineage`);
     await page.evaluate(() => {
       window.PortalI18n = {t:x=>x,message:x=>typeof x==='string'?x:x.message,requestLanguage:()=> 'en'};
       window.PortalIdentity = {username:()=> 'fixture',userId:async()=> 'fixture'};
@@ -73,7 +75,7 @@ async function scenario(browser, patched) {
     hold=false;targetState='deleted';await notify(4);
     await page.waitForFunction(rid=>!PortalConversationStore.entry(`resident:${rid}`),rid);
     await page.waitForFunction(()=>projectionUpdates.length===3);
-    const removedReadCount=requests.filter(r=>r.path.endsWith('/projection')&&r.id===rid).length;
+    const removedReadCount=requests.filter(r=>r.instruction === 'GetResidentChatProjection'&&r.id===rid).length;
     held();const late=await page.evaluate(()=>window.late);
     if(patched){
       assert.equal(failures.length,0);assert.equal(late.code,'resident.deleted');
@@ -81,7 +83,7 @@ async function scenario(browser, patched) {
       const trace=await page.evaluate(()=>nativeReads.filter(r=>r.phase==='index_deleted'));
       assert.equal(trace.length,1);assert.equal(trace[0].resident_id,rid);assert.equal(trace[0].lifecycle.deleted,true);
       assert.equal(await page.evaluate(rid=>PortalResidentService.projection({residentId:rid}).then(()=>null,e=>e.code),rid),'resident.deleted');
-      assert.equal(requests.filter(r=>r.path.endsWith('/projection')&&r.id===rid).length,removedReadCount);
+      assert.equal(requests.filter(r=>r.instruction === 'GetResidentChatProjection'&&r.id===rid).length,removedReadCount);
     } else {assert.equal(failures.length,1);assert.equal(late.ok,true);}
     // The later notification must not cause a retry, and unrelated reads survive.
     await page.evaluate(rid=>window.dispatchEvent(new CustomEvent('portal:change',{detail:{resident_changes:{[rid]:['deleted','identity']}}})),rid);
@@ -100,21 +102,29 @@ async function deletedPin(browser, source) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const reply = (status, data) => {res.writeHead(status, {'content-type':'application/json'});res.end(JSON.stringify(data));};
-    if (url.pathname !== '/api/agent-conversations') {res.end('<title>Deleted pin</title>');return;}
-    const id = url.searchParams.get('resident');
-    if (!id) return reply(200, {paged:true, entries:omitted ? [entry(other)] : [entry(rid),entry(other),{...entry(older),pinned:false}],
-      ready:true, read_revision:1, content_signature:omitted ? 'removed' : 'present'});
-    targetReads++;
-    targetIds.push(id);
-    if (unavailable) return reply(503, {error:'temporarily unavailable'});
-    reply(200, {resident_id:id, target_state:'deleted', target_present:false, entries:[],
-      resident_cursor:2, projection_cursor:2, read_revision:1, ready:true});
+    if (req.method === 'GET' && url.pathname === '/lineage') {res.end('<title>Deleted pin</title>');return;}
+    if (req.method !== 'POST' || url.pathname !== '/api/instructions/execute') return reply(400, {error:'unexpected fixture route'});
+    let raw = '';
+    req.on('data', chunk => raw += chunk);
+    req.on('end', () => {
+      const {instruction, arguments: args} = JSON.parse(raw);
+      if (instruction !== 'GetConversationIndexPage') return reply(400, {error:'unexpected instruction'});
+      const id = args.resident_id;
+      const commit = result => reply(200, {status:'committed', result});
+      if (!id) return commit({paged:true, entries:omitted ? [entry(other)] : [entry(rid),entry(other),{...entry(older),pinned:false}],
+        ready:true, read_revision:1, content_signature:omitted ? 'removed' : 'present'});
+      targetReads++;
+      targetIds.push(id);
+      if (unavailable) return reply(503, {error:'temporarily unavailable'});
+      commit({resident_id:id, target_state:'deleted', target_present:false, entries:[],
+        resident_cursor:2, projection_cursor:2, read_revision:1, ready:true});
+    });
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const context = await browser.newContext(), page = await context.newPage();
   page.setDefaultTimeout(5000);
   try {
-    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.goto(`http://127.0.0.1:${server.address().port}/lineage`);
     await page.evaluate(() => {
       window.PortalI18n={t:x=>x,message:x=>x,requestLanguage:()=> 'en'};
       window.PortalIdentity={username:()=> 'fixture'};

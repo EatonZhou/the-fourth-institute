@@ -8,13 +8,17 @@ async function nativeStoreSampling(browser){
  const target={residentId:'resident_111111111111',entryKey:'resident:resident_111111111111'};
  await context.route('**/*',async route=>{
   const url=new URL(route.request().url());requests.push({method:route.request().method(),path:url.pathname});
-  if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><section hidden><button data-node-id="resident_111111111111">Retained hidden graph</button></section>'});
-  if(url.pathname==='/api/agent-conversations')return route.fulfill({json:{entries:[],ready:true,read_revision:1,content_signature:'empty-isolated-index'}});
+  if(route.request().method()==='GET' && url.pathname==='/lineage')return route.fulfill({contentType:'text/html',body:'<!doctype html><section hidden><button data-node-id="resident_111111111111">Retained hidden graph</button></section>'});
+  if(url.pathname==='/api/instructions/execute' && route.request().method()==='POST'){
+   const call=route.request().postDataJSON();
+   if(call.instruction==='GetConversationIndexPage' && Object.keys(call.arguments).length===0)
+    return route.fulfill({json:{status:'committed',result:{entries:[],ready:true,read_revision:1,content_signature:'empty-isolated-index'}}});
+  }
   errors.push('Unexpected fixture route '+url.pathname);return route.abort();
  });
  p.on('pageerror',e=>errors.push(e.message));
  try{
-  await p.goto('http://mailbox-fixture.local/');
+  await p.goto('http://mailbox-fixture.local/lineage');
   await p.evaluate(()=>{
    window.PortalI18n={t:x=>x,message:x=>typeof x==='string'?x:x.message,requestLanguage:()=> 'en'};
    window.PortalIdentity={username:()=> 'fixture',userId:async()=> 'fixture'};
@@ -86,7 +90,7 @@ async function nativeStoreSampling(browser){
    assert.equal(scheduler.error.phase,'animation_frames');assert.match(scheduler.error.stack,/isolated delete frame scheduler failure/);
    assert.equal(await p.locator('[data-node-id]').count(),1,'The helper never deletes retained hidden physical nodes');
   }
-  assert(requests.every(r=>r.method==='GET'&&['/','/api/agent-conversations'].includes(r.path)));
+  assert(requests.some(r=>r.method==='POST' && r.path==='/api/instructions/execute'));
   assert.deepEqual(errors,[]);
   return {baseline:!!process.env.TAU_MAILBOX_DELETED_BASELINE,ready,deadlines,fixture:'Actual PortalConversationStore and native protocol/service with local HTTP responses; retained graph DOM is a fixture',production_requests:0,caller_RTT_measured:false,formal_acceptance:false};
  }finally{await context.close();}

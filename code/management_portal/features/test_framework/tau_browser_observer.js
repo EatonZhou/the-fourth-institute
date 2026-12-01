@@ -33,7 +33,7 @@ function createErrorLocationSanitizer(sourcePaths) {
 }
 const errorLocations = createErrorLocationSanitizer(errorSourcePaths);
 
-// The current Resident HTTP surface puts identity in a named query field.
+// Older Resident GETs put identity in a named query field.
 // Keep the complete public route, never arbitrary path/query vocabulary.
 const residentReadRoutes = new Map([
   ['/api/agent-workbench/residents/projection', ['id', 'projection']],
@@ -42,6 +42,15 @@ const residentReadRoutes = new Map([
   ['/api/agent-workbench/residents/watchboard', ['id', 'watchboard']],
   ['/api/agent-workbench/residents/forward-targets', ['resident_id', 'forward_targets']],
   ['/api/agent-workbench/agent-runtime-catalog', ['resident_id', 'runtime_catalog']],
+]);
+// Retain the same scope modes when the page dispatches its current Web ISA reads.
+const residentReadInstructions = new Map([
+  ['GetResidentChatProjection', 'projection'],
+  ['GetResidentNavigationTarget', 'navigation_target'],
+  ['GetResidentRestartOptions', 'restart_options'],
+  ['GetResidentWatchboard', 'watchboard'],
+  ['ListResidentForwardTargets', 'forward_targets'],
+  ['GetResidentRuntimeCatalog', 'runtime_catalog'],
 ]);
 const lineageReadRoutes = new Map([
   ['/lineage/api/node-message-counts', ['id', 'node_message_counts']],
@@ -167,10 +176,11 @@ function instructionEvidenceScope(body) {
       'GetConversation', 'WatchConversationEvents', 'GetInputState', 'ClearContext',
       'GetFamilyChatPreferences', 'UpdateFamilyChatPreferences',
       'RestartSession', 'GetSessionRestart', 'CancelSessionRestart', 'CancelInput', 'DeliverMessage']);
-    if (!operations.has(body?.instruction)) return {};
+    const readMode = residentReadInstructions.get(body?.instruction);
+    if (!readMode && !operations.has(body?.instruction)) return {};
     const target = body.arguments?.resident_id;
     return { instruction: body.instruction, resourceScope: typeof target === 'string' && /^resident_[0-9a-f]{12}$/.test(target)
-      ? { kind: 'resident', mode: body.instruction, target_sha256: createHash('sha256').update(target).digest('hex') }
+      ? { kind: 'resident', mode: readMode || body.instruction, target_sha256: createHash('sha256').update(target).digest('hex') }
       : undefined };
   } catch { return {}; }
 }

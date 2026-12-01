@@ -9,25 +9,32 @@ async function run(browser,patched){
  const reads=[],failures=[],errors=[]; let deleted=false,held=null,hold=false;
  await context.route('**/*',async route=>{
   const request=route.request(),u=new URL(request.url());
-  if(u.pathname==='/'){await route.fulfill({contentType:'text/html',body:'<!doctype html><title>Isolated remote deletion</title>'});return;}
-  let args={};if(request.method()==='POST')args=request.postDataJSON();
-  const name=args.name||'projection',id=args.args?.resident_id||u.searchParams.get('id');
-  if(name==='ApplyLineageChanges'){assert.deepEqual(args.args.operations,[{op:'delete',kind:'resident',id:rid}]);deleted=true;await route.fulfill({json:{resident_id:id}});return;}
-  reads.push({page:request.frame().page()===A?'A':'B',name,id,deleted,path:u.pathname,transport_id:request.headers()['x-portal-request-id']});
-  if(hold&&id===other){held=route;return;}
-  if(deleted&&id===rid){failures.push({name,id});await route.fulfill({status:404,json:{code:name==='projection'?'operation.not_found':'instruction.not_found'}});return;}
-  await route.fulfill({json:name==='GetConversation'?{resident:{resident_id:id},cursor:1,messages:[],input_states:[],state:{status:'idle'}}:{resident_id:id,resident:{resident_id:id},allows:{RestartSession:false},chat_workspace:{actions:{runtime_settings:false}}}});
+  if(request.method()==='GET' && u.pathname==='/lineage'){await route.fulfill({contentType:'text/html',body:'<!doctype html><title>Isolated remote deletion</title>'});return;}
+  if(request.method()!=='POST' || u.pathname!=='/api/instructions/execute'){
+   errors.push('unexpected fixture route '+u.pathname);return route.abort();
+  }
+  const {instruction:name,arguments:args}=request.postDataJSON(),id=args.resident_id;
+  const commit=result=>route.fulfill({json:{status:'committed',result}});
+  if(name==='ApplyLineageChanges'){
+   assert.deepEqual(args.operations,[{op:'delete',kind:'resident',id:rid}]);deleted=true;
+   return commit({affected_ids:[rid]});
+  }
+  reads.push({page:request.frame().page()===A?'A':'B',name,id,deleted,transport_id:request.headers()['x-portal-request-id']});
+  if(hold && id===other && name==='GetResidentChatProjection'){held=route;return;}
+  if(deleted&&id===rid){failures.push({name,id});return route.fulfill({status:404,json:{error:{code:'instruction.not_found'}}});}
+  if(name==='GetConversation')return commit({resident:{resident_id:id},cursor:1,messages:[],input_states:[],state:{status:'idle'}});
+  if(name==='GetResidentNavigationTarget')return commit({resident_id:id});
+  if(name==='GetResidentChatProjection')return commit({resident_id:id,resident:{resident_id:id},allows:{RestartSession:false},chat_workspace:{actions:{runtime_settings:false}}});
+  errors.push('unexpected instruction '+name);return route.abort();
  });
  for(const p of [A,B]){
-  p.on('pageerror',e=>errors.push(e.message));await p.goto('http://localhost/');
+  p.on('pageerror',e=>errors.push(e.message));await p.goto('http://localhost/lineage?resident='+rid);
   await p.evaluate(()=>{
-   window.PortalI18n={t:x=>x};window.PortalUIPrimitives={randomUUID:()=>crypto.randomUUID()};
-   const read=async(url,options)=>{const r=await fetch(url,options),body=await r.json();if(!r.ok)throw Object.assign(new Error(body.code),body,{status:r.status});return body};
-   window.PortalAPI={get:(url,options)=>read(url,options)};
-   window.PortalInstructionClient={execute:(name,args)=>read('/api/instructions/execute',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,args})})};
+   window.PortalI18n={t:x=>x,message:x=>x,requestLanguage:()=> 'en'};
+   window.PortalUIPrimitives={randomUUID:()=>crypto.randomUUID()};
    window.PortalEvents={watchResident:()=>()=>{}};window.updates=[];
   });
-  for(const file of ['portal_resident_service.js','resident_projection.js','resident_protocol.js','portal_resident_runtime_controller.js']){
+  for(const file of ['portal_api.js','portal_instruction_client.js','portal_resident_service.js','resident_projection.js','resident_protocol.js','portal_resident_runtime_controller.js']){
    await p.addScriptTag({path:path.join(patched&&file==='portal_resident_service.js'?draft:code,'management_portal/static',file)});
   }
  }
@@ -39,11 +46,13 @@ async function run(browser,patched){
    window.stopProjection=PortalResidentProjection.subscribe(rid,x=>updates.push({consumer:'projection',code:x.error?.code}));
   },rid);
   const initial=reads.length;
+  assert(reads.some(r=>r.name==='GetConversation' && r.id===rid));
+  assert(reads.some(r=>r.name==='GetResidentChatProjection' && r.id===rid));
   await B.evaluate(rid=>PortalResidentService.remove({resident_id:rid,lineage_id:'lineage_test'}),rid);
   await A.evaluate(({rid,patched})=>window.dispatchEvent(new CustomEvent('portal:change',{detail:{resident_changes:{[rid]:patched?['deleted','identity']:['identity']}}})),{rid,patched});
   await A.waitForFunction(()=>updates.some(x=>x.consumer==='conversation'&&x.type==='error')&&updates.some(x=>x.consumer==='projection'&&x.code)&&updates.some(x=>x.consumer==='runtime'&&x.error));
   if(patched){assert.equal(failures.length,0);assert.equal(reads.length,initial);}
-  else{assert.deepEqual(failures.map(x=>x.name).sort(),['GetConversation','projection','projection']);}
+  else{assert.deepEqual(failures.map(x=>x.name).sort(),['GetConversation','GetResidentChatProjection','GetResidentChatProjection']);}
   // A normal identity change must still refresh a live target.
   await A.evaluate(other=>PortalResidentProjection.load(other),other);
   const beforeOther=reads.length;
@@ -52,12 +61,14 @@ async function run(browser,patched){
   assert.equal(reads.length,beforeOther+1);
   if(patched){
    await A.evaluate(other=>Promise.all([PortalResidentService.navigationTarget(other),PortalResidentService.navigationTarget(other)]),other);
-   const navigation=reads.filter(x=>x.path.endsWith('/navigation-target'));assert.equal(navigation.length,2);assert(navigation.every(x=>x.transport_id));assert.notEqual(navigation[0].transport_id,navigation[1].transport_id);
+   const navigation=reads.filter(x=>x.name==='GetResidentNavigationTarget' && x.id===other);assert.equal(navigation.length,2);assert(navigation.every(x=>x.transport_id));assert.notEqual(navigation[0].transport_id,navigation[1].transport_id);
    // A response started before the tombstone must not repopulate a deleted target.
    hold=true;await A.evaluate(other=>{window.late=PortalResidentService.projection({residentId:other}).then(()=>({ok:true}),e=>({code:e.code}));},other);
-   while(!held)await new Promise(r=>setTimeout(r,5));
+   const deadline=Date.now()+5000;
+   while(!held && Date.now()<deadline)await new Promise(r=>setTimeout(r,5));
+   assert(held,'the projection read must still be in flight');
    await A.evaluate(other=>window.dispatchEvent(new CustomEvent('portal:change',{detail:{resident_changes:{[other]:['deleted','identity']}}})),other);
-   await held.fulfill({json:{resident_id:other}});assert.equal((await A.evaluate(()=>late)).code,'resident.deleted');
+   await held.fulfill({json:{status:'committed',result:{resident_id:other}}});assert.equal((await A.evaluate(()=>late)).code,'resident.deleted');
   }
   assert.deepEqual(errors,[]);
   return {patched,original_consumers:['runtime','conversation','projection'],initial_reads:initial,post_delete_http_404s:failures.length,unrelated_identity_refresh:true,late_response_guard:patched,document_count:2,scope:'isolated browser; transport and notifications are fixtures, not AU evidence'};
