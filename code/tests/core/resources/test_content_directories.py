@@ -65,3 +65,24 @@ def test_untransferred_registration_remains_visible_to_installer(directory_owner
         assert owner.import_restored(connection, store.database.schema) == 1
     RegistryStore().install()
     assert store.get('knowledge', 'archive') == {'directory': True}
+
+
+def test_installed_knowledge_primary_preserves_registration_and_paper_shape(directory_owners):
+    store = get_registry_store()
+    with store.writer('knowledge') as writer:
+        writer.put('knowledge', 'installed', {'directories': []})
+    before = saved(store)
+    with store.database.transaction() as connection:
+        connection.execute("""ALTER TABLE content_directory_records DROP CONSTRAINT content_directory_shape,
+            ADD CHECK(document_json - ARRAY['id','directories','directory']::text[] = '{}'::jsonb)""")
+    RegistryStore().install()
+    RegistryStore().install()
+    assert saved(store) == before
+    document = {'directories': [], 'primary_file': 'notes.md'}
+    with store.writer('knowledge') as writer:
+        writer.put('knowledge', 'installed', document)
+    assert store.readonly_snapshot('knowledge')[1]['installed'] == document
+    with pytest.raises(ValueError), store.writer('paper') as writer:
+        writer.put('paper', 'wrong-owner', document)
+    with pytest.raises(ValueError), store.writer('knowledge') as writer:
+        writer.put('knowledge', 'invalid', {'primary_file': ['notes.md']})

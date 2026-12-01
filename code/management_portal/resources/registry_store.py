@@ -197,7 +197,7 @@ class RegistryWriter:
         from .deleted_identity_boundary import check_registry_write
         check_registry_write(self._connection, self._schema_name, collection, str(document_id), document)
         if collection in content_directories.KINDS:
-            content_directories.validate(document)
+            content_directories.validate(collection, document)
         elif collection == 'repo':
             repo_store.validate(document)
         elif collection in discovery_store.KINDS:
@@ -369,6 +369,8 @@ class RegistryStore:
                 """).fetchone()[0]
                 if not projected:
                     initialize_current_owner_tables(connection, self.database.schema)
+                else:
+                    content_directories.upgrade_shape(connection, self.database.schema)
                 if connection.execute("""
                     SELECT 1 FROM registry_documents source
                     WHERE source.collection=ANY(%s) AND NOT EXISTS (

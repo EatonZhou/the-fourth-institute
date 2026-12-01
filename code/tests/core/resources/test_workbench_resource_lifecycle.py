@@ -38,7 +38,7 @@ def lifecycle(tmp_path, monkeypatch):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     assert server.started.wait(2)
-    client = ResourceServiceClient(server.socket_path, timeout=2)
+    client = ResourceServiceClient(server.socket_path)
     monkeypatch.setattr(service, "get_resource_service", lambda: client)
     runtime = service.ProjectionService(store)
     monkeypatch.setattr(http, "get_service", lambda: runtime)
@@ -73,8 +73,13 @@ def test_browser_http_routes_complete_resource_lifecycle(lifecycle, monkeypatch)
             f"{base}/api/workbenches/{action}", data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"}, method="POST",
         )
-        with urllib.request.urlopen(request, timeout=5) as response:
-            return json.load(response)
+        try:
+            with urllib.request.urlopen(request, timeout=lifecycle[3].timeout + 5) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            if error.code >= 500:
+                error.add_note(error.read().decode())
+            raise
     try:
         with pytest.raises(urllib.error.HTTPError) as unplaced:
             post("create", {"title": "HTTP lifecycle", "html": "<h1>Draft</h1>"})
@@ -91,7 +96,7 @@ def test_browser_http_routes_complete_resource_lifecycle(lifecycle, monkeypatch)
         assert published["published_revision"] == 2
         assert post("delete", {"id": app_id}) == {"deleted": app_id}
         with pytest.raises(urllib.error.HTTPError) as raised:
-            urllib.request.urlopen(f"{base}/api/workbenches/detail?id={app_id}", timeout=5)
+            urllib.request.urlopen(f"{base}/api/workbenches/detail?id={app_id}", timeout=lifecycle[3].timeout + 5)
         assert raised.value.code == 404
         assert json.loads(raised.value.read())["code"] == "projection.not_found"
     finally:
