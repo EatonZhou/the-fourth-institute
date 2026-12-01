@@ -28,7 +28,7 @@ DRIVER = ROOT / 'tests/core/javascript/lineage_edit_queue.cjs'
 def run_probe(mode, record_property, **values):
     source = "".join((ROOT / "management_portal/static" / name).read_text() for name in MODULES)
     result = subprocess.run(
-        ["node", str(DRIVER)], cwd=ROOT,
+        ["node", "--experimental-vm-modules", str(DRIVER)], cwd=ROOT,
         input=json.dumps({"mode": mode, "root": str(ROOT), "modules": MODULES, **values}),
         text=True, capture_output=True, timeout=65,
     )

@@ -1,7 +1,7 @@
 const fs = require("node:fs");
 const assert = require("node:assert/strict");
-global.window = {};
-require("../../../management_portal/static/portal_text.js");
+const { SourceTextModule } = require("node:vm");
+const { JSDOM } = require("jsdom");
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 
 const bootstrap = `
@@ -52,7 +52,51 @@ function deferred() {
   return {promise, resolve, reject};
 }
 
+async function loadFixtureModules() {
+  const dom = new JSDOM('<!doctype html><html></html>', {
+    url: 'https://lineage.fixture.invalid', runScripts: 'dangerously',
+  });
+  const window = dom.window;
+  const context = dom.getInternalVMContext();
+  const read = name => fs.readFileSync(input.root + '/management_portal/static/' + name, 'utf8');
+  for (const name of ['portal_text.js', 'portal_state.js']) window.eval(read(name));
+  window.requestAnimationFrame = callback => setImmediate(callback);
+  window.PortalAPI = {get: async () => JSON.parse(read('lineage_primitive_definitions.json'))};
+  const modules = new Map();
+  function provide(specifier, importing) {
+    const origin = 'https://lineage.fixture.invalid';
+    const url = new URL(specifier, origin + (importing?.identifier ?? '/static/'));
+    assert.equal(url.origin, origin);
+    specifier = url.pathname;
+    assert.ok(specifier.startsWith('/static/'), specifier);
+    if (!modules.has(specifier)) {
+      modules.set(specifier, new SourceTextModule(read(specifier.slice('/static/'.length)), {
+        context, identifier: specifier,
+      }));
+    }
+    return modules.get(specifier);
+  }
+  async function load(name) {
+    const module = provide('/static/' + name);
+    if (module.status === 'unlinked') await module.link(provide);
+    await module.evaluate();
+    return module.namespace;
+  }
+  // Load the real pinned graph bundles before the graph module, as the page does.
+  window.fetch = async url => {
+    assert.ok(url.startsWith('/static/'), url);
+    return new Response(read(url.slice('/static/'.length)));
+  };
+  const {loadGraphVendor} = await load('portal_graph_vendor.mjs');
+  await loadGraphVendor(url => url);
+  const {default: program} = await load('lineage_program.mjs');
+  await program.loadPrimitiveDefinitions();
+  for (const name of input.modules) Object.assign(window, await load(name));
+  return window;
+}
+
 async function nodeProbe() {
+  const window = await loadFixtureModules();
   const calls = [];
   const gate = deferred();
   const started = deferred();
@@ -70,10 +114,7 @@ async function nodeProbe() {
     }
     return {lineage: {...fixture.state.lineage, revision: fixture.state.lineage.revision + 1}};
   };
-  for (const name of input.modules) {
-    new Function("window", fs.readFileSync(input.root + "/management_portal/static/" + name, "utf8"))(window);
-  }
-  fixture = new Function("initial", "apiPost", "hooks", bootstrap)(initial, post, hooks);
+  fixture = new Function("window", "initial", "apiPost", "hooks", bootstrap)(window, initial, post, hooks);
   const move = (x = 20) => fixture.saveLineageLayout([{id: "event_source_111111111111", x, y: 60}]);
   const create = () => fixture.applyProgramMutation(() => post("/create", {lineage_id: fixture.state.lineage.lineage_id, expected_revision: fixture.state.lineage.revision}), "");
   const absorb = promise => promise.then(value => ({value}), error => ({error}));
@@ -152,18 +193,7 @@ async function ownerProbe() {
   // Exercise the production edit queue and request builder against the
   // existing isolated owner HTTP/PG fixture. Geometry is a measured-UI port;
   // placement, layout commit and component creation stay in production.
-  const { JSDOM } = require('jsdom');
-  const dom = new JSDOM('<!doctype html><html></html>', {
-    url: 'https://lineage.fixture.invalid', runScripts: 'outside-only',
-  });
-  global.window = dom.window;
-  for (const name of ['portal_text.js', 'portal_state.js', 'lineage_program.js', ...input.modules]) {
-    window.eval(fs.readFileSync(input.root + '/management_portal/static/' + name, 'utf8'));
-  }
-  window.PortalAPI = {get: async () => JSON.parse(fs.readFileSync(
-    input.root + "/management_portal/static/lineage_primitive_definitions.json", "utf8"))};
-  await window.PortalLineageProgram.loadPrimitiveDefinitions();
-  window.requestAnimationFrame = callback => setImmediate(callback);
+  const window = await loadFixtureModules();
   const calls = [];
   const layoutStarted = deferred();
   const request = async (url, body) => {
@@ -182,7 +212,7 @@ async function ownerProbe() {
   };
   const initial = await request("/state");
   const hooks = {toasts: [], statuses: [], loadLineage: () => request("/state")};
-  const fixture = new Function("initial", "apiPost", "hooks", bootstrap)(initial, post, hooks);
+  const fixture = new Function("window", "initial", "apiPost", "hooks", bootstrap)(window, initial, post, hooks);
   const size = {width: 154 / 1280 * 100, height: 94 / 900 * 100};
   fixture.state.graphController = {
     getPlacementGeometry: () => ({
@@ -231,7 +261,7 @@ async function ownerProbe() {
     }));
   } finally {
     await request("/release", {});
-    dom.window.close();
+    window.close();
   }
 }
 const run = input.mode === "owner" ? ownerProbe : input.mode === "node" ? nodeProbe : null;
