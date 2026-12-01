@@ -50,26 +50,28 @@ def test_router_projection_contains_the_real_relay_without_moving_runtime_owners
     assert {'router','route_relay'} <= {c['key'] for c in view['components']}
     assert next(w for w in view['wires'] if w['key']=='relay')['source']=='router_resident'
     assert meta['owners']['route_relay']==meta['owners']['relay']=='router_resident'
-    assert meta['owners']['facade_inbox']=='facade_resident'
-    assert meta['expansion_owners']['facade_inbox']=='router_resident'
+    assert meta['owners']['facade_inbox']=='router_resident'
+    assert 'facade_inbox' in meta['residents']['router_resident']['duties'][0]['members']
     event=next(c for c in view['components'] if c['key']=='facade_inbox')
     assert event['title']=='门面收到消息' and event['config']['event_type']=='resident.message_received'
-    assert any(r['kind']=='watch' and r['source']=='facade_resident' and r['target']=='facade_inbox' for r in meta['interactions'])
+    assert any(w['kind']=='watch' and w['source']=='facade_inbox' and w['target']=='facade_resident'
+               for w in view['wires'])
     assert next(w for w in view['wires'] if w['key']=='route')['source']=='facade_inbox'
     assert {'route_relay','relay'} <= set(meta['residents']['router_resident']['duties'][0]['members'])
     assert any(r['source']=='route_relay' and r['target']=='member_resident' for r in meta['interactions'])
-    assert any('格式无效' in r['label'] for r in meta['interactions'] if r['target']=='steward_resident')
+    assert any(r.get('duty')=='route_review' for r in meta['interactions'] if r['target']=='steward_resident')
     assert not ({'family','member_done'} & {b['key'] for b in meta['bindings'].values()})
     for local in ('facade_resident','router_resident','member_resident'):
         assert local in view['layout']
     family_meta=source['editor']['graph']['body']['presentation']
     assert family_meta['owners']['route_relay']==family_meta['owners']['relay']=='router_resident'
-    # View reads and annotations never change the assembled structure or its
-    # Family-owned singleton relay identities/definitions.
+    # Reading the projection preserves the installed Router duty and its relay.
     scopes=[parent,*family_roles.role_blocks(before,parent)]
     for scope in family_roles.role_blocks(before,parent):
         scopes.extend(family_roles.duties(before,scope))
     family_graph.project_body(before,parent,roles,scopes,source=source)
     assert before==saved
     assert not family_roles.owner('route_relay') and not family_roles.owner('relay')
-    assert sum(e.get('key')=='route_relay' for e in parent['elements'])==1
+    route_duty = next(scope for scope in scopes if scope.get('duty', {}).get('parameters', {}).get('family_task')=='route')
+    [relay] = [e for e in route_duty['elements'] if e.get('key')=='route_relay']
+    assert relay['id'] in {c['id'] for c in before['program']['components']}
