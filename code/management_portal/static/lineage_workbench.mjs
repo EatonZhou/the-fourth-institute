@@ -323,8 +323,7 @@ export default (async () => {
             .catch(error => window.PortalUI.toast(error.message || error,'error'));
           return;
         }
-        if (event === 'workshop-saved' || event === 'workshop-title') { workbench.setPanelTitle(sourcePanelId,detail.title); return; }
-        if (event === 'workshop-deleted') { void workbench.closePanel(sourcePanelId); return; }
+
         if (event !== "binding-unavailable" && event !== "binding-ready") return;
         const residentId = workbench?.getPanel(sourcePanelId)?.target?.()?.resident_id;
         if (!residentId) return;
@@ -981,7 +980,7 @@ export default (async () => {
             resource: openingBindings[spec.id] || spec.binding || { kind: spec.type },
           }),
           resourceForPanel: (_panelId, runtime, descriptor) => descriptor.binding || runtime?.target?.() || currentLineageEditorResource(descriptor.type),
-          editorTitle: (type, resource) => resource.title || resource.label || resource.resident_id || resource.lineageId || ({ chat: "Chat Workspace", hatg: "HATG", preview: "预览", terminal: "终端" }[type]),
+          editorTitle: (type, resource, descriptor) => type === "workshop" ? descriptor.title : resource.title || resource.label || resource.resident_id || resource.lineageId || ({ chat: "Chat Workspace", hatg: "HATG", preview: "预览", terminal: "终端" }[type]),
           presets: [
             { id: "lineage", name: window.PortalI18n.t("完整工作台"), layout: lineageLayout },
             { id: "focus", name: window.PortalI18n.t("对话"), layout: focusLayout, hidden: ["preview", "hatg"] },

@@ -14,7 +14,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
     PortalWorkbench.registerPanelPackage({type:'v29-source',version:1,presentation:{title:'Source',icon:'network'},sizing:{minWidth:100,minHeight:100},instances:'single',capabilities:[],behavior:{canHide:true,canMove:true,canCollapse:true},context:{channels:[]},persistence:{schemaVersion:1},create:({root})=>root});
     const deps=Object.fromEntries(PortalLineageWorkbenchEditors.dependencies.map(k=>[k,()=>{}]));
     const editors=PortalLineageWorkbenchEditors.createEditors({...deps,state:{chatTarget:{lineage_id:lineageId}},lineageSidebarRoots:new Map()});
-    window.cards=PortalWorkbench.create({id:'v29-reload',root:'#cards',initialEditors:[{id:'source',type:'v29-source'}],defaultLayout:PortalWorkbench.model.stack(['source']),editorTypes:editors.lineageEditorTypes,createEditorDescriptor:editors.lineageEditorDescriptor,restorePanel:s=>editors.lineageEditorDescriptor({instanceId:s.id,type:s.type,resource:s.binding}),onPanelEvent:({event,sourcePanelId,detail},controller)=>{if(['workshop-title','workshop-saved'].includes(event))controller.setPanelTitle(sourcePanelId,detail.title);}});
+    window.cards=PortalWorkbench.create({id:'v29-reload',root:'#cards',initialEditors:[{id:'source',type:'v29-source'}],defaultLayout:PortalWorkbench.model.stack(['source']),editorTypes:editors.lineageEditorTypes,createEditorDescriptor:editors.lineageEditorDescriptor,restorePanel:s=>editors.lineageEditorDescriptor({instanceId:s.id,type:s.type,resource:s.binding})});
     await Promise.all(cards.getPanelsByType('workshop').map(p=>p.ready));window.bootDone=true;
    })().catch(e=>{window.bootError=e.stack;});
   }),process.env.WORKSHOP_TEST_LINEAGE);

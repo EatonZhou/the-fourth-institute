@@ -159,12 +159,18 @@ window.PortalLineageWorkbenchEditors ??= (() => {
       };
     }
 
+    const workshopNumbers = new Map();
     function lineageEditorDescriptor({ instanceId, type, resource }) {
       const projection = window.PortalProjections?.descriptor({ instanceId, type, resource });
       if (projection) return projection;
       const binding = { ...(resource || {}), kind: type };
       if (type === 'workshop') {
-        return {id:instanceId,type,title:binding.title || window.PortalI18n.t('模板工坊'),
+        let number = workshopNumbers.get(instanceId) || binding.workshopNumber;
+        if (!Number.isSafeInteger(number) || number < 1) number = Math.max(0,...workshopNumbers.values()) + 1;
+        workshopNumbers.set(instanceId,number);
+        binding.workshopNumber = number;
+        const name = window.PortalI18n.t('模板工坊');
+        return {id:instanceId,type,title:number === 1 ? name : name + ' ' + number,
           layoutTitle:window.PortalI18n.t('模板工坊'),defaultHidden:binding.defaultHidden === true,
           options:{target:binding},reusable:false,restoreOnReload:true,
           serialize:({runtime})=>({binding:runtime.target()})};

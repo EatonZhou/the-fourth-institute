@@ -5,14 +5,7 @@
 .templateWorkshop { --workshop-toolbox-width:144px; height:100%; display:grid; grid-template-columns:var(--workshop-toolbox-width) minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) auto; position:relative; isolation:isolate; color:var(--text); background:var(--bg); min-width:0; overflow:hidden; }
 .workshopLibrary { grid-column:1; grid-row:2 / -1; min-height:0; overflow:auto; overscroll-behavior:contain; border-right:1px solid var(--border); background:var(--panel); }
 .workshopLibrary { margin-inline-end:8px; border-inline-end:0; }
-.templateWorkshop > .portalWorkbenchSplitHandle.workshopLibrarySeparator {
-  display:block; border-radius:0;
-  grid-column:1; grid-row:2 / -1; justify-self:end; width:8px; z-index:1;
-  cursor:col-resize; touch-action:none; user-select:none;
-  background:linear-gradient(to right,transparent calc(50% - 1px),var(--border) 50%,transparent calc(50% + 1px));
-}
-.templateWorkshop > .workshopLibrarySeparator::after { content:none; }
-.templateWorkshop > .workshopLibrarySeparator:is(:hover,:focus-visible,:active,.active) { background:var(--accent); }
+.workshopLibrarySeparator { grid-column:1; grid-row:2 / -1; justify-self:end; width:7px; }
 .workshopLibrary .templateShelfIcons { grid-template-columns:minmax(0,1fr); }
 .workshopLibrary .templateShelfIcons h4 button { max-width:100%; white-space:normal; }
 .workshopLibrary .templateShelfIcons .templateToolboxCards {
@@ -55,6 +48,7 @@
 .workshopChoiceMenu .portalButton { justify-content:flex-start; text-align:start; white-space:normal; }
 .workshopChoiceMenu [aria-checked="true"] { color:var(--accent); background:var(--panel-2,var(--panel)); }
 .workshopEditorContent { grid-column:2; grid-row:3; min-width:0; min-height:0; display:flex; position:relative; flex-direction:column; }
+.workshopUnavailable { margin:auto; padding:1em; color:var(--muted); text-align:center; }
 .workshopEditorContent > [data-page="body"] { min-height:0; flex:1; position:relative; overflow:auto; }
 .templateGraphNavigation { position:absolute; left:10px; top:10px; z-index:20; display:flex; align-items:center; gap:3px; max-width:calc(100% - 20px); padding:3px; border:1px solid var(--border); border-radius:var(--portal-radius-lg,10px); background:var(--panel); }
 .templateGraphNavigation output { min-width:42px; text-align:center; font-size:12px; }

@@ -102,5 +102,21 @@ export const TemplateWorkshopSurface = (() => {
     content.observe(root,{childList:true,subtree:true});syncRegion();
     return {show,hide,destroy(){disposed=true;hover.destroy();content.disconnect();observer.disconnect();abort.abort();}};
   }
-  return Object.freeze({mount});
+  function unavailable(form, message) {
+    const t = window.PortalI18n.t;
+    const header = document.createElement('header'); header.className = 'workshopBar';
+    const add = document.createElement('button');
+    add.type = 'button'; add.className = 'portalButton is-primary is-compact';
+    add.dataset.workshopNew = ''; add.textContent = t('新建');
+    const title = document.createElement('strong'); title.textContent = t('模板工坊');
+    const store = document.createElement('button');
+    store.type = 'button'; store.className = 'portalButton is-icon'; store.dataset.workshopStore = '';
+    store.dataset.portalIcon = 'archive'; store.setAttribute('aria-label',t('模板商店'));
+    header.append(add,title,store);
+    const content = document.createElement('main'); content.className = 'workshopEditorContent';
+    const status = document.createElement('p'); status.className = 'workshopUnavailable';
+    status.setAttribute('role','status'); status.textContent = t(message); content.append(status);
+    form.replaceChildren(header,content);
+  }
+  return Object.freeze({mount,unavailable});
 })();

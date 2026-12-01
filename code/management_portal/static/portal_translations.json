@@ -147,6 +147,18 @@
     "en": "Template library width",
     "zh-CN": "模板栏宽度"
   },
+  "该职责实例已删除或无法读取": {
+    "en": "This duty instance has been deleted or cannot be read.",
+    "zh-CN": "该职责实例已删除或无法读取"
+  },
+  "该商店快照已下架或无法读取": {
+    "en": "This store snapshot is unavailable or cannot be read.",
+    "zh-CN": "该商店快照已下架或无法读取"
+  },
+  "该模板已删除或无法读取": {
+    "en": "This template has been deleted or cannot be read.",
+    "zh-CN": "该模板已删除或无法读取"
+  },
   "模板工坊": {
     "en": "Template workshop",
     "zh-CN": "模板工坊"

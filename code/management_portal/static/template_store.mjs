@@ -85,7 +85,7 @@ export default (() => {
           try { await installItem(item,{request}); await load(); } finally { busy = false; render(); }
         }
         if (target.hasAttribute('data-store-unpublish') && await window.PortalUI.confirm({title:t('下架模板？'),message:item.title,confirmLabel:t('下架')})) {
-          await request('UnpublishTemplate',{store_id:item.store_id}); changed(); selected = ''; await load();
+          await request('UnpublishTemplate',{store_id:item.store_id}); window.dispatchEvent(new CustomEvent('portal:templates-changed',{detail:{removedStoreId:item.store_id}})); selected = ''; await load();
         }
         if (target.hasAttribute('data-store-workshop')) {
           const templateId = item.is_publisher && item.source_available ? item.source_template_id : item.installed_template_id && !item.has_update ? item.installed_template_id : '';

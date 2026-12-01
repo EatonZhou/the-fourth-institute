@@ -100,7 +100,7 @@ export default (function (global) {
           delete stack.dataset.portalWorkbenchDropZone;
         }
       });
-      own(".portalWorkbenchSplitHandle").forEach(handle => {
+      own(".portalWorkbenchSplit > .portalWorkbenchSplitHandle").forEach(handle => {
         handle.tabIndex = locked ? -1 : 0;
         handle.setAttribute("aria-disabled", String(locked));
         handle.setAttribute("aria-label", locked ? window.PortalI18n.t("面板分隔线") : window.PortalI18n.t("调整工作区面板大小"));

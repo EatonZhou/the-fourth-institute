@@ -48,6 +48,11 @@ export default (() => {
     let visible = false, needsFit = true, navigation = 0;
     let graphViews = {};
     root.classList.add('workshopPanelHost');
+    function updateTarget(template) {
+      target = {...target,store_id:'',...template,template_id:template.template_id || ''};
+      options.emit?.('workshop-saved',target);
+      options.emit?.('persistence-change');
+    }
     async function mount() {
       if (pending) return pending;
       pending = (async () => {
@@ -59,12 +64,12 @@ export default (() => {
         host.querySelectorAll('[id]').forEach(node => { node.dataset.workshopId = node.id; node.id = `${id}-${node.id}`; });
         window.PortalI18n.renderStatic(host);
         const factory = target.function_block_id ? modules.LineageDutyWorkshop : modules.LineageTemplateWorkshop;
-        workshop = factory.mount({root:host,graphViews,lineageId:target.lineage_id || '',functionBlockId:target.function_block_id || '',templateId:target.template_id || '',storeId:target.store_id || '',
+        const current = workshop = factory.mount({root:host,graphViews,lineageId:target.lineage_id || '',functionBlockId:target.function_block_id || '',templateId:target.template_id || '',storeId:target.store_id || '',
           onSwitchTemplate:async resource => {
             const serial = ++navigation, previous = workshop;
-            if (!await panelCanClose() || destroyed || serial !== navigation || previous !== workshop) return;
+            if (!await confirmClose() || destroyed || serial !== navigation || previous !== workshop) return;
             chat?.destroy(); workshop?.destroy(); chat = null; workshop = null; pending = null;
-            target = {...resource,kind:'workshop'}; needsFit = true;
+            target = {...resource,workshopNumber:target.workshopNumber,kind:'workshop'}; needsFit = true;
             await mount();
           },
           onOpenWorkshop:resource => {
@@ -76,23 +81,18 @@ export default (() => {
             if (resource.function_block_id) url.searchParams.set('duty',resource.function_block_id);
             location.assign(url);
           },
-          onSaved: template => { target = {...target,store_id:'',...template}; options.emit?.('workshop-saved',target); },
-          onOpened: template => { target = {...target,store_id:'',...template,template_id:template.template_id || ''}; options.emit?.('workshop-saved',target); },
-          onDeleted: () => {
-            target = {...target,template_id:'',store_id:'',title:window.PortalI18n.t('模板工坊')};
-            chat?.destroy(); workshop?.destroy(); chat = null; workshop = null; pending = null;
-            root.replaceChildren();
-            if (options.context) options.emit?.('workshop-deleted');
-          },
+          onSaved: template => updateTarget(template),
+          onOpened: template => updateTarget(template),
           execute:options.execute});
-        await workshop.load();
-        if(target.duty_key)workshop.openDuty(target.duty_key);
-        if (destroyed) { workshop.destroy(); return; }
-        target = {...target,...(workshop.template().template_id ? {template_id:workshop.template().template_id} : {}),title:workshop.template().title};
-        options.emit?.('workshop-title',target);
-        chat = modules.LineageTemplateWorkshopChat.mount({root:host,workshop,execute:options.execute,listLineages:options.listLineages});
-        await chat.load();
-        if (destroyed) { chat.destroy(); return; }
+        await current.load();
+        if (destroyed || workshop !== current) return;
+        if (target.duty_key) current.openDuty?.(target.duty_key);
+        const assistant = chat = modules.LineageTemplateWorkshopChat.mount({root:host,workshop:current,execute:options.execute,listLineages:options.listLineages});
+        try { await assistant.load(); }
+        catch (error) {
+          if (!destroyed && current === workshop) host.querySelector('[data-workshop-id="workshopChatStatus"]').textContent = window.PortalI18n.message(error.message || error);
+        }
+        if (destroyed || workshop !== current) { assistant.destroy(); return; }
         if (visible && needsFit) { workshop.fit(); needsFit = false; }
       })().catch(error => { root.textContent = window.PortalI18n.message(error.message || error); throw error; });
       return pending;
@@ -104,6 +104,9 @@ export default (() => {
     }
     async function panelCanClose() {
       try { await pending; } catch (_) { return true; }
+      return confirmClose();
+    }
+    function confirmClose() {
       return !workshop?.dirty() || window.PortalUI.confirm({title:window.PortalI18n.t('关闭工坊？'),message:window.PortalI18n.t('有未保存的修改'),confirmLabel:window.PortalI18n.t('关闭')});
     }
     return {
@@ -124,7 +127,7 @@ export default (() => {
           const {dirty, graphViews:restoredViews, ...resource} = value;
           graphViews=restoredViews || {};
           needsFit=!Object.keys(graphViews).length;
-          target = {...target,...resource};
+          target = {...target,...resource,workshopNumber:target.workshopNumber || resource.workshopNumber};
         }
       },
       destroy() { destroyed = true; chat?.destroy(); workshop?.destroy(); root.replaceChildren(); },

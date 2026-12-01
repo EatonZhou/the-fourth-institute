@@ -28,11 +28,7 @@ const {chromium}=require(path.resolve(__dirname,"../../../management_portal/feat
             initialEditors:[{id:'source',type:'reload-source'},editors.workshopEditorDescriptor()],
             defaultLayout:PortalWorkbench.model.stack(['source']),editorTypes:editors.lineageEditorTypes,
             createEditorDescriptor:editors.lineageEditorDescriptor,
-            restorePanel:spec=>editors.lineageEditorDescriptor({instanceId:spec.id,type:spec.type,resource:spec.binding}),
-            onPanelEvent:({event,sourcePanelId,detail},controller)=>{
-              if(['workshop-saved','workshop-title'].includes(event))controller.setPanelTitle(sourcePanelId,detail.title);
-              if(event==='workshop-deleted')void controller.closePanel(sourcePanelId);
-            }});
+            restorePanel:spec=>editors.lineageEditorDescriptor({instanceId:spec.id,type:spec.type,resource:spec.binding})});
           await Promise.all(cards.getPanelsByType('workshop').filter(panel=>cards.isPanelVisible(panel.id)).map(panel=>panel.ready));
           window.bootDone=true;
         })().catch(error=>{window.bootError=error.stack;throw error;});

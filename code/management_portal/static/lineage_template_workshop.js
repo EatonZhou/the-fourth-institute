@@ -11,7 +11,7 @@ export const LineageTemplateWorkshop = (() => {
   const esc = text => window.PortalUIPrimitives.escapeHtml(String(text ?? ''));
   const clone = PortalJSON.clone;
   const request = (name, args, options) => window.PortalInstructionClient.execute(name, args, options);
-  function mount({root, lineageId, templateId = '', storeId = '', execute = request, onSaved, onDeleted, onOpenWorkshop, onOpened, graphViews = {}}) {
+  function mount({root, lineageId, templateId = '', storeId = '', execute = request, onSaved, onOpenWorkshop, onOpened, graphViews = {}}) {
     root.querySelectorAll('[id]').forEach(node => { node.dataset.workshopId ||= node.id; });
     const element = id => root.querySelector(`[data-workshop-id="${id}"],#${id}`);
     let form = element('workshopEditor');
@@ -42,23 +42,32 @@ export const LineageTemplateWorkshop = (() => {
     }
     async function selectTemplate(id) {
       if (runtime?.view.working) return;
-      if (id && id === runtime?.draft.template_id && !previewItem) return true;
       const serial = ++navigation;
+      if (id && id === runtime?.draft.template_id && !previewItem) return true;
       if (dirty() && !await window.PortalUI.confirm({title:t('切换模板？'), message:t('当前模板有未保存的修改，切换后将放弃这些修改。'), confirmLabel:t('放弃修改并切换'), cancelLabel:t('继续编辑')})) return;
       if (serial !== navigation || abort.signal.aborted) return;
+      const previousVersion = editVersion;
+      let template;
       try {
-        const previousVersion = editVersion;
-        const template = id ? (await execute('GetTemplate',{template_id:id})).template : null;
-        if (serial !== navigation || abort.signal.aborted) return;
-        if (editVersion !== previousVersion || runtime?.view.working) return;
-        templateId = template?.template_id || ''; storeId = ''; previewItem = null; removed = false;
-        documentRevision += 1; error(null);
-        if(template)templates.edit(template);
-        else templates.newTemplate();
-        onOpened?.(runtime.draft);
-        if(!template)form.querySelector('[data-meta="title"]').focus({preventScroll:true});
-        return true;
-      } catch (exception) { if (serial === navigation) error(exception); }
+        template = id ? (await execute('GetTemplate',{template_id:id})).template : null;
+        if (id && !template) throw new Error();
+      } catch (exception) {
+        if (serial !== navigation || abort.signal.aborted || editVersion !== previousVersion) return;
+        if (dirty()) {error(exception);return;}
+        templateId = id; storeId = '';
+        unavailable('该模板已删除或无法读取');
+        onOpened?.({template_id:id});
+        return;
+      }
+      if (serial !== navigation || abort.signal.aborted) return;
+      if (editVersion !== previousVersion || runtime?.view.working) return;
+      templateId = template?.template_id || ''; storeId = ''; previewItem = null; removed = false;
+      documentRevision += 1; error(null);
+      if(template)templates.edit(template);
+      else templates.newTemplate();
+      onOpened?.(runtime.draft);
+      if(!template)form.querySelector('[data-meta="title"]').focus({preventScroll:true});
+      return true;
     }
     const abort = new AbortController();
     const listen = (node, type, handler) => node.addEventListener(type, handler, {signal: abort.signal});
@@ -117,6 +126,14 @@ export const LineageTemplateWorkshop = (() => {
       changed();
       return result.template;
     }
+    function unavailable(message) {
+      removed = true; previewItem = null; documentRevision++;
+      runtime?.view.close(); runtime = null;
+      tools.setEnabled(false); palette.hidden = true;
+      element('workshopChatSave').disabled = true;
+      element('workshopUnsaved').hidden = true;
+      error(null); TemplateWorkshopSurface.unavailable(form,message); templates.render();
+    }
     const editorHost = {
       draftCodec: LineageTemplateWorkshopDraft,
       create(source) {
@@ -138,8 +155,8 @@ export const LineageTemplateWorkshop = (() => {
         const cleanups = [], view = {
           root: form, form, content: form.querySelector('main'), footer: form.querySelector('footer'), cleanups,
           workshop: true, draftCodec: LineageTemplateWorkshopDraft, graphViews, error, onChange: changed, save, openTemplate,
-          deleted() { removed = true; onDeleted?.(); },
-          close() { cleanups.forEach(cleanup => cleanup()); form.replaceChildren(); },
+          deleted() { unavailable('该模板已删除或无法读取'); },
+          close() { cleanups.splice(0).forEach(cleanup => cleanup()); view.root.replaceChildren(); },
           async busy(work) {
             if (view.working) return;
             view.working = true; error(null);
@@ -241,6 +258,16 @@ export const LineageTemplateWorkshop = (() => {
     listen(window, 'beforeunload', event => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } });
     listen(window, 'portal:templates-changed', event => {
       if (event.detail?.sourceSession === sessionId) return;
+      const deleted = event.detail?.deletedTemplateId;
+      const pendingId = selection?.pending ? selection.id : null;
+      if (deleted && pendingId === deleted) {
+        ++navigation; templateId = deleted; storeId = ''; unavailable('该模板已删除或无法读取');
+        onOpened?.({template_id:deleted}); return;
+      }
+      if (!removed && ((deleted && deleted === templateId) || (storeId && event.detail?.removedStoreId === storeId))) {
+        if (pendingId === null) ++navigation;
+        unavailable(storeId ? '该商店快照已下架或无法读取' : '该模板已删除或无法读取'); return;
+      }
       const saved = event.detail?.template;
       if (saved?.template_id === templateId && runtime && !dirty() && !runtime.view.working) runtime.edit(saved);
     });
@@ -249,8 +276,9 @@ export const LineageTemplateWorkshop = (() => {
       documentKey: () => `${sessionId}:${documentRevision}`,
       fit: () => runtime?.editorState.graph?.fit(),
       viewState: () => clone(graphViews),
-      save: () => runtime.view.busy(() => save(runtime.readDraft())), template: () => runtime?.draft,
+      save: async () => runtime?.view.busy(() => save(runtime.readDraft())), template: () => runtime?.draft,
       async acceptDraft(value) {
+        if (!runtime) return false;
         const payload = LineageTemplateWorkshopDraft.payload({...runtime.draft,...value});
         await execute('GetTemplateCreatePreview', {template:payload});
         if (dirty() && !await window.PortalUI.confirm({title:t('助手草稿已就绪'), message:t('画布有未保存的修改，是否使用助手版本？'), confirmLabel:t('使用助手版本'), cancelLabel:t('保留我的版本')})) return false;
@@ -261,12 +289,18 @@ export const LineageTemplateWorkshop = (() => {
         return true;
       },
       async load() {
-        await Promise.all([PortalLineageProgram.loadPrimitiveDefinitions(), templates.load()]);
+        const serial = navigation;
+        await Promise.all([PortalLineageProgram.loadPrimitiveDefinitions(), templates.load().catch(error)]);
+        if (abort.signal.aborted || navigation !== serial) return controller;
+        TemplateWorkshopSurface.unavailable(form,'正在加载');
         if (storeId) {
-          previewItem = (await execute('GetTemplateStoreItem',{store_id:storeId})).item;
-          if (!previewItem) throw new Error(t('商店模板不存在或已下架'));
-          templates.edit({...previewItem,builtin_key:'store_preview'});
-        } else if (templateId) {await templates.openEditor(templateId);templateId=runtime.draft.template_id;onOpened?.(runtime.draft);} else templates.newTemplate();
+          let item;
+          try { item = (await execute('GetTemplateStoreItem',{store_id:storeId})).item; }
+          catch { item = null; }
+          if (abort.signal.aborted || navigation !== serial) return controller;
+          if (!item) unavailable('该商店快照已下架或无法读取');
+          else { previewItem = item; templates.edit({...item,builtin_key:'store_preview'}); }
+        } else await openTemplate(templateId);
         return controller;
       },
       destroy() { surface.destroy(); tools.destroy(); abort.abort(); runtime?.view.close(); templates.destroy(); },

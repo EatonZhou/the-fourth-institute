@@ -146,12 +146,26 @@ export const LineageDutyWorkshop = (() => {
       await catalogRead;
     }
     async function load(keepHistory = false) {
-      const {lineage} = await execute('GetLineage',{lineage_id:lineageId,function_block_id:functionBlockId});
+      if (!model) TemplateWorkshopSurface.unavailable(editor,'正在加载');
+      const shelfReady = templates.load().catch(report);
+      let next;
+      try {
+        const {lineage} = await execute('GetLineage',{lineage_id:lineageId,function_block_id:functionBlockId});
+        if (disposed) return;
+        next = LineageDutyWorkshopModel.create(lineage,functionBlockId);
+      } catch (exception) {
+        if (disposed) return;
+        if (dirty()) throw exception;
+        model = null; generation++;
+        disposeInspector?.(); tools?.destroy(); graph?.destroy(); graph = null;
+        element('workshopTools').hidden = true;
+        TemplateWorkshopSurface.unavailable(editor,'该职责实例已删除或无法读取');
+        await shelfReady; return;
+      }
       if (disposed) return;
-      catalogRead = undefined;
-      model = LineageDutyWorkshopModel.create(lineage,functionBlockId);
+      catalogRead = undefined; model = next;
       if(keepHistory)history.saved(snapshot());else history.reset(snapshot());
-      generation++; draw(); await templates.load();
+      generation++; draw(); await shelfReady;
     }
     async function save() {
       return run(async () => {
@@ -164,7 +178,7 @@ export const LineageDutyWorkshop = (() => {
         if (!await window.PortalUI.confirm({title:t('保存职责变更？'),message:[...changes,...metadata].join('\n'),confirmLabel:t('保存')})) return;
         await execute('ApplyLineageChanges',args,{expectedVersion:model.revision});
         history.rebase(value=>({...value,content:model.committedDraft(value.content),...(value.selected ? {selected:model.committedKey(value.selected)} : {})}));
-        await load(true); onSaved({function_block_id:functionBlockId,title:model.block.title});
+        await load(true); if (model) onSaved({function_block_id:functionBlockId,title:model.block.title});
       });
     }
     async function acceptDraft(value) {
@@ -188,6 +202,7 @@ export const LineageDutyWorkshop = (() => {
       toast:message => report(new Error(message)),onSelectTemplate:template_id => onSwitchTemplate({lineage_id:lineageId,template_id}),
       acceptTemplate:() => false,resolveTarget:() => ({kind:'canvas'})});
     root.addEventListener('click',event => {
+      if (event.target.closest('[data-workshop-new]')) {void onSwitchTemplate({lineage_id:lineageId,newDraft:true});return;}
       const action=event.target.closest('[data-workshop-history]')?.dataset.workshopHistory;
       if(action&&!busy){const value=history[action]();if(value){restoring=true;try{model.restore(value.content);draw();if(value.invalidConfig!==undefined){inspect(value.selected);const control=editor.querySelector('[data-duty-config]');control.value=value.invalidConfig;control.setCustomValidity(t('配置必须是 JSON 对象'));}}finally{restoring=false;}notify();}}
       if (event.target.closest('[data-workshop-store]')) void PortalTemplateStore.open({request:execute,onOpenWorkshop}).catch(report);
@@ -208,7 +223,7 @@ export const LineageDutyWorkshop = (() => {
     return {sessionId,lineageId,load,save,acceptDraft,dirty,fit:() => graph?.fit(),
       documentKey:() => `${sessionId}:${generation}`,template:() => ({title:model?.block.title || t('职责工坊')}),
       draftFileKey:() => `duty-${functionBlockId}-${sessionId}`,
-      assistantContext:() => `当前编辑职责实例，遵循职责草稿协议：先 GetLineage {lineage_id:"${lineageId}",function_block_id:"${functionBlockId}"}，基准 revision=${model.revision}。只能改该职责拥有的组件、连线及职责元数据，不得改外部元素或 Resident 配置。交回完整 JSON {lineage_id,function_block_id,revision,operations,duty_changes}，operations 使用 ApplyLineageChanges 格式，duty_changes 仅 title/description/category/prompt/memory_level；Family角色职责另可含task_prompt，须保留facts并遵守模板校验。先调用 GetLineageChangesPreview，传入 lineage_id、function_block_id、operations、duty_changes，并在信封中带 expected_version:${model.revision} 校验；禁止正式提交。将 JSON 写入本轮指定草稿路径，由用户在工坊预览、保存。`,
+      assistantContext:() => !model ? t('该职责实例已删除或无法读取') : `当前编辑职责实例，遵循职责草稿协议：先 GetLineage {lineage_id:"${lineageId}",function_block_id:"${functionBlockId}"}，基准 revision=${model.revision}。只能改该职责拥有的组件、连线及职责元数据，不得改外部元素或 Resident 配置。交回完整 JSON {lineage_id,function_block_id,revision,operations,duty_changes}，operations 使用 ApplyLineageChanges 格式，duty_changes 仅 title/description/category/prompt/memory_level；Family角色职责另可含task_prompt，须保留facts并遵守模板校验。先调用 GetLineageChangesPreview，传入 lineage_id、function_block_id、operations、duty_changes，并在信封中带 expected_version:${model.revision} 校验；禁止正式提交。将 JSON 写入本轮指定草稿路径，由用户在工坊预览、保存。`,
       destroy() {disposed=true;surface.destroy();abort.abort();templates.destroy();tools?.destroy();disposeInspector?.();graph?.destroy();editor.replaceChildren();},
     };
   }

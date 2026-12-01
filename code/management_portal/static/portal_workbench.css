@@ -110,10 +110,6 @@
   --portal-workbench-single-tab-opacity: .5;
   --portal-workbench-single-tab-revealed-opacity: 1;
   --portal-workbench-single-tab-shadow: 0 8px 18px color-mix(in srgb, #0b1020 12%, transparent);
-  --portal-workbench-split-handle-inset: 10px;
-  --portal-workbench-split-handle-thickness: 2px;
-  --portal-workbench-split-handle-color: color-mix(in srgb, var(--border) 78%, transparent);
-  --portal-workbench-split-handle-active-color: var(--accent);
   position: relative;
 }
 
@@ -376,6 +372,13 @@
 
 .portalWorkbenchSplitChild {
   overflow: hidden;
+}
+
+.portalWorkbench, .workshopStandalone {
+  --portal-workbench-split-handle-inset: 10px;
+  --portal-workbench-split-handle-thickness: 2px;
+  --portal-workbench-split-handle-color: color-mix(in srgb, var(--border) 78%, transparent);
+  --portal-workbench-split-handle-active-color: var(--accent);
 }
 
 .portalWorkbenchSplitHandle {
@@ -800,25 +803,25 @@ html[data-portal-viewport="mobile"] .portalWorkbenchTabMarks {
   display: none;
 }
 
-.portalWorkbenchStage.is-layout-locked .portalWorkbenchSplitHandle {
+.portalWorkbenchStage.is-layout-locked .portalWorkbenchSplit > .portalWorkbenchSplitHandle {
   cursor: default;
   touch-action: auto;
   pointer-events: none;
 }
 
-.portalWorkbenchStage.is-layout-locked .portalWorkbenchSplitHandle::after {
+.portalWorkbenchStage.is-layout-locked .portalWorkbenchSplit > .portalWorkbenchSplitHandle::after {
   inset: 0;
   border-radius: 0;
   background: var(--border);
   transform: none;
 }
 
-.portalWorkbenchStage.is-layout-locked .portalWorkbenchSplitHandle[data-orientation="horizontal"]::after {
+.portalWorkbenchStage.is-layout-locked .portalWorkbenchSplit > .portalWorkbenchSplitHandle[data-orientation="horizontal"]::after {
   left: 3px;
   width: 1px;
 }
 
-.portalWorkbenchStage.is-layout-locked .portalWorkbenchSplitHandle[data-orientation="vertical"]::after {
+.portalWorkbenchStage.is-layout-locked .portalWorkbenchSplit > .portalWorkbenchSplitHandle[data-orientation="vertical"]::after {
   top: 3px;
   height: 1px;
 }
@@ -1554,7 +1557,7 @@ html[data-portal-viewport="mobile"] .portalWorkbenchSplitChild {
   display: contents;
 }
 
-html[data-portal-viewport="mobile"] .portalWorkbenchSplitHandle,
+html[data-portal-viewport="mobile"] .portalWorkbenchSplit > .portalWorkbenchSplitHandle,
 html[data-portal-viewport="mobile"] .portalWorkbenchStack:not([data-portal-mobile-active="true"]) {
   display: none;
 }

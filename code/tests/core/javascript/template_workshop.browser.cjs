@@ -279,21 +279,13 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
       window.makeCards=()=>PortalWorkbench.create({id:'workshop-cards',root:'#cardWorkbench',store,
         initialEditors:[{id:'source',type:'workshop-source-fixture'}],defaultLayout:PortalWorkbench.model.stack(['source']),
         editorTypes:editors.lineageEditorTypes,createEditorDescriptor:editors.lineageEditorDescriptor,
-        restorePanel:spec=>editors.lineageEditorDescriptor({instanceId:spec.id,type:spec.type,resource:spec.binding}),
-        onPanelEvent:({event,sourcePanelId,detail},controller)=>{
-          if(['workshop-saved','workshop-title'].includes(event))controller.setPanelTitle(sourcePanelId,detail.title);
-          if(event==='workshop-deleted')void controller.closePanel(sourcePanelId);
-        }});
+        restorePanel:spec=>editors.lineageEditorDescriptor({instanceId:spec.id,type:spec.type,resource:spec.binding})});
       window.cards=makeCards();
       const componentStore={value:null,read(){return this.value||{};},replace(value){this.value=structuredClone(value);}};
       window.makeComponentCards=()=>PortalWorkbench.create({id:'workshop-components',root:'#cardWorkbench',store:componentStore,
         initialEditors:[{id:'source',type:'workshop-source-fixture'},editors.workshopEditorDescriptor()],
         defaultLayout:PortalWorkbench.model.stack(['source']),editorTypes:editors.lineageEditorTypes,
-        resolveEditorResource:editors.currentLineageEditorResource,createEditorDescriptor:editors.lineageEditorDescriptor,
-        onPanelEvent:({event,sourcePanelId,detail},controller)=>{
-          if(['workshop-saved','workshop-title'].includes(event))controller.setPanelTitle(sourcePanelId,detail.title);
-          if(event==='workshop-deleted')void controller.closePanel(sourcePanelId);
-        }});
+        resolveEditorResource:editors.currentLineageEditorResource,createEditorDescriptor:editors.lineageEditorDescriptor});
       await PortalTemplateWorkshopLoader.openInWorkbench(cards,{template_id:templateId},'source');
       await cards.getPanelsByType('workshop')[0].ready;
     },first);
@@ -320,7 +312,8 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     await page.evaluate(templateId=>cards.focusPanel(cards.getPanelsByType('workshop').find(panel=>panel.target().template_id===templateId).id),first);
     await active.locator('[data-action="delete"]').click();
     await page.getByRole('alertdialog').getByRole('button',{name:'删除',exact:true}).click();
-    await page.waitForFunction(()=>cards.getPanelsByType('workshop').length===1);
+    await active.getByText('该模板已删除或无法读取',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>cards.getPanelsByType('workshop').length),2);
     // The default component belongs to the shared hidden rail and layout menu.
     // Hiding preserves the in-memory draft; saving restores its template after reload.
     await page.evaluate(()=>{cards.destroy();window.cards=makeComponentCards();});
@@ -343,9 +336,8 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     assert.equal(await active.locator('[data-meta="title"]').inputValue(),'Component draft');
     await active.locator('[data-action="delete"]').click();
     await page.getByRole('alertdialog').getByRole('button',{name:'删除',exact:true}).click();
-    await entry.waitFor({state:'visible'});
-    await entry.click();
-    await page.evaluate(()=>cards.getPanel('workshop').ready);
+    await active.getByText('该模板已删除或无法读取',{exact:true}).waitFor();
+    await active.locator('[data-workshop-new]').click();
     assert.equal(await page.evaluate(()=>Boolean(cards.getPanel('workshop').target().template_id)),false);
     assert.equal(await active.locator('[data-workshop-save]').isDisabled(),true);
     assert.deepEqual(errors,[]);
