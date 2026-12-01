@@ -5,10 +5,6 @@ All mutations below are confined to the test's isolated PostgreSQL namespace.
 
 :module: execution.service
 """
-from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
-from management_common.runtime_configuration import configuration
-from pathlib import Path
-import os
 import uuid
 from types import SimpleNamespace
 
@@ -20,11 +16,29 @@ from management_portal.execution.harness.effectiveness import HarnessEffectivene
 from tests.support.database_test_support import connect
 
 
+from management_common.portal.database import portal_database
+from management_common.runtime_configuration import configuration
+from tests.support.runtime_configuration_support import configure_runtime
+from tests.support.runtime_owner_support import drop_test_database_schemas
+from management_portal.execution.accounts.accounts import ExecutionAccounts
+from management_portal.execution.agent_data.data_tables import initialize_agent_data
+from management_portal.execution.scheduler.schema import initialize_execution_store
+from management_portal.execution.service_settings import ExecutionSettings
+
+
+def install(schema, installer):
+    with portal_database(schema=schema).install_schema() as connection:
+        installer(connection)
+
+
 @pytest.fixture(autouse=True)
-def isolated_storage_namespace(monkeypatch):
-    # The default fixture truncates rows while preserving schema across cases.
-    # Structure mutation probes need distinct schemas, not shared table shapes.
-    configure_runtime(database_namespace=os.environ['PORTAL_DATABASE_NAMESPACE'][:24] + '_' + uuid.uuid4().hex[:12])
+def isolated_storage_namespace():
+    # Explicitly build the initial shape of each case in its own namespace.
+    configure_runtime(database_namespace=f"{configuration().database_namespace[:24]}_{uuid.uuid4().hex[:12]}")
+    try:
+        yield
+    finally:
+        drop_test_database_schemas(configuration().database_url, configuration().database_namespace)
 
 
 @pytest.mark.parametrize("change", [
@@ -36,6 +50,7 @@ def isolated_storage_namespace(monkeypatch):
     "ALTER TABLE executions DROP COLUMN provider_turn_id",
 ])
 def test_agent_existing_storage_does_not_gate_unrelated_operations(change):
+    install("agent", initialize_agent_data)
     first = AgentDataStore()
     expected = first.ensure_agent("resident_schema_survivor")
     with connect(first) as connection:
@@ -60,6 +75,7 @@ def test_agent_existing_storage_does_not_gate_unrelated_operations(change):
 
 
 def test_agent_missing_core_table_fails_at_its_actual_operation():
+    install("agent", initialize_agent_data)
     first = AgentDataStore()
     with connect(first) as connection:
         connection.execute("DROP TABLE agents")
@@ -69,6 +85,7 @@ def test_agent_missing_core_table_fails_at_its_actual_operation():
 
 
 def test_agent_completely_empty_schema_is_created():
+    install("agent", initialize_agent_data)
     store = AgentDataStore()
     assert store.ensure_agent("resident_new_database")["agent_id"] == "resident_new_database"
     with connect(store) as connection:
@@ -84,6 +101,7 @@ def test_agent_completely_empty_schema_is_created():
 def test_execution_health_accepts_absent_or_descriptive_agent_metadata(change, expected):
     from management_portal.execution.service_rpc import health
 
+    install("agent", initialize_agent_data)
     store = AgentDataStore()
     with connect(store) as connection:
         connection.execute(change)
@@ -98,6 +116,7 @@ def test_execution_health_accepts_absent_or_descriptive_agent_metadata(change, e
 
 
 def test_agent_health_does_not_hide_damaged_metadata_columns():
+    install("agent", initialize_agent_data)
     store = AgentDataStore()
     with connect(store) as connection:
         connection.execute("ALTER TABLE agent_store_meta DROP COLUMN value")
@@ -113,6 +132,7 @@ def test_agent_health_does_not_hide_damaged_metadata_columns():
     "ALTER TABLE harness_strategy_observations DROP COLUMN provider_latency_observed CASCADE",
 ])
 def test_harness_existing_schema_does_not_gate_unrelated_queries(change):
+    install("harness_evolution", HarnessEffectivenessStore.install_tables)
     first = HarnessEffectivenessStore()
     try:
         with first._connect():
@@ -139,6 +159,7 @@ def test_harness_existing_schema_does_not_gate_unrelated_queries(change):
 
 
 def test_harness_empty_schema_is_created_and_core_absence_remains_local():
+    install("harness_evolution", HarnessEffectivenessStore.install_tables)
     first = HarnessEffectivenessStore()
     try:
         with first._connect() as connection:
@@ -169,7 +190,8 @@ def test_harness_empty_schema_is_created_and_core_absence_remains_local():
 def test_scheduler_existing_storage_opens_without_repair_or_metadata_gate(change):
     from management_portal.execution.scheduler.service import Scheduler
 
-    first = Scheduler()
+    install("execution_runtime", initialize_execution_store)
+    first = Scheduler(accounts=ExecutionAccounts(()))
     with connect(first) as connection:
         connection.execute(change)
         before = connection.execute(
@@ -177,7 +199,7 @@ def test_scheduler_existing_storage_opens_without_repair_or_metadata_gate(change
             "WHERE tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace=current_schema()::regnamespace) "
             "AND NOT tgisinternal ORDER BY tgname"
         ).fetchall()
-    reopened = Scheduler()
+    reopened = Scheduler(accounts=ExecutionAccounts(()))
     assert reopened.latest_runtime_root(["unknown-binding"]) == ""
     with connect(reopened) as connection:
         after = connection.execute(
@@ -210,14 +232,15 @@ def test_scheduler_existing_storage_opens_without_repair_or_metadata_gate(change
 def test_scheduler_does_not_install_or_reenable_existing_notifications(change):
     from management_portal.execution.scheduler.service import Scheduler
 
-    first = Scheduler()
+    install("execution_runtime", initialize_execution_store)
+    first = Scheduler(accounts=ExecutionAccounts(()))
     with connect(first) as connection:
         # A fresh schema still has its normal notification triggers.
         assert connection.execute("SELECT count(*) FROM pg_trigger "
             "WHERE tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace=current_schema()::regnamespace) "
             "AND NOT tgisinternal").fetchone()[0] == 5
         connection.execute(change)
-    reopened = Scheduler()
+    reopened = Scheduler(accounts=ExecutionAccounts(()))
     assert reopened.latest_runtime_root(["unknown-binding"]) == ""
     with connect(reopened) as connection:
         trigger = connection.execute("SELECT tgenabled FROM pg_trigger "
@@ -227,12 +250,13 @@ def test_scheduler_does_not_install_or_reenable_existing_notifications(change):
 
 def test_scheduler_first_install_after_execution_settings_preserves_settings():
     from management_portal.execution.scheduler.service import Scheduler
-    from management_portal.execution.service_settings import ExecutionSettings
 
+    install("execution_runtime", ExecutionSettings.install_tables)
     settings = ExecutionSettings()
     settings.update(False)
     before = settings.get()
-    scheduler = Scheduler()
+    install("execution_runtime", initialize_execution_store)
+    scheduler = Scheduler(accounts=ExecutionAccounts(()))
     assert scheduler.latest_runtime_root(["unknown-binding"]) == ""
     assert ExecutionSettings().get() == before
     with connect(scheduler) as connection:
@@ -246,19 +270,19 @@ def test_scheduler_first_install_after_execution_settings_preserves_settings():
 
 @pytest.mark.parametrize("state", ["core_missing", "meta_only", "workers_only"])
 def test_scheduler_missing_core_fails_only_on_actual_access(state):
-    from management_common.portal.database import portal_database
     from management_portal.execution.scheduler.service import Scheduler
 
     if state == "core_missing":
-        first = Scheduler()
+        install("execution_runtime", initialize_execution_store)
+        first = Scheduler(accounts=ExecutionAccounts(()))
         with connect(first) as connection:
             connection.execute("DROP TABLE executions CASCADE")
     else:
-        portal_database(schema="execution_runtime").write(
-            lambda c: c.execute(
+        with portal_database(schema="execution_runtime").install_schema() as connection:
+            connection.execute(
                 "CREATE TABLE execution_store_meta (key TEXT PRIMARY KEY)" if state == "meta_only"
-                else "CREATE TABLE execution_workers (worker_id TEXT PRIMARY KEY)"))
-    reopened = Scheduler()
+                else "CREATE TABLE execution_workers (worker_id TEXT PRIMARY KEY)")
+    reopened = Scheduler(accounts=ExecutionAccounts(()))
     with connect(reopened) as connection:
         assert connection.execute("SELECT to_regclass('executions')").fetchone()[0] is None
         if state != "core_missing":

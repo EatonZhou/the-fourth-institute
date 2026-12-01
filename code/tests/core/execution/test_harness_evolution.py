@@ -591,13 +591,13 @@ def test_only_finished_turns_with_a_policy_cause_count_as_policy_failures():
             "provider_latency_ms": 5.0,
             "provider_latency_observed": 1,
             "quality_result": None,
-            "signals_json": json.dumps({
+            "signals_json": {
                 "operation": operation,
                 "policy_cell": "claude/repository_work",
                 "policy_arm": "challenger",
                 "policy_version": 2,
-            }),
-            "production_plan_json": "[]",
+            },
+            "production_plan_json": [],
             "recorded_at": time.time(),
             "actor_ref": "sample_admin",
             "agent_id": "resident_1",

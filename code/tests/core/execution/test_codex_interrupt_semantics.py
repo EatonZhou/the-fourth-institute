@@ -7,6 +7,7 @@ from tests.support.codex_interrupt_semantics_test_support import NATIVE_BINARIES
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from queue import Queue
 
 import pytest
 
@@ -35,19 +36,18 @@ def test_native_interrupt_attribution_during_compaction(
     model_server = OfflineResponsesServer(interrupt_during_tool)
     config = CodexBackend._thread_config({}) if managed_config else {}
     with native_test_session(binary_path, tmp_path, model_server, config) as (client, thread_id, codex_home):
-        turn_ids: list[str] = []
+        turn_started = Queue()
         with ThreadPoolExecutor(max_workers=1) as executor:
             pending = executor.submit(
                 client.run_turn, thread_id, "Inspect the current task state.",
-                cwd=str(tmp_path), config=config, turn_started_callback=turn_ids.append,
+                cwd=str(tmp_path), config=config, turn_started_callback=turn_started.put,
                 event_callback=model_server.observe_event,
             )
             try:
                 assert model_server.generation_started.wait(10)
                 if interrupt_during_tool:
                     assert model_server.tool_started.wait(10), "Native tool did not start"
-                assert turn_ids
-                client.interrupt_turn(thread_id, turn_ids[0])
+                client.interrupt_turn(thread_id, turn_started.get(timeout=10))
                 with pytest.raises(CodexTurnInterrupted):
                     pending.result(timeout=15)
             finally:

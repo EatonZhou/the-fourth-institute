@@ -22,6 +22,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
 from management_portal.execution.providers.codex_app_server_client import CodexAppServerClient
 from management_portal.execution.providers.codex import api_accounts as codex_api_accounts; from management_portal.execution import isa
 from management_portal.execution.accounts.hosting import account_home
@@ -136,10 +137,11 @@ def test_a_codex_api_account_sends_its_key_only_to_its_model_api(binary_path, tm
                        **{name: os.environ[name] for name in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy",
                                                              "http_proxy", "all_proxy", "NO_PROXY")}}
         with (tmp_path / "native.log").open("a") as log:
-            environment.update({key: os.environ[key] for key in (
-                "PORTAL_INSTANCE_ROOT", "PORTAL_DATABASE_URL", "PORTAL_DATABASE_NAMESPACE")})
+            environment.update({key: value for key, value in child_database_environment().items()
+                                if key.startswith("TFI_PYTEST_CHILD_") or key == "PORTAL_INSTANCE_ROOT"})
             environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[3])
-            process = subprocess.Popen([sys.executable, "-m", 'management_portal.execution.providers.codex_app_server_host',
+            process = subprocess.Popen([sys.executable, "-c", BIND_CHILD_DATABASE +
+                                        'from management_portal.execution.providers.codex_app_server_host import main\nraise SystemExit(main())',
                                         "--binary", binary_path, "--socket", str(socket_path), "--account-id", "gateway-codex"],
                                        cwd=tmp_path, env=environment, stdout=log, stderr=log)
         deadline = time.monotonic() + 30

@@ -680,9 +680,7 @@ class ExecutionWorkerManager:
             # Exiting the leader does not prove that its descendants exited.
             # Releasing Scheduler ownership before this check would permit
             # another generation to execute while the old tree is still live.
-            try:
-                self._kill_worker(worker)
-            except Exception:
+            if not self._kill_worker(worker):
                 remaining.append(worker)
                 continue
             if worker.handover is None or worker.handover.get("blocked_execution_ids"):

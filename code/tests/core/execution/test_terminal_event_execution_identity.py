@@ -54,7 +54,12 @@ def test_accepted_terminal_occurrence_never_changes_cause_when_input_finishes_ag
     path = trigger_paths.begin_event(LINEAGE, SOURCE, original.to_dict(), cause_kind="execution", cause_id="execution-original")
     attempt(store, "execution-retry", at=RETRIED, status=status, finished_at=LATER)
     redelivery = trigger_paths.resident_terminal_event(LINEAGE, event(status, at=LATER), RESIDENT, MESSAGE)
-    assert redelivery.to_dict() == original.to_dict()
+    accepted = trigger_paths.accepted_input(LINEAGE, original.id)
+    assert redelivery.to_dict() == lineage_primitives.normalize_event(accepted).to_dict()
+    assert redelivery.payload["execution_id"] == "execution-original"
+    assert redelivery.payload["cause"] == original.payload["cause"]
+    assert redelivery.occurred_at == original.occurred_at
+    assert redelivery.payload["trigger_path_id"] == path
     assert trigger_paths.begin_event(LINEAGE, SOURCE, redelivery.to_dict(),
         cause_kind="execution", cause_id=redelivery.payload["cause"]["id"]) == path
 

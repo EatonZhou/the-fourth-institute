@@ -28,10 +28,10 @@ def configure(tmp_path, monkeypatch):
     def write(**settings):
         path.write_text(json.dumps({'deployment': {'system_workflow': settings}}))
     write()
-    # Restore the test database route before the database fixture's teardown.
-    with pytest.MonkeyPatch.context() as environment:
-        configure_runtime(database_url=None)
-        yield write
+    # The captured script may populate its own child environment.
+    monkeypatch.setenv("PORTAL_DATABASE_URL", "")
+    configure_runtime(database_url=None)
+    yield write
 
 
 def inputs(monkeypatch, *, lineage_id=LID):

@@ -4,7 +4,6 @@
 :risk: no-external-side-effects
 """
 import threading
-import time
 
 import pytest
 
@@ -34,12 +33,22 @@ def test_thread_mcp_configuration_loads_selected_tools(
     monkeypatch.setattr(host, "spawn_process", protected_spawn)
     monkeypatch.setattr(portal_network, "saved_proxy_environment", lambda: {})
     stop, errors = threading.Event(), []
+    startup_finished = threading.Event()
+    publish = host._publish
+
+    def publish_ready(descriptor, record):
+        publish(descriptor, record)
+        startup_finished.set()
+
+    monkeypatch.setattr(host, "_publish", publish_ready)
 
     def run():
         try:
-            host.run_host(endpoint, binary, account, stop, startup_timeout=10)
+            host.run_host(endpoint, binary, account, stop)
         except Exception as error:
             errors.append(error)
+        finally:
+            startup_finished.set()
 
     worker = threading.Thread(target=run)
     client = CodexAppServerClient(endpoint, request_timeout_seconds=15)
@@ -54,9 +63,7 @@ def test_thread_mcp_configuration_loads_selected_tools(
     config = {"mcp_servers": {"probe": {**native, "enabled_tools": ["echo"], "startup_timeout_sec": 120}}}
     worker.start()
     try:
-        deadline = time.monotonic() + 10
-        while not endpoint.is_file() and worker.is_alive() and time.monotonic() < deadline:
-            time.sleep(0.02)
+        assert startup_finished.wait(110), "Codex host did not publish its endpoint"
         assert endpoint.is_file() and not errors, errors
         started = client.request("thread/start", {"cwd": str(tmp_path), "config": config}, timeout=130)
         thread_id = started["thread"]["id"]

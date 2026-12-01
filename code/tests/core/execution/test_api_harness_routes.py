@@ -15,6 +15,7 @@ import uuid
 
 import pytest
 
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
 from tests.support.api_key_harnesses_test_support import gateway, _call, _account
 from management_portal.execution import isa
 from management_portal.execution.providers.catalog import AGENT_PROVIDERS
@@ -145,7 +146,6 @@ def test_native_kimi_accounts_isolate_config_sessions_and_credentials(model_serv
     if not binary.is_file():
         pytest.skip("installed Kimi runtime unavailable")
     monkeypatch.setenv("PORTAL_KIMI_CODE_BINARY", str(binary))
-    import os
     import socket
     import subprocess
     import sys
@@ -165,9 +165,10 @@ def test_native_kimi_accounts_isolate_config_sessions_and_credentials(model_serv
             port = listener.getsockname()[1]
         account = runtime.account_for_route(account_id)
         hosts[account_id] = subprocess.Popen([
-            sys.executable, "-m", 'management_portal.execution.providers.kimi_code_server', "--account-id", account_id,
+            sys.executable, "-c", BIND_CHILD_DATABASE +
+            'import sys\nfrom management_portal.execution.providers.kimi_code_server import main\nraise SystemExit(main(sys.argv[1:]))', "--account-id", account_id,
             "--binary", str(binary), "--port", str(port), "--supervised",
-        ], env={**os.environ, "KIMI_CODE_HOME": str(runtime.home(account))})
+        ], env={**child_database_environment(), "KIMI_CODE_HOME": str(runtime.home(account))})
         return {"port": port}
     monkeypatch.setattr(portal_service_units, "kimi_account_service", service)
     accounts = []

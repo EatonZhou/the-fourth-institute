@@ -135,7 +135,11 @@ def native_process(command, root, env, interact=None):
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGTERM)
-            process.wait(timeout=5)
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=5)
 
 
 @pytest.mark.parametrize('provider', ['codex', 'claude', 'kimi', 'opencode'])

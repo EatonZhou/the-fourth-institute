@@ -123,6 +123,11 @@ def load_claude_module(name: str) -> types.ModuleType:
     if _pinned_sdk_importable():
         return importlib.import_module(f"management_portal.execution.providers.{name}")
     before = dict(sys.modules)
+    # The daemon and its stream adapter must agree on SDK message classes.
+    adapter = "management_portal.execution.providers.claude_stream_adapter"
+    package = importlib.import_module("management_portal.execution.providers")
+    previous_binding = getattr(package, "claude_stream_adapter", None)
+    previous_adapter = sys.modules.pop(adapter, None)
     sdk = sys.modules["claude_agent_sdk"] = synthetic_sdk()
     try:
         spec = importlib.util.spec_from_file_location(
@@ -143,6 +148,12 @@ def load_claude_module(name: str) -> types.ModuleType:
                 Path(source).read_text(errors="ignore"),
             ):
                 sys.modules.pop(loaded, None)
+        if previous_binding is not None:
+            package.claude_stream_adapter = previous_binding
+        elif hasattr(package, "claude_stream_adapter"):
+            del package.claude_stream_adapter
+        if previous_adapter is not None:
+            sys.modules[adapter] = previous_adapter
         if "claude_agent_sdk" in before:
             sys.modules["claude_agent_sdk"] = before["claude_agent_sdk"]
         else:

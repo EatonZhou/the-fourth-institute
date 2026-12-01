@@ -3,8 +3,6 @@
 """
 from __future__ import annotations
 from tests.support.agent_data_store_test_support import AT, _chat
-from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
-from management_common.runtime_configuration import configuration
 from pathlib import Path
 
 from tests.support.database_test_support import connect, guard_queries
@@ -867,6 +865,7 @@ def test_fork_snapshot_and_materialization_share_the_effective_conversation_boun
     ] == []
 
 
+@pytest.mark.isolated_storage_shape
 def test_distinct_chat_message_ids_never_share_a_segment_contracts(tmp_path, subtests, isolated_portal_case, monkeypatch):
     """不同 Chat 消息不共用片段，消息身份跨 Fork 保持，已结束的执行不能重启，并发追加串行"""
     with subtests.test(contract='test_distinct_chat_message_ids_never_share_a_segment'), isolated_portal_case() as case_path:
@@ -1005,15 +1004,13 @@ def test_distinct_chat_message_ids_never_share_a_segment_contracts(tmp_path, sub
         ) == 100
     with subtests.test(contract='test_agent_database_uses_existing_schema_without_requiring_indexes'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        with monkeypatch.context() as isolated:
-            configure_runtime(database_namespace=f'{configuration().database_namespace[:32]}_ac')
-            store = AgentDataStore()
-            with connect(store.database) as connection:
-                connection.execute("DROP INDEX executions_session_turn_idx")
-            store.database.close()
+        store = AgentDataStore()
+        with connect(store.database) as connection:
+            connection.execute("DROP INDEX executions_session_turn_idx")
+        store.database.close()
 
-            reopened = AgentDataStore()
-            assert reopened.ensure_agent("resident_missing_optional_index")["agent_id"] == "resident_missing_optional_index"
+        reopened = AgentDataStore()
+        assert reopened.ensure_agent("resident_missing_optional_index")["agent_id"] == "resident_missing_optional_index"
 
 
 def test_postgres_sequence_append_locks_parent_before_allocating_ordinal():

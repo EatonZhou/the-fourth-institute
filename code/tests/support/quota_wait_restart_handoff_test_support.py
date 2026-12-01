@@ -155,7 +155,7 @@ def exercise_deferred_request(resident, execution):
     assert resident_deferred_restart.advance(store.resident_record(RID)) is False
     current = store.resident_record(RID)
     job = resident_execution_work.read(current)
-    assert current['session_restart']['status'] == 'completed'
+    assert current['session_restart']['status'] == 'completed', current['session_restart'].get('error', current['session_restart']['status'])
     assert current['session_restart']['configuration_only']
     assert current['session_restart']['context_result'] == 'pending_first_input'
     assert not operations

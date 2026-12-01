@@ -109,6 +109,8 @@ def _restart_domain(
         "workspace_path": str(load_instance().root / "restart-target-workspace"),
     }
     history = AgentDataStore()
+    monkeypatch.setattr(execution_port, "agent_context_snapshot", history.agent_context_snapshot)
+    monkeypatch.setattr(execution_port, "delivery_context_snapshot", history.delivery_context_snapshot)
     history.append_agent_segments(record['resident_id'], [
         history.put_segment(segment_type='input', content='old request'),
         history.put_segment(segment_type='model', content='old result'),

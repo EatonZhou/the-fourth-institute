@@ -113,8 +113,10 @@ def test_two_requests_pass_history_once_and_keep_system_instructions(monkeypatch
         assert payloads[1]['messages'] == [{'role': 'system', 'content': 'Fixed instructions'}, {'role': 'user', 'content': [{'type': 'text', 'text': 'Remember BLUE'}]}, {'role': 'assistant', 'content': [{'type': 'text', 'text': 'BLUE'}]}, {'role': 'user', 'content': 'second'}]
 
 
-def test_cleared_chat_is_not_resent_as_api_history():
+def test_cleared_chat_is_not_resent_as_api_history(tmp_path, monkeypatch, request):
     """清空 Chat 之前的消息不再作为模型 API 历史发送"""
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     store = AgentDataStore()
     for message in pair('old'):
         store.display_chat_message(RID, message)
@@ -197,8 +199,10 @@ def test_unanswered_inputs_keep_recorded_boundaries_and_attached_info(monkeypatc
         fixed, *history[3:], current]
 
 
-def test_fresh_migration_keeps_chat_but_starts_new_model_api_history():
+def test_fresh_migration_keeps_chat_but_starts_new_model_api_history(tmp_path, monkeypatch, request):
     """重置 Provider 上下文后 Chat 保留，模型 API 历史只从重置之后开始"""
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     store = AgentDataStore()
     for message in pair('old'):
         store.display_chat_message(RID, message)
