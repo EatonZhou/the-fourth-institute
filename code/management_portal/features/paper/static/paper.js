@@ -248,6 +248,8 @@
     // Reading them as "anonymous" loses the selection on every reload.
     await paperIdentityReady;
     readUiState();
+    const resumeId = !location.search && !location.hash && state.selectedId;
+    const savedMode = state.mode;
     const initialRoute=window.PortalPaperNavigation.current.seed();
     const requestedPaperId = requestedPaperIdFromUrl();
     const requestedSemanticSearchId = requestedSemanticSearchIdFromUrl();
@@ -261,7 +263,8 @@
     } else if (requestedPaperId) {
       state.leftFace = "library";
       state.selectedId = requestedPaperId;
-      state.mode = "reader";
+      state.mode = requestedPaperId === resumeId && ["review","exp","figures","notes","refs"].includes(savedMode)
+        ? savedMode : "reader";
       state.ccfSelectedPaper = null;
       state.detail = null;
     } else if (requestedSemanticSearchId) {

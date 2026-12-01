@@ -74,9 +74,67 @@
     function togglePane(which) {
       const name = which === "left" ? "library" : which;
       if (activePane === name) {
-        drawers()[name][0].focus({preventScroll:true});
+        (drawers()[name][0].querySelector("[aria-pressed=true]") || drawers()[name][0]).focus({preventScroll:true});
         setPane("");
       } else setPane(name);
+    }
+
+    function positionAssistant() {
+      const frame = $("paperPageFrame"), button = $("paperChatTrigger");
+      if (!frame) return;
+      const main = $("workspaceMain"), drawer = $("paperChatDrawer");
+      let position, drag, pdf, scheduled;
+      const clamp = (n, max) => Math.max(0, Math.min(n, max));
+      function place() {
+        scheduled = false;
+        const panel = main?.querySelector(".pdfReaderPanel:not(.collapsed)");
+        if (panel !== pdf) {
+          if (pdf) sizes.unobserve(pdf);
+          pdf = panel;
+          if (pdf) sizes.observe(pdf);
+        }
+        const box = frame.getBoundingClientRect(), anchor = pdf?.getBoundingClientRect();
+        const w = frame.clientWidth, h = frame.clientHeight;
+        const xMax = Math.max(0, w - button.offsetWidth), yMax = Math.max(0, h - button.offsetHeight);
+        const x = clamp(position ? position.x * xMax : (anchor ? anchor.left - box.left : $("paperWorkbench").offsetLeft) + 12, xMax);
+        const y = clamp(position ? position.y * yMax : Math.min(h, anchor ? anchor.bottom - box.top : h) - button.offsetHeight - 12, yMax);
+        button.style.left = x + "px";
+        button.style.top = y + "px";
+        drawer.style.left = clamp(x, w - Math.min(424, w)) + "px";
+        const above = y >= h / 2;
+        drawer.style.top = above ? "auto" : (y + button.offsetHeight) + "px";
+        drawer.style.bottom = above ? (h - y) + "px" : "auto";
+        drawer.style.maxHeight = Math.max(1, above ? y : h - y - button.offsetHeight) + "px";
+      }
+      function schedule() {
+        if (!scheduled) { scheduled = true; requestAnimationFrame(place); }
+      }
+      const sizes = new ResizeObserver(schedule);
+      sizes.observe(frame);
+      if (main) {
+        new MutationObserver(schedule).observe(main, {childList:true, subtree:true});
+        main.addEventListener("scroll", schedule, {passive:true});
+      }
+      button.addEventListener("pointerdown", e => {
+        if (!e.isPrimary || e.button !== 0) return;
+        delete button.dataset.dragged;
+        drag = {id:e.pointerId, x:e.clientX, y:e.clientY, left:button.offsetLeft, top:button.offsetTop};
+        button.setPointerCapture(e.pointerId);
+      });
+      button.addEventListener("pointermove", e => {
+        if (drag?.id !== e.pointerId) return;
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!button.dataset.dragged && Math.hypot(dx, dy) < 5) return;
+        button.dataset.dragged = "true";
+        setPane("");
+        position = {
+          x:clamp((drag.left + dx) / Math.max(1, frame.clientWidth - button.offsetWidth), 1),
+          y:clamp((drag.top + dy) / Math.max(1, frame.clientHeight - button.offsetHeight), 1),
+        };
+        place();
+      });
+      button.addEventListener("lostpointercapture", () => { drag = null; });
+      place();
     }
 
     function initPaperWorkbench() {
@@ -87,6 +145,25 @@
         initialEditors: [workspaceEditor], defaultLayout: window.PortalWorkbench.model.stack(["workspace"]),
         onChange: () => { if (state.mode === "reader") window.requestAnimationFrame(() => renderWorkspace()); },
       });
+      const rail = $("paperLibraryTrigger");
+      const scopes = [["library", "book", "全库"], ["recent", "history", "近期阅读"], ["favorites", "folder", "个人档案"]];
+      const navigation = window.PortalWorkbench.createActivityRail({
+        root: rail, activeView: state.paperListScope || "favorites",
+        views: scopes.map(([id, icon, label]) => ({id, icon, label: window.PortalI18n.t(label)})),
+        onViewHover(scope) {
+          if (holdInteraction()) return;
+          document.dispatchEvent(new CustomEvent("portal:paper-scope-preview", {detail:{scope}}));
+          setPane("library");
+        },
+        onViewSelect(scope) {
+          setPane("library");
+          window.PortalPaperNavigation.current.goList(scope).catch(alertError);
+        },
+      });
+      document.addEventListener("portal:paper-scope-restore", event => {
+        navigation.setActiveView(event.detail.scope === "ccf" ? "library" : event.detail.scope);
+      });
+      positionAssistant();
       const panels = drawers();
       function within(name, target) {
         return target instanceof Node && panels[name].some(el => el.contains(target));
@@ -95,10 +172,11 @@
         return chatInteractions.size || document.querySelector("dialog[open], :popover-open, .paperResearchTitleMenu:not([hidden]), .portalDetailOverlay:not([hidden])");
       }
       for (const [name, [trigger, drawer]] of Object.entries(panels)) {
-        trigger.addEventListener("pointerenter", event => {
+        if (name === "chat") trigger.addEventListener("pointerenter", event => {
           if (event.pointerType === "mouse" && !holdInteraction()) setPane(name);
         });
-        trigger.addEventListener("click", event => {
+        if (name === "chat") trigger.addEventListener("click", event => {
+          if (trigger.dataset.dragged) { delete trigger.dataset.dragged; return; }
           if (event.detail && matchMedia("(hover: hover)").matches) setPane(name);
           else togglePane(name);
           if (!event.detail && activePane === name) drawer.querySelector("button:not([disabled]),input,select")?.focus();
@@ -119,7 +197,7 @@
       }, true);
       document.addEventListener("keydown", event => {
         if (event.key !== "Escape" || !activePane || event.defaultPrevented || holdInteraction()) return;
-        panels[activePane][0].focus({preventScroll:true});
+        (panels[activePane][0].querySelector("[aria-pressed=true]") || panels[activePane][0]).focus({preventScroll:true});
         setPane("");
       });
       document.addEventListener("focusin", event => {

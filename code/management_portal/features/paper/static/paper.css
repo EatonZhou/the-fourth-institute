@@ -1023,3 +1023,10 @@ body:has(#paperPageFrame) #portalButtonTooltip { display:none!important; }
 @media (prefers-reduced-motion: reduce) {
   #paperLibraryPane, #paperChatDrawer { animation: none; }
 }
+#paperPageFrame { grid-template-rows: minmax(0,1fr); }
+#paperPageFrame > .paperActivityRail { grid-area: 1 / 1; box-sizing: border-box; }
+#paperWorkbench { grid-area: 1 / 2; }
+#paperLibraryPane { grid-area: 1 / 2; inset: 0 auto 0 0; width: min(360px, 100%); }
+#paperLibraryPane :is([data-scopes], [data-personal-tabs]) { display: none; }
+#paperChatTrigger { position: absolute; z-index: 41; margin: 0; touch-action: none; user-select: none; }
+#paperChatDrawer { width: min(424px, 100%); }

@@ -8,6 +8,20 @@
     history.scrollRestoration='manual';
     const scrolls=new Map();
     const main=()=>document.getElementById('workspaceMain');
+    function storedRoute() {
+      if (!state.principalId) return null;
+      try {
+        const route = JSON.parse(localStorage.getItem("paper.lastRoute." + state.principalId));
+        if (scopes.has(route?.scope) && (["home","list"].includes(route.kind)
+            || (["paper","search","collector"].includes(route.kind) && typeof route.id === "string" && route.id))) return route;
+      } catch {}
+      return null;
+    }
+    function remember(route) {
+      if (state.principalId) {
+        try { localStorage.setItem("paper.lastRoute." + state.principalId, JSON.stringify(route)); } catch {}
+      }
+    }
     function parse(){
       const p=new URL(location.href).searchParams;
       if (!p.size) return {kind:'list',scope:'favorites'};
@@ -15,13 +29,13 @@
       return p.get('paper')?{kind:'paper',scope,id:p.get('paper')}:p.get('semantic')?{kind:'search',scope:'library',id:p.get('semantic')}:p.get('collector')?{kind:'collector',scope:'library',id:p.get('collector')}:{kind:p.get('view')==='list'?'list':'home',scope};}
     function address(route){const u=new URL(location.href);for(const field of ['paper','semantic','collector','scope','view'])u.searchParams.delete(field);if(route.kind==='list' && route.scope==='favorites' && !u.search) return u.pathname+u.hash;u.searchParams.set('scope',route.scope);if(route.kind==='paper')u.searchParams.set('paper',route.id);else if(route.kind==='search')u.searchParams.set('semantic',route.id);else if(route.kind==='collector')u.searchParams.set('collector',route.id);else if(route.kind!=='home'||route.scope!=='library')u.searchParams.set('view',route.kind);return u.pathname+u.search+u.hash;}
     function save(){if(!current)return;const scroll=main()?.scrollTop||0;scrolls.set(key(current),scroll);history.replaceState({...history.state,paperNav:{route:current,scroll,principal:state.principalId}},'',location.href);}
-    function commit(route,push=true,snapshot=true){if(push&&key(route)!==key(current)){if(snapshot)save();history.pushState({...history.state,paperNav:{route,scroll:0,principal:state.principalId}},'',address(route));}else history.replaceState({...history.state,paperNav:{route,scroll:history.state?.paperNav?.scroll||0,principal:state.principalId}},'',address(route));current=route;state.paperNavigationRoute=route;}
+    function commit(route,push=true,snapshot=true){if(push&&key(route)!==key(current)){if(snapshot)save();history.pushState({...history.state,paperNav:{route,scroll:0,principal:state.principalId}},'',address(route));}else history.replaceState({...history.state,paperNav:{route,scroll:history.state?.paperNav?.scroll||0,principal:state.principalId}},'',address(route));current=route;state.paperNavigationRoute=route;remember(route);}
     function prepare(route){state.paperHome=route.kind==='home';state.paperHomeReady=false;state.leftFace=route.kind!=='paper'&&route.scope==='ccf'?'ccf':'library';document.dispatchEvent(new CustomEvent('portal:paper-scope-restore',{detail:{scope:route.scope}}));state.paperListScope=route.scope;}
     async function restore(route,{push=false,scroll=0,startup=false}={}){
       if(!await cancelPdfRendering())return false;
       const request=++sequence;restoring=true;
       try{
-        if(push)commit(route,true);else {current=route;state.paperNavigationRoute=route;}
+        if(push)commit(route,true);else {current=route;state.paperNavigationRoute=route;remember(route);}
         if (!startup) prepare(route);
         state.libraryRequestSeq++;state.detailRequestSeq++;
         state.selectedId='';state.detail=null;state.ccfSelectedPaper=null;
@@ -54,7 +68,7 @@
     function beginPaperOpen(){sequence++;restoring=false;state.libraryRequestSeq++;state.libraryLoading=false;}
     function selectResult(kind,id){if(restoring)return;const route={kind,scope:'library',id};state.paperHome=false;state.paperHomeReady=false;state.paperListScope='library';commit(route);}
     const goList=scope=>restore({kind:'list',scope:scopeOf(scope)},{push:true});
-    function seed(){const route=parse();prepare(route);current=route;state.paperNavigationRoute=route;
+    function seed(){const route=(!location.search && !location.hash && storedRoute()) || parse();remember(route);prepare(route);current=route;state.paperNavigationRoute=route;
       state.mode=route.kind==='paper'?'reader':'library';state.selectedId=route.kind==='paper'?route.id:'';state.detail=null;
       state.activeSemanticSearchId=route.kind==='search'?route.id:'';state.activeCollectorJobId=route.kind==='collector'?route.id:'';
       const knownSource=!!document.referrer&&new URL(document.referrer).origin===location.origin;

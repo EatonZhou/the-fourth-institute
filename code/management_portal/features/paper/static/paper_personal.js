@@ -90,16 +90,16 @@
       show('recent', false);
     }
     window.addEventListener('portal:paper-history-open', () => { if(view !== 'repository') show('repository'); });
-    function show(next, preserve = true) {
+    function show(next, preserve = true, preview = false) {
       if (preserve && (view === 'repository' || loadedViews.has(view))) {
         const content = document.createDocumentFragment();
         if (view !== 'repository') content.append(...rows.childNodes);
         views.set(view, {content, cursor, offset, moreHidden: more.hidden, status: status.textContent, scroll: body?.scrollTop || 0});
       }
       view = next; ++sequence; loading = false;
-      state.paperListScope=view==='repository'?'library':view;
+      if (!preview) state.paperListScope=view==='repository'?'library':view;
       const personal = view !== 'repository';
-      if (!personal && state.filters?.favorite) {
+      if (!preview && !personal && state.filters?.favorite) {
         delete state.filters.favorite;
         const requestedSequence = sequence, requestedAccount = account;
         loadLibrary?.({keepDetail: true, hydrateDetail: false}).catch(error => {
@@ -436,6 +436,10 @@
     }
     window.PortalPaperPersonal.openArchivePicker = openPicker;
     show('recent', false);
+    document.addEventListener('portal:paper-scope-preview', event => {
+      const next = event.detail.scope === 'library' ? 'repository' : event.detail.scope;
+      if (next !== view) show(next, true, true);
+    });
     document.addEventListener('portal:paper-scope-restore',event=>show(['recent','favorites'].includes(event.detail.scope)?event.detail.scope:'repository'));
     window.addEventListener('portal:paper-principal-changed', accountChanged);
     window.addEventListener("portal:paper-favorite-changed", event => {
