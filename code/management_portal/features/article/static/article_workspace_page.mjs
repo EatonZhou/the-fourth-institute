@@ -13,7 +13,7 @@ import "./portal_resource_detail.js";
 import "./portal_file_tree.js";
 import "./portal_preview_contract.js";
 import "./portal_resource_chips.js";
-import "./portal_resource_favorites.js";
+import "./portal_resource_navigation.mjs";
 import "./portal_file_links.js";
 import "./portal_preview_runtime.js";
 import "./portal_pdf_preview.js";

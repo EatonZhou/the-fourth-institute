@@ -230,6 +230,51 @@
     return url.pathname + url.search + url.hash;
   }
 
+  // Preserve an explicit revision, including when another revision is current.
+  function moduleUrl(path) {
+    return new URL(path, location.href).searchParams.has("portal_v") ? path : staticAssetUrl(path);
+  }
+
+  const preparedModules = new Map();
+  function prepareModule(path) {
+    const url = new URL(moduleUrl(path), location.href).href;
+    if (!preparedModules.has(url)) {
+      const read = fetch(url, {credentials: "same-origin"}).then(async response => {
+        if (!response.ok) throw new Error(`Cannot load ${path} (HTTP ${response.status})`);
+        await response.arrayBuffer();
+      }).catch(error => {
+        preparedModules.delete(url);
+        throw error;
+      });
+      preparedModules.set(url, read);
+    }
+    return preparedModules.get(url);
+  }
+
+  async function loadModuleGraph(entry, attempt = operation => operation()) {
+    const manifest = document.getElementById("portalLazyModuleGraphs");
+    const files = manifest && JSON.parse(manifest.textContent)[entry];
+    await global.PortalTranslationLoader?.ensureSources(files || [entry]);
+    if (files) await Promise.all(files.map(path => attempt(() => prepareModule(path), path)));
+    return import(moduleUrl(entry));
+  }
+
+  // Snapshot before replacements so traversal never enters newly created links.
+  function referenceNodes(root, kind, skip) {
+    const excluded = "a,button,input,kbd,option,pre,samp,script,select,style,textarea,var,[contenteditable]:not([contenteditable=false])," + skip;
+    if (kind === "code") {
+      const codes = Array.from(root.querySelectorAll?.("code") || []);
+      if (root.matches?.("code")) codes.unshift(root);
+      return codes.filter(code => !code.closest(excluded));
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) {
+      if (!walker.currentNode.parentElement?.closest(excluded + ",code")) nodes.push(walker.currentNode);
+    }
+    return nodes;
+  }
+
   // Lazily loaded scripts and stylesheets by file path. Every lazy loader of a
   // page goes through loadAsset, so a file gets one tag and one promise.
   const assetLoads = new Map();
@@ -744,6 +789,9 @@
     iconHtml,
     canonicalIconName,
     loadAsset,
+    loadModuleGraph,
+    moduleUrl,
+    referenceNodes,
     mountIcon,
     mountIcons,
     objectOf,

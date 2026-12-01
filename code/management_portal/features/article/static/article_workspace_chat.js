@@ -100,16 +100,6 @@
       automaticReferences.set(context.article_id, item?.id || "");
     }
 
-    function chatAddress(target) {
-      return {kb_id: target.kb_id || "", ...(target.project_id ? {project_id: target.project_id} : {})};
-    }
-
-    function prepareChat(target, purpose, message) {
-      return window.PortalInstructionClient.execute("PrepareKnowledgeChat", {
-        ...chatAddress(target), purpose, ...(message ? {message} : {}),
-      }, {idempotencyKey: window.PortalUIPrimitives.randomUUID()});
-    }
-
     function initChatWorkspace() {
       if (state.chatController) return state.chatController;
       const root = $("articleChatWorkspace");
@@ -120,10 +110,7 @@
         refsScope: "articleWorkspaceChat",
         title: window.PortalI18n.t("Chat Workspace"),
         draftOwner: () => $("portalUsername")?.textContent || "anonymous",
-        resourceProjectContext: true,
-        resolveResident: target => window.PortalInstructionClient.execute("GetKnowledgeChat", chatAddress(target)),
-        resolveBeforeSend: (target, payload) => prepareChat(target, "send", payload.text || payload.plainText),
-        resolveBeforeSettings: target => prepareChat(target, "settings"),
+        ...window.PortalChatWorkspace.resourceDiscussion(),
         initialContext: (target, detail) => ({
           context_text: `${detail.initial_context?.context_text || ""}\nArticle: ${target.kb_id}\n工程目录：${articleRoot(selectedArticle())?.path || selectedArticle()?.canonical_root || ""}`,
         }),

@@ -142,6 +142,18 @@
     return !document.binary && textKinds.has(normalizeKind(document));
   }
 
+  function initialLine(resource) {
+    const candidates = [resource, resource?.request, resource?.document, resource?.payload]
+      .filter(candidate => candidate && typeof candidate === "object");
+    const explicit = candidates
+      .map(candidate => Number(candidate.lineStart ?? candidate.line))
+      .find(value => Number.isInteger(value) && value > 0);
+    if (explicit) return explicit;
+    const locator = candidates.map(candidate => String(candidate.locator || "").trim()).find(Boolean) || "";
+    const parsed = Number(locator.match(/(?:#L|:)(\d+)/i)?.[1] || 0);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
+  }
+
   function normalizeRequest(request = {}) {
     if (!request || typeof request !== "object") throw new TypeError("PreviewRequest must be an object");
     const href = String(request.href || request.path || "").trim();
@@ -186,5 +198,6 @@
     normalizeDocument,
     normalizeKind,
     normalizeRequest,
+    initialLine,
   });
 })();

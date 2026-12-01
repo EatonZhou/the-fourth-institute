@@ -57,21 +57,7 @@
   }
   const RESOURCE_LAZY_PREVIEW_KINDS = new Set(["image", "video", "audio", "pdf", "office", "step", "binary"]);
   const RESOURCE_TEXT_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
-  const EXCLUDED_TAGS = new Set([
-    "A",
-    "BUTTON",
-    "CODE",
-    "INPUT",
-    "KBD",
-    "OPTION",
-    "PRE",
-    "SAMP",
-    "SCRIPT",
-    "SELECT",
-    "STYLE",
-    "TEXTAREA",
-    "VAR",
-  ]);
+  const REFERENCE_SKIP = ".portalResourceChip,[data-message-attachment-path],[data-resource-chip-skip]";
   const REFERENCE_HOVER_CACHE_MS = 60_000;
   const LASTING_REFERENCE_FAILURES = new Set([403, 404, 410]);
   const referenceCache = new Map();
@@ -382,32 +368,9 @@
     return template.content.firstElementChild;
   }
 
-  function resourceChipExcluded(node) {
-    let element = node?.parentElement || null;
-    while (element) {
-      if (
-        EXCLUDED_TAGS.has(element.tagName)
-        || element.classList?.contains("portalResourceChip")
-        || element.hasAttribute?.("data-message-attachment-path")
-        || element.hasAttribute?.("data-resource-chip-skip")
-      ) {
-        return true;
-      }
-      element = element.parentElement;
-    }
-    return false;
-  }
-
   function linkifyStandaloneInlineCode(root) {
-    if (!root || typeof document === "undefined") return root;
-    const codeNodes = [];
-    if (root.matches?.("code")) codeNodes.push(root);
-    root.querySelectorAll?.("code").forEach(node => codeNodes.push(node));
-    codeNodes.forEach(code => {
-      if (
-        code.closest("pre, a, button")
-        || code.closest("[data-resource-chip-skip]")
-      ) return;
+    if (!root || typeof document === "undefined") return;
+    global.PortalUIPrimitives.referenceNodes(root, "code", REFERENCE_SKIP).forEach(code => {
       const address = normalizePortalReference(code.textContent);
       if (!address) return;
       const chip = resourceChipElement(address);
@@ -463,12 +426,7 @@
   function linkifyElement(root) {
     if (!root || typeof document === "undefined") return root;
     linkifyStandaloneInlineCode(root);
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const nodes = [];
-    while (walker.nextNode()) {
-      if (!resourceChipExcluded(walker.currentNode)) nodes.push(walker.currentNode);
-    }
-    nodes.forEach(node => {
+    global.PortalUIPrimitives.referenceNodes(root, "text", REFERENCE_SKIP).forEach(node => {
       const value = String(node.nodeValue || "");
       PORTAL_REFERENCE_RE.lastIndex = 0;
       let match = PORTAL_REFERENCE_RE.exec(value);
@@ -503,6 +461,7 @@
         cursor = start + address.length;
         match = PORTAL_REFERENCE_RE.exec(value);
       } while (match);
+      if (!cursor) return;
       if (cursor < value.length) {
         fragment.appendChild(document.createTextNode(value.slice(cursor)));
       }

@@ -256,8 +256,14 @@
     });
   }
 
-  function defaultWorkbenchStore(id, user) {
+  function defaultWorkbenchStore(id, user, resume = false) {
     if (!user) return createMemoryStore();
+    // Preserve a record from an incompatible panel catalog in its original slot.
+    // Subsequent visits use the current layout once the workbench has written it.
+    const liveKey = userStorageKey("workbench-resume", id, user);
+    if (resume || global.PortalState.storage.readText(liveKey, null) != null) {
+      return createStore({ storageKey: liveKey });
+    }
     return createUserStore({ kind: "workbench", id, user });
   }
 

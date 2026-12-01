@@ -369,6 +369,11 @@ window.PortalCodeEditor ??= (function () {
       restoreViewState: state => { if (state) editor.restoreViewState(state); },
       setReadOnly: value => editor.updateOptions({ readOnly: value === true }),
       layout: () => editor.layout(),
+      revealLine(line) {
+        if (!Number.isInteger(line) || line < 1 || line > model.getLineCount()) return;
+        editor.setPosition({ lineNumber: line, column: 1 });
+        editor.revealLineInCenterIfOutsideViewport(line);
+      },
       revealRange(range) {
         editor.setSelection(range);
         editor.revealRangeInCenterIfOutsideViewport(range);

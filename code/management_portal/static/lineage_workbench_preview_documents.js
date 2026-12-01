@@ -9,7 +9,7 @@ window.PortalLineageWorkbenchPreviewDocuments ??= (() => {
 
   const DEPENDENCIES = Object.freeze([
     "$id", "apiGet", "apiPost", "applyPreviewWordWrap", "currentAgentChatWorkspace", "currentLineageWorkbench",
-    "emptyPreviewSnapshot", "entryMtimeToken", "fileBaseName", "initialPreviewLine", "loadResidentFileDocument",
+    "emptyPreviewSnapshot", "entryMtimeToken", "fileBaseName", "loadResidentFileDocument",
     "paintPreview", "previewPersistenceLocator", "previewState", "previewTitleForPayload", "renderPreviewActions",
     "renderPreviewEditor", "residentFileParts", "residentFilePartsForService", "residentService",
     "selectedResidentId", "setPreviewOpenInput", "setPreviewTitle", "state", "stopPreviewRefresh",
@@ -20,7 +20,7 @@ window.PortalLineageWorkbenchPreviewDocuments ??= (() => {
     if (missing.length) throw new Error(`PortalLineageWorkbenchPreviewDocuments is missing: ${missing.join(", ")}`);
     const {
       $id, apiGet, apiPost, applyPreviewWordWrap, currentAgentChatWorkspace, currentLineageWorkbench,
-      emptyPreviewSnapshot, entryMtimeToken, fileBaseName, initialPreviewLine, loadResidentFileDocument, paintPreview,
+      emptyPreviewSnapshot, entryMtimeToken, fileBaseName, loadResidentFileDocument, paintPreview,
       previewPersistenceLocator, previewState, previewTitleForPayload, renderPreviewActions, renderPreviewEditor,
       residentFileParts, residentFilePartsForService, residentService, selectedResidentId, setPreviewOpenInput,
       setPreviewTitle, state, stopPreviewRefresh,
@@ -47,16 +47,6 @@ window.PortalLineageWorkbenchPreviewDocuments ??= (() => {
     function agentPreviewSessionIsVisible(documentState) {
       if (documentState) return previewState.previewTabsController?.isActive?.(documentState.key) === true;
       return !activeAgentPreviewDocument();
-    }
-
-    function focusInitialPreviewLine(request = {}) {
-      const lineNumber = initialPreviewLine(request);
-      if (!lineNumber) return false;
-      const target = $id("previewBox")?.querySelector(`[data-preview-line="${lineNumber}"]`);
-      if (!target) return false;
-      target.scrollIntoView({ block: "center", inline: "nearest" });
-      target.focus({ preventScroll: true });
-      return true;
     }
 
     function createAgentPreviewSession(documentState = null) {
@@ -320,7 +310,7 @@ window.PortalLineageWorkbenchPreviewDocuments ??= (() => {
 
     return {
       activeAgentPreviewDocument, activePreviewPayload, activePreviewSnapshot, connectPreviewSurface,
-      focusInitialPreviewLine, initPreviewController, openAgentPreviewDocument, previewDownloadUrl, previewIsEditable,
+      initPreviewController, openAgentPreviewDocument, previewDownloadUrl, previewIsEditable,
       resetAgentPreviewToEmpty,
     };
   }

@@ -604,6 +604,11 @@ export default (() => {
     };
     return api;
   }
+  function matchesFacade(target, binding) {
+    return typeof target?.resident_id === "string" && target.resident_id.length > 0
+      && typeof target.lineage_id === "string" && target.lineage_id.length > 0
+      && target.resident_id === binding?.residents?.facade && target.lineage_id === binding?.lineage_id;
+  }
   async function readFacade(id, preview = false) {
     try { return { target: await execute("GetWorkbenchFacade", { workbench_id: id, preview }) }; }
     catch (error) { return { error }; }
@@ -643,8 +648,7 @@ export default (() => {
       const facade = (!options.region && app.manifest?.chat ? readFacade(id) : Promise.resolve(null)).then(result => {
         checkActive();
         const binding = app.bindings?.[app.manifest?.chat?.binding];
-        if (result?.target?.resident_id && result.target.resident_id === binding?.residents?.facade
-            && result.target.lineage_id === binding?.lineage_id) {
+        if (matchesFacade(result?.target, binding)) {
           openingConversation = window.PortalResidentProtocol.acquire(result.target.resident_id, () => {}, { load: false });
           void window.PortalChatWorkspace.loadResidentConversation(result.target).catch(() => {});
         }
@@ -699,8 +703,8 @@ export default (() => {
       try {
         if (facade?.error) throw facade.error;
         const target = facade?.target;
-        const binding = app.bindings[app.manifest.chat.binding];
-        if (!target || target.resident_id !== binding?.residents?.facade || target.lineage_id !== binding?.lineage_id) {
+        const binding = app.bindings?.[app.manifest.chat.binding];
+        if (!matchesFacade(target, binding)) {
           throw fail("conflict", "工作台的门面绑定已变化，请重新打开工作台");
         }
         editors.push({ id: "facade", type: "chat", title: window.PortalI18n.t("开发团队对话"), closable: false, options: { target, submissionContext: submittedTarget => page.context(submittedTarget), onDetail: updateFacade } });
@@ -710,8 +714,8 @@ export default (() => {
       const panelId = `chat-${item.id}`;
       try {
         const target = await execute("GetWorkbenchFacade", { workbench_id: app.workbench_id, preview: !!options.preview, panel: item.id });
-        const binding = app.bindings[item.chat.binding];
-        if (target.resident_id !== binding?.residents?.facade || target.lineage_id !== binding?.lineage_id) throw fail("resident_unbound", "分栏门面绑定已变化，请刷新");
+        const binding = app.bindings?.[item.chat.binding];
+        if (!matchesFacade(target, binding)) throw fail("resident_unbound", "分栏门面绑定已变化，请刷新");
         return { id: panelId, type: "chat", title: `${item.title} · ${window.PortalI18n.t("团队对话")}`, closable: false,
           options: { target, submissionContext: submittedTarget => page.context(submittedTarget, item.id), onDetail: options.region ? options.onFacadeDetail : undefined } };
       } catch (error) {
@@ -992,7 +996,7 @@ export default (() => {
           } finally { record.pendingOperation = null; record.busy = false; }
         }
       } else if (message.method === "open-lineage") {
-        const binding = app.bindings[payload.binding || "main"];
+        const binding = app.bindings?.[payload.binding || "main"];
         if (!binding) throw new Error("Lineage 未绑定");
         window.open(`/lineage?lineage=${encodeURIComponent(binding.lineage_id)}`, "_blank", "noopener");
         reply.result = true;

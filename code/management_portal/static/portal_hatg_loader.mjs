@@ -4,7 +4,6 @@ export default (function () {
   "use strict";
 
 
-  const preparedModules = new Map();
   let assetsPromise = null;
 
   async function retry(operation) {
@@ -32,30 +31,11 @@ export default (function () {
     });
   }
 
-  function prepareModule(path) {
-    if (!preparedModules.has(path)) {
-      const url = window.PortalUIPrimitives.staticAssetUrl(path);
-      const prepared = retry(async () => {
-        const response = await fetch(url, { credentials: "same-origin" });
-        if (!response.ok) throw new Error(`无法加载 ${path}（HTTP ${response.status}）`);
-        await response.arrayBuffer();
-      }).catch(error => {
-        preparedModules.delete(path);
-        throw new Error(`无法加载 ${path}`, { cause: error });
-      });
-      preparedModules.set(path, prepared);
-    }
-    return preparedModules.get(path);
-  }
-
-  async function loadModule(entry) {
-    const declaration = document.getElementById("portalLazyModuleGraphs");
-    const files = declaration ? JSON.parse(declaration.textContent)[entry] : null;
-    await window.PortalTranslationLoader?.ensureSources(files || [entry]);
-    // Resolve network failures before import(). Browsers retain failed module
-    // imports for the life of the document, including failures in descendants.
-    if (files) await Promise.all(files.map(prepareModule));
-    return import(entry);
+  function loadModule(entry) {
+    return window.PortalUIPrimitives.loadModuleGraph(entry, async (operation, path) => {
+      try { await retry(operation); }
+      catch (error) { throw new Error(`无法加载 ${path}`, {cause: error}); }
+    });
   }
 
   function loadAssets() {

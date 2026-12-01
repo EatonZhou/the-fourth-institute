@@ -164,16 +164,8 @@ export default (() => {
     return { directoryId, path: relPath };
   }
 
-  function initialPreviewLine(request = {}) {
-    const explicit = Number(request.lineStart ?? request.line);
-    if (Number.isInteger(explicit) && explicit > 0) return explicit;
-    const match = String(request.locator || "").trim().match(/(?:#L|:)(\d+)/i);
-    const parsed = Number(match?.[1] || 0);
-    return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
-  }
-
   function withInitialPreviewLine(payload, request = {}) {
-    const lineStart = initialPreviewLine(request);
+    const lineStart = window.PortalPreviewContract.initialLine(request);
     return payload && lineStart ? { ...payload, lineStart } : payload;
   }
 
@@ -289,12 +281,12 @@ export default (() => {
 
     const {
       activeAgentPreviewDocument, activePreviewPayload, activePreviewSnapshot, connectPreviewSurface,
-      focusInitialPreviewLine, initPreviewController, openAgentPreviewDocument, previewDownloadUrl, previewIsEditable,
+      initPreviewController, openAgentPreviewDocument, previewDownloadUrl, previewIsEditable,
       resetAgentPreviewToEmpty,
     } = PortalLineageWorkbenchPreviewDocuments.createPreviewDocuments({
       $id, apiGet, apiPost, applyPreviewWordWrap: (...args) => applyPreviewWordWrap(...args),
       currentAgentChatWorkspace, currentLineageWorkbench, emptyPreviewSnapshot, entryMtimeToken, fileBaseName,
-      initialPreviewLine, loadResidentFileDocument: (...args) => loadResidentFileDocument(...args),
+      loadResidentFileDocument: (...args) => loadResidentFileDocument(...args),
       paintPreview: (...args) => paintPreview(...args), previewPersistenceLocator, previewState,
       previewTitleForPayload, renderPreviewActions: (...args) => renderPreviewActions(...args),
       renderPreviewEditor: (...args) => renderPreviewEditor(...args), residentFileParts, residentFilePartsForService,
@@ -314,7 +306,7 @@ export default (() => {
       setPreviewOpenInput, setPreviewTitle, togglePreviewWordWrap,
     } = PortalLineageWorkbenchPreviewRendering.createPreviewRendering({
       $id, activePreviewPayload, activePreviewSnapshot, currentLineageWorkbench,
-      destroyPreviewCodeEditor: (...args) => destroyPreviewCodeEditor(...args), focusInitialPreviewLine,
+      destroyPreviewCodeEditor: (...args) => destroyPreviewCodeEditor(...args),
       previewDownloadUrl, previewIsEditable, previewRefreshKey, previewState, previewTitleForPayload,
     });
     const {

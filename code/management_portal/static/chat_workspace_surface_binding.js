@@ -9,6 +9,34 @@ window.ResidentChatSurface ??= (() => {
   // One discussion host resolves and prepares one resource target at a time.
   // The panel owns the installed Resident protocol and its target revision.
   class ResidentChatSurface {
+    static resourceDiscussion({
+      read = (name, args) => window.PortalInstructionClient.execute(name, args),
+      write = (name, args) => window.PortalInstructionClient.execute(name, args, {
+        idempotencyKey: window.PortalUIPrimitives.randomUUID(),
+      }),
+      includeEmptyMessage = false,
+      readIncompleteReceipt = false,
+    } = {}) {
+      const address = target => ({
+        kb_id: target.kb_id || "",
+        ...(target.project_id ? { project_id: target.project_id } : {}),
+      });
+      const resolveResident = target => read("GetKnowledgeChat", address(target));
+      async function prepare(target, purpose, payload) {
+        const args = { ...address(target), purpose };
+        const message = payload?.text || payload?.plainText;
+        if (message || (payload && includeEmptyMessage)) args.message = message;
+        const receipt = await write("PrepareKnowledgeChat", args);
+        return readIncompleteReceipt && !receipt.chat_workspace ? resolveResident(target) : receipt;
+      }
+      return {
+        resourceProjectContext: true,
+        resolveResident,
+        resolveBeforeSend: (target, payload) => prepare(target, "send", payload),
+        resolveBeforeSettings: target => prepare(target, "settings"),
+      };
+    }
+
     constructor(panel) {
       this.panel = panel;
       this.revision = 0;

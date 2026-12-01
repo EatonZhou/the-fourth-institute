@@ -38,37 +38,39 @@ export default (() => {
       const box = $id("previewBox");
       box.className = "previewBox editing";
       box.innerHTML = window.PortalI18n.markup('<div class="previewMonacoEditor" id="previewMonacoEditor"></div>');
+      const editorRoot = box.firstElementChild;
+      const isCurrent = () => generation === previewCodeEditorGeneration
+        && previewState.previewController === session && editorRoot.isConnected
+        && activePreviewPayload() === payload && session?.snapshot?.().editing;
       applyPreviewWordWrap();
       renderPreviewActions();
       try {
         const editor = await PortalCodeEditor.mount({
-          root: "#previewMonacoEditor",
+          root: editorRoot,
           statusBar: true,
           path: payload.path || payload.rel_path || "",
           value: current?.draft ?? activePreviewSnapshot().draft,
           wordWrap: previewState.previewEditorTools?.wordWrap?.() !== false,
           onSelectionChange: () => previewState.previewSelectionController?.show?.(),
           onChange: value => {
-            if (previewState.previewController !== session) return;
+            if (!isCurrent()) return;
             session?.updateDraft?.(value);
           },
           onSave: () => {
-            if (previewState.previewController === session) savePreviewEdit();
+            if (isCurrent()) savePreviewEdit();
           },
         });
-        if (
-          generation !== previewCodeEditorGeneration
-          || previewState.previewController !== session
-          || !session?.snapshot?.().editing
-        ) {
+        if (!isCurrent()) {
           editor.destroy();
           return;
         }
         previewState.previewCodeEditor = editor;
+        const line = window.PortalPreviewContract.initialLine(payload);
+        if (line) editor.revealLine(line);
         editor.focus();
         renderPreviewActions();
       } catch (error) {
-        if (generation !== previewCodeEditorGeneration) return;
+        if (!isCurrent()) return;
         box.className = "previewBox";
         box.textContent = window.PortalI18n.text`编辑器加载失败：${error.message || error}`;
         window.PortalUI.toast(window.PortalI18n.t("编辑器加载失败，请重试。"), "error");

@@ -59,6 +59,10 @@ window.PortalWorkbenchLayoutModel ??= (function (global) {
     }
 
     function protectStore() {
+      if (!options.store && shellState.storageUser) {
+        shellState.storage = defaultWorkbenchStore(id, shellState.storageUser, true);
+        return;
+      }
       const store = shellState.storage;
       shellState.storage = Object.freeze({
         ...store,
@@ -67,20 +71,20 @@ window.PortalWorkbenchLayoutModel ??= (function (global) {
       });
     }
 
-    const restoredLayout = hasStateShape(stored);
-    if (restoredLayout) {
+    const readable = hasStateShape(stored);
+    if (readable) {
       shellState.layoutLocked = stored.layoutLocked === true;
     } else if (hasStoredBytes(stored)) {
       protectStore();
     }
-    const initial = restoredLayout ? stored : {};
+    const initial = readable ? stored : {};
 
     const rawPanels = Array.isArray(options.initialEditors) ? options.initialEditors.slice() : [];
     const singletonTypes = new Set(rawPanels
       .filter(panel => panel?.singleton === true || panelPackages.get(String(panel?.type || ""))?.instances === "single")
       .map(panel => String(panel.type || ""))
       .filter(Boolean));
-    if (restoredLayout && Array.isArray(initial.openEditors)) {
+    if (readable && Array.isArray(initial.openEditors)) {
       initial.openEditors.forEach(spec => {
         if (singletonTypes.has(String(spec?.type || ""))) return;
         const restored = options.restorePanel?.(clone(spec));
@@ -117,7 +121,18 @@ window.PortalWorkbenchLayoutModel ??= (function (global) {
     // An unavailable Panel is not permission to overwrite its saved state.
     // The current reader renders known Panels; explicit maintenance owns any
     // conversion of the stored record, outside normal page loading.
-    if (restoredLayout && hasUnknownPanels(initial)) protectStore();
+    function canRestoreGeometry(state) {
+      if (!hasUnknownPanels(state)) return true;
+      protectStore();
+      // A removed panel plus newly introduced tools would otherwise be normalized
+      // into one extra column per tool. Use the host preset for this first visit.
+      const placed = new Set(collectPanelIds(state.layout));
+      const hidden = new Set(state.hidden || []);
+      const removed = [...placed].some(panelId => !panelIds.has(panelId));
+      const missing = [...panelIds].some(panelId => !placed.has(panelId) && !hidden.has(panelId));
+      return !(removed && missing);
+    }
+    const restoredLayout = readable && canRestoreGeometry(initial);
     const requiredIds = new Set([...descriptors.values()].filter(item => item.required).map(item => item.id));
     const factoryPresets = new Map((options.presets || []).map(preset => [String(preset.id), {
       id: String(preset.id),
@@ -137,10 +152,10 @@ window.PortalWorkbenchLayoutModel ??= (function (global) {
       }
       return known;
     }
-    const savedWorkspaces = restoredLayout && initial.savedWorkspaces
+    const savedWorkspaces = readable && initial.savedWorkspaces
       ? { ...initial.savedWorkspaces }
       : {};
-    const placements = restoredLayout && initial.placements
+    const placements = readable && initial.placements
       ? { ...initial.placements }
       : {};
     function hiddenPanelsForLayout(hiddenIds, knownPanelIds) {
@@ -181,7 +196,7 @@ window.PortalWorkbenchLayoutModel ??= (function (global) {
       || "",
     );
     const lastOpenTargetByType = new Map();
-    shellState.activeWorkspaceName = String(initial.activeWorkspaceName || defaultPreset?.name || options.label || "工作区");
+    shellState.activeWorkspaceName = String((restoredLayout && initial.activeWorkspaceName) || defaultPreset?.name || options.label || "工作区");
 
     function restoreIdentityLayout() {
       const user = global.PortalIdentity?.username?.() || "";
@@ -189,28 +204,27 @@ window.PortalWorkbenchLayoutModel ??= (function (global) {
       const previousUser = shellState.storageUser;
       shellState.storageUser = user;
       shellState.storage = defaultWorkbenchStore(id, user);
-      const raw = shellState.storage.read();
+      const raw = readStoredState();
       const present = hasStoredBytes(raw);
       const unreadable = present && !hasStateShape(raw);
       if (unreadable) protectStore();
-      const saved = unreadable ? raw : readStoredState();
       if (!present && !previousUser) {
         persist();
         return;
       }
-      const validLayout = hasStateShape(saved);
-      const state = validLayout ? {...saved, schemaVersion: SCHEMA_VERSION} : {};
-      if (validLayout && hasUnknownPanels(state)) protectStore();
+      const readable = hasStateShape(raw);
+      const state = readable ? { ...raw, schemaVersion: SCHEMA_VERSION } : {};
+      const validLayout = readable && canRestoreGeometry(state);
       shellState.layoutLocked = state.layoutLocked === true;
       for (const record of [placements, savedWorkspaces]) {
         Object.keys(record).forEach(key => delete record[key]);
       }
       Object.assign(placements, state.placements || {});
       Object.assign(savedWorkspaces, state.savedWorkspaces || {});
-      shellState.hidden = hiddenPanelsForLayout(state.hidden || (validLayout ? [] : defaultPreset?.hidden || []), storedPanelIds(state));
-      shellState.collapsed = new Set(state.collapsed || []);
-      shellState.model = normalizeNode(state.layout || defaultPreset?.layout || defaultLayout, visiblePanelIds());
-      shellState.activeWorkspaceName = state.activeWorkspaceName || defaultPreset?.name || options.label || "工作区";
+      shellState.hidden = hiddenPanelsForLayout(validLayout ? state.hidden || [] : defaultPreset?.hidden || [], validLayout ? storedPanelIds(state) : []);
+      shellState.collapsed = new Set(validLayout ? state.collapsed || [] : []);
+      shellState.model = normalizeNode(validLayout ? state.layout : defaultPreset?.layout || defaultLayout, visiblePanelIds());
+      shellState.activeWorkspaceName = (validLayout && state.activeWorkspaceName) || defaultPreset?.name || options.label || "工作区";
       shellState.activeOpenTargetPanelId = state.activeOpenTargetPanelId || "";
       descriptors.forEach(descriptor => restorePanelState(descriptor, state));
       normalizeCurrent();

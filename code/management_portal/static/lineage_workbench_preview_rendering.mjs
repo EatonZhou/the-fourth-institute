@@ -9,7 +9,7 @@ export default (() => {
 
   const DEPENDENCIES = Object.freeze([
     "$id", "activePreviewPayload", "activePreviewSnapshot", "currentLineageWorkbench", "destroyPreviewCodeEditor",
-    "focusInitialPreviewLine", "previewDownloadUrl", "previewIsEditable", "previewRefreshKey", "previewState",
+    "previewDownloadUrl", "previewIsEditable", "previewRefreshKey", "previewState",
     "previewTitleForPayload",
   ]);
 
@@ -18,7 +18,7 @@ export default (() => {
     if (missing.length) throw new Error(`PortalLineageWorkbenchPreviewRendering is missing: ${missing.join(", ")}`);
     const {
       $id, activePreviewPayload, activePreviewSnapshot, currentLineageWorkbench, destroyPreviewCodeEditor,
-      focusInitialPreviewLine, previewDownloadUrl, previewIsEditable, previewRefreshKey, previewState,
+      previewDownloadUrl, previewIsEditable, previewRefreshKey, previewState,
       previewTitleForPayload,
     } = dependencies;
 
@@ -154,12 +154,14 @@ export default (() => {
       destroyPreviewCodeEditor();
       setPreviewSourceNotice(payload);
       const box = $id("previewBox");
+      const session = previewState.previewController;
+      const isCurrent = () => box?.isConnected && session === previewState.previewController && activePreviewPayload() === payload;
       const preserveScroll = options.preserveScroll === true;
       const previousScrollTop = box ? box.scrollTop : 0;
       const restorePreviewScroll = () => {
         if (!preserveScroll || !box) return;
         window.requestAnimationFrame(() => {
-          box.scrollTop = previousScrollTop;
+          if (isCurrent()) box.scrollTop = previousScrollTop;
         });
       };
       previewState.previewSelectionController?.hide?.();
@@ -168,14 +170,15 @@ export default (() => {
       setPreviewOpenInput(payload.path || "");
       const renderPromise = currentLineageWorkbench()?.getPanel("preview")?.setDocument(payload, {
         recordHistory: options.request?.recordHistory !== false,
+        isCurrent, preserveScroll, focusLine: true,
       });
       previewState.previewTabsController?.render?.();
       applyPreviewWordWrap();
       renderPreviewActions();
       Promise.resolve(renderPromise)
-        .then(() => {
+        .then(rendered => {
+          if (!rendered || !isCurrent()) return;
           restorePreviewScroll();
-          if (!preserveScroll) focusInitialPreviewLine(payload);
           options.afterRender?.();
         })
         .catch(error => window.PortalUI.toast(window.PortalUI.errorMessage(window.PortalI18n.t("预览"), error), "error"));

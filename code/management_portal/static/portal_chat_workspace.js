@@ -3034,6 +3034,13 @@
           return null;
         }
         if (!await this.prepareSurfaceResident(this.options.resolveBeforeSettings)) return null;
+      } else if (this.options.resourceProjectContext && this.surfaceBinding.target && !this.protocol) {
+        // The settings write can succeed while the first Resident read fails.
+        // Retry that read for the confirmed binding on the next explicit open.
+        const surface = this.surfaceBinding.target;
+        const target = this.target();
+        await this.setResident(target);
+        if (this.surfaceBinding.target !== surface || this.target().resident_id !== target.resident_id || !this.protocol) return null;
       }
       const residentId = this.target().resident_id;
       return window.PortalNav.openResidentMenu({
@@ -3306,6 +3313,7 @@
   }
 
   window.PortalChatWorkspace = {
+    resourceDiscussion: ResidentChatSurface.resourceDiscussion,
     workspaceTitleText,
     residentHandoffParts,
     messageRole,
