@@ -98,7 +98,7 @@ def test_recovery_resends_unrecorded_input_with_attachments_and_persists_choice(
 
 @pytest.mark.parametrize("recorded", [True, False])
 @pytest.mark.parametrize("result", ["committed", "uncommitted", "reclaimed", "unreadable", "second_overflow",
-                                    "late_terminal", "reclaimed_preparation"])
+                                    "late_terminal", "reclaimed_preparation", "direct_overflow", "typed_overflow"])
 def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded, result):
     """远端压缩溢出只在原线程提交了新历史后按投递凭证续办"""
     from management_portal.execution.providers.codex_app_server_protocol import CodexRemoteCompactOverflow, CodexTurnContinuationRequired, terminal_turn_error
@@ -108,6 +108,12 @@ def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded,
     reason = ("Error running remote compact task: Codex ran out of room in the model's context window. "
               "Start a new thread or clear earlier history before retrying.")
     turn = {"id": "original", "status": "failed", "error": {"message": reason}}
+    if result == "direct_overflow":
+        reason = reason.removeprefix("Error running remote compact task: ")
+        turn["error"]["message"] = reason
+    elif result == "typed_overflow":
+        reason = "Context limit reached"
+        turn["error"] = {"message": reason, "codexErrorInfo": "contextWindowExceeded"}
     failure = terminal_turn_error(thread, turn)
     assert isinstance(failure, CodexRemoteCompactOverflow)
     assert str(failure) == "Codex turn failed: " + reason
@@ -164,7 +170,7 @@ def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded,
         checkpoint = saved[-1]
         assert checkpoint["turn_id"] == "original"
         terminal = _event("task_complete")
-        terminal["payload"]["error"] = {"message": reason, "codex_error_info": "context_window_exceeded"}
+        terminal["payload"]["error"] = {"message": "Context limit reached", "codex_error_info": "context_window_exceeded"}
         _write(path, [compact, *rows, terminal])
         client.run_turn.side_effect = None
     invocation = replace(invocation, recovery_checkpoint={"turn_id": "original", "provider_recovery_state": checkpoint})
