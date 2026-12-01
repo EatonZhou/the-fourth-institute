@@ -55,27 +55,32 @@ def test_unregistration_retention_uses_the_owning_transaction(workspace, monkeyp
 
 
 def test_first_retention_use_initializes_in_the_enlisted_schema(workspace, monkeypatch):
-    from contextlib import contextmanager
     from management_common.directory.retention import RetentionStore
     from management_common.postgres.database import PostgresDatabase
 
     retention = RetentionStore()
+    artifact = workspace.root / 'retained'
+    artifact.mkdir()
+    retention.declare(artifact, category='object_data', owner_id=WID)
 
-    @contextmanager
-    def no_borrow(database):
-        raise AssertionError('first enlisted use borrowed another connection')
-        yield  # pragma: no cover
+    def no_borrow(*args, **kwargs):
+        pytest.fail('enlisted retention opened another connection or attempted installation')
 
-    with workspace.store.database.transaction() as connection:
-        connection.execute(f'DROP TABLE {retention.table}')
-        assert connection.execute('SELECT current_schema()').fetchone()[0] != retention.database.schema
-        with monkeypatch.context() as patch:
-            patch.setattr(PostgresDatabase, 'read', no_borrow)
-            patch.setattr(PostgresDatabase, 'write', no_borrow)
-            first = RetentionStore(connection=connection)
-            assert first.release_owner(WID, connection=connection) == 0
-        assert connection.execute('SELECT to_regclass(%s)', (retention.table,)).fetchone()[0]
-        assert connection.execute("SELECT to_regclass(current_schema() || '.artifacts')").fetchone()[0] is None
+    with pytest.raises(RuntimeError, match='rollback fixture'):
+        with workspace.store.database.transaction() as connection:
+            assert connection.execute('SELECT current_schema()').fetchone()[0] != retention.database.schema
+            with monkeypatch.context() as patch:
+                patch.setattr(PostgresDatabase, '_connection', no_borrow)
+                patch.setattr(PostgresDatabase, 'install_schema', no_borrow)
+                assert RetentionStore().release_owner(WID, connection=connection) == 1
+            assert connection.execute(f'SELECT count(*) FROM {retention.table} WHERE owner_id=%s', (WID,)).fetchone()[0] == 0
+            assert connection.execute(f'SELECT count(*) FROM {retention.queue.table} WHERE owner_id=%s', (WID,)).fetchone()[0] == 1
+            raise RuntimeError('rollback fixture')
+
+    with retention.database.read() as connection:
+        assert connection.execute(f'SELECT count(*) FROM {retention.table} WHERE owner_id=%s', (WID,)).fetchone()[0] == 1
+    assert not retention.queue.status(owner_id=WID)
+    assert artifact.is_dir()
 
 
 def test_nested_unregistration_returns_workspace_and_enlists_permissions(workspace, monkeypatch):
