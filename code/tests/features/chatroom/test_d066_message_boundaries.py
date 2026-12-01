@@ -190,5 +190,5 @@ def test_reply_hint_advertises_explicit_relay_reply(monkeypatch):
     monkeypatch.setattr(outward_messages, "speaking_for", lambda _: "")
     monkeypatch.setattr(outward_messages, "reply_target", lambda *_: (facade, MESSAGE))
     hint = outward_messages.reply_hint(RESIDENT, "alice", MESSAGE)
-    assert "本轮用 DeliverMessage" in hint
-    assert f"RelayMessage，传 resident_id={facade}、reply_to_message_id={MESSAGE}" in hint
+    assert f"本轮用 DeliverMessage 发给 {facade}" in hint
+    assert f"ReplyToFacadeMessage，传 resident_id={facade}、reply_to_message_id={MESSAGE}" in hint
