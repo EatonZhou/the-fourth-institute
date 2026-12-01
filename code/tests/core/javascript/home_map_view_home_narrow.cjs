@@ -3,7 +3,7 @@
 const homeAction=require('./home_dialogue_controls.cjs');
 const {writeFileSync} = require('node:fs');
 const path = require('node:path'), assert = require('node:assert/strict');
-module.exports = async ({page,out,lineage,teamTitle,checks,calls}) => {
+module.exports = async ({page,out,lineage,teamTitle,checks,calls,setSourceDenied}) => {
   const evidence={snapshots:[],pointerEvents:[]};
   const save=()=>writeFileSync(path.join(out,'home-hit.json'),JSON.stringify(evidence,null,2));
   if(process.env.HOME_MAP_HOST_HEIGHT_AUTO==='1') {
@@ -85,5 +85,32 @@ module.exports = async ({page,out,lineage,teamTitle,checks,calls}) => {
     for(const e of evidence.pointerEvents){assert.equal(e.measurement.pointInViewport,true);assert.equal(e.measurement.documentHitOwned,true);}
     assert.ok(!calls.some(c=>['DeliverMessage','UpdateSharedState','ApplyResearchMapChanges'].includes(c.name)));
     checks.push('actual Home expanded host at 390x844 / 20px: normal mouse and touch reach native edit action with document hit ownership; no business writes');
+    const pane = label => page.locator('.homeDialogueTabs').getByRole('button',{name:label,exact:true});
+    const visit = async label => {await pane(label).focus();await page.keyboard.press('Enter');};
+    const selectedId = await surface.locator('.graphNode.is-selected').getAttribute('data-id');
+    const source = detail.locator('li a');
+    const href = await source.getAttribute('href');
+    const before = calls.length;
+    await visit('对话');await surface.waitFor({state:'hidden'});
+    await visit('展示');await source.waitFor();
+    assert.equal(await surface.locator('.graphNode.is-selected').getAttribute('data-id'),selectedId);
+    assert.equal(await source.getAttribute('href'),href);
+    assert.ok(calls.slice(before).some(c=>c.name==='ResolveResource'));
+    // Reopening an unpinned team tab also constructs a fresh native surface.
+    await homeAction(page,'关闭当前展示');await surface.waitFor({state:'detached'});
+    await page.evaluate(id=>PortalPreview.request(PortalDisplayProtocol.previewRequest({view:'frontier',target:{kind:'lineage',id}})),lineage);
+    await seed.waitFor();
+    assert.equal(await surface.locator('.graphNode.is-selected').count(),1);
+    assert.equal(await source.getAttribute('href'),href);
+    setSourceDenied(true);
+    await visit('对话');await surface.waitFor({state:'hidden'});
+    await visit('展示');await surface.waitFor();
+    assert.equal(await surface.locator('.graphNode.is-selected').count(),0);
+    assert.equal(await surface.locator('#detail li a').count(),0);
+    setSourceDenied(false);
+    await visit('对话');await surface.waitFor({state:'hidden'});
+    await visit('展示');await seed.click();await source.waitFor();
+    assert.equal(await source.getAttribute('href'),href);
+    checks.push('390px keyboard conversation/display round trip restores selected node and source after fresh resolve; revocation removes the detail and reinstatement allows selection');
   }catch(error){evidence.failure=error.message;evidence.pointerEvents=await page.evaluate(()=>window.hitEvents);save();await page.screenshot({path:path.join(out,'viewport-failed-action.png')});throw error;}
 };

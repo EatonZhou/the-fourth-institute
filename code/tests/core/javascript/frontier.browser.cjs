@@ -39,7 +39,7 @@ const server=http.createServer(async(req,res)=>{
     res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({status:'committed',result}));
   }
   if(name.startsWith('/api/')){res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify(name==='/api/me'?{username:'fixture',principal:{kind:'user',id:'fixture'}}:{}));}
-  try{const file=name==='/frontier'?path.resolve(__dirname, "../../../management_portal/web/templates/frontier.html"):path.join(root,name);res.writeHead(200,{'Content-Type':name.endsWith('.css')?'text/css':name.endsWith('.js')?'text/javascript':'text/html'});res.end(readFileSync(file));}catch{res.writeHead(404);res.end();}
+  try{const file=name==='/frontier'?path.resolve(__dirname, "../../../management_portal/web/templates/frontier.html"):path.join(root,name);res.writeHead(200,{'Content-Type':name.endsWith('.css')?'text/css':/\.m?js$/.test(name)?'text/javascript':'text/html'});res.end(readFileSync(file));}catch{res.writeHead(404);res.end();}
 });
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

@@ -192,7 +192,7 @@ async function checkNarrow(page, checks) {
       console.log(JSON.stringify({checks,errors}));return;
     }
     if (homeNarrow) {
-      await require('./home_map_view_home_narrow.cjs')({page,out,lineage,teamTitle,checks,calls});
+      await require('./home_map_view_home_narrow.cjs')({page,out,lineage,teamTitle,checks,calls,setSourceDenied:value=>{sourceDenied=value;}});
       assert.deepEqual(errors,[]);
       writeFileSync(path.join(out,'report.json'),JSON.stringify({checks,errors,calls},null,2));
       console.log(JSON.stringify({checks,errors}));return;
