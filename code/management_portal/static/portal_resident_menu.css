@@ -490,7 +490,7 @@
 #transferNodeBtn:hover { background:color-mix(in srgb, var(--accent) 9%, var(--panel)); color:var(--accent); }
 .residentMenuToggle::before { content:""; flex:none; width:24px; height:14px; border-radius:7px; background:radial-gradient(circle at 7px 7px, var(--panel,#fff) 0 5px, transparent 5.5px), var(--muted); }
 .residentMenuToggle[aria-checked="true"]::before { background:radial-gradient(circle at 17px 7px, var(--panel,#fff) 0 5px, transparent 5.5px), var(--success,#2a9a6a); }
-.residentMenuToggle:disabled { cursor:wait; }
+.residentMenuToggle:disabled { cursor:default; }
 #nodeMenuRenameFields:not([hidden]) { display:flex; gap:8px; align-items:end; flex-wrap:wrap; }
 #nodeMenuRenameFields label { flex:1; }
 
@@ -721,8 +721,8 @@
   grid-column: 1 / -1; min-width: 0; padding: 4px 0;
 }
 
-.residentQuotaPercent { display: flex; align-items: center; gap: .4rem; margin-block: .5rem; }
-.residentQuotaPercent input { width: 5em; }
+#nodeMenuRuntime .residentQuotaPercent { display: flex; flex-wrap: nowrap; align-items: center; gap: .4rem; margin-block: .5rem; }
+.residentQuotaPercent input { flex: 0 0 5em; width: 5em; }
 .residentQuotaOrder { padding-inline-start: 2em; }
 .residentQuotaOrder li { padding-block: .25rem; overflow-wrap: anywhere; }
 .residentQuotaOrder li[draggable="true"] { cursor: grab; }

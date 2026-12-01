@@ -1,17 +1,19 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
-test("permission releases the intake control before identity, and commitment releases it before refresh", async () => {
+test("intake responds before projection, rolls back rejection, and respects a known denial", async () => {
   const { default: resident } = await import("../../../management_portal/static/portal_resident_menu_resident.mjs");
   const { default: identity } = await import("../../../management_portal/static/portal_resident_menu_identity.mjs");
   const elements = new Map();
   const $id = id => {
-    if (!elements.has(id)) elements.set(id, { dataset: {}, setAttribute() {} });
+    if (!elements.has(id)) elements.set(id, { dataset: {}, setAttribute(key, value) { this[key] = value; } });
     return elements.get(id);
   };
   const context = { residentId: "resident_test", node: { intake_state: "closed" } };
   const menuState = { nodeMenuContext: context };
-  let resolveIdentity, resolveRefresh;
+  let resolveIdentity, resolveRefresh, resolveProjection, resolveCommit;
+  const projection = new Promise(resolve => { resolveProjection = resolve; });
+  const commit = new Promise(resolve => { resolveCommit = resolve; });
   const refreshed = new Promise(resolve => { resolveRefresh = resolve; });
   const getIdentity = new Promise(resolve => { resolveIdentity = resolve; });
   const requests = [];
@@ -19,9 +21,10 @@ test("permission releases the intake control before identity, and commitment rel
   global.window = {
     PortalI18n: { t: value => value },
     PortalResidentService: {
-      projection: async () => ({ allows: { SetIntakeOpen: true } }),
+      projection: () => projection,
       setIntake: async request => {
         requests.push(request);
+        await commit;
         return failed ? { failed: [{ resident_id: context.residentId, error: "denied" }] }
           : { changed_resident_ids: [context.residentId], unchanged_resident_ids: [], failed: [] };
       },
@@ -40,11 +43,17 @@ test("permission releases the intake control before identity, and commitment rel
     renderNodeSettingsIntake: part.renderNodeSettingsIntake,
   });
   part.renderNodeSettingsIntake(context.node);
-  assert.equal($id("nodeSettingsIntakeToggle").disabled, true);
+  const button = $id("nodeSettingsIntakeToggle");
+  assert.equal(button.disabled, false);
   const reading = loadNodeMenuIdentity(context);
-  await new Promise(setImmediate);
-  assert.equal($id("nodeSettingsIntakeToggle").disabled, false);
+  const saving = part.updateIntake(context.node);
+  assert.equal(button["aria-checked"], "true");
+  assert.equal(button["aria-busy"], "true");
+  assert.equal(context.node.intake_state, "closed");
   await part.updateIntake(context.node);
+  resolveCommit();
+  await saving;
+  resolveProjection({ allows: { SetIntakeOpen: true } });
   assert.deepEqual(requests, [{ resident_id: context.residentId, open: true }]);
   assert.equal($id("nodeSettingsIntakeState").textContent, "OPEN");
   assert.equal($id("nodeSettingsIntakeToggle").disabled, false);
@@ -57,5 +66,10 @@ test("permission releases the intake control before identity, and commitment rel
   assert.equal($id("nodeMenuStatus").textContent, "denied");
   assert.equal($id("nodeSettingsIntakeState").textContent, "OPEN");
   assert.equal($id("nodeSettingsIntakeToggle").disabled, false);
+  context.canSetIntake = false;
+  part.renderNodeSettingsIntake(context.node);
+  assert.equal(button.disabled, true);
+  await part.updateIntake(context.node);
+  assert.equal(requests.length, 2);
   resolveRefresh();
 });

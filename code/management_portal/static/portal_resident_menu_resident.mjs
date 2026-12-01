@@ -31,7 +31,7 @@ export default (() => {
       const available = !!nodeResidentId(node);
       panel.hidden = !available;
       if (!available) return;
-      const intakeState = nodeIntakeState(node);
+      const intakeState = menuState.nodeMenuContext?.pendingIntake ?? nodeIntakeState(node);
       const busy = !!menuState.nodeMenuContext?.intakeBusy;
       panel.dataset.state = intakeState;
       $id("nodeSettingsIntakeState").textContent = busy ? window.PortalI18n.t("切换中…") : intakeState.toUpperCase();
@@ -39,8 +39,9 @@ export default (() => {
         ? window.PortalI18n.t("当前工作不会中断；新消息只进入 queue，切回 OPEN 后恢复执行。")
         : window.PortalI18n.t("空闲时会立即执行新消息；设为 CLOSED 后，新消息只进入 queue。");
       const button = $id("nodeSettingsIntakeToggle");
-      button.disabled = busy || menuState.nodeMenuContext?.canSetIntake !== true;
+      button.disabled = busy || menuState.nodeMenuContext?.canSetIntake === false;
       button.setAttribute("role", "switch");
+      button.setAttribute("aria-busy", String(busy));
       button.setAttribute("aria-checked", String(intakeState === "open"));
       button.title = $id("nodeSettingsIntakeHint").textContent;
 
@@ -224,8 +225,9 @@ export default (() => {
 
     async function updateIntake(node) {
       const context = menuState.nodeMenuContext;
-      if (!context?.canSetIntake || context.intakeBusy) return;
+      if (!context || context.canSetIntake === false || context.intakeBusy) return;
       const open = nodeIntakeState(node) === "closed";
+      context.pendingIntake = open ? "open" : "closed";
       context.intakeBusy = true;
       context.intakeRevision = (context.intakeRevision || 0) + 1;
       nodeMenuNotice("");
@@ -245,7 +247,13 @@ export default (() => {
         if (menuState.nodeMenuContext === context) nodeMenuNotice(error.message);
         return;
       }
-      finally { if (menuState.nodeMenuContext === context) { context.intakeBusy = false; renderNodeSettingsIntake(context.node); } }
+      finally {
+        if (menuState.nodeMenuContext === context) {
+          delete context.pendingIntake;
+          context.intakeBusy = false;
+          renderNodeSettingsIntake(context.node);
+        }
+      }
       void changed({type: "intake", residentId: context.residentId, lineageId: context.lineageId, result})
         .catch(error => { if (menuState.nodeMenuContext === context) nodeMenuNotice(error.message); });
     }
