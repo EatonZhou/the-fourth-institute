@@ -7,8 +7,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 
-from management_common.skill_paths import CORE_SKILLS_ROOT
-PORTAL_SYSTEM_SKILL = "tfi-agent-rule"
+from management_common.skill_paths import CORE_SKILLS_ROOT, SYSTEM_SKILL as PORTAL_SYSTEM_SKILL
+
 PORTAL_ROLE_FILES = {
     "development": "portal-development.md",
     "resident": "portal-resident.md",

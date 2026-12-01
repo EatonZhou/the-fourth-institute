@@ -23,9 +23,15 @@ def daily_news_editions() -> dict:
     """Editions named in the site settings: ``deployment.daily_news.editions`` maps an edition ID to its title and Lineage."""
     from management_common.site.config import read_site_config
 
-    editions = read_site_config().get("deployment", {}).get("daily_news", {}).get("editions", {})
-    return {str(key): value for key, value in editions.items()
-            if isinstance(value, dict) and value.get("title") and value.get("lineage_id")}
+    deployment = read_site_config().get("deployment")
+    news = deployment.get("daily_news") if isinstance(deployment, dict) else None
+    editions = news.get("editions") if isinstance(news, dict) else None
+    if not isinstance(editions, dict):
+        return {}
+    return {key: value for key, value in editions.items()
+            if key and isinstance(value, dict)
+            and all(isinstance(value.get(field), str) and value[field].strip()
+                    for field in ("title", "lineage_id"))}
 
 
 def _daily_news_root(lineage_id: str) -> Path:
@@ -37,8 +43,9 @@ def _daily_news_root(lineage_id: str) -> Path:
     return lineage_folder_for_project(lineage_id, lineage["project_id"]) / "memory" / "reports"
 
 
-def _daily_news_payload(edition: str = "") -> dict:
-    editions = daily_news_editions()
+def _daily_news_payload(edition: str = "", *, editions: dict | None = None) -> dict:
+    if editions is None:
+        editions = daily_news_editions()
     edition = edition or next(iter(editions), "")
     requested_date = datetime.now().astimezone().date().isoformat()
     base = {
@@ -256,7 +263,7 @@ def _route_daily_news(request, parsed, _actor: str):
             "error": f"unknown Daily News edition: {edition}",
             "editions": [{"id": key, "title": value["title"]} for key, value in editions.items()],
         })
-    return http_responses._serve_json(request, 200, _daily_news_payload(edition))
+    return http_responses._serve_json(request, 200, _daily_news_payload(edition, editions=editions))
 
 
 def routes() -> tuple[RouteDefinition, ...]:

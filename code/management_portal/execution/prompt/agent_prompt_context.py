@@ -53,14 +53,14 @@ def _resolve_skill_resource_path(skill_id: str, *, actor: str) -> str:
     return path
 
 
-def _additional_skill_paths(skills: Iterable[object], *, skill_root: str, actor: str) -> list[str]:
-    root = Path(skill_root).resolve(strict=False)
+def _additional_skill_paths(skills: Iterable[object], *, skill_root: str | None, actor: str) -> list[str]:
+    root = Path(skill_root if skill_root is not None else portal_path("skills")).resolve()
     references = [
         _resolve_skill_resource_path(str(skill).strip(), actor=actor)
         if _SKILL_RESOURCE_ID.fullmatch(str(skill).strip()) else skill
         for skill in list(skills)[:12]
     ]
-    normalized = normalize_additional_skills(references, skill_root=skill_root)
+    normalized = normalize_additional_skills(references, skill_root=root)
     paths = [str(Path(skill) if skill.endswith("/SKILL.md") else (root / skill / "SKILL.md").resolve())
              for skill in normalized]
     entry_path = str(CORE_SKILLS_ROOT / PORTAL_SYSTEM_SKILL / "SKILL.md")
@@ -91,7 +91,7 @@ def portal_system_instructions(
     additional_skills: Iterable[object] = (),
     injection_policy: str = "session_start",
     allow_subagents: bool = False,
-    skill_root: str = str(portal_path('skills')),
+    skill_root: str | None = None,
     actor: str = "",
 ) -> SystemInstructions:
     """Build the Portal-owned lifecycle envelope for agent-loaded Skills.
@@ -170,7 +170,7 @@ def portal_system_instructions(
 def portal_turn_instructions(
     *,
     additional_skills: Iterable[object] = (),
-    skill_root: str = str(portal_path('skills')),
+    skill_root: str | None = None,
     actor: str = "",
 ) -> SystemInstructions | None:
     """Build task Skill references for this turn; startup is planned separately."""

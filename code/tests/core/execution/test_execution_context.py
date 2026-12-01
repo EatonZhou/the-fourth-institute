@@ -147,6 +147,20 @@ def test_portal_resolves_additional_skill_resource_id(
     assert f"{skill_root}/manage-knowledge-base/SKILL.md" in instructions.parts[0].content
     assert f"{skill_root}/skill_577f37784184/SKILL.md" not in instructions.parts[0].content
 
+    # Both prompt entry points must follow the selected instance after import.
+    from management_common.skill_paths import normalize_additional_skills
+    from tests.support.instance_test_support import select_instance
+
+    for name in ("first", "second"):
+        instance = select_instance(monkeypatch, skill_root.parent / name)
+        entry = instance.area("skills") / "local-demo" / "SKILL.md"
+        entry.parent.mkdir(parents=True)
+        entry.write_text(name)
+        assert normalize_additional_skills(["local-demo"]) == ["local-demo"]
+        for prompt in (agent_prompt_context.portal_system_instructions("general", additional_skills=["local-demo"]),
+                       agent_prompt_context.portal_turn_instructions(additional_skills=["local-demo"])):
+            assert str(entry) in prompt.parts[0].content
+
 
 @pytest.mark.parametrize("skill", ["../outside", "/tmp/outside/SKILL.md", "name/child", "UPPERCASE"])
 def test_prompt_skill_paths_reject_inputs_outside_resident_rules(skill):

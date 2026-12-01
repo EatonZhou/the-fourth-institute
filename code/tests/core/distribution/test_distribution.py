@@ -445,7 +445,7 @@ def test_selected_sql_is_importable_and_source_is_unchanged(monkeypatch):
         c.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
 
 
-def test_new_run_uses_current_configuration_and_old_receipt_keeps_snapshot():
+def test_new_run_uses_current_configuration_and_old_receipt_keeps_snapshot(monkeypatch):
     store = ReleaseStore()
     config = store.save_config(actor='cas-publisher', name='reviewed', snapshot={'notes': 'reviewed'})
     args = dict(actor='cas-publisher', request_key='reviewed-run', mode='publish',
@@ -463,6 +463,12 @@ def test_new_run_uses_current_configuration_and_old_receipt_keeps_snapshot():
     frozen = store.create_run(**{**args, 'request_key': 'legacy-frozen', 'snapshot': config['snapshot']})
     assert frozen['snapshot']['notes'] == 'reviewed'
     assert store.create_run(**{**args, 'request_key': 'legacy-frozen', 'snapshot': config['snapshot']})['run_id'] == frozen['run_id']
+    from management_portal.distribution import team
+    settings = {"facade_resident_id": None}
+    monkeypatch.setattr(team, "read_site_config", lambda: {"deployment": {"distribution": settings}})
+    with pytest.raises(ValueError, match="deployment.distribution.facade_resident_id"):
+        store.create_run(**{**args, "request_key": "invalid-team"})
+    assert store.create_run(**args)["run_id"] == run["run_id"]
 
 
 def test_existing_configuration_migrates_to_current_content_without_changing_runs():

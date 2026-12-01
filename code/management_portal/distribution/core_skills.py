@@ -2,24 +2,10 @@
 from pathlib import Path
 import re
 
+from management_common.skill_paths import IDENTITY_SKILL, REQUIRED_SKILLS, SYSTEM_SKILL
 from management_portal.execution.prompt.agent_skill_context import PORTAL_ROLE_FILES, materialize_portal_skills
 
 CORE_SUPPORT_FILES = ('SKILL.md', 'scripts/resource_id.py')
-SYSTEM_SKILL = 'tfi-agent-rule'
-IDENTITY_SKILL = 'tfi-unified-id'
-# The common rule requires these Skills by name; each ships whole with the code.
-REQUIRED_SKILLS = (
-    'manage-knowledge-base', 'create-skill',
-    'write-research-map',
-    'create-project',
-    'scheduled-work',
-    'software-design-principles',
-    'write-research-plan',
-    'add-resource-type',
-    'rename-resource-type',
-    'disable-resource-type',
-    'create-experiment-entry',
-)
 
 
 def canonical_resources():
@@ -35,6 +21,7 @@ def canonical_resources():
 
 def export_core_skills(destination, *, source_root=None, source_usernames=()):
     from .engineering import checksum, copy_content
+    from .sanitize import private_path
 
     repository = Path(__file__).resolve().parents[2]
     source_root = Path(source_root) if source_root is not None else repository / "core_skills"
@@ -86,7 +73,9 @@ def export_core_skills(destination, *, source_root=None, source_usernames=()):
             raise ValueError("Required Portal core Skill file is unavailable: " + name + "/SKILL.md")
         for path in sorted(root.rglob('*')):
             relative = path.relative_to(root)
-            if '__pycache__' in relative.parts or (path.is_dir() and not path.is_symlink()):
+            if private_path(relative):
+                continue
+            if path.is_dir() and not path.is_symlink():
                 continue
             if path.is_symlink() or not path.is_file():
                 raise ValueError("Required Portal core Skill file is unavailable: "

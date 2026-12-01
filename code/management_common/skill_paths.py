@@ -7,8 +7,11 @@ from pathlib import Path
 
 
 CORE_SKILLS_ROOT = Path(__file__).resolve().parents[1] / "core_skills"
-CORE_SKILL_NAMES = frozenset({
-    "tfi-agent-rule", "tfi-unified-id", "manage-knowledge-base", "create-skill",
+SYSTEM_SKILL = "tfi-agent-rule"
+IDENTITY_SKILL = "tfi-unified-id"
+REQUIRED_SKILLS = (
+    "manage-knowledge-base",
+    "create-skill",
     "write-research-map",
     "create-project",
     "scheduled-work",
@@ -18,13 +21,14 @@ CORE_SKILL_NAMES = frozenset({
     "rename-resource-type",
     "disable-resource-type",
     "create-experiment-entry",
-})
+)
+CORE_SKILL_NAMES = frozenset((SYSTEM_SKILL, IDENTITY_SKILL, *REQUIRED_SKILLS))
 
 
-def normalize_additional_skills(value: object, *, skill_root: str = str(portal_path('skills'))) -> list[str]:
+def normalize_additional_skills(value: object, *, skill_root: str | Path | None = None) -> list[str]:
     raw = value if isinstance(value, (list, tuple)) else []
     skills: list[str] = []
-    root = Path(skill_root).resolve(strict=False)
+    root = Path(skill_root if skill_root is not None else portal_path("skills")).resolve()
     core = CORE_SKILLS_ROOT.resolve()
     for item in raw[:12]:
         name = str(item or "").strip()

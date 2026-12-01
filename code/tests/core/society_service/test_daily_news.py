@@ -11,9 +11,11 @@ from management_portal.web import http_overview
 
 @pytest.fixture(autouse=True)
 def daily_news_editions(monkeypatch):
-    monkeypatch.setattr(http_overview, "daily_news_editions",
-                        lambda: {"x": {"title": "X 资讯", "lineage_id": "lineage_111111111111"},
-                                 "embodied": {"title": "具身智能", "lineage_id": "lineage_222222222222"}})
+    editions = {"x": {"title": "X 资讯", "lineage_id": "lineage_111111111111"},
+                "embodied": {"title": "具身智能", "lineage_id": "lineage_222222222222"}}
+    monkeypatch.setattr("management_common.site.config.read_site_config",
+                        lambda: {"deployment": {"daily_news": {"editions": editions}}})
+
 
 def test_daily_news_follows_registered_lineage_folder(monkeypatch, tmp_path):
     from management_portal.society_service.lineage import storage as lineage_storage; from management_portal.society_service import state_store
@@ -114,7 +116,7 @@ def test_daily_news_requires_authenticated_page_principal(monkeypatch, actor):
     monkeypatch.setattr(http_overview.http_auth, "_get_page_api_actor", lambda request: actor)
     monkeypatch.setattr(http_overview.http_responses, "_serve_json", lambda request, status, data: (status, data))
     monkeypatch.setattr(http_overview.http_responses, "_serve_http_error", lambda request, status, error: (status, error))
-    monkeypatch.setattr(http_overview, "_daily_news_payload", lambda edition="x": {"status": "ok", "content": "# News", "edition": edition})
+    monkeypatch.setattr(http_overview, "_daily_news_payload", lambda edition, *, editions: {"status": "ok", "content": "# News", "edition": edition})
     route = next(r for r in http_overview.routes() if r.path == "/api/daily-news")
     assert route.phase == "dual-auth"
     status, data = route.handler(request, urlparse(route.path), None)
@@ -153,6 +155,12 @@ def test_daily_news_x_edition_reads_x_lineage_reports(monkeypatch, tmp_path):
         {"id": "embodied", "title": "具身智能"},
     ]
     assert data["content"] == "# X daily news\n"
+
+    monkeypatch.setattr("management_common.site.config.read_site_config",
+                        lambda: {"deployment": {"daily_news": {"editions": None}}})
+    status, data = route.handler(request, urlparse(route.path), None)
+    assert (status, data["status"], data["editions"]) == (200, "missing", [])
+    assert calls == ["lineage_111111111111"]
 
 
 def test_daily_news_rejects_unknown_edition(monkeypatch):

@@ -234,3 +234,6 @@ management_portal/dsh_runtime/node_modules/
 /management_portal/static/portal_translation_manifest.js
 /management_portal/static/portal_translation_manifest.json
 /management_portal/web/module_graph.json
+
+# Instance-created resource mutation locks
+/core_skills/**/.resource-locks/

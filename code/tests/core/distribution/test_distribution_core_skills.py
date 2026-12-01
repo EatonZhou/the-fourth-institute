@@ -31,6 +31,9 @@ def source_rules(tmp_path):
     (source/'create-skill/scripts/__pycache__').mkdir(parents=True)
     (source/'create-skill/scripts/quick_validate.py').write_text('print("validate")\n')
     (source/'create-skill/scripts/__pycache__/quick_validate.pyc').write_bytes(b'cache')
+    locks = source/'create-skill/.resource-locks'
+    locks.mkdir()
+    (locks/'resource.lock').write_text('local runtime state')
     return source
 
 
@@ -45,6 +48,8 @@ def test_core_rules_transitive_dependency_and_native_materialization(tmp_path):
     assert not (output/'tfi-agent-rule/unselected.md').exists()
     assert (output/'create-skill/scripts/quick_validate.py').is_file()
     assert not (output/'create-skill/scripts/__pycache__').exists()
+    assert not (output/'create-skill/.resource-locks').exists()
+    assert (source/'create-skill/.resource-locks/resource.lock').read_text() == 'local runtime state'
     assert (output/'manage-knowledge-base/guide.md').is_file()
     for role in report['roles']:
         result = materialize_portal_skills(role, skill_root=str(output))

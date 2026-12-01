@@ -167,7 +167,7 @@ def daily_news(inv):
     edition = inv.argument("edition", next(iter(editions), ""))
     if edition and edition not in editions:
         raise ValueError(f"unknown Daily News edition: {edition}")
-    return overview._daily_news_payload(edition)
+    return overview._daily_news_payload(edition, editions=editions)
 
 
 HANDLERS.update({
