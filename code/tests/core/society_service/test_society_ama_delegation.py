@@ -97,3 +97,17 @@ def test_exact_resident_can_be_read_without_opening_its_private_parent(world, mo
     temporary.revoke(engine.store, replacement["credential_id"], actor="owner")
     assert resident_access.visible_resident_records([AMA], CALLER, "portal") == []
     assert not personal_ama.reaches(CALLER, "owner", LINEAGE)
+
+def test_ordinary_resident_actions_share_actor_check(monkeypatch):
+    calls = []
+    def active(actor):
+        calls.append(actor)
+        return True
+
+    monkeypatch.setattr(resident_access, "actor_can_manage_residents", active)
+    monkeypatch.setattr(permission_system, "allows_each",
+                        lambda actor, names, args: {name: name == "SetIntakeOpen" for name in names})
+    allowed = resident_access.resident_allows({"resident_id": CALLER}, "viewer",
+                                             actions=("SetIntakeOpen", "RestartSession"))
+    assert allowed == {"SetIntakeOpen": True, "RestartSession": False}
+    assert calls == ["viewer"]

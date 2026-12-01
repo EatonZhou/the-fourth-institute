@@ -174,13 +174,30 @@ window.PortalResidentMenu ??= (() => {
     });
     const modal = host.firstElementChild;
     document.body.append(modal);
-    const loading = document.createElement("p");
+    const loading = document.createElement("section");
     loading.setAttribute("role", "status");
     loading.hidden = true;
     modal.querySelector("[data-portal-detail-body]").before(loading);
-    function setLoading(residentId) {
+    function setLoading(residentId, resident, family) {
       loading.hidden = !residentId;
-      loading.textContent = residentId ? `${residentId} · ${window.PortalI18n.t("加载中…")}` : "";
+      loading.replaceChildren();
+      if (residentId) {
+        const title = document.createElement("strong");
+        title.textContent = resident?.title || residentId;
+        const description = document.createElement("p");
+        description.textContent = resident?.description || window.PortalI18n.t("加载中…");
+        loading.append(title, description);
+        if (family?.nodes?.length) {
+          const members = document.createElement("ul");
+          members.setAttribute("aria-label", window.PortalI18n.t("成员"));
+          for (const node of family.nodes) {
+            const item = document.createElement("li");
+            item.textContent = node.title || node.resident_id;
+            members.append(item);
+          }
+          loading.append(members);
+        }
+      }
       modal.querySelector("[data-portal-detail-body]").hidden = Boolean(residentId);
       modal.querySelector(".residentMenuIdentity").hidden = Boolean(residentId);
     }
@@ -280,17 +297,20 @@ window.PortalResidentMenu ??= (() => {
 
     window.PortalUIPrimitives.mountIcons(modal);
     return {
-      async waiting(residentId, isCurrent, show) {
+      async waiting(residentId, isCurrent, show, resident, family) {
         if (!await leaveNodeMenu() || !isCurrent()) return false;
         disposeGroupPanel();
         disposeNodeEditor();
         disposeNodeMailbox();
         disposeNodeHarness();
         disposeNodeMenu();
-        setLoading(residentId);
+        setLoading(residentId, resident, family);
         show();
         dialog.open();
         return true;
+      },
+      updateLoading(residentId, projection) {
+        if (!loading.hidden) setLoading(residentId, projection.resident, projection.family_facade);
       },
       closeLoading() { if (!loading.hidden) dialog.close({force: true}); },
       async open(next, isCurrent, show) {
@@ -346,11 +366,13 @@ window.PortalResidentMenu ??= (() => {
     const residentId = String(options.residentId || options.principalId || nodeResidentId(options.node));
     if (!residentId) throw new TypeError("residentId is required");
     instance ||= createMenu();
-    if ((!options.node || !options.lineage) && !await instance.waiting(residentId, isCurrent, show)) return null;
+    const cached = window.PortalResidentProjection?.peek?.(residentId);
+    const knownNode = options.node || cached?.resident;
+    if ((!knownNode || !options.lineage) && !await instance.waiting(residentId, isCurrent, show, knownNode, cached?.family_facade)) return null;
     try {
-      const identity = options.node ? null : window.PortalInstructionClient.execute("GetResident", {resident_id: residentId});
-      const nodeRead = options.node || identity.then(result => {
+      const nodeRead = knownNode || window.PortalResidentProjection.load(residentId).then(result => {
         if (!result.resident) throw new Error("Resident 不存在或不可访问");
+        if (isCurrent()) instance.updateLoading(residentId, result);
         return result.resident;
       });
       const readLineage = lineageId => window.PortalInstructionClient.execute("GetLineage", {lineage_id: lineageId}).then(result => result.lineage);
@@ -364,7 +386,7 @@ window.PortalResidentMenu ??= (() => {
       openingResidentId = "";
       const menuNode = {...node, id: residentId, backend: node.provider || node.backend,
         intake_state: runtime?.state?.intake_state || node.intake_state};
-      if (!await instance.open({...options, identity, node: menuNode, lineage}, isCurrent, show)) return null;
+      if (!await instance.open({...options, node: menuNode, lineage}, isCurrent, show)) return null;
     } catch (error) {
       if (!isCurrent()) return null;
       instance.closeLoading();

@@ -62,12 +62,12 @@
         if (wasActive && !active(e.restart)) { invalidate(e.id); changed(e, { restart: e.restart }); }
       });
     };
-    async function load(e) {
+    async function load(e, readProjection) {
       if (e.loading) { await e.loading; return e.valid ? state(e) : load(e); }
       if (e.valid) return state(e);
       const revision = e.revision;
       e.loading = (async () => {
-        const detail = await service().projection({ residentId: e.id });
+        const detail = readProjection ? await readProjection(e.id) : await service().projection({ residentId: e.id });
         const facade = detail?.resident?.family?.role === "facade" || !!detail?.family_facade?.family_id;
         const allowReadOnly = [...e.bindings].some(binding => binding.adapters.readOnlySettings);
         const result = mayEdit(detail) || facade || allowReadOnly ? await service().runtimeSettings(e.id).catch(error => {
@@ -270,7 +270,7 @@
           adapters.onState?.(view);
           return Promise.resolve(view);
         }
-        return load(e);
+        return load(e, adapters.readProjection);
       }, state: () => state(e),
         openSettings: focusTarget => open("settings", focusTarget), openRestart: focusTarget => open("restart", focusTarget),
         mount: container => open("inline", null, container),

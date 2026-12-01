@@ -190,12 +190,12 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     assert.ok(await page.locator('#resident-reporting-quality-note').isVisible(), 'read-only viewers can still read help');
     await page.evaluate(async () => {
       const node = {id: 'resident_identity', title: 'Initial title', lineage_id: 'lineage_fixture'};
-      PortalResidentService.projection = async () => ({allows: {UpdateResident: true, ApplyLineageChanges: true, SetIntakeOpen: true}});
+      window.PortalResidentProjection = {load: id => PortalResidentService.projection({residentId: id})};
+      PortalResidentService.projection = async () => ({resident: {...node, description: "Initial description"}, allows: {UpdateResident: true, ApplyLineageChanges: true, SetIntakeOpen: true}});
       const originalExecute = PortalInstructionClient.execute;
       PortalInstructionClient.execute = async (name, args) => {
         if (name === 'GetPortalAvatarSettings') return {sprites: []};
         if (name === 'GetDisplayAvatar') return {avatar: null};
-        if (name === 'GetResident') return {resident: {...node, description: 'Initial description'}};
         if (name === 'UpdateResident') { window.identityWrite = args; return {resident: {...node, ...args}}; }
         return originalExecute(name, args);
       };

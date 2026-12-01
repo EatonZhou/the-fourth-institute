@@ -84,9 +84,8 @@ test('a deleted Resident cannot finish opening from an older asynchronous read',
   const ctx = vm.createContext({
     openSequence: 0, openingResidentId: '', instance: {waiting: async () => true, closeLoading() {}, removeDeletedResidents() {}, open: x => opened.push(x)},
     nodeResidentId: node => node?.id || '',
-    window: {PortalInstructionClient: {execute: name => name === 'GetResident'
-      ? new Promise(resolve => { resolveResident = resolve; })
-      : Promise.resolve(name === 'GetLineage' ? {lineage: {lineage_id: 'lineage_one'}} : {states: []})}},
+    window: {PortalResidentProjection: {load: () => new Promise(resolve => { resolveResident = resolve; })},
+      PortalInstructionClient: {execute: name => Promise.resolve(name === 'GetLineage' ? {lineage: {lineage_id: 'lineage_one'}} : {states: []})}},
   });
   vm.runInContext(owner(menu, 'open', 2) + '\n' + owner(menu, 'removeDeletedResidents', 2), ctx);
   const opening = ctx.open({residentId: 'resident_deleted'});

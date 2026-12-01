@@ -201,6 +201,7 @@ window.PortalResidentMenuResident ??= (() => {
         const response = await window.PortalInstructionClient.execute("UpdateResident", {
           resident_id: context.residentId, lineage_id: context.lineageId, ...changes,
         }, {idempotencyKey: `resident-identity:${window.PortalUIPrimitives.randomUUID()}`});
+        window.PortalResidentProjection?.invalidate?.(context.residentId);
         if (menuState.nodeMenuContext !== context) return;
         context.node = {...context.node, ...changes, ...response.resident};
         $id("nodeMenuName").textContent = context.node.title;
@@ -229,7 +230,6 @@ window.PortalResidentMenuResident ??= (() => {
       const open = nodeIntakeState(node) === "closed";
       context.pendingIntake = open ? "open" : "closed";
       context.intakeBusy = true;
-      context.intakeRevision = (context.intakeRevision || 0) + 1;
       nodeMenuNotice("");
       renderNodeSettingsIntake(node);
       let result;

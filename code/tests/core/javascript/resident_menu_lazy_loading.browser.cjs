@@ -66,22 +66,29 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     await page.locator('#nodeSettingsModal [data-portal-detail-close]').evaluate(button => button.click());
     await page.locator('#nodeSettingsModal').waitFor({state: 'hidden'});
     const duration = await page.evaluate(async () => {
-      window.PortalInstructionClient = {execute: name => name === "GetResident"
-        ? new Promise(resolve => { window.finishResidentRead = resolve; })
-        : Promise.resolve(name === "ListResidentStates" ? {states: []} : {lineage: {}})};
+      window.PortalResidentProjection.peek = () => ({resident: {title: "Fixture title", description: "Fixture description", lineage_id: "fixture"}, family_facade: {nodes: [{title: "Fixture member"}]}});
+      window.PortalInstructionClient = {execute: name => {
+        if (name === "GetLineage") return new Promise(resolve => { window.finishResidentRead = resolve; });
+        if (name === "ListResidentStates") return Promise.resolve({states: []});
+        throw new Error("Repeated identity read: " + name);
+      }};
       const start = performance.now();
       window.pendingMenu = PortalNav.openResidentMenu({residentId: "resident_fixture"});
       while (document.querySelector("#nodeSettingsModal").hidden) await new Promise(requestAnimationFrame);
+      if (!document.querySelector("#nodeSettingsModal [role=status]").textContent.includes("Fixture description"))
+        throw new Error("Missing cached Resident details");
+      if (document.querySelector("#nodeSettingsModal [role=status] li")?.textContent !== "Fixture member")
+        throw new Error("Missing cached Family member");
       return performance.now() - start;
     });
     assert.ok(duration < 100, `warm dialog took ${duration}ms`);
     await page.keyboard.press('Escape');
     await page.locator('#nodeSettingsModal').waitFor({state: 'hidden'});
     assert.equal(await page.evaluate(async () => {
-      finishResidentRead({resident: {lineage_id: "fixture"}});
+      finishResidentRead({lineage: {lineage_id: "fixture"}});
       return await pendingMenu === null && document.querySelector("#nodeSettingsModal").hidden;
     }), true);
-    console.log(`Warm menu visible with Resident read held: ${duration}ms`);
+    console.log(`Resident name, description and Family roster visible with Lineage read held: ${duration}ms`);
     assert.deepEqual(errors, []);
     console.log('Resident Menu opens through the cold navigation loader with all factories ready');
   } finally {

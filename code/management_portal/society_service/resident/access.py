@@ -91,16 +91,19 @@ def resident_allows(
             arguments["lineage_id"], resident_id,
         )
         allowed["ApplyLineageChanges"] = permission_system.allows(actor, "ApplyLineageChanges", delete_arguments)
-    for instruction in actions:
-        action = instruction
-        if record.get("personal_owner_id") and not personal_ama.acts_for(actor, record.get("personal_owner_id")):
-            from .access_scope import action_for_parameter
+    # Eligibility was checked once above. Only a foreign personal AMA
+    # needs an additional, action-specific delegation check on this Resident.
+    owner = record.get("personal_owner_id")
+    if owner and not personal_ama.acts_for(actor, owner):
+        from .access_scope import action_for_parameter
+        for instruction in actions:
+            if instruction == "DeliverMessage" or not allowed[instruction]:
+                continue
             parameter = {"ForkResident": "source_resident_id", "ApplyLineageChanges": "delete_resident.resident_id"}.get(
                 instruction, "resident_id",
             )
             action = action_for_parameter(instruction, parameter)
-        if instruction != "DeliverMessage" and not can_manage_resident(record, actor, operation=action):
-            allowed[instruction] = False
+            allowed[instruction] = personal_ama.reaches(actor, owner, resident_id, action=action)
     return allowed
 
 

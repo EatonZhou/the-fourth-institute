@@ -498,6 +498,28 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       container.querySelector('[data-watchboard-action]').click();
     });
     assert.deepEqual(await page.evaluate(() => boardAction), ['add', 'resident_other']);
+    const rowTime = await page.evaluate(() => {
+      const container = document.createElement('div');
+      document.body.append(container);
+      const detail = facadeDetail();
+      const original = PortalInstructionClient.execute;
+      let release;
+      PortalResidentProjection.peek = () => detail;
+      PortalInstructionClient.execute = (name, args) => name === 'GetFamilyChatPreferences'
+        ? new Promise(resolve => { release = resolve; }) : original(name, args);
+      const start = performance.now();
+      const view = PortalChatWorkspace.mountFamilyStatus('facade', container);
+      const elapsed = performance.now() - start;
+      const names = [...container.querySelectorAll('.familyStatusName')].map(node => node.textContent);
+      view.destroy(); container.remove();
+      delete PortalResidentProjection.peek;
+      PortalInstructionClient.execute = original;
+      release?.({muted_member_ids: [], solo_member_id: ''});
+      if (!names.includes(detail.family_facade.members[0].title)) throw new Error('Roster waited for preferences');
+      return elapsed;
+    });
+    assert.ok(rowTime < 100, `cached roster took ${rowTime}ms`);
+    console.log(`Family member names rendered in ${rowTime}ms with preferences pending`);
     assert.deepEqual(errors, []);
     const updates = await page.evaluate(() => calls.filter(call => call[0] === 'UpdateFamilyChatPreferences'));
     assert.ok(updates.every(([, args]) => args.resident_id === 'facade' && !args.actor && !args.username));

@@ -18,22 +18,11 @@ export default (() => {
     } = dependencies;
 
     async function loadNodeMenuIdentity(context) {
-      const intakeRevision = context.intakeRevision;
       try {
-        const [projection, identity] = await Promise.all([
-          window.PortalResidentService.projection({residentId: context.residentId}).then(projection => {
-            if (menuState.nodeMenuContext === context) {
-              context.canSetIntake = projection.allows?.SetIntakeOpen === true;
-              renderNodeSettingsIntake(context.node);
-            }
-            return projection;
-          }),
-          menuState.options?.identity || window.PortalInstructionClient.execute("GetResident", {resident_id: context.residentId}),
-        ]);
+        const projection = await window.PortalResidentProjection.load(context.residentId);
         if (menuState.nodeMenuContext !== context) return;
-        const intakeState = context.node.intake_state;
-        context.node = {...context.node, ...identity.resident};
-        if (menuState.options?.identity || context.intakeBusy || context.intakeRevision !== intakeRevision) context.node.intake_state = intakeState;
+        context.canSetIntake = projection.allows?.SetIntakeOpen === true;
+        context.node = {...context.node, ...projection.resident, intake_state: context.node.intake_state};
         renderNodeSettingsIntake(context.node);
         context.canEditIdentity = projection.allows?.UpdateResident === true;
         $id("nodeMenuName").textContent = context.node.title || context.residentId;

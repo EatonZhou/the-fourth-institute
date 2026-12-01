@@ -411,13 +411,23 @@ export default (() => {
         }).finally(() => { quotaRequest = null; });
         return quotaRequest;
       };
-      const load = async () => {
+      let paintPending = false;
+      const scheduleRender = () => {
+        if (!loading) { render(); return; }
+        if (paintPending || disposed) return;
+        paintPending = true;
+        queueMicrotask(() => { paintPending = false; render(); });
+      };
+      const load = async (refresh = false) => {
         loading = true; render();
         void loadQuota();
         try {
-          await mix.state.refresh();
-          const knownFamily = getFamily?.();
-          family = knownFamily || (await window.PortalResidentService.projection({ residentId })).family_facade || {};
+          void mix.state.refresh();
+          const cache = window.PortalResidentProjection;
+          const knownFamily = getFamily?.() || (!refresh && cache?.peek?.(residentId)?.family_facade);
+          family = knownFamily || (await (cache?.load
+            ? cache.load(residentId, {force: refresh})
+            : window.PortalResidentService.projection({residentId}))).family_facade || {};
           if (disposed || !isOpen()) return;
           const nodes = family.nodes || (family.members || []).map(m => ({ ...m, role: "member" }));
           const liveIds = new Set(nodes.map(node => node.resident_id));
@@ -427,8 +437,9 @@ export default (() => {
           for (const node of nodes) {
             let row = rows.get(node.resident_id);
             if (!row) {
-              row = { ...node, stops: [] }; rows.set(node.resident_id, row);
+              row = { ...node, detail: cache?.peek?.(node.resident_id), stops: [] }; rows.set(node.resident_id, row);
               row.runtime = window.PortalResidentRuntimeController.bind(node.resident_id, {
+                readProjection: cache?.load ? id => cache.load(id) : undefined,
                 onState: view => {
                   if (disposed || rows.get(node.resident_id) !== row) return;
                   if (view.detail) {
@@ -437,7 +448,7 @@ export default (() => {
                     row.catalog = view.catalog; row.catalogKey = runtimeKey(row);
                   }
                   row.settingsLoading = view.loading || view.busy;
-                  row.restart = view.restart; render();
+                  row.restart = view.restart; scheduleRender();
                 },
                 onOpen: () => { popoverOptions.closeOnOutside = false; },
                 onClose: () => {
@@ -455,7 +466,7 @@ export default (() => {
               row.error = "";
               if (!row.subscription) {
                 const subscription = window.PortalResidentProtocol.acquire(node.resident_id, update => {
-                  if (!disposed && rows.get(node.resident_id) === row && update.snapshot) { row.snapshot = update.snapshot; render(); }
+                  if (!disposed && rows.get(node.resident_id) === row && update.snapshot) { row.snapshot = update.snapshot; scheduleRender(); }
                 }, { historyLimit: 1, consumer: "family_member", observationRoot: root });
                 row.subscription = subscription;
                 row.stops.push(() => subscription.destroy());
@@ -463,7 +474,7 @@ export default (() => {
               const [memberDetail, snapshot] = await Promise.all([
                 row.runtime.load().then(view => ({ ...view.detail, runtime_settings: view.settings })),
                 row.subscription?.load({ historyLimit: 1 }).then(snapshot => {
-                  if (!disposed && rows.get(node.resident_id) === row) { row.snapshot = snapshot; render(); }
+                  if (!disposed && rows.get(node.resident_id) === row) { row.snapshot = snapshot; scheduleRender(); }
                   return snapshot;
                 }),
               ]);
@@ -476,7 +487,7 @@ export default (() => {
                 row.snapshot = { ...row.snapshot, messages: [...(row.snapshot.messages || []), result.message] };
               }
             } catch (error) { row.error = error.message; }
-            render();
+            scheduleRender();
           }));
           loading = false; render();
         } catch (error) {
@@ -487,7 +498,7 @@ export default (() => {
           if (!disposed) root.setAttribute("aria-busy", String([...rows.values()].some(row => row.settingsLoading)));
           if (reloadRequested) {
             reloadRequested = false;
-            if (!disposed && isOpen()) void load();
+            if (!disposed && isOpen()) void load(true);
           }
         }
       };
@@ -507,7 +518,7 @@ export default (() => {
             row.intakeBusy = true; render();
             try {
               await window.PortalResidentService.setIntake({ resident_id: row.resident_id, open: row.snapshot.state.intake_state === "closed" });
-              await load();
+              await load(true);
             } finally { row.intakeBusy = false; render(); }
             return;
           }
@@ -537,7 +548,7 @@ export default (() => {
           if (disposed || !isOpen()) return;
           quotaBlocked = false;
           if (loading) reloadRequested = true;
-          else void load();
+          else void load(true);
         },
         close() { rows.forEach(row => row.runtime?.close()); if (container) root.hidden = true; else popover.close(); }, isOpen, destroy: cleanup };
     }

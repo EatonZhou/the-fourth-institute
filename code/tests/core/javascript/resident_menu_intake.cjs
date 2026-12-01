@@ -11,17 +11,16 @@ test("intake responds before projection, rolls back rejection, and respects a kn
   };
   const context = { residentId: "resident_test", node: { intake_state: "closed" } };
   const menuState = { nodeMenuContext: context };
-  let resolveIdentity, resolveRefresh, resolveProjection, resolveCommit;
+  let resolveRefresh, resolveProjection, resolveCommit;
   const projection = new Promise(resolve => { resolveProjection = resolve; });
   const commit = new Promise(resolve => { resolveCommit = resolve; });
   const refreshed = new Promise(resolve => { resolveRefresh = resolve; });
-  const getIdentity = new Promise(resolve => { resolveIdentity = resolve; });
   const requests = [];
   let failed = false;
   global.window = {
     PortalI18n: { t: value => value },
     PortalResidentService: {
-      projection: () => projection,
+
       setIntake: async request => {
         requests.push(request);
         await commit;
@@ -29,7 +28,7 @@ test("intake responds before projection, rolls back rejection, and respects a kn
           : { changed_resident_ids: [context.residentId], unchanged_resident_ids: [], failed: [] };
       },
     },
-    PortalInstructionClient: { execute: () => getIdentity },
+    PortalResidentProjection: {load: () => projection},
     PortalUIPrimitives: { loadAsset: async () => {} },
     PortalAvatarEditor: { read: async () => null, paint() {} },
   };
@@ -53,11 +52,10 @@ test("intake responds before projection, rolls back rejection, and respects a kn
   await part.updateIntake(context.node);
   resolveCommit();
   await saving;
-  resolveProjection({ allows: { SetIntakeOpen: true } });
+  resolveProjection({ resident: { title: "Resident", intake_state: "closed" }, allows: { SetIntakeOpen: true } });
   assert.deepEqual(requests, [{ resident_id: context.residentId, open: true }]);
   assert.equal($id("nodeSettingsIntakeState").textContent, "OPEN");
   assert.equal($id("nodeSettingsIntakeToggle").disabled, false);
-  resolveIdentity({ resident: { title: "Resident", intake_state: "closed" } });
   await reading;
   assert.equal($id("nodeSettingsIntakeState").textContent, "OPEN");
   failed = true;
