@@ -29,10 +29,10 @@ async function run() {
     const result = settle(sdk.focus(object(ref)));
     await until(() => requests.length === count + 1);
     const pending = requests[count];
-    assert.equal(pending.payload.id, 'workbench_111111111111');
+    assert.equal(pending.payload.workbench_id, 'workbench_111111111111');
     assert.equal(pending.payload.preview, false);
     return { result, reply(status = 200) {
-      pending.resolve(Response.json(status === 200 ? pending.payload.object : { code: 'resource.forbidden', error: 'denied' }, { status }));
+      pending.resolve(Response.json(status === 200 ? {status: 'committed', result: pending.payload.object} : {error: {code: 'resource.forbidden', message: 'denied'}}, { status }));
     } };
   }
   try {
@@ -68,7 +68,7 @@ async function publisherGuard() {
   const h = await createHarness({
     sourceTransform,
     context: [{ channel: 'focus', publishers: ['architecture'], subscribers: ['progress'] }],
-    objectResponse: payload => new Promise(resolve => { reply = () => resolve(Response.json(payload.object)); }),
+    objectResponse: payload => new Promise(resolve => { reply = () => resolve(Response.json({status: 'committed', result: payload.object})); }),
   });
   try {
     const valid = settle(h.sdk.focus(object('resource_valid')));

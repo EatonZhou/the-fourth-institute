@@ -30,10 +30,10 @@ test('region native chat resolves its own facade and sends saved region context'
   const main={resident_id:'resident_111111111111',lineage_id:'lineage_111111111111'};
   const packaging={resident_id:'resident_222222222222',lineage_id:main.lineage_id};
   w.PortalI18n={t:x=>x,locale:()=> 'zh'};
-  w.PortalProjections={request:async(name,payload)=>{
+  w.PortalInstructionClient={execute:async(name,payload)=>{
     requests.push({name,payload});
-    if(name==='facade')return payload.panel==='packaging'?packaging:main;
-    if(name.startsWith('state?'))return {checklist:{version:'v1',lineages:[{id:main.lineage_id,history:true}]}};
+    if(name==='GetWorkbenchFacade')return payload.panel==='packaging'?packaging:main;
+    if(name==='GetWorkbenchPanelState')return {checklist:{version:'v1',lineages:[{id:main.lineage_id,history:true}]}};
     throw new Error(name);
   }};
   w.PortalWorkbench={registerPanelPackage(){},model:{stack:(ids,active)=>({ids,active}),split:(...args)=>args},
@@ -61,7 +61,7 @@ test('region native chat resolves its own facade and sends saved region context'
     const isolated=await w.PortalProjectionHost.mount(w.document.getElementById('root'),app,{region:'packaging',externalRail:true});
     assert.deepEqual(Array.from(definitions.initialEditors,x=>x.id),['packaging','chat-packaging']);
     assert.match(definitions.id,/-packaging$/);
-    assert.ok(requests.every(x=>x.name!=='facade'||x.payload.panel==='packaging'));
+    assert.ok(requests.every(x=>x.name!=='GetWorkbenchFacade'||x.payload.panel==='packaging'));
     isolated.destroy();
     const mainView=await w.PortalProjectionHost.mount(w.document.getElementById('root'),app,{excludeRegions:['packaging'],externalRail:true});
     assert.deepEqual(Array.from(definitions.initialEditors,x=>x.id),['architecture','facade']);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
 import {resolveFeatureFixture} from './packaging-feature-fixture.mjs';
-const require=createRequire(import.meta.url),{chromium}=require('../../../test_framework/tau_runtime/node_modules/playwright');
+const require=createRequire(import.meta.url),{chromium}=require('../../../features/test_framework/tau_runtime/node_modules/playwright');
 const id='workbench_abcdefabcdef',lineage='lineage_111111111111';
 const code=await build({stdin:{contents:"export {featureStateEditor} from './src/packaging/feature-states.js';export {createSelectionEditor} from './src/packaging/selection-editor.js'",resolveDir:process.cwd()},bundle:true,format:'iife',globalName:'UI',write:false});
 const browser=await chromium.launch({headless:true});

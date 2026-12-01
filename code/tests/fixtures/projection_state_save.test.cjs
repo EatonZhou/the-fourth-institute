@@ -13,9 +13,10 @@ test('host protects pending or failed sandbox state writes until a successful re
   const child={postMessage:reply=>replies.push(reply)};
   const record={app:{workbench_id:'workbench_test'},frame:{contentWindow:child},page:{},panelId:'packaging'};
   w.testActive=new Map([['channel',record]]);
-  w.PortalProjections={request:(name,payload)=>{
-    if(name.startsWith('state?'))return Promise.resolve({});
-    assert.equal(name,'state');assert.equal(payload.panel,'packaging');
+  w.eval(fs.readFileSync(path.resolve(__dirname,'../../management_portal/static/portal_ui_primitives.js'),'utf8'));
+  w.PortalInstructionClient={execute:(name,payload)=>{
+    if(name==='GetWorkbenchPanelState')return Promise.resolve({});
+    assert.equal(name,'SaveWorkbenchPanelState');assert.equal(payload.panel,'packaging');
     return new Promise((resolve,reject)=>{resolveWrite=resolve;rejectWrite=reject;});
   }};
   const source=fs.readFileSync(path.resolve(__dirname,'../../management_portal/static/projection_host.js'),'utf8');

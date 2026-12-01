@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
-const require=createRequire(import.meta.url),{chromium}=require('../../../test_framework/tau_runtime/node_modules/playwright');
+const require=createRequire(import.meta.url),{chromium}=require('../../../features/test_framework/tau_runtime/node_modules/playwright');
 const code=await build({stdin:{contents:"export {createSelectionEditor} from './src/packaging/selection-editor.js';export {normalizeChecklist} from './src/packaging/model.js'",resolveDir:process.cwd()},bundle:true,format:'iife',globalName:'UI',write:false});
 const browser=await chromium.launch({headless:true});
 try{

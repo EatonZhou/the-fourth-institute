@@ -41,6 +41,7 @@ async function createHarness({ sourceTransform = (_name, source) => source, cont
     pretendToBeVisual: true, virtualConsole,
   });
   const { window } = dom;
+  window.Headers = Headers;
   const NativeMutationObserver = window.MutationObserver;
   window.MutationObserver = class extends NativeMutationObserver {
     constructor(callback) { super(callback); observers.add(this); }
@@ -65,14 +66,16 @@ async function createHarness({ sourceTransform = (_name, source) => source, cont
     }
     assert.equal(options.method, 'POST');
     assert.equal(options.credentials, 'same-origin');
-    assert.equal(options.headers['Content-Type'], 'application/json');
-    const payload = JSON.parse(options.body);
+    assert.equal(new Headers(options.headers).get('Content-Type'), 'application/json');
+    const body = JSON.parse(options.body);
+    const instruction = url === '/api/instructions/execute' && body.instruction;
+    const payload = instruction ? body.arguments : body;
     if (apiResponse) {
-      const response = apiResponse(url, payload);
+      const response = apiResponse(url, payload, instruction);
       if (response !== undefined) return response;
     }
-    if (objectResponse && url === '/api/workbenches/object') return objectResponse(payload);
-    assert.equal(url, '/api/workbenches/observe');
+    if (objectResponse && instruction === 'ResolveWorkbenchObject') return objectResponse(payload);
+    assert.equal(instruction, 'ObserveWorkbenchReferences');
     state.calls.push(payload);
     const sequence = state.calls.length;
     if (sequence === state.holdAt) await new Promise(resolve => {
@@ -88,7 +91,7 @@ async function createHarness({ sourceTransform = (_name, source) => source, cont
       status = 409; json = { code: state.emptyError, error: '停止请求失败' };
     }
     state.responses++;
-    return Response.json(json, { status });
+    return Response.json(status === 200 ? {status: 'committed', result: json} : {error: {code: json.code, message: json.error}}, { status });
   };
   const transportTimers = new Set(), frames = new Map();
   const transport = (target, source, packet) => {
@@ -126,7 +129,7 @@ async function createHarness({ sourceTransform = (_name, source) => source, cont
     assert.deepEqual(errors, [], 'no uncaught production or DOM errors');
   };
   try {
-    for (const name of ['portal_text.js', 'portal_state.js', 'portal_ui.js', 'portal_ui_primitives.js',
+    for (const name of ['portal_text.js', 'portal_state.js', 'portal_i18n.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_ui.js', 'portal_ui_primitives.js',
       'portal_command_registry.js', 'portal_editor_open_service.js', 'portal_workbench_context.js',
       ...portalWorkbenchScripts(staticRoot), 'portal_projections.js', 'projection_host.js']) {
       window.eval(sourceTransform(name, fs.readFileSync(fixtureStaticPath(name), 'utf8')) + `\n//# sourceURL=${name}`);
@@ -180,7 +183,7 @@ async function completeBatchContract(options) {
     await until(() => state.calls.length === 5, 'fifth authorization batch');
     assert.deepEqual(state.calls.map(call => call.refs.length), [128, 128, 128, 128, 72]);
     assert.deepEqual(state.calls.flatMap(call => call.refs), largeRefs, 'deduplicated complete group');
-    assert.ok(state.calls.every(call => call.id === 'workbench_111111111111' && call.preview === false));
+    assert.ok(state.calls.every(call => call.workbench_id === 'workbench_111111111111' && call.preview === false));
     assert.equal(registered, false, 'no registration before the last batch completes');
     state.release();
     await registration;

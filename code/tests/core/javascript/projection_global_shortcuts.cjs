@@ -9,7 +9,7 @@ const http = require('node:http');
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const root = path.resolve(__dirname, '../../../management_portal/static');
-const modules = ['portal_text.js', 'portal_state.js', 'portal_i18n.js', 'portal_ui.js', 'portal_ui_primitives.js',
+const modules = ['portal_text.js', 'portal_state.js', 'portal_i18n.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_ui.js', 'portal_ui_primitives.js',
   'portal_command_registry.js', 'portal_editor_open_service.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(root),
   'portal_projections.js', 'projection_host.js'];
 const html = '<input id="draft" value="preserved"><button id="local">Local</button>' +
@@ -22,7 +22,7 @@ const app = () => ({ workbench_id: 'workbench_111111111111', revision: 1, publis
       files: { 'main.html': { content_type: 'text/html' } } },
     manifest: { schema: 'tfi.projection.v2', sidebar: [{ id: 'main', title: 'Main', source: 'package:main' }], context: [] },
   } : { html }) });
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://fixture');
   res.setHeader('Cache-Control', 'no-store');
   if (url.pathname === '/') {
@@ -32,8 +32,12 @@ const server = http.createServer((req, res) => {
     const name = path.basename(url.pathname);
     res.setHeader('Content-Type', name.endsWith('.css') ? 'text/css' : 'text/javascript');
     res.end(fs.readFileSync(fixtureStaticPath(name)));
-  } else if (url.pathname === '/api/workbenches/detail') {
-    res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(app()));
+  } else if (url.pathname === '/api/instructions/execute') {
+    res.setHeader('Content-Type', 'application/json'); let input = ''; for await (const chunk of req) input += chunk;
+    const call = JSON.parse(input);
+    if (call.instruction === 'GetWorkbenchFacade') { res.writeHead(404); res.end('{}'); return; }
+    assert.equal(call.instruction, 'GetWorkbenchDefinition');
+    res.end(JSON.stringify({status: 'committed', result: app()}));
   } else if (url.pathname.startsWith('/api/workbenches/assets/')) {
     res.setHeader('Content-Type', 'text/html'); res.end(html);
   } else { res.writeHead(404); res.end('{}'); }

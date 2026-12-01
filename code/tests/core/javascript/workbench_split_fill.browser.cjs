@@ -1,11 +1,10 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 const engines = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const { portalWorkbenchScripts, STATIC } = require('./portal_workbench_scripts.cjs');
-const { babelParse } = require('./babel_parse.cjs');
+const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
 
 (async () => {
   for (const engine of (process.env.WORKBENCH_FILL_ENGINE || 'chromium,webkit').split(',')) {
@@ -18,13 +17,10 @@ const { babelParse } = require('./babel_parse.cjs');
         ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><html data-portal-theme="liquid-glass"><body><main id="root" style="height:900px"></main></body></html>' })
         : route.abort());
       await page.goto('http://workbench.fixture/');
-      for (const file of ['portal_components.css', 'portal_workbench.css', 'portal_themes.css']) {
+      for (const file of [...PORTAL_COMPONENTS_STYLES.map(name => name + '.css'), 'portal_workbench.css', 'portal_themes.css']) {
         await page.addStyleTag({ path: path.join(STATIC, file) });
       }
-      const state = fs.readFileSync(path.join(STATIC, 'portal_state.js'), 'utf8');
-      const mod = babelParse(state, 'portal_state.js').program.body[0];
-      await page.addScriptTag({ content: state.slice(mod.start, mod.end) });
-      for (const file of ['portal_text.js', 'portal_ui.js', 'portal_ui_primitives.js', 'portal_editor_open_service.js',
+      for (const file of ['portal_text.js', 'portal_state.js', 'portal_i18n.js', 'portal_ui.js', 'portal_ui_primitives.js', 'portal_editor_open_service.js',
         'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts()]) {
         await page.addScriptTag({ path: path.join(STATIC, file) });
       }

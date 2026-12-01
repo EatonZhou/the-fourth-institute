@@ -53,12 +53,12 @@ async function fixture() {
         return result;
       })`)(packet);
     },
-    objectResponse(payload) { state.objects.push(payload.object); return Response.json(payload.object); },
-    apiResponse(url, payload) {
-      if (url === '/api/workbenches/object' || url === '/api/workbenches/observe') return undefined;
-      if (url === '/api/workbenches/facade') {
+    objectResponse(payload) { state.objects.push(payload.object); return Response.json({status: 'committed', result: payload.object}); },
+    apiResponse(url, payload, instruction) {
+      if (instruction === 'ResolveWorkbenchObject' || instruction === 'ObserveWorkbenchReferences') return undefined;
+      if (instruction === 'GetWorkbenchFacade') {
         state.facadeCalls++;
-        return Response.json({ resident_id: 'resident_111111111111', lineage_id: 'lineage_111111111111' });
+        return Response.json({status: 'committed', result: {resident_id: 'resident_111111111111', lineage_id: 'lineage_111111111111'}});
       }
       assert.equal(url, '/api/workbenches/resource', 'no business send or other endpoint is allowed');
       if (payload.operation === 'resolve') return Response.json({ readable: true, title: '验收门面' });

@@ -3,7 +3,7 @@ import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
 const require=createRequire(import.meta.url);
-const {chromium}=require('../../../test_framework/tau_runtime/node_modules/playwright');
+const {chromium}=require('../../../features/test_framework/tau_runtime/node_modules/playwright');
 const bundle=await build({stdin:{contents:"export {releasePanel} from './src/packaging/release-panel.js'; export {instancePicker} from './src/packaging/instance-picker.js'",resolveDir:process.cwd()},bundle:true,format:'iife',globalName:'ReleaseUI',write:false});
 const server=createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end('<main><section id="configs"></section><section id="results"></section><p id="error"></p></main>');});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

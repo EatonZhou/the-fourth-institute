@@ -13,17 +13,17 @@ const settle = promise => promise.then(result => ({ result }), error => ({ code:
 async function fixture({ holdFacade = false } = {}) {
   const h = await createHarness({
     context: [{ channel: 'focus', publishers: ['architecture'], subscribers: ['architecture'] }],
-    objectResponse: payload => Response.json(payload.object),
+    objectResponse: payload => Response.json({status: 'committed', result: payload.object}),
   });
   const fetch = h.window.fetch;
   let release;
   const facade = new Promise(resolve => { release = resolve; });
   h.facadeCalls = 0;
   h.window.fetch = async (url, options) => {
-    if (url === '/api/workbenches/facade') {
+    if (url === '/api/instructions/execute' && JSON.parse(options.body).instruction === 'GetWorkbenchFacade') {
       h.facadeCalls++;
       if (holdFacade) await facade;
-      return Response.json({ resident_id: 'resident_111111111111', lineage_id: 'lineage_111111111111' });
+      return Response.json({status: 'committed', result: {resident_id: 'resident_111111111111', lineage_id: 'lineage_111111111111'}});
     }
     if (url === '/api/workbenches/resource') {
       assert.equal(JSON.parse(options.body).operation, 'resolve');

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { build } = createRequire(app + '/package.json')('esbuild');
-const { chromium } = createRequire(import.meta.url)(resolve(app, '../../test_framework/tau_runtime/node_modules/playwright'));
+const { chromium } = createRequire(import.meta.url)(resolve(app, '../../features/test_framework/tau_runtime/node_modules/playwright'));
 const out = resolve(process.env.PROGRESS_SYNC_EVIDENCE || '/tmp/progress-live-sync');
 await mkdir(out, { recursive: true });
 await build({ stdin: { resolveDir: app, contents: `

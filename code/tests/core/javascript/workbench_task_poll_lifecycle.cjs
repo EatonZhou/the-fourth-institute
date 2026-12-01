@@ -17,12 +17,12 @@ async function fixture({ saved = true, existing = true, request, mount } = {}) {
   const w = dom.window, calls = [], timers = new Map(); let timerId = 0;
   if (saved) w.sessionStorage.setItem('portal.projection.generation', JSON.stringify({ id: 'job_owned', workbench_id: 'workbench_owned' }));
   Object.assign(w, {
-    PortalProjections: { request: async (url, body) => {
-      calls.push({ url, body });
-      if (request) return request(url, body);
-      if (url.startsWith('detail?')) return app();
-      if (url.startsWith('generation?')) return job('running');
-      throw new Error('unexpected request: ' + url);
+    PortalInstructionClient: { execute: async (name, body) => {
+      calls.push({ name, body });
+      if (request) return request(name, body);
+      if (name === 'GetWorkbenchDefinition') return app();
+      if (name === 'GetWorkbenchGeneration') return job('running');
+      throw new Error('unexpected request: ' + name);
     } },
     PortalProjectionHost: { mount: mount || (async () => ({ destroy() {} })) },
     PortalSocietyService: { createClient: () => ({ listLineages: async () => ({ lineages: [] }) }) },
@@ -42,7 +42,7 @@ async function fixture({ saved = true, existing = true, request, mount } = {}) {
 
 test('Workbench initial detail cannot restore polling after page disposal', async () => {
   const response = deferred();
-  const f = await fixture({ request: url => url.startsWith('detail?') ? response.promise : job('running') });
+  const f = await fixture({ request: name => name === 'GetWorkbenchDefinition' ? response.promise : job('running') });
   try {
     assert.equal(f.calls.length, 1); f.leave(); response.resolve(app()); await tick();
     assert.equal(f.calls.length, 1); assert.equal(f.timers.size, 0);
@@ -51,7 +51,7 @@ test('Workbench initial detail cannot restore polling after page disposal', asyn
 
 test('Workbench late preview mount is destroyed and cannot restart task observation', async () => {
   const response = deferred(); let destroyed = 0;
-  const f = await fixture({ request: async url => url.startsWith('detail?') ? { ...app(), html: '<p>preview</p>' } : job('running'), mount: () => response.promise });
+  const f = await fixture({ request: async name => name === 'GetWorkbenchDefinition' ? { ...app(), html: '<p>preview</p>' } : job('running'), mount: () => response.promise });
   try {
     f.leave(); response.resolve({ destroy() { destroyed++; } }); await tick();
     assert.equal(destroyed, 1); assert.equal(f.calls.length, 1); assert.equal(f.timers.size, 0);
@@ -60,11 +60,11 @@ test('Workbench late preview mount is destroyed and cannot restart task observat
 
 test('Workbench late task submission acknowledgement issues no follow-up read after disposal', async () => {
   const response = deferred();
-  const f = await fixture({ saved: false, existing: false, request: url => url === 'generate' ? response.promise : app() });
+  const f = await fixture({ saved: false, existing: false, request: name => name === 'GenerateWorkbench' ? response.promise : app() });
   try {
     f.get('targetLineage').value = 'lineage_owned'; f.get('requirements').value = 'Synthetic request';
     const pending = f.get('generate').onclick({ currentTarget: f.get('generate') });
-    assert.equal(f.calls.length, 1); assert.equal(f.calls[0].url, 'generate');
+    assert.equal(f.calls.length, 1); assert.equal(f.calls[0].name, 'GenerateWorkbench');
     f.leave(); response.resolve(job('running')); await pending; await tick();
     assert.equal(f.calls.length, 1); assert.equal(f.timers.size, 0);
   } finally { f.close(); }
@@ -73,8 +73,8 @@ test('Workbench late task submission acknowledgement issues no follow-up read af
 test('Workbench queued and in-flight status callbacks do not read again after disposal', async () => {
   for (const phase of ['queued', 'inflight']) {
     const response = deferred(); let reads = 0;
-    const f = await fixture({ request: async url => {
-      if (url.startsWith('detail?')) return app();
+    const f = await fixture({ request: async name => {
+      if (name === 'GetWorkbenchDefinition') return app();
       return ++reads === 1 ? job('running') : response.promise;
     } });
     try {
@@ -93,8 +93,8 @@ test('Workbench queued and in-flight status callbacks do not read again after di
 test('Workbench active states poll once; terminal states and permanent read errors stop', async () => {
   for (const outcome of ['completed', 'failed', 'cancelled', 'conflict', 401, 403, 404]) {
     let reads = 0;
-    const f = await fixture({ request: async url => {
-      if (url.startsWith('detail?')) return app();
+    const f = await fixture({ request: async name => {
+      if (name === 'GetWorkbenchDefinition') return app();
       if (++reads === 1) return job(outcome === 'completed' ? 'submitting' : 'running');
       if (typeof outcome === 'number') throw Object.assign(new Error('read denied'), { status: outcome });
       return job(outcome);

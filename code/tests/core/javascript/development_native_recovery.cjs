@@ -72,11 +72,19 @@ test('Test initialization can retry after a broken template, shares concurrent o
   const {window, root} = harness;
   storageFixture(window);
   root.innerHTML = '<section id="wallTestView"></section>';
-  window.PortalAPI = {get: async () => ({workbench: null})};
-  window.fetch = async () => ({ok: true, json: async () => ({
+  window.PortalInstructionClient = {execute: async name => {
+    assert.equal(name, 'GetNativeWorkbench');
+    return {workbench: null};
+  }};
+  window.PortalToolClient = {execute: async (tool, name) => {
+    assert.equal(tool, 'builtin:test_framework');
+    if (name === 'GetTestAdmission') return {admission: {configuration: null}};
+    assert.equal(name, 'GetTestCatalog');
+    return {catalog: {
     summary: {total: 0, by_importance: {}}, filters: {modules: []}, modules: [], recent_runs: [], catalog_errors: [],
     capabilities: {runners: []}, tau_residents: [], access: {can_operate: true},
-  })});
+    }};
+  }};
   for (const name of ['test_page_core', 'test_page_overview', 'test_page_catalog', 'test_page_case', 'test_page_run', 'test_page_plan', 'test_page_tau']) {
     evaluate(window, `management_portal/features/test_framework/page/${name}.js`);
   }

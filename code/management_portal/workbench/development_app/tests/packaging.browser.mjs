@@ -13,7 +13,7 @@ import {PORTAL_SYSTEM} from '../src/packaging/system-flows.js';
 const withoutSystem=items=>items.filter(v=>v.id!==PORTAL_SYSTEM);
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const { chromium } = require(path.join(root, 'test_framework/tau_runtime/node_modules/playwright'));
+const { chromium } = require(path.join(root, 'features/test_framework/tau_runtime/node_modules/playwright'));
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const built = await build({stdin:{contents:"import {mount} from './src/packaging/index.js'; window.mountPackaging=mount;",resolveDir:appRoot,loader:'js'},bundle:true,format:'iife',write:false,outdir:'/unused'});
 const script = built.outputFiles.find(f => f.path.endsWith('.js')).text;

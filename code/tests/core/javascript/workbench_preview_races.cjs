@@ -16,11 +16,11 @@ async function studioFixture(empty = false) {
   const w = dom.window, mounts = [], reads = [];
   const app = revision => ({ workbench_id: 'workbench_fixture', title: 'Fixture', revision, html: empty && revision === 2 ? '' : `<p>version ${revision}</p>`, bindings: {}, navigation: 'none', allows: { UpdateResource: true } });
   Object.assign(w, {
-    PortalProjections: { request: async (url, payload) => {
-      reads.push({ url, payload });
-      if (url.startsWith('detail?')) return app(1);
-      if (url === 'update') return app(2);
-      throw new Error('unexpected fixture request: ' + url);
+    PortalInstructionClient: { execute: async (name, payload) => {
+      reads.push({ name, payload });
+      if (name === 'GetWorkbenchDefinition') return app(1);
+      if (name === 'UpdateWorkbenchDefinition') return app(2);
+      throw new Error('unexpected fixture instruction: ' + name);
     } },
     PortalProjectionHost: { mount: async (target, value, options) => {
       const pending = deferred(), record = { ...pending, options, destroyed: 0, revision: value.revision };
@@ -33,7 +33,7 @@ async function studioFixture(empty = false) {
       return { destroy() { record.destroyed++; frame.remove(); } };
     } },
     PortalSocietyService: { createClient: () => ({ listLineages: async () => ({ lineages: [] }) }) },
-    PortalUIPrimitives: { escapeHtml: String },
+    PortalUIPrimitives: { escapeHtml: String, randomUUID: () => w.crypto.randomUUID() },
     PortalI18n: { markup: String, t: String, text: tag, html: tag }, PortalSite: { setTitle() {} },
   });
   w.eval(fs.readFileSync(path.join(root, 'workbench_studio.js'), 'utf8'));
@@ -94,7 +94,7 @@ for (const phase of ['before-read', 'during-read', 'failed-read']) {
   test(`host cancelled preview never replaces root ${phase}`, async () => {
     const dom = new JSDOM('<main id="target">current preview</main>', { runScripts: 'outside-only', url: 'https://fixture.invalid/' });
     const w = dom.window, response = deferred(); let reads = 0;
-    w.PortalProjections = { request: () => { reads++; return response.promise; } };
+    w.PortalInstructionClient = { execute: name => { assert.equal(name, 'GetWorkbenchFacade'); reads++; return response.promise; } };
     w.PortalWorkbench = { registerPanelPackage() {} };
     w.PortalI18n = { t: String };
     w.matchMedia = () => ({ addEventListener() {} });
@@ -120,7 +120,7 @@ for (const outcome of ['success', 'failure']) {
   test(`region pending chat cannot register or report after preview replacement ${outcome}`, async () => {
     const dom = new JSDOM('<main id="target"></main>', { runScripts: 'outside-only', url: 'https://fixture.invalid/' });
     const w = dom.window, response = deferred(); let reads = 0, registrations = 0;
-    w.PortalProjections = { request: () => { reads++; return response.promise; } };
+    w.PortalInstructionClient = { execute: name => { assert.equal(name, 'GetWorkbenchFacade'); reads++; return response.promise; } };
     w.PortalWorkbench = { registerPanelPackage() {}, model: { stack: () => ({}), split: () => ({}) }, create() { registrations++; throw new Error('unexpected stale registration'); } };
     w.PortalI18n = { t: String };
     w.matchMedia = () => ({ addEventListener() {} });

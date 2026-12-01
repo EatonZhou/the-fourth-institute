@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 const app=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const require=createRequire(import.meta.url);
-const {chromium}=require(path.resolve(app,'../../test_framework/tau_runtime/node_modules/playwright'));
+const {chromium}=require(path.resolve(app,'../../features/test_framework/tau_runtime/node_modules/playwright'));
 const built=await build({stdin:{contents:"import {mount} from './src/architecture/index.js';window.mountArchitecture=mount;",resolveDir:app,loader:'js'},bundle:true,format:'iife',write:false,outdir:'/unused'});
 const server=createServer((req,res)=>res.end('<!doctype html><style>html,body,#app{height:100%;margin:0}</style><main id="app"></main>'));
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));

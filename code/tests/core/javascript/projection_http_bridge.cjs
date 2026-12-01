@@ -22,15 +22,15 @@ test('resource and watch preserve gateway failure across the host and SDK', asyn
         return true;
       });
     }
-    assert.deepEqual(calls, ['/api/workbenches/resource', '/api/workbenches/observe']);
+    assert.deepEqual(calls, ['/api/workbenches/resource', '/api/instructions/execute']);
   } finally { await h.close(); }
 });
 
 test('change notifications retain structured failures without partial refs', async () => {
   let fail = false;
   const h = await createHarness({ apiResponse() {
-    if (fail) return Response.json({ code: 'resource.unavailable', error: 'Temporarily unavailable',
-      retryable: true, commit_state: 'not_committed', details: { retry_after_ms: 1000 } }, { status: 503 });
+    if (fail) return Response.json({ error: {code: 'resource.unavailable', message: 'Temporarily unavailable',
+      retryable: true, commit_state: 'not_committed', details: { retry_after_ms: 1000 }} }, { status: 503 });
   } });
   try {
     const changes = [];

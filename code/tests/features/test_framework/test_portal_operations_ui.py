@@ -41,19 +41,14 @@ def test_portal_operations_ui():
               window.PortalUIPrimitives = {escapeHtml: String};
               window.confirmNext = true;
               window.calls = [];
-              window.PortalAPI = {get: async path => {
-                const url = new URL(path, location.origin);
-                if (url.pathname === "/api/management/knowledge-tags") {
-                  return {resource_id: "knowledge_tags_fixture", can_update: true};
-                }
-                throw Error(path);
-              }};
               const runs = new Map();
               window.conflict = true;
               window.PortalInstructionClient = {execute: async (name, args, options) => {
                 calls.push({name, args, expectedVersion: options?.expectedVersion});
                 switch (name) {
                   case "ListResourceTypes": return {types: []};
+                  case "GetKnowledgeTagsBinding":
+                    return {administration: {resource_id: "knowledge_tags_fixture", can_update: true}};
                   case "ReadResource": return {text: "[]", version: window.conflict ? "v1" : "v2"};
                   case "UpdateResource":
                     if (window.conflict) throw Object.assign(Error("版本已改变"), {code: "instruction.version_conflict"});
@@ -180,18 +175,13 @@ def test_colab_device_uses_configured_run_script():
                 }),
               };
               const attributes = {device_kind: "google_colab"};
-              window.PortalAPI = {get: async path => {
-                if (path.includes("resource-index/resources/")) {
-                  return {resource_id: "device_fixture", resource_type: "device", attributes};
-                }
-                if (path.includes("/resources/resolve")) {
-                  return {device_id: "device_fixture", record: attributes};
-                }
-                throw Error(path);
-              }};
               window.calls = [];
               window.PortalInstructionClient = {execute: async (name, args) => {
                 calls.push({name, args});
+                if (name === "GetCatalogRecord" && args.resource_id === "device_fixture")
+                  return {resource_id: "device_fixture", resource_type: "device", attributes};
+                if (name === "ResolveResource" && args.address === "device_fixture")
+                  return {target: {device_id: "device_fixture"}, resource: attributes};
                 if (name === "GetPortalOperationBinding" && args.operation === "colab_session")
                   return {lineage_id: "lineage_ops", path: "/fixture/colab_session.py", runtime: "python"};
                 if (name === "GetDeviceStatus") return {devices: []};

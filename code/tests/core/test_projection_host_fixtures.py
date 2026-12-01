@@ -1,4 +1,4 @@
-"""Projection host and development-workspace contracts kept as node:test files under tests/cases/fixtures.
+"""Projection host and development-workspace contracts kept as node:test files under tests/fixtures.
 
 :design: decision_f67ae5e70793
 
@@ -10,7 +10,7 @@ import subprocess
 
 
 def _node_test(name):
-    script = Path(__file__).with_name("fixtures") / name
+    script = Path(__file__).resolve().parents[1] / "fixtures" / name
     result = subprocess.run(["node", "--test", str(script)], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
 

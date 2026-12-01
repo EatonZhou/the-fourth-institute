@@ -43,6 +43,13 @@ export default (() => {
     try {
       return await window.PortalInstructionClient.execute(name, args, options);
     } catch (error) {
+      // Keep the SDK's failure envelope stable across HTTP and HATG operations.
+      if (error.body?.error && typeof error.body.error === "object") {
+        error.data = error.body.error;
+      } else if (error.code === "instruction.failed" && !error.body && error.status) {
+        error.code = "projection.http_error";
+        error.message = `HTTP ${error.status}`;
+      }
       if (typeof error.details?.reason === "string" && error.details.reason.startsWith("projection.")) {
         error.code = error.details.reason;
       }

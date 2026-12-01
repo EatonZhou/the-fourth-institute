@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const parser = require('@babel/parser');
+const {babelParse} = require('./babel_parse.cjs');
 const traverse = require('@babel/traverse').default;
 const {createHarness: harness, plain} = require('./workbench_visibility_state.cjs');
 const {chatWorkspaceSources, findChatWorkspaceNode} = require('./chat_workspace_modules.cjs');
@@ -22,7 +22,7 @@ const lineageSource = source('lineage_workbench.js');
 const chatTargetsSource = source('lineage_workbench_chat_targets.js');
 function expression(text, predicate) {
   let selected;
-  traverse(parser.parse(text, {sourceType:"unambiguous"}), {enter(p) { if (predicate(p.node)) { assert.equal(selected, undefined); selected = p.node; } }});
+  traverse(babelParse(text), {enter(p) { if (predicate(p.node)) { assert.equal(selected, undefined); selected = p.node; } }});
   assert.ok(selected, 'production node found');
   return text.slice(selected.start, selected.end);
 }

@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import {build} from 'esbuild';
 import {readFile} from 'node:fs/promises';
 import {resolveFeatureFixture} from './packaging-feature-fixture.mjs';
-const require=createRequire(import.meta.url),{chromium}=require('../../../test_framework/tau_runtime/node_modules/playwright');
+const require=createRequire(import.meta.url),{chromium}=require('../../../features/test_framework/tau_runtime/node_modules/playwright');
 const code=await build({stdin:{contents:"export {featureStateEditor} from './src/packaging/feature-states.js'",resolveDir:process.cwd()},bundle:true,format:'iife',globalName:'FeatureUI',write:false});
 const browser=await chromium.launch({headless:true});
 try{

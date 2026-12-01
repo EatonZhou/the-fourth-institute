@@ -32,13 +32,13 @@ test('release entry and assets stay scoped to the published packaging surface',a
   w.matchMedia=()=>({matches:false,addEventListener(){}});w.PortalWorkbench={registerPanelPackage(){}};
   w.PortalI18n={t:v=>v};
   const requests=[],fetches=[];
-  w.PortalProjections={request:async name=>{requests.push(name);throw Error('stop before mount');}};
+  w.PortalInstructionClient={execute:async (name,args)=>{requests.push([name,args]);throw Error('stop before mount');}};
   w.fetch=async url=>{fetches.push(String(url));return {ok:true,text:async()=>'',json:async()=>({})};};
   w.eval(fs.readFileSync(path.resolve(__dirname,'../../management_portal/static/projection_host.js'),'utf8')
     .replace('Object.freeze({ open, mount, createPanel: createContentPanel })','Object.freeze({ open, mount, createPanel: createContentPanel, applicationAssets })'));
   try{
     await assert.rejects(w.PortalProjectionHost.open(w.document.body,'workbench_actual',{region:'packaging'}),/stop before mount/);
-    assert.equal(requests[0],'detail?id=workbench_actual&published=true&panel=packaging');
+    assert.deepEqual(JSON.parse(JSON.stringify(requests[0])),['GetWorkbenchDefinition',{workbench_id:'workbench_actual',published:true,panel:'packaging'}]);
     const app={workbench_id:'workbench_actual',revision:3,published_revision:2,release_scope:'packaging',application_build:{status:'ready',artifact_hash:'a'.repeat(64),entries:{packaging:'packaging.html'},files:{'packaging.html':{content_type:'text/html'},'app.js':{content_type:'text/javascript'}}}};
     const published=w.PortalProjectionHost.applicationAssets(app,'packaging',false);
     await published.read('app.js');await published.libraries();

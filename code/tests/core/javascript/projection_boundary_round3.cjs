@@ -12,7 +12,7 @@ for (const region of [false, true]) {
   test(`panel disposal cancels nested ${region ? 'region' : 'main'} facade mount before registration`, async () => {
     const dom = new JSDOM('<main></main>', {url:'https://fixture.invalid/',runScripts:'outside-only'});
     const w = dom.window, response = deferred(); let reads=0, registrations=0;
-    w.PortalProjections = { request() { reads++; return response.promise; } };
+    w.PortalInstructionClient = { execute(name) { assert.equal(name,'GetWorkbenchFacade'); reads++; return response.promise; } };
     w.PortalI18n = {t:String}; w.matchMedia=()=>({addEventListener(){}});
     w.PortalWorkbench = {registerPanelPackage(){}, model:{stack:()=>({}),split:()=>({})}, create(){ registrations++; throw Error('obsolete registration'); }};
     w.eval(fs.readFileSync(path.join(root,'projection_host.js'),'utf8'));
@@ -39,10 +39,10 @@ function directory() {
   w.PortalIdentity={peek:()=>identity}; w.PortalI18n={t:String};
   w.PortalUI={toast:(text)=>notices.push(text)};
   w.PortalWorkbench={registerPanelPackage(value){packages.push(value);}};
-  w.fetch=(url,options)=>{const r=deferred();requests.push({...r,url,options});return r.promise;};
+  w.PortalInstructionClient={execute(name,args){const r=deferred();requests.push({...r,name,args});return r.promise;}};
   w.eval(fs.readFileSync(path.join(root,'portal_projections.js'),'utf8'));
   const wb={root:{dataset:{portalWorkbenchId:'fixture'}},setEditorTypes:items=>histories.push(JSON.parse(JSON.stringify(items)))};
-  const reply=(i,title)=>requests[i].resolve({ok:true,json:async()=>({workbenches:title?[{workbench_id:'workbench_111111111111',title,published_revision:1}]:[]})});
+  const reply=(i,title)=>requests[i].resolve({workbenches:title?[{workbench_id:'workbench_111111111111',title,published_revision:1}]:[]});
   return {w,wb,requests,histories,notices,packages,reply,
     change(value){identity=value;w.dispatchEvent(new w.CustomEvent('portal:identity-changed',{detail:{identity}}));},
     close:()=>dom.window.close()};
@@ -90,7 +90,7 @@ test('identity directory metadata clears immediately and late old result cannot 
     assert.deepEqual(h.histories.at(-1),[{type:'native'}]);
     h.change({username:'bob',principal:{kind:'user',id:'user_b'},preferences:{theme:'dark'}});
     assert.equal(h.requests.length,3,'same actor preference event does not repeat reads');
-    assert(h.requests.every(r=>r.options.method===undefined&&r.options.credentials==='same-origin'));
+    assert(h.requests.every(r=>r.name==='ListWorkbenchEntries'&&r.args.lineage_id==='lineage_fixture'));
   } finally {h.close();}
 });
 
