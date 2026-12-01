@@ -601,7 +601,8 @@ def test_resource_routes_expose_category_shells_and_canonical_deep_links() -> No
             assert response.status == 200
             assert 'data-resource-category="backup"' in backup_html
             assert 'id="resourceBackupContent"' in backup_html
-            assert 'id="resourceBackupRun"' in backup_html
+            assert 'id="resourceBackupRunDetail"' in backup_html
+            assert 'id="resourceBackupRun"' not in backup_html
             assert "resource_backup.js" in backup_html
 
         with session_urlopen(
