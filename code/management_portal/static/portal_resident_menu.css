@@ -531,7 +531,7 @@
 .residentMenuSystemDuty { display:flex; gap:8px; align-items:center; }
 .residentMenuSystemDuties > summary { cursor:pointer; color:var(--muted); font-size:13px; margin-bottom:6px; }
 .residentMenuDutyMemory { display:grid; gap:4px; }
-.residentMenuDutyPrompt { margin:0; max-height:16em; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-size:12px; padding:6px 8px; border-radius:6px; background:var(--bg); border:1px solid var(--border); }
+.residentMenuDutyPrompt { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-size:12px; padding:6px 8px; border-radius:6px; background:var(--bg); border:1px solid var(--border); }
 .residentMenuMemoryLevel { margin:0 0 14px; }
 .residentMenuMemoryLevel > h3 { margin:0 0 2px; font-size:14px; display:flex; gap:8px; align-items:baseline; }
 .residentMenuMemoryLevel > .paneNote { margin:0 0 6px; }
@@ -545,7 +545,15 @@
 @media(max-width:640px) { .nodeSettingsSurface { --menu-rail-width:95px; --node-settings-column-gap:10px; } }
 
 /* The Harness page reuses the rows the Chat gear used to hold. */
-.nodeHarnessPanel .residentHarnessPanel { display:grid; gap:2px; max-width:640px; }
+.nodeHarnessPanel .chatPromptInjection,
+.nodeHarnessPanel .chatPromptInjectionText { max-height: none; overflow: visible; }
+#nodeHarnessContent { display: grid; gap: 16px; }
+.residentMenuPromptForm { display: grid; gap: 12px; }
+.residentMenuPromptForm > label:not([hidden]) { display: grid; gap: 6px; min-width: 0; }
+.residentMenuPromptForm > button { justify-self: start; }
+.residentMenuPromptForm > .residentMenuSaveStatus { margin: 0; }
+.residentMenuPromptForm > .residentMenuSaveStatus:empty { display: none; }
+.nodeHarnessPanel .residentHarnessPanel { display:grid; gap:6px; max-width:640px; }
 .nodeHarnessPanel .chatSessionSwitch { border-radius:10px; }
 .nodeHarnessPanel .chatSessionSwitchText strong { font-size:14px; }
 .nodeHarnessPanel .chatSessionSwitchText small { font-size:12px; }
@@ -563,7 +571,7 @@
 .menuRow > [hidden], .menuRowActions > [hidden] { display:none; }
 
 /* The avatar editor (portal_avatar_editor.js): the ocean sprites, an upload, Cancel and 保存头像. */
-.avatarEditorSprites { display:flex; flex-wrap:wrap; gap:5px; max-height:132px; overflow:auto; }
+.avatarEditorSprites { display:flex; flex-wrap:wrap; gap:5px;  }
 .avatarEditorSprites .portalButton { padding:4px; }
 .avatarEditorSprites [aria-pressed="true"] { outline:2px solid var(--accent, #4285b4); outline-offset:1px; }
 .avatarEditorActions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
@@ -619,7 +627,7 @@
 .scopeMenuGrantForm { display:grid; grid-template-columns:minmax(0,1fr) 140px auto; align-items:end; gap:10px; }
 .scopeMenuMembersHead { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:2px 2px 10px; }
 .nodeSettingsSurface .scopeMenuCheck { display:inline-flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; }
-.scopeMenuMemberList { margin:0; padding:0; list-style:none; max-height:280px; overflow:auto; border-block:1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.scopeMenuMemberList { margin:0; padding:0; list-style:none; border-block:1px solid color-mix(in srgb, var(--border) 60%, transparent); }
 .scopeMenuMemberList li { display:flex; align-items:center; gap:8px; padding:8px 2px; border-bottom:1px solid color-mix(in srgb, var(--border) 45%, transparent); }
 .scopeMenuMemberList li:last-child { border-bottom:0; }
 .nodeSettingsSurface .scopeMenuMemberList label { display:flex; flex:1; align-items:center; gap:10px; min-width:0; cursor:pointer; }

@@ -187,7 +187,34 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     ]}}));
     await page.evaluate(() => pendingMenu.then(() => null));
     assert.equal(await modal.locator('#nodeMenuFamilySettings').isVisible(), false);
+    await page.evaluate(() => {
+      window.previousInstructionExecute = window.PortalInstructionClient.execute;
+      const settings = {runtime_settings_access: 'available', runtime_settings_resident_id: 'member',
+        runtime_settings_revision: 1, settings: {}, prompt_injection: {preset: 'standard', parts:
+          Array.from({length: 40}, (_, i) => ({id: String(i), label: 'Part ' + i, choices: []}))}};
+      window.PortalInstructionClient.execute = async name => name === 'GetResidentSettings' ? settings : {};
+    });
+    await modal.locator('#nodeHarnessTab').click();
+    const lastPart = modal.locator('[data-prompt-injection-part="39"]');
+    await lastPart.waitFor({state: 'visible'});
+    assert.ok(await lastPart.evaluate(select => {
+      select.scrollIntoView({block: 'center'});
+      const pane = select.closest('.nodeSettingsPanels');
+      for (let el = select.parentElement; el !== pane; el = el.parentElement) {
+        if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return false;
+      }
+      return pane.scrollTop > 0 && getComputedStyle(pane.querySelector('.chatPromptInjectionText')).overflowY === 'visible';
+    }));
+    await modal.locator('#nodeReportingTab').click();
+    const form = modal.locator('.residentMenuPromptForm');
+    await form.waitFor({state: 'visible'});
+    assert.ok(await form.evaluate(el => {
+      const fields = [...el.querySelectorAll('textarea')].filter(field => field.getClientRects().length);
+      const button = el.querySelector('button[type=submit]');
+      return button.getBoundingClientRect().top - fields.at(-1).getBoundingClientRect().bottom >= 12;
+    }), 'the save action needs space below the last visible field');
     await modal.locator('[data-portal-detail-close]').click();
+    await page.evaluate(() => { window.PortalInstructionClient.execute = window.previousInstructionExecute; });
     console.log(`Resident name, description and Family roster visible with Lineage read held: ${duration}ms`);
     await page.evaluate(() => { void PortalNav.openPermissionManagement({view: 'entries'}); });
     const account = page.locator('[data-portal-account-overlay]');
