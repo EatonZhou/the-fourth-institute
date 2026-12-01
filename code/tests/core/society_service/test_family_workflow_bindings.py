@@ -141,7 +141,7 @@ def test_local_family_preserves_recursive_internal_source_and_redirects_external
     first, second = resident(lineage, "Inner member"), resident(lineage, "Outer member")
     inner = ok("Familize", {"lineage_id": lineage, "resident_ids": [first]})
     view = graph(lineage)
-    inner_block = next(b for b in view["function_blocks"] if b["id"] == inner["family_id"])
+    inner_block = next(b for b in view["function_blocks"] if b["id"] == inner["function_block_id"])
     owned = {e["id"] for e in family_elements(view, inner_block)}
     internal_event = next(c["id"] for c in view["program"]["components"]
                           if c["id"] in owned and c["kind"] == "event_source")

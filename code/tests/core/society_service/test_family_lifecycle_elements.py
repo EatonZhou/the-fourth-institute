@@ -53,7 +53,7 @@ def test_delete_nested_family_keeps_parent_and_siblings(lineage, charters):
     view = graph(lineage)
     remaining = {b["id"]: b for b in view["function_blocks"]}
     assert set(remaining) == outer_blocks
-    assert remaining[outer["family_id"]]["family"]["members"] == [second]
+    assert remaining[outer["function_block_id"]]["family"]["members"] == [second]
     assert {n["id"] for n in view["nodes"]} == {second, *(outer[k] for k in
         ("facade_resident_id", "steward_resident_id", "router_resident_id"))}
 
@@ -110,11 +110,11 @@ def test_family_changes_roster_and_preserves_nested_block(lineage, charters):
     inner = ok("Familize", {"lineage_id": lineage, "resident_ids": [first]})
     inner_blocks = graph(lineage)["function_blocks"]
     outer = ok("Familize", {"lineage_id": lineage, "resident_ids": [inner["facade_resident_id"], second]})
-    block = next(b for b in graph(lineage)["function_blocks"] if b["id"] == outer["family_id"])
-    assert {"id": inner["family_id"], "kind": "function_block", "key": "member:" + inner["facade_resident_id"]} in block["elements"]
+    block = next(b for b in graph(lineage)["function_blocks"] if b["id"] == outer["function_block_id"])
+    assert {"id": inner["function_block_id"], "kind": "function_block", "key": "member:" + inner["facade_resident_id"]} in block["elements"]
     ok("UpdateFamily", {"lineage_id": lineage, "family_id": outer["family_id"], "remove_member_ids": [second], "route_threshold": 75})
     view = graph(lineage)
-    block = next(b for b in view["function_blocks"] if b["id"] == outer["family_id"])
+    block = next(b for b in view["function_blocks"] if b["id"] == outer["function_block_id"])
     assert block["family"]["members"] == [inner["facade_resident_id"]]
     assert block["family"]["route_threshold"] == 75
     assert second in {n["id"] for n in view["nodes"]}
@@ -204,10 +204,8 @@ def test_external_wire_in_another_block_rewires_and_new_member_joins(lineage, ch
     def member_listeners(resident_id):
         return {e["key"].split(":")[0] for e in family_elements(view, block)
                 if e.get("key", "").endswith(":" + resident_id) and e["kind"] == "wire"}
-    # New members receive the same monitoring as existing members, including
-    # recovery-arrival listeners added to the current Family template.
-    assert {"watch_member_queue", "watch_member_done", "watch_member_failed",
-            "watch_recovery_finished", "watch_recovery_arrival"} <= member_listeners(first)
+    assert not {"watch_member_queue", "watch_member_done", "watch_member_failed",
+                "watch_recovery_finished", "watch_recovery_arrival"} & member_listeners(added)
     assert member_listeners(added) == member_listeners(first)
     from management_portal.society_service.resident.record_domain import resident_owned_workspace_path as _resident_owned_workspace_path
     from management_portal.society_service.resident.record_domain import find_resident as _find_resident
@@ -229,17 +227,16 @@ def test_familize_template_and_update_keep_generated_identity(lineage, charters)
                                    "target": {"kind": "resident", "resident_ids": [first]}})
     family_id = applied["family_id"]
     before_view = graph(lineage)
-    before = next(b for b in before_view["function_blocks"] if b["id"] == family_id)
+    assert any(b["id"] == applied["function_block_id"] and b["family"]["resource_id"] == family_id
+               for b in before_view["function_blocks"] if "family" in b)
     updated = ok("UpdateFamily", {"lineage_id": lineage, "family_id": family_id,
                                   "add_member_ids": [second], "review_interval_seconds": 600})["function_block"]
-    keys = {e["key"]: e["id"] for e in family_elements(before_view, before)}
     # Role-local keys (such as trigger/invoke) may occur in different duties.
     identities = {(b['id'], e['key']): e['id'] for b in before_view['function_blocks'] for e in b['elements']}
     assert all(e['id'] == identities[(b['id'], e['key'])]
                for b in graph(lineage)['function_blocks'] for e in b['elements']
                if (b['id'], e['key']) in identities)
-    timer = next(c for c in graph(lineage)["program"]["components"] if c["id"] == keys["periodic_review"])
-    assert timer["config"]["interval_seconds"] == 600
+    assert updated["family"]["review_interval_seconds"] == 600
     count = len(graph(lineage)["nodes"])
     refused = run("UpdateFamily", {"lineage_id": lineage, "family_id": family_id,
                                    "add_member_ids": [applied["facade_resident_id"]]})
@@ -257,12 +254,12 @@ def test_familize_template_accepts_mixed_selection(lineage, charters):
     template = next(t for t in ok("ListTemplates", {})["templates"] if t.get("builtin_key") == "family")
     applied = ok("ApplyTemplate", {"lineage_id": lineage, "template_id": template["template_id"],
         "target": {"kind": "selection", "resident_ids": [second],
-                   "element_ids": [second, inner["family_id"], source, wire]}})
+                   "element_ids": [second, inner["function_block_id"], source, wire]}})
     view = graph(lineage)
-    outer = next(b for b in view["function_blocks"] if b["id"] == applied["family_id"])
+    outer = next(b for b in view["function_blocks"] if b["id"] == applied["function_block_id"])
     assert set(outer["family"]["members"]) == {second, inner["facade_resident_id"]}
     elements = {e["id"] for e in outer["elements"]}
-    assert inner["family_id"] in elements
+    assert inner["function_block_id"] in elements
     assert {source, wire} <= elements
     assert next(w for w in view["program"]["wires"] if w["id"] == wire)["target"] == second
 
@@ -273,7 +270,7 @@ def test_unfamilize_nested_family_restores_outer_leader_successor(lineage, chart
     inner = ok("Familize", {"lineage_id": lineage, "resident_ids": [first]})
     outer = ok("Familize", {"lineage_id": lineage, "resident_ids": [inner["facade_resident_id"], second]})
     ok("Unfamilize", {"lineage_id": lineage, "family_id": inner["family_id"], "rewire_to_resident_id": first})
-    remaining = next(b for b in graph(lineage)["function_blocks"] if b["id"] == outer["family_id"])
+    remaining = next(b for b in graph(lineage)["function_blocks"] if b["id"] == outer["function_block_id"])
     assert remaining["family"]["members"] == sorted([first, second])
     assert remaining["family"]["previous_leader_id"] == first
     assert any(e["id"] == first and e["kind"] == "resident" for e in remaining["elements"])
@@ -321,10 +318,10 @@ def test_unfamilize_rejects_changed_scope_without_partial_unfold(lineage, charte
     assert graph(lineage) == changed[0]
     ok("Unfamilize", arguments)
     view = graph(lineage)
-    parent = next(b for b in view["function_blocks"] if b["id"] == outer["family_id"])
+    parent = next(b for b in view["function_blocks"] if b["id"] == outer["function_block_id"])
     assert set(parent["family"]["members"]) == {first, sibling} | (
         {added} if change in {"member", "parent"} else set())
-    assert inner["family_id"] not in {b["id"] for b in view["function_blocks"]}
+    assert inner["function_block_id"] not in {b["id"] for b in view["function_blocks"]}
     if change == "workflow":
         assert source in {e["id"] for e in parent["elements"]}
     if change == "leader":

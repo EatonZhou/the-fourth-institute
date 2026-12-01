@@ -26,17 +26,15 @@ from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_I
 
 def test_saved_guide_prompt_and_event_survive_roster_sync(configured_family, monkeypatch):
     body, block = configured_family
-    ids = {e["key"]: e["id"] for e in family_elements(body, block)}
     duty = _task_duty(body, block, 'route')
     _edit_task(body, duty, prompt='自定义路由指南',
                task_prompt='定制任务 ${facts} 阅读 ${guide_path} ${guide_version}').raise_for_error()
-    ok("ApplyLineageChanges", {"lineage_id": body["lineage_id"], "operations": [
-        {"op": "update", "kind": "component", "id": ids["periodic_review"], "changes": {"config.interval_seconds": 7200}},
-    ]})
+    ok("UpdateFamily", {"lineage_id": body["lineage_id"], "family_id": block["family"]["resource_id"],
+                        "review_interval_seconds": 7200})
     familize.sync_generated_structure(body["lineage_id"])
     current, current_block = family_tasks._guide_family(_find_resident(block["family"]["router"]))
     assert family_tasks.configured(current, current_block)["route"]["guide"] == "自定义路由指南"
-    assert next(c for c in current["program"]["components"] if c["id"] == ids["periodic_review"])["config"]["interval_seconds"] == 7200
+    assert current_block["family"]["review_interval_seconds"] == 7200
     target = _find_resident(block["family"]["router"])
     text = family_tasks.render(target, "route", {"message_id": "original"})
     assert text.startswith("定制任务") and "自定义路由指南" not in text
@@ -44,8 +42,8 @@ def test_saved_guide_prompt_and_event_survive_roster_sync(configured_family, mon
     assert Path(path).read_text() == content and "自定义路由指南" in content
     ok("UpdateFamily", {"lineage_id": body["lineage_id"], "family_id": block["id"],
                         "review_interval_seconds": 3600})
-    refreshed, _ = family_tasks._guide_family(target)
-    assert next(c for c in refreshed["program"]["components"] if c["id"] == ids["periodic_review"])["config"]["interval_seconds"] == 3600
+    _, updated_block = family_tasks._guide_family(target)
+    assert updated_block["family"]["review_interval_seconds"] == 3600
 
 
 def test_router_task_keeps_sender_original_media_and_request_binding(configured_family):
@@ -355,20 +353,20 @@ def test_sync_deletes_automatic_progress_and_steward_summary_watch(legacy_family
     block = next(b for b in body["function_blocks"] if b["id"] == block["id"])
     ids = {e["key"]: e["id"] for e in family_elements(body, block)}
     program = body["program"]
-    for key, kind, source, target in [
-        ("request_progress", "route", ids["facade_inbox"], "effect_oldprogress"),
-        ("watch_member_done:" + block["family"]["steward"], "watch", ids["member_done"], block["family"]["steward"]),
-    ]:
-        wire = copy.deepcopy(next(w for w in program["wires"] if w["kind"] == kind))
-        wire.update(id="wire_oldsummary" + kind, source=source, target=target)
+    source = {"id": "event_source_oldsummary", "kind": "event_source",
+              "config": {"event_type": "resident.work_finished"}}
+    effect = {"id": "effect_oldprogress", "kind": "effect", "config": {"script": "output ok=true"}}
+    program["components"].extend([source, effect])
+    block["elements"].extend([{"id": source["id"], "kind": "component", "key": "member_done"},
+                              {"id": effect["id"], "kind": "component", "key": "progress_report"}])
+    for key, kind, target in [("request_progress", "route", effect["id"]),
+                              ("watch_member_done:" + block["family"]["steward"], "watch", block["family"]["steward"])]:
+        wire = {"id": "wire_oldsummary" + kind, "kind": kind, "source": source["id"], "target": target}
+        if kind == "watch":
+            wire["source_port"] = "watch"
         program["wires"].append(wire)
         block["elements"].append({"id": wire["id"], "kind": "wire", "key": key})
-    effect = copy.deepcopy(next(c for c in program["components"] if c["id"] == ids["summary_rollup"]))
-    effect["id"] = "effect_oldprogress"
-    program["components"].append(effect)
-    block["elements"].append({"id": effect["id"], "kind": "component", "key": "progress_report"})
-    route = next(w for w in program["wires"] if w["id"] == ids["request_summary"])
-    route["config"]["invoke_profiles"]["effect"]["arguments"]["family_tasks"]["value"]["summary"]["guide"] = "保留用户定制摘要指南"
+    route = next(w for w in program["wires"] if w["id"] == ids["route"])
     before = copy.deepcopy(route)
     catalog.upsert(body)
     assert familize.sync_generated_structure(body["lineage_id"])["status"] == "synced"
@@ -376,8 +374,7 @@ def test_sync_deletes_automatic_progress_and_steward_summary_watch(legacy_family
     block = next(b for b in body["function_blocks"] if b["id"] == block["id"])
     assert not {"progress_report", "request_progress", "watch_member_done:" + block["family"]["steward"]} & {e["key"] for e in block["elements"]}
     assert next(w for w in body["program"]["wires"] if w["id"] == before["id"])["config"] == before["config"]
-    watched = {w["target"] for w in body["program"]["wires"] if w["kind"] == "watch" and w["source"] == ids["member_done"]}
-    assert watched == set(block["family"]["members"])
+    assert not any(w["source"] == source["id"] for w in body["program"]["wires"])
     assert "progress" not in family_tasks.configured(body, block)
     steward = _find_resident(block["family"]["steward"])
     assert "Steward 不维护自身工作摘要" in family_tasks.guide(steward)[2]

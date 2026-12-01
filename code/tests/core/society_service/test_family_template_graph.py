@@ -6,7 +6,7 @@ from copy import deepcopy
 import pytest
 
 from management_portal.society_service.family import tasks as family_tasks
-from management_portal.society_service.family.definition import FAMILY_ROUTER_SCRIPT, family_elements
+from management_portal.society_service.family.definition import FAMILY_ROUTER_SCRIPT
 from management_portal.society_service.templates import familize
 from management_portal.society_service.templates.registry import TemplateError
 from tests.support.isa_test_support import ok
@@ -46,12 +46,11 @@ def test_family_recipe_graph_saves_installs_and_survives_reconciliation(lineage,
                                  'target': {'kind': 'resident', 'resident_ids': [resident(lineage, 'Member')]}})
     familize.sync_generated_structure(lineage)
     body = graph(lineage)
-    block = next(b for b in body['function_blocks'] if b['id'] == applied['family_id'])
+    block = next(b for b in body['function_blocks'] if b['id'] == applied['function_block_id'])
     installed_route = family_tasks.configured(body, block)['route']
     assert installed_route['guide'] == route_body['duty']['memory']['prompt']
     assert installed_route['prompt'] == route_body['organization']['prompt']
-    timer_id = next(e['id'] for e in family_elements(body, block) if e.get('key') == 'periodic_review')
-    assert next(c for c in body['program']['components'] if c['id'] == timer_id)['config']['interval_seconds'] == 7200
+    assert block['family']['review_interval_seconds'] == 7200
     assert ok('GetTemplate', {'template_id': source['template_id']})['template']['body'] == original['body']
     assert ok('GetTemplate', {'template_id': router_source['template_id']})['template']['body'] == router_source['body']
     published = ok('PublishTemplate', {'template_id': custom['template_id']})
@@ -72,9 +71,7 @@ def test_review_recipe_projects_its_real_owned_graph(lineage):
     source = next(t for t in ok('ListTemplates')['templates'] if t.get('builtin_key') == 'family_review')
     template = ok('GetTemplate', {'template_id': source['template_id']})['template']
     body = template['body']
-    components = {row['key']: row for row in body['components']}
-    assert {'periodic_review', 'notify_periodic_review_task', 'review_activity'} <= components.keys()
-    assert any(binding['key'] == 'member_done' for binding in body['organization']['bindings'])
+    assert body['organization']['task'] == 'review'
+    assert body['components'] == [] and body['wires'] == []
     assert body['duty']['memory']['prompt'] and body['organization']['prompt']
-    assert components['periodic_review']['config']['interval_seconds'] == '{{organization.review_interval_seconds}}'
     assert next(p for p in template['parameters'] if p['name'] == 'review_interval_seconds')['default'] == 86400

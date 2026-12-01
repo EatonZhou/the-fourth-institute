@@ -10,7 +10,8 @@ import pytest
 
 from management_portal import permission_system
 from management_portal.hatg.contracts import InstructionContext
-from management_portal.society_service.family import familize as family_familize; from management_portal.society_service.lineage import effect_script as lineage_effect_script; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, intake_domain as resident_intake_domain
+from management_portal.society_service.family import familize as family_familize
+from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, intake_domain as resident_intake_domain
 from management_portal.society_service.lineage.program_effect_execution import _family_note_context
 from management_portal.society_service.resident.intake_domain import deliver_resident_message_content
 from tests.support.isa_test_support import run
@@ -136,54 +137,50 @@ def authorized_family(configured_family, monkeypatch):
     permission_system.forget_implementation()
 
 
-@pytest.mark.parametrize("key", ["summary_check", "summary_rollup"])
-def test_generated_script_dispatches_real_isa_once_without_lending_initiator_permissions(authorized_family, key):
-    body, block = authorized_family
+@pytest.mark.parametrize("replay_receipt", ["accepted", "unsubmitted"])
+def test_native_summary_delivery_preserves_facade_authority_and_idempotence(authorized_family, monkeypatch, replay_receipt):
+    from management_portal.hatg import isa_client
+    from management_portal.society_service.family import maintenance
+    from management_portal.society_service.resident_context import work_summary
+
+    _, block = authorized_family
     family = block["family"]
-    from management_portal.society_service.family.definition import family_elements
-    effect = next(e["id"] for e in family_elements(body, block) if e["key"] == key)
-    script = next(c["config"]["script"] for c in body["program"]["components"] if c["id"] == effect)
-    notification = {'message_id': NOTICE, 'content_parts': [{'type': 'text', 'text': '固定本轮摘要材料'}]}
-    args = {'resident_id': family['steward'], 'business_ref': 'duty/family-work-summary', 'message': notification}
+    facade, steward = family["facade"], family["steward"]
+    member = family["members"][0]
+    notification = {"message_id": NOTICE, "content_parts": [{"type": "text", "text": "固定本轮摘要材料"}]}
+    args = {"resident_id": steward, "business_ref": "duty/family-work-summary", "message": notification}
     assert run("DeliverMessage", args, actor=EXTERNAL, entry="lineage").error["code"] == "instruction.forbidden"
-    context = InstructionContext(caller=EXTERNAL, entry="lineage")
-    event = SimpleNamespace(type="resident.work_finished" if key == "summary_check" else "time.reached",
-                            subject_resident_id=family["members"][0], payload={"message_id": NOTICE})
+    receipt = "unsubmitted"
     calls = []
 
-    def execute(request):
-        scoped = _family_note_context(body, effect, request.instruction, request.arguments, context,
-                                     lineage_id=body["lineage_id"], event=event)
-        calls.append((request.instruction, scoped.caller))
-        if request.instruction == "DeliverMessage":
-            result = run(request.instruction, request.arguments, actor=scoped.caller, entry=scoped.entry)
-            return lineage_effect_script.CallResult(result.status == "committed", result.result or {}, result.error)
-        # Controlled read facts isolate the identity handoff; dispatch and admission are real.
-        facts = {
-            "GetResidentSummaries": {"summaries": [{"missing_message_ids": [], "consolidation": {"due": True}}]},
-            "ListResidentStates": {"states": [{"state": {"work_state": "idle", "queued_count": 0}}]},
-            "GetFacadeSummaryStatus": {"needs_update": True, "notification": notification},
-        }
-        return lineage_effect_script.CallResult(True, facts[request.instruction])
+    def summary_view(actor, resident):
+        assert (actor, resident) == (facade, member)
+        return {"missing_message_ids": []}
 
-    inputs = {"arguments": {"facade": family["facade"], "steward": family["steward"]},
-              "event": {"subject_resident_id": event.subject_resident_id, "payload": event.payload}}
-    def interpret():
-        return lineage_effect_script.Interpreter(lineage_effect_script.parse(script), inputs, execute).run()
+    def summary_inputs(actor, resident, *, overview_only):
+        assert (actor, resident, overview_only) == (facade, facade, True)
+        return {"needs_update": True, "notification_delivery": {"status": receipt}, "notification": notification}
 
-    first = interpret()
-    assert first.status == "succeeded", first
-    assert first.outputs["status"] == "requested"
-    assert all(caller == family["facade"] for name, caller in calls if name != "ListResidentStates")
+    def dispatch(actor, name, arguments, *, key):
+        assert (actor, name, key) == (facade, "DeliverMessage", NOTICE)
+        calls.append(key)
+        return run(name, arguments, actor=actor, entry="lineage", key=key).raise_for_error()
+
+    monkeypatch.setattr(work_summary, "maintenance_view", summary_view)
+    monkeypatch.setattr(work_summary, "get_facade_summary_inputs", summary_inputs)
+    monkeypatch.setattr(isa_client, "call", dispatch)
+    idle = {"work_state": "idle", "queued_count": 0}
+    assert maintenance.summarize(family, member, NOTICE, idle) == "closed"
     repo = resident_conversation_stream.get_repository()
-    message = deepcopy(repo.message(family["steward"], NOTICE))
-    assert message["author_id"] == family["facade"]
-    assert interpret().status == "succeeded"
-    assert repo.message(family["steward"], NOTICE) == message
-    assert len(repo.state_store.mailbox_entries([family["steward"]], message_ids=[NOTICE])) == 1
-    repo.commit_user_message(family["steward"], repo.message(family["steward"], NOTICE))
-    repo.set_input_state(family["steward"], NOTICE, "cancelled")
-    assert interpret().status == "succeeded"
-    assert repo.input_state(family["steward"], NOTICE)["state"] == "cancelled"
-    assert context.caller == EXTERNAL
-    assert run("DeliverMessage", args, actor=EXTERNAL).error["code"] == "instruction.forbidden"
+    message = deepcopy(repo.message(steward, NOTICE))
+    assert message["author_id"] == facade
+    receipt = replay_receipt
+    assert maintenance.summarize(family, member, NOTICE, idle) == "closed"
+    assert calls == [NOTICE] * (2 if receipt == "unsubmitted" else 1)
+    assert repo.message(steward, NOTICE) == message
+    assert len(repo.state_store.mailbox_entries([steward], message_ids=[NOTICE])) == 1
+    repo.commit_user_message(steward, repo.message(steward, NOTICE))
+    repo.set_input_state(steward, NOTICE, "cancelled")
+    assert maintenance.summarize(family, member, NOTICE, idle) == "closed"
+    assert repo.input_state(steward, NOTICE)["state"] == "cancelled"
+    assert run("DeliverMessage", args, actor=EXTERNAL, entry="lineage").error["code"] == "instruction.forbidden"

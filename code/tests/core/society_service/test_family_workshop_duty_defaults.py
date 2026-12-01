@@ -10,7 +10,7 @@ from management_portal.society_service.templates import role_recipes
 
 def test_steward_defaults_have_separate_info_forward_contract(lineage):
     duties={row['key']:row for row in role_recipes.duties(role_recipes.definition('steward'))}
-    assert set(duties)=={'queue','summary','review','organization','info_forward','recruit','route_review','recovery','quota'}
+    assert set(duties)=={'queue','summary','review','organization','info_forward','recruit','route_review','recovery'}
     assert duties['info_forward']['title']=='门面收到告知时，判断它与哪些成员有关，只向这些成员定向转告'
     assert '名册' in duties['organization']['guide']
     assert '背景' not in duties['organization']['title']
@@ -73,13 +73,13 @@ def test_family_organization_projection_has_its_own_duties_without_changing_exec
     projection=family_graph.project_body(body,parent,roles,scopes,source=source)
     assert body==before
     meta=projection['body']['presentation']
-    assert {d['key'] for d in meta['organization']['duties']}=={'summary_registration','role_intake_assurance'}
+    assert {d['key'] for d in meta['organization']['duties']}=={'summary_registration'}
     summary = next(d for d in meta['organization']['duties'] if d['key']=='summary_registration')
-    assert summary['members']
-    assert all(meta['owners'][key]=='facade_resident' for key in summary['members'])
+    assert summary['trigger'] == '成员完成业务输入'
+    assert summary['members'] == []
     assert all(d['trigger'] for r in meta['residents'].values() for d in r['duties'])
     steward=next(t for t in ok('ListTemplates')['templates'] if t.get('builtin_key')=='family_role_steward')
-    assert len(steward['body']['duties'])==9
+    assert set(steward['body']['duties']) == set(role_recipes.definition('steward')['duties'])
 
 
 def test_builtin_duty_and_content_groups_are_consistent(lineage):

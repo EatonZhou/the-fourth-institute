@@ -18,7 +18,8 @@ def test_empty_lineage_family_auto_joins_and_can_be_removed(lineage, charters):
     made = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'}, key='scope')
     assert made['member_resident_ids'] == []
     assert graph(lineage)['leader_resident_id'] == made['facade_resident_id']
-    assert scoped(lineage)['id'] == made['family_id']
+    assert scoped(lineage)['id'] == made['function_block_id']
+    assert scoped(lineage)['family']['resource_id'] == made['family_id']
     again = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'}, key='scope-again')
     assert again['family_id'] == made['family_id']
     assert len(graph(lineage)['nodes']) == 3
@@ -29,10 +30,8 @@ def test_empty_lineage_family_auto_joins_and_can_be_removed(lineage, charters):
     first = resident(lineage, 'First')
     assert scoped(lineage)['family']['members'] == [first]
     view = graph(lineage)
-    queue = next(c for c in view['program']['components']
-                 if c.get('config', {}).get('event_type') == 'resident.queue_pressure_exceeded')
-    assert {w['target'] for w in view['program']['wires']
-            if w['kind'] == 'watch' and w['source'] == queue['id']} == {first}
+    assert not any(c.get('config', {}).get('event_type') == 'resident.queue_pressure_exceeded'
+                   for c in view['program']['components'])
     removed = ok('Unfamilize', {'lineage_id': lineage, 'family_id': made['family_id']})
     assert removed['leader_resident_id'] == first
     assert [n['id'] for n in graph(lineage)['nodes']] == [first]
@@ -64,7 +63,7 @@ def test_lineage_scope_preserves_nested_families(lineage, charters):
     assert restored['leader_resident_id'] == inner['facade_resident_id']
     blocks = graph(lineage)['function_blocks']
     assert {b['id'] for b in blocks} == inner_blocks
-    assert set(next(b for b in blocks if b['id'] == inner['family_id'])['family']['members']) == {first, fourth}
+    assert set(next(b for b in blocks if b['id'] == inner['function_block_id'])['family']['members']) == {first, fourth}
 
 
 @pytest.mark.parametrize('enabled', [True, False])

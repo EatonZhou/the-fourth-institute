@@ -6,8 +6,6 @@
 :module: platform.core
 """
 
-import copy
-
 import pytest
 
 from management_portal.society_service.family import familize as family_familize
@@ -56,7 +54,7 @@ def _assert_owner(view, ids, family=None):
         else:
             assert len(owners) == 1, (eid, owners)
             owner, element = owners[0]
-            assert owner == family["family_id"]
+            assert owner == family["function_block_id"]
             assert element == {"id": eid, "kind": "wire" if eid.startswith("wire_") else "component",
                                "key": "workflow:" + eid}
 
@@ -136,21 +134,20 @@ def test_child_can_collect_ancestor_workflow_without_duplicate_ownership(lineage
 def test_ownership_only_update_preserves_generated_route_configuration(lineage, charters):
     """纯Family归属更新保留生成路由配置
 
-    只增删工作流归属时，原Program配置与Router成员顺序均保持不变。
+    只增删工作流归属时，保留用户设置的路由遍历上限及其他 Program 配置。
     """
     members = [resident(lineage, "First"), resident(lineage, "Second")]
     family = _family(lineage, *members)
-    route = next(w for w in graph(lineage)["program"]["wires"]
-                 if "members" in w.get("config", {}).get("invoke_profiles", {}).get("effect", {}).get("arguments", {}))
-    config = copy.deepcopy(route["config"])
-    # Existing generated configuration may differ from the normalized roster
-    # order. Changing only workflow ownership must not regenerate that route.
-    config["invoke_profiles"]["effect"]["arguments"]["members"]["value"] = sorted(members, reverse=True)
+    view = graph(lineage)
+    route_id = next(e["id"] for e in family_elements(view, _block(view, family)) if e["key"] == "route")
+    route = next(w for w in view["program"]["wires"] if w["id"] == route_id)
+    config = {**route["config"], "max_traversals": 7}
     ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
         {"op": "update", "kind": "wire", "id": route["id"], "changes": {"config": config}},
     ]})
     event = _event(lineage)
     before = graph(lineage)["program"]
+    assert next(w for w in before["wires"] if w["id"] == route_id)["config"]["max_traversals"] == 7
     for changes in ({"add_element_ids": [event]}, {"remove_element_ids": [event]}):
         _update(lineage, family, **changes)
         assert graph(lineage)["program"] == before
@@ -167,7 +164,7 @@ def test_generated_and_non_workflow_elements_cannot_be_edited(lineage, charters,
     candidates = {
         "generated-component": next(e["id"] for e in elements if e["kind"] == "component"),
         "generated-wire": next(e["id"] for e in elements if e["kind"] == "wire"),
-        "member": member, "family": family["family_id"], "missing": "event_source_000000000000",
+        "member": member, "family": family["function_block_id"], "missing": "event_source_000000000000",
     }
     _refused_without_changes(lineage, family, **{operation: [candidates[selection]]})
 
@@ -290,12 +287,12 @@ def test_member_reconciliation_keeps_business_ids_and_deletes_only_generated_wat
     added_view = graph(lineage)
     added = _block(added_view, family)
     added_keys = {e["key"]: e["id"] for e in family_elements(added_view, added)}
-    watched = added_keys["watch_member_done:" + joining]
+    assert joining in added["family"]["members"]
+    assert "watch_member_done:" + joining not in added_keys
     _update(lineage, family, remove_member_ids=[joining], route_threshold=75)
     view = graph(lineage)
     final_keys = {e["key"]: e["id"] for e in family_elements(view, _block(view, family))}
-    assert watched not in {w["id"] for w in view["program"]["wires"]}
-    assert final_keys["watch_member_done:" + member] == added_keys["watch_member_done:" + member]
+    assert _block(view, family)["family"]["members"] == [member]
     assert final_keys["router"] == added_keys["router"]
     _assert_owner(view, state["steps"].values(), family)
     assert flow_objects(view, state) == before
@@ -338,7 +335,7 @@ def test_unfamilize_preserves_workflows_and_moves_ownership_to_parent(lineage, w
     assert flow_objects(view, state) == before
     assert not generated.intersection(c["id"] for c in view["program"]["components"])
     assert not generated.intersection(w["id"] for w in view["program"]["wires"])
-    assert family["family_id"] not in {b["id"] for b in view["function_blocks"]}
+    assert family["function_block_id"] not in {b["id"] for b in view["function_blocks"]}
     calls.clear()
     assert install(bindings, lineage, member) == binding
     assert calls == ["GetLineage"]

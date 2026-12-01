@@ -38,7 +38,7 @@ def test_roles_are_real_single_resident_compositions_and_shared_delivery_is_sing
         assert [e['id'] for e in role['elements'] if e['kind'] == 'resident'] == [parent['family'][key]]
         assert role['role']['source'] == {'template_id': sources[key]['template_id'], 'version': sources[key]['version']}
         assert family_roles.duties(body, role)
-    assert sum(e.get('key') == 'member_done' for b in body['function_blocks'] for e in b['elements']) == 1
+    assert not any(e.get('key') == 'member_done' for b in body['function_blocks'] for e in b['elements'])
     assert sum(e.get('key') == 'relay' for b in body['function_blocks'] for e in b['elements']) == 1
     assert next(e for e in family_elements(body, parent) if e.get('key') == 'relay')['kind'] == 'wire'
     configured = family_tasks.configured(body, parent)
@@ -55,7 +55,8 @@ def test_duty_removal_reinstall_and_roster_preserve_binding_and_unrelated_source
     body, parent = current(lineage, f['family_id'])
     steward = next(r for r in family_roles.role_blocks(body, parent) if r['role']['key'] == 'steward')
     duty = next(d for d in family_roles.duties(body, steward) if d['duty']['parameters'].get('family_task') == 'recruit')
-    shared = {e['key']: e['id'] for e in parent['elements'] if e.get('key') in {'member_done', 'relay', 'route_relay'}}
+    shared = {e['key']: e['id'] for e in family_elements(body, parent) if e.get('key') in {'relay', 'route_relay'}}
+    assert set(shared) == {'relay', 'route_relay'}
     before = deepcopy(body)
     source = templates()['steward']
     args = {'lineage_id': lineage, 'template_id': source['template_id'], 'target': {'kind': 'resident', 'resident_ids': [member]}}
@@ -68,7 +69,7 @@ def test_duty_removal_reinstall_and_roster_preserve_binding_and_unrelated_source
     body, parent = current(lineage, f['family_id'])
     assert duty['id'] not in {b['id'] for b in body['function_blocks']}
     assert 'recruit' not in family_tasks.configured(body, parent)
-    assert {e['key']: e['id'] for e in parent['elements'] if e.get('key') in shared} == shared
+    assert {e['key']: e['id'] for e in family_elements(body, parent) if e.get('key') in shared} == shared
     args['target']['resident_ids'] = [f['steward_resident_id']]
     before = deepcopy(body)
     ok('GetTemplateApplyPreview', args)
@@ -137,16 +138,18 @@ def test_review_withdrawal_and_explicit_reinstall_do_not_duplicate_shared_comple
     body, parent = current(lineage, f['family_id'])
     assert 'review' in family_tasks.configured(body, parent)
     for key in ('member_done', 'periodic_review', 'record_review_activity'):
-        assert sum(e.get('key') == key for b in body['function_blocks'] for e in b['elements']) == 1
+        assert not any(e.get('key') == key for b in body['function_blocks'] for e in b['elements'])
 
 
 def test_family_interval_updates_the_installed_role_duty(lineage, charters):
     f = ok('Familize', {'lineage_id': lineage, 'resident_ids': [resident(lineage, 'Member')]})
     ok('UpdateFamily', {'lineage_id': lineage, 'family_id': f['family_id'], 'review_interval_seconds': 900})
     body, parent = current(lineage, f['family_id'])
-    from management_portal.society_service.family.definition import family_elements
-    timer = next(e['id'] for e in family_elements(body, parent) if e.get('key') == 'periodic_review')
-    assert next(c for c in body['program']['components'] if c['id'] == timer)['config']['interval_seconds'] == 900
+    from management_portal.society_service.state_store import get_lineage_data_store
+    with get_lineage_data_store().database.read() as connection:
+        policy = connection.execute("SELECT enabled,review_seconds FROM family_maintenance_policy WHERE family_id=%s",
+                                    (parent['id'],)).fetchone()
+    assert 'review' in policy['enabled'] and policy['review_seconds'] == 900
 
 
 def test_role_task_prompt_preview_and_invalid_save_are_atomic(lineage, charters):

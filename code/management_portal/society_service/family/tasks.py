@@ -260,10 +260,20 @@ def render(record: dict, trigger: str, facts: dict, *, guide_version: str | None
     legacy_progress = trigger == "progress" and trigger not in entries
     if trigger not in entries and not legacy_progress:
         raise ValueError("此 Family 未安装该职责：" + trigger)
-    entry = defaults("request_progress")[trigger] if legacy_progress else entries[trigger]
     path, version, _ = guide(record, body, block)
     # Only these three placeholders are interpreted. Message content never becomes a template.
-    prompt = entry["prompt"] + ("\n" + entry["guide"] if legacy_progress else "")
+    if legacy_progress:
+        role = "steward"
+        prompt = (
+            "为指定批次整理 Family 进展简报。\n${facts}\n指南：${guide_path}（${guide_version}）\n"
+            "用 GetFacadeSummaryInputs 读取当前材料，按批次把简报记入 Family 工作记录。"
+            "用 UpdateFacadeSummary 和返回的 source_versions 提交门面汇总。简报正文不超过 500 字，"
+            "门面摘要遵守 summary_policy.total_chars 的合计字符上限（默认 5000）。"
+            "区分已完成、进行中、阻塞及未覆盖，不代写成员事实，不群发。"
+        )
+    else:
+        role = entries[trigger]["role"]
+        prompt = entries[trigger]["prompt"]
     if trigger == "route":
         # Durable protocol belongs to the first-turn guide, never the task body.
         # Keep the full admission snapshot in its owner for replay/continuation.
@@ -271,7 +281,7 @@ def render(record: dict, trigger: str, facts: dict, *, guide_version: str | None
         if not {"guide_path", "guide_version"} <= set(Template(prompt).get_identifiers()):
             prompt += "\n指南：${guide_path}（${guide_version}）"
         prompt += "\n指南版本变化或尚未读取时，先按上述路径重读；其余资料按指南中的入口按需查看。"
-    if entry["role"] == "steward":
+    if role == "steward":
         prompt += "\n账号换号由各 Resident 的运行设置控制。用 GetResidentSettings 核对同类型和应急开关，以及该 Resident 的应急顺序。"
     return Template(prompt).substitute(facts=json.dumps(facts, ensure_ascii=False),
         guide_path=path, guide_version=version if guide_version is None else guide_version)
