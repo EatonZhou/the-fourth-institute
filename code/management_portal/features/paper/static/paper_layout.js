@@ -39,6 +39,7 @@
     let activePane = "";
     let chatPanel = null;
     let closeTimer;
+    const chatInteractions = new Set();
     const drawers = () => ({
       library: [$("paperLibraryTrigger"), $("paperLibraryPane")],
       chat: [$("paperChatTrigger"), $("paperChatDrawer")],
@@ -60,6 +61,10 @@
         const descriptor = paperChatDescriptor();
         chatPanel = window.PortalChatWorkspace.panelPackage.create({
           ...descriptor.options, root: $("paperChatMount"),
+          onInteractionChange(open, source) {
+            if (open) chatInteractions.add(source);
+            else chatInteractions.delete(source);
+          },
         });
         descriptor.onShow({panel: {runtime: chatPanel}});
       }
@@ -87,7 +92,7 @@
         return target instanceof Node && panels[name].some(el => el.contains(target));
       }
       function holdInteraction() {
-        return document.querySelector("dialog[open], :popover-open, [data-research-title-menu]:not([hidden])");
+        return chatInteractions.size || document.querySelector("dialog[open], :popover-open, .paperResearchTitleMenu:not([hidden]), .portalDetailOverlay:not([hidden])");
       }
       for (const [name, [trigger, drawer]] of Object.entries(panels)) {
         trigger.addEventListener("pointerenter", event => {
@@ -102,6 +107,7 @@
           el.addEventListener("pointerenter", () => clearTimeout(closeTimer));
           el.addEventListener("pointerleave", event => {
             if (event.pointerType !== "mouse" || activePane !== name || within(name, event.relatedTarget)) return;
+            clearTimeout(closeTimer);
             closeTimer = setTimeout(() => {
               if (activePane === name && !drawer.contains(document.activeElement) && !holdInteraction()) setPane("");
             }, 240);
