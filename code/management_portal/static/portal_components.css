@@ -998,12 +998,3 @@ body.portalBoardShell .filter-active-dot {
 .resourceFavoriteRow > [data-resource-favorite] { flex: 0 0 auto; }
 .resourceFavoriteRow .resourceFavoriteButton { background: transparent; border-color: transparent; }
 .resourceFavoriteOpen:disabled { opacity: .6; cursor: default; }
-
-.portalResidentMenuLoading {
-  width:min(92vw, 960px); height:min(80vh, 660px); box-sizing:border-box;
-  padding:20px; border:1px solid var(--border); border-radius:12px;
-  color:var(--text); background:var(--panel); font:inherit;
-}
-.portalResidentMenuLoading::backdrop { background:rgba(0,0,0,.24); }
-.portalResidentMenuLoading button { float:right; }
-.portalResidentMenuLoading p { color:var(--muted); }

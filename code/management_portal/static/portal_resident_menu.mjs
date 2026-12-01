@@ -172,34 +172,27 @@ export default (() => {
     });
     const modal = host.firstElementChild;
     document.body.append(modal);
-    const loading = document.createElement("section");
-    loading.setAttribute("role", "status");
-    loading.hidden = true;
-    const settingsLayout = modal.querySelector(".nodeSettingsBody");
-    loading.className = "portalMenuPanels";
-    settingsLayout.before(loading);
-    function setLoading(residentId, resident, family) {
-      loading.hidden = !residentId;
-      loading.replaceChildren();
-      if (residentId) {
-        const title = document.createElement("strong");
-        title.textContent = resident?.title || residentId;
-        const description = document.createElement("p");
-        description.textContent = resident?.description || window.PortalI18n.t("加载中…");
-        loading.append(title, description);
-        if (family?.nodes?.length) {
-          const members = document.createElement("ul");
-          members.setAttribute("aria-label", window.PortalI18n.t("成员"));
-          for (const node of family.nodes) {
-            const item = document.createElement("li");
-            item.textContent = node.title || node.resident_id;
-            members.append(item);
-          }
-          loading.append(members);
-        }
-      }
-      settingsLayout.style.display = residentId ? "none" : "";
-      modal.querySelector(".residentMenuIdentity").hidden = Boolean(residentId);
+    let loading = false;
+    function setLoading(value) {
+      loading = value;
+      if (!value) modal.querySelector(".nodeSettingsPanels").style.visibility = "";
+      modal.querySelector(".nodeSettingsBody").inert = value;
+      modal.querySelector(".residentMenuIdentity").inert = value;
+    }
+
+    function fillPendingIdentity(residentId, resident, family) {
+      const node = {...resident, id: residentId};
+      $id("nodeMenuName").textContent = resident?.title || residentId;
+      $id("nodeMenuPortrait").textContent = (resident?.title || "R").slice(0, 1);
+      $id("nodeResidentIdentityReadout").textContent = residentId;
+      $id("nodeLineageIdentityReadout").textContent = menuState.lineage?.title || resident?.lineage_id || "";
+      renderNodeSettingsIntake(node);
+      if (!resident?.intake_state) $id("nodeSettingsIntakeState").textContent = "—";
+      $id("nodeDescriptionText").textContent = resident?.description || "—";
+      $id("nodeDescriptionReadout").hidden = !resident;
+      $id("removeNodeBtn").hidden = !resident || Boolean(family);
+      $id("nodeMenuFamilySettings").hidden = !family;
+      if (family) renderFamilySettings({residentId});
     }
     const $id = id => modal.id === id ? modal : modal.querySelector(`#${CSS.escape(id)}`);
     const societyService = window.PortalSocietyService.createClient();
@@ -222,7 +215,7 @@ export default (() => {
       onOpen: () => { modal.hidden = false; },
       beforeClose: () => {
         const context = menuState.nodeMenuContext;
-        if (!loading.hidden) return true;
+        if (loading) return true;
         void leaveNodeMenu().then(allowed => { if (allowed && context === menuState.nodeMenuContext) dialog.close({force: true}); });
         return false;
       },
@@ -297,26 +290,34 @@ export default (() => {
 
     window.PortalUIPrimitives.mountIcons(modal);
     return {
-      async waiting(residentId, isCurrent, show, resident, family) {
+      async waiting(residentId, isCurrent, resident, family, options) {
         if (!await leaveNodeMenu() || !isCurrent()) return false;
         disposeGroupPanel();
         disposeNodeEditor();
         disposeNodeMailbox();
         disposeNodeHarness();
         disposeNodeMenu();
-        setLoading(residentId, resident, family);
-        show();
+        menuState.options = options;
+        menuState.lineage = options.lineage || null;
+        renderGroupTabs();
+        setGroupPanelMode(false);
+        const tab = options.tab || "identity";
+        renderNodeSettingsTab(tab);
+        // A reused editor may still contain data for the previous Resident.
+        if (tab !== "identity") modal.querySelector(".nodeSettingsPanels").style.visibility = "hidden";
+        for (const id of ["nodeMenuStatus", "nodeSettingsForm", "nodeTransferFields", "nodeIdentitySaveStatus"]) $id(id).hidden = true;
+        setLoading(true);
         dialog.open();
+        fillPendingIdentity(residentId, resident, family);
         return true;
       },
       updateLoading(residentId, projection) {
-        if (!loading.hidden) setLoading(residentId, projection.resident, projection.family_facade);
+        if (loading) fillPendingIdentity(residentId, projection.resident, projection.family_facade);
       },
-      closeLoading() { if (!loading.hidden) dialog.close({force: true}); },
-      async open(next, isCurrent, show) {
+      closeLoading() { if (loading) dialog.close({force: true}); },
+      async open(next, isCurrent) {
         if (!await leaveNodeMenu() || !isCurrent()) return false;
-        show();
-        setLoading("");
+        setLoading(false);
         menuState.options = next;
         menuState.lineage = next.lineage;
         disposeGroupPanel();
@@ -352,7 +353,7 @@ export default (() => {
     };
   }
 
-  async function open(options = {}, signal, show = () => {}) {
+  async function open(options = {}, signal) {
     const sequence = ++openSequence;
     const isCurrent = () => sequence === openSequence && !signal?.aborted;
     openingResidentId = String(options.residentId || options.principalId || nodeResidentId(options.node)).trim();
@@ -360,7 +361,7 @@ export default (() => {
     if (active && !active.residentId) {
       if (!options.lineage) throw new TypeError("lineage is required");
       instance ||= createMenu();
-      if (!await instance.open({...options, node: null}, isCurrent, show)) return null;
+      if (!await instance.open({...options, node: null}, isCurrent)) return null;
       return instance;
     }
     const residentId = String(options.residentId || options.principalId || nodeResidentId(options.node));
@@ -368,7 +369,7 @@ export default (() => {
     instance ||= createMenu();
     const cached = window.PortalResidentProjection?.peek?.(residentId);
     const knownNode = options.node || cached?.resident;
-    if ((!knownNode || !options.lineage) && !await instance.waiting(residentId, isCurrent, show, knownNode, cached?.family_facade)) return null;
+    if ((!knownNode || !options.lineage) && !await instance.waiting(residentId, isCurrent, knownNode, cached?.family_facade, options)) return null;
     try {
       const nodeRead = knownNode || window.PortalResidentProjection.load(residentId).then(result => {
         if (!result.resident) throw new Error("Resident 不存在或不可访问");
@@ -386,7 +387,7 @@ export default (() => {
       openingResidentId = "";
       const menuNode = {...node, id: residentId, backend: node.provider || node.backend,
         intake_state: runtime?.state?.intake_state || node.intake_state};
-      if (!await instance.open({...options, node: menuNode, lineage}, isCurrent, show)) return null;
+      if (!await instance.open({...options, node: menuNode, lineage}, isCurrent)) return null;
     } catch (error) {
       if (!isCurrent()) return null;
       instance.closeLoading();

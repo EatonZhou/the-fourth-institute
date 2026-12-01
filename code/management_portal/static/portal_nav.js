@@ -849,7 +849,6 @@
 
   let residentMenuAssets = null;
   let residentMenuModule;
-  let residentMenuReady = false;
   let residentMenuPreloadScheduled = false;
 
   function loadResidentMenu() {
@@ -858,7 +857,7 @@
       loadNavigationStyle("/static/portal_resident_menu.css"),
       loadChatWorkspace(),
       import("/static/portal_resident_menu_host.mjs").then(module => { residentMenuModule = module.default; }),
-    ]).then(() => { residentMenuReady = true; }).catch(error => {
+    ]).catch(error => {
       residentMenuAssets = null;
       throw error;
     });
@@ -884,44 +883,20 @@
     pendingResidentMenu?.abort();
     const request = new AbortController();
     pendingResidentMenu = request;
-    // A cold page has neither the menu modules nor the Resident data yet.
-    // Keep the opening interaction dismissible even during those reads.
-    let loading;
-    const dismiss = () => {
-      if (loading?.open) loading.close();
-      loading?.remove();
+    const cancelColdOpen = event => {
+      if (event.key === "Escape") request.abort();
     };
     try {
-      if (!document.querySelector("#nodeSettingsModal:not([hidden])")
-          && !residentMenuReady) {
-        loading = document.createElement("dialog");
-        loading.className = "portalResidentMenuLoading";
-        loading.setAttribute("aria-label", window.PortalI18n.t("Menu"));
-        const heading = document.createElement("strong");
-        heading.textContent = window.PortalI18n.t("Menu");
-        const status = document.createElement("p");
-        status.setAttribute("role", "status");
-        status.textContent = options.node?.title || options.residentId || options.principalId || window.PortalI18n.t("加载中…");
-        const close = document.createElement("button");
-        close.type = "button";
-        close.className = "portalButton is-icon is-quiet";
-        close.textContent = "×";
-        close.setAttribute("aria-label", window.PortalI18n.t("关闭"));
-        close.onclick = () => request.abort();
-        loading.addEventListener("cancel", () => request.abort());
-        request.signal.addEventListener("abort", dismiss, {once: true});
-        loading.append(heading, close, status);
-        document.body.append(loading);
-        loading.showModal();
-      }
+      document.addEventListener("keydown", cancelColdOpen);
       await loadResidentMenu();
+      document.removeEventListener("keydown", cancelColdOpen);
       if (request.signal.aborted) return null;
-      return await residentMenuModule.open(options, request.signal, dismiss);
+      return await residentMenuModule.open(options, request.signal);
     } catch (error) {
       if (!request.signal.aborted) window.PortalUI.toast(error.message || window.PortalI18n.t("无法打开 Resident Menu"), "error");
       return null;
     } finally {
-      dismiss();
+      document.removeEventListener("keydown", cancelColdOpen);
       if (pendingResidentMenu === request) pendingResidentMenu = null;
     }
   }
@@ -1051,25 +1026,21 @@
     runtime.subtitle.hidden = cleanKind !== "management";
     runtime.subtitle.textContent = cleanKind === "management" ? window.PortalI18n.t("Portal administration") : "";
     runtime.surface.classList.toggle("is-management", cleanKind === "management");
-    runtime.body.innerHTML = window.PortalI18n.markup('<div class="portalAccountLoading" role="status">Loading...</div>');
-    // The card's size comes from these styles; showing it earlier flashes a small card first.
-    await ensureAccountPanelStyles(cleanKind).catch(() => {});
-    if (request !== accountPanelRequest) return;
-    runtime.controller.open();
-
     try {
       const [me, module] = await Promise.all([
         loadIdentity(),
         Promise.all([ensureAccountPanelStyles(cleanKind), loadAccountPanelModule(cleanKind)]).then(([, loaded]) => loaded),
       ]);
-      if (request !== accountPanelRequest || !runtime.controller.isOpen()) return;
+      if (request !== accountPanelRequest) return;
       const username = String(me?.username || currentIdentity?.username || "").trim();
       if (cleanKind === "management") {
         runtime.subtitle.textContent = window.PortalI18n.text`Portal administration${username ? window.PortalI18n.text` for ${username}` : ""}`;
       }
       const host = document.createElement("div");
       runtime.body.replaceChildren(host);
-      const instance = await module.mount(host, { ...options, me: me || currentIdentity });
+      const instance = await module.mount(host, { ...options, me: me || currentIdentity, onLayoutReady() {
+        if (request === accountPanelRequest) runtime.controller.open();
+      } });
       if (request !== accountPanelRequest || !runtime.controller.isOpen()) {
         instance?.destroy?.();
         return;
@@ -1077,13 +1048,14 @@
       runtime.instance = instance;
       return instance;
     } catch (error) {
-      if (request !== accountPanelRequest || !runtime.controller.isOpen()) return;
+      if (request !== accountPanelRequest) return;
       runtime.body.replaceChildren();
       const notice = document.createElement("div");
       notice.className = "settingsNotice error";
       notice.setAttribute("role", "alert");
       notice.textContent = error?.message || window.PortalI18n.text`Unable to load ${definition.title}.`;
       runtime.body.append(notice);
+      runtime.controller.open();
     }
   }
 

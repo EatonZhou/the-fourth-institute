@@ -391,6 +391,7 @@ export default (function () {
       throw new Error("Portal Management needs permission for CreateUser or GetExecutionSettings.");
     }
     root.innerHTML = panelMarkup();
+    options.onLayoutReady?.();
     const {mountEnrollment} = await import("/static/portal_user_enrollment.js");
     const enrollment = mountEnrollment(root.querySelector("[data-user-invitations]"), {invitations: true});
     const nodes = new Map();

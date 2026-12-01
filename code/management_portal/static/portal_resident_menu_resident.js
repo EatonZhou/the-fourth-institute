@@ -64,9 +64,10 @@ window.PortalResidentMenuResident ??= (() => {
       renderNodeSettingsTab("identity");
       $id("nodeSettingsNameLabel").textContent = window.PortalI18n.t("Resident 名称");
       $id("nodeSettingsName").value = node.title || "";
-      disposeNodeMenu();
+      const family = (menuState.lineage.function_blocks || []).find(block => block.family?.facade === nodeResidentId(node)) || null;
+      disposeNodeMenu(Boolean(family));
       menuState.nodeMenuContext = { residentId: nodeResidentId(node), lineageId: menuState.lineage.lineage_id, node, busy: false };
-      menuState.nodeMenuContext.family = (menuState.lineage.function_blocks || []).find(block => block.family?.facade === nodeResidentId(node)) || null;
+      menuState.nodeMenuContext.family = family;
       $id("nodeMenuSession").hidden = Boolean(menuState.nodeMenuContext.family);
       $id("nodeMenuFamilySettings").hidden = !menuState.nodeMenuContext.family;
       const extensions = $id("nodeMenuExtensions");
@@ -112,8 +113,8 @@ window.PortalResidentMenuResident ??= (() => {
       if (tab !== "identity") await switchNodeSettingsTab(tab);
     }
 
-    function disposeNodeMenu() {
-      disposeFamilySettings();
+    function disposeNodeMenu(keepFamilyView = false) {
+      if (!keepFamilyView) disposeFamilySettings();
       menuState.nodeMenuContext?.unobserveSession?.();
       menuState.nodeMenuContext?.avatarEditor?.destroy();
       menuState.nodeMenuContext?.runtimeController?.destroy();

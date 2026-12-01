@@ -202,6 +202,7 @@ window.PortalSettingsPanel ??= (function () {
     const avatarModule = loadAsset("/static/portal_avatar_editor.js", { ready: () => window.PortalAvatarEditor });
     root.classList.add("userMenu");
     root.innerHTML = panelMarkup();
+    options.onLayoutReady?.();
     let destroyed = false;
     let pending = 0;
     let packageInstance = null;

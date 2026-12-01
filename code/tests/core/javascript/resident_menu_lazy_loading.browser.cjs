@@ -26,13 +26,13 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
           contentType: url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript'});
       }
       if (url.pathname.startsWith('/api/')) return route.fulfill({json: {}});
-      return route.fulfill({contentType: 'text/html', body: '<!doctype html><html><body></body></html>'});
+      return route.fulfill({contentType: 'text/html; charset=utf-8', body: '<!doctype html><html><body></body></html>'});
     });
     await page.goto('http://menu.fixture.invalid');
     const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     for (const name of [...PORTAL_COMPONENTS_STYLES, 'portal_workbench', 'portal_design_system', 'portal_themes']) await page.addStyleTag({url: `/static/${name}.css`});
     for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n',
-      'portal_ui_primitives', 'portal_overlay', 'portal_theme', 'portal_resource_routes', 'portal_resource_chips']) {
+      'portal_ui_primitives', 'resident_protocol', 'portal_overlay', 'portal_theme', 'portal_resource_routes', 'portal_resource_chips']) {
       await page.addScriptTag({url: `/static/${name}.js`});
     }
     // Lineage preloads Chat through this declared group. Resident Menu and all
@@ -42,7 +42,7 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
       // Only isolate unrelated identity/catalog/inbox services, not the loader
       // or any Resident Menu factory. The group adapter avoids business writes.
       window.PortalAPI = {get: async () => ({})};
-      window.PortalIdentity = {peek: () => ({username: ''}), load: async () => ({username: ''})};
+      window.PortalIdentity = {peek: () => ({username: ''}), load: async () => ({username: 'fixture', access: {allows: {CreateUser: true}}})};
       window.PortalConversationStore = {};
       window.PortalAgentInbox = {mount() {}};
       window.PortalMailboxAlerts = {mount() {}};
@@ -56,7 +56,7 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
           container.textContent = 'Family settings fixture';
         }},
       });
-      if (!document.querySelector("dialog.portalResidentMenuLoading[open]")) throw new Error("missing synchronous cold menu");
+      if (document.querySelector("dialog.portalResidentMenuLoading")) throw new Error("temporary cold menu");
       const menu = await opening;
       return {unloaded, opened: Boolean(menu), noGlobalFactories: !window.PortalResidentMenuMemory && !window.PortalResidentMenu};
     });
@@ -68,30 +68,39 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     await page.locator('#nodeSettingsModal [data-portal-detail-close]').evaluate(button => button.click());
     await page.locator('#nodeSettingsModal').waitFor({state: 'hidden'});
     const duration = await page.evaluate(async () => {
-      window.PortalResidentProjection.peek = () => ({resident: {title: "Fixture title", description: "Fixture description", lineage_id: "fixture"}, family_facade: {nodes: Array.from({length: 80}, () => ({title: "Fixture member"}))}});
+      window.PortalResidentProjection.peek = id => id !== "resident_fixture" ? null : ({resident: {title: "Fixture title", description: "Fixture description", lineage_id: "fixture"}, family_facade: {nodes: Array.from({length: 80}, (_, i) => ({resident_id: "member_" + i, role: "member", title: "Fixture member"}))}});
+      window.PortalResidentProjection.load = async id => window.PortalResidentProjection.peek(id) || new Promise(() => {});
       window.PortalInstructionClient = {execute: name => {
         if (name === "GetLineage") return new Promise(resolve => { window.finishResidentRead = resolve; });
         if (name === "ListResidentStates") return Promise.resolve({states: []});
-        throw new Error("Repeated identity read: " + name);
+        return new Promise(() => {});
       }};
       const start = performance.now();
       window.pendingMenu = PortalNav.openResidentMenu({residentId: "resident_fixture"});
       while (document.querySelector("#nodeSettingsModal").hidden) await new Promise(requestAnimationFrame);
-      if (!document.querySelector("#nodeSettingsModal [role=status]").textContent.includes("Fixture description"))
-        throw new Error("Missing cached Resident details");
-      if (document.querySelector("#nodeSettingsModal [role=status] li")?.textContent !== "Fixture member")
-        throw new Error("Missing cached Family member");
+      const modal = document.querySelector("#nodeSettingsModal");
+      if (modal.querySelector("#nodeDescriptionText").textContent !== "Fixture description" ||
+          !modal.querySelector("[data-family-members] tbody")?.textContent.includes("Fixture member"))
+        throw new Error("Cached details missing from the settings layout");
+      window.firstRail = modal.querySelector(".residentMenuNavigation");
+      window.firstTable = modal.querySelector("[data-family-members] table");
+      window.firstPosition = firstRail.getBoundingClientRect().toJSON();
       return performance.now() - start;
     });
     assert.ok(duration < 100, `warm dialog took ${duration}ms`);
-    const preview = page.locator('#nodeSettingsModal .portalMenuPanels[role=status]');
-    assert.equal(await page.locator('#nodeSettingsModal .nodeSettingsBody').isVisible(), false);
-    assert.ok(await preview.evaluate(panel => {
-      const bounds = panel.getBoundingClientRect();
-      const surface = panel.closest('[data-portal-detail-surface]').getBoundingClientRect();
-      panel.scrollTop = panel.scrollHeight;
-      return bounds.height > 0 && bounds.bottom <= surface.bottom && panel.scrollTop > 0;
-    }), 'long roster must scroll inside the dialog');
+    assert.equal(await page.locator('#nodeSettingsModal .nodeSettingsBody').isVisible(), true);
+    const finish = () => finishResidentRead({lineage: {lineage_id: "fixture", function_blocks: [
+      {id: "family_fixture", family: {facade: "resident_fixture", members: []}}
+    ]}});
+    await page.evaluate(finish);
+    await page.evaluate(() => pendingMenu.then(() => null));
+    assert.ok(await page.evaluate(() => firstTable.isConnected && firstRail.isConnected &&
+      JSON.stringify(firstRail.getBoundingClientRect().toJSON()) === JSON.stringify(firstPosition)),
+      'navigation geometry and the member table must survive hydration');
+    await page.locator('#nodeSettingsModal [data-portal-detail-close]').click();
+    await page.locator('#nodeSettingsModal').waitFor({state: 'hidden'});
+    await page.evaluate(() => { window.pendingMenu = PortalNav.openResidentMenu({residentId: "resident_fixture"}); });
+    await page.locator('#nodeSettingsModal').waitFor({state: 'visible'});
     await page.keyboard.press('Escape');
     await page.locator('#nodeSettingsModal').waitFor({state: 'hidden'});
     assert.equal(await page.evaluate(async () => {
@@ -99,6 +108,12 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
       return await pendingMenu === null && document.querySelector("#nodeSettingsModal").hidden;
     }), true);
     console.log(`Resident name, description and Family roster visible with Lineage read held: ${duration}ms`);
+    await page.evaluate(() => { void PortalNav.openPermissionManagement({view: 'entries'}); });
+    const account = page.locator('[data-portal-account-overlay]');
+    await account.waitFor({state: 'visible', timeout: 5000});
+    assert.ok(await account.locator('[data-portal-account-body] button').count(),
+      'management opens with the mounted controls while its records are pending');
+    assert.equal(await account.locator('.portalAccountLoading').count(), 0);
     assert.deepEqual(errors, []);
     console.log('Resident Menu opens through the cold navigation loader with all factories ready');
   } finally {

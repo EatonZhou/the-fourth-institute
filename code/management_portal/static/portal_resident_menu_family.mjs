@@ -23,14 +23,19 @@ export default (() => {
 
     let familySettingsView = null;
 
+    let mountedResidentId;
+
     function disposeFamilySettings() {
       familySettingsView?.destroy();
       familySettingsView = null;
+      mountedResidentId = null;
       $id("nodeMenuFamilySettings").replaceChildren();
     }
 
     function renderFamilySettings(context) {
+      if (mountedResidentId === context.residentId) return;
       disposeFamilySettings();
+      mountedResidentId = context.residentId;
       const root = $id("nodeMenuFamilySettings");
       root.innerHTML = window.PortalI18n.html`<p class="paneNote">在这里查看和调整 Family 内部成员的工作状态、Backend、账号与接单设置。</p>
         <div class="residentMenuMembersHeader"><strong>成员</strong><button class="portalButton is-compact" type="button" data-family-add aria-expanded="false" aria-controls="familyMemberPicker">＋ 添加成员</button></div>
@@ -41,7 +46,7 @@ export default (() => {
           <section><div><strong>删除整个 Family</strong><p>停止并删除门面及内部所有成员、子 Family 和工作流，移除 Session；所属目录及其嵌套对象按资源归属永久删除，共享目录中的其他文件保留；绑定同步解除。对话和运行轨迹保留。</p></div><button class="portalButton is-danger" type="button" data-family-action="delete">删除整个 Family</button></section>
         </div>`;
       familySettingsView = window.PortalChatWorkspace.mountFamilyStatus(context.residentId, root.querySelector("[data-family-members]"));
-      root.querySelector("[data-family-add]").addEventListener("click", () => openFamilyMemberPicker(context));
+      root.querySelector("[data-family-add]").addEventListener("click", () => openFamilyMemberPicker(menuState.nodeMenuContext));
       root.querySelectorAll("[data-family-action]").forEach(button => button.addEventListener("click", () => changeFamily(button.dataset.familyAction)));
     }
 
@@ -130,6 +135,7 @@ export default (() => {
         context.family = result.function_block;
         menuState.lineage = {...menuState.lineage, function_blocks: (menuState.lineage.function_blocks || []).map(block => block.id === family.id ? result.function_block : block)};
         window.PortalResidentProjection.invalidate(context.residentId);
+        disposeFamilySettings();
         renderFamilySettings(context);
         root.querySelector("[data-family-add]").focus();
         toast(window.PortalI18n.text`已添加 ${selected.size} 位成员。`);

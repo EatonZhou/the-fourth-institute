@@ -387,14 +387,14 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
         const scrollLeft = root.querySelector(".familyStatusBody")?.scrollLeft || 0;
         root.setAttribute("aria-label", window.PortalI18n.text`${family.title || "Family"} · 成员状态`);
         const template = document.createElement('template');
-        template.innerHTML = window.PortalI18n.html`<div class="familyStatusBody">${soloNotice}${quotaError ? window.PortalI18n.html`<p class="paneNote">额度暂不可用：${escapeHtml(quotaError)}</p>` : ""}${rows.size ? table(all) : window.PortalI18n.html`<p>${loading ? window.PortalI18n.t("正在加载…") : window.PortalI18n.t("暂无成员状态")}</p>`}</div>${rows.size ? window.PortalI18n.html`<p class="familyStatusIntakeNote">关闭接单只暂停后续任务，当前工作继续</p>` : ""}`;
+        template.innerHTML = window.PortalI18n.html`<div class="familyStatusBody">${soloNotice}${quotaError ? window.PortalI18n.html`<p class="paneNote">额度暂不可用：${escapeHtml(quotaError)}</p>` : ""}${table(all)}${!loading && !rows.size ? window.PortalI18n.html`<p>暂无成员状态</p>` : ""}</div>${rows.size ? window.PortalI18n.html`<p class="familyStatusIntakeNote">关闭接单只暂停后续任务，当前工作继续</p>` : ""}`;
         patchContent(root, template.content);
         root.querySelector(".familyStatusBody").scrollTop = scrollTop;
         root.querySelector(".familyStatusBody").scrollLeft = scrollLeft;
         if (focusKey && mixAction) root.querySelector(`[data-family-status-row="${CSS.escape(focusKey)}"] [data-family-mix="${CSS.escape(mixAction)}"]`)?.focus({ preventScroll: true });
         if (focusKey && action) root.querySelector(`[data-family-status-${action}="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
       };
-      mix = acquireMixState(residentId, render);
+      mix = acquireMixState(residentId, () => scheduleRender());
       let quotaRequest = null, quotaBlocked = false;
       const loadQuota = () => {
         if (disposed || !isOpen() || document.hidden) return;
@@ -403,11 +403,11 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
         // Home owns quota sampling and freshness. Reads here reuse its cached summary.
         quotaRequest = window.PortalInstructionClient.execute("GetAgentStatusSummary").then(summary => {
           if (disposed) return;
-          accounts = summary.accounts || []; quotaError = ""; render();
+          accounts = summary.accounts || []; quotaError = ""; scheduleRender();
         }).catch(error => {
           if (disposed) return;
           quotaBlocked = [401, 403, 404].includes(Number(error.status));
-          accounts = []; quotaError = error.message; render();
+          accounts = []; quotaError = error.message; scheduleRender();
         }).finally(() => { quotaRequest = null; });
         return quotaRequest;
       };
@@ -416,7 +416,7 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
         if (!loading) { render(); return; }
         if (paintPending || disposed) return;
         paintPending = true;
-        queueMicrotask(() => { paintPending = false; render(); });
+        requestAnimationFrame(() => { paintPending = false; render(); });
       };
       const load = async (refresh = false) => {
         loading = true; render();
