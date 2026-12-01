@@ -12,6 +12,7 @@ import pytest
 @pytest.mark.parametrize('case', [
     'close', 'filter', 'latest', 'stale-error', 'failure-retry',
     'list-close', 'list-detail-failure', 'list-service-unavailable',
+    'query-actions-skill', 'query-actions-experiment',
 ])
 def test_resource_catalog_detail_lookup_follows_current_navigation(case):
     result = subprocess.run(

@@ -15,10 +15,13 @@ const record = id => ({resource_id: id, resource_type: 'skill', title: id});
 
 async function check(name) {
   const withList = name.startsWith('list-');
+  const queryActions = name.startsWith('query-actions-');
+  const category = queryActions ? name.slice('query-actions-'.length) : 'skill';
   const dom = new JSDOM(fs.readFileSync(path.join(root, 'management_portal/web/templates/resource_catalog.html'), 'utf8'),
-    {url: 'http://fixture/resource/skill' + (withList ? '?item=' + A : ''), runScripts: 'outside-only'});
+    {url: 'http://fixture/resource/' + category + (withList ? '?item=' + A : ''), runScripts: 'outside-only'});
   const w = dom.window, pending = new Map(), opened = [], toasts = [];
-  let initialLoad;
+  const queries = [];
+  let initialLoad, clearFilter;
   pending.set(A, deferred());
   if (withList) pending.set('list', deferred());
   const text = (parts, ...values) => parts.reduce((out, part, i) => out + part + (values[i] ?? ''), '');
@@ -27,9 +30,14 @@ async function check(name) {
   w.PortalUI = {createDialogController: () => ({open() {}, close() {}}),
     toast: (message, kind) => toasts.push({message, kind})};
   w.PortalSite = {setTitle() {}};
-  w.PortalFormControls = {bindFilterDropdown: () => ({open() {}, close() {}})};
+  w.PortalFormControls = {bindFilterDropdown: () => ({open() {}, close() {}}),
+    bindFilterSummary: ({onClear}) => { clearFilter = onClear; }};
   w.PortalInstructionClient = {execute: (name, args) => {
     assert.ok(['QueryResourceCatalog', 'GetCatalogRecord'].includes(name), name);
+    if (queryActions && name === 'QueryResourceCatalog') {
+      queries.push([args.resource_types[0], args.q, args.projects?.[0] || '']);
+      return Promise.resolve({resources: [], total: 0});
+    }
     const id = name === 'QueryResourceCatalog' ? 'list' : args.resource_id;
     assert.ok(pending.has(id), 'unexpected request: ' + id);
     return pending.get(id).promise;
@@ -61,8 +69,13 @@ async function check(name) {
       },
     };
   }
+  if (queryActions) {
+    w.PortalResourceRoutes = {routes: []};
+    w.eval(fs.readFileSync(path.join(root, 'management_portal/static/portal_resource_detail.js'), 'utf8'));
+  }
   w.PortalResourceDetail = {
-    createDetailHistory: () => ({acceptCurrent() {}, replace() {}, open() {}, close() {}}),
+    createDetailHistory: queryActions ? w.PortalResourceDetail.createDetailHistory
+      : () => ({acceptCurrent() {}, replace() {}, open() {}, close() {}}),
     createFrameHost: host, createLocalHost: host,
   };
   const navigate = id => {
@@ -71,6 +84,31 @@ async function check(name) {
   };
   try {
     w.eval(fs.readFileSync(path.join(root, 'management_portal/static/resource_catalog.js'), 'utf8'));
+    if (queryActions) {
+      const doc = w.document, field = doc.getElementById('resourceQuery');
+      const select = () => {
+        const radio = doc.createElement('input');
+        radio.name = 'resourceProject'; radio.value = 'fixture-project';
+        doc.getElementById('resourceProjectOptions').appendChild(radio);
+        radio.dispatchEvent(new w.Event('change', {bubbles: true}));
+      };
+      for (const [term, project, action] of [
+        ['select', 'fixture-project', select],
+        ['clear', '', clearFilter],
+        ['reload', '', () => doc.getElementById('resourceReload').click()],
+      ]) {
+        queries.length = 0;
+        field.value = term;
+        field.dispatchEvent(new w.Event('input', {bubbles: true}));
+        action();
+        await new Promise(resolve => w.setTimeout(resolve, 350));
+        assert.deepEqual(queries, [[category, term, project]]);
+        const url = new URL(w.location.href);
+        assert.equal(url.searchParams.get('q'), term);
+        assert.equal(url.searchParams.get('project') || '', project);
+      }
+      return;
+    }
     if (!withList) navigate(A);
     if (withList) {
       if (name === 'list-close') navigate('');
