@@ -300,6 +300,8 @@ def read_codex_turn_error(path: Path | str, turn_id: str) -> dict[str, Any] | No
                         ("message", "codexErrorInfo")
                         if key in error
                     }
+                    if "codexErrorInfo" not in terminal_error and "codex_error_info" in error:
+                        terminal_error["codexErrorInfo"] = error["codex_error_info"]
     except (OSError, UnicodeError, json.JSONDecodeError, _ActiveHistoryScanLimit):
         return None
     return None
