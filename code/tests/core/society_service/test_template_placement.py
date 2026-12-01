@@ -60,9 +60,12 @@ def test_browser_and_server_use_the_same_template_geometry():
                                    {'key': 'route', 'kind': 'route', 'source': 'event', 'target': 'loop'},
                                    {'key': 'cycle', 'kind': 'route', 'source': 'loop', 'target': 'event'}],
             'layout': {'worker': {'x': 75, 'y': 60}}}
-    script = (Path(__file__).resolve().parents[3] / 'management_portal/static/lineage_template_graph.js')
-    source = "const vm=require('node:vm'),fs=require('node:fs');const context={window:{PortalCompatibility:{identifier:String}}};vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),context);console.log(JSON.stringify(context.window.LineageTemplateGraph.placement(JSON.parse(process.argv[2])).layout));"
-    result = subprocess.run(['node', '-e', source, str(script), json.dumps(body)], capture_output=True, text=True, check=True)
+    script = Path(__file__).resolve().parents[1] / "javascript/template_geometry.cjs"
+    result = subprocess.run(
+        ["node", str(script)], input=json.dumps(body),
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == positions(body)
 
 
