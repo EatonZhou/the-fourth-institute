@@ -114,13 +114,56 @@ if (output) fs.mkdirSync(output, { recursive: true });
     const running = id => node(id).evaluate(n => n.classList.contains('is-running'));
     const check = (name, value) => { assert.ok(value, name); checks.push(name); };
     await page.waitForSelector('.chatRoundNode'); await settle();
+    if (process.env.RAIL_DIRECTORY_ONLY) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.addStyleTag({ url: '/static/portal_components_agent_inbox.css' });
+      await page.evaluate(() => {
+        window.PortalConversationStore = { subscribe: () => () => {}, setInboxOpen() {} };
+        window.PortalNav = { personalAssistantTarget: async () => ({ resident_id: rid, title: '个人助手' }) };
+        // Use a saved right-dock position that puts the third button over the directory.
+        const center = document.querySelector('.chatRoundDirectory').getBoundingClientRect().y + 15;
+        PortalState.write('agent-inbox', 'device', { dockSide: 'right', verticalRatio: (center - 100 - 8) / (innerHeight - 120 - 16) });
+      });
+      await page.addScriptTag({ url: '/static/portal_mailbox_todos.js' });
+      await page.addScriptTag({ url: '/static/portal_agent_inbox.js' });
+      await page.evaluate(() => PortalAgentInbox.mount());
+      const assistant = page.locator('[data-personal-assistant-trigger]');
+      const directory = page.locator('.chatRoundDirectory');
+      await assistant.waitFor({ state: 'visible' }); await settle();
+      const rect = await directory.boundingBox();
+      for (const col of [.2, .5, .8]) for (const row of [.2, .5, .8]) {
+        const x = rect.x + rect.width * col, y = rect.y + rect.height * row;
+        assert.ok(await directory.evaluate((button, point) => button.contains(document.elementFromPoint(...point)), [x, y]),
+          'directory must receive the pointer at ' + [col, row]);
+        await page.mouse.click(x, y);
+        assert.equal(await directory.getAttribute('aria-expanded'), 'true');
+        await page.keyboard.press('Escape');
+      }
+      await directory.focus(); await page.keyboard.press('Enter');
+      assert.equal(await directory.getAttribute('aria-expanded'), 'true');
+      await page.keyboard.press('Escape');
+      assert.ok(await directory.evaluate(button => button === document.activeElement));
+      assert.equal(await assistant.evaluate(button => button.closest('.portalAgentInbox').dataset.dockSide), 'right');
+      const assistantCenter = await assistant.evaluate(button => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        const point = [x + width / 2, y + height / 2];
+        return button.contains(document.elementFromPoint(...point)) ? point : null;
+      });
+      assert.ok(assistantCenter, 'right assistant receives the pointer at its center');
+      await page.mouse.move(...assistantCenter);
+      assert.equal(await assistant.getAttribute('aria-expanded'), 'true');
+      assert.deepEqual(errors, []);
+      console.log('390px: nine pointer opens, keyboard open/close/focus and right assistant open passed');
+      return;
+    }
     if (process.env.RAIL_QUEUE_ONLY) {
       const evidence = { checks, errors, isolated: true };
       for (const id of ['waiting', 'queue-unknown', 'agent-queue', 'group-queue']) {
         check(`${id} stays out of history and navigation until delivery`, await node(id).count() === 0
           && await page.locator(`.messageList > [data-message-key="${id}"]`).count() === 0);
       }
-      check('all pending Mailbox entries remain available in the queue', await page.evaluate(() => panel.protocol.snapshot().queue.items.length) === 4);
+      assert.deepEqual(await page.locator('[data-workspace-queue-delete]').evaluateAll(buttons =>
+        buttons.map(button => button.dataset.workspaceQueueDelete)), ['waiting', 'queue-unknown', 'agent-queue', 'group-queue']);
       check('local draft has no human marker', await node('unsent').count() === 0);
       {
         check('a queued input already in server history retains its diamond', await node('queued').evaluate(n => n.classList.contains('is-queued')));
@@ -144,6 +187,13 @@ if (output) fs.mkdirSync(output, { recursive: true });
         await page.evaluate(() => {
           raw.messages.push({ message_id: 'waiting', role: 'user', author_id: 'fixture-reader',
             origin: { sender: { kind: 'user', id: 'fixture-reader' } }, content_parts: raw.queue.items[0].content_parts });
+          raw.cursor++;
+          return panel.protocol.load({ force: true });
+        }); await settle();
+        check('a history row arriving before the queue removal owns exactly one queued marker',
+          await node('waiting').count() === 1 && await node('waiting').evaluate(n => n.classList.contains('is-queued'))
+          && await page.locator('[data-workspace-queue-delete="waiting"]').count() === 1);
+        await page.evaluate(() => {
           raw.queue.items = raw.queue.items.filter(x => x.message_id !== 'waiting');
           raw.cursor++;
           raw.input_states.find(x => x.message_id === 'waiting').work = { ...fact('running', 'new-queue-execution', 35), updated_at: '2026-11-04T12:02:00Z' };
@@ -151,6 +201,10 @@ if (output) fs.mkdirSync(output, { recursive: true });
         }); await settle();
         check('delivery introduces exactly one real row and running marker', await page.locator('.messageList > [data-message-key="waiting"]').count() === 1 && await node('waiting').count() === 1 && await running('waiting')
           && !await node('waiting').evaluate(n => n.classList.contains('is-queued')));
+        await page.evaluate(() => panel.workspace.controller.setRequestProgress({ cursor: raw.cursor - 1,
+          input_states: [{ message_id: 'waiting', work: fact('queued', 'old-queue-execution') }] })); await settle();
+        check('late queued work does not restore a diamond or queue card after delivery', await running('waiting')
+          && await node('waiting').count() === 1 && await page.locator('[data-workspace-queue-delete="waiting"]').count() === 0);
         await page.evaluate(() => { raw.queue.items = []; raw.cursor++; return panel.protocol.load({ force: true }); }); await settle();
         check('withdrawn pending inputs leave no history or marker', await node('queue-unknown').count() === 0
           && await page.locator('.messageList > [data-message-key="queue-unknown"]').count() === 0);
