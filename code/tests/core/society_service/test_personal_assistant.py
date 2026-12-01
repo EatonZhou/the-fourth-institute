@@ -132,7 +132,7 @@ def test_personal_initialization_is_private_and_resumable(personal):
     assert family["personal_ama_id"] == ama["resident_id"]
     keys = {e["key"] for e in graph["function_blocks"][0]["elements"]}
     assert not keys.intersection({"summary_timer", "summary_rollup", "request_summary", "notify_periodic_review"})
-    assert "review_personal_activity" in keys
+    assert "review_personal_activity" not in keys
     from management_portal.society_service.resident import access as resident_access
     for rid in [ama["resident_id"], *(family[r] for r in ("facade", "router", "steward"))]:
         record = resident_catalog.get_catalog().get(rid)
@@ -290,21 +290,49 @@ def test_personal_instructions_keep_user_customization_and_refresh_each_turn(per
 
 
 @pytest.mark.parametrize("active,reviewed,expected", [(False, False, "inactive"), (True, True, "unchanged"), (True, False, "requested")])
-def test_daily_review_only_calls_model_after_new_activity(active, reviewed, expected):
+def test_daily_review_only_calls_model_after_new_activity(personal, monkeypatch, active, reviewed, expected):
     """每日回顾只在出现未回顾的新活动时唤醒 steward"""
-    from tests.support.family_router_script_test_support import _run
-    inputs = {"arguments": {"lineage_id": "lineage_aaaaaaaaaaaa", "facade": "resident_bbbbbbbbbbbb", "steward": "resident_aaaaaaaaaaaa", "activity_key": "activity", "review_key": "review"}}
-    results = {"GetSharedState": lambda args: {"state": {}, "value": None if not active else "msg_new" if args["key"] == "activity" or reviewed else "msg_old"},
-               "ListResidentStates": {"states": [{"state": {"work_state": "idle", "queued_count": 0}}]},
-               "DeliverMessage": {"message_id": "msg_review"}, "UpdateSharedState": {}}
-    outcome, calls = _run(personal_assistant.REVIEW_SCRIPT, inputs, results)
-    assert outcome.outputs["status"] == expected
-    assert sum(name == "DeliverMessage" for name, args in calls) == (expected == "requested")
-    if expected == "requested":
-        sent = next(args for name, args in calls if name == "DeliverMessage")
-        assert sent["resident_id"] == inputs["arguments"]["steward"]
-        assert sent["business_ref"] == "duty/family-review"
-        assert "msg_new" in sent["message"]["content_parts"][0]["text"]
+    from management_portal.society_service.family import maintenance
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    ama, assistant = personal
+    rid, mid = ama["resident_id"], "msg_" + "a" * 32
+    repo = get_repository()
+    database = get_lineage_data_store().database
+    graph = lineage_reads.get_lineage(assistant["lineage_id"], "newcomer")
+    family = next(b["family"] for b in graph["function_blocks"] if b.get("family"))
+    if active:
+        repo.commit_user_message(rid, {"message_id": mid, "role": "user", "author_id": "newcomer",
+                                       "content_parts": [{"type": "text", "text": "本轮活动"}]})
+        repo.set_input_state(rid, mid, "queued")
+        repo.set_input_state(rid, mid, "completed")
+    # Advance the review deadline only. Other duties retain their receipts.
+    database.write(lambda c: c.execute("""
+        UPDATE family_input_duties SET due_at=CASE WHEN kind='review' THEN now()
+            ELSE now()+interval '1 day' END WHERE due_at IS NOT NULL AND resident_id=%s AND message_id=%s""", (rid, mid)))
+    notices = []
+
+    def deliver(context, target, ref, message, policy="enqueue_and_trigger"):
+        assert context["facade"] == family["facade"]
+        assert (target, ref) == (family["steward"], "family-review")
+        assert assistant["resident_id"] in message["content_parts"][0]["text"]
+        notices.append(message["message_id"])
+        repo.set_input_state(target, message["message_id"], "queued")
+
+    monkeypatch.setattr(maintenance, "send", deliver)
+    monkeypatch.setattr(repo, "state_snapshots", lambda ids: {
+        key: {"state": {"work_state": "idle", "intake_state": "open"}} for key in ids})
+    if reviewed:
+        maintenance.drain()
+        assert len(notices) == 1
+        notices.clear()
+    maintenance.drain()
+    assert len(notices) == (1 if expected == "requested" else 0)
+    with database.read() as c:
+        activity = c.execute("SELECT status FROM family_input_duties WHERE resident_id=%s AND message_id=%s AND kind='review'",
+                             (rid, mid)).fetchone()
+    assert (activity["status"] if activity else None) == ("reviewed" if active else None)
 
 
 def test_retry_after_partial_role_creation_reuses_roles(future_creation_store, charters, monkeypatch):
