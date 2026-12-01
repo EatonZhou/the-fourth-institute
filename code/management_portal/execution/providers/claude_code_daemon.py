@@ -19,7 +19,7 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from management_common.local_ipc import start_local_server
-from typing import Any, Awaitable, Callable, Mapping
+from typing import Any, Awaitable, Callable
 
 from management_portal.execution.providers import claude_provider_catalog
 from management_portal.execution.providers import claude_subagent_tasks, claude_input_media

@@ -1,5 +1,5 @@
 schema: tfi.portal-evolution.v2
-observed_at: '2026-12-01T02:56:43Z'
+observed_at: '2026-12-01T07:35:07Z'
 sources:
   design: decision_13e1a748cf04
   design_version: '9'
@@ -328,7 +328,7 @@ plans:
   - id: plan_0392b85f7862
     title: 代码仓库只放代码：不建额外工作树，搬迁不留残留，过程文件放进 Workspace
     status: proposed
-    source: {ref: plan_0392b85f7862, version: '2'}
+    source: {ref: plan_0392b85f7862, version: '4'}
     modules: [engineering, engineering.validation]
     depends_on: []
     suggested_after: []
