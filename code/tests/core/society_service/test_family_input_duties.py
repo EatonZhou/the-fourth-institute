@@ -422,3 +422,33 @@ def test_completed_recovery_disposition(configured_family, monkeypatch, disposit
     assert repo.input_state(rid, mid)["state"] == "failed"
     with db.read() as c:
         assert not c.execute("SELECT 1 FROM family_input_duties WHERE message_id=%s AND kind='recovery'", (mid,)).fetchone()
+
+
+def test_resumed_source_releases_finished_review_slot_only(db):
+    store.enqueue(db, "fbi_0", "resident_0", "source", "recovery")
+    db.execute("""INSERT INTO family_recovery_notices VALUES
+        ('fbi_0','resident_0','source','review','steward',2,now()+interval '1 day','')""")
+    db.execute("""INSERT INTO conversation_input_states VALUES
+        ('resident_0','source','queued'),('steward','review','running')""")
+
+    def claim():
+        db.execute("UPDATE family_input_duties SET due_at=now()")
+        return store.claim(db)
+
+    def reserved():
+        return db.execute("SELECT 1 FROM family_recovery_notices").fetchone()
+
+    store.finish(db, claim(), "progressing")
+    assert reserved()
+    previous = claim()
+    current = claim()
+    db.execute("UPDATE conversation_input_states SET state='completed' WHERE message_id='review'")
+    store.finish(db, previous, "progressing")
+    assert reserved()
+    db.execute("UPDATE conversation_input_states SET state='failed' WHERE message_id='source'")
+    store.finish(db, current, "progressing")
+    assert reserved()
+    db.execute("UPDATE conversation_input_states SET state='queued' WHERE message_id='source'")
+    store.finish(db, claim(), "progressing")
+    assert not reserved()
+    assert claim()["attempts"] == 2

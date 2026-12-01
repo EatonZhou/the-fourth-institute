@@ -115,7 +115,7 @@ def recover(database, repo, item, family, states):
     if status in {None, "missing", "completed", "cancelled"}:
         return "closed"
     if status == "running" or (status == "queued" and states[rid].get("intake_state", "open") == "open"):
-        return "waiting"
+        return "progressing"
     if states[family["facade"]].get("intake_state") == "closed":
         return "waiting"
     with database.read() as c:

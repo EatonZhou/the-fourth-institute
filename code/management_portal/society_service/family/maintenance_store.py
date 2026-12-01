@@ -319,14 +319,27 @@ def finish(c, item, status):
             f"UPDATE family_input_duties SET status='reviewed',due_at=NULL,lease='' WHERE {where}", key
         )
     else:
-        c.execute(
+        updated = c.execute(
             f"""UPDATE family_input_duties d SET attempts=CASE WHEN %s THEN greatest(attempts,
                       coalesce((SELECT n.attempt FROM family_recovery_notices n
                                 WHERE (n.family_id,n.resident_id,n.message_id)=(d.family_id,d.resident_id,d.message_id)),attempts))
                       ELSE attempts END,due_at=now()+interval '5 minutes',
-                      lease='' WHERE {where}""",
-            (status == "requested", *key),
-        )
+                      lease='' WHERE {where} RETURNING family_id""",
+            (status in {"requested", "progressing"}, *key),
+        ).fetchone()
+        if updated and status == "progressing":
+            # Keep watching the original input, but free the Family-wide slot
+            # once the Steward has finished and the input can proceed.
+            c.execute(
+                """DELETE FROM family_recovery_notices n USING conversation_input_states source,
+                    conversation_input_states review
+                WHERE (n.family_id,n.resident_id,n.message_id)=(%s,%s,%s)
+                  AND (source.resident_id,source.message_id)=(n.resident_id,n.message_id)
+                  AND source.state IN ('queued','running')
+                  AND (review.resident_id,review.message_id)=(n.steward,n.notice_id)
+                  AND review.state IN ('completed','failed','cancelled')""",
+                key[:3],
+            )
 
 
 def expire(c):
