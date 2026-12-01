@@ -85,7 +85,7 @@ APPLICATION = {
     "required": ["repo_id", "directory", "commit", "entries"],
     "additionalProperties": False,
     "properties": {
-        "repo_id": _text("已登记的仓库 Resource ID。", pattern=r"^repo_[0-9a-f]{12}$"),
+        "repo_id": _text("已登记的源码 Repo ID。团队应用包使用所属项目的私有 Repo。", pattern=r"^repo_[0-9a-f]{12}$"),
         "directory": _text("应用包在仓库内的相对目录，点号表示仓库根。",
                            pattern=r"^(?:\.|[A-Za-z0-9_-]+(?:/[A-Za-z0-9_.-]+)*)$",
                            **{"not": {"pattern": r"(?:^|/)\.\.(?:/|$)"}}),
@@ -177,7 +177,7 @@ def declaration():
     names = sorted(builtins())
     builtin = {"description": "已安装的内置工作台入口名称。", "type": "string", "enum": names}
     register = {
-        "description": "登记工作台定义。保留旧登记的页面路径与回读元数据兼容。宿主生成构建回执。",
+        "description": "登记工作台定义时在 project_ids 中指定所属项目，明确公开时填写 @public。兼容旧登记的页面路径与回读元数据。宿主生成构建回执。",
         "type": "object", "required": ["title"], "additionalProperties": False,
         "properties": {
             **DEFINITION_PROPERTIES,

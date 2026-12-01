@@ -71,6 +71,8 @@ class ProjectionService:
         check_changes({}, payload.get('bindings', {}))
         graphs = self.check_bindings(payload.get("bindings", {}), actor)
         projects = sorted({graph["project_id"] for graph in graphs.values() if graph.get("project_id")})
+        if not projects and not payload.get("project_ids"):
+            raise ProjectionError("projection.project_required", "请先为目标团队设置所属项目，或先在项目中登记工作台再打开工坊。", 400)
         record = get_resource_service().register("workbench", {**payload, "project_ids": projects or payload.get("project_ids") or []}, actor=actor)
         return workbench_record(record)
 
@@ -436,8 +438,14 @@ class ProjectionService:
             graph = lineage_graph(actor, target)
             app_id = str(payload.get("workbench_id") or "")
             coordinator = graph.get("leader_resident_id") or next(iter(members(graph)), "")
-            # A new Workbench takes the bound Lineage's Project; a Lineage outside any Project makes it public.
-            app = self.store.get(app_id, actor) if app_id else self.create({"title": str(payload.get("title") or graph["title"] + "工作台"), "description": str(payload.get("requirements") or ""), "project_ids": ["@public"], "bindings": {"main": {"lineage_id": target, "residents": {"coordinator": coordinator} if coordinator else {}}}}, actor)
+            if app_id:
+                app = self.store.get(app_id, actor)
+            else:
+                app = self.create({
+                    "title": str(payload.get("title") or graph["title"] + "工作台"),
+                    "description": str(payload.get("requirements") or ""),
+                    "bindings": {"main": {"lineage_id": target, "residents": {"coordinator": coordinator} if coordinator else {}}},
+                }, actor)
             # Delivery lends this page's write permission for the designer's input.
             self.store.require_write(app, actor)
             if app["bindings"].get("main", {}).get("lineage_id") != target:
@@ -468,12 +476,12 @@ class ProjectionService:
             ],
         }
         snapshots = {
-            "page": resource_snapshot(app["workbench_id"], app["revision"], {key: app.get(key) for key in ("title", "bindings", "html", "manifest", "panels", "application")}),
+            "page": resource_snapshot(app["workbench_id"], app["revision"], {key: app.get(key) for key in ("title", "project_ids", "bindings", "html", "manifest", "panels", "application")}),
             "graph": resource_snapshot(graph["lineage_id"], graph.get("revision", 0), context),
         }
         def render(values):
             return f"""你是 Portal 前端投影工坊中的普通 Resident。请像其他 Resident 一样与用户自然协作，并直接实现现有 Workbench 页面，不要把页面源码或机器 JSON 当作聊天回复。
-本次只修改工作台 {app['workbench_id']} 的业务页面代码；应用包可修改其已登记仓库目录内的业务源码。不要启动目标团队任务，不修改目标团队、其他 Portal 源码或其他资源，也不要发布页面。
+本次只修改工作台 {app['workbench_id']} 的业务页面。内联页面保存到工作台修订；团队应用包源码和专属测试存放在所属项目登记的私有 Repo 中，禁止写入 Portal 产品工作树。不要启动目标团队任务，不修改目标团队、其他 Portal 源码或其他资源，也不要发布页面。
 本条任务消息附带目标工作台的临时修改凭证，随本次输入结束失效；始终以自己的 Resident 身份调用，不借用发起人身份。其他资源仍按你自身权限检查。
 先读取工作台及引用资源，核对基线 revision {app['revision']}。完成后用 HATG ISA 指令 UpdateWorkbenchPage 提交本次草稿：
 arguments={{"resource_id":"{app['workbench_id']}","job_id":"{job_id}","base_revision":{app['revision']},"title":"...","description":"...","html":"..."}}。title、description、html 是要保存的页面字段；指令会校验任务身份、基线版本和页面代码，并产生正式回执。

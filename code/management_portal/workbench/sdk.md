@@ -28,7 +28,9 @@ try {
 
 ## 工作台定义与多功能区
 
-Portal 随产品提供内置开发投影。公开的工作台示例为 [Lenia](../../examples/lineage_projections/lenia/README.md)。本站团队自己的投影源码归所属项目的私有 Repo 管理；工作台修订保存该 Repo 的固定提交和入口，构建产物保存在本实例的 features 区。
+创建团队工作台时，先确认负责维护它的项目。通过 `RegisterResource` 登记时，在 `fields.project_ids` 中填写所属项目 ID；从投影工坊新建时，选择该项目的 Lineage。若团队尚未归属项目，先设置团队归属，或先在目标项目中登记工作台，再从该工作台打开工坊。`@public` 仅用于明确选择公开归属的资源。
+
+内联页面直接保存到工作台修订。需要构建时，把应用源码、数据快照和专属测试提交到所属项目登记的私有 Repo，例如仓库内的 `workbench_apps/<应用名>/`。修订引用该 Repo、相对目录、完整提交和构建入口；产物保存在本站实例的 features 区。不要把团队应用复制到 Portal 的 Dev、Release 工作树或开源远端。Portal 随产品提供内置开发投影，唯一公开投影示例为 [Lenia](../../examples/lineage_projections/lenia/README.md)。
 
 Portal 开发投影使用 `development_app` 中的应用工程。先提交源码，再从该提交的 `code/` 目录运行以下命令生成固定提交的工作台定义：
 

@@ -689,6 +689,23 @@ def test_draft_binding_does_not_change_published_dispatch(store, monkeypatch):
     assert set(calls) == set(reads) == {LINEAGE}
 
 
+def test_studio_creation_uses_target_project_and_never_defaults_to_public(store, resources, monkeypatch, tmp_path):
+    """工坊从目标团队继承项目；无项目时在创建页面前停止。"""
+    from tests.support.registry_support import write_projects
+
+    write_projects({"projects": [{"id": "Research", "path": str(tmp_path / "Research")}]})
+    graph = {"lineage_id": LINEAGE, "title": "Team", "nodes": []}
+    monkeypatch.setattr(service, "lineage_graph", lambda *_: graph)
+    runtime = service.ProjectionService(store)
+    with pytest.raises(ProjectionError) as exc:
+        runtime.start_generation({"request_id": "unassigned-team", "lineage_id": LINEAGE}, "alice")
+    assert exc.value.code == "projection.project_required"
+
+    graph["project_id"] = "Research"
+    app = runtime.create({"title": "Report", "bindings": {"main": {"lineage_id": LINEAGE}}}, "alice")
+    assert store.get(app["workbench_id"], "alice")["project_ids"] == ["Research"]
+
+
 def test_generation_persists_the_current_workflow_receipt(store, resources, monkeypatch):
     """发起页面生成先持久化待提交回执，提交后记录 TriggerEvent 回执，重复请求不再触发
 

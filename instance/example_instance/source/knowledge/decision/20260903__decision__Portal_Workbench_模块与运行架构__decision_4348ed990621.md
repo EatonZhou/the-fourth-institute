@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 46
+  number: 47
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:31Z"
+  updated_at: "2026-12-01T11:36:53Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -224,6 +224,10 @@ HATG Panel 的初始状态由 `hatg_panel_state.js` 创建；监听分组和 pag
 页面可传入 `initialPanelStates`，按实例 ID 提供本次明确导航的局部状态，仅在初次恢复时消费一次。构造函数会自动加载的实例还必须在 `restorePanel` 中先应用明确 URL 绑定，避免先发旧对象请求再覆盖快照。此配置不修改存储结构版本或面板包的精确封套匹配规则。
 
 ## 工作台资源权限与所属项目
+
+创建团队工作台时，先确定负责维护它的 Project。通过 RegisterResource 登记时在 project_ids 中写明所属项目；通过投影工坊从团队新建时，使用目标 Lineage 的所属项目。团队缺少项目归属时，应先确定项目再创建。公开工作台须显式选择公共归属，不能把缺少项目当作公开授权。
+
+内联页面随工作台修订保存在实例内。需要构建的应用包，其源码、数据快照和专属测试放在所属项目登记的私有 Repo；修订引用 repo_id、项目仓库内的相对目录、完整 Git 提交和构建入口。更新时先提交项目源码，再保存并验证新修订。团队应用不得写入 Portal 的 Dev、Release 工作树或开源远端。Portal 随产品维护系统内置的开发投影，公开示例目录仅保留 Lenia。
 
 工作台目录、内置入口和直接读取均遵循工作台资源的读取权限；内置身份不豁免项目拒绝。所属项目可经 UpdateResource 的 project_ids 修改，须有目标项目管理权限，沿用修订与显式发布流程。
 
