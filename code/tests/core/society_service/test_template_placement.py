@@ -17,11 +17,11 @@ def test_structure_drop_preserves_anchor_and_relative_layout(lineage, grouped):
     target = resident(lineage, 'Existing anchor')
     before = graph(lineage)
     node = next(row for row in before['nodes'] if row['id'] == target)
-    template = ok('CreateTemplate', {'template': {'kind': 'structure', 'title': 'Positioned loop', 'body': {
+    template = ok('CreateTemplate', {'template': {'kind': 'structure', 'title': 'Positioned event', 'body': {
         'roles': [{'key': 'target', 'from': 'target'}],
-        'components': [{'key': 'loop', 'kind': 'loop', 'config': {'max_rounds': 3}}],
+        'components': [{'key': 'event', 'kind': 'event_source', 'config': {'event_type': 'manual.triggered'}}],
         'wires': [], 'function_block': grouped,
-        'layout': {'target': {'x': 40, 'y': 40}, 'loop': {'x': 65, 'y': 55}}}}})['template']
+        'layout': {'target': {'x': 40, 'y': 40}, 'event': {'x': 65, 'y': 55}}}}})['template']
     arguments = {'lineage_id': lineage, 'template_id': template['template_id'],
                  'target': {'kind': 'resident', 'resident_ids': [target], 'x': node['x'], 'y': node['y']}}
     ok('GetTemplateApplyPreview', arguments)
