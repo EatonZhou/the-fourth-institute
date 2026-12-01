@@ -83,6 +83,8 @@
   let leader = false;
   let stopped = false;
   let terminalSubscriptionUrl = "";
+  let recoveryTimer = null;
+  let recoveryProbe = null;
   let lockPending = false;
   let lockAbort = null;
   let releaseLeadership = null;
@@ -294,6 +296,11 @@
 
   function closeSource(reason = "closed") {
     const ownedSource = !!source;
+    if (recoveryTimer !== null || recoveryProbe) terminalSubscriptionUrl = "";
+    window.clearTimeout(recoveryTimer);
+    recoveryTimer = null;
+    recoveryProbe?.abort();
+    recoveryProbe = null;
     closeNextSource(reason);
     recordClosed(source, sourceUrl, reason);
     source?.close();
@@ -323,11 +330,59 @@
     startWatchdog();
   }
 
+  // Native EventSource exposes CLOSED for both an authorization rejection and
+  // a 503 while reconnecting. For a previously ready subscription, check the
+  // same URL with the same page credentials before replacing the transport.
+  function recoverClosedSubscription(url, delay = 1500) {
+    const current = () => {
+      if (url !== terminalSubscriptionUrl) return false;
+      if (!document.hidden && !stopped && leader && url === subscriptionUrl()) return true;
+      terminalSubscriptionUrl = "";
+      scheduleSubscriptionRefresh();
+      return false;
+    };
+    recoveryTimer = window.setTimeout(async () => {
+      recoveryTimer = null;
+      if (!current()) return;
+      const probe = new AbortController();
+      recoveryProbe = probe;
+      const deadline = window.setTimeout(() => probe.abort(), 8000);
+      let available = false;
+      let transient = true;
+      try {
+        const response = await window.fetch(url, {
+          method: "HEAD", headers: { Accept: "text/event-stream" }, credentials: "same-origin",
+          cache: "no-store", redirect: "manual", signal: probe.signal,
+        });
+        available = response.status === 200
+          && response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream";
+        transient = response.status === 408 || response.status === 429 || response.status >= 500;
+      } catch {
+        // A Web restart may refuse connections before it can return headers.
+      } finally {
+        window.clearTimeout(deadline);
+        probe.abort(); // The live subscription always belongs to EventSource.
+      }
+      if (recoveryProbe !== probe) return;
+      recoveryProbe = null;
+      if (!current()) return;
+      if (available) {
+        terminalSubscriptionUrl = "";
+        openSource();
+      } else if (transient) {
+        recoverClosedSubscription(url, Math.min(delay * 2, 30_000));
+      } else {
+        publishEvent("portal:events-error", { attempt: reconnectAttempts, terminal: true });
+      }
+    }, delay);
+  }
+
   function createSource(url) {
     const streamId = `${clientId}-${++streamSequence}`;
     const transportUrl = new URL(url, window.location.href);
     transportUrl.searchParams.set("portal_stream_id", streamId);
     const created = new EventSource(`${transportUrl.pathname}${transportUrl.search}`);
+    let receivedReady = false;
     streamIdentities.set(created, streamId);
     created.addEventListener("open", () => {
       if (created !== source) return;
@@ -339,6 +394,7 @@
     });
     created.addEventListener("portal-ready", event => {
       if (created !== source && created !== nextSource) return;
+      receivedReady = true;
       // This receipt records an actual application-ready event, before a
       // handover closes its predecessor. It never includes the event payload.
       window.dispatchEvent(new CustomEvent("portal:connection-ready", { detail: {
@@ -372,17 +428,14 @@
       if (created === source) markStreamSignal();
     });
     created.onerror = () => {
-      // CLOSED means the browser will not reconnect this transport (unlike
-      // CONNECTING for transient errors). Do not turn a terminal rejection
-      // into new requests from the watchdog or subscription lease refresh.
       if (created.readyState === (EventSource.CLOSED ?? 2) && (created === source || created === nextSource)) {
-        // Reject this exact subscription until explicit retry. A different
-        // target set may still be valid, so navigation can subscribe once.
+        const recover = created === source && receivedReady;
         terminalSubscriptionUrl = created === nextSource ? nextSourceUrl : sourceUrl;
         reconnectAttempts += 1;
         if (created === nextSource) closeNextSource("terminal_stream_error");
         else closeSource("terminal_stream_error");
-        publishEvent("portal:events-error", { attempt: reconnectAttempts, terminal: true });
+        if (recover) recoverClosedSubscription(terminalSubscriptionUrl);
+        publishEvent("portal:events-error", { attempt: reconnectAttempts, terminal: !recover });
         return;
       }
       if (created === nextSource) {

@@ -3,8 +3,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-function fixture() {
+function fixture(fetch) {
   const timeouts = new Map(), intervals = new Map(), streams = [], events = [];
+  const delays = [];
   let seq = 0, now = 100;
   class Stream extends EventTarget {
     static CLOSED = 2;
@@ -16,17 +17,17 @@ function fixture() {
   class DetailEvent extends Event {constructor(type, init) {super(type); this.detail = init.detail; this.data = '{}';}}
   const document = new EventTarget(); document.hidden = false;
   const window = new EventTarget();
-  Object.assign(window, {document, top: window, location: {href: 'http://polling.test/'},
+  Object.assign(window, {document, fetch, top: window, location: {href: 'http://polling.test/'},
     PortalCompatibility: {identifier: String},
-    setTimeout: fn => {timeouts.set(++seq, fn); return seq;}, clearTimeout: id => timeouts.delete(id),
+    setTimeout: (fn, delay) => {delays.push(delay); timeouts.set(++seq, fn); return seq;}, clearTimeout: id => timeouts.delete(id),
     setInterval: fn => {intervals.set(++seq, fn); return seq;}, clearInterval: id => intervals.delete(id)});
   window.addEventListener('portal:events-error', e => events.push(e.detail));
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/portal_events.js'), 'utf8'), {
-    window, document, navigator: {}, URL, URLSearchParams, EventSource: Stream,
+    window, document, navigator: {}, URL, URLSearchParams, EventSource: Stream, AbortController,
     CustomEvent: DetailEvent, Date: class extends Date {static now() {return now;}},
   });
-  return {streams, events, service: window.PortalEvents,
-    timeout() {const due = [...timeouts.values()]; timeouts.clear(); due.forEach(fn => fn());},
+  return {streams, events, window, delays, service: window.PortalEvents,
+    timeout() {const due = [...timeouts.values()]; timeouts.clear(); return Promise.all(due.map(fn => fn()));},
     stale() {now += 100_000; [...intervals.values()].forEach(fn => fn());}};
 }
 
@@ -61,4 +62,76 @@ test('a rejected replacement keeps the previous stream; changed targets can subs
   assert.notEqual(first.closed, true, 'old stream delivers until the new one is ready');
   f.streams[2].ready(); assert.equal(first.closed, true);
   stop(); same(); stop2(); f.service.close();
+});
+
+test('a previously ready stream recovers from a failed native reconnect and requests reconciliation', async () => {
+  const requests = [], statuses = [503, 200];
+  const f = fixture(async (url, options) => {
+    requests.push({ url, options });
+    return new Response(null, { status: statuses.shift(), headers: { 'Content-Type': 'text/event-stream; charset=UTF-8' } });
+  });
+  const ready = [];
+  f.window.addEventListener('portal:events-ready', event => ready.push(event.detail));
+  f.streams[0].ready();
+  f.service.watchResident('resident_one');
+  await f.timeout();
+  const current = f.streams.at(-1);
+  current.ready(); // Subscribed by handover.
+  current.error(0); current.error(2);
+  await f.timeout();
+  assert.equal(f.streams.length, 2);
+  await f.timeout();
+  assert.equal(requests.length, 2);
+  for (const {url, options} of requests) {
+    assert.equal(new URL(url, 'http://polling.test/').searchParams.get('resident_ids'), 'resident_one');
+    assert.equal(options.method, 'HEAD');
+    assert.equal(options.credentials, 'same-origin');
+    assert.equal(options.signal.aborted, true);
+  }
+  assert.equal(f.streams.length, 3);
+  f.streams.at(-1).dispatchEvent(Object.assign(new Event('portal-ready'), { data: '{"snapshot_required":true}' }));
+  assert.equal(ready.at(-1).snapshot_required, true);
+  assert.equal(ready.at(-1).reconnected, true);
+  f.service.close();
+});
+
+test('a previously ready stream stays closed when the endpoint denies the page identity', async () => {
+  let requests = 0;
+  const f = fixture(async () => { requests++; return new Response(null, {status: 403}); });
+  f.streams[0].ready(); f.streams[0].error(2);
+  await f.timeout(); f.stale(); await f.timeout();
+  assert.equal(requests, 1);
+  assert.equal(f.streams.length, 1);
+  assert.equal(f.events.at(-1).terminal, true);
+  f.service.close();
+});
+
+test('sustained unavailability backs off and page closure cancels the scheduled check', async () => {
+  let requests = 0;
+  const f = fixture(async () => { requests++; return new Response(null, {status: 503}); });
+  f.streams[0].ready(); f.streams[0].error(2);
+  const delays = [];
+  for (let i = 0; i < 8; i++) {
+    delays.push(f.delays.at(-1));
+    await f.timeout();
+  }
+  assert.deepEqual(delays, [1500, 3000, 6000, 12000, 24000, 30000, 30000, 30000]);
+  f.service.close(); await f.timeout(); f.stale();
+  assert.equal(requests, 8);
+  assert.equal(f.streams.length, 1);
+});
+
+test('changing subscription while the status read is in flight ignores its late success', async () => {
+  let finish, signal;
+  const f = fixture((_url, options) => { signal = options.signal; return new Promise(resolve => {finish = resolve;}); });
+  f.streams[0].ready(); f.streams[0].error(2);
+  const oldRead = f.timeout();
+  f.service.watchResident('resident_new');
+  await f.timeout();
+  assert.equal(signal.aborted, true);
+  finish(new Response(null, {headers: {'Content-Type':'text/event-stream'}}));
+  await oldRead;
+  assert.equal(f.streams.length, 2);
+  assert.equal(new URL(f.streams.at(-1).url, 'http://polling.test/').searchParams.get('resident_ids'), 'resident_new');
+  f.service.close();
 });
