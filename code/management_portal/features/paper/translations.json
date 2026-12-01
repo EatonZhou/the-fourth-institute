@@ -897,10 +897,6 @@
     "en": "LLM, Quantization, DSA",
     "zh-CN": "LLM、量化、DSA"
   },
-  "Library chat across all papers.": {
-    "en": "Library chat across all papers.",
-    "zh-CN": "跨所有论文的文库聊天。"
-  },
   "Loading PDF...": {
     "en": "Loading PDF...",
     "zh-CN": "正在加载 PDF..."
@@ -1184,10 +1180,6 @@
   "Search title, tags, analysis, ID...": {
     "en": "Search title, tags, analysis, ID...",
     "zh-CN": "搜索标题、标签、分析、ID..."
-  },
-  "Selected paper:": {
-    "en": "Selected paper:",
-    "zh-CN": "所选论文："
   },
   "Starting": {
     "en": "Starting",
@@ -1752,10 +1744,6 @@
   "No analysis yet": {
     "en": "No analysis yet",
     "zh-CN": "尚无分析"
-  },
-  "No saved turns in this session yet.": {
-    "en": "No saved turns in this session yet.",
-    "zh-CN": "此会话暂无已保存的对话。"
   },
   "Describe how to modify this generated image...": {
     "en": "Describe how to modify this generated image...",

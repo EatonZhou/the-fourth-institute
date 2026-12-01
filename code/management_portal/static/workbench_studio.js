@@ -1,7 +1,6 @@
 // Generated from the matching .mjs by build_portal_classic_scripts.py.
 (() => {
   const PortalProjectionHost = window.PortalProjectionHost;
-  const PortalProjections = window.PortalProjections;
   const PortalWorkbenchCatalog = window.PortalWorkbenchCatalog;
   const PortalDevelopmentWorkspace = window.PortalDevelopmentWorkspace;
   const PortalResidentService = window.PortalResidentService;

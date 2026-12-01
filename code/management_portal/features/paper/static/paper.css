@@ -672,7 +672,6 @@ body {
 .reviewCard { display: grid; gap: 8px; border-color: color-mix(in srgb, var(--accent) 28%, var(--border)); }
 .reviewCard ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .reviewOutput { display: grid; gap: 10px; }
-.assistantContext { padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; line-height: 1.45; }
 .selectionMenu {
   position: fixed;
   display: inline-flex;

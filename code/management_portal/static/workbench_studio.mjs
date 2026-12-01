@@ -1,6 +1,5 @@
 import "./portal_society_service.js";
 import PortalProjectionHost from "./projection_host.mjs";
-import PortalProjections from "./portal_projections.mjs";
 import PortalWorkbenchCatalog from "./portal_workbench_catalog.mjs";
 import PortalDevelopmentWorkspace from "./development_workspace.mjs";
 import PortalResidentService from "./portal_resident_service.mjs";

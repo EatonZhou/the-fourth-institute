@@ -7,7 +7,7 @@
   // and the assets job that extracts its figures and references.
   const DEPENDENCIES = Object.freeze([
     "alertError", "cancelPdfRendering", "isCollectionMode", "loadChatHistory", "loadDeepReadStatus", "loadExpStatus",
-    "loadReviewStatus", "paperApi", "renderAssistantContext", "renderWorkspace", "state", "syncPaperLocation",
+    "loadReviewStatus", "paperApi", "renderWorkspace", "state", "syncPaperLocation",
     "syncSelectedPaperInTree", "updateDeepReadControls", "writeUiState",
   ]);
 
@@ -16,7 +16,7 @@
     if (missing.length) throw new Error(`PortalPaperDetail is missing: ${missing.join(", ")}`);
     const {
       alertError, cancelPdfRendering, isCollectionMode, loadChatHistory, loadDeepReadStatus, loadExpStatus, loadReviewStatus,
-      paperApi, renderAssistantContext, renderWorkspace, state, syncPaperLocation, syncSelectedPaperInTree,
+      paperApi, renderWorkspace, state, syncPaperLocation, syncSelectedPaperInTree,
       updateDeepReadControls, writeUiState,
     } = dependencies;
 
@@ -110,7 +110,6 @@
       writeUiState();
       syncPaperLocation(state.selectedId);
       syncSelectedPaperInTree(previousSelectedId, state.selectedId);
-      renderAssistantContext();
       if (render) renderWorkspace();
       const initialSections = ["analysis", "summary", ...(DETAIL_SECTIONS_BY_MODE[state.mode] || [])];
       Promise.allSettled([
@@ -157,7 +156,6 @@
       const detail = await paperApi.request(`/paper/api/papers/detail?id=${encodeURIComponent(id)}&sections=base`);
       if (String(state.selectedId || "") !== id) return;
       mergeDetailPayload(detail);
-      renderAssistantContext();
       const shouldRenderWorkspace = state.mode === "refs" || state.mode === "figures";
       if (shouldRenderWorkspace) renderWorkspace();
       return detail;

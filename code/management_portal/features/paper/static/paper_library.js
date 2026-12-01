@@ -10,7 +10,7 @@
     "$", "activeChatPaperId", "activeChatWorkspaceId", "alertError", "ccfCollectionChatScope",
     "ccfCollectionPapers", "ccfPaperAuthors", "ccfVenueYearLabel", "currentCcfEntry", "currentCcfVenue",
     "currentPaperIdentityReady", "esc", "isSemanticSearchReady", "loadChatHistory", "loadDetail", "paperApi",
-    "renderAssistantContext", "renderChat", "renderCollectorJobs", "renderTree", "renderWorkspace", "state",
+    "renderCollectorJobs", "renderTree", "renderWorkspace", "state",
     "syncFavoriteButtons", "updateChatComposerState", "writeUiState",
   ]);
 
@@ -20,7 +20,7 @@
     const {
       $, activeChatPaperId, activeChatWorkspaceId, alertError, ccfCollectionChatScope, ccfCollectionPapers,
       ccfPaperAuthors, ccfVenueYearLabel, currentCcfEntry, currentCcfVenue, currentPaperIdentityReady, esc,
-      isSemanticSearchReady, loadChatHistory, loadDetail, paperApi, renderAssistantContext, renderChat,
+      isSemanticSearchReady, loadChatHistory, loadDetail, paperApi,
       renderCollectorJobs, renderTree, renderWorkspace, state, syncFavoriteButtons, updateChatComposerState, writeUiState,
     } = dependencies;
 
@@ -176,11 +176,6 @@
         dblp_key: String(paper.key || paper.dblp_key || "").trim(),
         registered_paper_id: String(paper.registered_paper_id || "").trim(),
       }));
-    }
-
-    function collectionVisibleCount() {
-      if (isCcfCollectionMode()) return ccfCollectionPapers().length;
-      return state.library?.summary?.visible_count ?? collectionPaperIds().length;
     }
 
     async function loadLibrary({ keepDetail = true, hydrateDetail = true, startup = false, fromSearch = false } = {}) {
@@ -377,10 +372,8 @@
         return state.library;
       }
       renderWorkspace();
-      renderAssistantContext();
       await currentPaperIdentityReady();
       if (requestSeq !== state.libraryRequestSeq) return null;
-      renderChat();
       updateChatComposerState();
       if (isCollectionMode()) {
         loadChatHistory({ paperId: activeChatPaperId(), workspaceId: activeChatWorkspaceId(), render: true }).catch(alertError);
@@ -583,7 +576,7 @@
 
     return Object.freeze({
       activeCollectorJobHasResults, collectionChatScope, collectionItems, collectionPaperIds,
-      collectionVisibleCount, exportLibraryMarkdown, hashString, initSemanticSearch, isCollectionMode,
+      exportLibraryMarkdown, hashString, initSemanticSearch, isCollectionMode,
       loadLibrary, loadMoreLibrary, refreshSemanticLanguage,
     });
   }

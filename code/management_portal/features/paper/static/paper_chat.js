@@ -8,7 +8,7 @@
   // selections added to the draft, sending and stopping.
   const DEPENDENCIES = Object.freeze([
     "$", "alertError", "applyPaneCollapse", "collectionChatScope", "collectionItems", "collectionPaperIds",
-    "collectionVisibleCount", "currentPaperWorkbench", "esc", "isCollectionMode", "paperApi", "state",
+    "currentPaperWorkbench", "isCollectionMode", "paperApi", "state",
   ]);
 
   function createChat(dependencies) {
@@ -16,7 +16,7 @@
     if (missing.length) throw new Error(`PortalPaperChat is missing: ${missing.join(", ")}`);
     const {
       $, alertError, applyPaneCollapse, collectionChatScope, collectionItems, collectionPaperIds,
-      collectionVisibleCount, currentPaperWorkbench, esc, isCollectionMode, paperApi, state,
+      currentPaperWorkbench, isCollectionMode, paperApi, state,
     } = dependencies;
 
     let paperChatWorkspace = null;
@@ -89,12 +89,8 @@
               for(const item of [...researchList,...legacyList])if(item.resident_id===resident.resident_id)item.title=resident.title;
               if(state.researchSlot?.resident_id===resident.resident_id)state.researchSlot={...state.researchSlot,title:resident.title};
             }
-            state.chatSession = detail?.session || null;
-            state.chatSessions = state.chatSession ? [state.chatSession] : [];
-            state.chat = Array.isArray(detail?.messages) ? detail.messages : [];
             state.chatHistoryLoadedFor = String(paperChatPanel?.surface?.()?.workspace_key || "");
             renderResearchOptions();
-            renderAssistantContext();
             updateChatComposerState();
           },
           emit: event => { if(event==='binding-unavailable') void refreshResearchSelectors().catch(alertError); },
@@ -426,49 +422,21 @@
       if (paperId && paperId === state.deletingPaperId) return null;
       const key = workspaceId || chatSessionKey(paperId);
       if(unavailableResearch(key))return null;
-      state.chatHistoryLoading = true;
-      try {
-        if(!retry && (state.researchSlot || state.researchLegacyKey) && paperChatPanel?.surface?.()?.workspace_key===key) {
-          // Selection changes material references, not Chat identity or draft.
-          const indexedPaper=state.selectedId, principal=state.principalId;
-          if(state.researchSlot && indexedPaper && state.researchIndexedPaper!==indexedPaper) {
-            await paperApi.request('/chat-workspace/api/prepare',{method:'POST',body:JSON.stringify({
-              surface:'paper',workspace_key:key,message:'更新研究材料索引',context:researchPrepareContext()})});
-            if(principal===state.principalId && key===activeChatWorkspaceId() && state.selectedId===indexedPaper) state.researchIndexedPaper=indexedPaper;
-          }
-          return state.chatMetadata;
+      if(!retry && (state.researchSlot || state.researchLegacyKey) && paperChatPanel?.surface?.()?.workspace_key===key) {
+        // Selection changes material references, not Chat identity or draft.
+        const indexedPaper=state.selectedId, principal=state.principalId;
+        if(state.researchSlot && indexedPaper && state.researchIndexedPaper!==indexedPaper) {
+          await paperApi.request('/chat-workspace/api/prepare',{method:'POST',body:JSON.stringify({
+            surface:'paper',workspace_key:key,message:'更新研究材料索引',context:researchPrepareContext()})});
+          if(principal===state.principalId && key===activeChatWorkspaceId() && state.selectedId===indexedPaper) state.researchIndexedPaper=indexedPaper;
         }
-        return await paperChatPanel?.openSurface?.({
-          surface: "paper",
-          workspace_key: key,
-          paper_id: singlePaperId({workspace_key:key}),
-        }, { force: true, render });
-      } finally {
-        if (key === activeChatWorkspaceId()) state.chatHistoryLoading = false;
+        return state.chatMetadata;
       }
-    }
-
-    function renderAssistantContext() {
-      if (!$("assistantContext")) return;
-      const session = state.chatSession || {};
-      const count = Number(session.count || state.chat.length || 0);
-      const sessionLine = count
-        ? `${count} saved turn${count === 1 ? "" : "s"} in this session.`
-        : window.PortalI18n.t("No saved turns in this session yet.");
-      if (isCollectionMode()) {
-        const scope = collectionChatScope();
-        const visible = collectionVisibleCount();
-        $("assistantContext").innerHTML = window.PortalI18n.html`${esc(scope.label)} · ${esc(visible)} visible paper${Number(visible) === 1 ? "" : "s"}.<br>${esc(sessionLine)}`;
-        return;
-      }
-      const paper = state.detail?.paper;
-      $("assistantContext").innerHTML = paper
-        ? window.PortalI18n.html`Selected paper: <strong>${esc(paper.title)}</strong><br>${esc(paper.venue || "")} ${esc(paper.year || "")}<br>${esc(sessionLine)}`
-        : window.PortalI18n.html`Library chat across all papers.<br>${esc(sessionLine)}`;
-    }
-
-    function renderChat() {
-      paperChatPanel?.updateControls?.();
+      return paperChatPanel?.openSurface?.({
+        surface: "paper",
+        workspace_key: key,
+        paper_id: singlePaperId({workspace_key:key}),
+      }, { force: true, render });
     }
 
     function updateChatComposerState() {
@@ -545,11 +513,21 @@
       }
     }
 
+    function selectionAnswers() {
+      const messages = state.chatMetadata?.messages;
+      if (!Array.isArray(messages)) return [];
+      return messages.filter(message => window.PortalChatWorkspace.messageRole(message) === 'agent')
+        .map(message => Array.isArray(message.content_parts)
+          ? message.content_parts.filter(part => part.type === 'text').map(part => part.text || '').join('\n')
+          : String(message.content || ''))
+        .filter(Boolean);
+    }
+
     return Object.freeze({
       activeChatPaperId, activeChatWorkspaceId, addSelectionToChatDraft, loadChatHistory, loadMe,
-      paperChatDescriptor, renderAssistantContext, renderChat, submitChatMessage, updateChatComposerState,
-      currentPaperChatPanel: () => paperChatPanel, currentPaperChatWorkspace: () => paperChatWorkspace,
-      mountChat, paperChatWidth, selectionAnswers: () => (state.chat || []).filter(message => window.PortalChatWorkspace.messageRole(message)==='agent').map(message => Array.isArray(message.content_parts) ? message.content_parts.filter(part=>part.type==='text').map(part=>part.text||'').join('\n') : String(message.content||'')).filter(Boolean),
+      paperChatDescriptor, submitChatMessage, updateChatComposerState,
+      currentPaperChatPanel: () => paperChatPanel,
+      mountChat, paperChatWidth, selectionAnswers,
     });
   }
 

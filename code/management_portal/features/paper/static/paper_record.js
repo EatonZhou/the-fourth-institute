@@ -7,7 +7,7 @@
   // first) and uploading or deleting its PDF.
   const DEPENDENCIES = Object.freeze([
     "$", "activeChatPaperId", "alertError", "currentPaperChatPanel", "loadChatHistory", "loadDeepReadStatus",
-    "loadLibrary", "mergeDetailPayload", "paperApi", "renderAssistantContext", "renderTree",
+    "loadLibrary", "mergeDetailPayload", "paperApi", "renderTree",
     "renderWorkspace", "setMode", "state",
   ]);
 
@@ -16,7 +16,7 @@
     if (missing.length) throw new Error(`PortalPaperRecord is missing: ${missing.join(", ")}`);
     const {
       $, activeChatPaperId, alertError, currentPaperChatPanel, loadChatHistory, loadDeepReadStatus,
-      loadLibrary, mergeDetailPayload, paperApi, renderAssistantContext, renderTree, renderWorkspace, setMode,
+      loadLibrary, mergeDetailPayload, paperApi, renderTree, renderWorkspace, setMode,
       state,
     } = dependencies;
 
@@ -46,7 +46,6 @@
         await loadDeepReadStatus(paperId, { render: false });
         await loadLibrary({ keepDetail: true });
         renderTree();
-        renderAssistantContext();
         renderWorkspace();
       } finally {
         state.pdfUploadInFlight = false;

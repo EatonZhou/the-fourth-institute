@@ -108,12 +108,8 @@
     collectorStarting: false,
     expandedCollectorJobId: "",
     activeCollectorJobId: "",
-    chat: [],
-    chatSession: null,
     chatMetadata: null,
-    chatSessions: [],
     chatHistoryLoadedFor: "",
-    chatHistoryLoading: false,
     requestedChatWorkspaceId: "",
     deepReadStatus: null,
     expStatus: null,
@@ -286,8 +282,7 @@
       semanticSearchReady = true;
     });
     if (initialRoute.kind !== "paper") {
-      renderChat();
-      renderAssistantContext();
+      updateChatComposerState();
       bindPaperProjectionEvents();
       await window.PortalPaperNavigation.current.restore(initialRoute, {
         startup: true, scroll: history.state?.paperNav?.scroll || 0,
@@ -296,7 +291,7 @@
     }
     const openingPaper = state.selectedId && !isCollectionMode();
     const libraryReady = loadLibrary({ keepDetail: true, hydrateDetail: false, startup: true });
-    renderChat();
+    updateChatComposerState();
     // A direct/restored paper already has an identity. Its Reader does not
     // depend on the catalog; loadLibrary reports failures in the sidebar.
     if (openingPaper) libraryReady.catch(alertError);
@@ -317,7 +312,6 @@
         }
       }
     }
-    renderAssistantContext();
     bindPaperProjectionEvents();
   }
 
@@ -355,7 +349,7 @@
 
   const {
     activeCollectorJobHasResults, collectionChatScope, collectionItems, collectionPaperIds,
-    collectionVisibleCount, exportLibraryMarkdown, hashString, initSemanticSearch, isCollectionMode,
+    exportLibraryMarkdown, hashString, initSemanticSearch, isCollectionMode,
     loadLibrary, loadMoreLibrary, refreshSemanticLanguage,
   } = paperModule("PortalPaperLibrary").createLibrary({
     $, activeChatPaperId: (...args) => activeChatPaperId(...args),
@@ -369,8 +363,6 @@
     currentPaperIdentityReady: () => paperIdentityReady, esc,
     isSemanticSearchReady: () => semanticSearchReady, loadChatHistory: (...args) => loadChatHistory(...args),
     loadDetail: (...args) => loadDetail(...args), paperApi,
-    renderAssistantContext: (...args) => renderAssistantContext(...args),
-    renderChat: (...args) => renderChat(...args),
     renderCollectorJobs: (...args) => renderCollectorJobs(...args),
     renderTree: (...args) => renderTree(...args), renderWorkspace: (...args) => renderWorkspace(...args),
     state, syncFavoriteButtons: (...args) => syncFavoriteButtons(...args),
@@ -433,7 +425,6 @@
     loadDeepReadStatus: (...args) => loadDeepReadStatus(...args),
     loadExpStatus: (...args) => loadExpStatus(...args),
     loadReviewStatus: (...args) => loadReviewStatus(...args), paperApi,
-    renderAssistantContext: (...args) => renderAssistantContext(...args),
     renderWorkspace: (...args) => renderWorkspace(...args), state, syncPaperLocation, syncSelectedPaperInTree,
     updateDeepReadControls: (...args) => updateDeepReadControls(...args), writeUiState,
   });
@@ -490,11 +481,11 @@
 
   const {
     activeChatPaperId, activeChatWorkspaceId, addSelectionToChatDraft, loadChatHistory, loadMe, mountChat, selectionAnswers, paperChatWidth,
-    paperChatDescriptor, renderAssistantContext, renderChat, submitChatMessage, updateChatComposerState,
-    currentPaperChatPanel, currentPaperChatWorkspace,
+    paperChatDescriptor, submitChatMessage, updateChatComposerState,
+    currentPaperChatPanel,
   } = paperModule("PortalPaperChat").createChat({
     $, alertError, applyPaneCollapse, collectionChatScope, collectionItems, collectionPaperIds,
-    collectionVisibleCount, currentPaperWorkbench, esc, isCollectionMode, paperApi, state,
+    currentPaperWorkbench, isCollectionMode, paperApi, state,
   });
 
   const {
@@ -507,7 +498,7 @@
     openPdfUploadPicker, uploadCurrentPaperPdf,
   } = paperModule("PortalPaperRecord").createRecord({
     $, activeChatPaperId, alertError, currentPaperChatPanel, loadChatHistory, loadDeepReadStatus, loadLibrary,
-    mergeDetailPayload, paperApi, renderAssistantContext, renderTree, renderWorkspace, setMode, state,
+    mergeDetailPayload, paperApi, renderTree, renderWorkspace, setMode, state,
   });
 
   const {

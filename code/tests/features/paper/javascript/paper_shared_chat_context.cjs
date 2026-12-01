@@ -2,8 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const window = {PortalI18n: {t: x => x},PortalUI:{loadCurrentUser:async()=>({ok:true,data:{username:'actor-a',principal:{id:'actor-a'}}})},dispatchEvent(){}};
-vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../../../management_portal/features/paper/static/paper_chat.js'), 'utf8'), {window,CustomEvent:class{}});
+const window = Object.assign(new EventTarget(), {PortalI18n: {t: x => x},PortalUI:{loadCurrentUser:async()=>({ok:true,data:{username:'actor-a',principal:{id:'actor-a'}}})}});
+vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../../../management_portal/features/paper/static/paper_chat.js'), 'utf8'), {window,CustomEvent});
 const state = {selectedId:'paper_0123456789ab', principalId:'actor-a'};
 let collection = false, duringRequest = () => {}, requests = [];
 let resident = 'resident-a';
@@ -21,6 +21,15 @@ descriptor.onShow({panel:{runtime:{surface:()=>surface,target:()=>({resident_id:
 const submit = () => descriptor.options.submissionContext({resident_id:'resident-a'});
 (async()=>{
   await chat.loadMe();await new Promise(resolve=>setImmediate(resolve));
+  window.PortalChatWorkspace = {messageRole: message => message.role};
+  descriptor.options.onDetail({messages: [
+    {role:'user', content:'question'},
+    {role:'agent', content_parts:[{type:'text', text:'first'}, {type:'image'}, {type:'text', text:'second'}]},
+    {role:'agent', content:'older answer'},
+  ]});
+  assert.deepEqual(Array.from(chat.selectionAnswers()), ['first\nsecond', 'older answer']);
+  descriptor.options.onDetail({messages: null});
+  assert.deepEqual(Array.from(chat.selectionAnswers()), []);
   state.researchLegacyKey=surface.workspace_key; // explicit legacy selection; no implicit new Resident
   const resolved=await descriptor.options.resolveResident(surface);
   assert(resolved.url.includes('paper_id='+surface.paper_id));
@@ -36,7 +45,10 @@ const submit = () => descriptor.options.submissionContext({resident_id:'resident
   assert.deepEqual(requests[0].context, {paper_id:'paper_0123456789ab'});
   assert.equal(requests[0].workspace_key, surface.workspace_key);
   duringRequest=()=>{state.selectedId='paper_222222222222';};
+  assert.equal((await submit()).context_text, 'trusted single-paper context');
+  duringRequest=()=>{state.researchLegacyKey='paper:'+state.selectedId;};
   await assert.rejects(submit(), /讨论已变化/);
+  state.researchLegacyKey=surface.workspace_key;
   state.selectedId=surface.paper_id;
   duringRequest=()=>{state.principalId='actor-b';};
   await assert.rejects(submit(), /讨论已变化/);
@@ -49,5 +61,5 @@ const submit = () => descriptor.options.submissionContext({resident_id:'resident
   assert.equal(await submit(),null);assert.equal(requests.length,count);
   await descriptor.options.resolveBeforeSend(surface,{text:'Collection question'});
   assert.equal(requests.at(-1).context.collection_mode,'history');
-  console.log('PASS: Resident-only target uses Paper surface; late paper/account/Resident rejected; collection unchanged');
+  console.log('PASS: Resident-only target uses Paper surface; late surface/account/Resident rejected; collection unchanged');
 })().catch(error=>{console.error(error);process.exitCode=1;});

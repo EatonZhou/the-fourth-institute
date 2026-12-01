@@ -206,13 +206,12 @@ export function mountNativeView(host, {openLive} = {}) {
     });
     aside.querySelector("[data-chat-back]").addEventListener("click", () => showChat(team));
 
-    T.install({ navigate, openChat: target => showChat(target) });
+    T.install({ navigate, openChat: showChat });
     void readTeam();
 
     return {
       route,
       navigate,
-      view: () => view,
       setVisible(value) {
         visible = value;
         chat?.setPresented?.(visible && aside.dataset.collapsed !== "true");
