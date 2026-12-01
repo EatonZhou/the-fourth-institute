@@ -18,9 +18,14 @@ def seed():
 def test_seed_designs_preserve_formal_bodies(seed):
     decisions = list((seed / 'data/projects/AI员工/knowledge_base/decision').glob('*.md'))
     fixture = Path(__file__).resolve().parents[4] / SOURCE / 'fixture.json'
-    declared = json.loads(fixture.read_text(encoding='utf-8'))['knowledge']
+    if fixture.is_file():
+        declared = json.loads(fixture.read_text(encoding='utf-8'))['knowledge']
+        decision_dir = Path('knowledge/decision')
+    else:
+        declared = json.loads((seed / 'manifest.json').read_text(encoding='utf-8'))['inventory']
+        decision_dir = Path('data/projects/AI员工/knowledge_base/decision')
     expected = {Path(row['path']).name: row['sha256'] for row in declared
-                if row['path'].startswith('knowledge/decision/')}
+                if Path(row['path']).parent == decision_dir}
     assert expected
     assert {path.name: digest(path.read_bytes()) for path in decisions} == expected
     text = '\n'.join(p.read_text() for p in decisions)
