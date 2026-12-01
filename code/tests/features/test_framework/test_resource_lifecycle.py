@@ -29,16 +29,12 @@ def test_asgi_instruction_carries_lifecycle_to_owner_thread(tmp_path, monkeypatc
     from management_portal.web import asgi
     from management_portal.hatg import routing
     from management_portal.hatg.contracts import InstructionResult, failed_result, normalize_error
-    from tests.support.portal_asgi_test_support import _request, _response_body
+    from tests.support.portal_asgi_test_support import _browser_request, _response_body
 
     store = LifecycleStore()
     scope = open_scope(tmp_path)
     if mode == 'closed':
         store.seal(scope)
-    monkeypatch.setattr(asgi, '_instruction_principal', lambda _request: (
-        'unrelated' if mode == 'foreign' else 'test-actor', 'web'))
-    monkeypatch.setattr(asgi, '_same_origin', lambda _request: True)
-    monkeypatch.setattr(routing, 'declaration_for', lambda _name, **kwargs: SimpleNamespace(streaming=mode == 'stream'))
     created = []
 
     def allocate(context):
@@ -61,10 +57,15 @@ def test_asgi_instruction_carries_lifecycle_to_owner_thread(tmp_path, monkeypatc
     monkeypatch.setattr(routing, 'stream', stream)
 
     async def request():
-        app = SimpleNamespace(state=SimpleNamespace())
-        response = await asgi.instruction_execute(_request(
-            '/api/instructions/execute', method='POST', app=app,
-            body=json.dumps({'instruction': 'CreateUpload', 'arguments': {}}).encode(),
+        call = ({'instruction': 'WatchConversationEvents',
+                 'arguments': {'resident_id': 'resident_0123456789ab', 'after_cursor': 0}}
+                if mode == 'stream' else
+                {'instruction': 'CreateUpload', 'arguments': {
+                    'purpose': 'message', 'file_name': 'attachment.txt', 'media_type': 'text/plain', 'size': 0,
+                }})
+        response = await asgi.instruction_execute(_browser_request(
+            '/api/instructions/execute', method='POST', username='unrelated' if mode == 'foreign' else 'test-actor',
+            body=json.dumps(call).encode(),
             headers={} if mode == 'ordinary' else {'X-Portal-Resource-Lifecycle': scope},
         ))
         if mode == 'stream':

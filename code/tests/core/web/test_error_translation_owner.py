@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import unittest
 import sys
-from types import SimpleNamespace
 from unittest.mock import patch
 from management_portal.hatg.contracts import InstructionError, ERROR_STATUS
 from management_portal.web.http_errors import normalize_json_error
@@ -25,7 +24,7 @@ CATALOG = {
 
 class ErrorTranslationOwner(unittest.TestCase):
     def test_production_sse_error_boundary(self):
-        from starlette.requests import Request
+        from tests.support.portal_asgi_test_support import _browser_request
         from management_portal.hatg import routing
         import management_portal.web as web
         spec = importlib.util.spec_from_file_location("management_portal.web._error_test_asgi", ROOT / "management_portal/web/asgi.py")
@@ -35,12 +34,16 @@ class ErrorTranslationOwner(unittest.TestCase):
             raise InstructionError("instruction.forbidden", "Access denied", details={"p0": "{p1}</script>"})
             yield  # the real worker consumes an iterator
         async def exercise(language):
-            async def receive():
-                return {"type": "http.request", "body": json.dumps({"schema": "tfi.hatg-instruction.v2", "instruction": "WatchFixture", "arguments": {}}).encode()}
-            request = Request({"type": "http", "method": "POST", "path": "/api/instructions/execute", "headers": [(b"x-portal-language", language.encode())], "app": SimpleNamespace(state=SimpleNamespace())}, receive)
+            request = _browser_request(
+                "/api/instructions/execute", method="POST", username="user_fixture",
+                headers={"X-Portal-Language": language},
+                body=json.dumps({"instruction": "WatchConversationEvents", "arguments": {
+                    "resident_id": "resident_0123456789ab", "after_cursor": 0,
+                }}).encode(),
+            )
             response = await app.instruction_execute(request)
             return b"".join([chunk async for chunk in response.body_iterator]).decode()
-        with patch.object(app, "_instruction_principal", return_value=("user_fixture", "web")), patch.object(app, "_same_origin", return_value=True), patch.object(routing, "declaration_for", return_value=SimpleNamespace(streaming=True)), patch.object(routing, "stream", stream), patch.dict(sys.modules, {"management_portal.web.localization": localization}), patch.object(web, "localization", localization, create=True):
+        with patch.object(routing, "stream", stream), patch.dict(sys.modules, {"management_portal.web.localization": localization}), patch.object(web, "localization", localization, create=True):
             for language, expected in [("en", "Instruction forbidden: Access denied"), ("zh-CN", "无权执行指令：Access denied"), ("original", "Access denied")]:
                 wire = asyncio.run(exercise(language))
                 payload = json.loads(wire.split("event: error\n", 1)[1].split("data: ", 1)[1])

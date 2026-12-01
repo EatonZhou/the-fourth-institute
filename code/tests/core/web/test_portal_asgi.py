@@ -6,7 +6,7 @@ from __future__ import annotations
 from tests.support.security_http_support import session_headers, session_resolver
 from management_portal.web import local_terminal_backend
 from management_portal.web.views import resident_workspace_adapter
-from tests.support.portal_asgi_test_support import _request, _response_body
+from tests.support.portal_asgi_test_support import _browser_request, _request, _response_body
 import asyncio
 import io
 import json
@@ -21,7 +21,6 @@ import pytest
 
 from management_portal.web import asgi, http_ui_state, http_timing
 from management_portal.web import http_auth, http_instance, http_overview, web_accounts, web_read_caches, web_resources
-from management_portal.identity.portal_session_auth import session_cookie_name
 from management_portal import permission_system
 from management_portal.notifications import AsyncNotificationFanout, NotificationHub
 
@@ -37,15 +36,6 @@ async def _buffered_http(request):
         yield body
     response.body_iterator = chunks()
     return response
-
-
-def _browser_request(path, *, username="alice", headers=None, **kwargs):
-    resolver = {"fixture-session": username}.get
-    app = SimpleNamespace(state=SimpleNamespace(resolve_browser_session=resolver))
-    return _request(path, app=app, headers={
-        "Cookie": f"{session_cookie_name()}=fixture-session",
-        **(headers or {}),
-    }, **kwargs)
 
 
 @pytest.mark.parametrize('scope,requires_snapshot', [('identity', True), ('runtime', False)])

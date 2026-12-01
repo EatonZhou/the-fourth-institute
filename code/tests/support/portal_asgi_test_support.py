@@ -1,8 +1,19 @@
 """Shared test fixtures for portal asgi."""
 
 from __future__ import annotations
+from types import SimpleNamespace
 from urllib.parse import urlsplit
+from management_portal.identity.portal_session_auth import session_cookie_name
 from starlette.requests import Request
+
+
+def _browser_request(path, *, username="alice", headers=None, **kwargs):
+    resolver = {"fixture-session": username}.get
+    app = SimpleNamespace(state=SimpleNamespace(resolve_browser_session=resolver))
+    return _request(path, app=app, headers={
+        "Cookie": f"{session_cookie_name()}=fixture-session",
+        **(headers or {}),
+    }, **kwargs)
 
 
 def _request(
