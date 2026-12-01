@@ -397,8 +397,7 @@ function connectPulse({ context, signal }) {
 function connectAgentStatus({ context, signal }) {
   const destroyResidentMenu = bindAgentStatusResidentMenu(signal);
   context.currentUserReady.catch(() => {}).then(() => {
-    // Opening Home counts as a refresh click; the server rations real quota reads.
-    if (!signal.aborted) loadAgentStatus(true);
+    if (!signal.aborted) loadAgentStatus();
   });
   return () => {
     destroyResidentMenu();

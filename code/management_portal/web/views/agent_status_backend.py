@@ -1450,7 +1450,7 @@ def get_token_usage_summary(actor: str = "", force_refresh: bool = False) -> dic
 def _build_agent_status_summary(actor: str = "", force_refresh: bool = False) -> dict[str, Any]:
     try:
         account_snapshot = ExecutionService().accounts(
-            force_refresh=force_refresh,
+            force_refresh=force_refresh, manual_quota=force_refresh,
         )
     except Exception:
         return {"generated_at": utc_now_iso(), "refreshing": False, "accounts_error": "账号状态暂不可读取"}

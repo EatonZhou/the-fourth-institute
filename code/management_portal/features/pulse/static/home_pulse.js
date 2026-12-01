@@ -52,7 +52,7 @@ import {homeStatusHtml} from "./home_status_markup.js";
       <span class="pulse-evidence-label">Evidence</span>
       ${clean.map(path => {
             const address = String(path).trim();
-            const relative = address.replace(/^\/share\/Projects\//, "");
+            const relative = address;
             const parts = relative.split("/").filter(Boolean);
             const label = parts.slice(-2).join("/") || relative;
             return window.PortalI18n.html`<a class="pulse-evidence-chip" href="/r/${encodeURIComponent(address)}" data-resource-address="${esc(address)}" title="${esc(relative)}">${esc(label)}</a>`;

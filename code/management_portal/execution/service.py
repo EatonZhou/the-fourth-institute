@@ -248,8 +248,10 @@ class ExecutionService:
     def account_usage(self) -> dict[str, Any]:
         return self.client.request("accounts.usage", {})
 
-    def accounts(self, *, force_refresh: bool = False, include_read_facts: bool = False) -> dict[str, Any]:
+    def accounts(self, *, force_refresh: bool = False, include_read_facts: bool = False, manual_quota: bool = False) -> dict[str, Any]:
         params = {"force_refresh": force_refresh}
+        if manual_quota:
+            params["manual_quota"] = True
         if include_read_facts:
             params["include_read_facts"] = True
         return self.client.request("accounts.list", params)

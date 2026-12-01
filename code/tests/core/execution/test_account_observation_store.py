@@ -227,6 +227,21 @@ def test_unsent_release_cannot_erase_newer_reservation_or_prior_cooldown():
     assert not store.claim('kimi', 'one', now=1500, interval=600)
 
 
+@pytest.mark.parametrize("requested,manual,reads", [(False, False, 0), (True, False, 0), (True, True, 1)])
+def test_antigravity_quota_requires_manual_refresh(requested, manual, reads, monkeypatch):
+    monitor, account, accounts, _ = make_monitor()
+    account.provider = "antigravity"
+    refresh = Mock()
+    monkeypatch.setattr(monitor, "refresh_account", refresh)
+    monkeypatch.setattr(monitor.wakeup, "wait", lambda timeout: monitor.stopped.set())
+    if requested:
+        monitor.request_refresh(manual_quota=manual)
+    monitor._run()
+    assert refresh.call_count == reads
+    if manual:
+        refresh.assert_called_once_with(account, force=True, passive=False)
+
+
 def test_account_deadlines_are_independent_of_hourly_checks():
     from management_portal.execution.accounts import monitor as m
     monitor, account, accounts, history = make_monitor()

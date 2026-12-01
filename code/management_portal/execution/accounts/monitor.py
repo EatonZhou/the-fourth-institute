@@ -66,6 +66,7 @@ class AccountMonitor:
             if self._reads_usage(account):
                 self._usage[account.account_id] = self._stored_usage(account)
         self._last_refresh_request = 0.0
+        self._manual_quota_requested = False
         self._refresh_refused = False
         self._refreshing = False
         self._inflight = {}
@@ -316,8 +317,9 @@ class AccountMonitor:
             items.append({"account_id": account_id, "provider": backend, "usage": sample})
         return {"schema": "tfi.execution-account-usage.v1", "accounts": items, "catalog": self.accounts.usage_catalog()}
 
-    def request_refresh(self):
+    def request_refresh(self, *, manual_quota=False):
         with self._lock:
+            self._manual_quota_requested |= manual_quota
             self._refresh_refused = False
             self.wakeup.set()
 
@@ -350,6 +352,8 @@ class AccountMonitor:
                 while not self.stopped.is_set():
                     with self._lock:
                         force = self.wakeup.is_set()
+                        manual_quota = self._manual_quota_requested
+                        self._manual_quota_requested = False
                         self.wakeup.clear()
                         self._refreshing = True
                     accounts = ()
@@ -369,6 +373,8 @@ class AccountMonitor:
                         for account in accounts:
                             if self.stopped.is_set():
                                 break
+                            if account.provider == "antigravity" and not manual_quota:
+                                continue
                             real = self._real_read_due(account, now, requested=force)
                             # Between real reads, a Provider whose turns already
                             # report quota is read from that cache only.
@@ -392,7 +398,7 @@ class AccountMonitor:
                         # Wake at an account's deadline even when it falls
                         # between passive polls. Overdue failures use the poll
                         # cadence; admission alone determines when to query.
-                        remaining = [self._read_deadline(a) - time.time() for a in accounts]
+                        remaining = [self._read_deadline(a) - time.time() for a in accounts if a.provider != "antigravity"]
                         self.wakeup.wait(min([POLL_SECONDS, *[r for r in remaining if r > 0]]))
         finally:
             with self._lock:
@@ -426,7 +432,9 @@ class AccountMonitor:
         items = []
         for account in entries:
             settings = partitions.get(account.capacity_key) or {}
-            sample = samples.get(account.account_id) or {"status": "loading", "refreshing": True, "rate_limits": []}
+            sample = samples.get(account.account_id) or (
+                {"status": "unknown", "rate_limits": []} if account.provider == "antigravity"
+                else {"status": "loading", "refreshing": True, "rate_limits": []})
             sample = {**sample, 'subscription': deepcopy(profiles.get(account.account_id) or {})}
             catalog = sample.get("selection_catalog") or {}
             if "expires_at" in catalog and time.time() >= catalog["expires_at"]:
