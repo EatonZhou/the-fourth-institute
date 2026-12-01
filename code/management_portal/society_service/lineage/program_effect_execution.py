@@ -37,7 +37,6 @@ class ProgramEffectAuthority(Protocol):
 # it: look whether the brief it sent is still in the Router's context.
 FAMILY_ROUTER_CALLS = frozenset({"GetInputState"})
 FAMILY_STATE_CALLS = frozenset({"GetSharedState", "UpdateSharedState"})
-FAMILY_POLICY_CELLS = {"route_relay": "routing"}
 
 
 def _family_note_context(
@@ -69,12 +68,8 @@ def _family_note_context(
 
     if instruction in FAMILY_STATE_CALLS and arguments.get("lineage_id") == lineage_id:
         cell = str(arguments.get("key") or "")
-        domain = FAMILY_POLICY_CELLS.get(key)
-        prefix = f"family.{block['id']}.{domain}" if domain else ""
-        if prefix and (cell == prefix or cell.startswith(prefix + ".")):
-            return replace(context, caller=facade)
-        old_scope = family_familize.facade_for_family_state(lineage, effect_id, cell)
-        return replace(context, caller=old_scope) if old_scope else context
+        family_actor = family_familize.facade_for_family_state(lineage, effect_id, cell)
+        return replace(context, caller=family_actor) if family_actor else context
 
     if instruction in {"RelayMessage", "RelayRequest"} and key == "router":
         direct = family_facade.facade_for_arrival_call(

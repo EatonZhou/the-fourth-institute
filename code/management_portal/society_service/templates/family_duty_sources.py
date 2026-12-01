@@ -1,9 +1,9 @@
 """Organization-relative structure definitions and their binding at assembly."""
 from copy import deepcopy
-from functools import lru_cache
 import re
 from string import Template
 
+from ..family.definition import FAMILY_ROUTER_SCRIPT, FAMILY_ROUTE_RELAY_SCRIPT
 from .registry import TemplateError, template_id
 
 ORDER = {
@@ -50,7 +50,7 @@ def builtin_key(task):
 
 
 def references(holder):
-    return [template_id(builtin_key(task)) for task in ORDER[holder] if task != 'role_intake_assurance']
+    return [template_id(builtin_key(task)) for task in ORDER[holder]]
 
 
 def resolve_organization(refs):
@@ -80,27 +80,29 @@ def task_owner(key):
     return owner(key)
 
 
-@lru_cache(maxsize=1)
 def _catalog():
-    from .family_reconcile import declare_family_program
-
-    def token(key):
-        return '{{organization.' + key + '}}'
-
-    family = {key:token(key) for key in (*RESIDENTS, 'goal', 'route_threshold')}
-    family['title'] = token('family_title')
-    resident_slots = {family[key]:'ref__'+key for key in RESIDENTS}
-    rows = {key: [] for tasks in ORDER.values() for key in tasks}
-
-    def collect(key, kind, **fields):
-        for endpoint in ('source','target'):
-            if fields.get(endpoint) in resident_slots:
-                fields[endpoint] = resident_slots[fields[endpoint]]
-        rows[task_owner(key)[1]].append({'key':key, 'kind':kind, **fields})
-        return key
-
-    declare_family_program({'lineage_id':token('lineage_id')}, {'family':family}, collect)
-    return rows
+    recipes = {task: [] for tasks in ORDER.values() for task in tasks}
+    recipes['route'] = [
+        {'key': 'facade_inbox', 'kind': 'event_source', 'title': '门面收到消息',
+         'config': {'event_type': 'resident.message_received'}},
+        {'key': 'watch_facade', 'kind': 'watch', 'source': 'facade_inbox',
+         'target': 'ref__facade', 'config': {}},
+        {'key': 'router', 'kind': 'effect', 'title': 'Family Router',
+         'config': {'script': FAMILY_ROUTER_SCRIPT, 'endpoints': []}},
+        {'key': 'route_relay', 'kind': 'effect', 'title': '转交所选成员',
+         'config': {'script': FAMILY_ROUTE_RELAY_SCRIPT, 'endpoints': []}},
+        {'key': 'route', 'kind': 'route', 'source': 'facade_inbox', 'target': 'router',
+         'config': {'parallel': True, 'invoke_profiles': {'effect': {'arguments': {
+             'router': {'value': '{{organization.router}}'},
+             'steward': {'value': '{{organization.steward}}'},
+         }}}}},
+        {'key': 'relay', 'kind': 'route', 'source': 'ref__router', 'target': 'route_relay',
+         'config': {'parallel': True, 'invoke_profiles': {'effect': {'arguments': {
+             'steward': {'value': '{{organization.steward}}'},
+             'threshold': {'value': '{{organization.route_threshold}}'},
+         }}}}},
+    ]
+    return recipes
 
 
 def _body(holder, task, description, guide, prompt):
@@ -327,7 +329,7 @@ def emit(body, block, put):
             definitions[task] = (child, snapshot['organization']['holder'], parameters.get('family_arguments',{}),
                                  parameters.get('standalone_arguments',False))
     rows = [(task,row) for task,recipe in recipes.items() for row in recipe]
-    prior = {entry['key']:entry['id'] for entry in block['elements']}
+    prior = {entry['key']: entry['id'] for entry in block['elements'] if entry.get('key')}
     independent = has_independent_review(block['family'])
     pending = []
     for task, row in sorted(rows, key=lambda pair:pair[1].get('order', 1000)):

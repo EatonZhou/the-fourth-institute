@@ -853,3 +853,16 @@ def test_subgraph_move_of_member_keeps_enclosing_family_intact(lineage, charters
     after = graph(target)
     assert next(b["family"]["members"] for b in after["function_blocks"] if b["id"] == family["function_block_id"]) == [member]
     assert {w["id"] for w in after["program"]["wires"]} == wires
+
+
+def test_member_updates_compare_only_touched_members(lineage, charters):
+    first, second, third = [resident(lineage, title) for title in ('First', 'Second', 'Third')]
+    family = ok('Familize', {'lineage_id': lineage, 'resident_ids': [first]})
+    target = {'lineage_id': lineage, 'family_id': family['family_id']}
+    revision = graph(lineage)['revision']
+    ok('UpdateFamily', {**target, 'add_member_ids': [second]}, version=revision)
+    ok('UpdateFamily', {**target, 'add_member_ids': [third]}, version=revision)
+    conflict = run('UpdateFamily', {**target, 'remove_member_ids': [second]}, version=revision)
+    assert conflict.error['code'] == 'instruction.conflict'
+    facade = _find_resident(family['facade_resident_id'])
+    assert set(family_facade.family_members(facade)) == {first, second, third}

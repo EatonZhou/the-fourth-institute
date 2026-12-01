@@ -328,6 +328,8 @@ def test_the_familys_calls_to_its_steward_and_router_come_from_the_facade():
 
     # The Family's own State Cells are read and written as the facade, whoever sent the message.
     assert state_caller("effect_router00001", "GetSharedState", "family.fbi_family0001.corrections") == FACADE
+    assert state_caller("effect_router00001", "UpdateSharedState", "family.fbi_family0001.preferences") == FACADE
+    assert state_caller("effect_router00001", "UpdateSharedState", "family.fbi_family0001.routing") == "CASE-A"
     assert state_caller("effect_router00001", "UpdateSharedState", f"family_router_context_{FACADE}") == "CASE-A"
     # Another cell, another Family's cell, another Lineage or another component keep the requester.
     assert state_caller("effect_router00001", "UpdateSharedState", "notes") == "CASE-A"

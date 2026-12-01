@@ -173,17 +173,6 @@ def annotate(projection, body, parent, roles, scopes, keys, *, source=None, role
                 runtime_owners[key]=original[0]+'_resident'
             else:
                 runtime_owners.pop(key,None)
-    organization_keys={'summary_check','check_summary'}
-    if role_key=='steward':
-        shared=[key for key in organization_keys if key in visible or any(w['key']==key for w in graph['wires'])]
-        if shared:
-            interface('binding_family','family','所属 Family','family')
-            for key in shared:
-                owners[key]='binding_family'
-                for resident in residents.values():
-                    resident['members']=[m for m in resident['members'] if m!=key]
-                    for record in resident['duties']:record['members']=[m for m in record['members'] if m!=key]
-            used.setdefault('binding_family',[]).append({'component':'steward_resident','path':'DispatchFamilyTask.summary','purpose':'交接自摘要登记提醒'})
     for resident in residents.values():
         for item in resident['duties']:
             name_duty(item)

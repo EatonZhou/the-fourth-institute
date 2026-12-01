@@ -7,7 +7,8 @@ import logging
 from typing import Any, Mapping
 
 
-from . import facade as family_facade, storage as family_storage; from ..resident import execution_work as resident_execution_work
+from .availability import role_availability as role_availability
+from . import roster, storage as family_storage; from ..resident import execution_work as resident_execution_work
 from ..resident.session_credits import override_enabled
 from ..domain_ports import execution_port
 from ..resident.account_policy import resident_account, reserve_remaining
@@ -52,33 +53,13 @@ def admission_diagnostics(record: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def role_availability(record: dict[str, Any], *, execution_gate: dict[str, Any] | None = None) -> dict[str, Any]:
-    from ..resident import record_domain as resident_record_domain
-    intake = resident_record_domain.resident_intake_state(record)
-    if intake != "open":
-        return {"status": "paused", "reason": "接单已关闭", "intake": intake}
-    from ..resident.default_backend import awaits_account_choice, has_session_binding
-    if awaits_account_choice(record) and not (execution_gate or {}).get("account_id"):
-        from ..resident import backend as resident_backend
-        if not has_session_binding(resident_backend.session_record(record)):
-            return {"status": "unavailable", "reason": "尚未配置执行账号，原任务已保留", "intake": intake}
-    from ..resident.work_recovery import latest_failed_input, recovery_entry
-    failed = latest_failed_input(record)
-    if failed:
-        recovery = recovery_entry(record, failed.get("message_id", ""))
-        if not recovery.get("disabled") and (recovery.get("owner_notified") or recovery.get("attempts", 0) >= 2):
-            reason = "自动恢复未成功" + ("，已通知 Family 创建人" if recovery.get("owner_notified") else "，等待恢复")
-            return {"status": "unavailable", "reason": reason, "intake": intake}
-    return {"status": "available", "reason": "", "intake": intake}
-
-
 def quota_switch_policy(record: dict) -> bool:
     settings = record.get("execution_settings") or {}
     return settings.get("auto_switch_on_quota") is True or settings.get("emergency_switch_on_quota") is True
 
 
 def auto_migration_enabled(record: dict) -> bool:
-    return quota_switch_policy(record) and not record.get("deleted_at") and not family_facade.is_facade(record)
+    return quota_switch_policy(record) and not record.get("deleted_at") and not roster.is_facade(record)
 
 
 def auto_migration_priority(record: dict) -> list[str]:
@@ -133,7 +114,7 @@ def _restore_role_intake(record: dict[str, Any]) -> dict[str, Any] | None:
     """
 
     from ..resident import record_domain as resident_record_domain
-    if not family_facade.is_operating_role(record) or record.get("deleted_at"):
+    if not roster.is_operating_role(record) or record.get("deleted_at"):
         return None
     facade = _facade_of(record)
     if not facade:
@@ -152,7 +133,7 @@ def reserve_candidate(record: dict[str, Any]) -> dict[str, Any] | None:
     from ..resident.work_recovery import _intake_allows_recovery
     if not record.get("family") and quota_switch_policy(record):
         return record if not record.get("deleted_at") and _intake_allows_recovery(record) else None
-    if family_facade.is_operating_role(record):
+    if roster.is_operating_role(record):
         return _restore_role_intake(record)
     family = record.get("family") or {}
     if family.get("role") != "member" or record.get("deleted_at") or not _intake_allows_recovery(record):

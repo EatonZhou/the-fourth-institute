@@ -1,0 +1,146 @@
+"""Roster for Family facades."""
+from __future__ import annotations
+
+import re
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Mapping
+
+from management_common.actor_identity import canonical_actor_id
+
+from .. import facade_members
+from ..resident import record_domain as resident_record_domain
+from ..state_store import get_lineage_data_store
+from . import storage as family_storage
+from .relay_reference import MAX_RELAY_HOPS
+
+RESIDENT_REF = re.compile(r"^resident_[0-9a-f]{12}$")
+
+
+def facade_configuration(record: Mapping[str, Any] | None) -> dict[str, Any]:
+    family = (record or {}).get('family') or {}
+    if family.get('role') != 'facade':
+        return {}
+    return {'family_id': family['family_id'],
+            'previous_leader_id': family.get('previous_leader_id', '')}
+
+
+def is_facade(record: Mapping[str, Any] | None) -> bool:
+    if not record or record.get("deleted_at"):
+        return False
+    facade_id = record.get("resident_id")
+    with membership_projection([facade_id]):
+        return _membership_projection.get()[facade_id] is not None
+
+
+_membership_projection: ContextVar[dict[str, list[str] | None] | None] = ContextVar("facade_membership_projection", default=None)
+
+
+@contextmanager
+def membership_projection(resident_ids):
+    """Share the canonical roster within one read-only status projection."""
+    rosters = _membership_projection.get()
+    token = None
+    if rosters is None:
+        rosters = {}
+        token = _membership_projection.set(rosters)
+    try:
+        missing = list(dict.fromkeys(resident_id for resident_id in resident_ids if resident_id not in rosters))
+        if missing:
+            with get_lineage_data_store().database.read() as connection:
+                current = facade_members.read_many(connection, missing)
+                rosters.update((rid, current.get(rid)) for rid in missing)
+        yield
+    finally:
+        if token is not None:
+            _membership_projection.reset(token)
+
+
+def relay_target_ids(facade: Mapping[str, Any]) -> list[str]:
+    facade_id = str(facade.get("resident_id") or "")
+    if not facade_id:
+        return []
+    rosters = _membership_projection.get()
+    if rosters is not None and facade_id in rosters:
+        return list(rosters[facade_id] or ())
+    with get_lineage_data_store().database.read() as connection:
+        return facade_members.read(connection, facade_id)
+
+
+def facade_ids(records: Mapping[str, Mapping[str, Any]]) -> set[str]:
+    """Classify a batch from its authoritative relay rosters in one read."""
+    with membership_projection(records):
+        return {rid for rid, record in records.items() if is_facade(record)}
+
+
+def is_steward(record: Mapping[str, Any] | None) -> bool:
+    return ((record or {}).get('family') or {}).get('role') == 'steward'
+
+
+def is_operating_role(record: Mapping[str, Any] | None) -> bool:
+    return ((record or {}).get('family') or {}).get('role') in {'router', 'steward'}
+
+
+def is_own_steward(facade: Mapping[str, Any] | None, actor: object) -> bool:
+    actor_id = str(actor or '').strip().lower()
+    if not RESIDENT_REF.fullmatch(actor_id):
+        return False
+    record = resident_record_domain.find_resident(actor_id) or {}
+    return is_steward(record) and bool((facade or {}).get('family')) and record['family']['family_id'] == facade['family']['family_id']
+
+
+MEMBER_SLOT = "members"
+
+
+def family_members(facade: Mapping[str, Any]) -> list[str]:
+    """Business routing members in stable order, excluding the Family Steward."""
+    steward_id = family_steward_id(facade)
+    return [member_id for member_id in relay_target_ids(facade) if member_id != steward_id]
+
+
+def family_member_ids(facade: Mapping[str, Any]) -> set[str]:
+    """Residents belonging to the facade's Family as members."""
+
+    return set(family_members(facade))
+
+
+def family_steward_id(facade: Mapping[str, Any]) -> str:
+    """The steward of the facade's Family, if it has one."""
+
+    family_id = str(facade_configuration(facade).get("family_id") or "")
+    if not family_id:
+        return ""
+    with get_lineage_data_store().database.read() as connection:
+        stewards = family_storage.roles_of(connection, family_id)["steward"]
+    return stewards[0] if stewards else ""
+
+
+def is_relay_target(facade: Mapping[str, Any], resident_id: str) -> bool:
+    """Whether the facade has registered this Resident as a relay target."""
+    return bool(resident_id) and resident_id in relay_target_ids(facade)
+
+
+def families_around(resident_id: str) -> list[dict[str, Any]]:
+    with get_lineage_data_store().database.read() as connection:
+        return family_storage.families_around(connection, resident_id, max_hops=MAX_RELAY_HOPS)
+
+
+def identities_of(resident_id: str) -> list[str]:
+    """A Resident and the facades of the Families around it, innermost first."""
+
+    return [resident_id, *(family["facade_id"] for family in families_around(resident_id))]
+
+
+def speaks_for(facade_id: str, member_id: str) -> bool:
+    """Whether ``facade_id`` is the facade of a Family that holds ``member_id``."""
+
+    member_id = canonical_actor_id(member_id)
+    return bool(facade_id and member_id) and any(
+        family["facade_id"] == facade_id for family in families_around(member_id)
+    )
+
+
+def _member_view(resident_id: str) -> dict[str, str]:
+
+    record = resident_record_domain.find_resident_for_admission(resident_id) or {}
+    return {"title": str(record.get("title") or "")}

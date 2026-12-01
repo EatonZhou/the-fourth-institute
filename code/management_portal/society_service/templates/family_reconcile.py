@@ -6,36 +6,10 @@ import secrets
 from typing import Mapping
 
 from management_common.actor_identity import canonical_actor_id
-from ..family import familize as facts, review_duty as family_review_duty, role_composition as family_role_composition, tasks as family_tasks; from .. import personal_assistant
-from ..family.definition import FAMILY_ROUTER_SCRIPT, FAMILY_ROUTE_RELAY_SCRIPT
+from ..family import familize as facts, review_duty as family_review_duty, role_composition as family_role_composition, tasks as family_tasks
+from . import family_duty_sources
 from .registry import TemplateError
 
-
-def router_steward_bindings(definition):
-    """Repair the missing argument on existing stock Family routes, by ownership.
-
-    Return only the absent binding. No IDs, scripts, tasks, or authored values
-    are replaced, and removed roles/edges are never recreated.
-    """
-    from ..family.definition import family_elements
-    components={c['id']:c for c in definition['program']['components']}
-    wires={w['id']:w for w in definition['program']['wires']}
-    additions={}
-    for block in definition.get('function_blocks', []):
-        if not block.get('family', {}).get('steward'):
-            continue
-        elements=family_elements(definition,block)
-        routes=[e['id'] for e in elements if e.get('key')=='route']
-        effects=[e['id'] for e in elements if e.get('key')=='router']
-        if len(routes)!=1 or len(effects)!=1:
-            continue
-        wire=wires.get(routes[0]);effect=components.get(effects[0])
-        if not wire or not effect or wire.get('target')!=effect['id'] or effect.get('config', {}).get('script')!=FAMILY_ROUTER_SCRIPT:
-            continue
-        profile=wire.get('config', {}).get('invoke_profiles', {}).get('effect')
-        if isinstance(profile,dict) and 'steward' not in profile.get('arguments', {}):
-            additions[wire['id']]={'steward':{'value':block['family']['steward']}}
-    return additions
 
 # New roles keep the execution account unassigned until one is selected.
 # A saved recipe or explicit application setting can still pin each worker.
@@ -165,11 +139,7 @@ def _reconcile_family_program(body: dict, block: dict, actor: str) -> None:
         generated.append({"id": object_id, "kind": element_kind, "key": key})
         return object_id
 
-    if personal:
-        declare_family_program(body, block, put)
-    else:
-        from . import family_duty_sources
-        family_duty_sources.emit(body, block, put)
+    family_duty_sources.emit(body, block, put)
     # Roster reconciliation owns only generated structure. Ordinary workflows
     # retain their objects, contracts and occurrence identities.
     owned = {e["id"] for e in elements if facts.is_generated(e)}
@@ -177,23 +147,3 @@ def _reconcile_family_program(body: dict, block: dict, actor: str) -> None:
     program["components"] = [c for c in components if c["id"] not in deleted]
     program["wires"] = [w for w in wires if w["id"] not in deleted and w["source"] not in deleted and w["target"] not in deleted]
     block["elements"] = [e for e in elements if not facts.is_generated(e)] + generated
-
-
-def declare_family_program(body, block, put):
-    """Declare builtin recipe data. Ordinary runtime assembly consumes the templates."""
-    family = block['family']
-    personal = bool(family.get('personal_ama_id'))
-    facade, steward, router = (family[k] for k in ('facade', 'steward', 'router'))
-
-    inbox = put("facade_inbox", "event_source", title="门面收到消息", config={"event_type": "resident.message_received"})
-    put("watch_facade", "watch", source=inbox, target=facade, config={})
-    effect = put("router", "effect", title="Family Router", config={"script": FAMILY_ROUTER_SCRIPT, "endpoints": []})
-    relay = put("route_relay", "effect", title="转交所选成员", config={"script": FAMILY_ROUTE_RELAY_SCRIPT, "endpoints": []})
-    arguments = {"router": router, "steward": steward}
-    put("route", "route", source=inbox, target=effect, config={"parallel": True, "invoke_profiles": {"effect": {
-        "arguments": {key: {"value": value} for key, value in arguments.items()}}}})
-    # Each Router choice is a request of its own: one still waiting to be relayed
-    # must not make the wire drop the next one.
-    put("relay", "route", source=router, target=relay, config={"parallel": True, "invoke_profiles": {"effect": {"arguments": {
-        "steward": {"value": steward},
-        "threshold": {"value": family["route_threshold"]}}}}})

@@ -89,10 +89,12 @@ def facade_for_family_state(lineage: Mapping[str, Any], component_id: str, key: 
     """
 
     block = component_family(lineage, component_id)
-    facade = role_of(block, "facade") if block else ""
-    return facade if facade and key in {
-        f"family.{block['id']}.{name}" for name in ("corrections", "preferences", "personal_activity", "personal_review")
-    } else ""
+    if block and key in {f"family.{block['id']}.corrections", f"family.{block['id']}.preferences"}:
+        if any(element["id"] == component_id and element.get("key") in {"router", "route_relay"}
+               for element in family_definition.family_elements(lineage, block)):
+            return role_of(block, "facade")
+    return ""
+
 
 
 def component_family(lineage: Mapping[str, Any], component_id: str) -> dict[str, Any] | None:

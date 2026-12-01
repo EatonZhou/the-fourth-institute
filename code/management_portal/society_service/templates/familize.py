@@ -547,7 +547,10 @@ def update_family(lineage_id: str, family_id: str, actor: str, *, add_member_ids
         creator_id = canonical_actor_id(actor)
         maker = str(facts.find_record(creator_id).get("title") or "") if creator_id.startswith("resident_") else ""
         creator = f"成员 {maker}（{creator_id}）" if maker else creator_id
-        joined = "、".join(f"{facts.find_record(rid).get('title') or rid}（{rid}）" for rid in outcome["added"])
+        from ..resident import catalog as resident_catalog
+        titles = {row["resident_id"]: row.get("title")
+                  for row in resident_catalog.get_catalog().get_identity_records(outcome["added"])}
+        joined = "、".join(f"{titles.get(rid) or rid}（{rid}）" for rid in outcome["added"])
         family_facade.tell_steward(family["facade"], family["steward"], actor,
             f"结构信号：{creator} 加入的 {joined} 已加入 Family。请明确它的职责和协作关系；工作摘要由成员本人维护，遗漏由 Effect 挂到下一轮提醒。",task_trigger="organization")
     return {"family_id": family_id, "resource_id": block["family"]["resource_id"], "function_block": block}
