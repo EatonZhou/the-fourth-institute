@@ -1,9 +1,5 @@
 """:module: spec.design-governance"""
-from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
-from management_common.runtime_configuration import configuration
-from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
-from uuid import uuid4
 
 import pytest
 
@@ -11,14 +7,8 @@ from management_portal.resources.workspace.store import get_workspace_store
 
 
 @pytest.fixture
-def store(monkeypatch):
-    configure_runtime(database_namespace='ws_' + uuid4().hex[:12])
-    instance = get_workspace_store()
-    try:
-        yield instance
-    finally:
-        instance.database.write(lambda conn: conn.execute(f'DROP SCHEMA "{instance.database.schema}" CASCADE'))
-        instance.database.close()
+def store(isolate_portal_databases):
+    return get_workspace_store()
 
 
 def test_registration_arbitrates_concurrent_path_identity(store, tmp_path):

@@ -20,7 +20,8 @@ AT = "2026-10-14T00:00:00Z"
 @pytest.fixture
 def database():
     database = portal_database(schema="path_test_" + secrets.token_hex(4))
-    database.write(paths.create_schema)
+    with database.install_schema() as connection:
+        paths.create_schema(connection)
     yield database
     database.write(lambda connection: connection.execute(
         "DROP TABLE trigger_path_execution_links,trigger_path_step_edges,trigger_path_steps,trigger_paths"
