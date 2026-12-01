@@ -17,7 +17,6 @@ from management_portal.hatg.contracts import InstructionError
 
 from management_portal.society_service.lineage import program_backlog as lineage_program_backlog
 from management_portal.society_service.lineage import domain as lineage_domain, program_edits as lineage_program_edits, program_identity as lineage_program_identity, reads as lineage_reads, state as lineage_state
-from management_portal.society_service.lineage import operator_runtime as lineage_operator_runtime
 from management_portal.society_service.resident import message_contract as resident_message_contract
 from management_portal.society_service.lineage import program_occurrences as lineage_program_occurrences, program_resident_inputs as lineage_program_resident_inputs, program_runtime as lineage_program_runtime, program_schedules as lineage_program_schedules
 from management_portal.society_service.lineage import recurring_schedule as lineage_recurring_schedule
@@ -292,6 +291,10 @@ def test_start_requeues_completed_turns_whose_output_a_stop_dropped(
     with state_store.get_lineage_data_store().database.transaction() as connection:
         connection.execute("INSERT INTO lineage_shared_state(lineage_id,cells_json) VALUES(%s,%s)",
                            (lineage_id, json.dumps({"cells": {"family.test.dispatch_receipts": receipts}})))
+    # A stop after opening the output path, before admitting any delivery,
+    # must resume the same occurrence even after the process loses its retry.
+    trigger_paths.begin_resident_output(lineage_id, PRODUCER_A, "job_dropped",
+        at=finished[(PRODUCER_A, "job_dropped")], actor=ACTOR)
     # A work-finished observer is not proof that the independent Output ran.
     cause = trigger_paths.execution_cause(PRODUCER_A, "job_old_family")
     from management_portal.society_service.lineage import primitives as lineage_primitives
@@ -1704,6 +1707,7 @@ def test_reconcile_recovers_exact_program_reducer_job_once(
     )
     assert duplicate["operator_result_count"] == 0
     assert [rid for rid, _ in sent[2:]] == [REDUCER_EXECUTOR, REDUCER_EXECUTOR, WORK_B, WORK_B]
+    from management_portal.society_service.lineage import operator_runtime as lineage_operator_runtime
     runtime = lineage_operator_runtime.read_operator_runtime(
         created["lineage_id"],
         REDUCER,

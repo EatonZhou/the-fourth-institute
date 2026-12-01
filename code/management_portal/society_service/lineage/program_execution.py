@@ -285,7 +285,6 @@ def finish_agent_completion(
                     output_packets,
                     actor,
                     packet_wires=packet_wires,
-                    prepare_barriers=True,
                     ports=ports,
                 )
             )

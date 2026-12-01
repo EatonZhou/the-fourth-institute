@@ -48,10 +48,14 @@ SELECT e.agent_id, e.execution_id, e.actor_ref, x.message_id
    AND EXISTS (SELECT 1 FROM lineage_edges w JOIN lineages l ON l.lineage_id = w.lineage_id
                 WHERE w.source_node_id = e.agent_id AND w.edge_type = 'route'
                   AND w.deleted_at IS NULL AND l.deleted_at IS NULL)
-   -- A routed reply starts a path whose Event payload names its Execution.
+   -- A crash between opening the output path and dispatching its packets
+   -- leaves only the pending root. Resume that same occurrence on startup.
    AND NOT EXISTS (SELECT 1 FROM trigger_paths p
                     WHERE p.root_node_id=e.agent_id
-                      AND (p.input_json -> 'payload') @> jsonb_build_object('execution_id', e.execution_id))
+                      AND (p.input_json -> 'payload') @> jsonb_build_object('execution_id', e.execution_id)
+                      AND (p.status <> 'active' OR EXISTS (
+                          SELECT 1 FROM trigger_path_steps s WHERE s.trigger_path_id=p.trigger_path_id
+                            AND (s.kind <> 'event' OR s.node_id <> p.root_node_id OR s.status <> 'pending'))))
    -- A requeued input belongs to its newer attempt, including a failed or
    -- still-running attempt. Do not route a previous answer in its place.
    AND NOT EXISTS (SELECT 1 FROM {agent}.executions newer
