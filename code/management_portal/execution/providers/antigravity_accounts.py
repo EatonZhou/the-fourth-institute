@@ -99,9 +99,9 @@ def catalog(route=""):
         return {}
     observed = snapshot.get("observed_at")
     expires_at = observed + 300 if isinstance(observed, (int, float)) else 0
-    if time.time() < expires_at:
-        return {**snapshot, "expires_at": expires_at}
-    return {**snapshot, "models": [], "default_model": "", "model_labels": {}, "expires_at": expires_at}
+    # Automatic account selection checks expires_at. The settings menu can
+    # use the last observed choices; session creation checks the native list.
+    return {**snapshot, "expires_at": expires_at}
 
 
 def routes():

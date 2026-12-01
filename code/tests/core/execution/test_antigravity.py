@@ -146,7 +146,8 @@ def test_session_model_default_and_explicit_recovery(agent, monkeypatch):
     with monkeypatch.context() as clock:
         clock.setattr(accounts.time, "time", lambda: saved["observed_at"] + 301)
         expired = accounts.catalog("one")
-        assert expired["models"] == [] and expired["default_model"] == ""
+        assert expired["models"] == ["retired"] and expired["default_model"] == "retired"
+        assert expired["expires_at"] < time.time()
         assert expired["capabilities"]["media"] is True
     assert not (agent / "requests.jsonl").exists()
     inv = invocation(agent)
