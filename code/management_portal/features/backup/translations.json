@@ -1,8 +1,4 @@
 {
-  "本机备份目标可用于快速恢复本机数据，但不能覆盖整机或磁盘同时损坏。": {
-    "en": "The local backup target can be used to quickly restore local data, but it cannot cover a whole machine or simultaneous disk failure.",
-    "zh-CN": "本机备份目标可用于快速恢复本机数据，但不能覆盖整机或磁盘同时损坏。"
-  },
   "BACKUP RUN": {
     "en": "BACKUP RUN",
     "zh-CN": "备份运行"
@@ -151,10 +147,6 @@
     "en": "External media",
     "zh-CN": "外部介质"
   },
-  "它们已保存在本机数据盘；同盘复制不构成备份，需要另一块磁盘或对象存储。": {
-    "en": "They are already stored on the local data disk; copying on the same disk does not constitute a backup and requires another disk or object storage.",
-    "zh-CN": "它们已保存在本机数据盘；同盘复制不构成备份，需要另一块磁盘或对象存储。"
-  },
   "完成首次配置与运行后会生成状态投影。": {
     "en": "After completing initial configuration and running, a status projection will be generated.",
     "zh-CN": "完成首次配置与运行后会生成状态投影。"
@@ -278,10 +270,6 @@
   "未加密": {
     "en": "Unencrypted",
     "zh-CN": "未加密"
-  },
-  "本机备份目录": {
-    "en": "Local backup directory",
-    "zh-CN": "本机备份目录"
   },
   "本机备份之外仍需处理的灾备缺口。": {
     "en": "Disaster recovery gaps still to be addressed beyond local backups.",
@@ -442,5 +430,37 @@
   "最近记录的运行状态": {
     "en": "Last recorded run status",
     "zh-CN": "最近记录的运行状态"
+  },
+  "本机副本可用于快速恢复；整机或磁盘损坏时需要异地副本。": {
+    "en": "Local copies support quick recovery. Keep an offsite copy for host or disk failures.",
+    "zh-CN": "本机副本可用于快速恢复；整机或磁盘损坏时需要异地副本。"
+  },
+  "已配置的本机备份位置：{p0}。本机副本可用于快速恢复；整机或磁盘损坏时需要异地副本。": {
+    "en": "Configured local backup locations: {p0}. Local copies support quick recovery. Keep an offsite copy for host or disk failures.",
+    "zh-CN": "已配置的本机备份位置：{p0}。本机副本可用于快速恢复；整机或磁盘损坏时需要异地副本。"
+  },
+  "未纳入的大模型与数据集需要另一块磁盘或对象存储。": {
+    "en": "Excluded models and datasets need a separate disk or object storage.",
+    "zh-CN": "未纳入的大模型与数据集需要另一块磁盘或对象存储。"
+  },
+  "已配置的本机备份位置：{p0}。未纳入的大模型与数据集需要另一块磁盘或对象存储。": {
+    "en": "Configured local backup locations: {p0}. Excluded models and datasets need a separate disk or object storage.",
+    "zh-CN": "已配置的本机备份位置：{p0}。未纳入的大模型与数据集需要另一块磁盘或对象存储。"
+  },
+  "本机副本的保护范围": {
+    "en": "Local recovery coverage",
+    "zh-CN": "本机副本的保护范围"
+  },
+  "大模型与数据集未纳入": {
+    "en": "Models and datasets excluded",
+    "zh-CN": "大模型与数据集未纳入"
+  },
+  "本机备份位置": {
+    "en": "Local backup locations",
+    "zh-CN": "本机备份位置"
+  },
+  "未提供本机路径": {
+    "en": "No local path specified",
+    "zh-CN": "未提供本机路径"
   }
 }

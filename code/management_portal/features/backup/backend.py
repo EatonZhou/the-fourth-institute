@@ -92,14 +92,23 @@ class ResourceBackupBackend:
         return self.service_root / 'state/runs'
 
     def get_overview(self, actor: str) -> dict[str, Any]:
-        runtime_config, config_state = self._load_yaml(self.config_path)
+        try:
+            config_path = self.config_path
+        except ResourceBackupUnavailable:
+            runtime_config, config_state = {}, "missing"
+            status, status_state = {}, "missing"
+            run_records = []
+        else:
+            runtime_config, config_state = self._load_yaml(config_path)
+            status, status_state = self._load_status()
+            run_records = self._load_run_records()
         config = _configuration_projection(runtime_config)
-        status, status_state = self._load_status()
-        run_records = self._load_run_records()
         active_run = _active_run(status, run_records)
         recent_runs = _recent_runs(status, run_records, active_run)
         schedule = self._schedule_status(actor)
         target = self._target(config, status)
+        permissions = self._permissions(actor, schedule=schedule)
+        locations = self._configured_locations(config.get("target", {}), runtime_config) if permissions["can_view"] else []
         coverage = self._coverage(config, status)
         health = self._health(
             status,
@@ -125,14 +134,16 @@ class ResourceBackupBackend:
                 active_run=active_run,
             ),
             "target": target,
+            "target_locations": locations,
             "coverage": coverage,
             "active_run": active_run,
             "recent_runs": recent_runs,
-            "permissions": self._permissions(actor, schedule=schedule),
+            "permissions": permissions,
             "schedule": schedule,
             "warnings": self._warnings(
                 health=health,
                 target=target,
+                locations=locations,
                 coverage=coverage,
                 config_state=config_state,
                 status_state=status_state,
@@ -412,7 +423,7 @@ class ResourceBackupBackend:
             "label": _string(
                 runtime.get("label")
                 or configured.get("label")
-                or "Resource backup target",
+                or ("Resource backup target" if configured or runtime else ""),
                 limit=120,
             ),
             "kind": _string(
@@ -433,16 +444,23 @@ class ResourceBackupBackend:
             **disk,
         }
 
+    @classmethod
+    def _configured_locations(cls, primary, config) -> list[str]:
+        # Capacity figures belong to the primary repository. Extra display
+        # targets contribute only their configured filesystem locations.
+        additional = config.get("targets") or _mapping(config.get("backup")).get("targets")
+        targets = [primary]
+        if isinstance(additional, list):
+            targets.extend({"path": item} if isinstance(item, str) else _mapping(item) for item in additional)
+        return list(dict.fromkeys(path for target in targets if (path := cls._target_path(target))))
+
     @staticmethod
-    def _target_path(
-        configured: Mapping[str, Any],
-        runtime: Mapping[str, Any],
-    ) -> str:
-        for source in (configured, runtime):
+    def _target_path(*sources: Mapping[str, Any]) -> str:
+        for source in sources:
             for key in ("path", "mount_path", "root"):
-                value = _string(source.get(key), limit=1200)
-                if value and Path(value).is_absolute():
-                    return value
+                value = source.get(key)
+                if isinstance(value, str) and Path(value.strip()).is_absolute():
+                    return value.strip()
         return ""
 
     def _disk_space(self, path: str) -> dict[str, int]:
@@ -588,6 +606,7 @@ class ResourceBackupBackend:
         *,
         health: Mapping[str, Any],
         target: Mapping[str, Any],
+        locations: Sequence[str],
         coverage: Sequence[Mapping[str, Any]],
         config_state: str,
         status_state: str,
@@ -619,17 +638,18 @@ class ResourceBackupBackend:
                 "title": "备份目标不可用",
                 "message": "后台执行器当前无法访问备份目标。",
             })
-        if _string(target.get("kind"), limit=60).casefold().startswith("local"):
+        location_note = f"已配置的本机备份位置：{', '.join(locations)}。" if locations else ""
+        if locations or _string(target.get("kind"), limit=60).casefold().startswith("local"):
             warnings.append({
                 "code": "no_offsite_replica",
-                "title": "尚无异地副本",
-                "message": "本机备份目标可用于快速恢复本机数据，但不能覆盖整机或磁盘同时损坏。",
+                "title": "本机副本的保护范围",
+                "message": location_note + "本机副本可用于快速恢复；整机或磁盘损坏时需要异地副本。",
             })
         if any(item.get("status") == "excluded" for item in coverage):
             warnings.append({
                 "code": "large_assets_excluded",
                 "title": "大模型与数据集未纳入",
-                "message": "它们已保存在本机数据盘；同盘复制不构成备份，需要另一块磁盘或对象存储。",
+                "message": location_note + "未纳入的大模型与数据集需要另一块磁盘或对象存储。",
             })
         unavailable_sources = [
             item

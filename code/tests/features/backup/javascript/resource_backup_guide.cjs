@@ -94,6 +94,22 @@ async function main() {
     assert.match(rendered, /Verification complete/);
     assert.match(rendered, /用户配置的策略/);
     assert.match(rendered, /用户说明/);
+    const locations = ["/fixture/primary & <em>disk</em>", "/fixture/secondary"];
+    const warning = "已配置的本机备份位置：" + locations.join(", ") + "。";
+    refresh({ ...overview, restore_guide: {url: ""}, target_locations: locations, warnings: [
+      { title: "本机副本的保护范围", message: warning + "本机副本可用于快速恢复；整机或磁盘损坏时需要异地副本。" },
+      { title: "大模型与数据集未纳入", message: warning + "未纳入的大模型与数据集需要另一块磁盘或对象存储。" },
+    ] });
+    const panel = window.document.getElementById("resourceBackupContent");
+    const messages = [...panel.querySelectorAll(".resourceBackupWarning p")].map(node => node.textContent);
+    assert.equal(messages.length, 2);
+    for (const msg of messages) assert.ok(msg.startsWith("Configured local backup locations: " + locations.join(", ") + "."));
+    assert.match(messages[1], /Excluded models and datasets/);
+    assert.match(panel.textContent, /Local backup locations/);
+    assert.equal(panel.querySelector("em"), null);
+    refresh({ ...overview, target_locations: [], restore_guide: {url: ""} });
+    assert.match(panel.textContent, /No local path specified/);
+    assert.ok(!panel.textContent.includes(locations[0]));
     console.log('actual backup renderer: history and guide retained; manual controls absent even with stale permissions and schedule');
   } finally {
     window.close();

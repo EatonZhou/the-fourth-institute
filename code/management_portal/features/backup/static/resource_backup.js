@@ -254,8 +254,8 @@
         <article class="resourceBackupWarning">
           <span class="resourceBackupWarningMark" aria-hidden="true">!</span>
           <div>
-            <strong>${esc(item.title || window.PortalI18n.text`备份提示 ${index + 1}`)}</strong>
-            <p>${esc(item.message || item.description || window.PortalI18n.t("请检查备份配置。"))}</p>
+            <strong>${esc(window.PortalI18n.t(item.title || "") || window.PortalI18n.text`备份提示 ${index + 1}`)}</strong>
+            <p>${esc(window.PortalI18n.message(item.message || item.description || "请检查备份配置。"))}</p>
           </div>
         </article>`;
     }).join("")}</div>`;
@@ -295,7 +295,9 @@
     const repositorySizeRaw = target.repository_size_bytes;
     const repositorySize = Number(repositorySizeRaw) > 0 ? repositorySizeRaw : null;
     const freeBytes = target.free_bytes;
-    const targetLabel = (target.label === "加密 Restic 仓库" ? window.PortalI18n.t(target.label) : target.label) || target.name || (target.path ? window.PortalI18n.t("本机备份目录") : window.PortalI18n.t("尚未配置"));
+    const locations = asArray(overview.target_locations);
+    const targetLabel = (target.label === "加密 Restic 仓库" ? window.PortalI18n.t(target.label) : target.label)
+      || target.name || locations.join(", ") || window.PortalI18n.t("尚未配置");
     const healthTitle = window.PortalI18n.t(health.label || statusLabel(healthStatus));
     const healthSummary = window.PortalI18n.t(health.summary || "历史备份");
     const retention = overview.policy.retention;
@@ -387,6 +389,7 @@
             <div class="resourceBackupPanelBody">
               <dl class="resourceBackupDetailGrid resourceBackupRepositoryGrid">
                 <div><dt>目标</dt><dd>${esc(targetLabel)}</dd></div>
+                <div><dt>本机备份位置</dt><dd>${locations.length ? locations.map(esc).join("<br>") : window.PortalI18n.t("未提供本机路径")}</dd></div>
                 <div><dt>加密</dt><dd>${target.encrypted === false ? window.PortalI18n.t("未加密") : window.PortalI18n.t("Restic AES-256")}</dd></div>
                 <div><dt>保留策略</dt><dd>${esc([["hourly", "H"], ["daily", "D"], ["weekly", "W"], ["monthly", "M"]].map(([key, unit]) => Number(retention[key]) > 0 ? `${retention[key]}${unit}` : "—").join(" / "))}</dd></div>
                 <div><dt>最近校验</dt><dd>${esc(formatDate(verification.last_check_at, window.PortalI18n.t("暂无校验记录")))}</dd></div>
