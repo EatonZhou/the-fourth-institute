@@ -33,6 +33,8 @@ def is_declared(entry: dict[str, Any]) -> bool:
 def profile(profile_id: str, *, allow_disabled: bool = False) -> dict[str, Any]:
     from management_portal.execution.accounts.registrations import registrations
     from management_portal.execution.accounts.hosting import account_home
+    if not profile_id:
+        raise ValueError("Select a registered Claude route or configure deployment.providers.default_routes.claude")
     row = next((row for row in registrations("claude") if profile_id in (row["route_id"], row["account_id"])), None)
     if not row:
         raise ValueError(f"Claude route is unavailable: {profile_id}")

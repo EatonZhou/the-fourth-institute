@@ -7,6 +7,7 @@ import logging
 from collections import UserDict
 from dataclasses import dataclass, field, replace
 from .session_features import session_features_enabled
+from management_common.site.config import read_site_config
 from importlib import import_module
 from typing import Any
 
@@ -32,6 +33,12 @@ CODEX_CONFIGURATION_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["model_provider"],
     "properties": {"model_provider": {"type": "string", "pattern": r"^[A-Za-z0-9_-]{1,80}(?![\s\S])"}},
 }
+
+
+def site_default_route(provider: str) -> str:
+    """The account route a Provider uses when nothing is selected, from `deployment.providers.default_routes`."""
+    routes = read_site_config().get("deployment", {}).get("providers", {}).get("default_routes", {})
+    return str(routes.get(provider) or "").strip()
 
 
 @dataclass(frozen=True)
@@ -339,7 +346,9 @@ class ProviderCatalog(UserDict):
     def __getitem__(self, name):
         definition = self.data[name]
         if self.original.get(name) is definition and not session_features_enabled(name):
-            return self.previous[name]
+            definition = self.previous[name]
+        if name == "claude" and not definition.default_route:
+            return replace(definition, default_route=site_default_route(name))
         return definition
 
 
@@ -419,7 +428,7 @@ AGENT_PROVIDERS = ProviderCatalog({
                                          ERROR_CONTINUATION, INPUT_IMAGE_DETAIL, TURN_REASONING_EFFORT,
                                          SUBAGENTS, SUBAGENT_EVENTS, SUBAGENT_STOP})),
         AgentProvider("claude", "Claude Code", frozenset({"turn", "fork", "compact", "release"}),
-                      ("model", "reasoning_effort", "permissions"), 'management_portal.execution.providers.claude_provider_catalog', "deepseek_primary", adapter='management_portal.execution.providers.claude.backend.ClaudeBackend', account_adapter="ClaudeAccounts", options_adapter="ClaudeOptions", session_commands=("checkpoints", "rewind"), resume_without_session=True,
+                      ("model", "reasoning_effort", "permissions"), 'management_portal.execution.providers.claude_provider_catalog', adapter='management_portal.execution.providers.claude.backend.ClaudeBackend', account_adapter="ClaudeAccounts", options_adapter="ClaudeOptions", session_commands=("checkpoints", "rewind"), resume_without_session=True,
                       account_kinds=('subscription_login', 'api_profile'), account_config_fields=("models", "default_model"),
                       initial_instructions_transport="system_instructions", system_context_every_turn=True, media=True, local_file_read=True,
                       # The CLI takes a user message that arrives during a turn after the

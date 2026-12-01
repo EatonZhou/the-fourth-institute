@@ -77,7 +77,10 @@ def test_translation_final_protocol_payload_is_only_instruction_and_material(own
     from management_portal.execution.contracts import ExecutionRequest
     from management_portal.execution.chat.completion_service import ChatCompletionService
 
+    original_configuration = owner.configuration
+    owner.configuration = lambda actor: {**original_configuration(actor), 'api_id': 'registered-translation-account'}
     payload = owner.prepare('a', request('deepseek'))
+    owner.configuration = original_configuration
     planned = ExecutionRequest.from_payload(owner._plan('a', 'wire-fixture', payload))
     calls = []
     class Registry:
@@ -92,7 +95,7 @@ def test_translation_final_protocol_payload_is_only_instruction_and_material(own
     context = SimpleNamespace(is_cancelled=lambda: False, emit=lambda *args: None)
     ChatCompletionService(Registry()).execute(invocation, context)
     key, endpoint, wire = calls[0]
-    assert key == 'deepseek_primary' and endpoint == 'chat/completions'
+    assert key == 'registered-translation-account' and endpoint == 'chat/completions'
     assert wire['messages'] == [
         {'role': 'system', 'content': payload['prompt']['system']},
         {'role': 'user', 'content': planned.prompt},

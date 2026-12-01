@@ -156,17 +156,9 @@ def native_config_dir(provider: str, runtime_root: str, session_key: str) -> Pat
 
 
 def claude_route_config_dir(route: str) -> Path | None:
-    """A Claude subscription route's configuration directory.
-
-    The default route reaches DeepSeek's API and has none; its sessions use
-    ``native_config_dir``.
-    """
-
+    """Select the directory from the bound registration's account kind."""
     from management_portal.execution.providers import claude_provider_catalog as catalog
-    from ..providers.catalog import AGENT_PROVIDERS
 
-    if route == AGENT_PROVIDERS["claude"].default_route:
-        return None
     profile = catalog.profile(route)
     return catalog.config_directory(profile) if catalog.is_native(profile) else None
 

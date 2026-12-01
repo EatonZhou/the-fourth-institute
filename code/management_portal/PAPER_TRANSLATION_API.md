@@ -96,7 +96,13 @@ Execution belongs to ReaderTranslationService, which uses the cache's
 request/get/descriptor/claim/finish protocol. The former internal `run` wrapper and
 `execute` constructor callback are removed; there is no second execution path in
 the cache. Production DeepSeek uses ExecutionService's existing chat_completion
-service and registry/credential owner for deepseek_primary. The ordinary Kimi API
+service. In the selected instance's `site.json`, set
+`deployment.deepseek.provider_profile` to the enabled DeepSeek Model API registration
+that offers `deepseek-v4-flash`. The registry owns credentials. The admitted
+translation descriptor retains the API ID for execution, recovery and private
+cache identity. An absent or unavailable registration returns HTTP 503 for
+translations requiring it. Claude's optional default is configured separately
+under `deployment.providers.default_routes.claude` with a registered Claude route ID. The ordinary Kimi API
 option below is separate from the cancelled subscription experiment.
 
 Google endpoint and response-segment semantics follow Translate for Zotero

@@ -51,6 +51,9 @@ def test_formal_cookie_principal_csrf_private_cache_and_account_freeze(tmp_path,
     assert call(payload=payload,origin='http://evil')[0] == 403
     bad = deepcopy(payload); bad['actor']='reader_two'
     assert call(payload=bad)[0] == 400
+    monkeypatch.setattr("management_common.site.config.read_site_config", lambda: {})
+    assert call(payload={**payload, 'mode': 'deepseek'})[0] == 503
+    assert owner.execution.submits == 0
     code, first = call(payload=payload)
     assert code == 200 and first['status']=='succeeded'
     assert first['provider']=='google' and first['total_ms'] >= first['google_request_ms'] - 12

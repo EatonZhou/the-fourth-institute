@@ -28,6 +28,12 @@ def test_subscription_registration_accepts_named_and_detailed_models(tmp_path, m
            "config": {"default_model": "sonnet", "models": ["sonnet", {"id": "opus", "enabled": False}]}}
     monkeypatch.setattr(account_registrations, "registrations", lambda provider: [row])
     monkeypatch.setattr(account_hosting, "account_home", lambda provider, account: tmp_path)
+    from management_portal.execution.providers.catalog import AGENT_PROVIDERS
+    from management_portal.execution.native.options import claude_route_config_dir
+    monkeypatch.setattr("management_portal.execution.providers.catalog.read_site_config",
+                        lambda: {"deployment": {"providers": {"default_routes": {"claude": "names"}}}})
+    route = AGENT_PROVIDERS["claude"].default_route
+    assert route == "names" and claude_route_config_dir(route) == tmp_path
     resolved = catalog.profile("names")
     assert catalog.catalog("names")["models"] == ["sonnet"]
     assert catalog.validate_settings(resolved, "", "") == ("sonnet", "")

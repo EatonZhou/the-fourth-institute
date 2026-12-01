@@ -43,7 +43,7 @@ def owner():
         authenticate(context)
         if document['attachment_version'] not in ('v1', 'v2'): raise PermissionError()
     svc = ReaderTranslationService(authenticate=authenticate, authorize_document=authorize,
-        configuration=lambda _: dict(revision=1, system_instructions=asdict(material_task_instructions(SYSTEM))),
+        configuration=lambda _: dict(api_id="deepseek_primary", revision=1, system_instructions=asdict(material_task_instructions(SYSTEM))),
         execution=FakeExecution(), google=FakeGoogle())
     svc.revoked = revoked
     return svc
