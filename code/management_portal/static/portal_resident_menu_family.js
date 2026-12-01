@@ -117,7 +117,7 @@ window.PortalResidentMenuFamily ??= (() => {
         let result;
         try {
           result = await window.PortalInstructionClient.execute("UpdateFamily", {
-            lineage_id: context.lineageId, family_id: family.id, add_member_ids: [...selected],
+            lineage_id: context.lineageId, family_id: family.family?.resource_id || family.id, add_member_ids: [...selected],
           }, {expectedVersion: snapshot.revision});
         } catch (error) {
           if (current()) { errorLine.textContent = error.message; errorLine.hidden = false; }

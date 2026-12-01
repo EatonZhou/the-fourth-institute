@@ -777,11 +777,10 @@ export default (function () {
       },
       // A Family request given to the wrong member goes to the one named here (decision_44cf587c1721).
       reassignFamilyRequest(payload = {}) {
-        return execute("RelayMessage", {
+        return execute("ReassignRequest", {
           resident_id: required(payload.resident_id, "resident_id"),
           message_id: required(payload.message_id, "message_id"),
           member_id: required(payload.member_id, "member_id"),
-          reassign: true,
           ...(String(payload.reason || "").trim() ? { reason: String(payload.reason).trim() } : {}),
         }, keyed(payload, "family-reassign"));
       },

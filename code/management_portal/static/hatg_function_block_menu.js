@@ -486,7 +486,7 @@ export const PortalHatgFunctionBlockMenu = (() => {
                 if (state.lineage?.lineage_id !== draft.lineageId || state.lineage.revision !== draft.revision)
                   throw new Error(window.PortalI18n.t("Lineage 已变化，请重新选择工作流。"));
                 return executeHatgInstruction("UpdateFamily", {
-                  family_id: blockId, add_element_ids: mode === "add" ? ids : [], remove_element_ids: mode === "remove" ? ids : [],
+                  family_id: block.family?.resource_id || blockId, add_element_ids: mode === "add" ? ids : [], remove_element_ids: mode === "remove" ? ids : [],
                 }, { expectedVersion: draft.revision });
               }, "工作流归属已保存。");
               if (result) workflowDraft = null;
@@ -499,7 +499,7 @@ export const PortalHatgFunctionBlockMenu = (() => {
           const title = root.querySelector("[data-function-block-title]").value.trim();
           const result = await applyProgramMutation(() => executeHatgInstruction(
             roles ? "UpdateFamily" : "UpdateFunctionBlock",
-            roles ? { family_id: block.id, title } : { function_block_id: block.id, title },
+            roles ? { family_id: block.family?.resource_id || block.id, title } : { function_block_id: block.id, title },
           ), "Function Block 标题已保存。");
           if (result) { titleDraft = undefined; draw(); }
         }, false);

@@ -187,7 +187,7 @@ export default (() => {
       status(line, t(family ? "正在 Unfamilize…" : "正在 Familize…"));
       try {
         if (family) {
-          await run("Unfamilize", {lineage_id: owner.id, family_id: family.id}, "lineage-unfamilize");
+          await run("Unfamilize", {lineage_id: owner.id, family_id: family.family?.resource_id || family.id}, "lineage-unfamilize");
         } else {
           await run("Familize", {lineage_id: owner.id, scope: "lineage", goal: owner.record.description || ""}, "lineage-familize");
         }

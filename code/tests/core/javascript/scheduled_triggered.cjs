@@ -147,6 +147,8 @@ async function main() {
       assert.equal(error.querySelector('img,script,[onerror]'), null); assert.equal(w.__monitorInjected, undefined);
     } else if (caseName === 'read_only_lineage') {
       toggle(); assert.match(panel.textContent, /Daily Event/); assert.equal(panel.querySelector('[data-scheduled-triggered-action]:not([data-scheduled-triggered-action=open_settings])'), null);
+      assert.equal(panel.querySelector('[data-scheduled-triggered-schedule-field]'), null);
+      assert.match(panel.textContent, /每 60 秒/);
     } else if (caseName === 'resident_without_timer') {
       assert.match(panel.textContent, /无定时 Event/); assert.match(panel.textContent, /running · 等待 1/);
       assert.equal(panel.querySelector('[data-scheduled-triggered-action="run_once"]'), null);

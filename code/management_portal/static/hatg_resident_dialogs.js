@@ -186,7 +186,7 @@ export const PortalHatgResidentDialogs = (() => {
           ...(reporting ? { reporting } : {}),
           near_resident_id: nearResidentId,
           placement: residentPlacementGeometry({}, { title }),
-          ...(family ? { family_id: family.instance.id } : {}),
+          ...(family ? { family_id: family.instance.family?.resource_id || family.instance.id } : {}),
         });
         if (response.resident_id) window.PortalLineageCatalogs.rememberCreationChoice(creationOwner, {
           backend: provider, backend_route_id: route, model: settings.model,
@@ -661,7 +661,7 @@ export const PortalHatgResidentDialogs = (() => {
         if (options.settings) payload.settings = options.settings;
         if (options.reporting) payload.reporting = options.reporting;
         if (options.provider) payload.provider = options.provider;
-        if (family) payload.family_id = family.instance.id;
+        if (family) payload.family_id = family.instance.family?.resource_id || family.instance.id;
         if (options.backendRouteId) payload.account_id = String(options.backendRouteId);
         if (mode === "message") {
           payload.message = options.message;

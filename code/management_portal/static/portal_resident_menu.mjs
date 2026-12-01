@@ -73,7 +73,7 @@ export default (() => {
       tone: "danger",
     });
     if (!confirmed) return null;
-    return execute(deleting ? "DeleteFamily" : "Unfamilize", {lineage_id: lineageId, family_id: family.id});
+    return execute(deleting ? "DeleteFamily" : "Unfamilize", {lineage_id: lineageId, family_id: family.family?.resource_id || family.id});
   }
 
   // createMenu builds the Resident Menu's dialog. Its parts live in module
