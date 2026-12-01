@@ -83,7 +83,7 @@
     "tests/core/web/test_account_directory_http.py::test_existing_custom_scheme_and_deny_apply_without_new_instruction": "test_c3ebb7417c85",
     "tests/core/web/test_account_directory_http.py::test_http_discovery_excludes_all_registrations_and_requires_registration_permission": "test_58abf10c262c",
     "tests/core/web/test_account_directory_http.py::test_malformed_queries_are_rejected_before_filesystem": "test_54fad7a66d1c",
-    "tests/core/web/test_account_directory_http.py::test_no_new_directory_instructions_and_protected_route": "test_f9e750b0908c",
+    "tests/core/web/test_account_directory_http.py::test_directory_instructions_require_a_session_and_http_route_is_protected": "test_f9e750b0908c",
     "tests/core/execution/test_account_exchange_rates.py::test_cny_only_and_fresh_cache_do_not_fetch": "test_10c6329ae604",
     "tests/core/execution/test_account_exchange_rates.py::test_common_currency_comparison_preserves_original_balances": "test_d0de0bb59209",
     "tests/core/execution/test_account_exchange_rates.py::test_failure_retains_sample_without_extending_its_validity": "test_832d1f890335",

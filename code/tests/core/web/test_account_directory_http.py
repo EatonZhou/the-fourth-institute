@@ -103,11 +103,14 @@ def test_malformed_queries_are_rejected_before_filesystem(web, monkeypatch, valu
     assert query(value)[0] == 400
 
 
-def test_no_new_directory_instructions_and_protected_route():
+def test_directory_instructions_require_a_session_and_http_route_is_protected():
     from management_portal.hatg.catalog import instruction_catalog
     from management_portal.web.http_portal_session import PortalSessionHttp
-    from management_portal.web.http_routes import RouteDefinition
-    assert not {'DiscoverProviderAccountDirectories', 'BrowseProviderAccountDirectories'} & instruction_catalog().keys()
+    catalog = instruction_catalog()
+    for name in ('DiscoverProviderAccountDirectories', 'BrowseProviderAccountDirectories'):
+        instruction = catalog[name]
+        assert instruction.owner == "web" and instruction.page_access == "session"
+        assert not instruction.mutates
     routes = PortalSessionHttp().routes()
     route = next(r for r in routes if r.path == '/api/management/account-directories')
     assert route.phase == 'protected' and route.method == 'GET'

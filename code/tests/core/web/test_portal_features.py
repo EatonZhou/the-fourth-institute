@@ -76,6 +76,7 @@ FEATURE_INSTRUCTIONS = {'RegisterPaper', 'ListPaperArchives', 'CreatePaperArchiv
 FEATURE_TOOLS = {'CreatePost', 'UpdatePostReadVersion', 'ApplyResearchMapChanges', 'UpdatePostMarks', 'GetResearchMap', 'UpdatePost', 'DeleteReply', 'CreateReply', 'GetPost', 'ListPosts', 'ListResearchMapChanges', 'DeletePost', 'UpdateResearchMapLayout', 'SetPostUnread'}
 from management_portal.permission_system.scheme import repository
 from management_portal.permission_system.scheme.compiler import SchemeError, compile_scheme
+from tests.core.permission_system.test_permission_installation import database
 
 
 @pytest.fixture
@@ -135,7 +136,7 @@ def test_web_starts_without_any_feature(tmp_path):
     assert result.returncode == 0, result.stderr[-4000:]
     web = json.loads(result.stdout.strip().splitlines()[-1])
     assert web["hooks"] == {"web.routes": [], "web.lifespan": [], "watchboard.application": [],
-                            "isa.instructions": [], "web.instructions": [], "web.native_view": [],
+                            "isa.instructions": ["workbench"], "web.instructions": ["workbench"], "web.native_view": [],
                             "web.home_panel": [], "web.navigation": [], "workbench.builtin": [],
                             "application.targets": []}
     assert web["loaded"] == [] and web["watchboard_applications"] == 0
@@ -278,12 +279,19 @@ def test_installed_features_add_their_instructions_to_the_catalog_and_web_kernel
     from management_portal.web import web_isa
     from management_portal.hatg.catalog import categories, instruction_catalog
 
-    for hook in ("isa.instructions", "web.instructions"):
-        assert {key for key, _ in portal_features.contributions(hook)} == {"chatroom", "paper"}
+    declared = dict(portal_features.contributions("isa.instructions"))
+    bindings = dict(portal_features.contributions("web.instructions"))
+    assert {"chatroom", "paper", "projects", "article", "home_report", "backup", "workbench"} <= declared.keys()
+    assert declared.keys() <= bindings.keys()
     catalog = instruction_catalog()
     assert FEATURE_INSTRUCTIONS <= set(catalog)
     from management_portal.hatg.kernel import InstructionKernel
     handlers = InstructionKernel(web_isa.binding(), store=None).binding.handlers
+    for owner, module in declared.items():
+        for entry in module.DECLARATIONS:
+            assert catalog[entry.name] == entry
+            if entry.owner == "web":
+                assert handlers[entry.name] is bindings[owner].HANDLERS[entry.name]
     assert FEATURE_TOOLS <= handlers.keys()
     assert FEATURE_TOOLS.isdisjoint(catalog)
     assert FEATURE_INSTRUCTIONS <= set(handlers)
@@ -291,7 +299,7 @@ def test_installed_features_add_their_instructions_to_the_catalog_and_web_kernel
     assert {catalog[name].owner for name in FEATURE_INSTRUCTIONS} == {"web"}
     assert categories()["discussion"] == "公共讨论"
     assert "pulse" not in categories() and "paper" not in categories()
-    assert {key for key, _ in portal_features.contributions("tools.handlers")} == {"paper", "pulse", "telepus", "notice_board", "projects"}
+    assert {key for key, _ in portal_features.contributions("tools.handlers")} == {"paper", "pulse", "telepus", "notice_board", "projects", "repo", "wall", "test_framework", "home_report"}
     assert "research" not in categories()
     category = next(parameter for parameter in catalog["ListInstructions"].parameters if parameter.name == "category")
     assert set(category.enum) == set(categories())
@@ -352,7 +360,7 @@ def test_installed_features_add_their_mailbox_sources():
     assert index.section_of_key("notice-board:notice_0123456789abcdef") == "notification"
 
 
-def test_schemes_skip_instructions_of_features_left_out(monkeypatch, caplog):
+def test_schemes_skip_instructions_of_features_left_out(monkeypatch, caplog, database):
     """内置方案跳过未安装功能的指令的 A 元素并告警，新写入的方案仍拒绝不存在的 A 元素
 
     :module: security.identity-access
@@ -367,8 +375,11 @@ def test_schemes_skip_instructions_of_features_left_out(monkeypatch, caplog):
     with pytest.raises(SchemeError, match="A 元素不存在"):
         compile_scheme(document, instructions=installed)
 
-    schemes = repository.Schemes(store=None)
+    store = repository.Store(database)
+    store.install()
     with caplog.at_level(logging.WARNING, logger=repository.__name__):
+        repository.install_published_builtins({"default": document}, store=store)
+        schemes = repository.Schemes(store)
         compiled = schemes.compiled("default")
     assert not left_out & set(compiled.instructions)
     assert set(compiled.instructions) == set(installed) and compiled.unmapped() == []
