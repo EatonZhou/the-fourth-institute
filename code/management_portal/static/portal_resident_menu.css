@@ -720,3 +720,10 @@
   display: flex; align-items: center; justify-content: space-between;
   grid-column: 1 / -1; min-width: 0; padding: 4px 0;
 }
+
+.residentQuotaPercent { display: flex; align-items: center; gap: .4rem; margin-block: .5rem; }
+.residentQuotaPercent input { width: 5em; }
+.residentQuotaOrder { padding-inline-start: 2em; }
+.residentQuotaOrder li { padding-block: .25rem; overflow-wrap: anywhere; }
+.residentQuotaOrder li[draggable="true"] { cursor: grab; }
+.residentQuotaOrder button { margin-inline-start: .4rem; }

@@ -1,5 +1,5 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { fixturePath, staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // Exercise the real source boundaries. Only authorized I/O answers are fixtures.
 const assert = require('node:assert/strict');
@@ -47,9 +47,9 @@ load('markdown');
   const knowledgeAddress='decision_13725a7900f6';
   w.PortalAPI={raw:async()=>({ok:true,headers:{get:()=> 'text/markdown'},text:async()=> '# Knowledge'})};
   const knowledge=await w.PortalResourceChips.loadPreview(knowledgeAddress,{reference:{resource_id:knowledgeAddress,
-    resource_type:'decision',content_kind:'markdown',file_path:'/share/Projects/AI员工/knowledge_base/README.md'}});
-  assert.equal(knowledge.basePath,'/share/Projects/AI员工/knowledge_base/README.md');
-  w.__PORTAL_SITE__={paths:{projects:'/share/Projects'}};
+    resource_type:'decision',content_kind:'markdown',file_path:fixturePath('projects/example/knowledge_base/README.md')}});
+  assert.equal(knowledge.basePath,fixturePath('projects/example/knowledge_base/README.md'));
+  w.__PORTAL_SITE__={paths:{projects:fixturePath('projects')}};
   const knowledgeImage=w.MD.render('![design](decision_13725a7900f6/four_layers.png)',{basePath:knowledge.basePath});
   assert.match(knowledgeImage,/link-file-raw\?path=/);
   assert.match(decodeURIComponent(knowledgeImage),/knowledge_base\/decision_13725a7900f6\/four_layers\.png/);

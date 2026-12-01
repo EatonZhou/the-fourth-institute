@@ -1,3 +1,4 @@
+const { fixturePath } = require('../../support/frontend_fixture_paths.cjs');
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),{JSDOM}=require('jsdom');
@@ -111,7 +112,7 @@ test('the Memory tab lists what enters the context by level and opens duties',as
  const f=fixture();
  f.dom.window.document.body.insertAdjacentHTML('beforeend','<div id="nodeMemoryRows"></div>');
  f.w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_resident_menu_memory.js'),'utf8'));
- f.w.__PORTAL_SITE__={paths:{skills:'/share/Skills'}};
+ f.w.__PORTAL_SITE__={paths:{skills:fixturePath('skills')}};
  f.w.PortalResidentService={file:async args=>({source:'resident',resident_id:args.residentId,directory_id:args.directoryId,
   rel_path:args.path,path:`${args.directoryId}/${args.path}`,address:`${args.directoryId}/file/${args.path}`,kind:'markdown',
   content:'Resident source',allows:{UpdateWorkspaceFile:true}})};
@@ -148,7 +149,7 @@ test('the Memory tab lists what enters the context by level and opens duties',as
  assert.equal((await opened[1].load()).allows.UpdateWorkspaceFile,true);
  const skillButton=[...level('turn').querySelectorAll('[data-memory-preview]')].find(button=>button.closest('.residentMenuMemoryItem').textContent.includes('消息要求的 Skill'));
  await f.click(skillButton);
- assert.equal(opened[2].sourceType,'workspace_link');assert.equal(opened[2].path,'/share/Skills/create-skill/SKILL.md');
+ assert.equal(opened[2].sourceType,'workspace_link');assert.equal(opened[2].path,fixturePath('skills/create-skill/SKILL.md'));
  await f.click(level('on_demand').querySelector('[data-memory-preview]'));
  assert.equal(opened[3].sourceType,'lineage-duty-memory');
  const document=await opened[3].load();assert.equal(document.function_block_id,'fbi_b');assert.equal(document.revision,lineage.revision);

@@ -1,4 +1,4 @@
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { fixturePath, staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -24,7 +24,7 @@ test('Resident Menu awaits shared file links before opening dynamically loaded C
     PortalResidentMenu: { open() {
       opened = true;
       assert.equal(window.PortalFileLinks.kindForPath('photo.png'), 'image');
-      return window.PortalFileLinks.imagePreviewUrl('/srv/uploads/upload_0123456789ab/photo.png');
+      return window.PortalFileLinks.imagePreviewUrl(fixturePath('uploads/upload_0123456789ab/photo.png'));
     } },
     PortalUIPrimitives: {
       registerEnhancer() {},
@@ -73,7 +73,7 @@ test('Resident Menu awaits shared file links before opening dynamically loaded C
 
 test('file links and Workspace preview share local-file metadata and content requests', async () => {
   const root = path.resolve(__dirname, '../../../management_portal/static');
-  const file = '/srv/文档/a b?#&.md';
+  const file = fixturePath('文档/a b?#&.md');
   const calls = [];
   const execute = async (instruction, args) => {
     assert.equal(instruction, 'ReadLinkedWorkspaceFile');
@@ -153,7 +153,7 @@ test('Windows markdown paths reach permission-checked Preview without allowing a
   }
   assert.equal(links.normalizePath('C:/../../draft.md'), 'C:/draft.md');
   assert.equal(links.normalizePath('../draft.md', {basePath: 'C:/work/sub/file.md'}), 'C:/work/draft.md');
-  assert.equal(links.describe('/share/workspace/draft.md').path, '/share/workspace/draft.md');
+  assert.equal(links.describe(fixturePath('workspace/draft.md')).path, fixturePath('workspace/draft.md'));
   for (const raw of ['javascript:alert(1)', 'javascript:/evil', 'data:text/html,evil', 'vbscript:evil', 'shell:evil', 'C:relative.md', 'https://example.com/draft.md']) {
     assert.equal(links.describe(raw), null);
     if (!raw.startsWith('https:')) assert.doesNotMatch(window.MD.render(`[bad](<${raw}>)`), /<a /);

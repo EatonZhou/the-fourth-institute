@@ -4,6 +4,7 @@ from management_common.ssh_runtime import ssh_executable
 from management_common.file.permissions import atomic_write_private_bytes, read_private_bytes
 
 from management_common.portal.paths import path as portal_path
+from management_common.site.config import read_site_config
 from management_common.clock import utc_now_iso
 from management_common.text_values import stripped_text
 
@@ -940,6 +941,10 @@ def resolve_device_address(
         access_methods["ssh"] = {"transport": "colab", "session": session, "via_resource_id": target_id}
     resolved_device = copy.deepcopy(target)
     resolved_device.pop("access_methods", None)
+    skills = read_site_config().get("deployment", {}).get("device_kind_skills", {})
+    skill = skills.get(target["device_kind"]) if isinstance(skills, dict) else None
+    if isinstance(skill, str) and skill.strip():
+        resolved_device["operation_skill"] = skill.strip()
     return {
         "schema": "tfi.resource_resolution.v2",
         "address": parsed.value,

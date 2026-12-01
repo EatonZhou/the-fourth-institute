@@ -1,7 +1,7 @@
 // Source-contract probe: real PDF.js parses a generated PDF; native methods run
 // against a controlled viewer/event bridge. Not an end-to-end mouse/UI test.
 const fs=require('node:fs'),http=require('node:http'),path=require('node:path'),cp=require('node:child_process'),assert=require('node:assert/strict');
-const checkout=process.argv[2]||'/tmp/portal-zotero-reader-a';
+const checkout=process.argv[2]||path.join(require('node:os').tmpdir(),'portal-zotero-reader-a');
 assert.equal(cp.execFileSync('git',['-C',checkout,'rev-parse','HEAD']).toString().trim(),'04795bfbafd55600e042d62e05f9a4147458ae53');
 const source=cp.execFileSync('git',['-C',checkout,'show','HEAD:src/pdf/pdf-view.js']).toString();
 const init=source.slice(source.indexOf('\tasync _handleDocumentInit()'),source.indexOf('\n\tasync _setState('));

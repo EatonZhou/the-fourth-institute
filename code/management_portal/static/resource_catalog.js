@@ -1504,6 +1504,7 @@
             </span>` : ""}
           </div>
           <p>${esc(detailRecord.summary || attrs.description || attrs.model || window.PortalI18n.t("已注册设备"))}</p>
+          ${resolvedDevice.operation_skill ? window.PortalI18n.html`<a class="portalButton" href="/resource/skill?q=${esc(encodeURIComponent(resolvedDevice.operation_skill))}">${esc(window.PortalI18n.t("Skill"))} · ${esc(resolvedDevice.operation_skill)}</a>` : ""}
           ${context ? window.PortalI18n.html`<div class="deviceDetailHeroMeta"><small>${esc(context)}</small></div>` : ""}
         </div>
         ${showObservation ? window.PortalI18n.html`<div class="deviceDetailObserved">

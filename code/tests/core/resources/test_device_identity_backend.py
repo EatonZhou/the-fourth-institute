@@ -68,6 +68,18 @@ def test_register_remote_gpu_inventory_requires_complete_topology(isolated_porta
         assert len(device_identity_backend.gpu_children(server["device_id"])) == 1
 
 
+def test_resolved_device_exposes_only_its_configured_skill(isolated_portal_case, monkeypatch):
+    with isolated_portal_case():
+        _registry()
+        config = {"deployment": {"device_kind_skills": {"gpu": "GPU guide & tools"}}}
+        monkeypatch.setattr(device_identity_backend, "read_site_config", lambda: config)
+        resolve = device_identity_backend.resolve_device_address
+        assert resolve(f"{SERVER_ID}/gpu/0")["record"]["operation_skill"] == "GPU guide & tools"
+        assert "operation_skill" not in resolve(SERVER_ID)["record"]
+        config.clear()
+        assert "operation_skill" not in resolve(GPU_ID)["record"]
+
+
 def test_registered_ssh_paths_are_shared_by_parent_access_and_gpu_probe(monkeypatch):
     server = {
         'device_id': SERVER_ID,

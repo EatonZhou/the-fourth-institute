@@ -26,4 +26,7 @@ function staticPath(...parts) {
   return candidates[0] || base;
 }
 
-module.exports = { isStaticPath, staticPath };
+// Absolute POSIX inputs for simulated Portal file resources. No disk access.
+const fixturePath = (...parts) => path.posix.join("/fixture", ...parts);
+
+module.exports = { fixturePath, isStaticPath, staticPath };

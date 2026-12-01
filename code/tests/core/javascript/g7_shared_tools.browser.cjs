@@ -1,13 +1,11 @@
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
-const {execFileSync} = require('node:child_process');
+const { staticPath } = require('../../support/frontend_fixture_paths.cjs');
 const assert = require('node:assert/strict');
-const {chromium} = require(process.env.PORTAL_PLAYWRIGHT_MODULE);
-const root = path.resolve(__dirname, '../../..');
-const evidence = process.env.G7_EVIDENCE;
+const {chromium} = require(process.env.PORTAL_PLAYWRIGHT_MODULE || '../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
+const evidence = process.env.G7_EVIDENCE || fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'g7-shared-'));
+fs.mkdirSync(evidence, { recursive: true });
 const loads = new Map();
-const repo = '/opt/tfi/the-fourth-institute-dev';
-const baseline = '7e4124b0c';
 const pageHtml = `<!doctype html><meta charset="utf-8"><style>body{margin:20px;font:16px sans-serif}.canvas{position:relative;width:700px;height:400px}.hatgWorld{position:absolute;width:1280px;height:900px}.templatePlacementPreview{position:absolute;width:700px;height:400px}pre{white-space:pre-wrap}</style><h1>G7 shared tools</h1><div id="graph"></div><pre id="result"></pre><script>window.PortalCompatibility={identifier:x=>x};</script><script src="/static/portal_text.js"></script><script src="/static/portal_ui_primitives.js"></script><script src="/static/portal_overlay.js"></script><script src="/static/portal_ui.js"></script>`;
 const server = http.createServer((req,res) => {
   const pathname = new URL(req.url,'http://localhost').pathname;
@@ -16,10 +14,7 @@ const server = http.createServer((req,res) => {
   if(!pathname.startsWith('/static/') || pathname.includes('..')){res.writeHead(404);return res.end();}
   const relative='management_portal'+pathname;
   try {
-    const local=path.join(root,relative);
-    // Vendor bytes are installed assets, not tracked source; pin what is read.
-    const vendor=/^\/static\/(vendor|projection_libraries)\//.test(pathname);
-    const data=fs.existsSync(local)?fs.readFileSync(local):vendor?fs.readFileSync(path.join(repo,'code',relative)):execFileSync('git',['show',baseline+':code/'+relative],{cwd:repo,maxBuffer:20e6});
+    const data = fs.readFileSync(staticPath(pathname));
     loads.set(relative,require('node:crypto').createHash('sha256').update(data).digest('hex'));
     res.setHeader('Content-Type',/\.json$/.test(pathname)?'application/json':/\.css$/.test(pathname)?'text/css':'text/javascript');res.end(data);
   }catch(e){res.writeHead(404);res.end(String(e));}

@@ -1,5 +1,5 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { fixturePath, staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // Real message rendering, file-address conversion and image lightbox. Only file
 // bytes and the signed-in session are supplied by the isolated HTTP fixture.
@@ -12,8 +12,8 @@ const { chatWorkspaceScripts } = require('./chat_workspace_modules.cjs');
 const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const root = path.resolve(__dirname, '../../../management_portal/static');
-const file = '/share/Projects/示例/residents/resident_0123456789ab/workspace/图片/首页 对比 & 建议.jpg';
-const denied = '/share/Projects/私有/不可读.png';
+const file = fixturePath('projects/示例/residents/resident_0123456789ab/workspace/图片/首页 对比 & 建议.jpg');
+const denied = fixturePath('projects/私有/不可读.png');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK1sAAAAASUVORK5CYII=', 'base64');
 const scripts = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
   'portal_overlay.js', 'portal_preview_contract.js', 'portal_file_links.js', 'portal_resource_chips.js',
@@ -61,7 +61,7 @@ const server = http.createServer((request, response) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin);
-    await page.evaluate(({file, denied}) => {
+    await page.evaluate(({file, denied, fixtureRoot}) => {
       window.copied = [];
       PortalUI.copyText = text => { copied.push(text); };
       const urlFor = PortalFileLinks.imagePreviewUrl;
@@ -69,15 +69,15 @@ const server = http.createServer((request, response) => {
       const mapped = new URL(urlFor(file), location.origin);
       check(mapped.pathname === '/api/agent-workbench/link-file-raw' && mapped.searchParams.get('path') === file && !mapped.hash,
         'workspace image has one encoded, authenticated byte URL');
-      for (const address of ['notes.txt', '/share/main.tex', 'relative/image.png', 'https://other.invalid/photo.png', 'javascript:alert(1)']) {
+      for (const address of ['notes.txt', `${fixtureRoot}/main.tex`, 'relative/image.png', 'https://other.invalid/photo.png', 'javascript:alert(1)']) {
         check(urlFor(address) === '', 'nonimage or unresolved address stays outside local image mapping');
       }
-      check(urlFor('/srv/uploads/upload_0123456789ab/photo.png') === '/api/uploads/upload_0123456789ab', 'upload keeps its owner');
-      check(urlFor('/srv/resident_chat_images/a/photo.png').includes('chat-attachments/image?file_id=a%2Fphoto.png'), 'old image keeps its owner');
+      check(urlFor(`${fixtureRoot}/uploads/upload_0123456789ab/photo.png`) === '/api/uploads/upload_0123456789ab', 'upload keeps its owner');
+      check(urlFor(`${fixtureRoot}/resident_chat_images/a/photo.png`).includes('chat-attachments/image?file_id=a%2Fphoto.png'), 'old image keeps its owner');
       window.chat = PortalChatWorkspace.createWorkspace({root: document.querySelector('#chat'), id: 'image-chat',
         historyScope: () => 'local-image-fixture', refs: false, can_attach: false, previewUrlForPath: urlFor});
       chat.setMessages([{id: 'image-message', role: 'assistant', content: '首页建议\n\n[image: ' + file + ']\n\n[image: ' + denied + ']'}]);
-    }, {file, denied});
+    }, {file, denied, fixtureRoot: fixturePath()});
     const imageRef = page.locator('[data-message-attachment-kind="image"]').first();
     await imageRef.locator('img').evaluate(img => img.decode());
     await imageRef.click();

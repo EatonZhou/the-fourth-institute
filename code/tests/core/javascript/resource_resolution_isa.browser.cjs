@@ -4,7 +4,7 @@ const {staticPath}=require('../../support/frontend_fixture_paths.cjs');
 const {chromium}=require(process.env.PORTAL_PLAYWRIGHT_MODULE || '../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
 (async()=>{
  const browser=await chromium.launch({headless:true});const calls=[],errors=[];
- let status=200,kind='workspace',hold=false,release;
+ let status=200,kind='workspace',skill='Lab & QA 操作',hold=false,release;
  const page=await browser.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(5000);
  try{
   await page.route('http://fixture/**',async route=>{
@@ -12,7 +12,7 @@ const {chromium}=require(process.env.PORTAL_PLAYWRIGHT_MODULE || '../../../manag
    if(url.pathname==='/api/instructions/execute'){
     const call=route.request().postDataJSON();calls.push(call);assert.equal(call.instruction,'ResolveResource');assert.equal(call.idempotency_key,undefined);
     if(hold)await new Promise(r=>release=r);
-    return route.fulfill({status,json:status===200?{status:'committed',result:{resource:kind==='workspace'?{title:'Workspace title',attributes:{path:'/fixture/workspace'}}:{name:'Device title',network:{host:'fixture'},description:'Device description'},target:{resource_type:kind,exists:true,device_id:'device_000000000001',observation:{status:'online'}}}}:{status:'failed',error:{code:'instruction.forbidden',message:'denied',details:{source:'fixture'}}}});
+    return route.fulfill({status,json:status===200?{status:'committed',result:{resource:kind==='workspace'?{title:'Workspace title',attributes:{path:'/fixture/workspace'}}:{name:'Device title',operation_skill:skill,network:{host:'fixture'},description:'Device description'},target:{resource_type:kind,exists:true,device_id:'device_000000000001',observation:{status:'online'}}}}:{status:'failed',error:{code:'instruction.forbidden',message:'denied',details:{source:'fixture'}}}});
    }
    if(url.pathname.endsWith('.mjs'))return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(staticPath(path.basename(url.pathname)),'utf8')});
    if(url.pathname==='/resource/device')return route.fulfill({contentType:'text/html',body:fs.readFileSync(path.resolve(__dirname,'../../../management_portal/web/templates/resource_catalog.html'),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'').replace(/<link\b[^>]*>/g,'')});
@@ -63,6 +63,11 @@ const {chromium}=require(process.env.PORTAL_PLAYWRIGHT_MODULE || '../../../manag
   assert.equal(await page.evaluate(()=>deviceResult.resolution.observation.status),'online');
   assert.match(await page.locator('body').innerText(),/Device description/);
   if(process.env.G5_EVIDENCE)await page.screenshot({path:path.join(process.env.G5_EVIDENCE,'device-resolution.png')});
+  const skillLink=page.locator('.deviceDetailHero a[href^="/resource/skill?"]');
+  assert.equal(new URL(await skillLink.getAttribute('href'),page.url()).searchParams.get('q'),skill);
+  skill=undefined;
+  await page.evaluate(async()=>deviceOwner.present(await deviceOwner.load({resourceId:'device_000000000001',payload:{resource_id:'device_000000000001'}})));
+  assert.equal(await skillLink.count(),0);
   status=403;await page.evaluate(async()=>{window.failedDevice=await deviceOwner.load({resourceId:'device_000000000001',payload:{resource_id:'device_000000000001'}});});
   assert.equal(await page.evaluate(()=>failedDevice.resolution),null);assert.equal(await page.evaluate(()=>failedDevice.warning),'denied');
   status=401;await page.evaluate(()=>{deviceOwner.load({resourceId:'device_000000000001',payload:{}});});await page.waitForURL('**/login');

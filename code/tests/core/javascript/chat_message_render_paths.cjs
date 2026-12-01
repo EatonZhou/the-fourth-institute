@@ -1,5 +1,5 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { fixturePath, staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // The ways a Workspace draws its message list: the first and forced renders,
 // redrawing an edited tail, older messages loaded above, one message appended,
@@ -40,9 +40,9 @@ const message = (id, index, extra = {}) => ({
 });
 // Every reply carries a file and an image attachment and a Skill it used; all
 // three are buttons.
-const reply = (id, index, file = `/share/files/${id}.txt`) => message(id, index, {
-  attachments: [{ kind: 'file', path: file }, { kind: 'image', path: `/share/images/${id}.png` }],
-  response_sources: { skills: [{ name: `${id}-skill`, path: `/share/Skills/${id}/SKILL.md` }] },
+const reply = (id, index, file = fixturePath(`files/${id}.txt`)) => message(id, index, {
+  attachments: [{ kind: 'file', path: file }, { kind: 'image', path: fixturePath(`images/${id}.png`) }],
+  response_sources: { skills: [{ name: `${id}-skill`, path: fixturePath(`Skills/${id}/SKILL.md`) }] },
 });
 const conversation = ids => ids.map((id, index) => (index % 2 ? reply(id, index) : message(id, index)));
 
@@ -102,8 +102,8 @@ const conversation = ids => ids.map((id, index) => (index % 2 ? reply(id, index)
     row(id).querySelector('[data-message-attachment-kind="image"]').click();
     row(id).querySelector('[data-portal-source-path]').click();
     await settle();
-    assert.deepEqual(previews.sort(), [file, `/share/Skills/${id}/SKILL.md`].sort(), `${label}: ${id}'s file and Skill open`);
-    assert.deepEqual(copied, [`/share/images/${id}.png`], `${label}: ${id}'s image path is copied`);
+    assert.deepEqual(previews.sort(), [file, fixturePath(`Skills/${id}/SKILL.md`)].sort(), `${label}: ${id}'s file and Skill open`);
+    assert.deepEqual(copied, [fixturePath(`images/${id}.png`)], `${label}: ${id}'s image path is copied`);
   };
   const lastRender = label => {
     assert.equal(rendered.length, 1, `${label} tells the host once`);
@@ -120,8 +120,8 @@ const conversation = ids => ids.map((id, index) => (index % 2 ? reply(id, index)
     await settle();
     assert.deepEqual(keys(), ids);
     assert.equal(!!lastRender('the first render').incremental, false, 'the first render is a whole render');
-    await assertBound('m1', '/share/files/m1.txt', 'the first render');
-    await assertBound('m7', '/share/files/m7.txt', 'the first render');
+    await assertBound('m1', fixturePath('files/m1.txt'), 'the first render');
+    await assertBound('m7', fixturePath('files/m7.txt'), 'the first render');
     assert.equal(view.scrollTop, maxScroll(), 'the first render shows the tail');
 
     // The same messages draw nothing.
@@ -134,12 +134,12 @@ const conversation = ids => ids.map((id, index) => (index % 2 ? reply(id, index)
     // An edited last reply redraws only the tail.
     userScrollTo(140);
     const edited = conversation(ids);
-    edited[7] = reply('m7', 7, '/share/files/m7-edited.txt');
+    edited[7] = reply('m7', 7, fixturePath('files/m7-edited.txt'));
     workspace.setMessages(edited);
     await settle();
     assert.equal(!!lastRender('redrawing the tail').incremental, false, 'the host hears of a whole render');
     assert.equal(row('m3'), kept, 'the untouched messages keep their rows');
-    await assertBound('m7', '/share/files/m7-edited.txt', 'redrawing the tail');
+    await assertBound('m7', fixturePath('files/m7-edited.txt'), 'redrawing the tail');
     assert.equal(view.scrollTop, 140, 'redrawing the tail keeps the reading place');
 
     // Older messages loaded above keep the reader's place.
@@ -152,7 +152,7 @@ const conversation = ids => ids.map((id, index) => (index % 2 ? reply(id, index)
     assert.deepEqual(keys(), ids);
     assert.equal(!!lastRender('loading older messages').incremental, false);
     assert.equal(row('m3'), kept, 'the loaded rows go above the existing ones');
-    await assertBound('o1', '/share/files/o1.txt', 'loading older messages');
+    await assertBound('o1', fixturePath('files/o1.txt'), 'loading older messages');
     assert.equal(row('m1').getBoundingClientRect().top, -40, 'the message the reader saw stays in place');
 
     // One appended message draws only its own group.
@@ -165,7 +165,7 @@ const conversation = ids => ids.map((id, index) => (index % 2 ? reply(id, index)
     assert.ok(call.changed.some(node => node.dataset.messageKey === 'm8'), 'the changed rows include the new message');
     assert.ok(call.changed.every(node => view.contains(node)), 'the changed rows are in the list');
     assert.equal(row('m3'), kept);
-    await assertBound('m8', '/share/files/m8.txt', 'appending');
+    await assertBound('m8', fixturePath('files/m8.txt'), 'appending');
     assert.equal(view.scrollTop, maxScroll(), 'a reader at the tail follows the appended message');
     userScrollTo(140);
     assert.equal(workspace.appendMessage(message('m9', 10)), true);
@@ -179,7 +179,7 @@ const conversation = ids => ids.map((id, index) => (index % 2 ? reply(id, index)
     workspace.setMessages(workspace.messages(), { force: true });
     await settle();
     assert.equal(!!lastRender('a forced render').incremental, false);
-    await assertBound('m8', '/share/files/m8.txt', 'a forced render');
+    await assertBound('m8', fixturePath('files/m8.txt'), 'a forced render');
 
     // With a preview URL from the render options an image opens in the editor.
     const previewUrlForPath = file => (file.endsWith('.png') ? `https://chat.fixture.invalid/preview${file}` : '');
@@ -191,7 +191,7 @@ const conversation = ids => ids.map((id, index) => (index % 2 ? reply(id, index)
     assert.equal(view.scrollTop, maxScroll(), 'a reader at the tail follows a redrawn list');
     row('m10').querySelector('[data-message-attachment-kind="image"]').click();
     await settle();
-    assert.deepEqual(editorOpened, ['https://chat.fixture.invalid/preview/share/images/m10.png'], 'the image opens in the image editor');
+    assert.deepEqual(editorOpened, ['https://chat.fixture.invalid/preview' + fixturePath('images/m10.png')], 'the image opens in the image editor');
     // Channel provenance stays visible beside the authenticated author.
     workspace.setMessages([
       message('wx', 0, { author: 'alice', origin: { channel: { kind: 'weixin' } } }),

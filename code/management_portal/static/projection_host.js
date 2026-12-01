@@ -819,7 +819,9 @@
     const payload = message.payload || {};
     const reply = { type: "portal-projection-result", channel: message.channel, requestId: message.requestId };
     try {
-      if (message.method === "context") reply.result = { workbench_id: app.workbench_id, title: app.title, bindings: app.bindings, preview: record.preview, panel_id: record.panelId, visible: record.visible, themes: window.PortalTheme?.options?.() || null, focus: record.page?.canRead(record) ? record.page.snapshot() : undefined };
+      if (message.method === "context") reply.result = { workbench_id: app.workbench_id, title: app.title, bindings: app.bindings,
+        application_source: app.application ? {repo_id: app.application.repo_id, directory: app.application.directory} : null,
+        paths: {projects: window.__PORTAL_SITE__?.paths?.projects || ""}, preview: record.preview, panel_id: record.panelId, visible: record.visible, themes: window.PortalTheme?.options?.() || null, focus: record.page?.canRead(record) ? record.page.snapshot() : undefined };
       else if (message.method === "focus") reply.result = await record.page?.focus(record, payload.object);
       else if (message.method === "focus-read") reply.result = record.page?.canRead(record) ? record.page.snapshot() : undefined;
       else if (message.method === "open-chat") {

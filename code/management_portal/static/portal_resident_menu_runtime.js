@@ -85,7 +85,7 @@ window.PortalResidentMenuRuntime ??= (() => {
             const extras = context.runtimeExtras;
             extras.replaceChildren();
             if (typeof view.quotaSwitch?.auto_switch_on_quota === "boolean" && view.runtimeSettingsResidentId) {
-              renderQuotaSettings(extras, context, view.settings || {}, disabled || !view.canEdit);
+              renderQuotaSettings(extras, context, view, disabled || !view.canEdit);
             }
           },
           onChanged: () => {
@@ -103,7 +103,8 @@ window.PortalResidentMenuRuntime ??= (() => {
       await mountPanel();
     }
 
-    function renderQuotaSettings(root, context, settings, disabled) {
+    function renderQuotaSettings(root, context, view, disabled) {
+      const settings = view.settings || {};
       const t = value => window.PortalI18n.t(value);
       const status = document.createElement("p");
       status.className = "residentMenuSaveStatus";
@@ -155,63 +156,136 @@ window.PortalResidentMenuRuntime ??= (() => {
         button.title = t(help);
         root.append(row);
       }
-      switchRow("auto_switch_on_quota", "同类型同模型自动换号",
-        "剩余额度超过 20% 时选最空闲的账号；否则选剩余额度最高的可用账号。", "menuQuotaSwitch");
-      switchRow("emergency_switch_on_quota", "应急替换",
-        "没有可用的同类型同模型账号时，按此 Resident 的应急顺序替换。", "menuEmergencySwitch");
-      if (!settings.emergency_switch_on_quota) return;
-      const editor = document.createElement("div");
-      root.append(editor);
-      const order = [...(settings.emergency_switch_order || [])];
-      function renderOrder(types) {
-        editor.replaceChildren();
+      switchRow("auto_switch_on_quota", "自动账号切换", "自动账号切换", "menuQuotaSwitch");
+      if (!settings.auto_switch_on_quota) return;
+      function percent(key, description, fallback) {
+        const row = document.createElement("label");
+        row.className = "residentQuotaPercent";
+        const input = document.createElement("input");
+        Object.assign(input, {type: "number", min: "0", max: "100", step: "1", required: true,
+          value: settings[key] ?? fallback, disabled});
+        input.onchange = () => {
+          if (input.reportValidity()) save({[key]: input.valueAsNumber});
+        };
+        row.append(t(description), input, "%");
+        root.append(row);
+      }
+      percent("quota_alert_percent", "提醒 Steward 评估换号的剩余额度下限", 3);
+      percent("quota_candidate_percent", "候选账号剩余额度必须高于", 15);
+      const peers = document.createElement("section");
+      root.append(peers);
+      switchRow("emergency_switch_on_quota", "允许切换为不同模型",
+        "同类同模型无合格账号时使用备用顺序", "menuEmergencySwitch");
+      const backups = document.createElement("section");
+      if (settings.emergency_switch_on_quota) root.append(backups);
+
+      function orderedList(host, title, field, entries) {
         const list = document.createElement("ol");
-        function action(parent, label, next, unavailable = false) {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "portalButton is-compact";
-          button.textContent = t(label);
-          button.disabled = disabled || unavailable;
-          button.onclick = () => save({emergency_switch_order: next()});
-          parent.append(button);
+        list.className = "residentQuotaOrder";
+        list.setAttribute("aria-label", title);
+        const label = document.createElement("h4");
+        label.textContent = title;
+        host.append(label);
+        if (!entries.length) {
+          host.append(t("暂无可选项"));
+          return;
         }
+        const saved = settings[field] || [];
+        const key = value => typeof value === "string" ? value : JSON.stringify([value.kind, value.model]);
+        const byKey = new Map(entries.map(entry => [key(entry.value), entry]));
+        const order = [...new Set([...saved.map(key), ...byKey.keys()])].filter(id => byKey.has(id));
+        function move(from, to) {
+          if (disabled || from === to) return;
+          const next = [...order];
+          next.splice(to, 0, ...next.splice(from, 1));
+          // Keep preferences for other account types and temporarily absent routes.
+          const visible = next.map(id => byKey.get(id).value);
+          const merged = saved.map(value => byKey.has(key(value)) ? visible.shift() : value);
+          save({[field]: [...merged, ...visible]});
+        }
+        let dragging = null;
         for (const [index, id] of order.entries()) {
           const item = document.createElement("li");
-          item.append(types.get(id) || id);
-          const move = offset => {
-            const next = [...order];
-            next.splice(index, 1);
-            next.splice(index + offset, 0, id);
-            return next;
+          const name = byKey.get(id).label;
+          item.append(name);
+          item.draggable = !disabled && order.length > 1;
+          item.ondragstart = event => {
+            dragging = index;
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", name);
           };
-          action(item, "上移", () => move(-1), index === 0);
-          action(item, "下移", () => move(1), index === order.length - 1);
-          action(item, "移除", () => order.filter(key => key !== id));
+          item.ondragend = () => { dragging = null; };
+          item.ondragover = event => { if (dragging !== null) event.preventDefault(); };
+          item.ondrop = event => {
+            if (dragging === null) return;
+            event.preventDefault();
+            move(dragging, index);
+            dragging = null;
+          };
+          for (const [offset, glyph, direction] of [[-1, "↑", "上移"], [1, "↓", "下移"]]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "portalButton is-compact";
+            button.textContent = glyph;
+            button.setAttribute("aria-label", t(direction) + " " + name);
+            button.disabled = disabled || index + offset < 0 || index + offset >= order.length;
+            button.onclick = () => {
+              context.quotaFocus = {field, id, offset};
+              move(index, index + offset);
+            };
+            item.append(button);
+          }
           list.append(item);
         }
-        if (!order.length) editor.append(t("应急顺序为空"));
-        editor.append(list);
-        const select = document.createElement("select");
-        select.setAttribute("aria-label", t("应急替换目标"));
-        for (const [id, label] of types) {
-          if (!order.includes(id)) select.add(new Option(label, id));
-        }
-        if (select.length) {
-          select.disabled = disabled;
-          editor.append(select);
-          action(editor, "添加", () => [...order, select.value]);
+        host.append(list);
+        const focus = context.quotaFocus;
+        if (!disabled && focus?.field === field && order.includes(focus.id)) {
+          const buttons = list.children[order.indexOf(focus.id)].querySelectorAll("button");
+          const preferred = buttons[focus.offset < 0 ? 0 : 1];
+          (preferred.disabled ? [...buttons].find(button => !button.disabled) : preferred)?.focus();
+          context.quotaFocus = null;
         }
       }
-      renderOrder(new Map());
-      context.quotaTypes ||= window.PortalInstructionClient.execute("ListProviderAccounts", {}).then(result =>
-        new Map((result.accounts || []).filter(a => a.migration_type && a.provider !== "provider_api")
-          .map(a => [a.migration_type.id, a.migration_type.label])));
-      context.quotaTypes.then(types => {
-        if (editor.isConnected) renderOrder(types);
-      }).catch(error => {
-        context.quotaTypes = null;
-        if (editor.isConnected) editor.append(error.message);
-      });
+      const detail = view.runtimeDetail;
+      const bound = detail?.execution_account || {};
+      const provider = detail?.provider_session?.provider || bound.provider || detail?.resident?.backend;
+      const route = bound.backend_route_id || detail?.provider_session?.account_id;
+      const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+      if (view.loading || view.busy) return;
+      context.quotaDirectoryRequest ||= window.PortalResidentService.runtimeAccounts()
+        .finally(() => { context.quotaDirectoryRequest = null; });
+      context.quotaDirectoryRequest.then(({accounts}) => {
+        if (!root.contains(peers)) return;
+        const current = bound.account_id ? accounts.find(a => a.account_id === bound.account_id)
+          : route && accounts.find(a => a.provider === provider && a.backend_route_id === route);
+        if (!current?.migration_type) {
+          peers.textContent = t("无法确定当前绑定账号");
+          return;
+        }
+        const kind = current.migration_type.id;
+        const model = settings.model || current.selection_catalog?.default_model;
+        const rows = accounts.filter(a => a.account_id !== current.account_id && a.migration_type?.id
+          && a.enabled !== false && a.selection_catalog?.fresh === true);
+        const accountEntries = rows.filter(a => a.migration_type.id === kind && a.selection_catalog.models?.includes(model))
+          .sort((a, b) => compare(a.account_id, b.account_id)).map(a => ({
+            value: a.account_id, label: a.registration?.label || a.label || a.account_id,
+          }));
+        orderedList(peers, t("同类账号优先级（保持当前模型）"), "quota_account_order", accountEntries);
+        if (!settings.emergency_switch_on_quota) return;
+        const pairs = new Map();
+        for (const account of rows) {
+          const type = account.migration_type;
+          for (const choice of account.selection_catalog.models || []) {
+            if (type.id === kind && choice === model) continue;
+            pairs.set(JSON.stringify([type.id, choice]), {
+              value: {kind: type.id, model: choice}, label: type.label + " · " + choice,
+            });
+          }
+        }
+        const entries = [...pairs.values()].sort((a, b) =>
+          compare(a.value.kind, b.value.kind) || compare(a.value.model, b.value.model));
+        orderedList(backups, t("备用顺序"), "quota_model_order", entries);
+      }).catch(error => { if (root.contains(peers)) peers.textContent = error.message; });
     }
 
     function mountNodeMenuPrompt(context) {

@@ -1,5 +1,5 @@
 'use strict';
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
+const { fixturePath, staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // One isolated page exercises the shared file contract and actual Preview renderers.
 const assert = require('node:assert/strict');
@@ -19,6 +19,7 @@ const fixtures = new Map([
   [ids[1], { name: '说明.txt', kind: 'text', content_type: 'text/plain', size: 12, binary: false, text: 'upload text' }],
   [ids[2], { name: '像素.png', kind: 'image', content_type: 'image/png', size: png.length, binary: true }],
 ]);
+const localFile = fixturePath('普通文件.txt');
 const calls = [], downloads = [];
 const html = `<!doctype html><meta charset="utf-8"><div id="links"></div><div id="preview"></div><div id="tray"></div><div id="input" contenteditable="true"></div>
 <script>
@@ -52,7 +53,7 @@ const server = http.createServer(async (request, response) => {
       let result;
       if (call.instruction === 'CreateUpload') result = { upload_id: ids[0], upload_url: '/api/uploads/' + ids[0] };
       else if (call.instruction === 'ReadLinkedWorkspaceFile') {
-        assert.equal(call.arguments.path, '/srv/普通文件.txt');
+        assert.equal(call.arguments.path, localFile);
         result = {name: '普通文件.txt', path: call.arguments.path, kind: 'text', content: 'local text'};
       }
       else {
@@ -71,8 +72,8 @@ const server = http.createServer(async (request, response) => {
       return send({status: 'committed', result});
     }
     if (url.pathname === '/api/agent-workbench/link-file') {
-      assert.equal(url.searchParams.get('path'), '/srv/普通文件.txt');
-      return send({name: '普通文件.txt', path: '/srv/普通文件.txt', kind: 'text', content: 'local text'});
+      assert.equal(url.searchParams.get('path'), localFile);
+      return send({name: '普通文件.txt', path: localFile, kind: 'text', content: 'local text'});
     }
     if (url.pathname.startsWith('/api/uploads/')) {
       const id = url.pathname.split('/').at(-1);
@@ -117,7 +118,7 @@ const server = http.createServer(async (request, response) => {
     await page.keyboard.press('Escape');
     await popup.waitFor({state:'detached'});
     assert.equal(page.url(), origin+'/');
-    const facts = await page.evaluate(async ids => {
+    const facts = await page.evaluate(async ({ids, localFile}) => {
       const check = (value, message) => { if (!value) throw Error(message); };
       const links = PortalFileLinks, relative = '/api/uploads/' + ids[0];
       for (const input of [relative, location.origin + relative, relative + '?download=1', {upload_id: ids[0]}]) {
@@ -134,8 +135,8 @@ const server = http.createServer(async (request, response) => {
         check(!links.imagePreviewUrl(input), 'do not map outside URL to local upload: '+input);
         check(await links.probe(input) === null, 'invalid upload must not reach filesystem endpoint');
       }
-      check(links.describe('/srv/普通文件.txt').path === '/srv/普通文件.txt', 'ordinary local descriptor');
-      check((await links.load('/srv/普通文件.txt')).content === 'local text', 'ordinary local content');
+      check(links.describe(localFile).path === localFile, 'ordinary local descriptor');
+      check((await links.load(localFile)).content === 'local text', 'ordinary local content');
       window.PortalResourceChips = {portalReferenceFromPortalHref: input => input === '/r/workspace_0123456789ab' ? input : ''};
       check(links.classifyLocator('/r/workspace_0123456789ab').kind === 'resource', 'resource links retained');
       delete window.PortalResourceChips;
@@ -155,7 +156,7 @@ const server = http.createServer(async (request, response) => {
       links.bind(document.querySelector('#links'));
       document.querySelector('#links a').click();
       return {title: zip.title, size: zip.size};
-    }, ids);
+    }, {ids, localFile});
     await page.waitForSelector('#preview a');
     const fallback = await page.locator('#preview').innerText();
     assert.ok(fallback.includes(facts.title) && fallback.includes('application/zip') && fallback.includes(facts.size + ' B'));
