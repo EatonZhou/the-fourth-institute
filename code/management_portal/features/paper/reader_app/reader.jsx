@@ -31,7 +31,7 @@ function ReaderSplit({content, width}) {
   return <div ref={handle} className="paperAISplitter" role="separator" aria-orientation="vertical" aria-label={t('调整 AI 侧栏宽度')} tabIndex={0}/>;
 }
 
-function Reader({paper, principal, operations, anchor, close, control, readingReady, frameReady, isCurrent, isFullscreen, chat}) {
+function Reader({paper, principal, operations, anchor, close, control, readingReady, frameReady, isCurrent, isFullscreen, enterFullscreen, chat}) {
   const [languageVersion,setLanguageVersion]=useState(0);
   useEffect(()=>{
     const changed=()=>setLanguageVersion(value=>value+1);
@@ -60,9 +60,12 @@ function Reader({paper, principal, operations, anchor, close, control, readingRe
   useEffect(() => {
     frameReady(frame.current.contentWindow);
     const connection = connectZotero({operations, frame: frame.current, paper, principal, ready: readingReady,
-      translateSelection: value => {if (isCurrent() && isFullscreen()) {
+      translateSelection: value => {if (isCurrent()) {
+        const entering = !isFullscreen();
+        enterFullscreen();
         setSelection(value);
-        if(sidebarOpenRef.current){setPopup(null);setTab('translation');value.dismissPopup?.();}
+        if (entering) setSidebarOpen(true);
+        if(entering || sidebarOpenRef.current){setPopup(null);setTab('translation');value.dismissPopup?.();}
         else setPopup(value.popup);
       }},
       dismissTranslation: node => setPopup(current => current === node ? null : current),
@@ -165,7 +168,7 @@ export function openReader({paper, principal, toolClient, anchor, onClose, onRea
   dialog.addEventListener('cancel', event => { event.preventDefault(); toggle(); });
   if (container) {dialog.show(); layout();} else dialog.showModal();
   root.render(<Reader paper={paper} principal={principal} operations={toolClient && readerOperations(principal, toolClient)} chat={chat} anchor={anchor} close={toggle} control={value => { bridge = value; bridge.setFullscreen(fullscreen); }}
-    isFullscreen={() => fullscreen}
+    isFullscreen={() => fullscreen} enterFullscreen={() => setFullscreen(true)}
     isCurrent={() => !closed && isCurrent()}
     frameReady={value => { sourceWindow = value; }}
     readingReady={value => { if (!closed && !closing) onReady?.({...value, instanceId}); }} />);

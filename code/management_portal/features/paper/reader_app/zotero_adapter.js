@@ -76,7 +76,7 @@ export function connectZotero({frame, paper, principal, operations, status, read
     localeObserver.observe(frame.contentDocument.querySelector('#reader-ui'),{childList:true,subtree:true});
     localizeEmptyAnnotations();
     const style = frame.contentDocument.createElement('style');
-    style.textContent = 'body.portal-embedded .portalTranslationPopup, body.portal-embedded .portalTranslateSelection, body.portal-embedded .portalAISelection, body.portal-embedded #reader-ui .toolbar {display:none!important} body.portal-embedded #split-view, body.portal-embedded .split-view {top:0!important}';
+    style.textContent = 'body.portal-embedded .portalTranslationPopup, body.portal-embedded .portalAISelection, body.portal-embedded #reader-ui .toolbar {display:none!important} body.portal-embedded #split-view, body.portal-embedded .split-view {top:0!important}';
     frame.contentDocument.head.append(style);
     applyLayout();
     if (disposed) {await host.close(); return;}
@@ -119,7 +119,7 @@ export function connectZotero({frame, paper, principal, operations, status, read
     // Keep native selection popup open when interacting with its appended controls.
     wrapper.addEventListener('mousedown', event => event.stopPropagation());
     button.onclick = () => {
-      if (disposed || !fullscreen) return;
+      if (disposed) return;
       const dismissPopup=()=>{
         const doc=detail.doc;
         doc.getSelection()?.removeAllRanges();
