@@ -11,7 +11,7 @@ metadata:
 
 `${code_root}` 表示后台服务所运行的代码目录（含 `core_skills/`、`scripts/`）。它是文档占位符，不保证同名环境变量存在；从运行上下文取得实际值。
 
-实例文件写成“区域 + 相对路径”，形如 `区域:相对路径`，例如 `skills:create-skill/SKILL.md`、`projects:<项目>/knowledge_base/`。区域与内容：
+实例文件写成“区域 + 相对路径”，形如 `区域:相对路径`，例如 `skills:`、`projects:<项目>/knowledge_base/`。区域与内容：
 
 - `projects`：项目文件夹，每个项目一个；`<项目>/knowledge_base/` 是知识库，`<项目>/agents/<lineage_id>/` 是属于该项目的 Lineage 目录。
 - `lineages`：不属于任何项目的 Lineage 目录 `<lineage_id>/`。
@@ -21,7 +21,7 @@ metadata:
 - `features`：各功能自己的持久数据，例如 Paper 工作区、对话工作区、归档任务、工作台应用的构建产物。
 - `provider-state`：Portal 为 Provider 保存的本实例状态。
 
-`secrets/`、`database/`、`cache/`、`runtime/` 是实例根目录下的固定目录，不属于任何区域。各区域在本实例的实际位置列在系统规则中；在终端里用 `python3 "${code_root:?}/scripts/resolve_instance_path.py" skills:create-skill/SKILL.md` 把区域写法解析为实际路径，不带参数时列出全部区域（实例由环境中的 `PORTAL_INSTANCE_ROOT` 选择，或加 `--instance <名称>`）。文档和 Skill 中不写某个实例的绝对路径。项目位置用 `GetProject` 查询，Resident 的 cwd 与 Workspace 以注入上下文和正式绑定为准，不按名称拼接另一实例的路径。
+`secrets/`、`database/`、`cache/`、`runtime/` 是实例根目录下的固定目录，不属于任何区域。各区域在本实例的实际位置列在系统规则中；在终端里用 `python3 "${code_root:?}/scripts/resolve_instance_path.py" skills:` 把区域写法解析为实际路径，不带参数时列出全部区域（实例由环境中的 `PORTAL_INSTANCE_ROOT` 选择，或加 `--instance <名称>`）。文档和 Skill 中不写某个实例的绝对路径。项目位置用 `GetProject` 查询，Resident 的 cwd 与 Workspace 以注入上下文和正式绑定为准，不按名称拼接另一实例的路径。
 
 ## 使用入口
 

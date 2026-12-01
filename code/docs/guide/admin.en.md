@@ -82,7 +82,7 @@ Use `ListUserInvitations` and `RevokeUserInvitation` to inspect or revoke invita
 | Resident model and reasoning | Conversation settings or `UpdateResidentSettings` | Per Resident. |
 | Prompt injection | Standard, full every turn, compact, or pure TUI presets; `GetResidentSettings` / `UpdateResidentSettings` | Per Resident. |
 | Route's default model | Execution account `default_model` | New Residents on that route. |
-| Shared rules and Skills | The four core Skills, including the shared rules, live in the code directory's `core_skills/` and update with the code; other shared Skills live in the instance's skills area (`skills:<name>/`) | Residents using those rules. |
+| Shared rules and Skills | Core Skills, including the shared rules, live in the code directory's `core_skills/` and update with the code; other shared Skills live in the instance's skills area (`skills:<name>/`) | Residents using those rules. |
 | Scheduled and automatic work | HATG time/event sources; use Residents for AI judgment and `RunScript` effects for mechanical work | Per Lineage; inspect and pause from Home. |
 
 Set `site_name` in `site.json` at the instance root. The default is TFI Portal. Use nonempty text without control characters. New or refreshed pages read the new name; existing pages need a refresh. Keep this configuration free of secrets.

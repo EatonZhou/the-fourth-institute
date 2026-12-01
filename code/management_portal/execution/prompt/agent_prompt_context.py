@@ -75,12 +75,12 @@ def instance_location_lines() -> list[str]:
     code_root = CORE_SKILLS_ROOT.parent
     return [
         "<portal-instance-locations>",
-        "Skill 和文档中的实例文件写成“区域:相对路径”（例如 skills:create-skill/SKILL.md）。"
+        "Skill 和文档中的实例文件写成“区域:相对路径”（例如 skills:）。"
         "本实例各区域的实际位置：",
         *(f"- {area}: {instance.area(area)}" for area in AREAS),
         f"- 代码目录（${{code_root}}）: {code_root}；核心 Skill 在 {CORE_SKILLS_ROOT}",
         f"终端中解析区域写法：python3 {code_root / 'scripts' / 'resolve_instance_path.py'} "
-        "skills:create-skill/SKILL.md；不带参数时列出全部区域。",
+        "skills:；不带参数时列出全部区域。",
         "</portal-instance-locations>",
     ]
 

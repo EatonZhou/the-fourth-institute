@@ -35,7 +35,7 @@ Resident Folder 的小写 `resident.md` 保存节点身份，通过 `resident_md
 ## 附加 Skill 的路径
 
 任务 Skill 使用 Resident 的路径规则：名称仅允许小写字母、数字和短横线，长度为
-2–79，首字符为字母或数字。名称解析为 `skills:<名称>/SKILL.md`，四个核心 Skill 解析为
+2–79，首字符为字母或数字。名称解析为 `skills:<名称>/SKILL.md`，核心 Skill 解析为
 `${code_root}/core_skills/<名称>/SKILL.md`；显式路径与按当前调用者解析的 Skill 资源 ID
 最终都指向这两处之一存在的 `SKILL.md`。
 按真实路径检查，符号链接解析到目录范围之内；无效名称、越界和文件缺失在调用模型前就报告。

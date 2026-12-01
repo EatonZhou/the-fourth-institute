@@ -13,13 +13,7 @@
 同次请求重试返回同一 ID，主动再次运行换键。`snapshot` 是选择范围的权威，
 不依赖另传的一份自然语言任务文本。
 
-核心执行规则默认来自仓库 `core_skills/tfi-agent-rule` 与
-`core_skills/tfi-unified-id`；共用规则要求必读的 `core_skills/manage-knowledge-base`、
-`core_skills/create-skill` 也属于核心 Skill，整个目录随发行带出（`__pycache__` 除外）。
-显式 `source_root` 只改变读取根，目录名仍必须为这四个 canonical 名称；不读取旧 Skill
-名称、域值或格式前缀别名。必需规则、统一 ID CLI 或这两个 Skill 缺失时生成失败，
-不回退到本站共享目录。
-四个核心 Skill 导出到 `code/core_skills/`，属于代码版本；示例实例数据不包含这些目录。代码修复随新代码更新规则。
+发行物从仓库的 `core_skills/` 导出核心执行规则、统一 ID 工具及任务 Skill。研究地图、项目创建、定时工作和资源类型维护均从这个目录读取。导出清单由 `core_skills.py` 定义，必需文件缺失时生成失败。显式 `source_root` 只替换导出来源的根目录。安装后核心 Skill 随代码更新，共享 Skill 区域可以为空。
 
 `candidates/release_features` 的 `resolution.resource_dependencies` 是类型到页面、
 发布投影、普通 Lineage 和所属 Project 的唯一依赖解析结果（schema

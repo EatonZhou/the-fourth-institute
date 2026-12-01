@@ -104,7 +104,7 @@ Project 名称就是它的 ID，创建后会出现在顶栏“项目”的列表
 | Resident 的模型与推理强度 | 打开 Resident 对话，在对话设置中选择 Provider 路线、模型、推理强度和权限预设；也可用 `UpdateResidentSettings` | 每个 Resident |
 | Prompt 注入 | 对话设置中的“Prompt 注入”：标准、每轮完整、精简、纯 TUI 四个预设，或逐类调整；也可用 `GetResidentSettings` 读取、`UpdateResidentSettings` 的 `changes.prompt_injection` 修改 | 每个 Resident |
 | 路线的默认模型 | 执行账号配置中的 `default_model` | 新建在这条路线上的 Resident |
-| 共用规则和 Skill | 共用规则等四个核心 Skill 在代码目录的 `core_skills/`，随代码更新；其他共享 Skill 在实例的 skills 区域（`skills:<名称>/`）。Portal 在 Resident 开始会话时注入通用规则，Resident 需要时读取其他 Skill | 所有 Resident |
+| 共用规则和 Skill | 共用规则和其他核心 Skill 在代码目录的 `core_skills/`，随代码更新；其他共享 Skill 在实例的 skills 区域（`skills:<名称>/`）。Portal 在 Resident 开始会话时注入通用规则，Resident 需要时读取其他 Skill | 所有 Resident |
 | 定时与自动触发 | 在 Lineage 中给 Resident 连接时间或事件触发源；需要 AI 判断的工作交给 Resident，纯机械步骤用 Effect 调 `RunScript`。在 Home 的“定时与自动触发”面板查看和暂停 | 每个 Lineage |
 
 站点名称由实例根目录的 `site.json` 中的 `site_name` 设置，默认是 **TFI Portal**。名称须为非空文字，不能包含控制字符。保存配置后，新打开或刷新的页面会读取新名称，已有页面需刷新。页面名称和界面语言保持各自设置。这个文件只保存非密配置，不应写入密码或密钥。

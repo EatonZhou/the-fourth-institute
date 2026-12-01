@@ -28,10 +28,6 @@ def daily_news_editions() -> dict:
             if isinstance(value, dict) and value.get("title") and value.get("lineage_id")}
 
 
-def daily_news_default_edition() -> str:
-    return next(iter(daily_news_editions()), "")
-
-
 def _daily_news_root(lineage_id: str) -> Path:
     from management_portal.society_service.lineage.storage import lineage_folder_for_project
 
@@ -43,12 +39,14 @@ def _daily_news_root(lineage_id: str) -> Path:
 
 def _daily_news_payload(edition: str = "") -> dict:
     editions = daily_news_editions()
-    edition = edition or daily_news_default_edition()
+    edition = edition or next(iter(editions), "")
     requested_date = datetime.now().astimezone().date().isoformat()
     base = {
         "edition": edition,
         "editions": [{"id": key, "title": value["title"]} for key, value in editions.items()],
     }
+    if not editions and not edition:
+        return {"status": "missing", "date": requested_date, "path": "", "content": "", **base}
     try:
         root = _daily_news_root(editions[edition]["lineage_id"])
     except (KeyError, ValueError, OSError, SocietyServiceUnavailable) as exc:
@@ -248,8 +246,8 @@ def _route_summary(request, _parsed, _actor: str):
 
 def _route_daily_news(request, parsed, _actor: str):
     editions = daily_news_editions()
-    edition = parse_qs(parsed.query).get("edition", [daily_news_default_edition()])[0]
-    if edition not in editions:
+    edition = parse_qs(parsed.query).get("edition", [next(iter(editions), "")])[0]
+    if edition and edition not in editions:
         return http_responses._serve_json(request, 400, {
             "status": "error",
             "date": datetime.now().astimezone().date().isoformat(),

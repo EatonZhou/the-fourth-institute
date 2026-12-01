@@ -28,7 +28,7 @@ def test_system_rules_list_this_instance_area_locations():
     for area in AREAS:
         assert f"- {area}: {instance.area(area)}\n" in block
     assert str(CORE_SKILLS_ROOT) in block
-    assert "scripts/resolve_instance_path.py skills:create-skill/SKILL.md" in block
+    assert "scripts/resolve_instance_path.py skills:" in block
 
 
 def test_resident_injection_uses_the_unified_rule_entry_contracts(subtests, isolated_portal_case):
