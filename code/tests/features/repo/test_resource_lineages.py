@@ -16,7 +16,7 @@ from management_portal.features.repo import workspace_ai as repo
 def test_resource_page_types_resolve_shared_ordinary_lineages(monkeypatch, subtests):
     """各资源页类型按分组解析到共享的普通 Lineage，不支持的类型直接拒绝"""
     resolve = Mock(return_value="lineage_111111111111")
-    monkeypatch.setattr(routing, "resolve_application_lineage", resolve)
+    monkeypatch.setattr(routing, "service_ports", lambda: SimpleNamespace(resolve_application_lineage=resolve))
     expected = {kind: "knowledge" for kind in routing.KNOWLEDGE_ENTRY_TYPES}
     expected.update({kind: kind for kind in routing.RESOURCE_PAGE_TYPES})
     for kind, group in expected.items():

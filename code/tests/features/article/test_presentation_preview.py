@@ -292,6 +292,8 @@ def test_upload_preview_uses_authenticated_metadata(tmp_path, monkeypatch, filen
 
 @pytest.mark.skipif(os.environ.get('PORTAL_TEST_PRESENTATIONS') != '1', reason='requires LibreOffice and Poppler')
 def test_real_pptx_and_legacy_ppt(tmp_path, monkeypatch):
+    if executable := os.environ.get('PORTAL_LIBREOFFICE'):
+        configure_option('PORTAL_LIBREOFFICE', executable)
     executable = preview.libreoffice()
     from tests.support.instance_test_support import select_instance
     select_instance(monkeypatch, tmp_path / 'instance')
@@ -323,6 +325,8 @@ def test_real_pptx_and_legacy_ppt(tmp_path, monkeypatch):
 @pytest.mark.skipif(os.environ.get('PORTAL_TEST_PRESENTATIONS') != '1', reason='requires LibreOffice and Poppler')
 def test_real_docx_and_legacy_doc_preview_and_download(tmp_path, monkeypatch):
     """Actual Word layout survives conversion and the shared/Article PDF viewers."""
+    if executable := os.environ.get('PORTAL_LIBREOFFICE'):
+        configure_option('PORTAL_LIBREOFFICE', executable)
     executable = preview.libreoffice()
     from tests.support.instance_test_support import select_instance
     select_instance(monkeypatch, tmp_path / 'instance')

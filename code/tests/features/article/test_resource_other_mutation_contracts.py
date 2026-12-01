@@ -20,6 +20,8 @@ KINDS = ("device", "project", "repo", "workspace", "experiment", "mailbox_todo",
 
 
 def module(kind):
+    if kind in {"article", "repo"}:
+        return import_module(f"management_portal.features.{kind}.resource_provider")
     return import_module("management_portal.resources.providers." + kind)
 
 

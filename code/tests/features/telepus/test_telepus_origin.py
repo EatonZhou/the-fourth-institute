@@ -73,7 +73,6 @@ def test_telepus_client_sets_context_without_adding_body_fields(monkeypatch, cha
     from management_portal.hatg import isa_client
     from management_portal.features.telepus import portal_client
     captured = []
-    monkeypatch.setattr(portal_client, '_prepare_portal_runtime', lambda: None)
     monkeypatch.setattr(isa_client.routing, 'execute_or_raise', lambda payload, context: captured.append((payload, context)) or {})
     body = {'message_id': 'msg_' + 'c' * 32, 'content_parts': [{'type': 'text', 'text': 'hello'}]}
     PortalClient(channel).deliver('alice', RESIDENT, body)
