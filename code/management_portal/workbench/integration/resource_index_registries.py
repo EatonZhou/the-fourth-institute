@@ -25,7 +25,10 @@ from management_portal.resources.collaboration_registry import (
 
 from ...resources import device_identity_backend, resource_identity_backend, search_identity_backend
 
-from management_portal.resources.resource_index_adapters import _CURRENT_PROJECTION_CODE_FINGERPRINT, _adapter_projection_code_fingerprint, _PathsAdapter
+from management_portal.resources.resource_index_adapters import (
+    LEGACY_CORE_FINGERPRINT, _adapter_projection_code_fingerprint, _PathsAdapter,
+    legacy_projection_fingerprint,
+)
 from management_portal.resources.resource_index_records import RESOURCE_IDENTITY, _timestamp_iso, _json_value, resource_record, ChangeSet
 
 
@@ -168,9 +171,10 @@ class CollaborationRegistryAdapter(_PathsAdapter):
     """Index Resident/Lineage descriptors and the canonical Workspace table."""
 
     name = "collaboration"
-    resource_types = frozenset({"resident", "lineage", "workspace", "family"})
-    registry_collections = frozenset({"resident", "lineage", "family"})
-    _TYPES = ("resident", "lineage", "workspace", "family")
+    # Bump only the contract of a type whose projected rows have changed.
+    projection_versions = {"resident": "1", "lineage": "1", "workspace": "1", "family": "1"}
+    resource_types = frozenset(projection_versions)
+    registry_collections = resource_types - {"workspace"}
 
     def __init__(self) -> None:
         self.roots = ()
@@ -178,13 +182,31 @@ class CollaborationRegistryAdapter(_PathsAdapter):
     def source_paths(self) -> list[Path]:
         return []
 
-    def fingerprint(self) -> str:
+    @staticmethod
+    def _workspace_revision():
         from management_portal.resources.workspace.store import get_workspace_store
         store = get_workspace_store()
         with store.database.read() as connection:
-            revision = connection.execute(f"SELECT count(*) AS n, max(updated_at) AS updated FROM {store.table}").fetchone()
-        return hashlib.sha256((_CURRENT_PROJECTION_CODE_FINGERPRINT + "\0" +
-            self._registry_fingerprint() + canonical_json({"n": revision["n"], "updated": iso_time(revision["updated"])}, ensure_ascii=True, compact=False)).encode()).hexdigest()
+            row = connection.execute(f"SELECT count(*) AS n, max(updated_at) AS updated FROM {store.table}").fetchone()
+        return {"n": row["n"], "updated": iso_time(row["updated"])}
+
+    def type_fingerprints(self) -> dict[str, str]:
+        revisions = get_registry_store().revisions(self.registry_collections)
+        sources = {**revisions, "workspace": self._workspace_revision()}
+        return {kind: canonical_json_digest([kind, version, sources[kind]])
+                for kind, version in self.projection_versions.items()}
+
+    def fingerprint(self) -> str:
+        return canonical_json_digest(self.type_fingerprints())
+
+    def legacy_compatible_types(self) -> set[str]:
+        return {kind for kind in ("resident", "lineage", "workspace", "family")
+                if self.projection_versions.get(kind) == "1"}
+
+    def legacy_fingerprint(self) -> str:
+        workspace = canonical_json(self._workspace_revision(), ensure_ascii=True, compact=False)
+        return hashlib.sha256((LEGACY_CORE_FINGERPRINT + "\0" +
+                               self._registry_fingerprint() + workspace).encode()).hexdigest()
 
     def watch_directories(self) -> list[Path]:
         return []
@@ -268,11 +290,18 @@ class CollaborationRegistryAdapter(_PathsAdapter):
         )
 
     def scan(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        return self.scan_types(set(self.resource_types))
+
+    def scan_types(self, kinds: set[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         records: list[dict[str, Any]] = []
         counts: dict[str, int] = {}
         resource_errors: list[dict[str, str]] = []
+        if self.resource_types.isdisjoint(kinds):
+            return records, {"counts": counts, "resource_errors": resource_errors}
         store = CollaborationDescriptorStore()
-        for resource_type in self._TYPES:
+        for resource_type in self.projection_versions:
+            if resource_type not in kinds:
+                continue
             count = 0
             for item in store.list(resource_type):
                 try:
@@ -281,6 +310,7 @@ class CollaborationRegistryAdapter(_PathsAdapter):
                 except Exception as exc:
                     resource_errors.append(
                         {
+                            "resource_type": resource_type,
                             "resource_id": stripped_text(item.get("resource_id")),
                             "error": str(exc)[:1000],
                         }
@@ -293,6 +323,7 @@ class CollaborationRegistryAdapter(_PathsAdapter):
 
 
 class _RepoRegistryProjection:
+    projection_version = "1"
     resource_type = "repo"
     collection = resource_identity_backend.REPO_COLLECTION
 
@@ -341,13 +372,30 @@ class ResourceRegistryAdapter(_PathsAdapter):
     def source_paths(self) -> list[Path]:
         return []
 
+    def type_fingerprints(self) -> dict[str, str]:
+        revisions = get_registry_store().revisions(self.registry_collections)
+        return {
+            source.resource_type: canonical_json_digest([
+                source.collection, revisions[source.collection], _adapter_projection_code_fingerprint(source),
+            ])
+            for source in self.projections.values()
+        }
+
     def fingerprint(self) -> str:
+        return canonical_json_digest(self.type_fingerprints())
+
+    def legacy_compatible_types(self) -> set[str]:
+        return {kind for kind, source in self.projections.items()
+                if legacy_projection_fingerprint(source) and getattr(source, "projection_version", "1") == "1"}
+
+    def legacy_fingerprint(self) -> str:
         digest = hashlib.sha256(
-            (_CURRENT_PROJECTION_CODE_FINGERPRINT + "\0" + self._registry_fingerprint()).encode()
+            (LEGACY_CORE_FINGERPRINT + "\0" + self._registry_fingerprint()).encode()
         )
         for source in self.projections.values():
+            legacy = legacy_projection_fingerprint(source) or LEGACY_CORE_FINGERPRINT
             digest.update(source.resource_type.encode())
-            digest.update(_adapter_projection_code_fingerprint(source).encode())
+            digest.update(legacy.encode())
         return digest.hexdigest()
 
     def watch_directories(self) -> list[Path]:
@@ -387,23 +435,32 @@ class ResourceRegistryAdapter(_PathsAdapter):
         return ChangeSet(self.name, tuple(upserts), tuple(deletes))
 
     def scan(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        return self.scan_types(set(self.resource_types))
+
+    def scan_types(self, kinds: set[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         records: list[dict[str, Any]] = []
         resource_errors: list[dict[str, str]] = []
-        registry = get_registry_store()
         state: dict[str, Any] = {"resource_errors": resource_errors}
         for source in self.projections.values():
+            if source.resource_type not in kinds:
+                continue
             items = []
-            for resource_id, document in (source.documents() if hasattr(source, "documents") else registry.documents(source.collection)).items():
+            documents = (source.documents() if hasattr(source, "documents")
+                         else get_registry_store().documents(source.collection))
+            for resource_id, document in documents.items():
                 try:
                     items.append(source.validate(resource_id, document))
                 except Exception as exc:
-                    resource_errors.append({"resource_id": resource_id, "error": str(exc)[:1000]})
+                    resource_errors.append({"resource_type": source.resource_type, "resource_id": resource_id,
+                                            "error": str(exc)[:1000]})
             state[source.resource_type + "_count"] = len(items)
             for item in items:
                 try:
                     records.append(self.project_record(source.resource_type, item))
                 except Exception as exc:
-                    resource_errors.append({"resource_id": stripped_text(item.get("id")), "error": str(exc)[:1000]})
+                    resource_errors.append({"resource_type": source.resource_type,
+                                            "resource_id": stripped_text(item.get("id") or item.get("resource_id")),
+                                            "error": str(exc)[:1000]})
         return records, state
 
 
@@ -650,7 +707,7 @@ class SavedSearchAdapter(_PathsAdapter):
     name = "saved_search"
     resource_types = frozenset({"search"})
     def fingerprint(self) -> str:
-        return _CURRENT_PROJECTION_CODE_FINGERPRINT + ':' + semantic_search_store.fingerprint()
+        return LEGACY_CORE_FINGERPRINT + ':' + semantic_search_store.fingerprint()
 
     def scan(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         records = []
@@ -706,7 +763,7 @@ class WorkbenchAdapter(_PathsAdapter):
 
     def fingerprint(self) -> str:
         store = portal_database(schema="workbenches")
-        digest = hashlib.sha256(_CURRENT_PROJECTION_CODE_FINGERPRINT.encode("ascii"))
+        digest = hashlib.sha256(LEGACY_CORE_FINGERPRINT.encode("ascii"))
         with store.read_transaction() as connection:
             if connection.execute("SELECT to_regclass('apps')").fetchone()[0] is None:
                 return digest.hexdigest()

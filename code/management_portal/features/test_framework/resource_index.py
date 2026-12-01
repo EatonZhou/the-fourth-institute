@@ -1,7 +1,6 @@
 """Test-owned resource index adapter; loaded only by the Test feature hook (``resource.index_adapters``)."""
 from __future__ import annotations
 
-import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -12,12 +11,9 @@ from management_portal.resources.resource_index_records import _timestamp_iso, r
 from management_portal.features.test_framework.catalog import ROOT
 from management_portal.features.test_framework.catalog_source import catalog_paths
 
-# Snapshot the loaded projection; later disk edits take effect after reload.
-PROJECTION_CODE_FINGERPRINT = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-
-
 class TestCatalogAdapter(_PathsAdapter):
     name = "test"
+    projection_version = "1"
     resource_types = frozenset({"test"})
 
     def __init__(self) -> None:

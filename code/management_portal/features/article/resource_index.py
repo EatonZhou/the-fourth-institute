@@ -1,5 +1,4 @@
 """Article owns validation and projection of its registered resource records."""
-import hashlib
 from pathlib import Path
 
 from management_portal.features.article import registry as article_registry
@@ -7,11 +6,9 @@ from management_portal.resources.resource_index_records import resource_record
 from management_common.text_values import stripped_text
 from management_common.instance.locations import located_path
 
-# Snapshot the loaded projection; later disk edits take effect after reload.
-PROJECTION_CODE_FINGERPRINT = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-
 
 class ArticleRegistryProjection:
+    projection_version = "1"
     resource_type = "article"
     collection = article_registry.ARTICLE_COLLECTION
 

@@ -16,7 +16,7 @@ from unittest import mock
 
 from management_portal.features.paper import reviews as paper_reviews, store as paper_store
 from management_portal.workbench.integration import resource_index_backend as backend
-from management_portal.resources import resource_index_adapters, resource_index_knowledge, resource_index_records; from management_portal.society_service.shared import resource_index_refresh
+from management_portal.resources import resource_index_knowledge, resource_index_records; from management_portal.society_service.shared import resource_index_refresh
 from management_portal.resources import resource_source_changes
 
 PAPER_ONE = "paper_000000000001"
@@ -264,7 +264,7 @@ def test_tracked_adapter_rereads_only_the_changed_sources(tmp_path: Path, isolat
         assert adapter.scans == 3
 
         _settle()
-        with mock.patch.object(resource_index_adapters, "_CURRENT_PROJECTION_CODE_FINGERPRINT", "changed index code"):
+        with mock.patch.object(adapter, "projection_version", "2", create=True):
             layer.refresh_now("paper")
             assert adapter.scans == 4
             _settle()

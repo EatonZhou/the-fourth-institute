@@ -51,6 +51,7 @@ def install_mutation_provider(service):
 
 
 class ToolRegistryProjection:
+    projection_version = "1"
     resource_type = "tool"
     collection = tool_store.COLLECTION
 

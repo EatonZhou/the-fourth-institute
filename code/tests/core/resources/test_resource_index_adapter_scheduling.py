@@ -516,3 +516,29 @@ def test_paper_watch_discovery_shared_per_pass(monkeypatch, tmp_path):
     reviews.rmdir()
     assert reviews not in layer._watch_roots()
     assert walks == [root, root]
+
+
+def test_queued_type_refresh_scans_only_selected_registry(monkeypatch, isolated_portal_case):
+    from management_portal.workbench.integration.resource_index_registries import ResourceRegistryAdapter
+
+    with isolated_portal_case():
+        adapter = ResourceRegistryAdapter()
+        calls = []
+        scan_types = adapter.scan_types
+
+        def counted(kinds):
+            calls.append(set(kinds))
+            return scan_types(kinds)
+
+        monkeypatch.setattr(adapter, "scan_types", counted)
+        layer = resource_index_refresh.AdapterLayer(backend.IndexStore(), [adapter], reconcile_seconds=3600)
+        try:
+            assert layer.wait([adapter.name])
+            assert calls == [set(adapter.resource_types)]
+            calls.clear()
+            layer.request_refresh([adapter.name], force=True, resource_type="repo")
+            layer.request_refresh([adapter.name], force=True, resource_type="tool")
+            assert layer.wait([adapter.name])
+            assert set.union(*calls) == {"repo", "tool"}
+        finally:
+            layer.stop()

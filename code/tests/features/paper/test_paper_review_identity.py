@@ -57,7 +57,7 @@ def test_figure_usage_exposes_resident_message_identity_contracts(tmp_path, subt
         review = {'review_id': 'review_abcdef012345', 'paper_id': 'paper_0123456789ab', 'title': 'Review', 'summary': 'Summary', 'created_by': 'alice', 'created_at': 123, 'status': 'ai_generated'}
         with mock.patch.object(paper_reviews, '_all_reviews', return_value=[review]), mock.patch.object(paper_reviews, '_review_markdown_path', return_value=source), mock.patch.object(paper_store, 'PAPER_STORE', fixture_store), mock.patch.object(paper_store, '_paper_by_id', return_value={'id': 'paper_0123456789ab', 'title': 'Paper', 'project_ids': ['RoboLab']}):
             records, state = PaperReviewAdapter().scan()
-        assert state == {'review_count': 1, 'live_review_count': 1, 'markdown_review_count': 0, 'resource_errors': []}
+        assert state == {'review_db_revision': 0, 'review_count': 1, 'live_review_count': 1, 'markdown_review_count': 0, 'resource_errors': []}
         assert len(records) == 1
         assert records[0]['resource_id'] == 'review_abcdef012345'
         assert records[0]['resource_type'] == 'review'
@@ -73,7 +73,7 @@ def test_figure_usage_exposes_resident_message_identity_contracts(tmp_path, subt
         source.write_text('---\nschema: tfi.paper_review.v1\nreview_id: "review_abcdef012345"\npaper_id: "paper_0123456789ab"\ncreated_by: "alice"\ncreated_at: 123\nstatus: ai_generated\n---\n\n# Persisted Review\n\nPersisted summary.\n\n## Reviewer A\n', encoding='utf-8')
         with mock.patch.object(paper_store, 'PAPER_STORE', fixture_store), mock.patch.object(paper_reviews, '_all_reviews', return_value=[]), mock.patch.object(paper_store, '_paper_by_id', return_value={'id': 'paper_0123456789ab', 'title': 'Paper', 'project_ids': ['RoboLab']}):
             records, state = PaperReviewAdapter().scan()
-        assert state == {'review_count': 1, 'live_review_count': 0, 'markdown_review_count': 1, 'resource_errors': []}
+        assert state == {'review_db_revision': 0, 'review_count': 1, 'live_review_count': 0, 'markdown_review_count': 1, 'resource_errors': []}
         assert records[0]['resource_id'] == 'review_abcdef012345'
         assert records[0]['title'] == 'Persisted Review'
         assert records[0]['summary'] == 'Persisted summary.'

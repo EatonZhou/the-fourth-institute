@@ -253,13 +253,17 @@ class ResourceIndexRuntime:
         path: str = "",
     ) -> list[str]:
         clean_path = stripped_text(path)
-        incremental_paths = (
-            [clean_path]
-            if clean_path and not Path(clean_path).expanduser().is_dir()
-            else []
-        )
-        return self.adapter_layer.request_refresh(
-            targets,
-            force=True,
-            paths=incremental_paths,
-        )
+        names = list(targets)
+        if clean_path and Path(clean_path).expanduser().is_dir():
+            # Owners that can reconcile a subtree need the original path, including
+            # on directory moves. Other adapters keep their full refresh contract.
+            targeted = [name for name in names if getattr(
+                self.adapter_layer.adapters[name], "incremental_directories", False)]
+            full = [name for name in names if name not in targeted]
+            queued = []
+            if targeted:
+                queued.extend(self.adapter_layer.request_refresh(targeted, force=True, paths=[clean_path]))
+            if full:
+                queued.extend(self.adapter_layer.request_refresh(full, force=True))
+            return queued
+        return self.adapter_layer.request_refresh(names, force=True, paths=[clean_path] if clean_path else [])

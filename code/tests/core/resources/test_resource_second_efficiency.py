@@ -133,7 +133,7 @@ def test_no_change_check_never_copies_full_knowledge_records(monkeypatch):
         return original(value)
     monkeypatch.setattr(resource_index_store, '_json_value', copy)
     result = layer._refresh_changed_sources('skill', adapter, {**tracking, 'sources_since': 1}, 2, (),
-                                            started=0, force=False, claimed=False, scan_started_generation=0)
+                                            started=0, force=False, scan_started_generation=0)
     assert result == {'changed': False}
     assert len(copied) == 100  # source path scalar only, not full records or attributes
     assert all(isinstance(value, str) for value in copied)

@@ -91,25 +91,23 @@ def test_installed_index_feature_with_missing_internal_dependency_fails(broken, 
 
 @pytest.mark.parametrize("feature", ["article", "paper"])
 def test_feature_projection_code_invalidates_fingerprint(feature, monkeypatch):
-    """功能适配器代码变化也使持久化索引投影指纹失效。
+    """功能适配器投影版本变化使持久化索引投影指纹失效。
 
     :design: decision_8dc6b3d03ca7
     """
-    from management_portal.features.article import resource_index as article_resource_index; from management_portal.features.paper import resource_index as paper_resource_index
+    from management_portal.features.paper.resource_index import PaperManifestAdapter
+    from management_portal.resources.resource_index_adapters import _adapter_projection_code_fingerprint
     from management_portal.workbench.integration.resource_index_registries import ResourceRegistryAdapter
 
-    module, adapter = (
-        (article_resource_index, ResourceRegistryAdapter()) if feature == "article"
-        else (paper_resource_index, paper_resource_index.PaperManifestAdapter())
-    )
-    before = adapter.fingerprint()
-    monkeypatch.setattr(module, "PROJECTION_CODE_FINGERPRINT", "reloaded-code")
-    assert adapter.fingerprint() != before
+    adapter = ResourceRegistryAdapter() if feature == "article" else PaperManifestAdapter()
+    before = _adapter_projection_code_fingerprint(adapter)
+    monkeypatch.setattr(adapter, "projection_version", "version-next", raising=False)
+    assert _adapter_projection_code_fingerprint(adapter) != before
 
 
 @pytest.mark.parametrize("adapter_name", ["paper", "paper_review"])
 def test_paper_code_change_rebuilds_unchanged_sources(adapter_name, tmp_path, monkeypatch):
-    """仅已加载的Paper投影代码变化，普通刷新也重建未变源文件的摘要。
+    """单升 Paper 或 Review 的投影版本，只重建对应类型的实际摘要。
 
     :design: decision_8dc6b3d03ca7
     """
@@ -131,25 +129,140 @@ def test_paper_code_change_rebuilds_unchanged_sources(adapter_name, tmp_path, mo
     (reviews / (review_id + ".md")).write_text(
         f"---\nreview_id: {review_id}\npaper_id: {paper_id}\n---\n# Original\n\nBody\n")
     monkeypatch.setattr(paper_store, "PAPER_STORE", papers)
-    adapter = (paper_resource_index.PaperManifestAdapter() if adapter_name == "paper"
-               else paper_resource_index.PaperReviewAdapter())
+    adapters = [paper_resource_index.PaperManifestAdapter(), paper_resource_index.PaperReviewAdapter()]
     store = backend.IndexStore()
-    layer = resource_index_refresh.AdapterLayer(store, [adapter], start_worker=False)
+    layer = resource_index_refresh.AdapterLayer(store, adapters, start_worker=False)
     try:
-        layer.refresh_now(adapter_name)
-        assert [r["title"] for r in store.records_for_adapter(adapter_name)] == ["Original"]
-        before = store.adapter_source_state(adapter_name)["projection_code_fingerprint"]
-        # No source changes: simulate a reloaded adapter with a changed projection rule.
+        for adapter in adapters:
+            layer.refresh_now(adapter.name)
+            assert [r["title"] for r in store.records_for_adapter(adapter.name)] == ["Original"]
+        before = {adapter.name: store.adapter_source_state(adapter.name)["projection_code_fingerprint"]
+                  for adapter in adapters}
+        scans = []
         monkeypatch.setattr(resource_index_refresh, "_find_source_changes", lambda _: {
             "changed": [], "missing": [], "resolved": {},
         })
+        for adapter in adapters:
+            original_scan = adapter.scan
+
+            def scan(name=adapter.name, original=original_scan):
+                scans.append(name)
+                return original()
+
+            monkeypatch.setattr(adapter, "scan", scan)
+        changed = next(adapter for adapter in adapters if adapter.name == adapter_name)
         method = "_record_for_paper" if adapter_name == "paper" else "_record_for_review"
-        original = getattr(adapter, method)
-        monkeypatch.setattr(adapter, method, lambda *args: {**original(*args), "title": "Reprojected"})
-        monkeypatch.setattr(paper_resource_index, "PROJECTION_CODE_FINGERPRINT", "reloaded-code", raising=False)
-        layer.refresh_now(adapter_name)
-        assert [r["title"] for r in store.records_for_adapter(adapter_name)] == ["Reprojected"]
-        assert store.adapter_source_state(adapter_name)["projection_code_fingerprint"] != before
+        original = getattr(changed, method)
+        monkeypatch.setattr(changed, method, lambda *args: {**original(*args), "title": "Reprojected"})
+        monkeypatch.setattr(changed, "projection_version", "version-next", raising=False)
+        for adapter in adapters:
+            layer.refresh_now(adapter.name)
+            assert [r["title"] for r in store.records_for_adapter(adapter.name)] == [
+                "Reprojected" if adapter is changed else "Original",
+            ]
+            assert (store.adapter_source_state(adapter.name)["projection_code_fingerprint"]
+                    != before[adapter.name]) is (adapter is changed)
         assert layer.refresh_now(adapter_name)["changed"] is False
+        assert scans == [adapter_name]
+    finally:
+        layer.stop()
+
+
+@pytest.mark.parametrize("saved_kind", ["current", "legacy", "unknown", "offline-edit"])
+def test_index_restart_reuses_unchanged_output_and_bounds_reprojection(saved_kind, tmp_path, monkeypatch):
+    """从 PostgreSQL 重开索引后按类型处理旧指纹和停机修改。"""
+    from knowledge_board_lan import knowledge_source
+    from skill_board_lan import skill_backend
+    from management_portal.features.paper import resource_index as paper_index, store as paper_store
+    from management_portal.resources import resource_index_adapters, resource_index_knowledge
+    from management_portal.society_service.shared import resource_index_refresh as refresh
+    from management_portal.workbench.integration import resource_index_backend as backend
+
+    papers = paper_store.PaperStore(tmp_path / "papers")
+    manifests = []
+    for index in (1, 2):
+        package = papers.items_root / "2026" / f"example-{index}"
+        package.mkdir(parents=True)
+        manifest = package / "manifest.json"
+        manifests.append(manifest)
+        paper_id = f"paper_{index:012d}"
+        manifest.write_text(json.dumps({
+            "paper_id": paper_id, "paper_key": paper_id, "title": f"Paper {index}",
+            "source": {"created_at": 100, "updated_at": 200}, "files": {}, "relations": {},
+        }), encoding="utf-8")
+    monkeypatch.setattr(paper_store, "PAPER_STORE", papers)
+    monkeypatch.setattr(refresh, "SOURCE_CHANGE_MARGIN_SECONDS", 0.0)
+    types = (paper_index.PaperManifestAdapter, resource_index_knowledge.ProjectKnowledgeAdapter,
+             resource_index_knowledge.SkillPackageAdapter)
+    initial_adapters = [kind() for kind in types]
+    store = backend.IndexStore()
+    layer = refresh.AdapterLayer(store, initial_adapters, start_worker=False)
+    try:
+        for adapter in initial_adapters:
+            layer.refresh_now(adapter.name)
+        # First Knowledge discovery may materialize the installed project registry.
+        # Establish the previous deployment's checkpoint after those writes settle.
+        layer.refresh_now("project_knowledge")
+        for adapter in initial_adapters:
+            if saved_kind in ("legacy", "unknown"):
+                state = store.adapter_source_state(adapter.name)
+                legacy = resource_index_adapters.legacy_projection_fingerprint(adapter)
+                assert legacy
+                state["projection_code_fingerprint"] = (
+                    "unknown-old-projection" if saved_kind == "unknown" and adapter.name == "paper"
+                    else legacy
+                )
+                store.mark_checked(adapter.name, state)
+    finally:
+        layer.stop()
+
+    if saved_kind == "offline-edit":
+        changed = json.loads(manifests[0].read_text())
+        changed["title"] = "Offline revision"
+        manifests[0].write_text(json.dumps(changed))
+    for index, module in enumerate((knowledge_source, skill_backend)):
+        parser = tmp_path / f"parser-{index}.py"
+        parser.write_text("# code changed between deployments\n")
+        monkeypatch.setattr(module, "__file__", str(parser))
+
+    reopened = backend.IndexStore()
+    adapters = [kind() for kind in types]
+    calls = []
+    prior = {adapter.name: reopened.adapter_source_state(adapter.name) for adapter in adapters}
+    for adapter in adapters:
+        assert reopened.adapter_has_snapshot(adapter.name), (adapter.name, prior[adapter.name])
+        if adapter.name == "project_knowledge":
+            assert "sources_since" in prior[adapter.name], prior[adapter.name]
+            assert prior[adapter.name]["registry_fingerprint"] == adapter._registry_fingerprint()
+        original = adapter.scan
+
+        def scan(name=adapter.name, original=original):
+            calls.append(name)
+            return original()
+
+        monkeypatch.setattr(adapter, "scan", scan)
+    paper = adapters[0]
+    projected = []
+    read_manifest = paper._record_for_manifest
+
+    def record(path):
+        projected.append(path)
+        return read_manifest(path)
+
+    monkeypatch.setattr(paper, "_record_for_manifest", record)
+    layer = refresh.AdapterLayer(reopened, adapters, start_worker=False)
+    try:
+        for adapter in adapters:
+            result = layer.refresh_now(adapter.name)
+            state = reopened.adapter_source_state(adapter.name)
+            assert state["projection_code_fingerprint"] == resource_index_adapters._adapter_projection_code_fingerprint(adapter)
+            if adapter is paper and saved_kind == "offline-edit":
+                assert result["incremental"] and result["upserted"] == 1
+        assert calls == (["paper"] if saved_kind == "unknown" else []), {name: prior[name] for name in calls}
+        if saved_kind == "offline-edit":
+            assert projected == [manifests[0]]
+        assert sorted(row["title"] for row in reopened.records_for_adapter("paper")) == (
+            ["Offline revision", "Paper 2"] if saved_kind == "offline-edit" else ["Paper 1", "Paper 2"]
+        )
     finally:
         layer.stop()

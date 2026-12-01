@@ -40,13 +40,20 @@ from management_portal.resources.contracts import ResourceQuery
 
 
 def test_projection_fingerprint_changes_with_knowledge_parser(tmp_path, monkeypatch):
-    """知识解析器内容改变时投影指纹随之变化"""
+    """读取解析器新源码路径不影响同版本适配器的指纹。"""
+    from types import SimpleNamespace
+    from knowledge_board_lan import knowledge_source
+
+    adapter = SimpleNamespace(name="knowledge_probe")
+    fingerprint = resource_index_adapters._adapter_projection_code_fingerprint
+    previous = fingerprint(adapter)
     parser = tmp_path / "knowledge_parser.py"
-    parser.write_text("title = folder_name\n")
-    monkeypatch.setattr(resource_index_adapters.knowledge_source, "__file__", str(parser))
-    previous = resource_index_adapters._current_projection_code_fingerprint()
     parser.write_text("title = document_heading\n")
-    assert resource_index_adapters._current_projection_code_fingerprint() != previous
+    monkeypatch.setattr(knowledge_source, "__file__", str(parser))
+    assert fingerprint(SimpleNamespace(name=adapter.name, projection_version="1")) == previous
+    assert fingerprint(adapter) == previous
+    adapter.projection_version = "2"
+    assert fingerprint(adapter) != previous
 
 
 def test_index_times_are_utc_iso(tmp_path):

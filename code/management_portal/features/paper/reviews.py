@@ -38,7 +38,10 @@ REVIEW_LENSES = [
 ]
 
 
-def _all_reviews() -> list[dict]:
+def _all_reviews(review_id: str = "") -> list[dict]:
+    if review_id:
+        row = paper_state_store.get("reviews", review_id)
+        return [row] if row else []
     return paper_state_store.records("reviews")
 
 
@@ -46,14 +49,12 @@ def _all_review_jobs() -> list[dict]:
     return paper_state_store.records("review_jobs")
 
 
-def _announce_review_changes() -> None:
-    """Ask the review index for a rescan after the review list changed.
-
-    The index joins the stored reviews with each package's
-    reviews/review_*.md; the review table has no file a watcher could see.
-    """
+def _announce_review_changes(path: Path, review_id: str = "") -> None:
+    """Notify after commit so the worker reads the matching database row."""
     try:
-        get_resource_service().notify_source_changed(resource_type="review", kind="updated")
+        get_resource_service().notify_source_changed(
+            path=str(path), resource_type="review", resource_id=review_id, kind="updated",
+        )
     except Exception:
         logging.getLogger(__name__).warning("Paper review index notification failed", exc_info=True)
 
@@ -172,13 +173,15 @@ def _run_review_job(job_id: str) -> dict:
                 title=str(job.get("title") or ""), review_id=str(job.get("review_id") or ""),
             )
             paper_job_ownership.checkpoint("validated_review", review)
-        _review_markdown_path(review)
+        review_path = _review_markdown_path(review)
         with LOCK, paper_job_ownership.fenced_write(job_id):
             with paper_state_store.locked("reviews"):
                 if paper_state_store.get("reviews", str(review.get("review_id") or "")) is None:
                     paper_state_store.append("reviews", review)
             _write_review_markdown(review)
-            paper_state_store.database().database.after_commit(_announce_review_changes)
+            paper_state_store.database().database.after_commit(
+                lambda: _announce_review_changes(review_path, review["review_id"])
+            )
             incomplete = review.get("status") == "ai_incomplete"
             _set_review_job(job_id, {
                 "status": "error" if incomplete else "done",
@@ -493,8 +496,9 @@ def delete_review(payload: dict, actor: str) -> dict:
             raise KeyError("review not found")
         from ...workbench.resource_lifecycle import release_resource
         release_resource(review_id, actor=actor)
-        _delete_bundle_record("reviews", review_id, _review_markdown_path(target))
-    _announce_review_changes()
+        path = _review_markdown_path(target)
+        _delete_bundle_record("reviews", review_id, path)
+    _announce_review_changes(path, review_id)
     return {
         "deleted": True,
         "review_id": review_id,

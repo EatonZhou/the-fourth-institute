@@ -5671,6 +5671,7 @@ modules:
   - tests/core/resources/test_project_changes_read_path.py
   - tests/core/resources/test_project_workspace_reads.py
   - tests/core/resources/test_resource_index_backend.py
+  - tests/core/resources/test_registry_type_invalidation.py
   - tests/core/resources/test_resource_index_efficiency.py
   - tests/core/resources/test_resource_index_metadata_writes.py
   - tests/core/resources/test_resource_index_suggest.py
@@ -6780,6 +6781,7 @@ modules:
   - tests/features/paper/test_resource_directory_recovery.py
   - tests/features/paper/test_resource_index_shutdown.py
   - tests/features/paper/test_resource_source_changes.py
+  - tests/features/paper/test_paper_index_invalidation.py
   - tests/features/paper/test_resource_storage_quality_round2.py
   - tests/features/paper/test_search_identity_backend.py
   - tests/features/paper/test_shared_search_adapter.py

@@ -666,12 +666,16 @@ class IndexStore:
         source_state: dict[str, Any],
         *,
         persist: bool = True,
+        resource_types: set[str] | None = None,
         scan_started_generation: int | None = None,
     ) -> dict[str, Any]:
         # Stored records are replaced, never changed in place: resolving the
         # adapter's source paths works on a snapshot outside the lock.
         with self._lock:
             previous_ids = set(self._adapter_ids.get(adapter) or set())
+            if resource_types is not None:
+                previous_ids = {rid for rid in previous_ids
+                                if self._records[rid]["resource_type"] in resource_types}
             current_records = list(self._records.items())
         records_by_other_adapters = {
             resource_id: record
@@ -717,6 +721,8 @@ class IndexStore:
             try:
                 record = _validate_record(raw, adapter)
                 resource_id = record["resource_id"]
+                if resource_types is not None and record["resource_type"] not in resource_types:
+                    raise ValueError(f"record outside refreshed resource types: {resource_id}")
                 if resource_id in incoming_by_id or resource_id in rejected_ids:
                     incoming_by_id.pop(resource_id, None)
                     rejected_ids.add(resource_id)

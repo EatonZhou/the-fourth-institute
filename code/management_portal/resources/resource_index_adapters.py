@@ -5,14 +5,10 @@ from __future__ import annotations
 from management_common.canonical_json import canonical_json
 import hashlib
 import os
-import sys
 import time
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Iterable, Protocol
-
-import knowledge_board_lan.knowledge_source as knowledge_source
-import skill_board_lan.skill_backend as skill_backend
 
 from management_common.scan_cancellation import check_scan_cancelled, walk_paths
 from management_common.text_values import stripped_text
@@ -106,46 +102,43 @@ def _path_fingerprint(paths: Iterable[Path], *, recursive: bool = False) -> str:
     return digest.hexdigest()
 
 
-# The index code that projects and stores the records.  It was one module,
-# whose own source this fingerprint read; a change to any of it still
-# invalidates every adapter's projection.
-_INDEX_CODE_MODULES = (
-    'management_portal/workbench/integration/resource_index_backend.py',
-    'management_portal/resources/resource_index_records.py',
-    'management_portal/society_service/shared/resource_index_store.py',
-    'management_portal/resources/resource_index_adapters.py',
-    'management_portal/society_service/shared/resource_index_refresh.py',
-    'management_portal/resources/resource_index_knowledge.py',
-    'management_portal/workbench/integration/resource_index_registries.py',
-)
+# Published v1 snapshots (1b14ceef1). These constants are compatibility
+# identifiers, never hashes of code in the running checkout.
+LEGACY_CORE_FINGERPRINT = "1393a02542633b8f0838ef18a2b07e5479d171206ea34261c94d0380439998e7"
+_LEGACY_PAPER = "9a055c245daa2053ac4e616554787f7ddc421fb890b41093b6cf3888b57e5804"
+_LEGACY_FEATURES = {
+    "paper": _LEGACY_PAPER,
+    "paper_review": _LEGACY_PAPER,
+    "article": "c9241bcf3de61700882dd802ad36b26f9f61a2daad9b0d792c3ba27678acba34",
+    "test": "03c0bbf6e64dd0e7adf8b090cf16dd82a4c04f62ecea9e120402b62c2df6893d",
+}
+_LEGACY_CORE_OWNERS = frozenset({
+    "project", "project_knowledge", "skill", "knowledge_tags", "collaboration",
+    "resource_registry", "device", "workbench", "saved_search", "mailbox_todo",
+    "repo", "tool", "report", "deliverable",
+})
 
 
-def _current_projection_code_fingerprint() -> str:
-    digest = hashlib.sha256()
-    # Parsers determine persisted titles and summaries just as the adapters
-    # do. Their changes must invalidate unchanged files' old projections.
-    for source in (
-        *(Path(__file__).resolve().parents[2] / name for name in _INDEX_CODE_MODULES),
-        knowledge_source.__file__,
-        skill_backend.__file__,
-    ):
-        digest.update(Path(source).read_bytes())
-        digest.update(b"\0")
-    return digest.hexdigest()
-
-
-_CURRENT_PROJECTION_CODE_FINGERPRINT = _current_projection_code_fingerprint()
+def legacy_projection_fingerprint(adapter: object) -> str:
+    name = getattr(adapter, "name", None) or getattr(adapter, "resource_type", "")
+    if name in _LEGACY_CORE_OWNERS:
+        return LEGACY_CORE_FINGERPRINT
+    return _LEGACY_FEATURES.get(name, "")
 
 
 def _adapter_projection_code_fingerprint(adapter: object) -> str:
-    """Fingerprint the code loaded by this process, not future edits on disk."""
-    module = sys.modules[type(adapter).__module__]
-    feature = getattr(module, "PROJECTION_CODE_FINGERPRINT", "")
-    if not feature:
-        return _CURRENT_PROJECTION_CODE_FINGERPRINT
-    return hashlib.sha256(
-        (_CURRENT_PROJECTION_CODE_FINGERPRINT + "\0" + feature).encode()
-    ).hexdigest()
+    """Persist the owner's output contract and the types using that contract."""
+    name = getattr(adapter, "name", None) or getattr(adapter, "resource_type", "")
+    kinds = sorted(getattr(adapter, "resource_types", ()))
+    version = str(getattr(adapter, "projection_version", "1"))
+    return canonical_json([name, kinds, version], ensure_ascii=True, compact=True)
+
+
+def projection_is_current(adapter: object, saved: str) -> bool:
+    if saved == _adapter_projection_code_fingerprint(adapter):
+        return True
+    return bool(saved and str(getattr(adapter, "projection_version", "1")) == "1"
+                and saved == legacy_projection_fingerprint(adapter))
 
 
 def _tree_paths(
@@ -237,7 +230,8 @@ class _PathsAdapter:
     ) -> str:
         source_fingerprint = _path_fingerprint(paths, recursive=recursive)
         digest = hashlib.sha256()
-        digest.update(_adapter_projection_code_fingerprint(self).encode("ascii"))
+        # Preserve the published encoding of the source stamp during migration.
+        digest.update(legacy_projection_fingerprint(self).encode("ascii"))
         digest.update(b"\0")
         digest.update(source_fingerprint.encode("ascii"))
         if self.registry_collections:

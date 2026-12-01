@@ -15,7 +15,7 @@ import pytest
 
 
 def test_overflow_record_reaches_full_index_and_archive_recovery(monkeypatch, tmp_path):
-    """文件监听溢出触发全索引刷新与归档快照恢复"""
+    """文件监听溢出恢复被观察的索引和归档快照"""
     from management_portal.resources import knowledge_archive_projection as archive
     from management_portal.notifications import file_watch
     from management_portal.workbench.integration.resource_index_backend import IndexStore
@@ -23,9 +23,11 @@ def test_overflow_record_reaches_full_index_and_archive_recovery(monkeypatch, tm
 
     layer = AdapterLayer(
         IndexStore(),
-        [SimpleNamespace(name="knowledge"), SimpleNamespace(name="projects")],
+        [SimpleNamespace(name="knowledge", watch_directories=lambda: [tmp_path]),
+         SimpleNamespace(name="projects", watch_directories=lambda: [])],
         start_worker=False,
     )
+    assert layer._watch_roots() == [tmp_path]
     layer.request_refresh(["knowledge"], paths=["changed.md"])
     publisher = mock.Mock()
     monkeypatch.setattr(archive, "publish_local_projection_change", publisher)
@@ -56,9 +58,9 @@ def test_overflow_record_reaches_full_index_and_archive_recovery(monkeypatch, tm
         os.write(write_fd, watcher._EVENT.pack(-1, watcher._IN_Q_OVERFLOW, 0, 0))
         watcher._run()
         assert watcher.status()["last_error"] == ""
-        assert set(layer._pending) == {"knowledge", "projects"}
+        assert set(layer._pending) == {"knowledge"}
         assert all(refresh.force and refresh.full for refresh in layer._pending.values())
-        assert layer._queue.qsize() == 2
+        assert layer._queue.qsize() == 1
         publisher.assert_called_once_with(
             "knowledge-archive", "snapshot", fields=["filesystem-overflow"],
         )

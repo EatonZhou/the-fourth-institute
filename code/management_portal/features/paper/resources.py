@@ -166,7 +166,8 @@ def delete_paper(payload: dict, actor: str) -> dict:
             for kind in kinds:
                 paper_state_store.delete_paper(kind, paper_id)
     # The package's review files are owned by the pending cleanup.
-    _announce_review_changes()
+    if paper.get("_store_root"):
+        _announce_review_changes(Path(paper["_store_root"]) / "reviews")
     return {
         "deleted": True,
         "paper_id": paper_id,

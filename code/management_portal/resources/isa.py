@@ -298,7 +298,9 @@ def set_resource_type_enabled(inv: Invocation) -> dict[str, Any]:
                                                expected_version=expected, actor=inv.caller)
     if result['enabled']:
         index = service._index()
-        index.adapter_layer.request_refresh(index._target_adapters((kind,)), force=True)
+        targets = index._target_adapters((kind,))
+        if targets:
+            index.adapter_layer.request_refresh(targets, force=True, resource_type=kind)
     return result
 
 

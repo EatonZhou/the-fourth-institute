@@ -2,21 +2,45 @@
 from __future__ import annotations
 
 import fnmatch
-import hashlib
 from pathlib import Path
 from typing import Any, Iterable
 
 import yaml
 
 from management_common.scan_cancellation import check_scan_cancelled, walk_paths
-from management_common.text_values import stripped_text, unique_texts
-from management_portal.features.paper import reviews as paper_reviews, store as paper_store
+from management_common.text_values import stripped_text
+from management_portal.features.paper import reviews as paper_reviews, state_store, store as paper_store
 from management_portal.resources.resource_index_adapters import _PathsAdapter, _known_path, _resolved_path, _resolved_root, _watch_tree
 from management_portal.resources.resource_index_records import ChangeSet, RESOURCE_IDENTITY, _path_modified_at, resource_record
 from management_portal.resources.schema import resource_relation
 
-# Snapshot the loaded projection; later disk edits take effect after reload.
-PROJECTION_CODE_FINGERPRINT = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+_MANIFEST_FILES = ("manifest.json", "paper.pdf", "analysis.md", "summary.md")
+
+
+def _parts(path: Path) -> tuple[str, ...] | None:
+    root = _resolved_root(paper_store.PAPER_STORE.items_root)
+    return path.relative_to(root).parts if path.is_relative_to(root) else None
+
+
+def _previous_sources(previous):
+    project = getattr(previous, "projected_records", None)
+    records = project((("source", "path"), ("resource_id",))) if project else previous
+    return {_known_path(record["source"]["path"]): record for record in records}
+
+
+def _subtree_sources(path, previous, pattern):
+    sources = {source for source in previous if source.is_relative_to(path)}
+    if path.is_dir():
+        for candidate in path.glob(pattern):
+            check_scan_cancelled()
+            if candidate.is_file():
+                sources.add(candidate)
+    return sources
+
+
+def _has_conflicts(state):
+    return any("duplicate" in str(item.get("error", "")).lower()
+               for item in state.get("resource_errors", ()))
 
 
 _PAPER_ATTRIBUTE_FIELDS = {
@@ -69,6 +93,14 @@ def _paper_watch_directories() -> list[Path]:
 
 class PaperManifestAdapter(_PathsAdapter):
     name = "paper"
+    projection_version = "1"
+    incremental_directories = True
+
+    def owns_path(self, path):
+        parts = _parts(_resolved_path(path))
+        return parts is not None and (len(parts) <= 2 or (
+            len(parts) == 3 and parts[-1] in _MANIFEST_FILES))
+
     resource_types = frozenset({"paper"})
     protect_existing_sources = True
 
@@ -87,7 +119,7 @@ class PaperManifestAdapter(_PathsAdapter):
             "trees": [{
                 "root": str(_resolved_root(self.roots[0])),
                 "max_depth": 2,
-                "files": ["manifest.json", "paper.pdf", "analysis.md", "summary.md"],
+                "files": list(_MANIFEST_FILES),
             }],
             "files": [],
         }
@@ -177,35 +209,23 @@ class PaperManifestAdapter(_PathsAdapter):
         paths: Iterable[str],
         previous: Iterable[dict[str, Any]],
         _source_state: dict[str, Any],
-    ) -> ChangeSet:
+    ) -> ChangeSet | None:
+        if _has_conflicts(_source_state):
+            return None
         changed_paths = tuple(paths)
-        items_root = _resolved_root(self.roots[0])
-        previous_by_manifest = {
-            _known_path(stripped_text((record.get("source") or {}).get("path"))): record
-            for record in previous
-        }
-        manifests_by_package = {
-            manifest_path.parent: manifest_path for manifest_path in previous_by_manifest
-        }
+        previous_by_manifest = _previous_sources(previous)
+        owners = {record["resource_id"]: path for path, record in previous_by_manifest.items()}
         manifests: set[Path] = set()
         for raw_path in changed_paths:
             path = _known_path(raw_path)
-            try:
-                path.relative_to(items_root)
-            except ValueError:
+            parts = _parts(path)
+            if parts is None:
                 continue
-            for candidate in (path, *path.parents):
-                if candidate in manifests_by_package:
-                    manifests.add(manifests_by_package[candidate])
-            cursor = path if path.is_dir() else path.parent
-            if path.name == "manifest.json":
-                manifests.add(path)
-            while cursor != items_root and items_root in cursor.parents:
-                candidate = cursor / "manifest.json"
-                if candidate.is_file():
-                    manifests.add(candidate.resolve(strict=False))
-                    break
-                cursor = cursor.parent
+            if len(parts) <= 2:
+                pattern = "*/" * (2 - len(parts)) + "manifest.json"
+                manifests.update(_subtree_sources(path, previous_by_manifest, pattern))
+            elif len(parts) == 3 and parts[-1] in _MANIFEST_FILES:
+                manifests.add(path.with_name("manifest.json"))
 
         upserts: list[dict[str, Any]] = []
         deletes: list[str] = []
@@ -219,6 +239,15 @@ class PaperManifestAdapter(_PathsAdapter):
             try:
                 record = self._record_for_manifest(_paper_store_path(manifest_path))
                 if record is not None:
+                    identity = record["resource_id"]
+                    owner = owners.get(identity)
+                    if owner and owner != manifest_path:
+                        if owner.is_file():
+                            return None
+                        deletes.append(identity)
+                    owners[identity] = manifest_path
+                    if previous_record and previous_record["resource_id"] != identity:
+                        deletes.append(previous_record["resource_id"])
                     upserts.append(record)
                 elif previous_record:
                     deletes.append(stripped_text(previous_record.get('resource_id')))
@@ -235,7 +264,7 @@ class PaperManifestAdapter(_PathsAdapter):
         return ChangeSet(
             adapter=self.name,
             upserts=tuple(upserts),
-            deletes=tuple(deletes),
+            deletes=tuple(sorted(set(deletes) - {row["resource_id"] for row in upserts})),
             source_state={
                 "last_incremental_path_count": len(changed_paths),
                 "resource_errors": resource_errors,
@@ -245,6 +274,24 @@ class PaperManifestAdapter(_PathsAdapter):
 
 class PaperReviewAdapter(_PathsAdapter):
     name = "paper_review"
+    projection_version = "1"
+    incremental_directories = True
+
+    def reconcile_source_changes(self, previous_state, previous_records=()):
+        cursor = previous_state.get("review_db_revision")
+        revision, ids = state_store.review_projection_changes(cursor, include_existing=cursor is None)
+        if cursor is None:
+            # Legacy snapshots predate the review change journal. Reconcile
+            # old IDs too: a DB override could have disappeared while offline.
+            project = getattr(previous_records, "projected_records", None)
+            rows = project((("resource_id",),)) if project else previous_records
+            ids = sorted(set(ids).union(row["resource_id"] for row in rows))
+        changed = set(ids)
+        paths = [f"paper-review-db:{identity}" for identity in ids]
+        paths.extend(error["path"] for error in previous_state.get("resource_errors", ())
+                     if error.get("resource_id") in changed and error.get("path"))
+        return paths, {"review_db_revision": revision}
+
     resource_types = frozenset({"review"})
     protect_existing_sources = True
 
@@ -262,24 +309,27 @@ class PaperReviewAdapter(_PathsAdapter):
     def source_scope(self) -> dict[str, Any]:
         """Every package's reviews/review_*.md.
 
-        The stored review list is a database table; its writers ask for a
-        rescan (paper_reviews._announce_review_changes).
+        Manifest edits affect the paper title and projects embedded in reviews.
+        Database changes are reconciled independently by review ID.
         """
         return {
             "trees": [{
                 "root": str(_resolved_root(paper_store.PAPER_STORE.items_root)),
                 "max_depth": 3,
                 "only": {"3": ["reviews"]},
-                "files": ["review_*.md"],
+                "files": ["review_*.md", "manifest.json"],
             }],
         }
 
     watch_directories = staticmethod(_paper_watch_directories)
 
     def owns_path(self, path: Path) -> bool:
-        resolved = _resolved_path(path)
-        items_root = _resolved_root(paper_store.PAPER_STORE.items_root)
-        return resolved == items_root or items_root in resolved.parents
+        parts = _parts(_resolved_path(path))
+        return parts is not None and (
+            len(parts) <= 2 or
+            (len(parts) == 3 and parts[-1] in {"reviews", "manifest.json"}) or
+            (len(parts) == 4 and parts[-2] == "reviews" and fnmatch.fnmatchcase(parts[-1], "review_*.md"))
+        )
 
     @staticmethod
     def _markdown_review(path: Path) -> dict[str, Any]:
@@ -378,32 +428,66 @@ class PaperReviewAdapter(_PathsAdapter):
         A review ID that another file or the stored review list places
         elsewhere needs the whole scan.
         """
-        items_root = _resolved_root(paper_store.PAPER_STORE.items_root)
-        previous_records = list(previous)
-        previous_by_path = {
-            _known_path(source_path): record
-            for record in previous_records
-            if (source_path := stripped_text((record.get("source") or {}).get("path")))
-        }
-        previous_by_id = {stripped_text(record.get("resource_id")): record for record in previous_records}
+        if _has_conflicts(_source_state):
+            return None
+        previous_by_path = _previous_sources(previous)
+        if hasattr(previous, "__len__") and len(previous_by_path) != len(previous):
+            # A DB row and a Markdown identity can refer to the same file.
+            return None
+        previous_by_id = {record["resource_id"]: record for record in previous_by_path.values()}
         markdown_paths: set[Path] = set()
+        database_rows = {}
         for raw_path in paths:
+            if raw_path.startswith("paper-review-db:"):
+                identity = raw_path.split(":", 1)[1]
+                if any(error.get("resource_id") == identity and not error.get("path")
+                       for error in _source_state.get("resource_errors", ())):
+                    return None
+                old = previous_by_id.get(identity)
+                if old:
+                    markdown_paths.add(_known_path(old["source"]["path"]))
+                live = state_store.get("reviews", identity)
+                if live:
+                    try:
+                        current = _known_path(paper_reviews._review_markdown_path(live))
+                        markdown_paths.add(current)
+                        database_rows[current] = live
+                    except ValueError:
+                        return None
+                continue
             path = _known_path(raw_path)
-            if (
-                path.parent.name == "reviews"
-                and fnmatch.fnmatchcase(path.name, "review_*.md")
-                and items_root in path.parents
-            ):
+            parts = _parts(path)
+            if parts is None:
+                continue
+            if len(parts) == 3 and path.name == "manifest.json":
+                path = path.parent
+                parts = parts[:-1]
+            if len(parts) <= 2:
+                pattern = "*/" * (2 - len(parts)) + "reviews/review_*.md"
+                markdown_paths.update(_subtree_sources(path, previous_by_path, pattern))
+            elif len(parts) == 3 and path.name == "reviews":
+                markdown_paths.update(_subtree_sources(path, previous_by_path, "review_*.md"))
+            elif self.owns_path(path):
                 markdown_paths.add(path)
         upserts: list[dict[str, Any]] = []
         deletes: list[str] = []
         resource_errors: list[dict[str, str]] = []
         with paper_store.LOCK:
-            live_reviews: dict[str, dict[str, Any]] | None = None
+            seen = set()
             for path in sorted(markdown_paths, key=str):
                 previous_record = previous_by_path.get(path)
                 previous_id = stripped_text((previous_record or {}).get("resource_id"))
                 if not path.is_file():
+                    live = database_rows.get(path) or next(iter(paper_reviews._all_reviews(previous_id or path.stem)), None)
+                    if live:
+                        try:
+                            live_path = paper_reviews._review_markdown_path(live)
+                        except ValueError:
+                            live_path = None
+                        if live_path is not None and _known_path(live_path) == path:
+                            resource_errors.append({"resource_id": live["review_id"], "path": str(path),
+                                                    "error": f"Paper review source is missing: {path}"})
+                            continue
                     if previous_id:
                         deletes.append(previous_id)
                     continue
@@ -413,18 +497,31 @@ class PaperReviewAdapter(_PathsAdapter):
                     resource_errors.append(
                         {"resource_id": previous_id, "path": str(path), "error": str(exc)[:1000]}
                     )
-                    continue
+                    # The DB row can independently describe an existing file.
+                    live = database_rows.get(path) or next(iter(paper_reviews._all_reviews(path.stem)), None)
+                    if not live:
+                        continue
+                    try:
+                        if _known_path(paper_reviews._review_markdown_path(live)) != path:
+                            continue
+                    except ValueError:
+                        continue
+                    review = live
                 review_id = stripped_text(review.get("review_id"))
+                if path.stem != review_id and state_store.get("reviews", path.stem):
+                    return None
                 owner = previous_by_id.get(review_id)
                 if owner is not None and owner is not previous_record:
+                    old_path = _known_path(owner["source"]["path"])
+                    if old_path.is_file():
+                        return None
+                if review_id in seen:
                     return None
-                if live_reviews is None:
-                    live_reviews = {
-                        stripped_text(item.get("review_id")): dict(item)
-                        for item in paper_reviews._all_reviews()
-                        if isinstance(item, dict)
-                    }
-                live = live_reviews.get(review_id)
+                seen.add(review_id)
+                live = database_rows.get(path)
+                if live is not None and live["review_id"] != review_id:
+                    return None
+                live = live or next(iter(paper_reviews._all_reviews(review_id)), None)
                 record_path = _paper_store_path(path)
                 if live is not None:
                     try:
@@ -451,7 +548,7 @@ class PaperReviewAdapter(_PathsAdapter):
         return ChangeSet(
             adapter=self.name,
             upserts=tuple(upserts),
-            deletes=tuple(unique_texts(deletes)),
+            deletes=tuple(sorted(set(deletes) - {row["resource_id"] for row in upserts})),
             source_state={
                 "last_incremental_path_count": len(markdown_paths),
                 "resource_errors": resource_errors,
@@ -459,6 +556,7 @@ class PaperReviewAdapter(_PathsAdapter):
         )
 
     def scan(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        revision, _ = state_store.review_projection_changes(None)
         with paper_store.LOCK:
             live_reviews = [
                 dict(item)
@@ -537,6 +635,7 @@ class PaperReviewAdapter(_PathsAdapter):
                         }
                     )
         return records, {
+            "review_db_revision": revision,
             "review_count": len(records),
             "live_review_count": len(live_reviews),
             "markdown_review_count": len(markdown_paths),

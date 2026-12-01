@@ -23,7 +23,10 @@ from management_common.text_values import stripped_text, unique_texts
 from management_portal.resources.registry_store import parse_registry_change_key
 from management_portal.notifications.file_watch import RecursiveFileChangeWatcher
 
-from management_portal.resources.resource_index_adapters import _routing_paths, _known_paths, ResourceAdapter, _adapter_projection_code_fingerprint, _watch_directories
+from management_portal.resources.resource_index_adapters import (
+    ResourceAdapter, _adapter_projection_code_fingerprint, _known_paths,
+    _routing_paths, _watch_directories, legacy_projection_fingerprint, projection_is_current,
+)
 from management_portal.resources.resource_index_records import _now_iso, ChangeSet
 from management_portal.society_service.shared.resource_index_store import IndexStore
 
@@ -97,6 +100,7 @@ class _PendingRefresh:
     # a changed path that joined a pending check.
     rescan: bool = False
     full: bool = False
+    rescan_types: set[str] = field(default_factory=set)
     paths: set[str] = field(default_factory=set)
     queued_at: float = 0.0
     completion: _RefreshCompletion = field(default_factory=_RefreshCompletion)
@@ -131,6 +135,7 @@ class AdapterLayer:
         self._publish_lock = threading.RLock()
         self._deferred: set[str] = set()
         self._next_reconcile = time.monotonic() + self._reconcile_seconds
+        self._watched_adapters: set[str] = set()
         self._file_detector: RecursiveFileChangeWatcher | None = None
         # Real paths of each adapter's sources from its last change check;
         # a changed-file update reuses them instead of resolving every record.
@@ -157,8 +162,9 @@ class AdapterLayer:
             self.notify_change(path=path)
 
     def _handle_file_overflow(self) -> None:
-        if not self._stop_event.is_set():
-            self.request_refresh(force=True)
+        with self._condition:
+            if self._watched_adapters and not self._stop_event.is_set():
+                self.request_refresh(sorted(self._watched_adapters), force=True)
 
     def _completed_refresh(
         self,
@@ -182,10 +188,16 @@ class AdapterLayer:
 
     def _watch_roots(self) -> list[Path]:
         # Paper manifests and reviews share one account-independent tree.
-        discoveries = dict.fromkeys(getattr(adapter, "watch_directories", None)
-                                    for adapter in self.adapters.values())
-        return _watch_directories(path for discover in discoveries if callable(discover)
-                                  for path in discover())
+        roots = {}
+        for name, adapter in self.adapters.items():
+            discover = getattr(adapter, "watch_directories", None)
+            if callable(discover):
+                if discover not in roots:
+                    roots[discover] = tuple(discover())
+                if roots[discover]:
+                    with self._condition:
+                        self._watched_adapters.add(name)
+        return _watch_directories(path for paths in roots.values() for path in paths)
 
     def _sync_file_watches(self, adapter: ResourceAdapter) -> None:
         discover = getattr(adapter, "watch_directories", None)
@@ -193,7 +205,11 @@ class AdapterLayer:
             return
         started = time.monotonic()
         try:
-            self._file_detector.add_directories(discover())
+            directories = tuple(discover())
+            if directories:
+                with self._condition:
+                    self._watched_adapters.add(adapter.name)
+                self._file_detector.add_directories(directories)
         finally:
             self._phase_times.discovery = time.monotonic() - started
 
@@ -234,23 +250,28 @@ class AdapterLayer:
         *,
         force: bool = False,
         paths: Iterable[str] = (),
+        resource_type: str = "",
     ) -> list[str]:
         names = list(adapters) or list(self.adapters)
         unknown = sorted(set(names) - set(self.adapters))
         if unknown:
             raise ValueError(f"unknown resource index adapter: {', '.join(unknown)}")
         clean_paths = {stripped_text(path) for path in paths if stripped_text(path)}
-        rescan = bool(force) and not clean_paths
         queued: list[str] = []
         with self._condition:
             if self._stop_event.is_set():
                 return []
             for name in names:
+                scoped = set()
+                if resource_type and callable(getattr(self.adapters[name], "type_fingerprints", None)):
+                    scoped.add(resource_type)
+                rescan = bool(force) and not clean_paths and not scoped
                 previous = self._pending.get(name)
                 if previous is None:
                     self._pending[name] = _PendingRefresh(
                         force=bool(force),
                         rescan=rescan,
+                        rescan_types=scoped,
                         full=not clean_paths,
                         paths=set(clean_paths),
                         queued_at=time.monotonic(),
@@ -263,6 +284,7 @@ class AdapterLayer:
                     previous.rescan = previous.rescan or rescan
                     previous.full = previous.full or not clean_paths
                     previous.paths.update(clean_paths)
+                    previous.rescan_types.update(scoped)
             self._condition.notify_all()
         return queued
 
@@ -460,6 +482,7 @@ class AdapterLayer:
         paths: Iterable[str] = (),
         rescan: bool | None = None,
         joined_paths: Iterable[str] = (),
+        rescan_types: Iterable[str] = (),
         _claimed: bool = False,
     ) -> dict[str, Any]:
         """Refresh one adapter.
@@ -481,11 +504,16 @@ class AdapterLayer:
         try:
             check_scan_cancelled()
             scan_started_generation = self.store.generation()
-            rescan = force if rescan is None else bool(rescan)
             joined = tuple(sorted({stripped_text(path) for path in joined_paths if stripped_text(path)}))
             clean_paths = tuple(sorted({stripped_text(path) for path in paths if stripped_text(path)}))
+            rescan = (force and not clean_paths) if rescan is None else bool(rescan)
             incremental_scan = getattr(adapter, "scan_changes", None)
-            if clean_paths and callable(incremental_scan):
+            previous_state = self.store.adapter_source_state(adapter_name)
+            saved_version = previous_state.get("projection_code_fingerprint", "")
+            if (clean_paths and saved_version and not projection_is_current(adapter, saved_version)
+                    and not callable(getattr(adapter, "type_fingerprints", None))):
+                rescan = True
+            if clean_paths and not rescan and callable(incremental_scan):
                 applied = self._refresh_paths(
                     adapter_name,
                     incremental_scan,
@@ -500,10 +528,16 @@ class AdapterLayer:
                 incremental_failed = True
             else:
                 incremental_failed = False
-            previous_state = self.store.adapter_source_state(adapter_name)
             source_scope = getattr(adapter, "source_scope", None)
             tracks_changes = callable(source_scope) and callable(incremental_scan)
             check_started = time.time()
+            if callable(getattr(adapter, "type_fingerprints", None)):
+                return self._refresh_types(
+                    adapter, previous_state, started=started, force=force,
+                    rescan=rescan or incremental_failed, joined_paths=joined,
+                    rescan_types=rescan_types,
+                    scan_started_generation=scan_started_generation,
+                )
             if tracks_changes:
                 if (
                     not rescan
@@ -529,6 +563,7 @@ class AdapterLayer:
                 if (
                     not force
                     and self.store.adapter_has_snapshot(adapter_name)
+                    and projection_is_current(adapter, previous_state.get("projection_code_fingerprint", ""))
                     and stripped_text(previous_state.get("fingerprint")) == fingerprint
                 ):
                     with self._publishing():
@@ -564,6 +599,54 @@ class AdapterLayer:
         finally:
             if not _claimed:
                 self._release_direct_refresh(adapter_name, direct_completion, succeeded)
+
+    def _refresh_types(
+        self, adapter, previous, *, started, force, rescan, joined_paths, rescan_types,
+        scan_started_generation,
+    ):
+        """Reconcile independent projections sharing one registry adapter."""
+        current = adapter.type_fingerprints()
+        saved = previous.get("type_fingerprints")
+        has_snapshot = self.store.adapter_has_snapshot(adapter.name)
+        if not rescan and has_snapshot and not isinstance(saved, dict):
+            # Compare the old composite *after* sampling per-type watermarks.
+            # A concurrent change is then either scanned now or visible next time.
+            if (previous.get("projection_code_fingerprint") == legacy_projection_fingerprint(adapter)
+                    and previous.get("fingerprint") == adapter.legacy_fingerprint()):
+                saved = {kind: current[kind] for kind in adapter.legacy_compatible_types()
+                         if kind in current}
+        scoped = has_snapshot and isinstance(saved, dict) and not rescan
+        changed = None
+        state = {"type_fingerprints": current,
+                 "projection_code_fingerprint": _adapter_projection_code_fingerprint(adapter)}
+        if scoped:
+            changed = {kind for kind in current.keys() | saved.keys()
+                       if current.get(kind) != saved.get(kind)}
+            changed.update(rescan_types)
+            # A path can carry an owner change even before its watermark advances.
+            # Apply joined notifications using the normal per-ID delta contract.
+            delta = None
+            if joined_paths:
+                delta = self._refresh_paths(
+                    adapter.name, adapter.scan_changes, joined_paths, started=started,
+                    force=force, scan_started_generation=scan_started_generation,
+                )
+                if delta is None:
+                    changed.update(current)
+                previous = self.store.adapter_source_state(adapter.name)
+            previous = dict(previous)
+            previous.pop("fingerprint", None)
+            if not changed:
+                with self._publishing():
+                    check_scan_cancelled()
+                    self.store.mark_checked(adapter.name, {**previous, **state, "checked_at": _now_iso()})
+                    if delta is not None:
+                        return delta
+                    return self._unchanged_refresh(adapter.name, started, force=force)
+        return self._scan_and_publish(
+            adapter.name, adapter, previous, state, started=started, force=force,
+            scan_started_generation=scan_started_generation, resource_types=changed,
+        )
 
     def _claim_direct_refresh(self, adapter_name: str) -> _RefreshCompletion:
         """Mark a refresh called outside the queue as running; its completion answers waiters."""
@@ -643,17 +726,36 @@ class AdapterLayer:
         started: float,
         force: bool,
         scan_started_generation: int,
+        resource_types: set[str] | None = None,
     ) -> dict[str, Any]:
-        """Scan the adapter as a whole and publish its records as its snapshot."""
+        """Replace a whole snapshot or just the selected resource types."""
         check_scan_cancelled()
-        records, source_state = adapter.scan()
+        if resource_types is None:
+            records, source_state = adapter.scan()
+        else:
+            records, partial = adapter.scan_types(resource_types & set(adapter.resource_types))
+            source_state = dict(previous_state)
+            for kind in resource_types:
+                source_state.pop(kind + "_count", None)
+            prior_errors = [
+                item for item in previous_state.get("resource_errors", ())
+                if (item.get("resource_type") or str(item.get("resource_id", "")).partition("_")[0])
+                not in resource_types
+            ]
+            source_state.update(partial)
+            if "counts" in partial:
+                counts = {k: v for k, v in previous_state.get("counts", {}).items()
+                          if k not in resource_types}
+                source_state["counts"] = {**counts, **partial["counts"]}
+            source_state["resource_errors"] = [*prior_errors, *partial.get("resource_errors", ())]
+
         check_scan_cancelled()
         projection_changed = bool(source_state.get("projection_signature")) and (
             stripped_text(source_state.get("projection_signature"))
             != stripped_text(previous_state.get("projection_signature"))
         )
         recover = getattr(adapter, "recover_snapshot", None)
-        if callable(recover):
+        if resource_types is None and callable(recover):
             records, source_state = recover(
                 self.store.records_for_adapter(adapter_name),
                 records,
@@ -673,6 +775,7 @@ class AdapterLayer:
                     "checked_at": _now_iso(),
                 },
                 scan_started_generation=scan_started_generation,
+                **({"resource_types": resource_types} if resource_types is not None else {}),
             )
             return self._completed_refresh(adapter_name, {
                 **published,
@@ -830,7 +933,8 @@ class AdapterLayer:
         tracking = self._source_tracking_state(adapter, scope, check_started)
         if (
             not isinstance(since, (int, float))
-            or stripped_text(previous_state.get("projection_code_fingerprint")) != tracking["projection_code_fingerprint"]
+            or (previous_state.get("projection_code_fingerprint") != tracking["projection_code_fingerprint"]
+                and not projection_is_current(adapter, previous_state.get("projection_code_fingerprint", "")))
             or stripped_text(previous_state.get("registry_fingerprint")) != tracking["registry_fingerprint"]
         ):
             return None
@@ -853,8 +957,14 @@ class AdapterLayer:
         known = {raw: Path(real) for raw, real in (found.get("resolved") or {}).items()}
         self._source_resolutions[adapter_name] = known
         vanished = set(previous_state.get("present_files") or ()) - set(tracking["present_files"])
+        extra_changes = ()
+        reconcile = getattr(adapter, "reconcile_source_changes", None)
+        if callable(reconcile):
+            extra_changes, checkpoint = reconcile(previous_state, previous_records)
+            tracking.update(checkpoint)
         changed_paths = tuple(sorted(
-            set(found.get("changed") or ())
+            set(extra_changes)
+            | set(found.get("changed") or ())
             | (set(found.get("missing") or ()) & sources)
             | vanished
             | set(joined_paths)
@@ -1056,6 +1166,7 @@ class AdapterLayer:
                         rescan=pending.rescan,
                         paths=() if pending.full else pending.paths,
                         joined_paths=pending.paths if pending.full else (),
+                        rescan_types=pending.rescan_types,
                         _claimed=True,
                     )
                     status = self.store.status().get("adapters", {}).get(name) or {}

@@ -72,6 +72,28 @@ CREATE TABLE IF NOT EXISTS review_catalog_clock (
 CREATE TABLE IF NOT EXISTS review_catalog_changes (
     paper_id TEXT PRIMARY KEY, revision BIGINT NOT NULL UNIQUE
 );
+CREATE TABLE IF NOT EXISTS review_projection_clock (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK(singleton), revision BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS review_projection_changes (
+    review_id TEXT PRIMARY KEY, revision BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS review_projection_revision ON review_projection_changes(revision);
+CREATE OR REPLACE FUNCTION track_review_projection() RETURNS trigger LANGUAGE plpgsql
+SET search_path FROM CURRENT AS $$
+DECLARE tick BIGINT;
+BEGIN
+    INSERT INTO review_projection_clock VALUES(TRUE,1) ON CONFLICT(singleton)
+        DO UPDATE SET revision=review_projection_clock.revision+1 RETURNING revision INTO tick;
+    INSERT INTO review_projection_changes(review_id,revision)
+        SELECT DISTINCT id,tick FROM unnest(ARRAY[
+            CASE WHEN TG_OP <> 'INSERT' THEN OLD.review_id END,
+            CASE WHEN TG_OP <> 'DELETE' THEN NEW.review_id END]) AS t(id) WHERE id IS NOT NULL
+        ON CONFLICT(review_id) DO UPDATE SET revision=EXCLUDED.revision;
+    RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER track_review_projection AFTER INSERT OR UPDATE OR DELETE ON reviews
+    FOR EACH ROW EXECUTE FUNCTION track_review_projection();
 CREATE OR REPLACE FUNCTION track_catalog_review() RETURNS trigger LANGUAGE plpgsql
 SET search_path FROM CURRENT AS $$
 DECLARE target TEXT; tick BIGINT;
@@ -234,6 +256,24 @@ def count_for_papers(kind, *, paper_ids):
             f"SELECT count(*) AS count FROM {kind} WHERE paper_id=ANY(%s)", (ids,),
         ).fetchone()
         return int(row["count"])
+
+
+def review_projection_changes(after, *, include_existing=False):
+    """Read committed IDs and their upper watermark in one database snapshot."""
+    with database().read() as connection:
+        if after is None:
+            row = connection.execute("SELECT revision FROM review_projection_clock WHERE singleton").fetchone()
+            revision = int(row["revision"]) if row else 0
+            # Sample the clock first. Changes concurrent with enumeration
+            # can be replayed from that watermark.
+            ids = ([item["review_id"] for item in connection.execute("SELECT review_id FROM reviews").fetchall()]
+                   if include_existing else [])
+            return revision, ids
+        rows = connection.execute(
+            "SELECT review_id,revision FROM review_projection_changes WHERE revision>%s ORDER BY revision,review_id",
+            (after,),
+        ).fetchall()
+    return (int(rows[-1]["revision"]) if rows else after), [row["review_id"] for row in rows]
 
 
 def catalog_review_changes(after, limit):
