@@ -9,6 +9,27 @@ from ..resident.account_policy import fallback_account
 from . import maintenance, storage
 
 
+def has_work(connection, rid):
+    queued = connection.execute(
+        "SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND place='queue' LIMIT 1", (rid,)
+    ).fetchone()
+    if queued:
+        return True
+    _, turn = execution_storage.read(connection, [rid], content=False).get(rid, (0, {}))
+    return execution_work.is_active(turn) and not turn.get("stop_requested_at")
+
+
+def preferred_account(settings, account, accounts):
+    return fallback_account(
+        accounts, account["provider"], account.get("backend_route_id") or "", [],
+        include_discovered=settings.get("emergency_switch_on_quota") is True,
+        priority=settings.get("quota_model_order", []) if settings.get("emergency_switch_on_quota") else [],
+        account_order=settings.get("quota_account_order", []),
+        threshold=settings.get("quota_candidate_percent", 15),
+        model=settings.get("model", ""), effort=settings.get("reasoning_effort", ""),
+    )
+
+
 def observe(database, record, account, accounts):
     settings = record.get("execution_settings") or {}
     if settings.get("auto_switch_on_quota") is not True:
@@ -41,25 +62,13 @@ def observe(database, record, account, accounts):
             "WHERE family_id=%s AND resident_id=%s AND account_id=%s", key).fetchone()
         if row and row["delivered"]:
             return None
-        queued = c.execute(
-            "SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND place='queue' LIMIT 1", (rid,)
-        ).fetchone()
-        if not queued:
-            _, turn = execution_storage.read(c, [rid], content=False).get(rid, (0, {}))
-            if not execution_work.is_active(turn) or turn.get("stop_requested_at"):
-                return None
+        if not has_work(c, rid):
+            return None
         roles = storage.roles_of(c, family_id)
         if not roles["facade"] or not roles["steward"]:
             return None
         if not row:
-            target = fallback_account(
-                accounts, account["provider"], account.get("backend_route_id") or "", [],
-                include_discovered=settings.get("emergency_switch_on_quota") is True,
-                priority=settings.get("quota_model_order", []) if settings.get("emergency_switch_on_quota") else [],
-                account_order=settings.get("quota_account_order", []),
-                threshold=settings.get("quota_candidate_percent", 15),
-                model=settings.get("model", ""), effort=settings.get("reasoning_effort", ""),
-            )
+            target = preferred_account(settings, account, accounts)
             if target:
                 model = (target.get("migration_model") or settings.get("model")
                          or account["selection_catalog"]["default_model"])

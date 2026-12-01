@@ -47,6 +47,8 @@ export const TemplateWorkshopSurface = (() => {
     separator.addEventListener('dblclick', () => { preferred = null; apply(); save(); }, {signal});
     separator.addEventListener('pointerdown', event => {
       if (event.button !== 0 || drag) return;
+      event.preventDefault();
+      separator.focus({preventScroll:true});
       drag = {id:event.pointerId, start:event.clientX, width:current(), previous:preferred};
       separator.setPointerCapture(event.pointerId);
     }, {signal});

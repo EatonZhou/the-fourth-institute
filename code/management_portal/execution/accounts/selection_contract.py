@@ -9,14 +9,14 @@ def mode(value: object = "auto") -> str:
 
 
 # The first switch keeps its original key so explicit opt-ins survive upgrades.
-QUOTA_SETTINGS = ("auto_switch_on_quota", "emergency_switch_on_quota", "emergency_switch_order",
+QUOTA_SETTINGS = ("auto_switch_on_quota", "emergency_switch_on_quota", "switch_on_quota_close", "emergency_switch_order",
                  "quota_alert_percent", "quota_candidate_percent", "quota_account_order", "quota_model_order")
 
 
 def quota_updates(data):
     from .migration_types import validate_priority
     result = {}
-    for key in QUOTA_SETTINGS[:2]:
+    for key in ("auto_switch_on_quota", "emergency_switch_on_quota", "switch_on_quota_close"):
         if key in data:
             if type(data[key]) is not bool:
                 raise ValueError(f"{key} must be a boolean")
@@ -50,5 +50,5 @@ def quota_updates(data):
 
 
 def initial_quota_policy():
-    return {"auto_switch_on_quota": True, "emergency_switch_on_quota": False, "emergency_switch_order": [],
+    return {"auto_switch_on_quota": True, "switch_on_quota_close": False, "emergency_switch_on_quota": False, "emergency_switch_order": [],
             "quota_alert_percent": 3, "quota_candidate_percent": 15, "quota_account_order": [], "quota_model_order": []}

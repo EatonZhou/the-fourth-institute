@@ -19,6 +19,14 @@
     "en": "Candidate accounts must have remaining quota above",
     "zh-CN": "候选账号剩余额度必须高于"
   },
+  "额度关闭接单时自动迁移": {
+    "en": "Switch accounts when quota closes intake",
+    "zh-CN": "额度关闭接单时自动迁移"
+  },
+  "有待处理工作时按候选顺序切换账号": {
+    "en": "Use the candidate order when work is waiting",
+    "zh-CN": "有待处理工作时按候选顺序切换账号"
+  },
   "允许切换为不同模型": {
     "en": "Allow switching to a different model",
     "zh-CN": "允许切换为不同模型"
@@ -134,6 +142,10 @@
   "无法保存代理设置，请重试": {
     "en": "Unable to save proxy settings. Try again.",
     "zh-CN": "无法保存代理设置，请重试"
+  },
+  "模板栏宽度": {
+    "en": "Template library width",
+    "zh-CN": "模板栏宽度"
   },
   "模板工坊": {
     "en": "Template workshop",

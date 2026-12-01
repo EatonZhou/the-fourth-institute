@@ -163,7 +163,7 @@
             version.revision = result.runtime_settings_revision;
             invalidate(id); await load(e).catch(() => {}); changed(e, result);
             if (Object.keys(changes).every(key => ["auto_switch_on_quota", "emergency_switch_on_quota", "emergency_switch_order", "quota_account_order", "quota_model_order",
-              "quota_alert_percent", "quota_candidate_percent"].includes(key))) {
+              "switch_on_quota_close", "quota_alert_percent", "quota_candidate_percent"].includes(key))) {
               window.PortalUI.toast(window.PortalI18n.t("额度自动切换设置已保存。"));
             } else window.PortalChatWorkspace?.notifyRuntimeSettingsSaved?.(result);
             return result;

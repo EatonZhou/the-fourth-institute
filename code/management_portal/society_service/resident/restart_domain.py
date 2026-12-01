@@ -389,6 +389,14 @@ def restart_resident_session(
         record = copy.deepcopy(resident_record_domain.find_resident(resident_id) or record)
         if not portal_reason and not resident_access.can_manage(record, actor_id):
             raise manage_refusal(record)
+        if portal_reason == "quota_switch" and intake_transition_id:
+            settings = record.get("execution_settings") or {}
+            if (record.get("intake_transition_id") != intake_transition_id or record.get("intake_open") is not False
+                    or not settings.get("auto_switch_on_quota") or not settings.get("switch_on_quota_close")):
+                return {"status": "superseded"}
+            previous = record.get("session_restart") or {}
+            if previous.get("request_id") == request_id or previous.get("status") == "accepted":
+                return previous
         previous_restart = record.get("session_restart") or {}
         from .deferred_restart import pending as deferred_restart
         deferred = deferred_restart(record)

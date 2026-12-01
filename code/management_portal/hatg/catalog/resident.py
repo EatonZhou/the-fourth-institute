@@ -52,6 +52,7 @@ SETTINGS_FIELDS = {
     "account_selection": {"type": "string", "enum": ["auto", "fixed"], "description": "账号选择策略：auto 自动选择，fixed 固定当前账号；保存策略不立即切换已有 Session"},
     "auto_switch_on_quota": {"type": "boolean", "description": "自动账号切换总开关。新建和 fork 默认开启。"},
     "emergency_switch_on_quota": {"type": "boolean", "description": "同类型同模型账号不可用时，按本 Resident 的应急顺序换号。新建和 fork 默认关闭。"},
+    "switch_on_quota_close": {"type": "boolean", "description": "额度自动关闭接单且有工作时，按候选顺序直接迁移。默认关闭。"},
     "quota_alert_percent": {"type": "integer", "minimum": 0, "maximum": 100},
     "quota_candidate_percent": {"type": "integer", "minimum": 0, "maximum": 100},
     "quota_account_order": {"type": "array", "items": {"type": "string"}},

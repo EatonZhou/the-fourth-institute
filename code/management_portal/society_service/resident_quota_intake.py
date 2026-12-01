@@ -115,7 +115,33 @@ def reconcile_quota_intake(after=""):
                 target = "open"
             if _needs_change(record, target):
                 _apply(record, target, account_id, account, resolve, binding, released=released)
+            elif target == "closed" and record.get("intake_open") is False and (
+                    record.get("intake_transition_id") or "").startswith("quota:"):
+                settings = record.get("execution_settings") or {}
+                if settings.get("auto_switch_on_quota") and settings.get("switch_on_quota_close"):
+                    try:
+                        _migrate_closed(catalog, record, settings, account, accounts)
+                    except Exception:
+                        logging.getLogger(__name__).exception("Quota close migration deferred for %s", record["resident_id"])
     return ids[-1] if len(ids) == PAGE_SIZE else ""
+
+
+def _migrate_closed(catalog, record, settings, account, accounts):
+    from .resident import account_policy, restart_domain
+
+    rid = record["resident_id"]
+    with catalog.state_store.database.read() as connection:
+        if not low_quota.has_work(connection, rid):
+            return
+    candidate = low_quota.preferred_account(settings, account, accounts)
+    if not candidate:
+        return
+    transition = record["intake_transition_id"]
+    options = account_policy.migration_target_options(candidate, account["provider"],
+        source_settings=settings, source_account=account)
+    restart_domain.restart_resident_session(rid, rid, {
+        **options, "operation": "switch_account", "idempotency_key": "switch:" + transition,
+    }, portal_reason="quota_switch", intake_transition_id=transition)
 
 
 def recheck_quota_closed_intake(record):

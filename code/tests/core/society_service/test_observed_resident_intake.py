@@ -244,3 +244,32 @@ def test_steward_low_quota_episodes(catalog, monkeypatch):
     configure(auto_switch_on_quota=True)
     tick()
     assert len(sends) == 4 and "保留原绑定" in sends[-1]["content_parts"][0]["text"]
+
+
+def test_close_switch_waits_for_work_and_eligible_peer(catalog, monkeypatch):
+    from management_portal.society_service.lineage.data_mailbox import sync_mailbox_queue
+    from management_portal.society_service.resident import restart_domain
+    from tests.support.family_quota_test_support import _account
+
+    rid, = populate(1, routes=[("codex", "one")])
+    store = resident_catalog.get_catalog().state_store
+    record = store.resident_record(rid)
+    record["execution_settings"] = {"auto_switch_on_quota": True, "switch_on_quota_close": True}
+    store.put_resident_record(rid, record, commit_configuration=True)
+    source = {**_account("one", 1), **observation()}
+    peer = _account("two", 15)
+    monkeypatch.setattr(observer.execution_port, "service", lambda: SimpleNamespace(
+        accounts=lambda: {"accounts": [source, peer]}))
+    calls = []
+    monkeypatch.setattr(restart_domain, "restart_resident_session", lambda *args, **kwargs: calls.append((args, kwargs)))
+    observer.reconcile_quota_intake()
+    observer.reconcile_quota_intake()
+    assert not calls
+    store.database.write(lambda c: sync_mailbox_queue(c, rid, [{"user_message_id": "waiting"}]))
+    observer.reconcile_quota_intake()
+    assert not calls
+    peer.update(_account("two", 80))
+    observer.reconcile_quota_intake()
+    (args, kwargs), = calls
+    assert args[2]["target_account"] == "two"
+    assert kwargs["intake_transition_id"] == store.resident_record(rid)["intake_transition_id"]

@@ -92,7 +92,7 @@ export default (() => {
               view.runtimeSettingsResidentId, disabled, detail?.execution_account?.account_id,
               detail?.execution_account?.backend_route_id, detail?.execution_account?.provider,
               detail?.provider_session?.provider, detail?.provider_session?.account_id, detail?.resident?.backend,
-              settings.model, settings.auto_switch_on_quota, settings.emergency_switch_on_quota,
+              settings.model, settings.switch_on_quota_close, settings.auto_switch_on_quota, settings.emergency_switch_on_quota,
               settings.quota_alert_percent, settings.quota_candidate_percent, settings.quota_account_order,
               settings.quota_model_order,
             ] : null);
@@ -173,6 +173,8 @@ export default (() => {
       }
       switchRow("auto_switch_on_quota", "自动账号切换", "自动账号切换", "menuQuotaSwitch");
       if (!settings.auto_switch_on_quota) return;
+      switchRow("switch_on_quota_close", "额度关闭接单时自动迁移",
+        "有待处理工作时按候选顺序切换账号", "menuQuotaCloseSwitch");
       function percent(key, description, fallback) {
         const row = document.createElement("label");
         row.className = "residentQuotaPercent";
