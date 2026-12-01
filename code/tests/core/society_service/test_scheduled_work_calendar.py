@@ -121,9 +121,9 @@ def test_invalid_schedule_is_atomic(lineage, parameters):
     assert graph(lineage)["function_blocks"] == before["function_blocks"]
 
 
-def test_refresh_does_not_migrate_applied_interval(lineage, monkeypatch):
+def test_refresh_does_not_migrate_applied_interval(lineage):
     from management_portal.society_service import templates
-    from management_portal.society_service.templates import builtins
+    from management_portal.society_service.templates import builtins, store
 
     current = deepcopy(builtins.definitions())
     previous = deepcopy(current)
@@ -133,15 +133,16 @@ def test_refresh_does_not_migrate_applied_interval(lineage, monkeypatch):
         "event_type": "time.reached", "schedule_mode": "recurring",
         "recurrence_kind": "interval", "interval_seconds": 3600,
     }
-    monkeypatch.setattr(builtins, "definitions", lambda: previous)
+    store.install_builtins(previous)
     template = _template()
+    assert template["body"]["components"][0]["config"]["recurrence_kind"] == "interval"
     target = resident(lineage, "Target")
     templates.apply(
         lineage, template["template_id"], {"kind": "resident", "resident_ids": [target]},
         ACTOR, parameters={"task": "Existing hourly task"},
     )
     before = graph(lineage)["program"]
-    monkeypatch.setattr(builtins, "definitions", lambda: current)
+    store.install_builtins(current)
     refreshed = _template()
     assert refreshed["template_id"] == template["template_id"]
     assert refreshed["version"] == template["version"] + 1
