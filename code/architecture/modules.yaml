@@ -2426,7 +2426,6 @@ modules:
   - management_portal/society_service/lineage/catalog.py
   - management_portal/society_service/lineage/data_columns.py
   - management_portal/society_service/lineage/data_definitions.py
-  - management_portal/society_service/lineage/port_migration.py
   - management_portal/society_service/lineage/release_snapshot.py
   - management_portal/society_service/lineage/data_effect_cleanup.py
   - management_portal/society_service/lineage/data_executions.py
@@ -2470,7 +2469,6 @@ modules:
   - management_portal/society_service/templates/presentation.py
   - management_portal/society_service/templates/prompt.py
   - management_portal/society_service/templates/registry.py
-  - management_portal/society_service/templates/migrations.py
   - management_portal/society_service/templates/role.py
   - management_portal/society_service/templates/role_recipes.py
   - management_portal/society_service/templates/script.py
@@ -6158,8 +6156,6 @@ modules:
   - tests/core/society_service/test_template_placement.py
   - tests/core/society_service/test_template_presentation.py
   - tests/core/society_service/test_template_reporting_creation.py
-  - tests/core/society_service/test_port_migration.py
-  - tests/core/society_service/test_port_template_migration.py
   - tests/core/society_service/test_route_port_settings.py
   - tests/core/society_service/test_template_store.py
   - tests/core/society_service/test_template_workshop.py
