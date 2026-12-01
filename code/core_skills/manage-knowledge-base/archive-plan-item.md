@@ -30,5 +30,6 @@
 3. 按 `./knowledge-base-rules.md` 提交 title、body 和支持的可选字段，由服务生成 YAML 与版本审计。`importance` 表达重要度；可选 `metaness` 依据正文抽象层级评分，与重要度及未来时间性独立。
 4. 正文使用一级标题；省略时服务按 title 补齐，自带时须一致。旧的加粗冒号标题抽取流程已不再使用。
 5. 存在改进索引的项目，将 Plan 的稳定 ID 和标题登记到索引；完成或失效后移出待推进索引，保留真实来源和可追溯关系。已成立的设计写回 Design。
+6. 状态为 `implemented`（已实现）或 `obsolete`（已过时）的 Plan 不再更新；需要补充内容时另立新的 Plan，并在 `links.related` 里引用它。更新任何 Plan 之前先读取它的 `status`。
 
 服务生成的文件名遵循 `YYYYMMDD__plan__<Title>__<kb_id>.md`，身份为 `plan_*`。Portal 工程按当前 SPEC/IMPROVE 索引中的规范维护计划，不依赖源站固定 Design ID；不把实施日志当作当前 Design。实施结果在 Plan 正文说明，通过正式更新维护版本，不发明未支持的 Plan 状态字段。
