@@ -203,9 +203,13 @@ class WorkflowBindings:
                 operations.append({'op': 'delete', 'kind': 'resident', 'id': resident_id})
             if operations:
                 digest = canonical_json_digest(operations, ensure_ascii=True, compact=False)[:24]
-                isa_client.call(actor, 'ApplyLineageChanges', {
+                result = isa_client.call(actor, 'ApplyLineageChanges', {
                     'lineage_id': lineage_id, 'operations': operations,
                 }, version=graph['revision'], key=f'release:{resident_id}:{graph["revision"]}:{digest}:{attempt}')
+                # The owner committed this exact deletion, including its cleanup queue.
+                # Its response is authoritative after the target's grants have gone.
+                if resident_id in result.get("deleted_ids", ()):
+                    return
             # This also resumes lifecycle finalization after a committed graph
             # edit whose response was lost. Do not drop associations on failure.
             finalize(lineage_id)
