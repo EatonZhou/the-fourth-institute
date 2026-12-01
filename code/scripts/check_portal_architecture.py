@@ -936,7 +936,7 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
             'findings': findings, 'external_references': external_references}
 
 
-def checkout_paths(root, *, modified):
+def checkout_paths(root):
     """Read paths relative to the checkout root. Keep staged deletions visible."""
     try:
         status = subprocess.check_output(
@@ -951,7 +951,7 @@ def checkout_paths(root, *, modified):
         path = entry[3:]
         if entry.startswith('?? '):
             untracked.append(path)
-        elif modified:
+        else:
             file = root / path
             row = {'path': path, 'status': entry[:2], 'mtime_ns': None}
             try:
@@ -964,11 +964,8 @@ def checkout_paths(root, *, modified):
             except (ImportError, KeyError, OSError):
                 pass
             changes.append(row)
-    result = {'available': True, 'untracked_paths': sorted(untracked),
-              'untracked_count': len(untracked)}
-    if modified:
-        result.update(modified_paths=changes, modified_count=len(changes))
-    return result
+    return {'available': True, 'untracked_paths': sorted(untracked), 'untracked_count': len(untracked),
+            'modified_paths': changes, 'modified_count': len(changes)}
 
 
 def working_state(repo):
@@ -992,18 +989,21 @@ def working_state(repo):
     expected = {'refs/heads/dev', 'refs/heads/main'}
     extra = [e for e in entries if e.get('branch') not in expected]
     checkouts = {}
+    roots = []
     for e in entries:
         if e.get('branch') in expected:
             dev = e['branch'] == 'refs/heads/dev'
-            checkouts['dev' if dev else 'release'] = checkout_paths(Path(e['worktree']), modified=dev)
-    root = str(repo.root.resolve())
+            root = Path(e['worktree']).resolve()
+            roots.append(root)
+            checkouts['dev' if dev else 'release'] = checkout_paths(root)
     untracked = sorted(field[3:] for field in status.split('\0') if field.startswith('?? '))
     return {
         **checkouts,
         'worktrees': {
             'total': len(entries), 'extra': len(extra),
             'prunable': sum('prunable' in e for e in entries),
-            'inside_checkout': sum(str(Path(e['worktree']).resolve()).startswith(root + os.sep) for e in extra),
+            'inside_checkout': sum(any(root in Path(e['worktree']).resolve().parents for root in roots)
+                                   for e in extra),
             'extra_paths': sorted(e['worktree'] for e in extra),
         },
         'untracked': {'count': len(untracked), 'paths': untracked},

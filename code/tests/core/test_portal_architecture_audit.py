@@ -776,21 +776,24 @@ def test_working_state_lists_extra_worktrees_and_untracked_paths(tmp_path):
     (repo_dir / 'tracked.txt').write_text('x')
     git('add', 'tracked.txt')
     git('commit', '-m', 'init')
-    git('worktree', 'add', '--detach', str(tmp_path / 'candidate'))
     (repo_dir / 'stray').mkdir()
     (repo_dir / 'stray/file.txt').write_text('y')
     release = tmp_path / 'release'
     git('worktree', 'add', '-b', 'main', str(release))
+    git('worktree', 'add', '--detach', str(release / 'candidate'))
     (release / 'release-only').touch()
+    git('rm', 'tracked.txt', cwd=release)
     (repo_dir / 'tracked.txt').write_text('changed')
     state = check.working_state(check.Repository(repo_dir))
     assert state['worktrees']['total'] == 3
     assert state['worktrees']['extra'] == 1
-    assert state['worktrees']['extra_paths'] == [str(tmp_path / 'candidate')]
+    assert state['worktrees']['extra_paths'] == [str(release / 'candidate')]
+    assert state['worktrees']['inside_checkout'] == 1
     assert state['untracked']['paths'] == ['stray/']
 
     assert state['dev']['untracked_paths'] == ['stray/file.txt']
-    assert state['release']['untracked_paths'] == ['release-only']
+    assert state['release']['untracked_paths'] == ['candidate/', 'release-only']
+    assert state['release']['modified_paths'] == [{'path': 'tracked.txt', 'status': 'D ', 'mtime_ns': None}]
     row, = state['dev']['modified_paths']
     assert (row['path'], row['status'], row['mtime_ns']) == (
         'tracked.txt', ' M', (repo_dir / 'tracked.txt').stat().st_mtime_ns)
