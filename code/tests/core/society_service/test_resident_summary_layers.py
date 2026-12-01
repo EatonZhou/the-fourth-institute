@@ -66,7 +66,7 @@ def test_summary_total_limit_counts_all_fields_and_layers_atomically(setup_work,
     higher = work.update_resident_summary_consolidation(roles["steward"][0], A,
         consolidation={"phase": {"current_focus": "字" * 4000}, "consolidated_message_ids": ["one"]})
     before = context.store.work_summary(A)
-    with pytest.raises(ValueError, match="5000"):
+    with pytest.raises(ValueError, match="保留层占 4000 字符，本次替换层合计最多 1000 字符，请至少精简 1 字符"):
         work.update_resident_work_summary(A, A,
             summary={"current_focus": "字" * 1001}, message_ids=["two"])
     assert context.store.work_summary(A) == before

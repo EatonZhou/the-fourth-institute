@@ -459,7 +459,9 @@ class ResidentContextStore:
                     if summary is not None:
                         previous_threads = set(layers["recent"].get("active_threads", []))
                         layers["recent"] = summary
-                        check_budget(layers)
+                        check_budget(layers, retained_chars=sum(
+                            summary_layers.character_count(layers[level]) for level in ("phase", "long_term")
+                        ))
                         reopened = set(summary.get("active_threads", [])) - previous_threads
                         closed = set(state.get("resolved_threads", [])) - reopened
                         state["resolved_threads"] = sorted(closed.intersection(summary_layers.project(layers)["active_threads"]))

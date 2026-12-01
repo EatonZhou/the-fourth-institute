@@ -123,10 +123,15 @@ def character_count(value) -> int:
     return 0
 
 
-def check_budget(value: object) -> None:
+def check_budget(value: object, *, retained_chars: int = 0) -> None:
     limit = policy()["total_chars"]
-    if character_count(value) > limit:
-        raise ValueError(f"工作摘要各层、各字段合计超过 {limit} 字符上限，请归纳后重新提交")
+    total = character_count(value)
+    if total > limit:
+        raise ValueError(
+            f"工作摘要各层、各字段合计 {total} 字符，超过 {limit} 字符上限。"
+            f"保留层占 {retained_chars} 字符，本次替换层合计最多 {max(0, limit - retained_chars)} 字符，"
+            f"请至少精简 {total - limit} 字符后重新提交"
+        )
 
 
 def validate_summary(payload: object) -> dict[str, Any]:

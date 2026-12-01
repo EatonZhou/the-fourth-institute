@@ -102,7 +102,7 @@ def consolidate(layers: dict, state: dict, request: dict) -> tuple[dict, dict]:
         clean["phase"].setdefault("active_threads", []).extend(missing)
     if not character_count(clean):
         raise ValueError("归纳结果不能为空")
-    check_budget(clean)
+    check_budget(clean, retained_chars=sum(character_count(layer) for key, layer in clean.items() if key not in levels))
     state = {**state, "resolved_threads": sorted(closed)}
     remaining = {**pending}
     for level in levels:
