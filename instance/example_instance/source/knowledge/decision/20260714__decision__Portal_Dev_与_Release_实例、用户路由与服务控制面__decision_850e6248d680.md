@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-14'
 version:
-  number: 66
+  number: 67
   created_at: "2026-07-14"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:24:29Z"
+  updated_at: "2026-12-01T13:28:38Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -23,33 +23,31 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_services.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_services
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_release_install.py
-  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_release_platform_linux.py
-  - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_instance_config.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/tfi_release_platform_linux.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_instance_manager.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/tfi_shutdown.py
-  - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_source_layout.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/instance_config.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/instance/manifest.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/paths.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_common/instance_paths.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/instance/locations.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/loaded_modules.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/network.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/file/lock.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/service/socket.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/__init__.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_router.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/portal_deployment_registry.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_server.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web_isa.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/portal_deployment_registry.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_server.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/environment.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/socket_rpc.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/service_lifecycle.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/test_framework/dev_target.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_development_runtime.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_services.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_deployment_router.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_instance_config.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_tfi_shutdown.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_shared_source_bootstrap.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/test_framework/dev_target.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_development_runtime.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_portal_services.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/permission_system/test_portal_deployment_router.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_instance_manifest.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_tfi_shutdown.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_portal_shared_source_bootstrap.py
   related:
   - decision_ab9880dc4c9d
   - decision_08bb2d9141f9

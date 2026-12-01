@@ -63,7 +63,6 @@ scenarios:
   - 回复归入同一对话；门面呈现回复，较旧 focus_revision 的响应不覆盖新焦点。
   evidence:
   - decision_7a5ae487e2e9
-  - decision_425e428410e0
   - decision_6ad0384e020d
 - id: audit-release
   title: 发布后自动架构核对
@@ -541,6 +540,7 @@ modules:
   - management_portal/static/portal_document_statistics.mjs
   - management_portal/static/portal_events.js
   - management_portal/static/portal_feature_modules.js
+  - management_portal/static/portal_native_workspace_foundation.mjs
   - management_portal/static/portal_file_preview.css
   - management_portal/static/portal_file_preview.js
   - management_portal/static/portal_file_tree.js
@@ -1890,6 +1890,7 @@ modules:
   - management_portal/society_service/workspace_contracts.py
   - management_portal/society_service/workspace_domain.py
   designs:
+  - decision_45280bdfb28f
   - decision_1b2bdf5c33d6
   layer: service
   entrypoints:
@@ -2167,6 +2168,7 @@ modules:
   - management_portal/hatg/receipt_schema.py
   - management_portal/hatg/store.py
   - scripts/portal_user.py
+  - management_common/portal/instruction_events.py
   - scripts/resident_hatg_instruction.py
   designs: []
   layer: entry
@@ -2489,6 +2491,8 @@ modules:
   - management_portal/tools/application_targets.py
   - scripts/application_target.py
   designs:
+  - decision_8b985397a4bf
+  - decision_13725a7900f6
   - decision_d19b9909a674
   - decision_4637ca4a69e2
   - decision_5b5653c3eaa5
@@ -2618,13 +2622,13 @@ modules:
   - management_portal/web/views/resident_discovery_client.py
   - scripts/run_watchboard_command.py
   designs:
+  - decision_60aea3e0d452
   - decision_2fe6fd5367fb
   - decision_2a3ff353165c
   - decision_edc470e09f5a
   - decision_725dedbe89b2
   - decision_c524c775e0be
   - decision_15f7df737ed5
-  - decision_5bf5bfbd52cb
   - decision_c616d197abbb
   layer: service
   level: component
@@ -2798,7 +2802,6 @@ modules:
   - management_portal/execution/usage/usage_read_model.py
   - management_portal/execution/usage/usage_snapshot_codec.py
   designs:
-  - decision_7956d7cb4bde
   - decision_8ac0b5a6c0e5
   - decision_075f66430606
   layer: service
@@ -2962,9 +2965,6 @@ modules:
   - scripts/prepare_agent_runtimes.py
   - scripts/update_provider_runtimes.py
   designs:
-  - decision_91eb3626d323
-  - decision_e587fe1c472e
-  - decision_3dd52c0692c1
   - decision_ef1d6c925955
   layer: service
   level: component
@@ -3774,6 +3774,7 @@ modules:
   - management_portal/workbench/development_app/src/shared/markdown.js
   - management_portal/workbench/development_app/src/shared/resources.js
   designs:
+  - decision_f5ab721f3d5d
   - decision_82deabe891a5
   - decision_0571f3741e23
   - decision_4bc03b20c30f
@@ -3790,7 +3791,7 @@ modules:
 - id: interface.conversation
   title: 聊天与配置视图
   parent: interface
-  responsibility: 呈现对话轨迹、执行活动、配置和反馈状态。
+  responsibility: 呈现对话轨迹、执行活动、配置和反馈状态；为知识条目、文章和仓库的资源讨论统一适配会话读取与发送准备。
   instruction_owners: []
   code_paths:
   - management_portal/static/chat_workspace_composer.js
@@ -3984,8 +3985,6 @@ modules:
   - decision_00546e28e1e0
   - decision_b12782e7f490
   - decision_e30897dd3dc3
-  - decision_4dea0db1f45a
-  - decision_fc26f883773d
   - decision_481dc4e6292c
   - decision_ed57c4ad1001
   layer: frontend
@@ -4000,6 +3999,7 @@ modules:
     与 macOS 安装打包入口组装程序、种子与按摘要核验的原生依赖，运行库安装属于该交付职责；持久化数据的准备和转换由相应领域拥有，新实例通过公开安装入口建立当前结构，不分发历史装机迁移脚本。
   instruction_owners: []
   code_paths:
+  - management_common/loaded_modules.py
   - config/release-native-dependencies.json
   - docs/deployment-configuration.md
   - management_common/_process_posix.py
@@ -7280,6 +7280,8 @@ modules:
   - tools
 - id: lineage.family
   designs:
+  - decision_a64b3ea2c3c5
+  - decision_328fb2548b8f
   - decision_44cf587c1721
   - decision_b77fde81e7a0
   - decision_9ad68dd077d4
@@ -7304,6 +7306,7 @@ modules:
   - management_portal/society_service/family/quota_projection.py
   - management_portal/society_service/family/reassign.py
   - management_portal/society_service/family/recovery.py
+  - management_portal/society_service/family/low_quota.py
   - management_portal/society_service/family/maintenance.py
   - management_portal/society_service/family/resource_projection.py
   - management_portal/society_service/family/review_duty.py
@@ -7386,6 +7389,7 @@ modules:
   - management_common
 - id: worker.harness
   designs:
+  - decision_b3cf5f83de9b
   - decision_5c62deb8253a
   - decision_fd760e898f9a
   - decision_21c09c81ae3e
@@ -7679,7 +7683,6 @@ protocols:
   - decision_2f67ed28db67
   - decision_30528aff7035
   - decision_3286d4167180
-  - decision_4dea0db1f45a
   - decision_58db6282c244
   - decision_5bc3fdfc7eec
   - decision_5d2bf4a72f09
@@ -7691,7 +7694,6 @@ protocols:
   - decision_bd179998ba08
   - decision_bd5217d08c09
   - decision_f22e45dfd382
-  - decision_fc26f883773d
   - decision_fd9851ae01c0
   - decision_605810a1292b
   - decision_f2a6a5dd4646
@@ -7731,9 +7733,7 @@ protocols:
   - decision_4648f7fa3295
   - decision_4adcc1ff2f2c
   - decision_4bc03b20c30f
-  - decision_4dea0db1f45a
   - decision_5b5653c3eaa5
-  - decision_5bf5bfbd52cb
   - decision_6fc653d55c79
   - decision_7ef392b5f60d
   - decision_865ac8ebef25
@@ -7759,8 +7759,7 @@ protocols:
   - worker
   designs:
   - decision_96a887d83e8a
-  related_designs:
-  - decision_4dea0db1f45a
+  related_designs: []
   description: Linux/macOS 用 Unix socket、Windows 用按实例与服务区分的本机回环端点承载 JSON RPC；逻辑路径仍定位签名密钥。签名信封绑定原调用主体，服务校验身份与参数，返回统一错误分类。
   example: Web 携带用户操作身份向 ResourceService 发出 resource.read；签名或权限失效返回明确错误，调用者不更换身份重试。
 - id: resource-access
@@ -7851,7 +7850,6 @@ protocols:
   - decision_721c64f9bdcc
   - decision_3e07c6d35cac
   - decision_8fe87d812a4c
-  - decision_4dea0db1f45a
   - decision_15f7df737ed5
   description: 团队定义、图和输入状态由 SocietyService 负责；客户端通过领域调用与只读投影访问，变更使用版本条件。
   example: Web 更新团队定义并携带 expected_version → SocietyService 校验版本及不变量 → 保存状态并发布变更提示
@@ -7868,9 +7866,7 @@ protocols:
   related_designs:
   - decision_edc470e09f5a
   - decision_c616d197abbb
-  - decision_5bf5bfbd52cb
   - decision_1e2eb869bc10
-  - decision_3dd52c0692c1
   description: Lineage 负责业务输入、轮次及 Resident 操作授权。Execution 负责请求、租约、模型执行及恢复；签名 RPC 将 Fork 选择、初始会话提升、上下文重置和 ConversationHistory 只读查询交给 AgentData 属主。
   example: Resident 输入被领取 → Lineage 提交执行请求 → Scheduler 持久化并分配 Worker → Worker 上报终态
     → Lineage 将回复归入原轮次。
@@ -7905,7 +7901,6 @@ protocols:
   related_designs:
   - decision_25eb93d803a4
   - decision_8ac0b5a6c0e5
-  - decision_4dea0db1f45a
   description: Scheduler 通过请求状态和租约限制并发，Worker 报告心跳、恢复信息和终态；服务与 Worker 可独立换代。
   example: Worker 领取排队请求并续租；进程退出后恢复逻辑依据请求与租约决定接管，不能因 Web 重启重复执行。
 - id: provider-capabilities
@@ -7917,16 +7912,12 @@ protocols:
   - providers
   - worker.harness
   - execution.providers
-  designs:
-  - decision_425e428410e0
+  designs: []
   related_designs:
-  - decision_91eb3626d323
   - decision_075f66430606
   - decision_ef1d6c925955
-  - decision_3dd52c0692c1
   - decision_5c62deb8253a
   - decision_8b2fa224616b
-  - decision_276105b5d67b
   description: 能力声明决定持续会话的 create/turn/fork/compact/release、图片、运行中输入和子 agent 支持；Adapter
     统一调用、事件、结果与中断语义。 Harness 包装 invocation 后调用 Backend.execute；Adapter 提供工具/事件回调，TurnInputPump
     在接受原生 turn 后绑定并转发输入，中断按原调用传播。能力校验与原生传输各保留边界。
@@ -7936,14 +7927,8 @@ protocols:
   modules:
   - worker
   - providers
-  designs:
-  - decision_3e8c2a7f91d4
-  - decision_6b9e42f1c8a7
-  - decision_3948ce9b9443
-  - decision_276105b5d67b
-  - decision_44f8f67d7390
+  designs: []
   related_designs:
-  - decision_e587fe1c472e
   - decision_5c62deb8253a
   description: Codex App Server、Claude daemon、Kimi Server、DSH/OpenCode bridge 与 Antigravity
     ACP 各自拥有原生会话；Adapter 将各自事件归一为 Portal 执行事件。Antigravity 使用 stdio 传输会话请求，并通过仅本次执行有效的
@@ -7958,7 +7943,6 @@ protocols:
   - providers
   - model-services
   designs:
-  - decision_6c2f91a7d84e
   - decision_c604274e21dd
   related_designs: []
   description: 普通生成使用登记模型 API；原生运行时使用对应供应商端点，VM 经 AI Socket Relay 进入受控 host 通道。
@@ -7972,6 +7956,7 @@ protocols:
   - resources
   - engineering
   designs:
+  - decision_91fd2d559bc6
   - decision_7a5ae487e2e9
   - decision_f67ae5e70793
   related_designs:
@@ -8086,6 +8071,9 @@ protocols:
 - id: deployment-control
   title: 部署选择与平滑换代协议
   modules:
+  - engineering.validation
+  - kernel.isa
+  - storage
   - delivery
   - router
   - web
@@ -8095,7 +8083,8 @@ protocols:
   - worker
   - providers
   - interface
-  designs: []
+  designs:
+  - decision_850e6248d680
   related_designs:
   - decision_08bb2d9141f9
   - decision_99bb5dc0f96b
@@ -8104,8 +8093,6 @@ protocols:
   - decision_30528aff7035
   - decision_25eb93d803a4
   - decision_c604274e21dd
-  - decision_e587fe1c472e
-  - decision_6b9e42f1c8a7
   - decision_ecf0f2b2de28
   description: 部署控制面提交并发布 Dev 的文件，按组件能力重启或换代；路由入口按用户部署选择转发。Web 停止时结束实时流，浏览器从新连接的 portal-ready.server_started_at
     判断进程更新并重载。管理员网络接口调用部署层 portal_network 读写站点配置，保存按原始文件版本校验；网段在下次连接生效，代理由新进程读取，保存不自动重启服务。
@@ -8183,7 +8170,6 @@ protocols:
   - decision_ce44377c3257
   - decision_e30897dd3dc3
   - decision_ed57c4ad1001
-  - decision_fc26f883773d
   description: PortalWorkbench将panel package描述转为descriptor/context，按布局协调面板可见性与DOM挂载。
   example: 工作台切换当前面板：布局协调器按 package 描述传入 context 并挂载所选 DOM，面板失活后按生命周期清理。
 - id: browser-ui-lifecycle
@@ -8211,8 +8197,7 @@ protocols:
   - execution.providers
   - worker
   designs: []
-  related_designs:
-  - decision_4dea0db1f45a
+  related_designs: []
   description: ExecutionService分派token_usage查询/增量，Scheduler按execution关联归因，AgentData登记执行输出和已计费用量。
   example: 读取一个执行的用量：ExecutionService 接收查询，Scheduler 按 execution 关联账号，AgentData 提供已登记用量；页面展示不另记一次账。
 - id: lineage-definition-event-reconcile
@@ -8232,6 +8217,7 @@ protocols:
   - lineage.definition
   designs: []
   related_designs:
+  - decision_89b9df038a95
   - decision_44cf587c1721
   - decision_b77fde81e7a0
   description: Family 提供角色事件、Effect 脚本与场景任务默认值；Familize 模板按名册登记通用门面成员并装配 Function
@@ -8245,7 +8231,8 @@ protocols:
   - lineage.family
   - lineage.automation
   - lineage.conversation
-  designs: []
+  designs:
+  - decision_89b9df038a95
   related_designs:
   - decision_44cf587c1721
   description: Family Router Effect按角色/目标限定facade执行上下文；成员摘要由Family准入策略排除全局重复领取。
@@ -8486,7 +8473,6 @@ protocols:
   - decision_1e2eb869bc10
   - decision_ce44377c3257
   - decision_f560803947c6
-  - decision_5bf5bfbd52cb
   description: Lineage 以当前调用者读取消息、输入状态及关联执行；Execution 按稳定 Segment/operation 身份返回内容和轮次产物，Web
     组合会话与观看者投影，浏览器按同一身份显示。内容、执行状态和观看者状态各保留自己的权威来源；本协议是读模型/内容数据契约，传输沿既有 Lineage 服务和
     HTTP 接口。 ResourceService 的 execution_content_changes 是资源修改产物的来源；Lineage 归入原 execution
@@ -8615,7 +8601,6 @@ protocols:
   - worker.harness
   designs: []
   related_designs:
-  - decision_3dd52c0692c1
   - decision_8b2fa224616b
   description: Resident execution_settings/harness_config 是 Lineage 配置真值；执行准备通过 Provider
     声明和账号 runtime_catalog 验证 model/effort/tier/options，再解析已绑定会话路由。四个原生入口（Family chat、Family
@@ -8645,10 +8630,7 @@ protocols:
   - web
   - web.projections
   designs: []
-  related_designs:
-  - decision_4dea0db1f45a
-  - decision_fc26f883773d
-  - decision_3dd52c0692c1
+  related_designs: []
   description: 'Execution 按容量键持久保存可选 allow_credits（默认 false、省略保留），Codex 订阅声明 credits_supported；支持账号允许
     credits 且原生耗尽、认证和付费观测有效时记录 credits_active，保留 used_up 与原始 headroom。Society 观察任务只在新鲜完整读数严格低于正阈值且无有效放行时关闭关联
     Resident；只可释放 quota: 来源的关闭。人工 Closed 与 scoped 授权保留。Home 经原 UpdateProviderAccount
@@ -8966,9 +8948,7 @@ protocols:
   - execution.scheduling
   - lineage.conversation
   designs: []
-  related_designs:
-  - decision_4dea0db1f45a
-  - decision_fc26f883773d
+  related_designs: []
   description: Lineage按时间窗口读取Execution小时账本，按可读Resident根和当前归属投影，保留每次观察时间和匿名量。 查询保留逐窗口观察起止时间和权限范围，不声称跨窗口原子快照。
   example: collect调用token_usage(start_hour,end_hour,provider="*",include_accounts=True)后组织Lineage/Resident统计。
 - id: lineage-fragment-content
@@ -8993,8 +8973,7 @@ protocols:
   - interface.home
   - web.identity
   designs: []
-  related_designs:
-  - decision_7956d7cb4bde
+  related_designs: []
   description: Execution 拥有账号登记、启停、登录会话和 Backend 角色映射；账号适配器按 Provider 能力与模型 API 条目派生执行账号，Provider
     登录工具维护各自的认证目录。账号配置通过 changes、登录通过 options 传入，由各 Provider 声明 schema、可选值与输入提示，未支持能力明确拒绝；共享页面不解释
     Provider 专有字段。Web 会话接口提供指令权限摘要，管理页据此呈现入口，并经指令读取和修改登记。Home 账号详情中的 AI Backend 入口定位当前账号的管理页，重新登录复用管理页的登录组件；凭据正文不进入返回值，页面权限摘要不替代指令执行时的授权。
@@ -9047,7 +9026,6 @@ protocols:
   - execution.providers
   designs: []
   related_designs:
-  - decision_91eb3626d323
   - decision_b1ab45c4b3ec
   description: Society 拥有授权、排空和重启状态，经现有进程内 Execution port 准备不可变引用；Execution 拥有原生来源发现、严格窗口校验、收据和源版本比较。短
     Resident 锁内只预检和最终重核、提交引用，不扫描物化历史；无额外模型调用或服务。

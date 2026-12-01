@@ -24,7 +24,7 @@
     },
     {
       "path": "knowledge/decision/20260714__decision__Portal_Dev_与_Release_实例、用户路由与服务控制面__decision_850e6248d680.md",
-      "sha256": "318bda87b0325d54c6e54deed7bb795aa9eb1df42045061b66cdf9d551761121"
+      "sha256": "fa5de27486c3fe076daa1c7cc7abc528f6a3f95d1f1f1104b09f7874ad366245"
     },
     {
       "path": "knowledge/decision/20260722__decision__Agent采用五层记忆机制__decision_b3cf5f83de9b.md",
@@ -628,7 +628,7 @@
     },
     {
       "path": "knowledge/decision/20261019__decision__Family_Router_与_Steward：Event、Effect_与_Prompt__decision_89b9df038a95.md",
-      "sha256": "c34acf0715c5f69731201ba13fa7b46618491d368bd9c593af4ecfec507b263b"
+      "sha256": "3d1c3ebefd4349ac8b0ec39d28649cc631fd11b4005874f3410ab031bde9bc99"
     },
     {
       "path": "knowledge/decision/20261019__decision__Family_消息路由与对外对话__decision_9ad68dd077d4.md",
@@ -640,7 +640,7 @@
     },
     {
       "path": "knowledge/decision/20261019__decision__Family_运行维护：记忆、队列与故障恢复__decision_a64b3ea2c3c5.md",
-      "sha256": "b05d2f76297d0234a475ea8036d3b74caeb4d8e96fc3e13e5c4512b462b6c8d8"
+      "sha256": "d8ed0485382feacd76ff5bd6d62c71ece037027fdd58bc0608391f72c6995491"
     },
     {
       "path": "knowledge/decision/20261019__decision__Portal_运行维护：安装、检查、发布与恢复__decision_ab9880dc4c9d.md",

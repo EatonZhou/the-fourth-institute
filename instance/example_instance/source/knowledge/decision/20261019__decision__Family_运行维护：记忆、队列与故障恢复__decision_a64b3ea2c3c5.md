@@ -4,21 +4,21 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 42
+  number: 43
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-11-29T17:45:17Z"
+  updated_at: "2026-12-01T13:28:37Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 ai_generated: true
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/family_supervision.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/family_quota.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/family/maintenance.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/family/low_quota.py
   related:
   - decision_44cf587c1721
   - decision_89b9df038a95
