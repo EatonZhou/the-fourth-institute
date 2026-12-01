@@ -44,7 +44,7 @@ def unit_path(directory, name):
 
 
 # Services on the request path run ahead of agent shells (default weight 100)
-# and test runs (management_portal.test_framework.executor, weight 20).
+# and test runs (management_portal.features.test_framework.executor, weight 20).
 REQUEST_PATH_CPU_WEIGHT = "CPUWeight=1000\n"
 
 

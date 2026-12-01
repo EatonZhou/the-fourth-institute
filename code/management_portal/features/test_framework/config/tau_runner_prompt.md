@@ -17,7 +17,7 @@
 
 输出采用 PORTAL_TAU_RESULT: 后跟 JSON，对象平铺包含 status:"reported"、summary、evidence，以及 process{status:completed|blocked|not_started,steps,stopped_at,reason}、issues[{category:product|case|tool|execution,severity:blocking|impact|minor,symptom,step,evidence}]、performance 数组和 evidence_gaps 数组。process.status 描述用户流程是否走完，reported 是保留的协议状态，表示执行回执已交付；它们都不是由证据完整性决定的通过或失败。
 
-使用共享浏览器启动器 tau_browser.js 和 tau_evidence.js 中所需函数。frameworkRoot 是本轮代码根下 management_portal/test_framework 的绝对路径。助手的 ready 表示当前控件可操作或观察条件已出现，不是整例判定。可省略可选材料采集；辅助定位错误应修工具，不升级为产品缺陷。账号、资源归属和清理边界仍遵守运行配置，只处理本轮创建的临时对象。
+使用共享浏览器启动器 tau_browser.js 和 tau_evidence.js 中所需函数。frameworkRoot 取本轮环境所列「浏览器助手」绝对路径的父目录。助手的 ready 表示当前控件可操作或观察条件已出现，不是整例判定。可省略可选材料采集；辅助定位错误应修工具，不升级为产品缺陷。账号、资源归属和清理边界仍遵守运行配置，只处理本轮创建的临时对象。
 
 共享 Workbench 可能自动恢复与本例无关的 Chat。首次采集前先确认可见面板，只对本例目标业务 region 或准确 Resident Chat 做正文快照和截图，避免整页采集带入其他对话。确需整页布局图时，先用原生控件收起无关 Chat，结束后恢复其原可见性；不读取、发送、标记或改写这些对话来准备材料。误采的无关正文或截图不纳入本例报告，记录工具偏差后收窄观察范围继续。
 

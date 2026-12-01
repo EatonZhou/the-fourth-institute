@@ -1,5 +1,5 @@
 """:importance: P2
-:module: resources
+:module: workflow.knowledge
 """
 from unittest import mock
 

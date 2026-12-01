@@ -39,7 +39,7 @@ def test_linux_unit_quotes_paths_and_selects_only_the_instance(instance):
 
 def test_request_path_units_run_ahead_of_agent_commands_and_tests(instance):
     """处理请求的服务单元 CPUWeight 为 1000，优先于 agent 命令和测试；Worker 保持默认"""
-    # Agent shells keep the default weight; test runs use 20 (management_portal.test_framework.executor).
+    # Agent shells keep the default weight; test runs use 20 (management_portal.features.test_framework.executor).
     for component in install.CORE_COMPONENTS:
         weighted = "\nCPUWeight=1000\n" in linux.manifest_unit_text(instance, component)
         assert weighted is (component != "worker"), component

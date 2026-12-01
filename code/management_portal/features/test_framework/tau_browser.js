@@ -11,7 +11,7 @@
 // and Chromium's command lines carry the evidence directory, so the framework's
 // helper cleanup stops them when the case ends; close() stops them earlier.
 //
-//   const { openPortal } = require("<repo>/management_portal/test_framework/tau_browser.js");
+//   const { openPortal } = require(browserHelperPath);
 //   const portal = await openPortal({ evidenceDir, storageState, origin });
 //   try { await portal.page.goto("/"); ... } finally { await portal.close(); }
 //
