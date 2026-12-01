@@ -411,3 +411,31 @@ def test_foreign_unit_rejected_without_start_or_submission(control, check):
     assert unit.read_text() == "Environment=PORTAL_INSTANCE_ROOT=/another/instance\n"
     assert control.commands == []
     execution.submit.assert_not_called()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="systemd service contract")
+def test_shared_prefix_dropin_applies_to_non_provider_units(control):
+    """systemd applies <prefix>-.service.d to every instance unit; Telepus binding must accept it."""
+    from management_common import instance_services
+    instance, _ = instance_services.register_component(units._instance().root, 'telepus-portal-refresh')
+    target = units._definition_path(instance, 'telepus-portal-refresh')
+    shared = target.parent / 'tfi-fixture-.service.d' / '65-no-proxy.conf'
+    egress = '[Service]\nEnvironment=TFI_PROVIDER_EGRESS=tunnel\n'
+    shared.parent.mkdir(mode=0o700)
+    shared.write_text(egress + 'UnsetEnvironment=HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy\n')
+    shared.chmod(0o600)
+    control.service.dropins = str(shared)
+    instance_services.verify_definitions(instance, selected_components=('telepus-portal-refresh',))
+    # The per-unit provider egress file is still not an accepted override here.
+    own = target.parent / (target.name + '.d') / '50-provider-egress.conf'
+    own.parent.mkdir(mode=0o700)
+    own.write_text(egress)
+    own.chmod(0o600)
+    control.service.dropins = f'{own} {shared}'
+    with pytest.raises(ValueError, match="overrides"):
+        instance_services.verify_definitions(instance, selected_components=('telepus-portal-refresh',))
+    # Altered shared content is foreign.
+    control.service.dropins = str(shared)
+    shared.write_text(egress + 'ExecStart=/another/program\n')
+    with pytest.raises(ValueError, match="overrides"):
+        instance_services.verify_definitions(instance, selected_components=('telepus-portal-refresh',))

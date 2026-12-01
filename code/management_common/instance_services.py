@@ -220,19 +220,24 @@ def definition_root(text, platform):
     return environment.get('PORTAL_INSTANCE_ROOT')
 
 
-def _provider_network_dropins(instance, component, directory, properties):
-    """Recognize the two managed host-routing definitions on provider services."""
-    if component not in {'claude-code', 'kimi-code'} and not component.startswith((
-            'claude-account@', 'kimi-account@', 'antigravity-account@')):
-        return False
+def _provider_network_dropins(instance, component, directory, properties, *, provider=True):
+    """Recognize the managed host-routing definitions.
+
+    The shared ``<prefix>-.service.d/65-no-proxy.conf`` is a prefix drop-in:
+    systemd applies it to every instance unit, so it is accepted on any
+    component. The per-unit ``50-provider-egress.conf`` belongs to provider
+    services and is accepted only when the caller verifies provider routing.
+    """
     if properties.get('NeedDaemonReload') != 'no':
         return False
     egress = ['[Service]', 'Environment=TFI_PROVIDER_EGRESS=tunnel']
     allowed = {
         directory / (instance.service_prefix + '-.service.d') / '65-no-proxy.conf':
             [*egress, 'UnsetEnvironment=HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy'],
-        directory / (unit_name(instance, component) + '.d') / '50-provider-egress.conf': egress,
     }
+    if provider and (component in {'claude-code', 'kimi-code'} or component.startswith((
+            'claude-account@', 'kimi-account@', 'antigravity-account@'))):
+        allowed[directory / (unit_name(instance, component) + '.d') / '50-provider-egress.conf'] = egress
     for filename in shlex.split(properties['DropInPaths']):
         path = Path(filename)
         if path not in allowed:
@@ -286,8 +291,8 @@ def verify_definitions(instance, *, exact=True, selected_components=None, provid
             if (properties.get('User') or properties.get('Group') or properties.get('SupplementaryGroups')
                     or properties.get('DynamicUser') not in {None, '', 'no'}):
                 raise ValueError('Managed Linux user unit must inherit the instance account: ' + name)
-            foreign_dropins = properties.get('DropInPaths') and not (
-                provider_network_dropins and _provider_network_dropins(instance, component, directory, properties))
+            foreign_dropins = properties.get('DropInPaths') and not _provider_network_dropins(
+                instance, component, directory, properties, provider=provider_network_dropins)
             if properties.get('FragmentPath') != str(path) or foreign_dropins:
                 raise ValueError('Loaded instance service has a different definition or overrides: ' + name)
         elif platform == 'macos':
