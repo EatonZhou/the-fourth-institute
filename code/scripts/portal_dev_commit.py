@@ -44,7 +44,3 @@ def commit(root: Path, requested: tuple[str, ...], message: str, *, all_files=Fa
     if git(root, 'diff', '--cached', '--name-only', '-z'):
         git(root, 'commit', '-m', message)
     return git(root, 'rev-parse', 'HEAD').decode().strip()
-
-
-def changed_paths(root: Path, previous: str, current: str) -> list[str]:
-    return sorted(filter(None, git(root, 'diff', '--name-only', '-z', previous, current).decode().split('\0')))

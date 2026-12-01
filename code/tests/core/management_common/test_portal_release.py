@@ -3,6 +3,7 @@
 """
 import pytest
 from scripts import portal_dev_commit as development
+from scripts.portal_git import changed_paths
 from management_common import portal_release as release
 
 
@@ -88,7 +89,7 @@ def test_dev_commit_preserves_concurrent_edits(repo, monkeypatch):
     assert development.git(repo, 'show', 'HEAD:a.txt') == b'staged publication'
     assert development.git(repo, 'show', 'HEAD:b.txt') == b'original'
     assert development.git(repo, 'show', 'HEAD:new.txt') == b'already staged work'
-    assert development.changed_paths(repo, base, sha) == ['a.txt', 'new.txt', 'removed.txt']
+    assert changed_paths(repo, base, sha) == ['a.txt', 'new.txt', 'removed.txt']
     assert not development.git(repo, 'diff', '--cached', '--name-only')
     assert (repo / 'a.txt').read_text() == 'later concurrent edit'
     assert (repo / 'b.txt').read_text() == 'unrelated unstaged edit'
@@ -97,7 +98,7 @@ def test_dev_commit_preserves_concurrent_edits(repo, monkeypatch):
 
     development.git(repo, 'rm', 'new.txt')
     retried = development.commit(repo, ('new.txt',), 'retry a staged deletion')
-    assert development.changed_paths(repo, sha, retried) == ['new.txt']
+    assert changed_paths(repo, sha, retried) == ['new.txt']
     assert (repo / 'a.txt').read_text() == 'later concurrent edit'
     assert (repo / 'b.txt').read_text() == 'unrelated unstaged edit'
     with pytest.raises(ValueError, match='No tracked'):
