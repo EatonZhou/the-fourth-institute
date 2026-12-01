@@ -685,11 +685,27 @@
 .toolSettings p { margin: 0; line-height: 1.6; }
 .toolSettingsActions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .toolSettingsActions label, .toolSettingsTool label { display: inline-flex; gap: 6px; align-items: center; }
-.toolSettingsCard { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 10px; padding: 14px; border: 1px solid var(--border, #8885); border-radius: 10px; margin-block: 10px; }
+.toolSettingsCard { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: 6px; padding: 14px; border: 1px solid var(--border, #8885); border-radius: 10px; margin-block: 10px; }
 .toolSettingsCard code, .toolSettingsCard pre { overflow-wrap: anywhere; white-space: pre-wrap; max-width: 100%; }
 .toolSettingsTool { display: grid; gap: 6px; padding-block: 8px; border-top: 1px solid var(--border, #8885); }
 .toolSettings .portalField input { width: 100%; min-width: 0; }
 .toolSettings [role="status"] { overflow-wrap: anywhere; }
+.toolSettings [role="status"]:empty { display: none; }
+.toolSettingsCatalog { font-size: 13px; line-height: 1.5; }
+.toolSettingsCatalog h3, #nodeMenuExtensions h3 { margin: 20px 0 8px; font-size: 14px; }
+.toolSettingsCatalog h3:first-child { margin-top: 0; }
+.toolSettingsCatalog small, .toolSettingsCatalog code { color: var(--muted); font-size: 12px; }
+.toolSettingsSkills { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: 10px; }
+.toolSettingsSkills li + li { border-top: 1px solid var(--border); }
+.toolSettingsSkills label { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 12px; box-sizing: border-box; border-radius: 8px; }
+.toolSettingsSkills label:has(input:checked) { background: color-mix(in srgb, var(--accent) 6%, var(--panel)); font-weight: 600; }
+.toolSettingsSkills label:has(input:enabled) { cursor: pointer; }
+.toolSettingsSkills label:has(input:enabled):hover, .toolSettingsSkills label:focus-within { background: var(--panel-2); }
+.toolSettingsSkills input { flex: none; margin: 0; accent-color: var(--accent); }
+.toolSettingsSkills span { min-width: 0; overflow-wrap: anywhere; }
+.toolSettingsSkills li > p { padding: 0 12px 8px; color: var(--muted); }
+#nodeMenuExtensions:not([hidden]) { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+#nodeMenuExtensions h3 { margin-top: 0; }
 
 /* Grouped Resident tabs share the rail with ungrouped scope menus. */
 .nodeSettingsTabGroup { display: grid; gap: 2px; }

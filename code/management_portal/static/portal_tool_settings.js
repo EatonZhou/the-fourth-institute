@@ -54,7 +54,7 @@
     root.classList.add("toolSettings");
     const target = node("strong", selected);
     const status = node("p"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
-    const content = node("div");
+    const content = node("div", undefined, "toolSettingsCatalog");
     const actions = node("div", undefined, "toolSettingsActions");
     const save = button("保存工具设置", saveDraft, true);
     const reload = button("重新加载", () => load());
@@ -348,7 +348,7 @@
         if (ref) renderDefinitionSize(row, ref);
         content.append(row);
       }
-      content.append(node("h3", inline ? "可选工具与 Skill" : "可选工具"));
+      content.append(node("h3", "可选工具"));
       for (const {ref} of draft?.tools || []) {
         if (!fixed.has(ref)) content.append(renderTool(selectedTools.get(ref) || {resource_id: ref}));
       }
@@ -357,10 +357,13 @@
       }
       if (inline && draft) {
         const chosen = new Map(draft.skills.map(item => [item.ref, item]));
-        for (const ref of new Set([...chosen.keys(), ...skills.keys()])) {
+        const refs = new Set([...chosen.keys(), ...skills.keys()]);
+        const list = node("ul", undefined, "toolSettingsSkills");
+        if (refs.size) content.append(node("h3", "Skill"), list);
+        for (const ref of refs) {
           const item = skills.get(ref) || selectedSkills.get(ref);
           const issue = lookupFailures.get(ref);
-          const row = node("div", undefined, "toolSettingsTool");
+          const row = node("li");
           row.append(checkbox(item?.title || ref, chosen.has(ref), !editable(), checked => {
             if (!editable()) return;
             if (checked) {
@@ -369,9 +372,9 @@
             }
             else draft.skills = draft.skills.filter(item => item.ref !== ref);
             persistSelection();
-          }), node("small", "Skill"));
+          }));
           if (issue) row.append(node("p", issue));
-          content.append(row);
+          list.append(row);
         }
       }
       update();

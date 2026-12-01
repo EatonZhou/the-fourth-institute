@@ -242,8 +242,10 @@ window.PortalPrincipalBackpack ??= (() => {
     const includesType = type => state.packageCategory === "all" || packageCategoryFor(type) === state.packageCategory;
     const rows = state.permissionRows.filter(item => includesType(item.resource_type || item.kind));
     const associations = state.possessions.filter(item => includesType(item.resource_type || item.kind)).map(item => ({ ...item, source: item.source || window.PortalI18n.t("已登记关联") }));
+    const categoryScroll = $("entryItems").querySelector(".packageCategories")?.scrollLeft || 0;
     $("entryItems").innerHTML = window.PortalI18n.html`<nav class="backpackTabs packageCategories" role="tablist" aria-label="资源类别">${packageCategories.map(({ id, label }) => window.PortalI18n.html`<button type="button" role="tab" data-package-category="${id}" aria-selected="${id === state.packageCategory}" tabindex="${id === state.packageCategory ? 0 : -1}" aria-controls="packageCategoryPanel">${label}</button>`).join("")}</nav><div id="packageCategoryPanel" role="tabpanel" aria-label="${escape(labels[state.packageCategory])}">${rows.length ? packageItems(rows, true, false) : associations.length ? "" : window.PortalI18n.markup('<p class="backpackEmpty">暂无资源。</p>')}${associations.length ? window.PortalI18n.html`<h4>关联资源</h4>${packageItems(associations, false, false)}` : ""}</div>`;
     decorateControls();
+    $("entryItems").querySelector(".packageCategories").scrollLeft = categoryScroll;
   }
   root.addEventListener("click", event => {
     const tab = event.target.closest("[data-package-category]");

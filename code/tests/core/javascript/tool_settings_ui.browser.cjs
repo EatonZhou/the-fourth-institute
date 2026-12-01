@@ -21,7 +21,8 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.resolve(__di
       window.PortalToolClient = {list: async () => ({tools: [
         {resource_id: "tool_000000000003", capabilities: [{name: "GetPulse"}, {name: "PublishPulseItem"}]},
       ]})};
-      window.PortalAPI = {
+      window.PortalUIPrimitives = {randomUUID: () => "fixture-key"};
+      const settingsFixture = {
         get: async () => ({
           resident: {
             runtime_settings_access: "available", runtime_settings_resident_id: "resident_000000000002",
@@ -35,8 +36,7 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.resolve(__di
           },
           missing_tool_refs: ["tool_000000000005"],
         }),
-        request: async (url, {body}) => {
-          window.calls.push({url, body});
+        request: async body => {
           if (window.conflict) { window.conflict = false; throw Object.assign(new Error("Conflict"), {status: 409}); }
           return {settings: {capability_config: body.capability_config}, settings_revision: "r2"};
         },
@@ -44,6 +44,10 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.resolve(__di
       window.PortalInstructionClient = {
         execute: async (name, args) => {
           window.calls.push({name, args});
+          if (name === "GetResidentToolSettings") return settingsFixture.get();
+          if (name === "UpdateResidentSettings") return settingsFixture.request(args.changes);
+          if (name === "ReadResource") return {text: "{}"};
+          if (args.resource_type === "skill") return {items: [{resource_id: "skill_000000000001", title: "20260226__skill__Introduction写作__skill_1c6e8f2a9b3d.md"}]};
           const mcp = {resource_id: "tool_000000000002", title: "Example MCP", mount_type: "mcp"};
           if (name === "ResolveResource") return {resource: args.address === "tool_000000000003"
             ? {resource_id: args.address, title: "Pulse", mount_type: "builtin"} : mcp};
@@ -74,17 +78,17 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.resolve(__di
     await page.getByRole("button", {name: "保存工具设置"}).click();
     await page.getByText(/配置已保存/).waitFor();
     const calls = await page.evaluate(() => window.calls);
-    const writes = calls.filter(call => call.url === "/api/tool-settings");
+    const writes = calls.filter(call => call.name === "UpdateResidentSettings");
     assert.equal(writes.length, 2);
-    assert.deepEqual(writes[1].body, {
+    assert.deepEqual(writes[1].args, {
       resident_id: "resident_000000000002", expected_revision: "r1",
-      capability_config: {
+      changes: {capability_config: {
         tools: [
           {ref: "tool_000000000002", enabled: true, required: true},
           {ref: "tool_000000000003", enabled: true, required: false, capabilities: ["GetPulse"]},
         ],
         skills: [{ref: "skill_000000000001", enabled: true, required: false}],
-      },
+      }},
     });
     await page.evaluate(() => {
       panel.destroy();
@@ -97,6 +101,21 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.resolve(__di
     assert.equal(await mcp.getByRole("checkbox", {name: "启用"}).isDisabled(), true);
     await pulse.getByRole("checkbox", {name: "GetPulse"}).waitFor();
     assert.equal(await pulse.getByRole("checkbox", {name: "GetPulse"}).isChecked(), false);
+    await page.addStyleTag({path: path.join(root, "management_portal/static/portal_design_system.css")});
+    await page.addStyleTag({path: path.join(root, "management_portal/static/portal_resident_menu.css")});
+    await page.setViewportSize({width: 320, height: 700});
+    await page.evaluate(() => {
+      panel.destroy();
+      window.panel = PortalToolSettings.mount(document.querySelector("#host"), {residentId: "member", projectId: "project", inline: true});
+    });
+    const skill = page.getByRole("checkbox", {name: /Introduction写作/});
+    await skill.waitFor();
+    assert.ok(await skill.isChecked());
+    assert.ok(await skill.isDisabled());
+    assert.ok(await skill.evaluate(input => {
+      const row = input.closest("li");
+      return row.scrollWidth <= row.clientWidth && row.getBoundingClientRect().height >= 40;
+    }));
     assert.deepEqual(errors, []);
     console.log("PASS: Tool Settings pagination, built-in capability defaults and subset, MCP selection, missing refs, CAS draft, router and read-only");
   } finally { await browser.close(); }
