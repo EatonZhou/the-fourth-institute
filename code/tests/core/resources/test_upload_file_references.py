@@ -113,9 +113,7 @@ def test_invalid_deployment_origin_aliases_fail_closed(files, monkeypatch, alias
 
 
 def test_public_origin_configuration_and_environment_override(files, monkeypatch):
-    from management_common.site import config as site_config
-
-    monkeypatch.setattr(site_config, "read_site_config", lambda: {
+    monkeypatch.setattr(type(configuration().manifest), "site_settings", lambda self: {
         "deployment": {"auth": {"public_origin": "https://configured.example"}}})
     configure_option('PORTAL_PUBLIC_ORIGIN', None)
     configured = "https://configured.example/api/uploads/" + HANDLE
@@ -131,9 +129,7 @@ def test_public_origin_configuration_and_environment_override(files, monkeypatch
 
 @pytest.mark.parametrize("public_origin", [None, 42, []])
 def test_invalid_configured_public_origin_fails_closed(files, monkeypatch, public_origin):
-    from management_common.site import config as site_config
-
-    monkeypatch.setattr(site_config, "read_site_config", lambda: {
+    monkeypatch.setattr(type(configuration().manifest), "site_settings", lambda self: {
         "deployment": {"auth": {"public_origin": public_origin}}})
     configure_option('PORTAL_PUBLIC_ORIGIN', None)
     with pytest.raises(ValueError, match="public_origin must be a string"):
