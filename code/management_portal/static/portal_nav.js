@@ -849,6 +849,7 @@
 
   let residentMenuAssets = null;
   let residentMenuModule;
+  let residentMenuReady = false;
   let residentMenuPreloadScheduled = false;
 
   function loadResidentMenu() {
@@ -857,7 +858,7 @@
       loadNavigationStyle("/static/portal_resident_menu.css"),
       loadChatWorkspace(),
       import("/static/portal_resident_menu_host.mjs").then(module => { residentMenuModule = module.default; }),
-    ]).catch(error => {
+    ]).then(() => { residentMenuReady = true; }).catch(error => {
       residentMenuAssets = null;
       throw error;
     });
@@ -892,7 +893,7 @@
     };
     try {
       if (!document.querySelector("#nodeSettingsModal:not([hidden])")
-          && !residentMenuModule) {
+          && !residentMenuReady) {
         loading = document.createElement("dialog");
         loading.className = "portalResidentMenuLoading";
         loading.setAttribute("aria-label", window.PortalI18n.t("Menu"));

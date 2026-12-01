@@ -82,7 +82,7 @@ test('a deleted Resident cannot finish opening from an older asynchronous read',
   let resolveResident;
   const opened = [];
   const ctx = vm.createContext({
-    openSequence: 0, openingResidentId: '', instance: {removeDeletedResidents() {}, open: x => opened.push(x)},
+    openSequence: 0, openingResidentId: '', instance: {waiting: async () => true, closeLoading() {}, removeDeletedResidents() {}, open: x => opened.push(x)},
     nodeResidentId: node => node?.id || '',
     window: {PortalInstructionClient: {execute: name => name === 'GetResident'
       ? new Promise(resolve => { resolveResident = resolve; })
@@ -90,6 +90,7 @@ test('a deleted Resident cannot finish opening from an older asynchronous read',
   });
   vm.runInContext(owner(menu, 'open', 2) + '\n' + owner(menu, 'removeDeletedResidents', 2), ctx);
   const opening = ctx.open({residentId: 'resident_deleted'});
+  await new Promise(setImmediate);
   ctx.removeDeletedResidents(['resident_deleted']);
   resolveResident({resident: {id: 'resident_deleted', lineage_id: 'lineage_one'}});
   assert.equal(await opening, null);

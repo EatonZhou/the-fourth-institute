@@ -11,7 +11,9 @@ test('Resident Menu awaits shared file links before opening dynamically loaded C
   let releaseFileLinks;
   let opened = false;
   const document = {
-    readyState: 'loading', addEventListener() {}, querySelectorAll: () => [],
+    readyState: 'loading', addEventListener() {}, querySelectorAll: () => [], querySelector: () => null,
+    body: { append() {} },
+    createElement: () => ({ setAttribute() {}, append() {}, addEventListener() {}, showModal() { this.open = true; }, close() { this.open = false; }, remove() {} }),
     documentElement: { dataset: {}, style: { setProperty() {} } },
   };
   const window = {
@@ -31,7 +33,7 @@ test('Resident Menu awaits shared file links before opening dynamically loaded C
       async loadAsset() {},
     },
   };
-  const context = vm.createContext({ window, document, Element: class {}, CustomEvent: class {}, URL, console });
+  const context = vm.createContext({ window, document, Element: class {}, CustomEvent: class {}, AbortController, URL, console });
   // Link the actual Chat entry and preview/file-link sources. Other UI modules
   // are leaves here so the fixture can hold the file-link import in flight.
   const modules = new Map();

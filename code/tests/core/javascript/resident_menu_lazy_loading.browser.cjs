@@ -14,7 +14,7 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
   try {
     const page = await browser.newPage();
     const errors = [], loaded = [];
-    page.on('pageerror', error => errors.push(error.message));
+    page.on('pageerror', error => console.error(error.stack) || errors.push(error.message));
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.hostname !== 'menu.fixture.invalid') return route.abort();
@@ -48,12 +48,14 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     await page.addScriptTag({url: '/static/portal_nav.js'});
     const result = await page.evaluate(async () => {
       const unloaded = !window.PortalResidentMenu && !window.PortalResidentMenuMemory;
-      const menu = await PortalNav.openResidentMenu({
+      const opening = PortalNav.openResidentMenu({
         lineage: {lineage_id: 'fixture', nodes: []},
         group: {active: 'family', tabs: [{key: 'family', label: 'Family'}], render(_key, container) {
           container.textContent = 'Family settings fixture';
         }},
       });
+      if (!document.querySelector("dialog.portalResidentMenuLoading[open]")) throw new Error("missing synchronous cold menu");
+      const menu = await opening;
       return {unloaded, opened: Boolean(menu), noGlobalFactories: !window.PortalResidentMenuMemory && !window.PortalResidentMenu};
     });
     assert.deepEqual(result, {unloaded: true, opened: true, noGlobalFactories: true});
@@ -61,6 +63,25 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     assert.equal(await page.locator('#nodeMenuGroupPanel').textContent(), 'Family settings fixture');
     assert.equal(loaded.filter(url => url === '/static/portal_resident_menu_memory.mjs').length, 1);
     assert.equal(loaded.some(url => url.startsWith('/static/principal_backpack.')), false);
+    await page.locator('#nodeSettingsModal [data-portal-detail-close]').evaluate(button => button.click());
+    await page.locator('#nodeSettingsModal').waitFor({state: 'hidden'});
+    const duration = await page.evaluate(async () => {
+      window.PortalInstructionClient = {execute: name => name === "GetResident"
+        ? new Promise(resolve => { window.finishResidentRead = resolve; })
+        : Promise.resolve(name === "ListResidentStates" ? {states: []} : {lineage: {}})};
+      const start = performance.now();
+      window.pendingMenu = PortalNav.openResidentMenu({residentId: "resident_fixture"});
+      while (document.querySelector("#nodeSettingsModal").hidden) await new Promise(requestAnimationFrame);
+      return performance.now() - start;
+    });
+    assert.ok(duration < 100, `warm dialog took ${duration}ms`);
+    await page.keyboard.press('Escape');
+    await page.locator('#nodeSettingsModal').waitFor({state: 'hidden'});
+    assert.equal(await page.evaluate(async () => {
+      finishResidentRead({resident: {lineage_id: "fixture"}});
+      return await pendingMenu === null && document.querySelector("#nodeSettingsModal").hidden;
+    }), true);
+    console.log(`Warm menu visible with Resident read held: ${duration}ms`);
     assert.deepEqual(errors, []);
     console.log('Resident Menu opens through the cold navigation loader with all factories ready');
   } finally {

@@ -178,7 +178,7 @@ export default (() => {
     modal.querySelector("[data-portal-detail-body]").before(loading);
     function setLoading(residentId) {
       loading.hidden = !residentId;
-      loading.textContent = residentId || "";
+      loading.textContent = residentId ? `${residentId} · ${window.PortalI18n.t("加载中…")}` : "";
       modal.querySelector("[data-portal-detail-body]").hidden = Boolean(residentId);
       modal.querySelector(".residentMenuIdentity").hidden = Boolean(residentId);
     }
@@ -203,6 +203,7 @@ export default (() => {
       onOpen: () => { modal.hidden = false; },
       beforeClose: () => {
         const context = menuState.nodeMenuContext;
+        if (!loading.hidden) return true;
         void leaveNodeMenu().then(allowed => { if (allowed && context === menuState.nodeMenuContext) dialog.close({force: true}); });
         return false;
       },
@@ -359,7 +360,9 @@ export default (() => {
       ]);
       if (!isCurrent()) return null;
       openingResidentId = "";
-      if (!await instance.open({...options, identity, node: {...node, id: residentId, backend: node.provider || node.backend, intake_state: runtime?.state?.intake_state || node.intake_state}, lineage}, isCurrent, show)) return null;
+      const menuNode = {...node, id: residentId, backend: node.provider || node.backend,
+        intake_state: runtime?.state?.intake_state || node.intake_state};
+      if (!await instance.open({...options, identity, node: menuNode, lineage}, isCurrent, show)) return null;
     } catch (error) {
       if (!isCurrent()) return null;
       instance.closeLoading();
