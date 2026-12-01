@@ -36,14 +36,22 @@ class RecordRetries(unittest.TestCase):
 
     def test_persistent_denial_is_bounded_and_never_starts_a_duplicate(self):
         controller = services.WindowsServiceControl(Path("unused"))
+        elapsed = 0.0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+            self.assertLessEqual(elapsed, 2.05)
+
+        clock = Mock(monotonic=lambda: elapsed, sleep=advance)
         with patch.object(controller, "definition", return_value={"root": "fixture", "component": "nats"}), \
                 patch.object(services, "validate_definition", side_effect=lambda value, name: value), \
                 patch.object(services, "_open_record", side_effect=self.error(5)), \
-                patch.object(services.time, "monotonic", side_effect=[0, 0.1, 2.1]), \
-                patch.object(services.time, "sleep"), patch.object(services.subprocess, "Popen") as spawn:
+                patch.object(services, "time", clock), patch.object(services.subprocess, "Popen") as spawn:
             with self.assertRaises(PermissionError) as caught:
                 controller.start("tfi-fixture-nats")
         self.assertIn("nats.process.json", caught.exception.filename)
+        self.assertGreaterEqual(elapsed, 2)
         spawn.assert_not_called()
 
     def test_unrelated_errors_are_not_retried_or_reported_as_absent(self):
