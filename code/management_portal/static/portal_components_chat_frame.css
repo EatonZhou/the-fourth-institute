@@ -77,9 +77,21 @@
 .workspacePinnedJump:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
 /* Keep the destination frame visible while a new conversation is authorized.
    Its previous history, controls, attachments and draft stay out of view. */
-.portalWorkspaceLoading {
-  padding: 12px;
-  color: var(--muted);
+.portalChatWorkspaceRoot.is-workspace-loading {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "heading" "messages" "splitter" "composer";
+}
+.is-workspace-loading > .portalWorkspaceHead { grid-area: heading; }
+.is-workspace-loading > .portalWorkspaceBody { grid-area: messages; }
+.is-workspace-loading > .composerSplitter { grid-area: splitter; }
+.is-workspace-loading > .composer { grid-area: composer; }
+.portalWorkspaceLoading:not([hidden]) {
+  grid-area: messages;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
 }
 .portalChatWorkspaceRoot.is-workspace-loading > :not(.portalWorkspaceHead, .portalWorkspaceBody, .composer, .composerSplitter, .portalWorkspaceLoading),
 .portalChatWorkspaceRoot.is-workspace-loading .portalWorkspaceHead > :not([data-workspace-pending-title]) {

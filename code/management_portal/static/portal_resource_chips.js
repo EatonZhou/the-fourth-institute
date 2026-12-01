@@ -60,7 +60,10 @@
   const REFERENCE_SKIP = ".portalResourceChip,[data-message-attachment-path],[data-resource-chip-skip]";
   const REFERENCE_HOVER_CACHE_MS = 60_000;
   const LASTING_REFERENCE_FAILURES = new Set([403, 404, 410]);
-  const referenceCache = new Map();
+  let referenceCache = new Map();
+  let labelReads = [];
+  let referenceOwner = {username: global.PortalIdentity?.username?.() || ""};
+
   const chipOptions = new WeakMap();
   const resourceLinkOptions = new WeakMap();
   const resourceLabelAddresses = new WeakMap();
@@ -348,16 +351,24 @@
 
   function bindResourceLabel(node, options = {}) {
     const address = String(node.dataset.resourceLabel || "").trim();
-    if (!isRootId(address) || resourceLabelAddresses.get(node) === address) return;
-    resourceLabelAddresses.set(node, address);
-    loadReference(address).then(reference => {
-      if (resourceLabelAddresses.get(node) !== address || node.dataset.resourceLabel !== address) return;
+    const previous = resourceLabelAddresses.get(node);
+    const cache = referenceCache;
+    if (!isRootId(address) || (previous?.address === address && previous.owner === referenceOwner)) return;
+    if (previous) {
+      node.textContent = address;
+      node.title = address;
+      node.setAttribute("aria-label", address);
+    }
+    const binding = {address, owner: referenceOwner};
+    resourceLabelAddresses.set(node, binding);
+    loadReference(address, {}, true).then(reference => {
+      if (cache !== referenceCache || resourceLabelAddresses.get(node) !== binding || node.dataset.resourceLabel !== address) return;
       const title = String(reference?.title || address).trim() || address;
       node.textContent = title;
       node.title = address;
       node.setAttribute("aria-label", `${title} (${address})`);
     }).catch(error => {
-      if (resourceLabelAddresses.get(node) !== address || node.dataset.resourceLabel !== address) return;
+      if (cache !== referenceCache || resourceLabelAddresses.get(node) !== binding || node.dataset.resourceLabel !== address) return;
       options.onResourceLabelError?.({ node, address, error });
     });
   }
@@ -488,9 +499,64 @@
     return error;
   }
 
-  async function loadReference(address, options = {}) {
+  function readLabel(address) {
+    // Enhancers visit rows separately. Collect misses from the same render turn
+    // and let each chunk settle independently through the existing address cache.
+    const reads = labelReads;
+    const cache = referenceCache;
+    if (!reads.length) queueMicrotask(() => {
+      if (cache !== referenceCache) {
+        for (const row of reads) row.reject(new DOMException("Identity changed", "AbortError"));
+        return;
+      }
+      labelReads = [];
+      for (let start = 0; start < reads.length; start += 100) {
+        void readLabelBatch(reads.slice(start, start + 100));
+      }
+    });
+    return new Promise((resolve, reject) => reads.push({address, resolve, reject}));
+  }
+
+  async function readLabelBatch(rows) {
+    try {
+      if (rows.length === 1) {
+        const [row] = rows;
+        row.resolve(await global.PortalInstructionClient.execute("GetResourceReference", {address: row.address}));
+        return;
+      }
+      const {items} = await global.PortalInstructionClient.execute("GetResourceReference", {
+        addresses: rows.map(row => row.address),
+      });
+      if (!Array.isArray(items) || items.length !== rows.length) throw new Error("Invalid resource reference batch");
+      rows.forEach((row, i) => {
+        if (items[i]) row.resolve(items[i]);
+        else row.reject(Object.assign(new Error(global.PortalI18n.t("资源不可用")), {code: "resource.reference_unavailable"}));
+      });
+    } catch (error) {
+      for (const row of rows) row.reject(error);
+    }
+  }
+
+  global.addEventListener?.("portal:identity-changed", event => {
+    const user = event.detail?.identity?.username || "";
+    if (referenceOwner.username === user) return;
+    referenceOwner = {username: user};
+    referenceCache = new Map();
+    labelReads = [];
+    hideHoverCard({ immediate: true });
+    document.querySelectorAll("[data-resource-label]").forEach(node => {
+      const address = node.dataset.resourceLabel;
+      node.textContent = address;
+      node.setAttribute("aria-label", address);
+      resourceLabelAddresses.delete(node);
+      if (user) bindResourceLabel(node);
+    });
+  });
+
+  async function loadReference(address, options = {}, label = false) {
     const clean = String(address || "").trim();
-    const cached = referenceCache.get(clean);
+    const cache = referenceCache;
+    const cached = cache.get(clean);
     const maxAgeMs = Math.max(
       0,
       Number(options.maxAgeMs ?? REFERENCE_HOVER_CACHE_MS),
@@ -506,37 +572,33 @@
     // that redraws its label does not ask again on every render.
     if (
       options.allowCached !== false
-      && cached?.error
+      && cached?.error && (label || !cached.label)
       && Date.now() - Number(cached.loadedAt || 0) <= maxAgeMs
     ) {
       throw cached.error;
     }
-    if (cached?.promise) return cached.promise;
-    const promise = window.PortalInstructionClient.execute("GetResourceReference", { address: clean }).catch(error => {
-      error.retryable = error?.body?.error?.retryable === true;
-      throw error;
+    if (cached?.promise && (label || !cached.label)) return cached.promise;
+    const read = label ? readLabel(clean) : global.PortalInstructionClient.execute("GetResourceReference", {address: clean});
+    const promise = read.then(value => {
+      if (cache !== referenceCache) throw new DOMException("Identity changed", "AbortError");
+      return value;
     });
-    referenceCache.set(clean, {
-      value: cached?.value || null,
-      loadedAt: Number(cached?.loadedAt || 0),
-      promise,
-    });
+    const entry = {value: cached?.value || null, loadedAt: Number(cached?.loadedAt || 0), promise, label};
+    cache.set(clean, entry);
     try {
       const value = await promise;
-      referenceCache.set(clean, {
-        value,
-        loadedAt: Date.now(),
-        promise: null,
-      });
-      if (referenceCache.size > 200) {
-        referenceCache.delete(referenceCache.keys().next().value);
+      if (cache.get(clean) === entry) {
+        cache.set(clean, {value, loadedAt: Date.now(), promise: null});
+        if (cache.size > 200) cache.delete(cache.keys().next().value);
       }
       return value;
     } catch (error) {
-      if (!error?.retryable && LASTING_REFERENCE_FAILURES.has(Number(error?.status))) {
-        referenceCache.set(clean, { value: null, loadedAt: Date.now(), promise: null, error });
+      if (cache.get(clean) !== entry) throw error;
+      error.retryable = error?.retryable === true || error?.body?.error?.retryable === true;
+      if (!error.retryable && (LASTING_REFERENCE_FAILURES.has(Number(error.status)) || error.code === "resource.reference_unavailable")) {
+        cache.set(clean, { value: null, loadedAt: Date.now(), promise: null, error, label });
       } else {
-        referenceCache.delete(clean);
+        cache.delete(clean);
       }
       throw error;
     }
@@ -1122,7 +1184,7 @@
   function initializeBindings() {
     const start = () => {
       global.PortalUIPrimitives.registerEnhancer({
-        id: "resource-labels", selector: "[data-resource-label]", enhance: bindResourceLabel,
+        id: "resource-labels", selector: "[data-resource-label]", attributes: ["data-resource-label"], enhance: bindResourceLabel,
       });
       global.PortalUIPrimitives.registerEnhancer({
         id: "resource-chips",

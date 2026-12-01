@@ -294,7 +294,7 @@ export default (function () {
         ${options.extraActionsHtml || ""}
       </div>
     </div>
-    <div class="portalWorkspaceLoading" ${loadingId ? `id="${escapeHtml(loadingId)}"` : ""} data-workspace-loading role="status" hidden></div>
+    <div class="portalWorkspaceLoading" ${loadingId ? `id="${escapeHtml(loadingId)}"` : ""} data-workspace-loading hidden></div>
     <div class="chatWorkspaceBody portalWorkspaceBody" ${bodyId ? `id="${escapeHtml(bodyId)}"` : ""}>
 
       ${options.bodyPrefixHtml || ""}
@@ -897,7 +897,11 @@ export default (function () {
         node.setAttribute("aria-hidden", "true");
       }
       if (els.loading) {
-        els.loading.textContent = window.PortalI18n.t(state.loadingMessage);
+        els.loading.innerHTML = window.PortalUIPrimitives.asyncStateHtml({
+          state: "loading",
+          title: "",
+          message: window.PortalI18n.t(state.loadingMessage),
+        });
         els.loading.hidden = false;
       }
       updateControls();
