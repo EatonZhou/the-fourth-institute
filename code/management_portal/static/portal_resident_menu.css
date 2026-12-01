@@ -25,7 +25,7 @@
 .residentMenuMemberPicker > form > .paneNote { margin:0 0 8px; }
 .residentMenuMemberPicker input[type="search"] { width:100%; padding:7px 10px; border:1px solid var(--border); border-radius:8px; background:var(--panel); color:var(--text); font:inherit; font-size:12px; }
 .residentMenuMemberPicker input[type="search"]:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-.residentMenuMemberOptions { max-height:220px; overflow:auto; margin:8px 0; }
+.residentMenuMemberOptions { margin:8px 0; }
 .nodeSettingsSurface .residentMenuMemberOption { display:flex; align-items:center; gap:10px; padding:8px 4px; cursor:pointer; }
 .residentMenuMemberOption input { flex:none; width:16px; height:16px; margin:0; accent-color:var(--accent); }
 .residentMenuMemberOption > span { display:grid; gap:3px; min-width:0; }
@@ -50,10 +50,16 @@
   padding-inline: var(--node-settings-gutter);
 }
 
-/* Wide member tables scroll within the content column, never across the rail.
-   Settings still owns vertical scrolling for the whole tab. */
+/* The settings pane owns scrolling for the entire tab, including wide rows. */
 #nodeDisplayPanel, #nodeMenuFamilySettings { min-width: 0; }
-#nodeMenuFamilySettings .familyStatusBody { max-height: none; overflow-x: auto; overscroll-behavior-x: contain; }
+#nodeMenuFamilySettings .familyStatusPanel.is-inline { box-sizing: border-box; min-width: 34rem; overflow: visible; }
+#nodeMenuFamilySettings .familyStatusBody { max-height: none; overflow: visible; }
+#nodeMenuFamilySettings table { min-width: 0; }
+#nodeMenuFamilySettings th { top: 0; }
+#nodeMenuFamilySettings th:nth-child(2) { width: 28%; }
+#nodeMenuFamilySettings th:nth-child(3) { width: 13%; }
+#nodeMenuFamilySettings th:nth-child(4) { width: 16%; }
+#nodeMenuFamilySettings th:last-child { width: 15%; }
 #nodeMenuStatus { margin: 0 0 12px; font-size: 12px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
 #nodeMenuStatus[hidden] { display: none; }
 #nodeMenuStatus .portalButton { margin-left: 8px; }

@@ -134,6 +134,27 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     });
     assert.ok(duration < 100, `warm dialog took ${duration}ms`);
     assert.equal(await page.locator('#nodeSettingsModal .nodeSettingsBody').isVisible(), true);
+    const desktop = page.viewportSize();
+    for (const width of [desktop.width, 480]) {
+      await page.setViewportSize({width, height: desktop.height});
+      const scrolling = await modal.evaluate(dialog => {
+        const pane = dialog.querySelector('.nodeSettingsPanels');
+        const body = dialog.querySelector('.familyStatusBody');
+        const panel = body.closest('.familyStatusPanel');
+        const last = body.querySelector('tbody tr:last-child td:last-child');
+        last.scrollIntoView({block: 'center', inline: 'nearest'});
+        const cell = last.getBoundingClientRect(), box = pane.getBoundingClientRect();
+        const result = {
+          outerScrolled: pane.scrollTop > 0,
+          cellReached: cell.right <= box.right + 1 && cell.bottom <= box.bottom + 1,
+          singleScroller: [body, panel].every(el => getComputedStyle(el).overflow === 'visible'),
+        };
+        pane.scrollTo(0, 0);
+        return result;
+      });
+      assert.deepEqual(scrolling, {outerScrolled: true, cellReached: true, singleScroller: true});
+    }
+    await page.setViewportSize(desktop);
     const finish = () => finishResidentRead({lineage: {lineage_id: "fixture", function_blocks: [
       {id: "family_fixture", family: {facade: "resident_fixture", members: []}}
     ]}});
