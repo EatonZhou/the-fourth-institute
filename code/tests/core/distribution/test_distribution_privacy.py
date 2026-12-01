@@ -58,16 +58,23 @@ def test_compressed_release_fixture_and_source_schema_are_separate(tmp_path):
     assert json.loads(out.read_text())==original
 
 
-def test_release_code_identity_defaults_are_not_anonymous_authority():
+def test_release_code_identity_defaults_are_not_anonymous_authority(tmp_path):
     import ast
     import pytest
+    from management_common.instance.manifest import load
+    from management_common.runtime_configuration import RuntimeConfiguration
     from management_portal.distribution.privacy import release_code_text
+    from tests.support.instance_test_support import write_instance
     users=['source-person']
     smoke='parser.add_argument("--actor", default="source-person")\n'
     result=release_code_text(smoke,'scripts/dev_resident_lifecycle_smoke.py',users)
     assert 'required=True' in result and 'default=' not in result
-    router='value = os.getenv("PORTAL_ROUTER_DEV_USERS", "source-person,other")\n'
-    assert '"PORTAL_ROUTER_DEV_USERS", ""' in release_code_text(router,'management_portal/runtime/portal_deployment_router.py',users)
+    empty_site = write_instance(tmp_path / 'release')
+    assert RuntimeConfiguration(instance=load(empty_site)).option('PORTAL_ROUTER_DEV_USERS') == ''
+    configured_site = write_instance(tmp_path / 'configured', site={
+        'deployment': {'router': {'dev_users': ['target-developer']}},
+    })
+    assert RuntimeConfiguration(instance=load(configured_site)).option('PORTAL_ROUTER_DEV_USERS') == 'target-developer'
     comment='# source-person requested this\nx = 1\n'
     assert ast.dump(ast.parse(comment))==ast.dump(ast.parse(release_code_text(comment,'module.py',users)))
     with pytest.raises(ValueError,match='Unclassified executable'):
