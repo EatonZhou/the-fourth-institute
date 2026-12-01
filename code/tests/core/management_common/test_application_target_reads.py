@@ -38,22 +38,18 @@ def configuration(monkeypatch):
 
 def test_readers_use_their_columns_without_global_schema_gates(configuration):
     """应用目标按自身列读取，现存库不受全库启动检查阻断"""
-    from management_portal.society_service.state_store import LineageDataStore
-
-    with configuration.transaction() as connection:
-        LineageDataStore._initialize(connection)
-        # Opening a target-only store must not manufacture graph or roster data.
-        assert connection.execute("""
-            SELECT count(*) AS found FROM information_schema.tables
-            WHERE table_schema=current_schema() AND table_name IN
-                ('function_blocks', 'function_block_duties', 'families', 'facade_members')
-        """).fetchone()["found"] == 0
     assert targets.lineage("tau") == "lineage_111111111111"
     assert targets.resource_chat_lineage("article") == "lineage_111111111111"
     expected = {"resident_id": "resident_111111111111", "lineage_id": "lineage_111111111111"}
     assert targets.discovery_resident() == expected
     assert targets.search_resident("knowledge") == expected
     with configuration.read() as connection:
+        tables = connection.execute("""
+            SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema()
+        """).fetchall()
+        assert {row["table_name"] for row in tables} == {
+            "lineage_meta", "lineages", "residents", "lineage_nodes", "application_targets",
+        }
         assert connection.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchone()["value"] == "tfi.lineage-data.v999"
 
 
