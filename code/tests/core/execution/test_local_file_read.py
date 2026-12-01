@@ -39,13 +39,14 @@ class LocalFileReadTests(unittest.TestCase):
     def test_native_events_do_not_imply_reading(self):
         definition = AgentProvider("events-only", "Events", frozenset({"turn"}), (),
                                    harness=frozenset({NATIVE_TOOL_EVENTS}))
-        with patch.dict(AGENT_PROVIDERS, {definition.provider: definition}):
+        # Snapshot declarations directly. Catalog lookups reflect the selected runtime.
+        with patch.dict(AGENT_PROVIDERS.data, {definition.provider: definition}):
             self.assert_result(assess_local_file_read(invocation("events-only")),
                                "blocked", "local_file_read_not_supported")
 
     def test_nominal_support_without_policy_is_unknown(self):
         definition = AgentProvider("new", "New", frozenset({"turn"}), (), local_file_read=True)
-        with patch.dict(AGENT_PROVIDERS, {"new": definition}):
+        with patch.dict(AGENT_PROVIDERS.data, {"new": definition}):
             self.assert_result(assess_local_file_read(invocation("new")),
                                "unknown", "adapter_policy_unavailable")
 
