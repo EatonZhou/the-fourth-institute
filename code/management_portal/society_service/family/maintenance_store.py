@@ -229,8 +229,10 @@ def observe(c, rid, mid, state, cursor=None):
                coalesce(cs.state_json::jsonb->>'intake_state','open') AS intake_state
         FROM family_residents r JOIN families f USING(family_id) LEFT JOIN family_maintenance_policy p USING(family_id)
         LEFT JOIN conversation_states cs ON cs.resident_id=r.resident_id WHERE r.resident_id=%s
-        AND f.deleted_at IS NULL""",
-        (rid,),
+        AND f.deleted_at IS NULL AND (%s <> 'queued' OR NOT EXISTS (
+            SELECT 1 FROM resident_mailbox m WHERE m.resident_id=r.resident_id
+            AND m.message_id=%s AND m.place='info'))""",
+        (rid, state, mid),
     ).fetchall()
     for member in memberships:
         fid = member["family_id"]

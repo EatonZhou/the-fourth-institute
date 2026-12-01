@@ -141,3 +141,26 @@ def test_delivered_infos_show_inside_the_request_they_came_with(input_delivery):
         {"message_id": "msg_00000000000000c1", "role": "user", "released_with": "msg_00000000000000d1"},
     ])
     assert alone == [{"message_id": "msg_00000000000000c1", "role": "user", "released_with": "msg_00000000000000d1"}]
+
+
+def test_consumption_failure_keeps_info_until_retry(input_delivery, monkeypatch):
+    import pytest
+
+    rid = input_delivery["resident_id"]
+    mid = "msg_00000000000000f0"
+    backend.deliver_resident_message_content(rid, "CASE-A", "context", activation_policy="attach_to_next", message_id=mid)
+    _, carried = resident_held_infos.attach(input_delivery, "request")
+    repo = resident_conversation_stream.get_repository()
+
+    def interrupt(*args, **kwargs):
+        raise RuntimeError("interrupted before completing info")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(repo, "set_input_state", interrupt)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            resident_held_infos.consume(input_delivery, carried, request_message_id="msg_00000000000000f1")
+    assert resident_held_infos.peek(input_delivery)[0]["message_id"] == mid
+    assert repo.input_state(rid, mid)["state"] == "queued"
+    resident_held_infos.consume(input_delivery, carried, request_message_id="msg_00000000000000f1")
+    assert resident_held_infos.peek(input_delivery) == []
+    assert repo.input_state(rid, mid)["state"] == "completed"

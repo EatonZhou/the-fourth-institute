@@ -254,7 +254,7 @@ def _deliver(record: Mapping[str, Any], message_ids: list[str], request_message_
             # entered the trace and is shown with the request that carried it now.
             repository.update_message(resident_id, message_id, message={**message, "released_with": request_message_id})
         delivered.append(message_id)
-    get_lineage_data_store().mailbox_forget(resident_id, message_ids, places=("info",))
+    get_lineage_data_store().mailbox_forget(resident_id, delivered, places=("info",))
     return delivered
 
 
@@ -276,10 +276,13 @@ def consume(record: Mapping[str, Any], items: list[Mapping[str, Any]], *, reques
     if not items:
         return
     message_ids = list(dict.fromkeys(str(item.get("message_id") or "") for item in items if item.get("message_id")))
-    _deliver(record, message_ids, request_message_id)
+    resident_id = _resident(record)
     repository = resident_conversation_stream.get_repository()
-    for message_id in message_ids:
-        repository.set_input_state(_resident(record), message_id, "completed")
+    # A committed trace append can be replayed. Keep the Mailbox receipt until
+    # the same Society transaction has also recorded consumption.
+    with repository.events.protocol_scope(resident_id), get_lineage_data_store().database.transaction():
+        for message_id in _deliver(record, message_ids, request_message_id):
+            repository.set_input_state(resident_id, message_id, "completed")
 
 
 def restore(record: Mapping[str, Any], items: list[Mapping[str, Any]]) -> list[str]:

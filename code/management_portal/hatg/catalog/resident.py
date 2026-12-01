@@ -210,7 +210,7 @@ def declarations(native_providers: tuple[str, ...]) -> tuple[D, ...]:
         _d("UpdateResidentWorkSummary", FIXED, "本人替换近期事实。各层各字段合计上限默认 5000 字符。省略 summary 表示仅登记覆盖轮次。", (
             R("resident_id", description="摘要所属的 Resident，必须是调用人"),
             P("summary", "object", "供工作查看、搜索和路由共用的九个语义字段"),
-            P("message_ids", "array", "最多 128 个本人正在运行或已完成、被摘要覆盖的输入 ID", items={"type": "string"}),
+            R("message_ids", "array", "本次覆盖的本人输入 ID，至少 1 个，最多 128 个；输入须正在运行或已完成", items={"type": "string"}),
         ), WORK_SUMMARY_RESULT, mutates=True, target="resident_id"),
         _d("UpdateResidentSummaryConsolidation", FIXED, "本 Family Steward 归纳业务成员的阶段与长期摘要。", (
             R("resident_id", description="被归纳摘要的业务成员"),

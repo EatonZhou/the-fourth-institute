@@ -11,9 +11,10 @@ def recipients(record: Mapping[str, Any], *, message: Mapping[str, Any] | None =
     """Use this work's human initiator, otherwise its actual human familizer."""
     from ..resident.work_origin import human_initiator
     from ..state_store import get_lineage_data_store
-    human = human_initiator(str(record["resident_id"]), message=message)
-    if human and not creator_only:
-        return [human]
+    if not creator_only:
+        human = human_initiator(str(record["resident_id"]), message=message)
+        if human:
+            return [human]
     family_id = ((record or {}).get("family") or {}).get("family_id")
     if not family_id:
         return []
@@ -43,7 +44,7 @@ def recovery_recipients(record, message):
     lineage = lineage_access_projection(record["lineage_id"])
     if creator := recovery_contact({}, lineage):
         return [creator]
-    if initiator := human_initiator(record["resident_id"], message=message):
+    if message and (initiator := human_initiator(record["resident_id"], message=message)):
         return [initiator]
     users = accounts().snapshot(read_only=True)["users"]
     return sorted(name for name, user in users.items()

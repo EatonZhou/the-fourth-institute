@@ -73,3 +73,20 @@ def test_role_outage_reaches_actual_creator_through_facade_once(lineage, charter
     assert message is not None
     assert message['author_id'] == family['facade_resident_id']
     assert message['recipients'] == [{'kind': 'user', 'id': ACTOR}]
+
+
+def test_recovery_without_human_creator_or_original_message_reaches_active_admins(lineage, charters, monkeypatch):
+    from types import SimpleNamespace
+    from management_portal.permission_system import categories
+    from management_portal.society_service.lineage import state
+
+    member = resident(lineage, "Member")
+    family = ok("Familize", {"lineage_id": lineage, "resident_ids": [member]}, actor=member)
+    record = _find_resident(family["steward_resident_id"])
+    monkeypatch.setattr(state, "lineage_access_projection", lambda _: {"created_by": member})
+    users = {"admin": {"category": "portal_admin", "status": "active"},
+             "inactive": {"category": "portal_admin", "status": "disabled"}}
+    monkeypatch.setattr(categories, "accounts", lambda: SimpleNamespace(snapshot=lambda **_: {"users": users}))
+    monkeypatch.setattr(resident_execution_work, "read", lambda _: {
+        "input_message": {"origin": message_origin("unrelated-current-user")}})
+    assert family_owners.recovery_recipients(record, None) == ["admin"]

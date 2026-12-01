@@ -10,7 +10,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from management_portal.society_service.family import maintenance_store as store
-from management_portal.society_service.templates.family_reconcile import declare_family_program
+from management_portal.society_service.templates.family_duty_sources import emit
 
 
 @pytest.fixture
@@ -24,6 +24,7 @@ def db():
         c.execute(
             "CREATE TABLE family_residents(family_id text,resident_id text,role text,PRIMARY KEY(family_id,resident_id))"
         )
+        c.execute("CREATE TABLE resident_mailbox(resident_id text,message_id text,place text)")
         c.execute("CREATE TABLE conversation_states(resident_id text PRIMARY KEY,state_json jsonb)")
         c.execute("CREATE TABLE lineage_shared_state(lineage_id text PRIMARY KEY,cells_json jsonb)")
         c.execute(
@@ -42,6 +43,8 @@ def count(c, kind):
 
 
 def test_indexed_point_check_and_terminal_removal(db):
+    db.execute("INSERT INTO resident_mailbox VALUES ('resident_0','context','info')")
+    store.observe(db, "resident_0", "context", "queued")
     for n in range(1000):
         store.observe(db, "resident_0", str(n), "queued")
     store.observe(db, "resident_0", "507", "queued")
@@ -131,7 +134,7 @@ def test_template_size_is_constant():
         result = []
 
         def put(key, kind, **fields):
-            result.append(key)
+            result.append((key, fields))
             return key
 
         family = dict(
@@ -143,12 +146,12 @@ def test_template_size_is_constant():
             members=list(map(str, range(count))),
             route_threshold=60,
         )
-        declare_family_program({"id": "lineage"}, {"id": "family", "family": family}, put)
+        emit({"id": "lineage", "function_blocks": []}, {"id": "family", "family": family, "elements": []}, put)
         return result
 
-    assert (
-        keys(1) == keys(1000) == ["facade_inbox", "watch_facade", "router", "route_relay", "route", "relay"]
-    )
+    small = keys(1)
+    assert small == keys(1000)
+    assert [key for key, _ in small] == ["facade_inbox", "watch_facade", "router", "route_relay", "route", "relay"]
 
 
 from tests.support.family_tasks_test_support import (

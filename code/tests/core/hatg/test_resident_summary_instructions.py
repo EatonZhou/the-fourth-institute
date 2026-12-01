@@ -153,6 +153,18 @@ def test_summaries_include_what_their_maintainer_needs(discovery, monkeypatch):
     assert "pending_message_ids" not in plain
 
 
+def test_work_summary_schema_requires_covered_inputs_even_without_new_text():
+    from management_portal.hatg.catalog import declaration
+    from management_portal.hatg.contracts import InstructionError
+
+    contract = declaration("UpdateResidentWorkSummary")
+    required = {p["name"] for p in contract.schema()["parameters"] if p["required"]}
+    assert required == {"resident_id", "message_ids"}
+    with pytest.raises(InstructionError):
+        contract.validate_arguments({"resident_id": "resident_aaaaaaaaaaaa"})
+    contract.validate_arguments({"resident_id": "resident_aaaaaaaaaaaa", "message_ids": ["msg_1"]})
+
+
 @pytest.mark.parametrize("name", ["UpdateResidentWorkSummary"])
 def test_work_summary_writes_reject_removed_revision_argument(name):
     """摘要写入不声明旧版本参数，入口在分派前拒绝它。"""

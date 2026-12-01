@@ -33,6 +33,8 @@ def reserve_remaining(account: Mapping[str, Any]) -> float | None:
     quota = account.get("quota_reserve") or {}
     if quota.get("fresh") is not True:
         return None
+    if quota.get("used_up") is True:
+        return 0.0
     remaining = quota.get("remaining")
     if type(remaining) in (int, float) and math.isfinite(remaining) and remaining <= 0:
         return 0.0
@@ -57,9 +59,8 @@ def _recovery_candidate(accounts: list[dict]) -> dict[str, Any]:
 
     ranked = []
     for account in accounts:
-        quota = account.get("quota_reserve") or {}
         remaining = reserve_remaining(account)
-        if quota.get("fresh") and (quota.get("used_up") or remaining == 0):
+        if remaining == 0:
             continue
         if remaining is None:
             if account.get("kind") == "subscription_login":

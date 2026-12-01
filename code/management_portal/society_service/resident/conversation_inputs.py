@@ -515,7 +515,8 @@ class ConversationInputs:
             return {}
         with self.state_store.database.read() as connection:
             rows = connection.execute(
-                "SELECT state.* FROM conversation_input_states state "
+                "SELECT state.resident_id,state.message_id,state.state,state.error_json,state.updated_at "
+                "FROM conversation_input_states state "
                 "JOIN unnest(%s::text[],%s::text[]) requested(resident_id,message_id) "
                 "USING(resident_id,message_id)",
                 ([resident for resident, _ in requested], [message for _, message in requested]),

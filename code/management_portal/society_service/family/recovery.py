@@ -270,10 +270,13 @@ def arrival(facade, message_id: str) -> str | None:
 
 def relay_completed(facade, request_id):
     repository = resident_conversation_stream.get_repository()
-    for mid, entry in get_lineage_data_store().family_relays.recoveries_for(facade["resident_id"], [request_id]).items():
-        if (entry.get("request_message_id") == request_id and entry.get("route_occurrence")
-                and _state(repository, resident_lineage.resident_id(facade), mid)["state"] == "queued"):
-            repository.set_input_state(resident_lineage.resident_id(facade), mid, "completed")
+    owner = resident_lineage.resident_id(facade)
+    entries = get_lineage_data_store().family_relays.recoveries_for(owner, [request_id])
+    occurrences = [(owner, mid) for mid, entry in entries.items()
+                   if entry.get("request_message_id") == request_id and entry.get("route_occurrence")]
+    for key, state in repository.input_statuses_by_id(occurrences).items():
+        if state["state"] == "queued":
+            repository.set_input_state(*key, "completed")
 
 
 def reconcile_failed_route_tasks() -> None:
@@ -360,9 +363,10 @@ def routing_failed(event, error: str, *, node_id: str = ""):
         if _instant(repository.routing_retry_at(facade_id, request_id)) > _instant(event.get("occurred_at")):
             return
         repository.set_input_state(facade_id, request_id, "failed", error={"message": error})
-        for mid, _ in related:
-            if _state(repository, facade_id, mid)["state"] == "queued":
-                repository.set_input_state(facade_id, mid, "failed", error={"message": error})
+        states = repository.input_statuses_by_id([(facade_id, mid) for mid, _ in related])
+        for key, state in states.items():
+            if state["state"] == "queued":
+                repository.set_input_state(*key, "failed", error={"message": error})
 
 
 def view(facade, entry):

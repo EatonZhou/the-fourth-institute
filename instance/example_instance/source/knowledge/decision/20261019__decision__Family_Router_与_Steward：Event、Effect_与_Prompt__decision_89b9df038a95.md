@@ -80,8 +80,8 @@ R1 转交 Effect 保留 JSON 类型，只有字面 true 才向转交传 `continu
 
 | 职责 | 监听 Event | 执行 Effect／HATG ISA | Effect 中 Prompt 的组成／模板 |
 | --- | --- | --- | --- |
-| S1．保持业务成员可接单，处理关闭接单造成的阻塞 | `recovery_arrival`：`resident.message_received`，Watch 业务成员、Router、Steward；`recovery_timer`：每 5 分钟 `time.reached` | `check_intake_blocked`／`recheck_recovery → recovery_check` 脚本扫描当前阻塞（成员接单状态与待执行输入）。有未解决事项才向 Steward 投递 recovery 任务；Steward 核实原因，在有权且符合原关闭意图时用 `SetIntakeOpen(open=true)` 恢复，保留原队列 | **P-recovery**：Family、Lineage、incident_keys＋指南路径。无故障时无 Prompt |
-| S2．诊断失败、修复并继续原任务，核验恢复结果 | `resident.work_failed`、路由 Effect 的 `effect.failed`、Route 的 `event.delivery_failed`；`resident.work_finished` 与 5 分钟定时复查负责验收。具体 Watch 见下表 | 全部汇入 `recovery_check` 脚本：用 `GetInputState` 沿转交链判断原输入是否已完成或取消，未结案的故障记入共享状态，同一 Family 只保留一条未完成的恢复通知。Steward 读取 `GetInputState`／`GetTriggerPath`／`ListResidentStates`，必要时 `RestartSession`、`GetSessionRestart`、`RequeueMessage`。无法修复时用 `CreateNotification` 把具体原因报告给 Family 的实际创建人 | **P-recovery**；同一 Family 合并未解决故障，已有恢复任务排队／执行时不重复派发 |
+| S1．发现排队输入在接单关闭后受阻 | 输入排队或到期 | Society 按消息核对持久接单状态，保留待处理行 | 有阻塞时通知 Steward |
+| S2．诊断失败并核验恢复结果 | 输入失败、通知回执及登记的到期时间 | 按消息领取恢复行并核对结果 | 按恢复职责渲染实际故障事实 |
 | S3．整理 Mailbox，决定串行、分流或增员；减少无行动价值通信 | `member_queue`：`resident.queue_pressure_exceeded`，Watch 业务成员；默认等待数从未超限变成 `>1`，即达到 2 条 | `notify_member_queue → notify_member_queue_task` 把事件的精简指标填入 queue 模板并向 Steward 投递。先 `GetMailbox`，再 `MergeMailboxItems`／`MoveMailboxItems`；重读后才决定分流或 `CreateResident + UpdateFamily`；门面请求用 `RelayMessage(reassign=true)` 改派 | **P-queue**：精简事件指标＋指南路径。发现反复废话可基于实例定向提醒；当前没有独立的“废话检测”Event |
 | S4．补齐职责缺口，安排原请求承接者 | 沿 R1 的 `facade_inbox` 链；`route_relay` 在 Packet 声明职责缺口时直接向 Steward 投递 recruit 任务。**无独立 recruit Event** | 原请求保留在门面。Steward 决定现有成员承担、调整分工或 `CreateResident` 后 `UpdateFamily(add_member_ids=...)`；最后 `RelayMessage` 把原请求转交给承接者（`reason` 写明判断依据） | **P-recruit**：门面、原请求、候选成员、职责缺口和理由 |
 | S5．纠正无效或低置信度路由 | Router 输出经 `relay → route_relay` 检查；缺 target、名册不符或置信度低于阈值。**无独立 route_review Event** | `route_relay` 向 Steward 投递 route_review 任务；Steward 核对原请求与名册，未投递则修复原路由，已投递且确需更换则 `RelayMessage(reassign=true, reason=...)` | **P-route_review**：原请求 ID＋reason，或 Router Packet 的 target／confidence／scope 等 |
@@ -91,35 +91,13 @@ R1 转交 Effect 保留 JSON 类型，只有字面 true 才向转交传 `continu
 | S9．处理初始化、组织变动与相关背景 info | `Familize` 完成；非 Steward 操作者触发已有的成员加入、改名、迁出通知；门面收到带文本 info。**这些是服务入口，没有独立 organization Event** | 初始化向 Steward 投递 organization 任务；其他入口经服务 `tell_steward` 投递。Steward 按需查 `GetLineage`／成员／原消息；需要变更才 `UpdateFamily`，需要行动才定向通知 | **P-organization**：change；初始化另含 Family 定位。info 额外带来源与“仅处理相关职责、不广播、不回复发送者”的 runtime_context |
 | S10．报告持续角色可用性 | 同 R2 | 保留人工关闭、阈值关闭及生命周期持有，实际故障进入恢复监督 | 无模型 Prompt |
 
-### S1／S2：恢复监听的完整映射
+### S1／S2：每条输入的恢复记录
 
-以下 Route 的 target 都是 `recovery_check`：
+Society 在输入状态变更事务中按 Family、Resident、消息编号及职责类型登记。排队时登记，即使成员在到达后才关闭接单，到期也能从这条记录发现阻塞。失败立即安排核验。领取者只核对目标输入及其有关角色，并用领取令牌提交处理结果。已完成、取消或找不到原输入时关闭该行；排队或运行中的输入等待下一次核验。待处理行与通知均有七天期限。
 
-| Event key | Event 类型与 Watch 对象 | Route key |
-| --- | --- | --- |
-| `member_failed` | `resident.work_failed`：业务成员、Router、Steward | `notify_member_failed` |
-| `recovery_arrival` | `resident.message_received`：业务成员、Router、Steward | `check_intake_blocked` |
-| `recovery_finished` | `resident.work_finished`：业务成员、Router、Steward | `verify_recovery` |
-| `router_failed` | `effect.failed`：`router` Effect | `recover_router_failed` |
-| `relay_failed` | `effect.failed`：`route_relay` Effect | `recover_relay_failed` |
-| `route_failed` | `event.delivery_failed`：`route` Route | `recover_route_failed` |
-| `delivery_failed` | `event.delivery_failed`：`relay` Route | `recover_delivery_failed` |
-| `recovery_timer` | `time.reached`：5 分钟定时器，是到达、失败与接单 Event 之后的兜底 | `recheck_recovery` |
+尚在 Mailbox 等待附带的 info 消息不参与业务输入的阻塞核验。执行请求携带这些背景后，系统在同一事务中确认消费并移出 Mailbox；中断可沿原请求重试。失败输入改派给其他执行成员时，系统按目标当前绑定账号的最新有效额度观测排除已耗尽的账号。恢复需要人工协助时，依次查找 Family 的人类创建者、Lineage 的人类创建者和原输入的人类发起者，再转给启用的站点管理员；没有人类接收者时，Family 恢复职责把原消息编号和阻塞原因交给 Router。
 
-`recovery_check` 脚本按事件定位故障对应的原输入，只用通用指令和共享状态完成这些判断：
-
-- 用 `GetInputState` 沿转交链读取原输入的实际状态；已完成或已取消的结案，不再跟进，改派后跟随现接手者。
-- 未结案的故障以故障键记入共享状态；同一 Family 用“期望值为空才写入”的共享状态单元保证只有一条未完成的恢复通知，通知消息 ID 由故障键决定。
-- 投递 recovery 前读取 Steward 的持久接单状态。关闭时报告实际阻塞；角色可用性检查不得替代操作者开放接单。
-- 持续角色接单由 `role_availability` 脚本维护，账号迁移由消息执行入口检查触发。
-
-Effect 按运行图执行身份调用，Router 不因是 Family 成员而获得额外权限。
-
-Steward 收到 recovery 后，先核对原输入当前接手者和状态。明确获准重新开放时用 `SetIntakeOpen(resident_ids=[成员], open=true)`；迁移用 `RestartSession`，随后用 `GetSessionRestart` 验证。迁移完成后重新读取原输入状态；仅当原输入确实失败、未被取消或明确停止，且没有排队、运行或完成的后续尝试时，才显式 `RequeueMessage`。取消和删除不通过新建替代任务“恢复”。
-
-恢复的完成条件是**原输入完成**；取消则终止跟进。修复轮次结束、排队或迁移成功都不等于业务任务完成。同一 Family 只保留一条未完成恢复通知；连续三轮修复结束仍未解决，或 Steward 自身失败／不可达，由平台升级。关闭整个门面暂停自维护；生命周期迁移暂时关闭接单时等待迁移，不抢先开放。
-
-复核任务使用 `family-review/<facade>/message/<原ID>` 的不可变 business_ref。已完成组织成果由授权恢复者调用 `ResolveRelayedRequest` 关联原失败请求；来源兼容、取消与幂等边界见 `decision_a64b3ea2c3c5`，参数见 `decision_b77fde81e7a0`。
+每个 Family 的当前 Steward 通知独立存储，关联原消息、确定性通知编号和整数尝试次数。投递重试沿用已冻结的通知。达到尝试上限、Steward 自身失败或通知失败时，向创建者等有人接收的目的地升级，再关闭记录。共享状态的单值上限仍为 128 KiB。
 
 ### S3：Mailbox 整理与增员
 

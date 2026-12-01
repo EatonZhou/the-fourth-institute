@@ -24,7 +24,10 @@ def context(c, item):
         JOIN family_residents steward ON steward.family_id=f.family_id AND steward.role='steward'
         JOIN family_input_duties d ON d.family_id=f.family_id
         WHERE d.family_id=%s AND d.resident_id=%s AND d.message_id=%s AND d.kind=%s AND d.lease=%s
-          AND f.deleted_at IS NULL AND d.expires_at>now()""",
+          AND f.deleted_at IS NULL AND d.expires_at>now()
+          AND (d.kind<>'recovery' OR NOT EXISTS (
+              SELECT 1 FROM resident_mailbox m WHERE m.resident_id=d.resident_id
+              AND m.message_id=d.message_id AND m.place='info'))""",
         tuple(item[k] for k in (*storage.KEY_FIELDS, "lease")),
     ).fetchone()
 
