@@ -135,7 +135,7 @@ def expected_build_id(deployment: PortalDeployment, source_root: Path) -> str:
             commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source_root,
                                              text=True, stderr=subprocess.DEVNULL, timeout=10).strip()
             if re.fullmatch(r'[0-9a-f]{40,64}', commit):
-                activated = _static_successor_build(source_root)
+                activated = _published_web_build(source_root, commit) or _static_successor_build(source_root)
                 if activated:
                     return 'dev-' + activated[:12]
                 return 'dev-' + commit[:12]
@@ -143,6 +143,41 @@ def expected_build_id(deployment: PortalDeployment, source_root: Path) -> str:
             pass
         raise DevTargetError('无法核对所选 Dev 源码版本。')
     return deployment.build_id
+
+
+def _published_web_build(source_root: Path, head: str) -> str:
+    """Use the last Web activation proved by the current publication's receipts."""
+    from management_common.instance.manifest import load
+
+    try:
+        instance = load()
+        code = instance.code_root('dev').resolve()
+        if source_root.resolve() not in {code, code.parent}:
+            return ''
+        receipts = [path for path in (instance.root / 'runtime').glob('tfi-pair-publish-*-result.json')
+                    if re.fullmatch(r'tfi-pair-publish-[0-9a-f]{32}-result\.json', path.name)
+                    and path.is_file() and not path.is_symlink()]
+        receipts.sort(key=lambda path: (path.stat().st_mtime_ns, path.name), reverse=True)
+        if not receipts:
+            return ''
+        current = json.loads(receipts[0].read_text())
+        if current.get('commit') != head:
+            return ''  # Never bless an unpublished HEAD.
+        for path in receipts:
+            receipt = current if path == receipts[0] else json.loads(path.read_text())
+            if receipt.get('ok') is not True or receipt.get('health', {}).get('dev', {}).get('ok') is not True:
+                return ''
+            if 'dev-web' not in receipt.get('components', []):
+                continue
+            commit = receipt.get('commit', '')
+            if not re.fullmatch(r'[0-9a-f]{40,64}', commit):
+                return ''
+            subprocess.check_output(['git', 'merge-base', '--is-ancestor', commit, head],
+                                    cwd=source_root, stderr=subprocess.DEVNULL, timeout=10)
+            return commit
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        pass
+    return ''
 
 
 def _static_successor_build(source_root: Path) -> str:

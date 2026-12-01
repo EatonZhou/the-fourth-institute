@@ -39,6 +39,38 @@ def test_development_static_successor_uses_verified_activation_but_backend_succe
     changes[:]=['code/management_portal/society_service/family/tasks.py']
     assert dev_target.expected_build_id(target,tmp_path)=='dev-'+head[:12]
 
+def test_current_published_successor_keeps_last_dev_web_build(monkeypatch, tmp_path):
+    """发布未重启 Dev Web 时沿用其已证版本，未发布或失败时拒绝这一回退。"""
+    from types import SimpleNamespace
+    from management_common.instance import manifest as instance_manifest
+    from management_portal.runtime.portal_deployment_registry import PortalDeployment
+
+    root = tmp_path / 'instance'
+    runtime = root / 'runtime'
+    runtime.mkdir(parents=True)
+    code = tmp_path / 'code'
+    head, web, later = 'b' * 40, 'a' * 40, 'c' * 40
+    monkeypatch.setattr(instance_manifest, 'load', lambda: SimpleNamespace(root=root, code_root=lambda _: code))
+    monkeypatch.setattr(dev_target.subprocess, 'check_output',
+                        lambda argv, **_: head if argv[1] == 'rev-parse' else b'')
+    target = PortalDeployment.from_payload({'id': 'dev', 'kind': 'dev', 'label': 'Dev',
+                                            'origin': 'http://127.0.0.1:28401', 'build_id': 'development'})
+
+    def receipt(digit, commit, components, ok=True):
+        import os
+        path = runtime / f'tfi-pair-publish-{digit * 32}-result.json'
+        path.write_text(json.dumps({'ok': ok, 'commit': commit, 'components': components,
+                                    'health': {'dev': {'ok': ok}}}))
+        os.utime(path, (int(digit), int(digit)))
+
+    receipt('1', web, ['dev-web'])
+    assert dev_target.expected_build_id(target, code) == 'dev-' + head[:12]
+    receipt('2', head, ['society'])
+    assert dev_target.expected_build_id(target, code) == 'dev-' + web[:12]
+    receipt('3', later, ['dev-web'], ok=False)
+    assert dev_target.expected_build_id(target, code) == 'dev-' + head[:12]
+
+
 from management_portal.features.test_framework.dev_target import DevTargetError, DevTargetVerifier, resolve_test_target
 
 
