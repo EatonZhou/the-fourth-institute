@@ -321,8 +321,31 @@ class ClaudeAccounts:
         from management_portal.execution.providers.claude_code_client import shared_client
         if account.quota_policy == "none":
             return {"status": "ok", "rate_limits": []}
-        snapshot = (shared_client(account.route_id).account_usage(account.route_id, native_refresh=False) if passive
-                    else shared_client(account.route_id).account_usage(account.route_id, force_refresh=force))
+        client = shared_client(account.route_id)
+        # During a rolling upgrade older daemons can reject a genuine
+        # partial /usage response. Use the installed account CLI for this
+        # admitted read; do not also ask the daemon to query the provider.
+        health = getattr(client, "health", None)
+        version = health().get("component_versions") if health and not passive else None
+        revision = version.get("revision") if isinstance(version, dict) else None
+        if type(revision) is int and revision < 13 and not passive:
+            from management_common.code_environment import selected_provider_entry
+            from management_common.instance.manifest import load
+            from ..providers.updates import ClaudeRuntime, venv_python
+            from .observation import login_status
+            runtime = ClaudeRuntime()
+            package = selected_provider_entry(load(), "claude-account@" + account.route_id,
+                                              "claude_app_server_current")
+            sdk = runtime.selected_sdk(package)
+            script = Path(__file__).resolve().parents[3] / "scripts/read_claude_account_windows.py"
+            result = login_status([str(venv_python(sdk)), "-I", str(script), account.route_id],
+                                  env=os.environ.copy(), timeout=195)
+            if result.returncode:
+                raise ValueError("Claude 用量查询失败")
+            snapshot = json.loads(result.stdout)
+        else:
+            snapshot = (client.account_usage(account.route_id, native_refresh=False) if passive
+                        else client.account_usage(account.route_id, force_refresh=force))
         if not passive:
             (ClaudeAccounts._passive_routes.add if snapshot.get("native_refresh_optional") is True
              else ClaudeAccounts._passive_routes.discard)(account.route_id)

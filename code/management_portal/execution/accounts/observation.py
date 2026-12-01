@@ -154,7 +154,7 @@ def _http_main():
     sys.stdout.write(json.dumps(result))
 
 
-def login_status(command, *, env, cwd=None):
+def login_status(command, *, env, cwd=None, timeout=60):
     """Own and reap a CLI credential status probe, never a login flow."""
     import subprocess
     from management_common.process.runtime import spawn_process, terminate_process_tree
@@ -163,7 +163,7 @@ def login_status(command, *, env, cwd=None):
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     try:
         with cancel_resource(lambda: terminate_process_tree(process, timeout=1)):
-            output, error = process.communicate(timeout=60)
+            output, error = process.communicate(timeout=timeout)
             check_cancelled()
             return subprocess.CompletedProcess(command, process.returncode, output, error)
     finally:
