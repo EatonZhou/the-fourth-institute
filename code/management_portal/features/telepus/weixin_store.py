@@ -1,9 +1,12 @@
 """Persistent iLink credentials, binding sessions and ordered outbound work."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from functools import cached_property
 import hashlib
 
+from management_common.postgres.database import PostgresDatabase
+
+from .postgres import database_url
 from .router_store import document, now_iso
 
 DDL = """
@@ -54,18 +57,22 @@ class WeixinStore:
     def __init__(self, router_store):
         self.router = router_store
 
-    @contextmanager
-    def lock(self, actor):
-        """Serialize binding changes, inbound dispatch and outbound sends per user.
+    @cached_property
+    def _locks(self):
+        return PostgresDatabase(database_url(), schema=self.router.schema)
 
-        Separate processes share this advisory lock; a stale worker re-reads the
-        account after acquiring it before using credentials or Portal identity.
-        """
+    def lock(self, actor, *, blocking=True):
+        """Serialize per-user side effects across processes without an open transaction."""
+        key = int.from_bytes(hashlib.sha256(("weixin:" + actor).encode()).digest()[:8], "big", signed=True)
         self.router.init_schema()
-        with self.router.connect() as connection:
-            key = int.from_bytes(hashlib.sha256(("weixin:" + actor).encode()).digest()[:8], "big", signed=True)
-            connection.execute("SELECT pg_advisory_xact_lock(?)", (key,))
-            yield
+        return self._locks.advisory_lock(key, blocking=blocking)
+
+    def finish_empty_poll(self, account, cursor):
+        # Serialize this cursor-only update with rebinds and newer polls in SQL.
+        with self.router.connect() as c:
+            c.execute("UPDATE weixin_accounts SET get_updates_buf=?, last_error='' "
+                      "WHERE portal_actor=? AND status='active' AND bot_token=? AND get_updates_buf=?",
+                      (cursor, account['portal_actor'], account['bot_token'], account['get_updates_buf']))
 
     def account(self, actor):
         self.router.init_schema()

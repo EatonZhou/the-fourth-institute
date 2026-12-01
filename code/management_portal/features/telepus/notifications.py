@@ -258,7 +258,9 @@ class Notifications:
                 # A full Mailbox read is slow; never block replies on that I/O.
                 current = self.snapshot(actor)
                 snapshot_completed = self.clock()
-            with self.store.lock(actor):
+            with self.store.lock(actor, blocking=False) as acquired:
+                if not acquired:
+                    return 1
                 account = self.store.account(actor)
                 if not account or account['status'] != 'active' or not any(self.preferences(actor).values()):
                     self._discard_transient(actor)
@@ -282,7 +284,9 @@ class Notifications:
             return 0
         except Exception as exc:
             # No response, exception text, content, credentials or DSN in logs/audit.
-            with self.store.lock(actor):
+            with self.store.lock(actor, blocking=False) as acquired:
+                if not acquired:
+                    return 1
                 if any(self.preferences(actor).values()):
                     state['failures'] = min(state.get('failures', 0) + 1, 7)
                     state['retry_at'] = self.clock() + delay_at(1, 300, state['failures'])

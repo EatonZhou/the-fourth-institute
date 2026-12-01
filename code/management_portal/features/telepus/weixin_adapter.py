@@ -70,6 +70,10 @@ class WeixinAdapter:
             return
         try:
             result = self.client_factory(account).request('getupdates', {'get_updates_buf': account['get_updates_buf']})
+            cursor = str(result.get('get_updates_buf') or account['get_updates_buf'])
+            if not result.get('msgs'):
+                self.store.finish_empty_poll(account, cursor)
+                return
             with self.store.lock(actor):
                 current = self.store.account(actor)
                 if not current or current['bot_token'] != account['bot_token'] or current['status'] != 'active':
@@ -78,7 +82,7 @@ class WeixinAdapter:
                     self._receive(current, message)
                 # A successful poll means the binding works again; an earlier error is stale.
                 cleared = {'last_error': ''} if (self.store.account(actor) or {}).get('last_error') else {}
-                self.store.update(actor, get_updates_buf=str(result.get('get_updates_buf') or account['get_updates_buf']), **cleared)
+                self.store.update(actor, get_updates_buf=cursor, **cleared)
         except Exception as exc:
             # Neither HTTP URLs nor raw responses enter logs/status.
             with self.store.lock(actor):
@@ -497,7 +501,9 @@ class WeixinAdapter:
             c.execute('UPDATE outbound_queue SET item=? WHERE id=?', (document(item), row['id']))
 
     def refresh(self, actor):
-        with self.store.lock(actor):
+        with self.store.lock(actor, blocking=False) as acquired:
+            if not acquired:
+                return
             account = self.store.account(actor)
             if not account or account['status'] != 'active':
                 return

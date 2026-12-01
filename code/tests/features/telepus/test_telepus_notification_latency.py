@@ -104,7 +104,7 @@ def test_more_than_eight_users_watch_concurrently_and_relisten():
         return .01
     adapter = SimpleNamespace(store=SimpleNamespace(
         active_actors=lambda: users,
-        lock=lambda actor: nullcontext()), flush=lambda actor: flushed.append(actor),
+        lock=lambda actor, *, blocking: nullcontext(True)), flush=lambda actor: flushed.append(actor),
         notifications=SimpleNamespace(preferences=lambda actor: {'mention': True}, scan=scan))
     scheduler = NotificationScheduler(adapter)
     scheduler.start()
@@ -151,3 +151,28 @@ def test_watch_backoff_cursor_snapshot_required_and_thirty_second_fallback(remin
     r.notices.scan(ACTOR)
     assert requests[-1]['timeout_seconds'] == 5
     assert {row['source_message_id'] for row in r.notices.pending(ACTOR)} == {'offline-new', 'missed-event'}
+
+
+def test_busy_actor_defers_refresh_and_notifications_without_losing_cursor(reminder):
+    r = reminder
+    enable(r, mention=True)
+    r.box['items'] = [mention('during-send')]
+    scheduler = NotificationScheduler(r.adapter)
+    key = 'notification-watch:' + ACTOR
+    before = r.notices.router.get_meta(key, '{}')
+    r.adapter.store.update(ACTOR, get_updates_buf="before")
+    account = r.adapter.store.account(ACTOR)
+
+    with r.adapter.store.lock(ACTOR):
+        r.adapter.refresh(ACTOR)
+        scheduler._flush(ACTOR)
+        assert r.notices.scan(ACTOR) == 1
+        assert r.notices.router.get_meta(key, '{}') == before
+        assert not r.server.sent
+        r.adapter.poll_once(ACTOR)
+        assert r.adapter.store.account(ACTOR)['get_updates_buf'] == 'cursor'
+        r.adapter.store.finish_empty_poll(account, 'stale')
+        assert r.adapter.store.account(ACTOR)['get_updates_buf'] == 'cursor'
+
+    r.notices.scan(ACTOR, on_pending=scheduler._flush)
+    assert len(r.server.sent) == 1

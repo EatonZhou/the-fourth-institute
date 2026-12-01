@@ -31,8 +31,9 @@ class NotificationScheduler:
     def _flush(self, actor):
         # The refresh process already owns a sender. Reuse its durable queue and
         # cross-process user lock, without waiting for the ordinary refresh loop.
-        with self.store.lock(actor):
-            self.adapter.flush(actor)
+        with self.store.lock(actor, blocking=False) as acquired:
+            if acquired:
+                self.adapter.flush(actor)
 
     def _watch(self, actor):
         while not self.stopped.is_set():

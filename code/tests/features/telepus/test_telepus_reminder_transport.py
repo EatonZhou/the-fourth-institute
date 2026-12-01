@@ -53,11 +53,11 @@ def test_complete_snapshot_age_is_measured_from_return_and_read_does_not_hold_se
     held = [False]
     lock = r.notices.store.lock
     @contextmanager
-    def tracked_lock(actor):
-        with lock(actor):
+    def tracked_lock(actor, **kwargs):
+        with lock(actor, **kwargs) as acquired:
             held[0] = True
             try:
-                yield
+                yield acquired
             finally:
                 held[0] = False
     monkeypatch.setattr(r.notices.store, 'lock', tracked_lock)
