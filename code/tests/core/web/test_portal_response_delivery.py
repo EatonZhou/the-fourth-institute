@@ -3,8 +3,8 @@
 """
 from __future__ import annotations
 from tests.support.portal_response_delivery_test_support import _ResponseHarness
-from management_common.runtime_configuration import configuration
-from tests.support.runtime_configuration_support import configure_runtime, configure_option
+from tests.support.instance_test_support import selected_instance
+from tests.support.runtime_configuration_support import configured_runtime
 
 import gzip
 import hashlib
@@ -14,7 +14,6 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
-from pathlib import Path
 from threading import Thread
 from urllib.parse import quote
 
@@ -78,7 +77,7 @@ def test_a_static_file_outside_the_public_list_is_revalidated_not_cached_by_heur
                 etag = response.headers['ETag']
                 assert response.headers['Cache-Control'] == 'public, max-age=0, must-revalidate'
                 assert etag
-            expected = (Path(serve_management_portal.__file__).parent / 'static' / 'portal_user_avatar.js').read_bytes()
+            expected = (http_static_files.ROOT / 'static' / 'portal_user_avatar.js').read_bytes()
             assert body == expected
             try:
                 urllib.request.urlopen(urllib.request.Request(url, headers={'If-None-Match': etag}))
@@ -113,7 +112,7 @@ def test_static_assets_support_gzip_and_etag_revalidation_contracts(subtests, is
                 assert response.headers['Content-Encoding'] == 'gzip'
                 assert response.headers['Cache-Control'] == 'public, max-age=0, must-revalidate'
                 assert response.headers['Vary'] == 'Accept-Encoding'
-            expected = (Path(serve_management_portal.__file__).parent / 'static' / 'portal_api.js').read_bytes()
+            expected = (http_static_files.ROOT / 'static' / 'portal_api.js').read_bytes()
             assert gzip.decompress(compressed) == expected
             revalidation = urllib.request.Request(url, headers={'Accept-Encoding': 'gzip', 'If-None-Match': etag})
             try:
@@ -125,8 +124,9 @@ def test_static_assets_support_gzip_and_etag_revalidation_contracts(subtests, is
             else:
                 raise AssertionError('static revalidation should return 304')
             for deployment in ('dev', 'release'):
-                with monkeypatch.context() as patch:
-                    configure_runtime(web_deployment=deployment)
+                with selected_instance(case_path / 'paired', dev=True) as instance, configured_runtime(
+                    instance=instance, web_deployment=deployment,
+                ):
                     digest = 'sha256-' + hashlib.sha256(expected).hexdigest()
                     for version in ('', 'previous-build', http_instance.build_id(), digest):
                         versioned_url = f'{url}?portal_v={quote(str(version), safe="")}'
