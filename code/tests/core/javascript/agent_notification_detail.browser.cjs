@@ -85,7 +85,7 @@ async function geometry(page) {
         document.querySelector('#opener').onclick = () => activateEntry(window.entry);`});
       const open = async () => {
         await page.locator('#opener').focus();
-        await page.locator('#opener').click();
+        await page.locator('#opener').click({timeout: 15000});
         await page.waitForFunction(() => document.activeElement?.matches('.portalDetailHeader [data-agent-notification-close]'));
       };
       await open();

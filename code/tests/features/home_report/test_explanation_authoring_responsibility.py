@@ -353,6 +353,7 @@ def test_source_and_registered_report_authorization_still_precede_authoring(auth
 
 def test_signed_browser_generates_for_bound_author_and_replays_once(authoring_case, monkeypatch, tmp_path):
     import os
+    import re
     import socket
     import threading
     import time
@@ -385,7 +386,9 @@ def test_signed_browser_generates_for_bound_author_and_replays_once(authoring_ca
                 time.sleep(.02)
             with sync_playwright() as playwright, playwright.chromium.launch() as browser:
                 context = browser.new_context(locale="zh-CN")
-                context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin + "/") else route.abort())
+                # Keep the browser on the fixture origin without intercepting every local module and asset.
+                external = re.compile(r"^(?!" + re.escape(origin + "/") + r")")
+                context.route(external, lambda route: route.abort())
                 context.add_cookies([{"url": origin, "name": authority.cookie_name,
                                       "value": authority.issue("newcomer", max_age=600)}])
                 page = context.new_page()
