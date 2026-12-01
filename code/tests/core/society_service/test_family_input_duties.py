@@ -545,3 +545,40 @@ def test_queue_notice_needs_a_current_backlog(configured_family, monkeypatch, qu
     })
     decision = maintenance.steward_duty_disposition(get_lineage_data_store().database, repo, family, block["id"], mid, {})
     assert decision == ("closed" if obsolete else None)
+
+
+def test_queue_notice_content_survives_retry_and_recreated_duty(configured_family, monkeypatch):
+    from management_portal.society_service.family import maintenance
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    _, block = configured_family
+    rid = block["family"]["members"][0]
+    db = get_lineage_data_store().database
+    repo = get_repository()
+    count = 5
+    admitted = False
+    monkeypatch.setattr(repo, "state_snapshots", lambda ids: {
+        member: {"state": {"queued_count": count if member == rid else 0}} for member in ids
+    })
+    monkeypatch.setattr(repo, "message_business_ref", lambda *_: "duty/family-queue" if admitted else "")
+    monkeypatch.setattr(maintenance, "task_text", lambda family, trigger, facts: str(facts["queue_length"]))
+    seen = []
+    monkeypatch.setattr(maintenance, "send", lambda family, target, ref, notice: seen.append(notice))
+
+    def claim():
+        store_key = (block["id"], rid, "stable-queue-head", "queue")
+        db.write(lambda c: store.enqueue(c, *store_key))
+        return db.write(lambda c: c.execute(
+            f"UPDATE family_input_duties SET lease='test' WHERE {store.KEY} RETURNING *", store_key
+        ).fetchone())
+
+    assert maintenance.process(db, claim()) == "closed"
+    count = 6
+    assert maintenance.process(db, claim()) == "closed"
+    assert seen[0] == seen[1]
+    assert seen[0]["content_parts"][0]["text"] == "5"
+    admitted = True
+    db.write(lambda c: c.execute("DELETE FROM family_input_duties WHERE message_id='stable-queue-head'"))
+    assert maintenance.process(db, claim()) == "closed"
+    assert len(seen) == 2

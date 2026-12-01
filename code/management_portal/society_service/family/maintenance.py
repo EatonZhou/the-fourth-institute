@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timezone
 from hashlib import sha256
 from time import monotonic
+from management_common.json_columns import json_text
 
 from . import maintenance_store as storage
 from ..state_store import get_lineage_data_store
@@ -300,16 +301,24 @@ def process(database, item):
         return "waiting"
     if item["kind"] == "queue":
         count = states[rid].get("queued_count", 0)
-        if count > family["queue_threshold"]:
-            send(
-                family,
-                family["steward"],
-                "family-queue",
-                envelope(
-                    identity(item, 0),
-                    task_text(family, "queue", {"resident_id": rid, "queue_length": count}),
-                ),
-            )
+        if count <= family["queue_threshold"]:
+            return "closed"
+        target = family["steward"]
+        identifier = identity(item, 0)
+        if repo.message_business_ref(target, identifier) == "duty/family-queue":
+            return "closed"
+        notice = item["frozen_notice"]
+        if not notice:
+            proposed = envelope(identifier, task_text(family, "queue", {"resident_id": rid, "queue_length": count}))
+            row = database.write(lambda c: c.execute(
+                f"UPDATE family_input_duties SET frozen_notice=coalesce(frozen_notice,%s::jsonb) "
+                f"WHERE {storage.KEY} AND lease=%s RETURNING frozen_notice",
+                (json_text(proposed), *(item[k] for k in storage.KEY_FIELDS), item["lease"]),
+            ).fetchone())
+            if row is None:
+                return "waiting"
+            notice = row["frozen_notice"]
+        send(family, target, "family-queue", notice)
         return "closed"
     if item["frozen_notice"]:
         if rid == family["steward"] and (rid, mid) not in repo.input_statuses_by_id([(rid, mid)]):
@@ -335,7 +344,6 @@ def process(database, item):
     with database.read() as c:
         exists = c.execute(f"SELECT 1 FROM family_input_duties WHERE {storage.KEY}", key).fetchone()
     if not exists:
-        from management_common.json_columns import json_text
 
         notice = envelope(
             identifier,
