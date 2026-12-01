@@ -1245,17 +1245,40 @@ def delete_detail(kb_id, actor, *, service):
     return {**service.unregister(kb_id, actor=actor), "kb_id": kb_id}
 
 
+PLAN_FINISHED_STATUSES = ("implemented", "obsolete")
+
+
+def _with_front_matter_status(text: str, status: str) -> str:
+    """Set the front matter status line without touching any other metadata."""
+    match = re.match(r"---\r?\n(.*?)\r?\n---(\r?\n|$)", text, re.S)
+    if match is None:
+        raise ValueError("Knowledge Markdown requires front matter")
+    lines = match.group(1).split("\n")
+    for index, line in enumerate(lines):
+        if re.match(r"status:", line):
+            lines[index] = f"status: {status}"
+            break
+    else:
+        anchor = max((i for i, line in enumerate(lines)
+                      if re.match(r"(ai_generated|importance|metaness):", line)), default=len(lines) - 1)
+        lines.insert(anchor + 1, f"status: {status}")
+    return text[:match.start(1)] + "\n".join(lines) + text[match.end(1):]
+
+
 def update_item_text(
     address: str,
     text: str | None = None,
     *,
     body: str | None = None,
+    status: str | None = None,
     actor: str = "",
     expected_version: object = None,
     version_recovery_change_ids: object = None,
 ) -> dict:
-    if (text is None) == (body is None):
-        raise ValueError("Knowledge update requires exactly one of text or body")
+    if sum(value is not None for value in (text, body, status)) != 1:
+        raise ValueError("Knowledge update requires exactly one of text, body or status")
+    if status is not None and version_recovery_change_ids is not None:
+        raise ValueError("Knowledge version recovery requires complete text, not status")
     if body is not None and not isinstance(body, str):
         raise ValueError("Knowledge body must be a string")
     if body is not None and version_recovery_change_ids is not None:
@@ -1276,8 +1299,8 @@ def update_item_text(
     if version_recovery_change_ids is not None and expected_version is None:
         raise ValueError("Knowledge version recovery requires expected_version")
     if str(record.get("type") or "") == _UNIFIED_SKILL_TYPE:
-        if body is not None:
-            raise ValueError("Knowledge body update requires a Knowledge Markdown primary")
+        if body is not None or status is not None:
+            raise ValueError("Knowledge body or status update requires a Knowledge Markdown primary")
         if version_recovery_change_ids is not None:
             raise ValueError("Knowledge version recovery requires a Knowledge Markdown primary")
         status, result = skill_backend.save_address_text(
@@ -1327,6 +1350,16 @@ def update_item_text(
             if version_path is not None
             else ""
         )
+        if str(record.get("type") or "") == "plan" and version_path is not None:
+            if _yaml_front_matter(previous_primary).get("status") in PLAN_FINISHED_STATUSES:
+                raise ValueError(
+                    "Plan 已实现或已过时，不再更新；需要补充内容时另立新的 Plan")
+        if status is not None:
+            if str(record.get("type") or "") != "plan" or version_path is None:
+                raise ValueError("Knowledge status update requires a Plan Markdown primary")
+            if status not in PLAN_FINISHED_STATUSES:
+                raise ValueError("Plan status must be implemented or obsolete")
+            content = _with_front_matter_status(previous_primary, status)
         if expected_version is not None:
             if version_path is None:
                 raise ValueError("Knowledge Resource does not expose a version token")

@@ -488,7 +488,7 @@ def _merge_point_tables(
 
 def parse_points(source: Source, text: str) -> list[dict[str, Any]]:
     meta, body, offset = frontmatter(text)
-    if meta.get("status") == "obsolete":
+    if meta.get("status") in ("obsolete", "implemented"):
         return []
     try:
         degree = document_metaness(meta)
@@ -645,7 +645,7 @@ def source_diagnostics(source: Source, text: str, points: list[dict[str, Any]]) 
         document_metaness(metadata)
     except ValueError as exc:
         diagnostics.append({"source_id": source.address, "kind": source.kind, "code": "invalid_metaness", "message": str(exc)})
-    if metadata.get("status") == "obsolete":
+    if metadata.get("status") in ("obsolete", "implemented"):
         return diagnostics
     if points:
         return diagnostics

@@ -81,5 +81,17 @@ SKILL_UPDATE_CONTRACT = {
 }
 
 
+PLAN_FINISHED_STATUSES = ("implemented", "obsolete")
+PLAN_UPDATE_CONTRACT = deepcopy(UPDATE_CONTRACT)
+PLAN_UPDATE_CONTRACT["description"] = (
+    "更新 Plan 的正文、完整文本或状态；状态为 implemented 或 obsolete 的 Plan 不再接受任何更新。")
+PLAN_UPDATE_CONTRACT["properties"]["status"] = {
+    "type": "string", "enum": list(PLAN_FINISHED_STATUSES),
+    "description": "把 Plan 标为已实现（implemented）或已过时（obsolete）；单独提交，不能与 text 或 body 同给。"}
+PLAN_UPDATE_CONTRACT["oneOf"] = [{"required": ["text"]}, {"required": ["body"]}, {"required": ["status"]}]
+
+
 def update_contract(resource_type: str):
-    return SKILL_UPDATE_CONTRACT if resource_type == "skill" else UPDATE_CONTRACT
+    if resource_type == "skill":
+        return SKILL_UPDATE_CONTRACT
+    return PLAN_UPDATE_CONTRACT if resource_type == "plan" else UPDATE_CONTRACT

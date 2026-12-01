@@ -100,7 +100,7 @@ function applyKnowledgeUiState() {
 }
 
 function normalizeFilterStateForIndex() {
-  const allowedStatuses = new Set(["", "__all__", "__none__", "open", "done", "dismiss", "obsolete"]);
+  const allowedStatuses = new Set(["", "__all__", "__none__", "open", "done", "dismiss", "implemented", "obsolete"]);
   if (!allowedStatuses.has(filter.status)) filter.status = "";
 
   const allowedDates = new Set(["all", "2d", "7d", "30d"]);

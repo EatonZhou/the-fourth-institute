@@ -37,18 +37,22 @@ def _update_knowledge(
 ) -> dict[str, Any]:
     import knowledge_board_lan.knowledge_backend as knowledge_backend
 
-    unknown = set(payload) - {"address", "text", "body", "expected_version", "version_recovery_change_ids"}
+    unknown = set(payload) - {"address", "text", "body", "status", "expected_version", "version_recovery_change_ids"}
     if unknown:
         raise ValueError(
             "unsupported Knowledge update fields: "
             + ", ".join(sorted(unknown))
         )
-    if ("text" in payload) == ("body" in payload):
-        raise ValueError("Knowledge update requires exactly one of text or body")
+    if sum(key in payload for key in ("text", "body", "status")) != 1:
+        raise ValueError("Knowledge update requires exactly one of text, body or status")
     address = str(payload.get("address") or resource_id).strip().strip("/")
     if address.partition("/")[0] != resource_id:
         raise ValueError("Knowledge update address must belong to resource_id")
     update_options: dict[str, Any] = {}
+    if "status" in payload:
+        if not isinstance(payload["status"], str):
+            raise ValueError("Knowledge status must be a string")
+        update_options["status"] = payload["status"]
     if "body" in payload:
         if not isinstance(payload["body"], str):
             raise ValueError("Knowledge body must be a string")
