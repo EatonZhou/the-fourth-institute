@@ -97,8 +97,15 @@
   }
 
   function applyAppearance(preferences) {
+    if (!preferences?.appearance) return;
     applyMotionMode(preferences?.appearance?.motion);
     paintAutoColors(document.documentElement, preferences?.appearance?.auto_colors);
+  }
+
+  if (document.currentScript?.hasAttribute("data-portal-first-paint")) {
+    paintMode(readMode());
+    applyAppearance({appearance: window.__PORTAL_INITIAL_APPEARANCE__});
+    return;
   }
 
   window.PortalTheme = Object.freeze({
@@ -804,12 +811,17 @@
     document.body.append(scene);
   }
 
-  function applyMode(mode) {
+  function paintMode(mode) {
     const next = MODES.includes(mode) ? mode : "auto";
     document.documentElement.dataset.portalTheme = next;
     document.documentElement.style.colorScheme = next === "light" || next === "liquid-glass"
       ? "light"
       : DARK_MODES.has(next) ? "dark" : "light dark";
+    return next;
+  }
+
+  function applyMode(mode) {
+    const next = paintMode(mode);
     syncThemeScene(next);
     syncGlassOptics(next);
     const name = modeLabel(next);
@@ -1033,7 +1045,7 @@
   });
 
   applyMode(readMode());
-  applyAppearance(window.__PORTAL_IDENTITY_BOOTSTRAP__?.preferences);
+  applyAppearance(window.__PORTAL_IDENTITY_BOOTSTRAP__?.preferences || {appearance: window.__PORTAL_INITIAL_APPEARANCE__});
   window.addEventListener("portal:user-settings-changed", event => {
     applyAppearance(event.detail?.preferences);
   });

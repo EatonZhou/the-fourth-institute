@@ -120,3 +120,28 @@ def test_html_response_expands_script_groups_before_versioning(monkeypatch):
     assert config["assets"] == [versioned(source) for source in (
         *TRANSLATION_SCRIPTS, "/static/portal_theme.js", *script_groups.scripts("chat-workspace"))]
     assert "data-portal-script-group" not in result
+
+
+def test_article_first_paint_uses_authenticated_appearance_before_page_module():
+    """Article and the shared theme start from the same request's appearance."""
+    from management_portal.web import http_documents, http_responses, user_preferences
+
+    from unittest.mock import patch
+
+    appearance = {"motion": "reduced", "auto_colors": {"accent": "#733399", "bubble_intensity": 64}}
+    reads = []
+    def preferences(username):
+        reads.append(username)
+        return {"appearance": appearance, "last_resident_creation": {"private": "excluded-marker"}}
+
+    template = Path(__file__).resolve().parents[3] / "management_portal/features/article/templates/article_workspace.html"
+    with patch.object(user_preferences, "_portal_user_preferences", preferences), patch.object(
+        http_responses, "_serve_payload", side_effect=lambda handler, status, data, *args, **kwargs: data
+    ):
+        document = http_documents._serve_bytes(authenticated_request(), 200, template.read_bytes(), "text/html")
+    initial = re.search(rb'__PORTAL_INITIAL_APPEARANCE__=(.*?);</script>', document)
+    assert json.loads(initial[1]) == appearance
+    assert reads == ["playwright"]
+    assert b"excluded-marker" not in document
+    assert b'data-portal-navigation blocking="render" src="/static/article_workspace_page.mjs?' in document
+    assert document.index(b'data-portal-first-paint') < document.index(b'</head>')

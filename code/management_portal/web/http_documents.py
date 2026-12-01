@@ -17,7 +17,7 @@ WORKSPACE_ROOT = frontend_assets.ROOT.parent
 def _inject_portal_identity_bootstrap(data: bytes, username: str) -> bytes:
     marker = b'<script src="/static/portal_identity.js"></script>'
     clean_username = str(username or "").strip()
-    if not clean_username or marker not in data:
+    if not clean_username or (marker not in data and b"data-portal-site-header" not in data):
         return data
     identity_json = json.dumps(
         {"username": clean_username},
@@ -33,7 +33,9 @@ def _inject_portal_identity_bootstrap(data: bytes, username: str) -> bytes:
         '<script>window.__PORTAL_IDENTITY_BOOTSTRAP__='
         f'Object.freeze({identity_json});</script>\n    '
     ).encode("utf-8")
-    return data.replace(marker, bootstrap + marker, 1)
+    if marker in data:
+        return data.replace(marker, bootstrap + marker, 1)
+    return data.replace(b"</head>", bootstrap + b"</head>", 1)
 
 
 def _serve_bytes(
@@ -48,13 +50,15 @@ def _serve_bytes(
     if content_type.lower().startswith("text/html"):
         from management_portal.web.localization import normalize_language
         username = http_auth._get_request_actor(handler) or ""
+        appearance = {}
         if username:
-            language = normalize_language(user_preferences._portal_user_preferences(username).get("appearance", {}).get("language"))
+            appearance = user_preferences._portal_user_preferences(username).get("appearance", {})
+            language = normalize_language(appearance.get("language"))
             bootstrap = ("<script>window.__PORTAL_LANGUAGE__=" + json.dumps(language) + ";</script>").encode("utf-8")
             data = data.replace(b"<head>", b"<head>" + bootstrap, 1)
         data = _inject_portal_identity_bootstrap(
             data,
-            http_auth._get_request_actor(handler) or "",
+            username,
         )
         from management_portal.web import frontend_manifest
         if b"script-group" in data:
@@ -62,6 +66,16 @@ def _serve_bytes(
             data = expand_document(data.decode("utf-8")).encode("utf-8")
         data = frontend_manifest.expand_feature_pages(data)
         data = frontend_manifest.declare_workbench_entry(data, getattr(handler, "path", ""))
+        if b"/static/portal_themes.css" in data:
+            # Only the appearance fields needed to paint this actor's document.
+            palette = {key: appearance[key] for key in ("auto_colors", "motion") if key in appearance}
+            encoded = json.dumps(palette, ensure_ascii=True).replace("<", "\\u003c")
+            paint = (
+                '<script>window.__PORTAL_INITIAL_APPEARANCE__=' + encoded + ';</script>'
+                '<script src="/static/portal_state.js"></script>'
+                '<script data-portal-first-paint blocking="render" src="/static/portal_theme.js"></script>'
+            ).encode("ascii")
+            data = data.replace(b"</head>", paint + b"</head>", 1)
         data = http_static_files._version_static_asset_urls(data)
         from management_portal.web.page_bootstrap import inject_page_bootstrap
         data = inject_page_bootstrap(frontend_manifest.inject(data))

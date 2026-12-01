@@ -29,11 +29,11 @@ CORE_BUILTINS = {
 }
 
 
-_FEATURE_PAGE = re.compile(rb'<script type="module" data-portal-feature-page="([a-z0-9_]+)"( data-portal-navigation)?></script>')
+_FEATURE_PAGE = re.compile(rb'<script type="module" data-portal-feature-page="([a-z0-9_]+)"( data-portal-navigation)?( blocking="render")?></script>')
 
 
 def expand_feature_pages(data: bytes) -> bytes:
-    return _FEATURE_PAGE.sub(lambda m: frontend_assets.catalog().page_entry(m[1].decode(), navigation=bool(m[2])).encode(), data)
+    return _FEATURE_PAGE.sub(lambda m: frontend_assets.catalog().page_entry(m[1].decode(), navigation=bool(m[2]), render_blocking=bool(m[3])).encode(), data)
 
 
 def uses_navigation(data: bytes) -> bool:

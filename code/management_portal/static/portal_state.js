@@ -40,6 +40,7 @@
 })(window);
 
 (function () {
+  if (window.PortalState) return;
   const ROOT_KEY = window.PortalCompatibility.identifier("page_state");
   const NAV_KEY = window.PortalCompatibility.identifier("interface_history");
   let ephemeralTransaction = null;
