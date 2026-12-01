@@ -1831,7 +1831,9 @@ def test_tau_prompt_identity_does_not_change_with_normal_dev_build_restart(tmp_p
 
     assert before == after
     assert "<tau-native-forms-fixture>" not in before
-    assert str(ROOT / 'tests/fixtures/tau_mcp_forms.py') in before
+    fixture = ROOT / 'tests/fixtures/tau_mcp_forms.py'
+    assert fixture.is_file()
+    assert str(fixture) in before
     assert "dev-current" not in before
     assert "dev-restarted" not in after
     assert "由 TAU preflight 核对，已写入证据目录的 run-context.json" in before

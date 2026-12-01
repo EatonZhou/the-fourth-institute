@@ -6,12 +6,11 @@ from pathlib import Path
 import re
 from typing import Any
 
-from management_portal.web import script_groups
+from management_portal.web import frontend_assets, frontend_manifest, script_groups
 from management_portal.resources.portal import portal_route_script
 from management_portal.features.test_framework import api
 
 
-PORTAL_ROOT = Path(__file__).resolve().parents[3]
 _SANDBOX_TARGETS = {
     "/test-demo/components": Path(__file__).parent / "templates" / "test_demo_components.html",
 }
@@ -41,14 +40,7 @@ def demo_descriptor(case_id: str) -> dict[str, Any]:
 
 
 def _static_asset(raw: str) -> Path | None:
-    source = str(raw or "").partition("?")[0]
-    if not source.startswith("/static/") or "\\" in source:
-        return None
-    static_root = (PORTAL_ROOT / "management_portal" / "static").resolve()
-    path = (static_root / source.removeprefix("/static/")).resolve()
-    if static_root not in path.parents or not path.is_file():
-        return None
-    return path
+    return frontend_assets.catalog().static(raw.partition("?")[0])
 
 
 def _inline_static_assets(html: str) -> str:
@@ -89,18 +81,15 @@ def demo_frame_html(case_id: str, session: str) -> bytes:
     if not re.fullmatch(r"[A-Za-z0-9-]{16,100}", clean_session):
         raise ValueError("沙盒 Live 需要有效的 session")
 
-    html = source.read_text(encoding="utf-8")
-    # This frame has an opaque origin and no network. Inline the classic
-    # rendering of each declared native entry from its canonical import graph.
-    bridges = {
-        f"/static/{script_groups.entrypoint(group)}": script_groups.scripts(group)
-        for group in script_groups.groups()
-    }
-
+    html = frontend_manifest.expand_feature_pages(source.read_bytes()).decode("utf-8")
+    # Opaque-origin frames cannot fetch imports. Expand the same module entry
+    # served to ordinary pages, resolving both core and installed feature files.
     def expand_entry(match: re.Match[str]) -> str:
-        if match["src"] not in bridges or not re.search(r"""\btype=["']module["']""", match["attrs"]):
+        if not re.search(r"""\btype=["']module["']""", match["attrs"]):
             return match[0]
-        return "".join(f'<script src="{path}"></script>' for path in bridges[match["src"]])
+        entry = match["src"].partition("?")[0].removeprefix("/static/")
+        scripts, _ = script_groups.entry_assets(entry, lambda name: _static_asset("/static/" + name))
+        return "".join(f'<script src="{path}"></script>' for path in scripts)
 
     html = _SCRIPT_RE.sub(expand_entry, html)
     # The synchronous shared state owner must run once, before the guard and consumers.

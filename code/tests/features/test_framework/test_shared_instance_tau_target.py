@@ -6,9 +6,11 @@ import json
 
 import pytest
 
+from management_portal.features.test_framework import dev_target
+from tests.support.instance_test_support import select_instance
+
 
 def test_development_target_uses_local_source_identity_without_trusting_health(monkeypatch,tmp_path):
-    from management_portal.features.test_framework import dev_target
     from management_portal.runtime.portal_deployment_registry import PortalDeployment
     target=PortalDeployment.from_payload({'id':'dev','kind':'dev','label':'Dev','origin':'http://127.0.0.1:28401','build_id':'development'})
     monkeypatch.setattr(dev_target.subprocess,'check_output',lambda *a,**kw:'a'*40)
@@ -20,7 +22,6 @@ def test_development_target_uses_local_source_identity_without_trusting_health(m
 
 def test_development_static_successor_uses_verified_activation_but_backend_successor_does_not(monkeypatch,tmp_path):
     from types import SimpleNamespace
-    from management_portal.features.test_framework import dev_target
     from management_common.instance import manifest as instance_manifest
     from management_portal.runtime.portal_deployment_registry import PortalDeployment
     root=tmp_path/'instance';(root/'runtime').mkdir(parents=True)
@@ -43,13 +44,14 @@ from management_portal.features.test_framework.dev_target import DevTargetError,
 
 @pytest.mark.parametrize("schema_label", [{}, {"schema": "different-format-label"}])
 def test_explicit_release_target_verifies_identity_build_and_actor(tmp_path, monkeypatch, schema_label):
-    target_file = tmp_path / 'target.json'
+    select_instance(monkeypatch, tmp_path / 'instance')
+    target_file = dev_target.test_target_file()
+    target_file.parent.mkdir(parents=True, exist_ok=True)
     target = {**schema_label, 'deployment': {
         'id': 'release', 'kind': 'release', 'label': 'Test instance',
         'origin': 'http://127.0.0.1:28399', 'build_id': 'candidate-123',
     }}
     target_file.write_text(json.dumps(target))
-    monkeypatch.setenv('PORTAL_TEST_TARGET_FILE', str(target_file))
     assert resolve_test_target().deployment_id == 'release'
     storage = tmp_path / 'storage.json'
     storage.write_text(json.dumps({'cookies': [{'name': 'session', 'value': 'test-only', 'domain': '127.0.0.1'}]}))
@@ -92,9 +94,10 @@ def test_incomplete_or_nonlocal_target_is_rejected(tmp_path, deployment):
 
 
 def test_absent_target_does_not_fall_back_to_old_dev(tmp_path, monkeypatch):
-    monkeypatch.setenv('PORTAL_TEST_TARGET_FILE', str(tmp_path / 'absent.json'))
-    with pytest.raises(DevTargetError):
+    select_instance(monkeypatch, tmp_path / 'instance')
+    with pytest.raises(DevTargetError) as caught:
         DevTargetVerifier().verify(tmp_path / 'absent-storage.json')
+    assert caught.value.details['target_file'] == str(dev_target.test_target_file())
 
 
 def test_tau_executor_retains_instance_browser_installation(monkeypatch, tmp_path):

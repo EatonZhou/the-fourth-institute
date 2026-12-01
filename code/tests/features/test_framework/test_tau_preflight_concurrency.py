@@ -9,15 +9,17 @@ from concurrent.futures import ThreadPoolExecutor, Future
 import pytest
 
 from management_portal.features.test_framework import dev_target as target
+from tests.support.instance_test_support import select_instance
 
 
 @pytest.mark.parametrize('failed', [False, True])
 def test_parallel_preflight_shares_result_then_rechecks(tmp_path, monkeypatch, failed):
-    path = tmp_path / 'target.json'
+    select_instance(monkeypatch, tmp_path / 'instance')
+    path = target.test_target_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({'schema': 'tfi.portal-test-target.v1', 'deployment': {
         'id': 'release', 'kind': 'release', 'label': 'Target',
         'origin': 'http://127.0.0.1:28399', 'build_id': 'candidate'}}))
-    monkeypatch.setenv('PORTAL_TEST_TARGET_FILE', str(path))
     storage = tmp_path / 'storage.json'
     storage.write_text('{}')
     joined = threading.Event()

@@ -20,7 +20,7 @@ from tests.support.instance_test_support import select_instance
 
 @pytest.fixture
 def stale_site(tmp_path, monkeypatch):
-    select_instance(monkeypatch, tmp_path / 'instance', site={'deployment': {'compatibility': {
+    select_instance(monkeypatch, tmp_path / 'instance', dev=True, site={'deployment': {'compatibility': {
         'environment_aliases': {'PORTAL_RESIDENT_ID': ['ARCHIVE_RESIDENT_ID']},
         'domain_values': {
             'seed_state_markers': ['archive-hatg-seed-state'],

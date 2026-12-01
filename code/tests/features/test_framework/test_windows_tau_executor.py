@@ -22,6 +22,7 @@ from management_portal.resources.business_tasks import process_is_alive
 from management_portal.features.test_framework import native_executor as native
 from management_portal.features.test_framework.records import RunRecords
 from tests.support.instance_test_support import write_instance
+from tests.support.runtime_configuration_support import configured_option
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -51,7 +52,8 @@ class NativeEnvironment(unittest.TestCase):
             envfile.write_text('PORTAL_DATABASE_URL="postgresql://fixture-only"\n', encoding='utf-8')
             with patch.dict(os.environ, {'PORTAL_INSTANCE_ROOT':str(instance),
                     'ANTHROPIC_API_KEY':'must-not-leak', 'PORTAL_FIXTURE_TOKEN':'must-not-leak',
-                    'PORTAL_DATABASE_URL':'must-not-leak', 'PORTAL_TEST_TAU_MODEL':'fixture-model'}):
+                    'PORTAL_DATABASE_URL':'must-not-leak', 'PORTAL_TEST_TAU_MODEL':'stale-model'}), configured_option(
+                        'PORTAL_TEST_TAU_MODEL', 'fixture-model'):
                 local = native.executor_environment(root, tau=False)
                 tau = native.executor_environment(root, tau=True)
                 self.assertNotIn('PORTAL_DATABASE_URL', local)

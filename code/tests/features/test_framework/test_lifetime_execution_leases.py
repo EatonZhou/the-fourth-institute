@@ -17,6 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
+
 
 @pytest.mark.parametrize('failure', ['observation', 'guard'])
 def test_native_release_closes_every_pin_despite_retained_error(tmp_path, monkeypatch, failure):
@@ -104,6 +106,7 @@ def save(name, data):
 def test_cache_builder_session_loss(tmp_path):
     from management_common.file.retention import cache_file
     from management_common.directory.retention import RetentionStore
+    from management_common.cache_retention_lock import retention_coordination_database
     from management_common.directory.paths import cleanup_location
     path = tmp_path/'cache-build'
     with cache_file(path,group='article'):
@@ -126,9 +129,10 @@ def test_cache_builder_session_loss(tmp_path):
         evidence['baseline_sweep']=store.sweep(cache_capacities={'article':0})
         assert evidence['baseline_sweep']=={'queued':0}
         assert store.queue.run_pending()==[] and path.exists()
-        key=int.from_bytes(hashlib.sha256((store.database.schema+':cache:'+cleanup_location(path.absolute())).encode()).digest()[:8],'big',signed=True)
+        database = retention_coordination_database()
+        key=int.from_bytes(hashlib.sha256((database.schema+':cache:'+cleanup_location(path.absolute())).encode()).digest()[:8],'big',signed=True)
         evidence['lock_key']=key
-        evidence['terminated_backend']=kill_exact_shared_backend(store.database,key)
+        evidence['terminated_backend']=kill_exact_shared_backend(database,key)
         evidence['after_pg_death_write']=step(commands,results,'after-pg-death-before-cleanup')
         assert evidence['after_pg_death_write']['written'] and worker.is_alive()
         evidence['sweep_after_death']=store.sweep(cache_capacities={'article':0})
@@ -392,8 +396,8 @@ def test_owner_and_scope_share_state_and_permission_checks(tmp_path):
 @contextmanager
 def child_writer(kind, path, scope=''):
     script = "\nimport os, sys\nfrom pathlib import Path\nfrom management_common.file.retention import cache_file\nfrom management_common.resource.lifecycle import lifecycle_scope\nfrom management_common.directory.retention import RetentionStore\nkind, path, scope = sys.argv[1:]\npath = Path(path)\ncontext = cache_file(path, group='article') if kind == 'cache' else lifecycle_scope(scope, actor='audit')\nwith context:\n    if kind != 'cache':\n        RetentionStore().declare(path, category='background', owner_id='child')\n    path.mkdir(exist_ok=True)\n    while True:\n        with (path/'artifact').open('w') as stream:\n            stream.write('actual process still writing')\n            stream.flush()\n            os.fsync(stream.fileno())\n        print('fsynced', flush=True)\n        if not sys.stdin.readline():\n            break\n"
-    child = subprocess.Popen([sys.executable, '-u', '-c', script, kind, str(path), scope],
-                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    child = subprocess.Popen([sys.executable, '-u', '-c', BIND_CHILD_DATABASE + script, kind, str(path), scope],
+                             env=child_database_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              text=True)
     lines = Queue()
     reader = Thread(target=lambda: [lines.put(line.strip()) for line in child.stdout], daemon=True)
@@ -417,6 +421,7 @@ def child_writer(kind, path, scope=''):
 def test_actual_process_death_releases_owner_after_pg_loss(tmp_path, kind):
     from management_common.file.retention import cache_file
     from management_common.directory.retention import RetentionStore
+    from management_common.cache_retention_lock import retention_coordination_database
     from management_common.directory.paths import cleanup_location
     from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     from management_portal.features.test_framework.run_cleanup import finish_run
@@ -430,7 +435,7 @@ def test_actual_process_death_releases_owner_after_pg_loss(tmp_path, kind):
         with cache_file(path, group='article'):
             path.mkdir()
             (path/'artifact').write_bytes(b'previous cache')
-        database = retention.database
+        database = retention_coordination_database()
         key = int.from_bytes(hashlib.sha256((database.schema+':cache:'+cleanup_location(path.absolute())).encode()).digest()[:8], 'big', signed=True)
     else:
         scope = lifecycle.open(str(tmp_path), actor='audit', run_id=run_id, case_id='death')

@@ -9,6 +9,7 @@ import pytest
 
 from management_portal.features.test_framework import compatibility, dev_target
 from management_portal.features.test_framework.tools import provision_portal_test_profile as profile
+from tests.support.instance_test_support import select_instance
 
 
 @pytest.fixture
@@ -57,10 +58,11 @@ def test_provision_uses_current_config_and_keeps_cookie_private(tmp_path, monkey
 
 @pytest.fixture
 def target(tmp_path, monkeypatch, identity_config):
-    target_file = tmp_path / "target.json"
+    select_instance(monkeypatch, tmp_path / "instance")
+    target_file = dev_target.test_target_file()
+    target_file.parent.mkdir(parents=True, exist_ok=True)
     target_file.write_text(json.dumps({"schema": "tfi.portal-test-target.v1", "deployment": {
         "id": "dev", "kind": "dev", "label": "test", "origin": "http://127.0.0.1:28399", "build_id": "candidate"}}))
-    monkeypatch.setenv("PORTAL_TEST_TARGET_FILE", str(target_file))
     storage = tmp_path / "profile.json"
     storage.write_text(json.dumps({"cookies": [{"name": "session", "value": "private", "domain": "127.0.0.1"}]}))
     me = {"username": "tau-member", "access": {"user_category": "member", "status": "active"},

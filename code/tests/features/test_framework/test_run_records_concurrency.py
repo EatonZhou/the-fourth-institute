@@ -3,6 +3,8 @@ import json
 import subprocess
 import sys
 
+from tests.support.runtime_configuration_support import BIND_CHILD_DATABASE, child_database_environment
+
 from management_portal.features.test_framework.catalog import ROOT
 from management_portal.features.test_framework.records import RunRecords
 
@@ -17,8 +19,8 @@ def test_separate_processes_preserve_runs_and_shared_results(tmp_path):
     shared = records.create({'execution': {'groups': [{'group_id': 'pytest-1'}]}}, 'test-actor')['run_id']
     code = "\nimport sys\nfrom pathlib import Path\nfrom management_portal.features.test_framework.records import RunRecords\nrecords = RunRecords(Path(sys.argv[1]))\nfor i in range(8):\n    marker = f'{sys.argv[3]}:{i}'\n    created = records.create({}, marker)\n    records.update(created['run_id'], {'status': 'passed'})\n    records.append_result(sys.argv[2], 'pytest-1', {'marker': marker})\n"
     processes = [subprocess.Popen(
-        [sys.executable, '-c', code, str(path), shared, str(worker)],
-        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        [sys.executable, '-c', BIND_CHILD_DATABASE + code, str(path), shared, str(worker)],
+        env=child_database_environment(), cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     ) for worker in range(4)]
     try:
         for process in processes:

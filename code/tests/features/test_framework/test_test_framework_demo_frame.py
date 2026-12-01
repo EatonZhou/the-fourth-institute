@@ -87,5 +87,8 @@ def test_sandbox_frame_inlines_canonical_routes_before_dependent_components(
         dependency_index, dependency_script = inline_scripts[f"/static/{dependency}"]
         assert dependency_script.strip()
         assert route_index < dependency_index
-    # The page names the chat workspace as a script group; the frame inlines all of it.
+    assert inline_scripts["/static/test_demo_components.js"][1].strip()
+    assert any(tag == "style" and attrs.get("data-portal-demo-src") == "/static/test_demo_components.css"
+               for tag, attrs in markup.elements)
+    # The feature entry also imports the complete chat-workspace module.
     assert set(script_groups.scripts("chat-workspace")) <= set(inline_scripts)

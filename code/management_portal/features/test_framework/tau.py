@@ -1,7 +1,7 @@
 from __future__ import annotations
 from management_common.runtime_configuration import configuration
 
-from management_common.test_source_paths import case_data_root
+from management_common.test_source_paths import tests_root
 
 import json
 import os
@@ -24,7 +24,7 @@ from management_portal.features.test_framework.compatibility import test_actor
 
 DEFAULT_STORAGE_STATE = Path(str(state_root() / "test-actor-storage-state.json")).expanduser()
 RESULT_MARKER = "PORTAL_TAU_RESULT:"
-TAU_PLAYWRIGHT = ROOT / "management_portal" / "test_framework" / "tau_runtime" / "node_modules" / "playwright"
+TAU_PLAYWRIGHT = Path(__file__).resolve().parent / "tau_runtime" / "node_modules" / "playwright"
 
 
 def executor_runtime_issue() -> str:
@@ -169,7 +169,7 @@ def build_prompt(
     from management_portal.features.test_framework.tau_fixture_paths import fixture_root
     task_prompt = (str(planned["implementation"].get("task_prompt") or "").strip()
         .replace("<test-actor>", test_actor())
-        .replace("<tau-native-forms-fixture>", str(case_data_root(ROOT) / "fixtures/tau_mcp_forms.py")))
+        .replace("<tau-native-forms-fixture>", str(tests_root(ROOT) / "fixtures/tau_mcp_forms.py")))
     from management_portal.features.test_framework.tau_cleanup import team_marker
 
     marker = team_marker(run_id, str(planned["module"]))

@@ -10,7 +10,7 @@ import pytest
 
 from management_portal.hatg.contracts import InstructionError
 from management_portal.society_service.resident.handoff import ResidentInputTerminated
-from management_portal.features.test_framework import runner_adapters
+from management_portal.features.test_framework import runner_adapters, tau
 from management_portal.features.test_framework.records import RunRecords
 from management_portal.features.test_framework.runner_adapters import TauAdapter
 from management_portal.features.test_framework.tau import TauConfig
@@ -39,6 +39,8 @@ def config(tmp_path, monkeypatch):
     storage.chmod(0o600)
     # These delivery tests use synthetic inputs. Cleanup-state reconciliation
     # is exercised separately below against the official ISA boundary.
+    monkeypatch.setattr(tau, "executor_runtime_issue", lambda: "")
+    monkeypatch.setattr(tau, "browser_runtime_issue", lambda: "")
     monkeypatch.setattr(runner_adapters, '_confirmed_terminal_input', lambda *_: True)
     return _tau_config(storage)
 

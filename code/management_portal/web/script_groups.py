@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -57,10 +58,6 @@ def _inspect(source: str) -> tuple[tuple[str, ...], re.Match[str] | None]:
     return tuple(imports), classic
 
 
-def _module(root: Path, file: str):
-    return _inspect((root / file).read_text(encoding="utf-8"))
-
-
 def assets(group: str, root: Path = STATIC) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Classic bridge URLs and native filenames in dependency order."""
     try:
@@ -68,13 +65,18 @@ def assets(group: str, root: Path = STATIC) -> tuple[tuple[str, ...], tuple[str,
     except KeyError:
         raise KeyError(f"no script group {group!r}") from None
 
+    return entry_assets(entry, lambda name: root / name)
+
+
+def entry_assets(entry: str, resolve: Callable[[str], Path | None]) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Resolve classic dependencies across the static roots serving one entry."""
     legacy = {}
     modules = {}
     visiting = set()
 
     def visit(file: str) -> None:
         if file in visiting:
-            raise ValueError(f"Cycle in {group} module dependencies at {file}")
+            raise ValueError(f"Cycle in {entry} module dependencies at {file}")
         if file in modules or file in legacy:
             return
         if file.endswith(".js"):
@@ -82,7 +84,10 @@ def assets(group: str, root: Path = STATIC) -> tuple[tuple[str, ...], tuple[str,
             return
         visiting.add(file)
         try:
-            dependencies, classic = _module(root, file)
+            path = resolve(file)
+            if path is None:
+                raise FileNotFoundError(file)
+            dependencies, classic = _inspect(path.read_text(encoding="utf-8"))
             for imported in dependencies:
                 visit(imported)
             modules[file] = None
