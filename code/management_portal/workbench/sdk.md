@@ -28,6 +28,8 @@ try {
 
 ## 工作台定义与多功能区
 
+Portal 随产品提供内置开发投影。公开的工作台示例为 [Lenia](../../examples/lineage_projections/lenia/README.md)。本站团队自己的投影源码归所属项目的私有 Repo 管理；工作台修订保存该 Repo 的固定提交和入口，构建产物保存在本实例的 features 区。
+
 Portal 开发投影使用 `development_app` 中的应用工程。先提交源码，再从该提交的 `code/` 目录运行以下命令生成固定提交的工作台定义：
 
 ```sh

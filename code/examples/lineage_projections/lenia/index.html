@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lenia · 连续元胞自动机</title>
+<main>
+  <h1>Lenia</h1>
+  <canvas id="grid" width="240" height="240" aria-label="24 × 24 的元胞密度图"></canvas>
+  <p><label>演化步数 <input id="step" type="range" min="0" max="24" value="0"></label>
+    <output id="step-value" for="step">0</output></p>
+  <p>总质量 <output id="mass"></output></p>
+</main>
+<script type="module" src="viewer.js"></script>
+</html>
