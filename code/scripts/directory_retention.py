@@ -1,5 +1,6 @@
 """RunScript entry; --installation-plan prints ISA material without writing ISA."""
 from pathlib import Path
+from dataclasses import replace
 import argparse
 import json
 import sys
@@ -17,7 +18,10 @@ def main(argv=None):
     if args.installation_plan:
         print(json.dumps({'operations': workflow_operations(Path(__file__).resolve())}, ensure_ascii=False, indent=2))
         return 0
-    result = run()
+    from management_common.runtime_configuration import configuration, using_configuration
+    # Recovery replays the recorded actor through the running owners.
+    with using_configuration(replace(configuration(), isa_routing='socket')):
+        result = run()
     print(json.dumps(result, ensure_ascii=False, default=str))
     return 0 if result['ok'] else 1
 
