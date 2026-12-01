@@ -6,7 +6,7 @@ const http = require('node:http');
 const { chromium } = require(process.env.PORTAL_PLAYWRIGHT_MODULE || path.resolve(__dirname,
   '../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright'));
 const { build } = require(process.env.PORTAL_ESBUILD_MODULE || path.resolve(__dirname,
-  '../../../management_portal/workbench_projections/development_app/node_modules/esbuild'));
+  '../../../management_portal/workbench/development_app/node_modules/esbuild'));
 const repo = path.resolve(__dirname, '../../..');
 const staticRoot = path.join(repo, 'management_portal/static');
 const evidence = process.env.G4_EVIDENCE_DIR;

@@ -5,7 +5,6 @@ Mutation hooks replace one object's derived entries in the owner's transaction.
 Triggers invalidate unrefreshed writes, including legacy SQL callers. Deletion
 never repairs or scans owner tables to compensate for missing migration.
 """
-import json
 
 from .paths import cleanup_location, cleanup_path, lexical_path, DirectoryComparison
 from ..portal.database import _database_schema

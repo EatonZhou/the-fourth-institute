@@ -54,10 +54,10 @@ def chat_scripts(text):
     return [script for script in parser.scripts if CHAT_SCRIPT.fullmatch(script[0])]
 
 
-PAGES = [*sorted((ROOT / "management_portal").glob("*.html")),
-         *sorted((ROOT / "management_portal/test_framework/page").glob("*.html")),
-         *sorted(ROOT.glob("*_lan/*.html"))]
-HOSTS = [path for path in PAGES if '"chat-workspace"' in path.read_text(encoding="utf-8")]
+PORTAL = ROOT / "management_portal"
+HOME = PORTAL / "web/templates/index.html"
+PAGES = sorted({*PORTAL.glob("web/templates/*.html"), *PORTAL.glob("features/*/page/*.html")})
+HOSTS = [HOME, *(path for path in PAGES if path != HOME and '"chat-workspace"' in path.read_text(encoding="utf-8"))]
 IDS = [str(path.relative_to(ROOT)) for path in HOSTS]
 
 
@@ -73,9 +73,6 @@ def test_chat_group_lists_every_module_once_before_the_entry_script():
         "/static/portal_display_protocol.js", "/static/portal_ui_primitives.js", "/static/portal_instruction_client.js",
     }
 
-
-
-
 @pytest.mark.parametrize("path", HOSTS, ids=IDS)
 def test_expanded_hosts_load_the_chat_group_in_order_like_its_placeholder(path):
     """页面展开后按脚本组的顺序加载对话工作区的全部脚本，加载方式与占位元素相同。
@@ -83,11 +80,17 @@ def test_expanded_hosts_load_the_chat_group_in_order_like_its_placeholder(path):
     :module: workbench.chat
     """
     text = path.read_text(encoding="utf-8")
-    scripts = chat_scripts(script_groups.expand_document(text))
+    expanded = script_groups.expand_document(text)
+    scripts = chat_scripts(expanded)
+    placeholder = re.search(r'<script\b[^>]*data-portal-script-group="chat-workspace"[^>]*>', text)
+    if placeholder and 'type="module"' in placeholder[0]:
+        entry = script_groups.entrypoint("chat-workspace")
+        assert expanded.count(f'<script type="module" src="/static/{entry}"></script>') == 1
+        assert not scripts
+        return
     sources = [source for source, *_ in scripts]
     preloaded = [source for source, *_ in chat_scripts(text.split('data-portal-script-group="chat-workspace"', 1)[0])]
     assert sources == [*preloaded, *(source for source in GROUP if source not in preloaded)]
-    placeholder = re.search(r'<script\b[^>]*data-portal-script-group="chat-workspace"[^>]*>', text)
     loading = (bool(placeholder and " defer" in placeholder[0]), False)
     assert all(tuple(script[1:]) == loading for script in scripts)
 

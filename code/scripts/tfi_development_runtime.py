@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -17,12 +16,14 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 from management_common.instance.manifest import load
 from management_common.code_environment import runtime_python
 from management_common.paired_services import (
-    configured_root, status, restart_components, request_restart,
+    configured_root as configured_root,
+    request_restart as request_restart,
+    restart_components,
+    status as status,
 )
 
 from management_common.service.components import FUNCTIONAL_MODULES, SHARED
 from management_common import instance_services
-
 
 
 def read(path):

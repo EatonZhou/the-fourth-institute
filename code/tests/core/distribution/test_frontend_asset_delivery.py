@@ -92,7 +92,7 @@ def source(tmp_path):
     (root / 'vendor.js').write_bytes(b'vendored input')
     (root / 'scripts/frontend_asset_copies.json').write_text(json.dumps([
         {'source': 'vendor.js', 'output': 'static/generated.js', 'sha256': hashlib.sha256(b'vendored input').hexdigest()},
-        {'source': 'missing-paper.js', 'output': 'management_portal/paper_reader_app/zotero_prototype/fixture.js', 'sha256': '0'*64}]))
+        {'source': 'missing-paper.js', 'output': 'management_portal/features/paper/reader_app/zotero_prototype/fixture.js', 'sha256': '0'*64}]))
     (root / '.gitignore').write_text('static/\n')
     (root / 'config').mkdir()
     (root / 'config/distribution.json').write_text('{"features": []}')
@@ -107,7 +107,7 @@ def test_real_generator_honors_feature_slice_and_propagates_vendor_failure(sourc
     prepare(source)
     assert (source/'static/generated.js').read_bytes() == b'vendored input'
     assert (source/'static/generated.js').stat().st_mode & 0o777 == 0o644
-    assert not (source/'management_portal/paper_reader_app').exists()
+    assert not (source/'management_portal/features/paper/reader_app').exists()
     (source/'vendor.js').write_text('corrupt')
     with pytest.raises(subprocess.CalledProcessError):
         prepare(source)
