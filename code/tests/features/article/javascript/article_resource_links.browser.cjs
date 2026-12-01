@@ -16,17 +16,12 @@ const fileAddresses = [workspaceFile + 'TFI_Agent_Dynamics_Talk_EN_v2.pptx',
   workspaceFile + encodeURIComponent('第四大学_Agent动力学_汇报初稿_v1.pptx'),
   workspaceFile + '中文 稿件.pptx'];
 const scripts = ['portal_state', 'portal_text', 'portal_i18n', 'portal_ui_primitives',
-  'portal_preview_contract', 'portal_resource_chips', 'markdown', 'chat_workspace_message_content'];
+  'portal_api', 'portal_instruction_client', 'portal_preview_contract', 'portal_resource_chips', 'markdown', 'chat_workspace_message_content'];
 const html = '<!doctype html><meta charset="utf-8"><main id="chat"></main><output id="notice"></output>' +
   '<script src="/routes.js"></script>' + scripts.map(name => `<script src="/static/${name}.js"></script>`).join('') +
   `<script>
 window.previews=[];
 window.PortalUI={toast:message=>document.getElementById('notice').textContent=message};
-window.PortalAPI={raw:(url,options)=>fetch(url,options),get:async url=>{
-  const response=await fetch(url), value=await response.json();
-  if(!response.ok) throw Object.assign(new Error(value.error),{status:response.status,data:value});
-  return value;
-}};
 window.renderLinks=markdown=>{
   const chat=document.getElementById('chat');
   const renderer=PortalChatWorkspaceMessageContent.createMessageContent({
@@ -43,9 +38,10 @@ window.renderLinks=markdown=>{
 (async () => {
   let denied = false, browser;
   const requests = [], errors = [];
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://fixture');
-    requests.push({path:url.pathname,address:url.searchParams.get('address')});
+    const request = {path:url.pathname,address:url.searchParams.get('address')};
+    requests.push(request);
     if (url.pathname === '/routes.js') {
       res.setHeader('Content-Type', 'text/javascript'); return res.end(routeScript);
     }
@@ -53,16 +49,24 @@ window.renderLinks=markdown=>{
       res.setHeader('Content-Type', 'text/javascript');
       return res.end(fs.readFileSync(fixtureStaticPath(path.basename(url.pathname))));
     }
-    if (url.pathname === '/api/resources/reference') {
-      const address = url.searchParams.get('address');
+    if (url.pathname === '/api/instructions/execute') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const call = JSON.parse(body);
+      if (req.method !== 'POST' || call.instruction !== 'GetResourceReference') {
+        res.writeHead(400);
+        return res.end('Unexpected reference request');
+      }
+      const {address} = call.arguments;
+      request.address = address;
       const office = address.startsWith(workspaceFile);
       res.writeHead(denied ? 403 : 200, {'Content-Type':'application/json'});
-      return res.end(JSON.stringify(denied ? {error:'无权读取'} : {
+      return res.end(JSON.stringify(denied ? {status:'rejected', error:{code:'permission.denied', message:'无权读取'}} : {status:'committed', result:{
         resource_type:office ? 'workspace' : 'article',title:'Fixture paper',content_kind:office ? 'binary' : 'text',
         media_type:office ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : 'text/plain',
         filename:office ? decodeURIComponent(address.split('/').at(-1)) : 'main.tex',
         url: address === id ? '/resource/article?item=' + id : '/api/resources/content?address=' + encodeURIComponent(address),
-      }));
+      }}));
     }
     if (url.pathname === '/api/resources/content') {
       res.setHeader('Content-Type','text/plain'); return res.end('\\documentclass{article}\n');
@@ -97,7 +101,7 @@ window.renderLinks=markdown=>{
       }
       await page.locator(selector).click();
       await page.waitForURL(origin + '/resource/article?item=' + id + suffix);
-      assert.equal(requests.filter(r => r.path === '/api/resources/reference' && r.address === id).length, 1);
+      assert.equal(requests.filter(r => r.path === '/api/instructions/execute' && r.address === id).length, 1);
       assert.equal(requests.some(r => r.path === '/api/resources/content'), false, 'root Article never opens the raw TeX Preview');
     }
     await reset('[新标签打开](' + id + ')');
@@ -163,7 +167,7 @@ window.renderLinks=markdown=>{
     await page.locator('#chat a').click();
     await page.waitForFunction(() => document.getElementById('notice').textContent.includes('不可用'));
     assert.equal(new URL(page.url()).pathname, '/lineage');
-    assert.equal(requests.filter(r => r.path === '/api/resources/reference' && r.address === id).length, 2);
+    assert.equal(requests.filter(r => r.path === '/api/instructions/execute' && r.address === id).length, 2);
     assert.equal(await page.evaluate(() => previews.length), 0);
     denied = false;
 

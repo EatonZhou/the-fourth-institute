@@ -280,10 +280,10 @@ if (output) fs.mkdirSync(output, { recursive: true });
           disconnect() { this.released = true; super.disconnect(); }
         };
         PortalImageEditor.open = (src, title) => openedImages.push({ src, title });
-        PortalAPI = { get: async url => {
-          refReads.push(url);
-          if (url.includes('reference?')) throw Object.assign(new Error('denied'), { status: 403, data: { retryable: false } });
-          throw new Error('unexpected resource request');
+        window.PortalInstructionClient = { execute: async (instruction, {address}) => {
+          if (instruction !== 'GetResourceReference') throw new Error('unexpected instruction: ' + instruction);
+          refReads.push(address);
+          throw Object.assign(new Error('denied'), { status: 403, body: { error: { retryable: false } } });
         } };
         const media = '/api/uploads/preview-ref.png', file = 'workspace_aaaaaaaaaaaa/file/notes.md';
         items = [
@@ -341,7 +341,7 @@ if (output) fs.mkdirSync(output, { recursive: true });
       check('image uses existing image editor once', await page.evaluate(() => openedImages.length === 1 && openedImages[0].src === '/api/uploads/preview-ref.png'));
       await card.locator('.portalResourceChip').click();
       await page.waitForFunction(() => refReads.length > 0 && toasts.length > 0);
-      check('resource click preserves live authorization failure', await page.evaluate(() => refReads.some(url => url.includes('reference?'))));
+      check('resource click preserves live authorization failure', await page.evaluate(() => refReads.includes('decision_aaaaaaaaaaaa')));
       check('offscreen historical thumbnails remain deferred', await page.locator('.chatRoundPreview img[data-portal-deferred-image]:not([src])').count() > 0
         && mediaRequests.filter(url => url.includes('history-')).length < 60);
       await shot('references-desktop');
