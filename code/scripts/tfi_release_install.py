@@ -592,6 +592,8 @@ def create(engineering, *, name, root=None, bind="127.0.0.1", ports=None, postgr
     planned = plan(engineering, name=name, root=root, bind=bind, ports=ports, postgres=postgres,
                    skip_file_verification=skip_file_verification)
     instance, manifest, bundle = planned["instance"], planned["manifest"], planned["bundle"]
+    from scripts.repo_guard import ensure_instance
+    ensure_instance(instance)
     report("正在准备运行环境")
     prepare_code(SOURCE_ROOT, base_python=base_python, offline=offline, postgres=postgres is None)
     from scripts.tfi_release_native_dependencies import postgres_dependency

@@ -65,6 +65,8 @@ def configure(root, repo, dev, dev_port, release_port):
         if not (Path(deployment['code_root']) / 'management_portal/web/asgi.py').is_file():
             raise ValueError('Portal source is missing')
     replace_manifest(updated, expected=instance.document)
+    from scripts.repo_guard import ensure_instance
+    ensure_instance(updated)
     return updated.deployments
 
 

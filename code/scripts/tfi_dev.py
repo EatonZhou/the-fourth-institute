@@ -153,6 +153,8 @@ def publish(message, check=None, push=True, *, paths=(), all_files=False, activa
         with lock(main):
             branch(main, "main")
             branch(dev, "dev")
+            from scripts.repo_guard import ensure_pair
+            result["repo_guard"] = ensure_pair(main, dev)
             base = git(main, "rev-parse", "HEAD")
             git(dev, "merge-base", "--is-ancestor", base, "HEAD")
             if check:
