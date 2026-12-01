@@ -23,6 +23,8 @@ const setupLanguage = language => `window.PortalCompatibility={identifier:()=>"f
     page.on('pageerror', e => errors.push(e.message));
     page.on('request', r => requests.push(r.url()));
     await openNativeModulePage(page, '<!doctype html><section id="programInspectorPanel"></section>');
+    await page.addScriptTag({content: textSource + '\n' + setupLanguage('original') + '\n' + translator});
+    await page.addScriptTag({url:'/static/portal_ui_primitives.js'});
     let index = 0;
     const prepare = async (expected = { max: 1, sent: 0, remaining: 1, reached: false }, language = 'original') => {
       const boundary = serverBoundary();
@@ -31,10 +33,10 @@ const setupLanguage = language => `window.PortalCompatibility={identifier:()=>"f
       Object.assign(graph.program_invoke_wire_runtime[wire.id], {
         max_messages: expected.max, sent_count: expected.sent, remaining_messages: expected.remaining, message_limit_reached: expected.reached,
       });
-      await page.reload();
-      await page.addScriptTag({ content: textSource + '\n' + setupLanguage(language) + '\n' + translator });
-      await page.addScriptTag({url:'/static/portal_ui_primitives.js'});
-      await page.evaluate(async graph => {
+      await page.evaluate(async ({graph, language}) => {
+        PortalI18n.apply(language);
+        const panel = document.getElementById('programInspectorPanel');
+        panel.replaceWith(panel.cloneNode(false));
         const {PortalHatgGraphModel} = await import('/static/hatg_graph_model.js');
         const {PortalHatgProgramInspector} = await import('/static/hatg_program_inspector.js');
         const wire = graph.program.wires[0];
@@ -56,7 +58,8 @@ const setupLanguage = language => `window.PortalCompatibility={identifier:()=>"f
           syncProgramLeaderGuidance:()=>{},
         });
         inspector.renderProgramInspector();
-      }, graph);
+      }, {graph, language});
+      index++;
       const options = { actionId: 'save_' + index, lineageId: graph.lineage_id, wireId: wire.id,
         sourceId: wire.source, targetId: wire.target, expected };
       const data = {

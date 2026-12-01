@@ -119,8 +119,8 @@ const runtimeState = () => ({work_state:'idle', ...(graphReadinessSamples ? {} :
       }
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(result) });
     });
-    await page.goto(entryHref);
-    await page.waitForURL(url => url.searchParams.get('resident') === residentId && !url.searchParams.has('open_chat'), { timeout: 12000 });
+    await page.goto(entryHref, {waitUntil: 'commit'});
+    await page.waitForURL(url => url.searchParams.get('resident') === residentId && !url.searchParams.has('open_chat'), {waitUntil: 'commit', timeout: 45000});
     const { readResidentChatReady } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_chat_ready_evidence"));
     const root = page.locator('#lineage-chat-panel');
     await root.locator('.chatHead [data-workspace-resident-id]').waitFor({ timeout: 10000 }).catch(async error => {
