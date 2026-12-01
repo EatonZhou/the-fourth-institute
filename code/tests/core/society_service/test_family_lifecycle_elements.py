@@ -40,6 +40,47 @@ def test_delete_family_removes_nested_contents_but_keeps_outside_objects(lineage
     assert not any(w["id"] == external_wire for w in view["program"]["wires"])
 
 
+@pytest.mark.parametrize("historical", [False, True], ids=["project-leader-rotation", "stored-missing-links"])
+def test_delete_nested_roster_with_missing_block_elements(lineage, charters, future_creation_store, monkeypatch, historical):
+    """Project leader rotation preserves home ownership; stored incomplete graphs still delete fully."""
+    from management_portal.society_service.state_store import get_lineage_data_store
+    from management_portal.society_service.resident.catalog import get_catalog
+    from management_portal.society_service import principal_hierarchy_domain, resource_client
+
+    monkeypatch.setattr(resource_client, "_query_all", lambda *args, **kwargs: [
+        {"resource_id": "project_test", "title": "Project", "attributes": {"path": str(future_creation_store)}}])
+    principal = principal_hierarchy_domain.ensure_project("project_test", "sample_admin")
+    summary, checklist = (resident(lineage, name) for name in ("Summary", "Checklist"))
+    ok("UpdateLineage", {"lineage_id": lineage, "changes": {"leader_resident_id": summary}})
+    inner = ok("Familize", {"lineage_id": lineage, "resident_ids": [summary]})
+    outer = ok("Familize", {"lineage_id": lineage, "resident_ids": [inner["facade_resident_id"], checklist]})
+    outside = resident(lineage, "Outside")
+    before = graph(lineage)
+    expected = {n["id"] for n in before["nodes"]} - {outside}
+    assert len(expected) == 8
+    missing = {summary, inner["facade_resident_id"]}
+    assert outer["facade_resident_id"] in {n["id"] for n in graph(principal["lineage_id"])["nodes"]}
+    if historical:
+        with get_lineage_data_store().database.transaction() as connection:
+            connection.execute("DELETE FROM function_block_elements WHERE function_block_id=%s AND element_id=ANY(%s)",
+                               (inner["function_block_id"], sorted(missing)))
+    current = graph(lineage)
+    block = next(b for b in current["function_blocks"] if b["id"] == inner["function_block_id"])
+    assert block["family"]["members"] == [summary]
+    assert block["family"]["facade"] == inner["facade_resident_id"]
+    linked = {e["id"] for e in block["elements"]}
+    if historical:
+        assert missing.isdisjoint(linked)
+    else:
+        assert missing <= linked
+    receipt = ok("DeleteFamily", {"lineage_id": lineage, "family_id": outer["family_id"]})
+    assert set(receipt["deleted_resident_ids"]) == expected
+    after = graph(lineage)
+    assert after["function_blocks"] == []
+    assert {n["id"] for n in after["nodes"]} == {outside}
+    assert all(get_catalog().get_historical(rid)["deleted_at"] for rid in expected)
+
+
 def test_delete_nested_family_keeps_parent_and_siblings(lineage, charters):
     """删除嵌套 Family 保留父 Family 与其他成员
 

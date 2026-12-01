@@ -644,19 +644,43 @@ def unfamilize(lineage_id: str, family_id: str, actor: str, *, successor_id: str
             "leader_resident_id": view.get("leader_resident_id", ""), "rewired_wire_ids": rewired}
 
 
+def _family_deletion_scope(body, family_id):
+    ids, residents = function_block_authoring.deletion_scope(body, family_id)
+    # Family rosters and role bindings survive missing canvas membership rows.
+    # Only consult Families that the block traversal actually owns.
+    declared = set()
+    for block in facts.family_blocks(body):
+        if block["id"] in ids:
+            declared.update(facts.member_ids(block))
+            declared.update(facts.role_of(block, role) for role in ("facade", "steward", "router"))
+    missing = declared - residents
+    if missing:
+        if not missing.issubset(node["id"] for node in body["nodes"]):
+            raise FamilyBusy("Family 成员已离开当前图，未执行删除，请核对后重试。")
+        for block in body["function_blocks"]:
+            if block["id"] in ids:
+                continue
+            if (any(e["id"] in missing for e in block["elements"])
+                    or facts.role_of(block, "facade") in missing):
+                raise FamilyBusy("Family 成员另有图归属，未执行删除，请核对后重试。")
+        residents.update(missing)
+        ids.update(missing)
+    return ids, residents
+
+
 def delete_family(lineage_id: str, family_id: str, actor: str) -> dict:
     """Remove a Family and its contents together, after all work has stopped."""
 
     lineage, block = facts.read_family(lineage_id, family_id, actor)
     lineage_aggregate.ensure_manager(lineage, canonical_actor_id(actor))
     family_id = block["id"]
-    ids, residents = function_block_authoring.deletion_scope(lineage, family_id)
+    ids, residents = _family_deletion_scope(lineage, family_id)
     _stop_roles(lineage_id, sorted(residents), actor)
     with lineage_aggregate.execution_authority(lineage_id):
         _stop_roles(lineage_id, sorted(residents), actor, wait_seconds=0)
 
         def edit(body):
-            if function_block_authoring.deletion_scope(body, family_id) != (ids, residents):
+            if _family_deletion_scope(body, family_id) != (ids, residents):
                 raise FamilyBusy("Family 内容已改变，未执行删除，请重新核对后重试。")
             function_block_authoring.remove_elements_in_body(body, ids)
 

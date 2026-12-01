@@ -381,7 +381,10 @@ def delete_missing(connection: Any, lineage_id: str, current: set[str], desired:
     connection.execute("UPDATE lineage_nodes SET deleted_at=%s WHERE lineage_id=%s AND node_id=ANY(%s) AND node_type<>'resident' AND deleted_at IS NULL", (now,lineage_id,removed))
     connection.execute("UPDATE lineage_edges SET deleted_at=%s WHERE lineage_id=%s AND edge_id=ANY(%s) AND deleted_at IS NULL", (now,lineage_id,removed))
     blackboard_storage.delete_missing(connection, lineage_id, removed, now)
-    connection.execute('DELETE FROM function_block_elements WHERE element_id=ANY(%s)', (removed,))
+    # A departing Project leader reference can still belong to a block in its home Lineage.
+    connection.execute("""DELETE FROM function_block_elements e USING function_blocks b
+        WHERE b.function_block_id=e.function_block_id AND b.lineage_id=%s AND e.element_id=ANY(%s)""",
+        (lineage_id, removed))
     connection.execute('DELETE FROM lineage_layout_positions WHERE lineage_id=%s AND object_id=ANY(%s)', (lineage_id,removed))
     for table in ("workspace_handoff_work", "context_absorption_work"):
         connection.execute(f"DELETE FROM {table} WHERE lineage_id=%s AND edge_id=ANY(%s)", (lineage_id,removed))
