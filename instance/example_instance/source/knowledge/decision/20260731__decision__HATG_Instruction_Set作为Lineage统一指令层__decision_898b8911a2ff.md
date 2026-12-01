@@ -55,12 +55,12 @@ links:
   derived_from:
   - thinking_ca8f397a47de
 version:
-  number: 136
+  number: 137
   created_at: "2026-07-31"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-01T03:17:24Z"
+  updated_at: "2026-12-01T05:24:14Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
