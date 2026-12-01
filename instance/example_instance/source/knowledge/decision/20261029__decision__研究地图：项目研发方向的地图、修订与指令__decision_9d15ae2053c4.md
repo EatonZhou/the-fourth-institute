@@ -133,12 +133,12 @@ Resident 增加方向时，不写姿态即为候选；User 增加时默认是探
 
 这些操作是内置工具 `builtin:research_map` 的能力（decision_68ec875f4384）：声明的暴露面为 `tool`（decision_898b8911a2ff），不出现在 `ListInstructions` 里，Resident 在“工具”分栏选择该工具后使用，页面经 `/api/tools/execute` 调用，每日整理等 Effect 与 RunScript 脚本用原来的名字调用。下表沿用“指令”的称呼，指能力名和默认方案要求，权限分类不变。
 
-| 指令 | 改变状态 | 作用 | 默认方案要求 |
-| --- | --- | --- | --- |
-| `GetResearchMap` | 否 | 读取地图，或某次修订时的地图 | 对 `project_id` 有 @viewer |
-| `ApplyResearchMapChanges` | 是 | 以一组改动修改地图，成为一次新修订 | 对 `project_id` 有 @contributor |
-| `ListResearchMapChanges` | 否 | 按修订顺序列出修改记录，供回放 | 对 `project_id` 有 @viewer |
-| `UpdateResearchMapLayout` | 是 | 保存方向在画布上的位置 | 对 `project_id` 有 @contributor |
+| 指令 | 改变状态 | 作用 | 默认方案要求 | 调用入口 |
+| --- | --- | --- | --- | --- |
+| `GetResearchMap` | 否 | 读取地图，或某次修订时的地图 | 对 `project_id` 有 @viewer | `builtin:research_map` |
+| `ApplyResearchMapChanges` | 是 | 以一组改动修改地图，成为一次新修订 | 对 `project_id` 有 @contributor | `builtin:research_map` |
+| `ListResearchMapChanges` | 否 | 按修订顺序列出修改记录，供回放 | 对 `project_id` 有 @viewer | `builtin:research_map` |
+| `UpdateResearchMapLayout` | 是 | 保存方向在画布上的位置 | 对 `project_id` 有 @contributor | `builtin:research_map` |
 
 ### GetResearchMap
 

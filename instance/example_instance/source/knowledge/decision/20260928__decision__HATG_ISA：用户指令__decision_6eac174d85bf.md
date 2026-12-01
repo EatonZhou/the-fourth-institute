@@ -78,6 +78,43 @@ Project 角色和系统能力及其 ISA 已删除；资源授权见 decision_222
 | `UpdateUserStatus` | 是 | 由 Portal 管理员启用或停用用户；停用时撤销其会话。变更管理员账号保留本人和最后一位启用管理员保护。 | 对“共享”有 @admin |
 | `UpdateUserCategory` | 是 | 由 Portal 管理员修改用户分类；管理员名单变更在同一账号事务内校验，不能取消本人的管理员身份，并保留一位启用中的管理员。 | 对“共享”有 @admin |
 | `SetUserNavigationFavorite` | 是 | 为一位 User 收藏或取消收藏一个 Project、Lineage 或 Resident。 | 对 `user_id` 有 @admin |
+| `ApplyWorkbenchPlan` | 是 | 确认并应用指定版本的计划。 | 免检；核验页面主体与领域权限 |
+| `BrowseWorkbenchDirectories` | 否 | 按工作台与目录的读取授权浏览目录。 | 免检；核验页面主体与领域权限 |
+| `DeleteWorkbenchDefinition` | 是 | 删除可管理的工作台。 | 免检；核验页面主体与领域权限 |
+| `GenerateWorkbench` | 是 | 提交工作台生成任务。 | 免检；核验页面主体与领域权限 |
+| `GetDailyNews` | 否 | 读取指定版别的今日新闻。 | 免检；核验页面主体与领域权限 |
+| `GetDisplayAvatar` | 否 | 读取主体或范围的公开展示头像。 | 免检；核验页面主体与领域权限 |
+| `GetNativeWorkbench` | 否 | 解析已安装的原生工作台。 | 免检；核验页面主体与领域权限 |
+| `GetNavigationFavoriteStatuses` | 否 | 读取收藏目标的当前状态并清理已删除目标。 | 免检；核验页面主体与领域权限 |
+| `GetPortalAvatarSettings` | 否 | 读取自己的头像与可选头像。 | 免检；核验页面主体与领域权限 |
+| `GetPortalPreferences` | 否 | 读取当前调用者的 Portal 设置。 | 免检；核验页面主体与领域权限 |
+| `GetPrincipalBackpack` | 否 | 读取选中主体对当前用户可见的背包。 | 免检；核验同源网页登录与领域权限 |
+| `GetWorkbenchActivationReport` | 否 | 核对可管理工作台的启用条件。 | 免检；核验页面主体与领域权限 |
+| `GetWorkbenchDefinition` | 否 | 读取可见工作台的定义及编辑能力。 | 免检；核验页面主体与领域权限 |
+| `GetWorkbenchFacade` | 否 | 解析当前页面或功能区绑定的门面。 | 免检；核验页面主体与领域权限 |
+| `GetWorkbenchGeneration` | 否 | 读取当前用户的工作台生成任务。 | 免检；核验页面主体与领域权限 |
+| `GetWorkbenchPanelState` | 否 | 读取工作台中当前用户的功能区状态。 | 免检；核验页面主体与领域权限 |
+| `InitializeNativeWorkbench` | 是 | 初始化已安装的原生工作台。 | 免检；核验页面主体与领域权限 |
+| `ListBackpackPrincipals` | 否 | 列出当前用户背包目录中的主体。 | 免检；核验同源网页登录与领域权限 |
+| `ListMentionPrincipals` | 否 | 列出原生提及目录中的人类和智能体。 | 免检；核验页面主体与领域权限 |
+| `ListNavigationPages` | 否 | 列出当前安装的原生页面路径。 | 免检；核验页面主体与领域权限 |
+| `ListReleaseConfigurations` | 否 | 列出发行面板中可见的配置。 | 免检；核验页面主体与领域权限 |
+| `ListResourceFavorites` | 否 | 读取当前调用者的收藏，保留已失效或不可访问的占位。 | 免检；核验页面主体与领域权限 |
+| `ListUIAssociations` | 否 | 读取调用者指定命名空间内的界面关联。 | 免检；核验页面主体与领域权限 |
+| `ListWorkbenchEntries` | 否 | 读取当前调用者可见的工作台目录，可按 Lineage 过滤。 | 免检；核验页面主体与领域权限 |
+| `ObserveWorkbenchReferences` | 否 | 读取可见工作台的一批对象引用。 | 免检；核验页面主体与领域权限 |
+| `PublishWorkbenchRevision` | 是 | 发布指定工作台版本。 | 免检；核验页面主体与领域权限 |
+| `PutUIAssociation` | 是 | 保存调用者的一项界面关联。 | 免检；核验页面主体与领域权限 |
+| `RemoveUIAssociation` | 是 | 移除调用者的一项界面关联。 | 免检；核验页面主体与领域权限 |
+| `ResolveWorkbenchObject` | 否 | 在可读工作台中解析语义对象。 | 免检；核验页面主体与领域权限 |
+| `ReviseWorkbenchPlan` | 是 | 按计划摘要保存变更。 | 免检；核验页面主体与领域权限 |
+| `SaveReleaseConfiguration` | 是 | 保存命名的发行配置。 | 免检；核验页面主体与领域权限 |
+| `SaveWorkbenchPanelState` | 是 | 保存工作台中当前用户的功能区状态。 | 免检；核验页面主体与领域权限 |
+| `SetResourceFavorite` | 是 | 收藏或取消收藏一个资源。 | 免检；核验页面主体与领域权限 |
+| `SetWorkbenchFavorite` | 是 | 保存调用者的工作台收藏。 | 免检；核验页面主体与领域权限 |
+| `StartWorkbenchReverse` | 是 | 从工作台生成反向修改计划。 | 免检；核验页面主体与领域权限 |
+| `UpdatePortalPreferences` | 是 | 合并当前调用者的设置并返回保存值。 | 免检；核验页面主体与领域权限 |
+| `UpdateWorkbenchDefinition` | 是 | 按版本更新工作台定义。 | 免检；核验页面主体与领域权限 |
 
 ## 指令说明
 
@@ -219,3 +256,40 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `UpdateUserStatus` | `user_id`、`status` |
 | `UpdateUserCategory` | `user_id`、`category` |
 | `SetUserNavigationFavorite` | `user_id`、`object_id`、`favorite` |
+| `ApplyWorkbenchPlan` | `job_id`、`plan_hash`、`confirm` |
+| `BrowseWorkbenchDirectories` | `workbench_id`、`path`、`after` |
+| `DeleteWorkbenchDefinition` | `workbench_id` |
+| `GenerateWorkbench` | `request_id`、`lineage_id`、`requirements`、`title`、`workbench_id` |
+| `GetDailyNews` | `edition` |
+| `GetDisplayAvatar` | `kind`、`id` |
+| `GetNativeWorkbench` | `name`、`panel` |
+| `GetNavigationFavoriteStatuses` | 无 |
+| `GetPortalAvatarSettings` | 无 |
+| `GetPortalPreferences` | 无 |
+| `GetPrincipalBackpack` | `principal` |
+| `GetWorkbenchActivationReport` | `workbench_id` |
+| `GetWorkbenchDefinition` | `workbench_id`、`published`、`panel` |
+| `GetWorkbenchFacade` | `workbench_id`、`panel`、`preview` |
+| `GetWorkbenchGeneration` | `job_id` |
+| `GetWorkbenchPanelState` | `workbench_id`、`panel` |
+| `InitializeNativeWorkbench` | `name` |
+| `ListBackpackPrincipals` | `query`、`cursor`、`offset`、`limit` |
+| `ListMentionPrincipals` | 无 |
+| `ListNavigationPages` | 无 |
+| `ListReleaseConfigurations` | 无 |
+| `ListResourceFavorites` | 无 |
+| `ListUIAssociations` | `namespace` |
+| `ListWorkbenchEntries` | `lineage_id` |
+| `ObserveWorkbenchReferences` | `workbench_id`、`preview`、`refs` |
+| `PublishWorkbenchRevision` | `workbench_id`、`expected_revision` |
+| `PutUIAssociation` | `namespace`、`key`、`value` |
+| `RemoveUIAssociation` | `namespace`、`key` |
+| `ResolveWorkbenchObject` | `workbench_id`、`preview`、`object` |
+| `ReviseWorkbenchPlan` | `job_id`、`expected_plan_hash`、`plan` |
+| `SaveReleaseConfiguration` | `name`、`snapshot` |
+| `SaveWorkbenchPanelState` | `workbench_id`、`panel`、`value` |
+| `SetResourceFavorite` | `address`、`favorite` |
+| `SetWorkbenchFavorite` | `workbench_id`、`favorite` |
+| `StartWorkbenchReverse` | `workbench_id`、`request_id`、`requirements` |
+| `UpdatePortalPreferences` | `preferences` |
+| `UpdateWorkbenchDefinition` | `workbench_id`、`expected_revision`、`fields` |

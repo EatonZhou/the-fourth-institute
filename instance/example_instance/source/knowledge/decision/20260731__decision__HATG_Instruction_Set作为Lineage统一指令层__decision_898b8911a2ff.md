@@ -355,6 +355,32 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 | `Rename` | 改变对象的 ID 名称 | `RenameProject` |
 | `Trigger` | 触发事件 | `TriggerEvent` |
 
+### 应用页面的领域动作
+
+原生应用页面与对应的后台操作共用下列动作名。每个动作指向表中所列的领域效果。
+
+| 动词 | 含义 | 例子 |
+| --- | --- | --- |
+| `Browse` | 分页浏览目录中的可选对象 | `BrowseProviderAccountDirectories` |
+| `Compile` | 编译文档并生成构建产物 | `CompileArticle` |
+| `Discover` | 按指定提供者发现本机可用目录 | `DiscoverProviderAccountDirectories` |
+| `Generate` | 从现有材料生成新的草稿或计划 | `GenerateArchiveDrafts` |
+| `Initialize` | 初始化已安装的原生工作台 | `InitializeNativeWorkbench` |
+| `Measure` | 测量具名数据目录占用的存储空间 | `MeasurePortalDataDirectory` |
+| `Observe` | 汇总工作台对象引用的可见状态 | `ObserveWorkbenchReferences` |
+| `Place` | 在指定仓库目录中放置论文指针 | `PlacePaperInArchive` |
+| `Put` | 按命名空间与键写入界面关联 | `PutUIAssociation` |
+| `Query` | 按属性、分面和范围组合查询目录 | `QueryResourceCatalog` |
+| `Refresh` | 请求更新已有索引或后台检索结果 | `RefreshResourceIndex` |
+| `Remove` | 移除已保存的界面关联 | `RemoveUIAssociation` |
+| `Resume` | 继续已有审核任务 | `ResumeExplanationReview` |
+| `Revise` | 按用户提交的修改更新已有计划 | `ReviseWorkbenchPlan` |
+| `Save` | 保存用户编辑的正文或配置 | `SaveKnowledgeDetail` |
+| `Send` | 向已存在的归档任务发送消息 | `SendKnowledgeArchiveMessage` |
+| `Start` | 发起后台处理并返回任务标识 | `StartCatalogSemanticSearch` |
+| `Stop` | 停止正在运行的处理任务 | `StopArticleBuild` |
+| `Suggest` | 为输入中的资源名称提供候选项 | `SuggestCatalogResources` |
+
 ## 指令在哪里执行
 
 所有指令遵守同一套规则，执行则发生在拥有目标对象的服务中。每条指令在声明中写明自己的拥有服务，入口按声明把调用通过该服务的 RPC 送过去；拥有服务在自己的进程中运行指令内核并执行领域操作。这样，读取资源的请求直接到达 ResourceService，不经过其他服务中转；一个服务暂时不可用时，也只影响由它执行的那些指令。
@@ -457,6 +483,9 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 - **一个对象只有一种写法。** 同一个对象不能既用 ID、又用路径、账号编号或执行编号指定。指令可以作用于不同类型的对象时，每种类型一个参数，在声明中使用 `one_of` 表示恰好给一组，每个目标参数都有判定槽。例如 `GetMailbox` 用 `resident_id` 或 `user_id`。按多个条件筛选的读取指令可以声明“至少给一个”，给出的每个参数都按它的判定槽判定，例如 `ListPermissionEntries` 的 `p` 和 `r`。
 - **同一类对象在所有指令中使用同一个参数名。** 例如 Resident 一律用 `resident_id`，Project 一律用 `project_id`。
 - **分页读取一组条目用 `cursor`、`limit` 和 `next_cursor`。** `limit` 是每页最多的条数；`cursor` 是上一页结果中的 `next_cursor`，原样交回，不填时读第一页；还有下一页时结果带 `next_cursor`，它不出现或为空就表示已经读完。cursor 是不透明的字符串，调用者不解析、不自己拼写。不用 `offset`、`page_token`、`before` 这类其他名字；结果可以另外给出总数 `total`。例如 `GetConversation` 返回的 `next_cursor` 交给 `ListMessages` 继续往前读，`ListPermissionEntries` 一页页列出表项。三种读取不属于这条：按位置读取一个对象内部序列的指令用 `offset`，调用者可以从任意位置读起——`ReadScriptRunOutput`（日志的字节位置）、`ReadScriptRunArtifact`（产物的字节位置）、`GetSubagentRun`（子 agent 轨迹，界面直接从末尾附近读）、`GetTriggerPath`（一个流程的步骤、边与执行四个列表共用一个位置）；只取前几条、不翻页的读取只有 `limit`；读取某个位置之后的新变化用 Watch 指令的 `after_cursor`（见“流式指令”），`ListChatroomMessages` 的 `after` 与 `change_cursor` 读取某个位置之后的新消息和变更，也不是翻页。
+
+原生页面的 ISA 分页结果同样提供 `next_cursor`。QueryResourceCatalog、ListBackpackPrincipals、GetKnowledgeIndex 和 GetProjectDiscussions 继续接受已发布页面的 `offset`；GetConversationIndexPage 保留 `page_token`、`page_size` 和 `next_page_token`。客户端可以在下一次调用中直接交回新游标。
+
 - **创建指令必须给出新对象的位置。** 位置指所属的 Project、Lineage 或父对象，通常由显式参数给出并核验。`RegisterResource` 对要求本人归属的资源，允许 `place` 使用单独的 `$caller`，关系仅限 `resident` 与 `personal_space`；平台从当前认证主体解析，不接受调用者代填其他身份，也不能与请求字段混用。全局对象（例如 Project、User、聊天室、帖子、模型接口）没有所属对象，按固定槽判定，方案给固定槽指定 R 树分类节点。只有系统内部创建的对象例外，例如账号的个人 AMA。
 - **判定对象可以来自已保存的记录。** 目标是一条记录、记录又属于另一个对象时，按记录所属的对象判定。这一步在入口完成：判定槽声明“这个参数是记录 ID，判定时用记录所属的对象”，入口读出记录所属的对象，再和其他请求一起交给引擎；处理代码不再问引擎。例如 `UpdatePermissionEntry`、`DeletePermissionEntry` 按表项已保存的 r 判定，修改 r 时新 r 也判定；`GetInstructionExecution` 读取 Lineage 范围的执行回执时按回执所属的 Lineage 判定，调用者作用域的回执只向原调用者开放。写法：判定槽写 `via="<记录>.<字段>"`，不写类型，记录字段必须在权限词汇的 `records` 中登记；字段可能为空的记录（`records` 中标 `may_be_unowned`，例如 `instruction_execution.lineage`）为空时不生成请求（`optional` 只管参数没给的情况，与此无关），调用没有其他请求就按未归类判定、只有管理员能通过，所以这类指令另有固定槽。两条都由声明规则测试逐条核对。
 - **判定槽写在声明中。** 声明的 `decides` 列出这条指令按什么判定，每项是一个判定槽：`On(参数, 类型…, optional=, via=, place=)` 按参数指向的对象判定，参数可以是点分路径（如 `fields.project_id`）；`types` 限定对象类型，`via` 按已保存记录的字段判定（见上一条），`place` 按新对象将要放在哪里判定（创建与登记指令，参数是新对象的类型，`place` 写关系对象类型到参数路径，或上述本人归属资源允许的单独 `$caller` 认证主体落点）；`Fixed(名称)` 不指向对象，按方案给它的 R 树分类节点判定。“恰好给一个”与“至少给一个”仍写在参数声明中。每个判定槽是一个 A 元素：只有一个槽时元素名就是指令名，有多个槽时是 `指令:参数` 或 `指令:固定槽名`（例如 `UpdatePermissionEntry:entry_id`、`CreateTemplate:@public`）。方案只给 A 元素分类，不能改写判定槽（decision_b820faf42218 §3.2）。增删判定槽使槽数在一个和多个之间变化时，A 元素改名：同一提交更新默认方案的分类，并在提交说明中写明旧元素名；自定义方案中旧元素的分类和以它为 A 的表项、临时凭证不再生效。

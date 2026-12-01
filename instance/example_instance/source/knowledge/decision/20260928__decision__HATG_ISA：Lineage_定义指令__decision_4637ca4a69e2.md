@@ -102,6 +102,9 @@ Lineage 定义的合并提交、显式 `expected_version`、冲突详情和多 L
 | `ConfirmComponentScript` | 是 | 由指定确认人采纳 Effect 候选脚本，须携带 Lineage expected_version。 | 对 `lineage_id` 有 @contributor |
 | `CancelComponentScriptDraft` | 是 | 由确认人或发起者撤销 Effect 候选脚本草稿，须携带 Lineage expected_version。 | 对 `lineage_id` 有 @contributor |
 | `GetLineageChangesPreview` | 否 | 预览一组图和职责修改；使用与提交相同的逐项权限和版本前提，不写入。 | 组件、连线、职责和画布操作要求对 `lineage_id` 有 @contributor；删除 Resident 时还要求对该 Resident 有 @admin |
+| `GetLineageDirectory` | 否 | 读取调用者可见的 Lineage 目录。 | 免检；核验页面主体与领域权限 |
+| `GetLineageNodeMessageCounts` | 否 | 读取 Lineage 的节点消息数。 | 免检；核验页面主体与领域权限 |
+| `GetLineageNodeMetadata` | 否 | 读取 Lineage 中指定 Resident 的节点资料。 | 免检；核验页面主体与领域权限 |
 
 Lineage 不保存待确认的修改方案。需要先让人确认的团队结构，由 Resident 在回复里给出方案，确认后再用 `ApplyLineageChanges` 等指令提交（核心 Skill `tfi-agent-rule` 的 `portal-resident.md` 中的“创建团队”协议）。
 
@@ -127,11 +130,9 @@ Lineage 不保存待确认的修改方案。需要先让人确认的团队结构
 
 ### `GetLineage`
 
-**读取一个 Lineage 规范化后的完整定义。**
+读取 `lineage_id` 指定的 Lineage。同一次授权读取返回同一快照的定义修订号。省略选择器时，返回完整定义，包括元数据、成员节点、组件、连线、工作区交接关系和 Function Block 实例。
 
-- 参数：`lineage_id`。
-- 结果：元数据、成员节点、组件、连线、工作区交接关系和 Function Block 实例。
-- 修改 Lineage 之前，通常先用这条指令了解当前结构。
+调用者每次可使用一个选择器。提供 `function_block_id` 时，结果包括该职责及其成员、持有人、组件、连线和端点。传入 `node_summary=true` 时，只读取 Resident 节点摘要与标题。传入 `wire_ids` 时，只返回本 Lineage 内仍然存在的指定连线，空数组得到空连线列表。修改定义时可以使用这次读取返回的 revision 做并发校验。
 
 ### `UpdateLineage`
 
@@ -278,7 +279,7 @@ Resident、Event Source、Filter、Reducer 的普通出端口为 output；Select
 | 指令名 | arguments 参数名 |
 | --- | --- |
 | `CreateLineage` | `title`、`description`、`project_id`、`leader_resident_id`、`definition` |
-| `GetLineage` | `lineage_id` |
+| `GetLineage` | `lineage_id`、`function_block_id`、`node_summary`、`wire_ids` |
 | `UpdateLineage` | `lineage_id`、`changes` |
 | `UpdateLineageLayout` | `lineage_id`、`positions` |
 | `DeleteLineage` | `lineage_id` |
@@ -297,6 +298,9 @@ Resident、Event Source、Filter、Reducer 的普通出端口为 output；Select
 | `ConfirmComponentScript` | `lineage_id`、`effect_id`、`draft_hash` |
 | `CancelComponentScriptDraft` | `lineage_id`、`effect_id`、`draft_hash` |
 | `GetLineageChangesPreview` | `lineage_id`、`operations`、`function_block_id`、`duty_changes`、`near_resident_id`、`placement`、`x`、`y` |
+| `GetLineageDirectory` | 无 |
+| `GetLineageNodeMessageCounts` | `lineage_id` |
+| `GetLineageNodeMetadata` | `lineage_id`、`resident_id` |
 
 ### Effect 描述与版本确认
 

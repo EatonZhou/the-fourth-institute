@@ -83,6 +83,23 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 | `CancelSessionRestart` | 是 | 取消尚未完成的会话重启 | 对 `resident_id` 有 @contributor |
 | `BindWorkspace` | 是 | 为 Resident 绑定一个工作目录 | 对 `resident_id` 有 @contributor |
 | `UnbindWorkspace` | 是 | 解除一个工作目录绑定 | 对 `resident_id` 有 @contributor |
+| `GetLatestResidentRecommendation` | 否 | 读取当前调用者最近的推荐。 | 免检；核验页面主体与领域权限 |
+| `GetResidentChatProjection` | 否 | 读取当前调用者可见的 Resident 会话投影。 | 免检；核验页面主体与领域权限 |
+| `GetResidentNavigationTarget` | 否 | 读取 Resident 的导航身份。 | 免检；核验页面主体与领域权限 |
+| `GetResidentRecommendationResult` | 否 | 读取推荐请求的结果。 | 免检；核验页面主体与领域权限 |
+| `GetResidentRestartOptions` | 否 | 读取 Resident 可用的会话重启选项。 | 免检；核验页面主体与领域权限 |
+| `GetResidentRuntimeCatalog` | 否 | 读取 Resident 路由或指定账户的运行配置目录。 | 免检；核验页面主体与领域权限 |
+| `GetResidentShortcuts` | 否 | 读取当前调用者的 Resident 快捷入口。 | 免检；核验页面主体与领域权限 |
+| `GetResidentSidebar` | 否 | 读取当前调用者的 Resident 侧栏。 | 免检；核验页面主体与领域权限 |
+| `GetResidentToolSettings` | 否 | 读取 Resident 的当前工具配置与编辑能力。 | 免检 |
+| `GetResidentWatchboard` | 否 | 读取 Resident 观察面板及安装描述。 | 免检；核验页面主体与领域权限 |
+| `ListAgentContextOptions` | 否 | 列出聊天引用选择器可用的共享 Skill 和 Agent。 | 对“共享”有 @viewer |
+| `ListResidentForwardTargets` | 否 | 列出调用者可以转发到的目标。 | 免检；核验页面主体与领域权限 |
+| `RunWatchboardApplicationAction` | 是 | 运行已安装观察面板声明的操作。 | 免检；核验页面主体与领域权限 |
+| `SearchResidentDiscoveries` | 否 | 按需求搜索合适的 Resident。 | 免检；核验页面主体与领域权限 |
+| `SearchRoutingEvalResidents` | 否 | 查询路由校正使用的 Resident 目录。 | 免检；核验页面主体与领域权限 |
+| `StartResidentRecommendation` | 是 | 请求推荐 Resident。 | 免检；核验页面主体与领域权限 |
+| `SubmitRoutingEvalCorrection` | 是 | 保存路由评估的校正。 | 免检；核验页面主体与领域权限 |
 
 ## 创建与派生
 
@@ -398,6 +415,23 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 | `CancelSessionRestart` | `resident_id`、`restart_id` |
 | `BindWorkspace` | `resident_id`、`path`、`purpose` |
 | `UnbindWorkspace` | `resident_id`、`workspace_id` |
+| `GetLatestResidentRecommendation` | 无 |
+| `GetResidentChatProjection` | `resident_id` |
+| `GetResidentNavigationTarget` | `resident_id` |
+| `GetResidentRecommendationResult` | `resident_id`、`message_id` |
+| `GetResidentRestartOptions` | `resident_id` |
+| `GetResidentRuntimeCatalog` | `resident_id`、`backend`、`account_id`、`include_backends` |
+| `GetResidentShortcuts` | 无 |
+| `GetResidentSidebar` | 无 |
+| `GetResidentToolSettings` | `resident_id` |
+| `GetResidentWatchboard` | `resident_id` |
+| `ListAgentContextOptions` | 无 |
+| `ListResidentForwardTargets` | `scope_id`、`lineage_id`、`resident_id`、`preferred_lineage_id` |
+| `RunWatchboardApplicationAction` | `resident_id`、`application_id`、`operation`、`args` |
+| `SearchResidentDiscoveries` | `query`、`limit`、`resident_ids` |
+| `SearchRoutingEvalResidents` | `query`、`limit` |
+| `StartResidentRecommendation` | `query`、`limit`、`resident_ids` |
+| `SubmitRoutingEvalCorrection` | `query`、`predicted`、`ground_truth_resident_id`、`ground_truth_action`、`rationale` |
 
 ### 累计摘要的内容与维护事实
 

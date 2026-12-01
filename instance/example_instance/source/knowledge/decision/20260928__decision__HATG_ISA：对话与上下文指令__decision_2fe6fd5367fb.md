@@ -83,6 +83,7 @@ links:
 | `SearchResidentMessages` | 否 | 在指定 Resident 的对话中按内容搜索。 | 对 `resident_ids` 有 @viewer |
 | `CreateContextReset` | 是 | 安排当前轮结束后、下一条输入提交前清空上下文，保留排队消息及原账号。 | 对 `resident_id` 有 @admin |
 | `CancelResidentRequest` | 是 | 关闭等待中的请求或消息问题组。 | 对 `resident_id` 有 @message |
+| `GetConversationIndexPage` | 否 | 按当前调用者读取一页会话摘要或指定 Resident 的最新摘要。 | 免检；核验页面主体与领域权限 |
 
 ## 投递消息
 
@@ -352,6 +353,7 @@ Resident 使用 Provider 原生的提问或批准工具时，这一轮工作会�
 | `SearchResidentMessages` | `resident_ids`、`query`、`cursor`、`limit` |
 | `CreateContextReset` | `resident_id` |
 | `CancelResidentRequest` | `resident_id`、`message_id` |
+| `GetConversationIndexPage` | `resident_id`、`cursor`、`limit`、`page_token`、`page_size` |
 
 
 格式名与版本须精确匹配当前规范值，校验规则见 decision_86aed2f0e8c7；本篇同时校验各字段和结构版本，不接受历史前缀或其他版本。

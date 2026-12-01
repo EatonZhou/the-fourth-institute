@@ -65,7 +65,7 @@ links:
 | --- | --- | --- | --- |
 | `GetExecutionSettings` | 否 | 管理员读取全系统执行设置 | 对“共享”有 @admin |
 | `UpdateExecutionSettings` | 是 | 管理员修改全系统执行设置：请求时间记录和 Harness 记录通过系统 Event 开关，另有 Harness 保留天数；至少提供一项。 | 对“共享”有 @admin |
-| `GetPortalOperationBinding` | 否 | 读取已安装运维操作对应的脚本绑定 | 调用者须能对绑定的 Lineage 执行 RunScript |
+| `GetPortalOperationBinding` | 否 | 读取已安装运维操作对应的脚本绑定 | 入口免检；调用者须能对绑定的 Lineage 执行 RunScript |
 | `GetPortalStatus` | 否 | 读取 Portal 实例与组件的运行状态 | 对“共享”有 @viewer |
 | `GetRuntimeCapacity` | 否 | 读取数据库连接、主机磁盘和执行队列的容量快照 | 对“共享”有 @viewer |
 | `RestartPortal` | 是 | 重启 Portal 实例或其中的组件 | 对“Portal 运维”有 @admin |
@@ -96,6 +96,28 @@ links:
 | `UpdateBackendRole` | 是 | 设置一个 Backend 角色指向的账号、模型与推理强度 | 对“共享”有 @admin |
 | `GetUsage` | 否 | 读取 token 用量统计 | 对“共享”有 @viewer |
 | `GetProviderUsageEvents` | 否 | 分页读取脱敏的 Provider 用量与额度观察 | 对“共享”有 @viewer |
+| `BrowseProviderAccountDirectories` | 否 | 分页选择本机账号目录，沿用账号注册权限。 | 对“共享”有 @admin；按 RegisterProviderAccount 的实际授权核验 |
+| `DiscoverProviderAccountDirectories` | 否 | 查找指定 Provider 的本机订阅目录，沿用账号注册权限。 | 对“共享”有 @admin；按 RegisterProviderAccount 的实际授权核验 |
+| `GetAccountResidentOverview` | 否 | 读取单个执行或 Model API 账户上的 Resident 摘要。 | 免检；核验同源网页登录与领域权限 |
+| `GetActiveAgentOverview` | 否 | 读取当前用户可见的活跃执行。 | 免检；核验同源网页登录与领域权限 |
+| `GetAgentStatusSummary` | 否 | 读取当前调用者的代理状态摘要。 | 免检；核验页面主体与领域权限 |
+| `GetAgentUsageSummary` | 否 | 读取当前用户的用量汇总，可显式刷新。 | 免检；核验同源网页登录与领域权限 |
+| `GetKnowledgeTagsBinding` | 否 | 读取知识标签资源及更新能力，沿用共享资源权限。 | 对“共享”有 @viewer；登录用户须具备共享知识标签的读取权限 |
+| `GetPortalAccessControl` | 否 | 读取管理页的账号控制及审计摘要，限网页登录管理员或获授权的用户管理者。 | 对“共享”有 @admin；登录管理员或具有 CreateUser 权限的用户 |
+| `GetPortalDataDirectories` | 否 | 读取本实例的数据区域和固定目录，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
+| `GetPortalFeatureSwitch` | 否 | 读取具名 Portal 功能开关，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
+| `GetPortalInstanceOperation` | 否 | 读取本实例最新控制任务，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
+| `GetPortalNetworkSettings` | 否 | 读取本实例监听信息和代理设置，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
+| `GetPortalWallScheduling` | 否 | 读取 WALL 调度状态，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
+| `GetScheduledTriggerOverview` | 否 | 读取计划与触发执行的状态。 | 免检；核验同源网页登录与领域权限 |
+| `ListPortalInstances` | 否 | 读取实例与控制任务列表，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
+| `MeasurePortalDataDirectory` | 否 | 测量清单中具名数据目录的用量，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
+| `RefreshAgentStatusSummary` | 否 | 立即刷新当前用户的代理状态摘要。 | 免检；核验同源网页登录与领域权限 |
+| `SetPortalFeatureSwitch` | 是 | 修改具名 Portal 功能开关，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
+| `SetPortalWallScheduling` | 是 | 切换 WALL 调度，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
+| `SubmitPortalDataAreaMove` | 是 | 受理本实例数据区域移动任务，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
+| `SubmitPortalInstanceAction` | 是 | 受理实例启动或停止任务，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
+| `UpdatePortalNetworkProxy` | 是 | 按版本保存代理设置，限网页登录管理员。null 恢复继承。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
 
 ## 全系统执行设置
 
@@ -368,6 +390,28 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `ListBackendRoles` | 无 |
 | `UpdateBackendRole` | `backend_role`、`account_id`、`account_selection`、`backend_priority`、`model`、`reasoning_effort`、`verification_execution_id` |
 | `GetUsage` | `period`、`group_by`、`provider`、`account_id`、`include_cached` |
+| `BrowseProviderAccountDirectories` | `path`、`cursor`、`limit` |
+| `DiscoverProviderAccountDirectories` | `provider` |
+| `GetAccountResidentOverview` | `account_id`、`account_scope` |
+| `GetActiveAgentOverview` | 无 |
+| `GetAgentStatusSummary` | 无 |
+| `GetAgentUsageSummary` | `refresh` |
+| `GetKnowledgeTagsBinding` | 无 |
+| `GetPortalAccessControl` | 无 |
+| `GetPortalDataDirectories` | 无 |
+| `GetPortalFeatureSwitch` | `name` |
+| `GetPortalInstanceOperation` | 无 |
+| `GetPortalNetworkSettings` | 无 |
+| `GetPortalWallScheduling` | 无 |
+| `GetScheduledTriggerOverview` | `fresh`、`refresh` |
+| `ListPortalInstances` | 无 |
+| `MeasurePortalDataDirectory` | `name` |
+| `RefreshAgentStatusSummary` | 无 |
+| `SetPortalFeatureSwitch` | `name`、`enabled` |
+| `SetPortalWallScheduling` | `enabled` |
+| `SubmitPortalDataAreaMove` | `area`、`target` |
+| `SubmitPortalInstanceAction` | `name`、`action` |
+| `UpdatePortalNetworkProxy` | `proxy`、`expected_revision` |
 
 
 ## 执行账号的原生默认配置

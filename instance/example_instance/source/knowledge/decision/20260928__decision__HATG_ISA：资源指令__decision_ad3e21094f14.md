@@ -82,6 +82,64 @@ links:
 | `GetResourceCreation` | 否 | 读取父 Lineage 中的资源创建状态与 writer 证据状态。 | 对 `lineage_id` 有 `@viewer` |
 | `CancelResourceCreation` | 是 | 持久撤销未登记的资源创建并阻止继续或重试；文件清理须证明 writer 已停止，证据不足保持 pending。 | 对 `lineage_id` 有 `@contributor` |
 | `CreateUploadFromFile` | 是 | 按调用者当前权限读取已有资源文件，复制为已完成的上传；不创建字节上传通道。 | 免检 |
+| `ApplyArchiveDrafts` | 是 | 正式应用所选归档草稿并更新索引。 | 免检；核验同源网页登录与领域权限 |
+| `ApplyArticleCommentAction` | 是 | 创建/回复/解决/重开/编辑/删除评论。作者取认证主体；edit/delete/resolve/reopen 必须传线程 version，冲突409；锚点为UTF-16偏移。相同请求重试沿同一 idempotency_key。 | 对 `article_id` 有 @contributor |
+| `CancelExplanationMedia` | 是 | 原请求者取消指定档位的视频任务。 | 对 `address` 有 @contributor |
+| `CancelExplanationReview` | 是 | 原请求者取消审核并关闭本轮交接。 | 免检 |
+| `CompileArticle` | 是 | 编译 Article；需协作权限。失败返回422及有限日志，同键重试不重新编译。新尝试使用新键。 | 对 `article_id` 有 @contributor |
+| `CreateKnowledgeArchive` | 是 | 提交原始材料建立归档任务。 | 免检；核验同源网页登录与领域权限 |
+| `CreatePaperArchive` | 是 | 创建指定空间的自建仓库。 | 免检 |
+| `CreatePaperArchiveFolder` | 是 | 在指定空间的仓库建目录。 | 免检 |
+| `DeleteCatalogSemanticSearch` | 是 | 取消并删除一个目录语义检索。 | 免检；核验页面主体与领域权限 |
+| `DeleteKnowledgeArchive` | 是 | 删除当前用户的指定归档任务。 | 免检；核验同源网页登录与领域权限 |
+| `DeleteKnowledgeDetail` | 是 | 移除知识条目及其所属文件。 | 免检；核验同源网页登录与领域权限 |
+| `GenerateArchiveDrafts` | 是 | 生成所选条目的归档草稿。 | 免检；核验同源网页登录与领域权限 |
+| `GetArticleBuild` | 否 | 读取构建报告和可用PDF URL；下载保留认证HTTP。 | 对 `article_id` 有 @viewer |
+| `GetArticleBuildPreflight` | 否 | 读取已登记 Article 的构建和依赖预检，不安装依赖。 | 对 `article_id` 有 @viewer |
+| `GetArticleBuildSettings` | 否 | 读取 Article 当前构建设置及工具链信息。 | 对 `article_id` 有 @viewer |
+| `GetCatalogRecord` | 否 | 读取目录记录及其展示属性。 | 免检；核验页面主体与领域权限 |
+| `GetExplanationMedia` | 否 | 读取固定解释包指定档位的视频状态。 | 对 `address` 有 @viewer |
+| `GetExplanationPageReview` | 否 | 读取当前调用者可见的解释页审核状态。 | 对 `address` 有 @viewer |
+| `GetKnowledgeArchive` | 否 | 读取一个归档任务的状态。 | 免检；核验同源网页登录与领域权限 |
+| `GetKnowledgeChat` | 否 | 读取知识条目绑定的聊天。 | 免检；核验同源网页登录与领域权限 |
+| `GetKnowledgeDetail` | 否 | 读取知识文件详情。 | 免检；核验同源网页登录与领域权限 |
+| `GetKnowledgeGraph` | 否 | 读取整个可见知识图或条目邻接图。 | 免检；核验同源网页登录与领域权限 |
+| `GetKnowledgeIndex` | 否 | 读取可见知识的索引页。 | 免检；核验同源网页登录与领域权限 |
+| `GetKnowledgeItem` | 否 | 按 ID 读取知识条目。 | 免检；核验同源网页登录与领域权限 |
+| `GetPaperArchiveTree` | 否 | 读取指定空间的目录及论文指针。 | 免检 |
+| `GetProjectDiscussions` | 否 | 读取当前调用者已有且仍可见的项目资源讨论。 | 对 `project_id` 有 @viewer |
+| `GetResourceBackupOverview` | 否 | 读取当前登录用户可见的历史备份状态、运行记录与恢复指南。 | 免检 |
+| `GetResourceIndexStatus` | 否 | 读取当前资源索引状态。 | 免检；核验页面主体与领域权限 |
+| `GetResourceReference` | 否 | 读取资源引用及其可导航入口，包括 Resident 门面。 | 免检；核验页面主体与领域权限 |
+| `InstallArticleDependencies` | 是 | 安装由Article现有预检确定的缺失依赖；需协作权限，不接受包名或命令，同键重试不重复执行。 | 对 `article_id` 有 @contributor |
+| `ListArticleComments` | 否 | 读取 Article 评论及认证 actor、当前 can_write。 | 对 `article_id` 有 @viewer |
+| `ListArticleFiles` | 否 | 分页列出 Article 递归文件树及构建/登记主文件；每页核验当前权限与根绑定。 | 对 `article_id` 有 @viewer |
+| `ListArticles` | 否 | 列出调用者可读的 Article 登记及已编译 PDF 元数据；PDF URL 保持 HTTP 下载权限。 | 对“共享”有 @viewer |
+| `ListCatalogSemanticSearches` | 否 | 列出当前调用者可见的目录语义检索。 | 免检；核验页面主体与领域权限 |
+| `ListKnowledgeArchives` | 否 | 列出当前用户的知识归档任务。 | 免检；核验同源网页登录与领域权限 |
+| `ListPaperArchives` | 否 | 列出所选空间的档案及指定论文的收藏状态。 | 免检 |
+| `PlacePaperInArchive` | 是 | 在指定空间的仓库添加或移动论文指针。 | 免检 |
+| `PrepareKnowledgeChat` | 是 | 准备条目聊天的发送或设置操作。 | 免检；核验同源网页登录与领域权限 |
+| `QueryResourceCatalog` | 否 | 读取带属性和分面的资源目录页。 | 免检；核验页面主体与领域权限 |
+| `ReadLinkedWorkspaceFile` | 否 | 按现有路径授权读取预览及知识元数据。 | 免检；核验页面主体与领域权限 |
+| `RefreshCatalogSemanticSearch` | 是 | 刷新已有目录语义检索。 | 免检；核验页面主体与领域权限 |
+| `RefreshResourceIndex` | 是 | 请求刷新资源索引并按需等待。 | 免检；核验页面主体与领域权限 |
+| `RegisterPaper` | 是 | 以调用者身份登记论文元数据，已有文献沿用其统一 ID。重试复用 idempotency_key。 | 免检 |
+| `ResumeExplanationReview` | 是 | 原请求者续接受阻的审核轮次。 | 免检 |
+| `SaveArchiveDraft` | 是 | 保存指定归档草稿。 | 免检；核验同源网页登录与领域权限 |
+| `SaveKnowledgeDetail` | 是 | 保存知识文件并通知目录。 | 免检；核验同源网页登录与领域权限 |
+| `SearchArticleFiles` | 否 | 搜索 Article 可编辑源码，沿完整递归树，最多 200 条；空查询返回空结果。 | 对 `article_id` 有 @viewer |
+| `SendKnowledgeArchiveMessage` | 是 | 向归档任务发送消息。 | 免检；核验同源网页登录与领域权限 |
+| `SetPaperFavorite` | 是 | 更新指定档案的论文指针；默认收藏仅本人可操作。 | 免检 |
+| `SetResidentPaperArchiveCollaboration` | 是 | 设置全站 Resident 对用户自建 Paper 档案的协作；默认收藏及近期阅读独立。 | 对“Portal”有 @admin |
+| `StartCatalogSemanticSearch` | 是 | 在所选资源目录启动语义检索。 | 免检；核验页面主体与领域权限 |
+| `StartExplanationMedia` | 是 | 生成视频或向已绑定作者请求分镜。 | 对 `address` 有 @contributor |
+| `StopArticleBuild` | 是 | 停止该 Article 的在途编译；需协作权限，保留原进程树停止行为。 | 对 `article_id` 有 @contributor |
+| `SubmitExplanationMediaReview` | 是 | 提交或重试已生成视频的独立审核。 | 对 `address` 有 @contributor |
+| `SubmitExplanationPageReview` | 是 | 提交固定 high 解释页的独立审核。 | 对 `address` 有 @contributor |
+| `SuggestCatalogResources` | 否 | 在调用者可见的资源中补全输入。 | 免检；核验页面主体与领域权限 |
+| `UpdateArchiveCandidates` | 是 | 更新归档候选条目。 | 免检；核验同源网页登录与领域权限 |
+| `UpdateArticleBuildSettings` | 是 | 修改构建设置并通知资源索引；需协作权限。只填写需要改变的字段。 | 对 `article_id` 有 @contributor |
 
 ## 查找与读取
 
@@ -371,6 +429,64 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | `GetResourceCreation` | `lineage_id`、`resource_id` |
 | `CancelResourceCreation` | `lineage_id`、`resource_id`、`originating_instruction_id` |
 | `CreateUploadFromFile` | `purpose`、`source_address`、`target` |
+| `ApplyArchiveDrafts` | `archive_id`、`draft_ids` |
+| `ApplyArticleCommentAction` | `article_id`、`action`、`thread_id`、`message_id`、`version`、`path`、`start`、`end`、`quote`、`text` |
+| `CancelExplanationMedia` | `address`、`sha256`、`quality` |
+| `CancelExplanationReview` | `review_id` |
+| `CompileArticle` | `article_id`、`from_scratch` |
+| `CreateKnowledgeArchive` | `source_kind`、`title`、`project_hint`、`archive_policy`、`user_hint`、`source_text`、`source_items` |
+| `CreatePaperArchive` | `owner`、`archive` |
+| `CreatePaperArchiveFolder` | `owner`、`archive`、`parent_id`、`name` |
+| `DeleteCatalogSemanticSearch` | `resource_scope`、`search_id` |
+| `DeleteKnowledgeArchive` | `archive_id` |
+| `DeleteKnowledgeDetail` | `kb_id` |
+| `GenerateArchiveDrafts` | `archive_id` |
+| `GetArticleBuild` | `article_id` |
+| `GetArticleBuildPreflight` | `article_id` |
+| `GetArticleBuildSettings` | `article_id` |
+| `GetCatalogRecord` | `resource_id` |
+| `GetExplanationMedia` | `address`、`sha256`、`quality` |
+| `GetExplanationPageReview` | `address`、`sha256` |
+| `GetKnowledgeArchive` | `archive_id` |
+| `GetKnowledgeChat` | `kb_id`、`project_id` |
+| `GetKnowledgeDetail` | `kb_id` |
+| `GetKnowledgeGraph` | `kb_id`、`refresh` |
+| `GetKnowledgeIndex` | `active_only`、`exclude_specialized`、`semantic`、`cursor`、`offset`、`limit`、`refresh`、`wait` |
+| `GetKnowledgeItem` | `kb_id` |
+| `GetPaperArchiveTree` | `owner`、`archive` |
+| `GetProjectDiscussions` | `project_id`、`cursor`、`limit`、`offset` |
+| `GetResourceBackupOverview` | 无 |
+| `GetResourceIndexStatus` | 无 |
+| `GetResourceReference` | `address` |
+| `InstallArticleDependencies` | `article_id` |
+| `ListArticleComments` | `article_id` |
+| `ListArticleFiles` | `article_id`、`cursor`、`limit` |
+| `ListArticles` | 无 |
+| `ListCatalogSemanticSearches` | `resource_scope` |
+| `ListKnowledgeArchives` | `limit` |
+| `ListPaperArchives` | `owner`、`paper_id` |
+| `PlacePaperInArchive` | `owner`、`archive`、`paper_id`、`folder_id` |
+| `PrepareKnowledgeChat` | `kb_id`、`message`、`purpose`、`project_id` |
+| `QueryResourceCatalog` | `q`、`resource_types`、`facets`、`projects`、`statuses`、`attribute_filters`、`cursor`、`offset`、`limit`、`include_attributes` |
+| `ReadLinkedWorkspaceFile` | `path`、`meta_only` |
+| `RefreshCatalogSemanticSearch` | `resource_scope`、`search_id` |
+| `RefreshResourceIndex` | `adapters`、`wait`、`timeout` |
+| `RegisterPaper` | `title`、`authors`、`venue`、`year`、`abstract`、`doi`、`arxiv`、`tags`、`project_ids` |
+| `ResumeExplanationReview` | `review_id` |
+| `SaveArchiveDraft` | `archive_id`、`draft_id`、`content` |
+| `SaveKnowledgeDetail` | `kb_id`、`text`、`expected_version` |
+| `SearchArticleFiles` | `article_id`、`query` |
+| `SendKnowledgeArchiveMessage` | `archive_id`、`content`、`message_id`、`input_media` |
+| `SetPaperFavorite` | `owner`、`paper_id`、`archive`、`favorite` |
+| `SetResidentPaperArchiveCollaboration` | `enabled` |
+| `StartCatalogSemanticSearch` | `resource_scope`、`query` |
+| `StartExplanationMedia` | `address`、`sha256`、`quality` |
+| `StopArticleBuild` | `article_id` |
+| `SubmitExplanationMediaReview` | `address`、`sha256`、`quality` |
+| `SubmitExplanationPageReview` | `address`、`sha256` |
+| `SuggestCatalogResources` | `q`、`resource_type`、`limit` |
+| `UpdateArchiveCandidates` | `archive_id`、`candidates` |
+| `UpdateArticleBuildSettings` | `article_id`、`compiler`、`primary_file`、`use_project_latexmkrc`、`shell_escape`、`auto_compile`、`syntax_check`、`compile_mode`、`error_handling` |
 
 ### Project 知识迁移
 

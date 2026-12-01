@@ -12,23 +12,17 @@ the kernel's authorization path as well as the catalog.
 from __future__ import annotations
 
 import json
-import os
 import re
-from pathlib import Path
 
 import pytest
 
+from tests.support.hatg_design_support import decision_text
 from tests.support.permission_test_support import permissions
 
 from management_portal.hatg import routing
 from management_portal.hatg.catalog import declaration, instruction_catalog
 from management_portal.hatg.contracts import InstructionContext, InstructionError
 
-
-DECISIONS = Path(os.environ.get(
-    "TFI_SPEC_DECISIONS",
-    str(Path(__file__).resolve().parents[3] / "instance/example_instance/source/knowledge/decision"),
-))
 
 # One object has one parameter name in every instruction.
 OBJECT_NAMES = {"username": "user_id", "account": "account_id", "project": "project_id",
@@ -431,11 +425,7 @@ def test_at_least_one_group_rejects_a_call_without_any_of_its_parameters():
 
 def test_d066_dry_run_matches_the_documented_exceptions():
     """dry_run 只能出现在 ISA 规范单独列明的指令上。"""
-    paths = sorted(DECISIONS.glob("*decision_898b8911a2ff.md"))
-    if not DECISIONS.is_dir():
-        pytest.skip("HATG ISA decisions are not available on this host")
-    assert len(paths) == 1
-    spec = paths[0].read_text(encoding="utf-8")
+    spec = decision_text("decision_898b8911a2ff")
     clauses = [line for line in spec.splitlines() if line.startswith("- **按指令契约执行。**")]
     assert len(clauses) == 1
     documented = set(re.findall(r"`([A-Z][A-Za-z]+)\(dry_run(?:=true)?\)`", clauses[0]))
@@ -584,10 +574,7 @@ def test_provider_parameters_use_provider_neutral_objects(name, removed, replace
 
 
 def _listed_verbs() -> set[str]:
-    paths = sorted(DECISIONS.glob("*decision_898b8911a2ff.md"))
-    if not paths:
-        pytest.skip("HATG ISA decisions are not available on this host")
-    section = paths[0].read_text(encoding="utf-8").split("### 动词表", 1)[1].split("\n## ", 1)[0]
+    section = decision_text("decision_898b8911a2ff").split("### 动词表", 1)[1].split("\n## ", 1)[0]
     return set(re.findall(r"^\|\s*`([A-Z][a-z]+)`\s*\|", section, re.M))
 
 

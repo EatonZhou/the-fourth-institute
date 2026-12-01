@@ -346,9 +346,9 @@ HATG 画布的控件分在四角：左上是缩放（缩小、百分比、放大
 | `GetTemplate` | `template_id` |
 | `CreateTemplate` | `template`、`from_selection` |
 | `UpdateTemplate` | `template_id`、`template`、`kind`、`category`、`title`、`description`、`targets`、`parameters`、`body` |
-| `DeleteTemplate` | `template_id` |
+| `DeleteTemplate` | `template_id`、`confirmed_reference_ids` |
 | `RestoreTemplate` | `template_id` |
-| `ApplyTemplate` | `lineage_id`、`template_id`、`target`、`parameters`、`title`、`resident_settings`、`match_choices` |
+| `ApplyTemplate` | `lineage_id`、`template_id`、`target`、`parameters`、`title`、`resident_settings` |
 | `ListTemplateStore` | `search`、`group` |
 | `PublishTemplate` | `template_id`、`release_note` |
 | `InstallStoreTemplate` | `store_id` |
@@ -360,7 +360,7 @@ HATG 画布的控件分在四角：左上是缩放（缩小、百分比、放大
 | `GetTemplateStoreItem` | `store_id` |
 | `GetTemplateCreatePreview` | `template`、`from_selection` |
 | `GetTemplateUpdatePreview` | `template_id`、`template`、`kind`、`category`、`title`、`description`、`targets`、`parameters`、`body` |
-| `GetTemplateApplyPreview` | `lineage_id`、`template_id`、`target`、`parameters`、`title`、`resident_settings`、`match_choices` |
+| `GetTemplateApplyPreview` | `lineage_id`、`template_id`、`target`、`parameters`、`title`、`resident_settings` |
 
 ### ListTemplates
 
@@ -392,7 +392,7 @@ HATG 画布的控件分在四角：左上是缩放（缩小、百分比、放大
 
 ### DeleteTemplate
 
-参数：必填 `template_id`。
+必填参数为 `template_id`。存在引用时，调用者还须使用 `confirmed_reference_ids` 确认引用方的完整 ID 列表。
 
 结果：`{template_id}`。删除模板记录，不删除任何已施加元素。内置模板的安装记录保留，自动刷新不会重新安装它；不存在的 ID 返回未找到错误。
 
@@ -404,7 +404,7 @@ HATG 画布的控件分在四角：左上是缩放（缩小、百分比、放大
 
 ### ApplyTemplate
 
-参数：必填 `lineage_id`、`template_id`、`target`；可选 `parameters`、`title`、`resident_settings`、`match_choices`。target 使用本文约定的目标对象；parameters 是参数名到实际值的映射；title 默认为模板标题；resident_settings 按模块角色 key 指定本次创建的 Provider、账号与运行设置。`match_choices` 形如 `{已有元素 key: [元素 ID]}`，把该 key 的候选限制在给定元素中，用于选定“恰好一条”的连线。
+必填参数为 `lineage_id`、`template_id` 和 `target`。可选的 `parameters` 将模板参数名映射到实际值，`title` 默认为模板标题，`resident_settings` 按模块角色 key 指定新建 Resident 的 Provider、账号和运行设置。
 
 结果固定包含：
 

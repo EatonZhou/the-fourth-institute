@@ -1,9 +1,7 @@
-"""The HATG ISA catalog matches its category specifications instruction by instruction.
+"""Check the installed ISA and the Tools documented in the category Designs.
 
-Each category decision lists its instructions in one table: name, whether it
-changes state ("是", "否", "否（流式）" or a per-action rule) and a one-line
-purpose.  The code catalog must hold exactly those instructions, in the
-same categories, with the same state-changing and streaming flags.
+Design tables define each operation's surface, category, state changes,
+streaming behavior, parameters and default permission requirements.
 
 :module: isa.instructions
 """
@@ -11,19 +9,15 @@ same categories, with the same state-changing and streaming flags.
 from __future__ import annotations
 
 import re
-import os
-from pathlib import Path
+from dataclasses import dataclass
 
 import pytest
 
 from management_portal.hatg.catalog import categories, instruction_catalog
 from management_portal.hatg.declarations import OWNER_MARKS
+from tests.support.hatg_design_support import decision_text
 
 
-DECISIONS = Path(os.environ.get(
-    "TFI_SPEC_DECISIONS",
-    str(Path(__file__).resolve().parents[3] / "instance/example_instance/source/knowledge/decision"),
-))
 CATEGORY_DECISIONS = {
     "resource": "ad3e21094f14",
     "user": "6eac174d85bf",
@@ -47,132 +41,120 @@ CATEGORY_DECISIONS = {
     "environment": "4527448ad07f",
     "isa": "aa4fdbac8364",
 }
-ROW = re.compile(r"^\| `([A-Z][A-Za-z]+)` \| ([^|]+) \|", re.M)
 
 
-def _spec_rows() -> dict[str, tuple[str, str]]:
-    """name -> (category, state column) from the category decisions."""
+@dataclass(frozen=True)
+class SpecRow:
+    category: str
+    tool: str
+    state: str
+    requirement: str
+    arguments: list[str]
 
-    if not DECISIONS.is_dir():
-        pytest.skip("HATG ISA category decisions are not available on this host")
-    rows: dict[str, tuple[str, str]] = {}
-    for category, decision_id in CATEGORY_DECISIONS.items():
-        matches = sorted(DECISIONS.glob(f"*decision_{decision_id}.md"))
-        assert matches, f"missing decision document for {category}"
-        for name, state in ROW.findall(matches[0].read_text(encoding="utf-8").split("## 参数名契约", 1)[0]):
-            assert name not in rows, f"{name} is listed twice"
-            rows[name] = (category, state.strip())
+
+def _tables(text, first_column):
+    pattern = rf"^(\| {first_column} \|[^\n]*\n(?:\|[^\n]*\|[ \t]*\n?)+)"
+    for table in re.findall(pattern, text, re.M):
+        lines = table.splitlines()
+        columns = [c.strip() for c in lines[0].strip().strip("|").split("|")]
+        for line in lines[2:]:
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            yield dict(zip(columns, cells, strict=True))
+
+
+@pytest.fixture(scope="module")
+def spec():
+    rows = {}
+    for category, suffix in CATEGORY_DECISIONS.items():
+        overview, arguments = decision_text(f"decision_{suffix}").split("## 参数名契约", 1)
+        parameters = {}
+        for entry in _tables(arguments, "指令名"):
+            name = entry["指令名"].strip("`")
+            assert name not in parameters, name
+            parameters[name] = re.findall(r"`([a-z][a-z_0-9]*)`", entry["arguments 参数名"])
+        covered = set()
+        for entry in _tables(overview, "指令"):
+            name = entry["指令"].strip("`")
+            assert name not in rows, (category, name)
+            surface = entry.get("调用入口", "ISA")
+            tool = ""
+            if surface != "ISA":
+                match = re.fullmatch(r"`builtin:([a-z_]+)`", surface)
+                assert match, (category, name, surface)
+                tool = match[1]
+            rows[name] = SpecRow(category, tool, entry["改变状态"], entry["默认方案要求"], parameters[name])
+            covered.add(name)
+        assert covered and covered == parameters.keys(), (category, covered ^ parameters.keys())
     return rows
 
 
-def test_catalog_holds_exactly_the_specified_instructions():
-    """ISA 代码目录与各类别规范表逐条一致（指令集合完全相同）
+def test_catalog_holds_exactly_the_specified_instructions(spec):
+    """类别表中的 ISA 与工具操作经各自的正式入口提供。
 
     :design: decision_898b8911a2ff, decision_aa4fdbac8364
     """
-    spec = _spec_rows()
-    catalog = instruction_catalog()
-    assert sorted(catalog) == sorted(spec)
-
-
-def test_each_instruction_keeps_its_specified_category():
-    """每条 ISA 指令的类别与类别规范表一致"""
-    spec = _spec_rows()
-    mismatched = {
-        name: (declaration.category, spec[name][0])
-        for name, declaration in instruction_catalog().items()
-        if declaration.category != spec[name][0]
+    assert set(instruction_catalog()) == {name for name, row in spec.items() if not row.tool}
+    tools = instruction_catalog(scope="tool")
+    documented_tools = {row.tool for row in spec.values() if row.tool}
+    assert documented_tools == {"notice_board", "research_map"}
+    assert {name: item.tool for name, item in tools.items() if item.tool in documented_tools} == {
+        name: row.tool for name, row in spec.items() if row.tool
     }
-    assert mismatched == {}
-    assert set(categories()) == set(CATEGORY_DECISIONS)
 
 
-def test_state_changing_and_streaming_flags_follow_the_specification():
-    """ISA 指令的状态变更和流式标记与类别规范表一致"""
-    spec = _spec_rows()
-    wrong = {}
-    for name, declaration in instruction_catalog().items():
-        state = spec[name][1]
-        streaming = "流式" in state
-        if declaration.streaming != streaming:
-            wrong[name] = ("streaming", declaration.streaming, state)
-        if state.startswith("是") and not declaration.mutates:
-            wrong[name] = ("mutates", declaration.mutates, state)
-        if state.startswith("否") and declaration.mutates:
-            wrong[name] = ("mutates", declaration.mutates, state)
-    assert wrong == {}
+def test_each_instruction_keeps_its_specified_category(spec):
+    """每条操作保留领域类别，ISA 类别目录只列有指令的类别。"""
+    catalog = instruction_catalog(scope="script")
+    for name, row in spec.items():
+        assert catalog[name].category == row.category, name
+    assert set(categories()) == {row.category for row in spec.values() if not row.tool}
+
+
+def test_state_changing_and_streaming_flags_follow_the_specification(spec):
+    """ISA 指令与类别 Design 中的工具均按各自的读写及流式合同执行。"""
+    catalog = instruction_catalog(scope="script")
+    for name, row in spec.items():
+        command = catalog[name]
+        assert row.state in {"是", "否", "否（流式）"}, (name, row.state)
+        assert command.streaming == (row.state == "否（流式）"), name
+        assert command.mutates == (row.state == "是"), name
 
 
 @pytest.mark.parametrize("category", sorted(CATEGORY_DECISIONS))
-def test_documented_argument_names_match_instruction_schema(category):
-    """每个类别规范都有参数名契约表，表中列出的参数与指令 schema 声明一致
+def test_documented_argument_names_match_instruction_schema(category, spec):
+    """每个类别在对应公开 schema 上保留完整参数列表及顺序。
 
     :module: lineage.hatg
-    :design: decision_898b8911a2ff"""
-    if not DECISIONS.is_dir():
-        pytest.skip("HATG ISA category decisions are not available on this host")
-    paths = sorted(DECISIONS.glob(f"*decision_{CATEGORY_DECISIONS[category]}.md"))
-    assert paths, category
-    text = paths[0].read_text(encoding="utf-8")
-    assert "## 参数名契约" in text, category
-    parameter_table = text.split("## 参数名契约", 1)[1]
-    rows = ROW.findall(parameter_table)
-    names = [name for name, _ in rows]
-    assert len(names) == len(set(names)), category
-    documented = {name: re.findall(r"`([a-z][a-z_0-9]*)`", parameters)
-                  for name, parameters in rows}
-    declared = {name: [p.name for p in declaration.parameters]
-                for name, declaration in instruction_catalog().items()
-                if declaration.category == category}
-    assert documented == declared
+    :design: decision_898b8911a2ff
+    """
+    tools = instruction_catalog(scope="tool")
+    for name, row in spec.items():
+        if row.category == category:
+            command = tools[name] if row.tool else instruction_catalog()[name]
+            assert [p["name"] for p in command.schema()["parameters"]] == row.arguments, name
 
 
-def test_documented_default_scheme_requirements_match_the_default_scheme():
-    """每个类别规范的指令表都有「默认方案要求」列，覆盖本类全部指令，并与默认方案逐条一致，漂移就失败
-
-    每行写的等级（@viewer、@admin 等，免检写作“免检”）与固定槽的 R 节点（“共享”等，按标题）必须等于
-    default.json 给这条指令各 A 元素的分类。默认方案的分类以 decision_600ae27b0538 和 default.json 为准，
-    类别规范引用它时由这条测试守住（decision_898b8911a2ff“有契约”）。
+def test_documented_default_scheme_requirements_match_the_default_scheme(spec):
+    """逐行核对实际安装的操作对应的 A 等级及固定 R 分类。
 
     :design: decision_898b8911a2ff, decision_600ae27b0538
     """
     from management_portal.permission_system.scheme.compiler import compile_scheme
     from management_portal.permission_system.scheme.repository import builtin_documents
 
-    if not DECISIONS.is_dir():
-        pytest.skip("HATG ISA category decisions are not available on this host")
     scheme = compile_scheme(builtin_documents()["default"])
     titles = {node_id: node.title for node_id, node in scheme.trees["R"].nodes.items()}
-    declared: dict[str, set[str]] = {}
-    for name, declaration in instruction_catalog().items():
-        declared.setdefault(declaration.category, set()).add(name)
-    uncovered, drifted = {}, {}
-    for category, decision_id in CATEGORY_DECISIONS.items():
-        text = sorted(DECISIONS.glob(f"*decision_{decision_id}.md"))[0].read_text(encoding="utf-8")
-        checked = set()
-        for table in re.findall(r"^(\| 指令 \|[^\n]*\|[ \t]*\n(?:\|[^\n]*\|[ \t]*\n?)+)", text, re.M):
-            header = [cell.strip() for cell in table.split("\n", 1)[0].strip().strip("|").split("|")]
-            if "默认方案要求" not in header:
-                continue
-            column = header.index("默认方案要求")
-            for line in table.splitlines()[2:]:
-                cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-                name = re.fullmatch(r"`([A-Z][A-Za-z]+)`", cells[0])
-                if not name:
-                    continue
-                written = cells[column] if column < len(cells) else ""
-                documented = (set(re.findall(r"@[a-z_]+", written)) | ({"@free"} if "免检" in written else set()),
-                              set(re.findall(r"“([^”]+)”", written)))
-                slots = scheme.slots(name.group(1))
-                expected = ({slot.a for slot in slots},
-                            {titles[slot.resource] for slot in slots if slot.resource and slot.a != "@free"})
-                checked.add(name.group(1))
-                if documented != expected:
-                    drifted[name.group(1)] = {"written": written, "default": expected}
-        if checked != declared.get(category, set()):
-            uncovered[category] = sorted(declared.get(category, set()) ^ checked)
-    assert uncovered == {}
-    assert drifted == {}
+    for name, row in spec.items():
+        written = row.requirement
+        roles = set(re.findall(r"@[a-z_]+", written))
+        if "免检" in written:
+            roles.add("@free")
+        slots = scheme.slots(name)
+        assert slots and all(slot.classified for slot in slots), name
+        assert {slot.a for slot in slots} == roles, (name, written)
+        assert {titles[slot.resource] for slot in slots if slot.resource and slot.a != "@free"} == set(
+            re.findall(r"“([^”]+)”", written)
+        ), (name, written)
 
 
 def test_declarations_are_complete_and_self_consistent():
