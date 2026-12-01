@@ -2649,7 +2649,6 @@ modules:
   - management_portal/society_service/graph/script_authoring.py
   - management_portal/society_service/graph/script_candidate.py
   - management_portal/society_service/isa/shared_state.py
-  - management_portal/society_service/isa_migration_scope.py
   - management_portal/society_service/lineage/blackboard_events.py
   - management_portal/society_service/lineage/effect_script.py
   - management_portal/society_service/lineage/effect_script_journal.py
