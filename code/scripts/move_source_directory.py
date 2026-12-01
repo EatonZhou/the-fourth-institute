@@ -1,6 +1,9 @@
 """Move a repository-relative source directory in the configured shared Dev.
 
-Run "move OLD NEW", publish both paths normally, then run "verify OLD".
+Run "move OLD NEW", publish both paths, then run "finish OLD NEW".
+Finish moves remaining ignored dependencies in each checkout to its own NEW
+and removes known ignored caches and empty directories. It can be repeated
+after interruption. Use the same --dependency names as for the original move.
 Move uses Git's directory rename, carrying ignored node_modules (including
 its symlinks) and retaining staged and unstaged source changes. Unknown
 untracked files must be saved or accounted for before the move. Repeat the
@@ -20,6 +23,7 @@ if __package__:
     from . import tfi_dev
 else:
     import tfi_dev
+from management_common import secure_paths
 from management_common.configuration_files import atomic_json
 
 
@@ -108,16 +112,30 @@ def inventory(dev, old, tracked, dependencies):
                 raise ValueError(f'Untracked content: {path}')
 
     visit(old)
-    if candidates:
-        names = [os.fsencode(p.relative_to(dev)) for p in candidates]
-        result = subprocess.run(['git', 'check-ignore', '--stdin', '-z'], cwd=dev,
-                                input=b'\0'.join(names) + b'\0', stdout=subprocess.PIPE)
-        if result.returncode not in (0, 1):
-            result.check_returncode()
-        missing = set(names) - set(result.stdout.split(b'\0'))
-        if missing:
-            raise ValueError(f'Untracked, not ignored: {os.fsdecode(min(missing))}')
-    return caches, directories
+    require_ignored(dev, [os.fsencode(p.relative_to(dev)) for p in candidates])
+    return caches, directories, [p for p in candidates if p not in caches]
+
+
+def require_ignored(root, names):
+    if not names:
+        return
+    result = subprocess.run(['git', 'check-ignore', '--stdin', '-z'], cwd=root,
+                            input=b'\0'.join(names) + b'\0', stdout=subprocess.PIPE)
+    if result.returncode not in (0, 1):
+        result.check_returncode()
+    missing = set(names) - set(result.stdout.split(b'\0'))
+    if missing:
+        raise ValueError(f'Untracked, not ignored: {os.fsdecode(min(missing))}')
+
+
+def remove_caches(root, caches):
+    for path, original in caches.items():
+        with secure_paths.open_directory(root, path.parent.relative_to(root).parts) as parent:
+            current = secure_paths.lstat_child(parent, path.name)
+            if (not os.path.samestat(original, current) or original.st_size != current.st_size
+                    or original.st_mtime_ns != current.st_mtime_ns):
+                raise ValueError(f'Cache changed during move: {path}')
+            secure_paths.unlink_child(parent, path.name)
 
 
 def directory_id(path):
@@ -160,15 +178,10 @@ def move(dev, release, old, new, dependencies):
         tracked = git_files(dev, old)
         if not tracked:
             raise ValueError(f'No tracked source files: {old}')
-        caches, directories = inventory(dev, source, tracked, dependencies)
+        caches, directories, _ = inventory(dev, source, tracked, dependencies)
         target.parent.mkdir(parents=True, exist_ok=True)
         tfi_dev.git(dev, 'mv', '-n', '--', str(old), str(new))
-        for path, original in caches.items():
-            current = path.lstat()
-            if (not os.path.samestat(original, current) or original.st_size != current.st_size
-                    or original.st_mtime_ns != current.st_mtime_ns):
-                raise ValueError(f'Cache changed during move: {path}')
-            path.unlink()
+        remove_caches(dev, caches)
         for directory in directories:
             if not any(directory.iterdir()):
                 directory.rmdir()
@@ -178,14 +191,76 @@ def move(dev, release, old, new, dependencies):
         return verify(dev, release, old)
 
 
+def committed_files(root, path):
+    data = subprocess.check_output(
+        ['git', '--literal-pathspecs', 'ls-tree', '-rz', '--name-only', 'HEAD', '--', str(path)],
+        cwd=root)
+    return {root / os.fsdecode(name) for name in data.split(b'\0') if name}
+
+
+def checkout_cleanup(root, old, new, dependencies):
+    if git_files(root, old) or committed_files(root, old):
+        raise ValueError(f'Old source still indexed or committed: {root / old}')
+    source, target = location(root, old), location(root, new)
+    indexed, committed = git_files(root, new), committed_files(root, new)
+    if not indexed or not committed or not target.is_dir():
+        raise ValueError(f'Expected a published destination: {target}')
+    if not source.exists():
+        return root, [], {}, []
+    for directory in (source, target):
+        if directory.is_mount() or Path(tfi_dev.git(directory, 'rev-parse', '--show-toplevel')).resolve() != root:
+            raise ValueError(f'Outside checkout: {directory}')
+    caches, directories, installed = inventory(root, source, set(), dependencies)
+    transfers = []
+    for dep in installed:
+        dest = target / dep.relative_to(source)
+        parent = location(root, dest.parent.relative_to(root))
+        ancestor = next(p for p in (parent, *parent.parents) if p.exists())
+        if Path(tfi_dev.git(ancestor, 'rev-parse', '--show-toplevel')).resolve() != root:
+            raise ValueError(f'Nested destination checkout: {ancestor}')
+        if os.path.lexists(dest) or any(
+                f == dest or dest in f.parents or f in dest.parents for f in indexed | committed):
+            raise FileExistsError(f'Dependency destination occupied: {dest}')
+        if dep.is_mount() or dep.lstat().st_dev != ancestor.stat().st_dev:
+            raise ValueError(f'Dependency cannot be renamed on the same filesystem: {dep}')
+        if dep.is_symlink() and (parent / os.readlink(dep)).resolve() != dep.resolve():
+            raise ValueError(f'Relative dependency link would change its target: {dep}')
+        transfers.append((dep, dest, dep.lstat()))
+    require_ignored(root, [os.fsencode(dest.relative_to(root).as_posix()) + (b'' if dep.is_symlink() else b'/')
+                           for dep, dest, _ in transfers])
+    return root, transfers, caches, [*directories, source]
+
+
+def finish(dev, release, old, new, dependencies):
+    if old == new or old in new.parents or new in old.parents:
+        raise ValueError('Source and destination overlap')
+    # Validate both checkouts before changing either. On retry the inventory
+    # naturally omits dependencies already renamed and caches already removed.
+    with tfi_dev.lock(dev):
+        plans = [checkout_cleanup(root, old, new, dependencies) for root in (dev, release)]
+        for root, transfers, caches, directories in plans:
+            for dep, dest, original in transfers:
+                with (secure_paths.open_directory(root, dep.parent.relative_to(root).parts) as src,
+                      secure_paths.open_directory(root, dest.parent.relative_to(root).parts, create=True) as dst):
+                    if not os.path.samestat(original, secure_paths.lstat_child(src, dep.name)):
+                        raise ValueError(f'Dependency changed during move: {dep}')
+                    secure_paths.rename_child_no_replace(src, dep.name, dst, dest.name)
+            remove_caches(root, caches)
+            for directory in directories:
+                with secure_paths.open_directory(root, directory.parent.relative_to(root).parts) as parent:
+                    secure_paths.rmdir_child(parent, directory.name)
+        return verify(dev, release, old)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
-    relocate = commands.add_parser('move')
-    relocate.add_argument('old')
-    relocate.add_argument('new')
-    relocate.add_argument('--dependency', action='append', default=['node_modules'],
-                          help='additional ignored dependency directory basename to carry intact')
+    for name in ('move', 'finish'):
+        command = commands.add_parser(name)
+        command.add_argument('old')
+        command.add_argument('new')
+        command.add_argument('--dependency', action='append', default=['node_modules'],
+                             help='additional ignored dependency directory basename to carry intact')
     commands.add_parser('verify').add_argument('old')
     args = parser.parse_args(argv)
     settings = tfi_dev.configuration()
@@ -193,14 +268,15 @@ def main(argv=None):
     tfi_dev.branch(dev, 'dev')
     tfi_dev.branch(release, 'main')
     old = relative(args.old)
-    if args.command == 'move':
+    if args.command != 'verify':
         if any(relative(name).name != name for name in args.dependency):
             raise ValueError('Expected dependency directory basenames')
-        exists = move(dev, release, old, relative(args.new), set(args.dependency))
+        operation = move if args.command == 'move' else finish
+        exists = operation(dev, release, old, relative(args.new), set(args.dependency))
     else:
         exists = verify(dev, release, old)
     print(json.dumps({'old': str(old), 'old_path_exists': exists}, ensure_ascii=False))
-    return int(exists['dev'] or (args.command == 'verify' and exists['release']))
+    return int(exists['dev'] or (args.command != 'move' and exists['release']))
 
 
 if __name__ == '__main__':
