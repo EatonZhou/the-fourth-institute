@@ -42,6 +42,9 @@ def test_frequent_projection_reads_share_bounded_pool_across_domains(monkeypatch
     databases = [portal_database(schema=f"reader_release_{i}") for i in range(5)]
     borrowed = set()
     try:
+        for db in databases:
+            with db.install_schema():
+                pass
         # Logical schemas share physical connections while each transaction
         # selects its own schema, including on repeated reuse.
         for _ in range(3):
@@ -65,7 +68,7 @@ def test_projection_error_rolls_back_and_keeps_nested_domains_isolated(monkeypat
     second = portal_database(schema="reader_second")
     try:
         for db in (first, second):
-            with db.transaction() as c:
+            with db.install_schema() as c:
                 c.execute("CREATE TABLE IF NOT EXISTS values_by_domain (value text)")
         with first.transaction() as outer:
             outer.execute("INSERT INTO values_by_domain VALUES ('outer')")
@@ -97,6 +100,8 @@ def test_projection_connections_are_bounded_and_close_with_last_owner(monkeypatc
     second_acquired = Event()
     release_second = Event()
     try:
+        with db.install_schema():
+            pass
         with ThreadPoolExecutor(max_workers=2) as executor:
             def second_reader():
                 with db.read() as c:

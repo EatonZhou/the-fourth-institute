@@ -43,13 +43,13 @@ def test_same_schema_never_reads_other_instance(instances, module_name, factory_
     factory = getattr(importlib.import_module(module_name), factory_name)
     with using_configuration(a):
         first = factory()
-        with first.database.transaction() as conn:
+        with first.database.install_schema() as conn:
             conn.execute('CREATE TABLE IF NOT EXISTS b3_cache_probe (marker TEXT)')
             conn.execute('TRUNCATE b3_cache_probe')
             conn.execute("INSERT INTO b3_cache_probe VALUES ('only-a')")
     with using_configuration(b):
         second = factory()
-        with second.database.transaction() as conn:
+        with second.database.install_schema() as conn:
             conn.execute('CREATE TABLE IF NOT EXISTS b3_cache_probe (marker TEXT)')
             rows = conn.execute('SELECT marker FROM b3_cache_probe').fetchall()
             assert not rows, 'instance B read the probe written only to instance A'

@@ -48,10 +48,10 @@ def forbid_bootstrap(monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("permission preview entered a write/bootstrap/cache lifecycle")
 
-    monkeypatch.setattr(DomainDatabase, "ensure", forbidden)
+    monkeypatch.setattr(DomainDatabase, "install", forbidden)
     monkeypatch.setattr(PostgresDatabase, "_connection_pool", forbidden)
-    monkeypatch.setattr(PostgresDatabase, "_ensure_schema", forbidden)
-    monkeypatch.setattr(registry_store.RegistryStore, "_ensure", forbidden)
+    monkeypatch.setattr(PostgresDatabase, "install_schema", forbidden)
+    monkeypatch.setattr(registry_store.RegistryStore, "install", forbidden)
 
 
 @pytest.mark.parametrize("kind", READERS)
@@ -91,7 +91,7 @@ def test_feature_missing_owner_tables_fail_without_installing(kind, monkeypatch)
     db = portal_database(schema="missing_feature_owner")
     # Existing schema, deliberately missing feature tables. Preview must fail
     # visibly, not manufacture an empty installed feature.
-    with db.connect():
+    with db.install_schema():
         pass
     owner = {"direction": research_map_store, "notice": notice_store, "chatroom": chatroom_store}[kind]
     monkeypatch.setattr(owner, "database", lambda: type("Owner", (), {"database": db})())
