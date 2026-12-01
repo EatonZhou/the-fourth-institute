@@ -131,13 +131,14 @@ def resident_record(
         lambda: SessionManager(agent_data=session_store),
     )
     deliver_resident_input = resident_protocol.deliver_resident_input
-    install_resource_boundary(monkeypatch, synthetic_residents=False)
+    project_id = getattr(request, "param", "") or "project_test"
+    install_resource_boundary(monkeypatch, synthetic_residents=False, test_project_id=project_id)
     monkeypatch.setattr(resident_protocol, "deliver_resident_input", deliver_resident_input)
     record: dict[str, object] = {
         "resident_id": "resident_aaaaaaaaaaaa",
         "folder_schema": LINEAGE_FOLDER_SCHEMA_VERSION,
         "lineage_id": "lineage_000000000001",
-        "project_id": "project_test",
+        "project_id": project_id,
         "workspace_path": str(workspace),
         "owned_workspace_id": "workspace_111111111111",
         "owned_workspace": {

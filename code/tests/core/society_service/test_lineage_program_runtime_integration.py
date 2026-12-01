@@ -31,18 +31,7 @@ from tests.support.effect_script_support import effect_config
 
 
 PRODUCER_B = "resident_bbbbbbbbbbbb"
-REDUCER = "reducer_cccccccccccc"
-REDUCER_EXECUTOR = "resident_cccccccccccc"
-
-
-
-
-def _reducer_reply(prompt: str) -> str:
-    return _packet_reply(prompt).replace("packet>", "reducer-result>")
-
-
-
-
+PROCESSOR = "resident_cccccccccccc"
 
 
 PACKETS: dict[str, str] = {}
@@ -53,34 +42,6 @@ def _producer(resident_id: str, packet: str) -> dict:
 
     PACKETS[resident_id] = packet
     return _worker(resident_id)
-
-
-def _reducer_executor() -> dict:
-    return {
-        **_worker(REDUCER_EXECUTOR),
-        "operator_executor": {
-            "component_id": REDUCER,
-            "kind": "reducer",
-        },
-    }
-
-
-def _reducer_component() -> dict:
-    return {
-        "id": REDUCER,
-        "kind": "reducer",
-        "title": "Reducer",
-        "config": {
-            "operator_implementation": "resident",
-            "resident_executor_id": REDUCER_EXECUTOR,
-            "prompt": "Reduce.",
-            "reduce_strategy": "join",
-            "reduce_separator": "\n\n",
-            "output_key": "reduced",
-        },
-    }
-
-
 
 
 DELIVER = effect_config("DeliverMessage", {"resident_id": {"from": "endpoint.target"}}, ["target"])
@@ -1356,8 +1317,7 @@ def test_selector_route_preserves_origin_role_in_agent_envelope(
     runtime_store: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """经选择器投递的 agent 封装保留来源 Resident"""
-    selector_id = "selector_ffffffffffff"
+    """命名输出按 Packet key 选择接收者，封装保留生产者身份。"""
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(
         lineage_test_support,
@@ -1382,48 +1342,6 @@ def test_selector_route_preserves_origin_role_in_agent_envelope(
                         "event_source",
                         event_type="manual.triggered",
                     ),
-                    _component(
-                        selector_id,
-                        "selector",
-                        operator_implementation="rules",
-                        prompt="Route by marker.",
-                        branches=[
-                            {
-                                "id": "alpha",
-                                "label": "Alpha",
-                                "description": "",
-                                "match": {
-                                    "mode": "all",
-                                    "conditions": [
-                                        {
-                                            "from": "packet.message.text",
-                                            "operator": "contains",
-                                            "value": "ROUTE_ALPHA",
-                                        }
-                                    ],
-                                    "order_by": "input",
-                                    "limit": None,
-                                },
-                            },
-                            {
-                                "id": "beta",
-                                "label": "Beta",
-                                "description": "",
-                                "match": {
-                                    "mode": "all",
-                                    "conditions": [
-                                        {
-                                            "from": "packet.message.text",
-                                            "operator": "contains",
-                                            "value": "ROUTE_BETA",
-                                        }
-                                    ],
-                                    "order_by": "input",
-                                    "limit": None,
-                                },
-                            },
-                        ],
-                    ),
                 ],
                 "wires": [
                     _wire(
@@ -1432,30 +1350,24 @@ def test_selector_route_preserves_origin_role_in_agent_envelope(
                         "event_source_selector_origin",
                         PRODUCER_A,
                     ),
-                    _wire(
-                        "wire_role_selector_origin",
-                        'route',
-                        PRODUCER_A,
-                        selector_id,
-                    ),
                     {
                         **_wire(
                             "wire_selector_alpha_origin",
                             'route',
-                            selector_id,
+                            PRODUCER_A,
                             WORK_A,
                             config={"include_envelope": True},
                         ),
-                        "source_port": "branch:alpha",
+                        "source_port": "output:default",
                     },
                     {
                         **_wire(
                             "wire_selector_beta_origin",
                             'route',
-                            selector_id,
+                            PRODUCER_A,
                             WORK_B,
                         ),
-                        "source_port": "branch:beta",
+                        "source_port": "output:beta",
                     },
                 ],
             },
@@ -1474,8 +1386,7 @@ def test_selector_route_preserves_origin_role_in_agent_envelope(
     delivered_prompt = sent[0][1]
     assert "ROUTE_ALPHA" in delivered_prompt
     assert f"来源 Resident：{PRODUCER_A}" in delivered_prompt
-    assert f"经由组件：{selector_id}" in delivered_prompt
-    assert f"来源 Resident：{selector_id}" not in delivered_prompt
+    assert f"来源 Resident：{WORK_A}" not in delivered_prompt
 
 
 @pytest.mark.parametrize(
@@ -1488,7 +1399,7 @@ def test_packet_to_reducer_honors_invoke_edge_envelope_policy(
     include_envelope: bool | None,
     expects_envelope: bool,
 ) -> None:
-    """发往归约器的包遵循调用连线封装设置"""
+    """向处理 Packet 的 Resident 投递时遵循调用连线封装设置。"""
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(
         lineage_test_support,
@@ -1503,12 +1414,11 @@ def test_packet_to_reducer_honors_invoke_edge_envelope_policy(
             "title": "Packet Reducer Invoke envelope",
             "nodes": [
                 _producer(PRODUCER_A, "One exact packet."),
-                _reducer_executor(),
+                _worker(PROCESSOR),
                 _worker(WORK_A),
             ],
             "program": {
                 "components": [
-                    _reducer_component(),
                     _component(
                         "event_source_manual_reducer_envelope",
                         "event_source",
@@ -1527,13 +1437,13 @@ def test_packet_to_reducer_honors_invoke_edge_envelope_policy(
                         "wire_role_reducer_envelope",
                         'route',
                         PRODUCER_A,
-                        REDUCER,
+                        PROCESSOR,
                         config={} if include_envelope is None else {"include_envelope": include_envelope},
                     ),
                     _wire(
                         "wire_reducer_effect_envelope",
                         'route',
-                        REDUCER,
+                        PROCESSOR,
                         "effect_reducer_envelope",
                     ),
                     _wire(
@@ -1550,7 +1460,7 @@ def test_packet_to_reducer_honors_invoke_edge_envelope_policy(
 
     _emit_output(created, PRODUCER_A)
 
-    assert sent and sent[0][0] == REDUCER_EXECUTOR
+    assert sent and sent[0][0] == PROCESSOR
     assert "One exact packet." in sent[0][1]
     assert ("[HATG Packet]" in sent[0][1]) is expects_envelope
 
@@ -1559,7 +1469,7 @@ def test_reconcile_recovers_exact_program_reducer_job_once(
     runtime_store: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """对账仅恢复指定归约器任务且重复完成不再投递"""
+    """对账按确切输入恢复处理 Packet 的 Resident，重复完成不再投递。"""
     sent: list[tuple[str, str]] = []
     queries: list[tuple[str, str]] = []
 
@@ -1574,11 +1484,11 @@ def test_reconcile_recovers_exact_program_reducer_job_once(
         "RESIDENT_MESSAGE_EVIDENCE_RESOLVER",
         lambda resident_id, job_id, _actor: {
             "job_id": job_id,
-            "reply": _reducer_reply("Merged restart result.")
-            if resident_id == REDUCER_EXECUTOR
+            "reply": _packet_reply("Merged restart result.")
+            if resident_id == PROCESSOR
             else _packet_reply(PACKETS[resident_id]),
         }
-        if resident_id in {REDUCER_EXECUTOR, PRODUCER_A, PRODUCER_B}
+        if resident_id in {PROCESSOR, PRODUCER_A, PRODUCER_B}
         else {},
     )
     created = lineage_test_support.create_lineage_with_resident_members(
@@ -1587,12 +1497,11 @@ def test_reconcile_recovers_exact_program_reducer_job_once(
             "nodes": [
                 _producer(PRODUCER_A, "Critique."),
                 _producer(PRODUCER_B, "Question."),
-                _reducer_executor(),
+                _worker(PROCESSOR),
                 _worker(WORK_B),
             ],
             "program": {
                 "components": [
-                    _reducer_component(),
                     _component(
                         "event_source_manual",
                         "event_source",
@@ -1617,18 +1526,18 @@ def test_reconcile_recovers_exact_program_reducer_job_once(
                         "wire_a_reducer",
                         'route',
                         PRODUCER_A,
-                        REDUCER,
+                        PROCESSOR,
                     ),
                     _wire(
                         "wire_b_reducer",
                         'route',
                         PRODUCER_B,
-                        REDUCER,
+                        PROCESSOR,
                     ),
                     _wire(
                         "wire_reducer_effect",
                         'route',
-                        REDUCER,
+                        PROCESSOR,
                         "effect_send_work_b",
                     ),
                     _wire(
@@ -1666,9 +1575,9 @@ def test_reconcile_recovers_exact_program_reducer_job_once(
         exact = (
             (str(node["id"]), job_id) in reducer_inputs
         )
-        completed = exact and queries.count((REDUCER_EXECUTOR, job_id)) > 1
+        completed = exact and queries.count((PROCESSOR, job_id)) > 1
         if completed:
-            lineage_test_support.record_terminal_execution(REDUCER_EXECUTOR, job_id)
+            lineage_test_support.record_terminal_execution(PROCESSOR, job_id)
         return {
             "status": "completed" if completed else "unknown",
             "job_id": job_id,
@@ -1698,21 +1607,19 @@ def test_reconcile_recovers_exact_program_reducer_job_once(
     assert second["recovered_handoff_count"] == 2
     assert third["recovered_handoff_count"] == 0
     assert all(queries.count(item) == 2 for item in reducer_inputs)
-    assert [rid for rid, _ in sent[2:]] == [REDUCER_EXECUTOR, REDUCER_EXECUTOR, WORK_B, WORK_B]
-    duplicate = lineage_test_support.complete_resident_message(
-        REDUCER_EXECUTOR,
+    assert [rid for rid, _ in sent[2:]] == [PROCESSOR, PROCESSOR, WORK_B, WORK_B]
+    lineage_test_support.complete_resident_message(
+        PROCESSOR,
         ACTOR,
         reducer_job_id,
         lineage_id=created["lineage_id"],
     )
-    assert duplicate["operator_result_count"] == 0
-    assert [rid for rid, _ in sent[2:]] == [REDUCER_EXECUTOR, REDUCER_EXECUTOR, WORK_B, WORK_B]
-    from management_portal.society_service.lineage import operator_runtime as lineage_operator_runtime
-    runtime = lineage_operator_runtime.read_operator_runtime(
-        created["lineage_id"],
-        REDUCER,
-    )
-    assert runtime["pending_deliveries"] == {}
+    assert [rid for rid, _ in sent[2:]] == [PROCESSOR, PROCESSOR, WORK_B, WORK_B]
+    for resident_id, message_id in reducer_inputs:
+        invocation = lineage_program_resident_inputs.resident_handoff(
+            created["lineage_id"], resident_id, message_id,
+        )
+        assert invocation["status"] == "completed"
 
 
 @pytest.mark.parametrize(

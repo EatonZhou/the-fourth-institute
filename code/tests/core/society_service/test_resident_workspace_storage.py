@@ -23,7 +23,7 @@ EXTRA='workspace_222222222222'
 def relation_database():
     schema=f"{configuration().database_namespace}_workspace_{secrets.token_hex(3)}"
     db=PostgresDatabase(configuration().database_url, schema=schema)
-    with db.connect() as c:
+    with db.install_schema() as c:
         c.execute('CREATE TABLE residents(resident_id TEXT PRIMARY KEY, owned_workspace_id TEXT)')
         for sql in storage.WORKSPACE_SCHEMA_SQL: c.execute(sql)
         c.execute('INSERT INTO residents VALUES (%s,%s)',(RID,OWNED))

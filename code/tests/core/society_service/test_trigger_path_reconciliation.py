@@ -257,13 +257,15 @@ def test_observation_retry_uses_accepted_fact_and_never_repeats_terminal_work(mo
         return {"event": event.to_dict()}
     monkeypatch.setattr(lineage_instruction_context, "event_scope", scope)
     observations._dispatch_observation(LINEAGE, item, "different-observer", dispatch)
-    assert calls[0][0] == scopes[0][0] == original.to_dict()
+    accepted = original.to_dict()
+    accepted["payload"] = {**accepted["payload"], "trigger_path_id": path}
+    assert calls[0][0] == scopes[0][0] == accepted
     assert calls[0][1] == scopes[0][1] == "sample_admin"
     trigger_paths.event_settled(path, SOURCE, original.id)
     before = trigger_paths.get(LINEAGE, path)
     result = observations._dispatch_observation(LINEAGE, item, "different-observer", dispatch)
     assert result["duplicate"] and result["trigger_path_id"] == path
-    assert result["event"] == original.to_dict()
+    assert result["event"] == accepted
     assert len(calls) == len(scopes) == 1
     assert trigger_paths.get(LINEAGE, path) == before
 

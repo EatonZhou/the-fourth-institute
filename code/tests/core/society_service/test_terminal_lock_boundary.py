@@ -64,7 +64,6 @@ def test_terminal_io_allows_another_real_input(input_delivery, monkeypatch, tmp_
     monkeypatch.setattr(terminal, "_mark_sources_idle", mark)
     monkeypatch.setattr(terminal, "_match_terminal_nodes", lambda *a, **kw: terminal._TerminalMatch(
         matched_node_count=1, terminal_nodes={(lid, source)}))
-    monkeypatch.setattr(terminal.lineage_program_execution, "prepare_operator_completion", lambda *a, **kw: None)
     monkeypatch.setattr(terminal.lineage_program_execution, "finish_agent_completion", agent)
     monkeypatch.setattr(terminal.lineage_program_resident_inputs, "settle_resident_handoffs", settle)
     monkeypatch.setattr(terminal, "dispatch_program_resident_work_finished", dispatch)

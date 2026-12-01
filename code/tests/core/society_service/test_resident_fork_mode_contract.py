@@ -62,7 +62,7 @@ def test_direct_branch_calls_validate_mode_before_provider_creation(mode):
 
 @pytest.mark.parametrize("mode", [None, "full", "native", "visible"])
 def test_structure_templates_use_the_current_full_mode(mode):
-    """结构模板的 fork 角色默认 full，拒绝 native 和 visible"""
+    """结构模板拒绝历史 fork 角色，含默认与显式模式"""
     role = {"key": "child", "from": "fork", "fork_of": "source"}
     if mode is not None:
         role["fork_mode"] = mode
@@ -70,11 +70,8 @@ def test_structure_templates_use_the_current_full_mode(mode):
         "kind": "structure", "category": "structure", "title": "Fork", "targets": ["resident"], "parameters": [],
         "body": {"roles": [{"key": "source", "from": "target"}, role], "components": [], "wires": []},
     }
-    if mode in {"native", "visible"}:
-        with pytest.raises(TemplateError, match="模板 Fork 模式须为 full、compacted 或 recent"):
-            kinds.normalize(template)
-    else:
-        assert kinds.normalize(template)["body"]["roles"][-1].get("fork_mode", "full") == "full"
+    with pytest.raises(TemplateError, match="未知角色来源"):
+        kinds.normalize(template)
 
 
 

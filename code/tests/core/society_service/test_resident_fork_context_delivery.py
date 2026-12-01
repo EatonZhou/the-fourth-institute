@@ -11,7 +11,7 @@ from management_portal.society_service.domain_ports import execution_port
 
 import pytest
 
-from management_portal.society_service import execution_client; from management_portal.society_service.lineage import branches as lineage_branches; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, domain as resident_domain, domain_common as resident_domain_common, execution_engine_domain as resident_execution_engine_domain, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain
+from management_portal.society_service.lineage import branches as lineage_branches; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, domain as resident_domain, domain_common as resident_domain_common, execution_engine_domain as resident_execution_engine_domain, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain
 from management_portal.society_service.resident import fork_domain as resident_fork_domain
 from management_portal.society_service.resident import record_domain as resident_record_domain
 from management_portal.execution.agent_data.data_store import get_agent_data_store
@@ -102,7 +102,7 @@ def test_from_here_reads_recorded_input_without_repairing_execution_receipts(
     future_creation_store, monkeypatch, nested,
 ):
     """从消息 fork 时使用已记录的 Chat 输入，不读取执行回执补全 Provider 追加内容"""
-    from types import SimpleNamespace
+    from management_portal.execution.service import ExecutionService
 
     monkeypatch.setattr(project_folders, 'project_root_for_id', lambda _: future_creation_store)
     source = resident_domain.register_resident(_new_session_payload('Appended source'), 'sample_admin')
@@ -137,12 +137,12 @@ def test_from_here_reads_recorded_input_without_repairing_execution_receipts(
     }
     reads = []
 
-    def input_control(requested_control, *, agent_id):
+    def input_control(self, requested_control, *, agent_id):
         reads.append((requested_control, agent_id))
         assert (requested_control, agent_id) == (control_id, source['resident_id'])
         return receipt
 
-    monkeypatch.setattr(execution_client, 'service', lambda: SimpleNamespace(input_control=input_control))
+    monkeypatch.setattr(ExecutionService, 'input_control', input_control)
     result = resident_domain.create_resident_fork_from_message(source['resident_id'], 'sample_admin', {'message_id': message_id})
     child = resident_record_domain.find_resident(result['resident_id'])
     assert reads == []

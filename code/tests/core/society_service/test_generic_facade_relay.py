@@ -77,7 +77,7 @@ def test_legacy_family_backfill_does_not_revive_empty_registry(team):
         set_role(resident_id, family_id="fbi_family0001", role=role, actor=ACTOR)
 
     def migrate(connection):
-        connection.execute("DROP TABLE facade_members")
+        connection.execute("DROP TABLE facade_members CASCADE")
         facade_members.ensure_schema(connection)
         assert facade_members.read(connection, facade) == [MEMBER, SPARE]
         facade_members.replace(connection, facade, [])

@@ -179,7 +179,7 @@ def install_registered_lineage_members(monkeypatch) -> None:
     monkeypatch.setattr(lineage_lifecycle, "create_lineage", create)
 
 
-def install_resource_boundary(monkeypatch, *, synthetic_residents=True) -> dict[str, dict[str, Any]]:
+def install_resource_boundary(monkeypatch, *, synthetic_residents=True, test_project_id="project_test") -> dict[str, dict[str, Any]]:
     """Install a domain projection port for isolated Lineage tests."""
 
     _install_isolated_portal_access(monkeypatch)
@@ -413,7 +413,6 @@ def install_resource_boundary(monkeypatch, *, synthetic_residents=True) -> dict[
     original_requested_project_id = lineage_state._requested_lineage_project_id
     from management_portal.society_service.lineage import storage as lineage_storage
     original_project_folder = lineage_storage.lineage_folder_for_project
-    test_project_id = "project_test"
 
     def requested_project_id(payload, previous, actor):
         if str(payload.get("project_id") or "").strip() == test_project_id:

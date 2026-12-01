@@ -139,29 +139,19 @@ def test_delete_cascades_to_observers_of_external_wires(lineage):
 
 
 def test_delete_releases_operator_executor(lineage):
-    """删除功能块释放算子执行者身份
-
-    :importance: P1"""
-    operator = ok(
-        "ApplyLineageChanges",
-        {
-            "lineage_id": lineage,
-            "operations": [
-                {
-                    "op": "create",
-                    "kind": "component",
-                    "value": {
-                        "kind": "filter",
-                        "x": 0,
-                        "y": 0,
-                        "config": {"operator_implementation": "resident", "prompt": "Decide"},
-                    },
-                }
-            ],
-        },
-    )["created_ids"][0]
-    executor = next(n['id'] for n in graph(lineage)['nodes'] if n.get('operator_executor'))
-    bid = ok('Functionalize', {'lineage_id':lineage,'element_ids':[operator]})['function_block_id']
-    ok('DeleteFunctionBlock', {'lineage_id':lineage,'function_block_id':bid})
-    node = next(n for n in graph(lineage)['nodes'] if n['id'] == executor)
-    assert not node.get('operator_executor')
+    """删除包含 Effect 的块时解除目标连线，外部执行 Resident 保留。"""
+    worker = resident(lineage, "Executor")
+    effect = "effect_000000000001"
+    wire = "wire_000000000002"
+    ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [
+        {"op": "create", "kind": "component", "value": {"id": effect, "kind": "effect",
+            "config": {"script": 'DeliverMessage resident_id="${endpoint.target}"', "endpoints": ["target"]}}},
+        {"op": "create", "kind": "wire", "value": {"id": wire, "kind": "target", "source": effect,
+            "source_port": "target", "target": worker}},
+    ]})
+    bid = ok('Functionalize', {'lineage_id': lineage, 'element_ids': [effect]})['function_block_id']
+    ok('DeleteFunctionBlock', {'lineage_id': lineage, 'function_block_id': bid})
+    remaining = graph(lineage)
+    assert worker in {n['id'] for n in remaining['nodes']}
+    assert effect not in {c['id'] for c in remaining['program']['components']}
+    assert wire not in {w['id'] for w in remaining['program']['wires']}

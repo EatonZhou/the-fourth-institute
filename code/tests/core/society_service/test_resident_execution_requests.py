@@ -701,24 +701,11 @@ def test_session_account_uses_the_active_execution_route(
     ) == "zero"
 
 
-@pytest.mark.parametrize("project_id", ["", "RoboLab", "robotworker", "HardwareExplorer"])
-def test_new_resident_session_account_is_independent_of_project(
-    resident_record: dict[str, object],
-    project_id: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """新 Resident 会话账号不随所属项目变化"""
-    from management_portal.society_service.lineage import storage as lineage_storage
-    from management_portal.society_service.lineage.locations import lineage_folder
-    lineage_id = str(resident_record["lineage_id"])
-    # Only the recorded Project changes here; the Lineage folder stays put.
-    folder = lineage_folder(lineage_id)
-    monkeypatch.setattr(lineage_storage, "lineage_folder_for_project", lambda _lineage, _project: folder)
-    store = resident_catalog.get_catalog().state_store
-    definition = store.lineage_definition(lineage_id)
-    store.put_lineage_definition(lineage_id, {**definition, "project_id": project_id}, {})
+@pytest.mark.parametrize("resident_record", ["", "RoboLab", "robotworker", "HardwareExplorer"], indirect=True)
+def test_new_resident_session_account_is_independent_of_project(resident_record) -> None:
+    """构造请求时，项目元数据不覆盖 Resident 的账号配置。"""
     record = resident_record_domain.find_resident(str(resident_record["resident_id"]))
-    assert record["project_id"] == project_id
+    project_id = resident_record["project_id"]
     record["backend_route_id"] = "one"
     resident_backend.delete_session_identity(record)
     resident_record_domain.save_resident_record(record, commit_configuration=True)
