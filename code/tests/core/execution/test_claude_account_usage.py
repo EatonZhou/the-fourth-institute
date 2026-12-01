@@ -132,11 +132,13 @@ Last 24h · 150 requests · 42 sessions
     assert data["seven_day"]["utilization"] == .255
     assert data["seven_day_sonnet"]["status"] == "rejected"
     assert data["five_hour"]["resetsAt"] == datetime(2027, 1, 1, 3, tzinfo=timezone.utc).timestamp()
-    with pytest.raises(ValueError, match="完整"):
+    with pytest.raises(ValueError, match="额度读数"):
         parse_native_usage("Last 24h · 10 requests · 0% used", now=now)
     data = parse_native_usage("Current session: 0% used · resets Jan 1, 3am (Asia/Hong_Kong)\nCurrent week (all models): 0% used", now=now)
     assert data["five_hour"]["resetsAt"] is None
     weekly = parse_native_usage("Current week (all models): 95% used\nCurrent week (Fable): 66% used")
+    assert set(parse_native_usage("Current session: 12% used")) == {"five_hour"}
+    assert set(parse_native_usage("Current week (all models): —\nCurrent week (Fable): 66% used")) == {"seven_day_overage_included"}
     assert set(weekly) == {"seven_day", "seven_day_overage_included"}
     assert weekly["seven_day"]["utilization"] == .95
 

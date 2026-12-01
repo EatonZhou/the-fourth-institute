@@ -45,6 +45,9 @@ def normalize_reset_windows(sample, now):
     # Prefer the account admission windows, so an expired extra model pool
     # cannot invalidate a fresh main pool. Unscoped providers use all windows.
     if any(w['resets_at'] is not None and w['resets_at'] <= now for w in (guarded or windows)):
+        if any(not w['stale'] and type(w.get('remaining_percent')) in (int, float)
+               and 0 <= w['remaining_percent'] <= 100 for w in windows):
+            return result  # Other windows retain their own evidence; admission still checks valid_until.
         result.update(status='unavailable', error_code='quota_reset_not_advanced',
                       error='额度窗口已到期，等待原生新读数')
     return result

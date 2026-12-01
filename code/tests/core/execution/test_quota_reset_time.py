@@ -64,3 +64,12 @@ def test_antigravity_offset_and_minute_precision():
     assert quota_windows(prefix + '2030-01-01T01:00:00+01:00)\n', 1000)[0]['resets_at'] == 1893456000
     minute = quota_windows(prefix + 'Jan 01, 2030, 00:00 UTC)\n', 1000)[0]
     assert evidence(normalize_reset_windows({'rate_limits': [minute]}, 1000))['rate_limits'][0]['reset_time_precision_seconds'] == 60
+
+
+def test_expired_window_keeps_other_display_readings_and_expires_admission():
+    windows = [{'resets_at': 900, 'remaining_percent': 12}, {'resets_at': 2000, 'remaining_percent': 75}]
+    result = normalize_reset_windows({'status': 'available', 'rate_limits': windows,
+                                      'quota': {'status': 'available', 'windows': windows}}, 1000)
+    assert result['status'] == 'available'
+    assert [w['stale'] for w in result['rate_limits']] == [True, False]
+    assert _rationed_quota(result)['valid_until'] == 900
