@@ -815,7 +815,8 @@ html:root[data-portal-theme="liquid-glass"] .portalWorkbenchHiddenRail {
   margin-block: -8px;
 }
 
-html:root[data-portal-theme="liquid-glass"]:not([data-portal-viewport="mobile"]) .portalWorkbenchStage.has-tab-toolbar.show-single-tab-header .portalWorkbenchStack:not(.is-collapsed) {
+/* A locked stack hides its tab strip and gives that row back to the body. */
+html:root[data-portal-theme="liquid-glass"]:not([data-portal-viewport="mobile"]) .portalWorkbenchStage.has-tab-toolbar.show-single-tab-header .portalWorkbenchStack:not(.is-collapsed):has(> .portalWorkbenchTabs:not([inert])) {
   grid-template-rows: 40px minmax(0, 1fr);
 }
 
@@ -829,6 +830,10 @@ html:root[data-portal-theme="liquid-glass"] .portalWorkbenchStage.has-tab-toolba
 
 html:root[data-portal-theme="liquid-glass"][data-portal-viewport="mobile"] .portalWorkbenchStage.has-tab-toolbar {
   grid-template-rows: 40px minmax(0, 1fr) 50px;
+}
+
+html:root[data-portal-theme="liquid-glass"][data-portal-viewport="mobile"] .portalWorkbenchStage.has-tab-toolbar:has(> .portalWorkbenchToolbar[hidden]) {
+  grid-template-rows: minmax(0, 1fr) 50px;
 }
 
 html:root[data-portal-theme="liquid-glass"][data-portal-viewport="mobile"] .portalWorkbenchStage.has-tab-toolbar > .portalWorkbenchToolbar {
