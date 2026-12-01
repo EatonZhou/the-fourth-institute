@@ -1,4 +1,6 @@
 ':design: decision_71aa039e3211\n\n:module: lineage.service'
+from types import SimpleNamespace
+
 from management_portal.society_service.lineage import domain as lineage_domain, reads as lineage_reads, state as lineage_state
 
 
@@ -16,9 +18,8 @@ def test_slow_message_counts_do_not_block_other_lineages_or_definition_cache(mon
     cache = LineageReadCache()
     monkeypatch.setattr(lineage_state, "_LINEAGE_READ_CACHE", cache)
     monkeypatch.setattr(lineage_reads, "_lineage_read_cache_key", lambda lid, actor: ("test", lid, actor))
-    monkeypatch.setattr(lineage_reads, "get_lineage", lambda lid, actor: {"lineage_id": lid, "revision": 1, "nodes": []})
-    monkeypatch.setattr(lineage_domain, "get_lineage", lambda lid, actor: {"lineage_id": lid, "revision": 1, "nodes": []})
-    monkeypatch.setattr(lineage_domain.resident_protocol, "read_resident_state_snapshots", lambda ids: {})
+    monkeypatch.setattr(lineage_reads, "get_lineage_slice", lambda lid, actor, **kw: {"lineage_id": lid, "revision": 1, "nodes": []})
+    monkeypatch.setattr(lineage_reads.conversation_stream, "get_repository", lambda: SimpleNamespace(cursors=lambda ids: {}))
     entered, release = Event(), Event()
     reads = []
 
@@ -56,17 +57,12 @@ def test_node_message_count_cache_tracks_conversation_cursor(monkeypatch):
         "revision": 7,
         "nodes": [{"id": resident_id}],
     }
-    cursor = {resident_id: {"cursor": 1}}
+    cursor = {resident_id: 1}
     counts = {resident_id: 0}
     reads = []
 
-    monkeypatch.setattr(lineage_reads, "get_lineage", lambda *_: lineage)
-    monkeypatch.setattr(lineage_domain, "get_lineage", lambda *_: lineage)
-    monkeypatch.setattr(
-        lineage_domain.resident_protocol,
-        "read_resident_state_snapshots",
-        lambda _resident_ids: cursor,
-    )
+    monkeypatch.setattr(lineage_reads, "get_lineage_slice", lambda *args, **kw: lineage)
+    monkeypatch.setattr(lineage_reads.conversation_stream, "get_repository", lambda: SimpleNamespace(cursors=lambda ids: cursor))
 
     def message_counts(_resident_ids, _actor):
         reads.append(dict(counts))
@@ -91,7 +87,7 @@ def test_node_message_count_cache_tracks_conversation_cursor(monkeypatch):
     assert len(reads) == 1
 
     counts[resident_id] = 1
-    cursor[resident_id] = {"cursor": 2}
+    cursor[resident_id] = 2
     updated = lineage_reads.get_node_message_counts(lineage_id, "sample_admin")
     assert updated["sessions"][0]["user_message_count"] == 1
     assert len(reads) == 2

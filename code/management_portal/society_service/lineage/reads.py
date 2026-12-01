@@ -14,7 +14,7 @@ from .values import _clone_json, _safe_actor, _text
 from . import access_policy as lineage_access_policy, view_projection as lineage_view_projection
 from .access_policy import actor_can_manage_lineage as _actor_can_manage_lineage, actor_can_manage_lineages as _actor_can_manage_lineages
 from .view_projection import node_resident_id as _node_resident_id
-from ...identity import resource_ids as identity_contract; from . import execution_explanation as lineage_execution_explanation, program_addresses as lineage_program_addresses; from ..resident import catalog as resident_catalog, protocol as resident_protocol
+from ...identity import resource_ids as identity_contract; from . import execution_explanation as lineage_execution_explanation, program_addresses as lineage_program_addresses; from ..resident import catalog as resident_catalog, conversation_stream
 from . import aggregate as lineage_aggregate
 from ..domain_ports import resident_domain_port as resident_domain
 from . import state as lineage_state
@@ -589,33 +589,14 @@ def _lineage_node_session_key(
     return str(node.get("id") or "")
 
 
-def _node_user_message_count(node: dict[str, Any], actor: str) -> int:
-    return max(0, int(resident_domain.get_resident_user_message_count(
-        _lineage_node_session_key(node),
-        actor,
-    )))
-
-
 def get_node_message_counts(lineage_id: str, actor: str) -> dict[str, Any]:
     actor_id = _safe_actor(actor)
-    lineage = get_lineage(lineage_id, actor_id)
-    session_keys = tuple(
-        str(node.get("id") or "")
-        for node in lineage.get("nodes") or []
-        if isinstance(node, dict) and str(node.get("id") or "")
-    )
-    state_snapshots = resident_protocol.read_resident_state_snapshots(
-        session_keys
-    )
+    lineage = get_lineage_slice(lineage_id, actor_id, wire_ids=None)
+    resident_ids = [node["id"] for node in lineage["nodes"]]
+    cursors = conversation_stream.get_repository().cursors(resident_ids)
     fingerprint = (
-        int(lineage.get("revision") or 0),
-        tuple(
-            (
-                resident_id,
-                int((state_snapshots.get(resident_id) or {}).get("cursor") or 0),
-            )
-            for resident_id in session_keys
-        ),
+        lineage["revision"],
+        tuple((resident_id, cursors.get(resident_id, 0)) for resident_id in resident_ids),
     )
     cache_key = _lineage_read_cache_key(lineage_id, actor_id)
     with lineage_state._LINEAGE_READ_CACHE.build_lock("message_counts", cache_key):
@@ -635,34 +616,15 @@ def _build_node_message_counts_payload(
     actor_id: str,
     lineage: dict[str, Any],
 ) -> dict[str, Any]:
-    nodes = [node for node in lineage.get("nodes") or [] if isinstance(node, dict)]
-    session_keys = {_lineage_node_session_key(node) for node in nodes}
-    resolved: dict[str, tuple[bool, int]] = {}
-    context_pressures: dict[str, dict[str, Any]] = {}
-    counts = resident_domain.get_resident_user_message_counts(list(session_keys), actor_id)
-    context_pressures = resident_domain.get_resident_context_pressures(
-        list(session_keys),
-        actor_id,
-    )
-    resolved = {
-        key: (key in counts, max(0, int(counts.get(key) or 0)))
-        for key in session_keys
-    }
-    sessions: list[dict[str, Any]] = []
-    for node in nodes:
-        key = _lineage_node_session_key(node)
-        if key not in resolved:
-            try:
-                resolved[key] = (True, _node_user_message_count(node, actor_id))
-            except (KeyError, PermissionError, ValueError):
-                resolved[key] = (False, 0)
-        available, user_message_count = resolved[key]
-        sessions.append({
-            "resident_id": str(node.get("id") or ""),
-            "user_message_count": user_message_count,
-            "available": available,
-            "context_pressure": _clone_json(context_pressures.get(key) or {}),
-        })
+    resident_ids = [node["id"] for node in lineage["nodes"]]
+    counts = resident_domain.get_resident_user_message_counts(resident_ids, actor_id)
+    pressures = resident_domain.get_resident_context_pressures(resident_ids, actor_id)
+    sessions = [{
+        "resident_id": resident_id,
+        "user_message_count": max(0, int(counts.get(resident_id) or 0)),
+        "available": resident_id in counts,
+        "context_pressure": _clone_json(pressures.get(resident_id) or {}),
+    } for resident_id in resident_ids]
     return {
         "schema_version": lineage_state.SCHEMA_VERSION,
         "lineage_id": str(lineage.get("lineage_id") or lineage_id),

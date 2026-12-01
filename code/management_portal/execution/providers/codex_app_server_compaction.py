@@ -170,6 +170,8 @@ class CodexCompactionRunner:
                 progress.check_total_deadline()
                 progress.check_no_progress_deadline()
                 waiter.event.wait(poll_interval)
+            if waiter.error:
+                raise waiter.error
             return dict(waiter.token_usage)
         finally:
             with self._state_lock:

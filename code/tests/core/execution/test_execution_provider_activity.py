@@ -287,3 +287,59 @@ def test_provider_activity_recursively_redacts_sensitive_values() -> None:
     assert "public status" in serialized
     assert "mode=safe" in serialized
     assert "safe-output" in serialized
+
+
+@pytest.mark.parametrize("already_projected", [False, True])
+def test_provider_event_replay_after_service_replacement(tmp_path, monkeypatch, already_projected):
+    from management_portal.execution import event_projection
+    from management_portal.execution.transport import ExecutionClaimOwnershipLost
+
+    scheduler, server, thread, client, service = _stack(tmp_path)
+    worker = SchedulerClient(worker_id="activity-worker", build_id="build",
+                             capabilities=["agent_session:codex"], service_client=client)
+    path = tmp_path / "activity.jsonl"
+    monkeypatch.setattr("management_portal.execution.service.execution_activity_path", lambda _: path)
+    try:
+        worker.register()
+        request = ExecutionRequest.new(actor="sample_admin", prompt="activity retry", provider="codex",
+                                       service_type="agent_session", operation="turn")
+        service.submit(request)
+        token = worker.claim(wait_seconds=0.1)["claim_token"]
+        execution_id = request.execution_id
+        def send(number):
+            worker.emit(execution_id, token, "provider_event", {
+                "method": "item/completed", "params": {"turnId": "t", "item": {
+                    "id": f"item-{number}", "type": "commandExecution", "command": "pwd",
+                    "status": "completed", "exitCode": 0,
+                }},
+            }, number)
+
+        if already_projected:
+            send(1)
+        else:
+            with mock.patch.object(server, "project_activity"):
+                send(1)
+        first = scheduler.changes.transient_events(execution_id)[-1]
+        scheduler.changes.forget_transient_events([execution_id])
+        event_projection._ACTIVITY_WRITES.pop(path, None)
+        send(1)
+        send(1)
+        send(2)
+        send(1)  # A delayed original can arrive after its retry succeeded.
+        events = scheduler.changes.transient_events(execution_id)
+        assert events[0] == first
+        assert len(events) == 2
+        records = [json.loads(line) for line in path.read_text().splitlines()]
+        assert [r["sequence"] for r in records] == [e["sequence"] for e in events]
+        worker.checkpoint(execution_id, token, {"resumable": True, "provider": "codex"})
+        worker.requeue(execution_id, token, "handover")
+        new_token = worker.claim(wait_seconds=0.1)["claim_token"]
+        with pytest.raises(ExecutionClaimOwnershipLost):
+            send(2)
+        token = new_token
+        send(1)
+        delivered = [e for e in scheduler.changes.transient_events(execution_id) if e["type"] == "provider_event"]
+        assert len(delivered) == 3
+        assert delivered[-1]["sequence"] > events[-1]["sequence"]
+    finally:
+        _close(server, thread)

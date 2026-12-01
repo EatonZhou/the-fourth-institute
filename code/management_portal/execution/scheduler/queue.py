@@ -376,7 +376,7 @@ class ExecutionQueue:
                 connection.execute(
                     'DELETE FROM execution_store_meta WHERE key = ANY(%s)',
                     ([key for execution_id in ids
-                      for key in (f"started:{execution_id}", f"request_digest:{execution_id}")],),
+                      for key in (f"started:{execution_id}", f"request_digest:{execution_id}", f"provider_event:{execution_id}")],),
                 )
             connection.commit()
         self.changes.forget_transient_events(ids)

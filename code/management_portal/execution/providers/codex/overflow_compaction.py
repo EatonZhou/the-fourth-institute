@@ -37,7 +37,8 @@ def projected_items(path: Path):
     if not usable:
         raise ValueError("Codex rollout does not contain the complete current window")
 
-    changed = False
+    if not items:
+        raise ValueError("Codex rollout contains no history to compact")
     for index, item in enumerate(items):
         if item.get("type") not in {"function_call_output", "custom_tool_call_output"}:
             continue
@@ -52,9 +53,6 @@ def projected_items(path: Path):
             reduced = _shorten(output)
         if output != reduced:
             items[index] = {**item, "output": reduced}
-            changed = True
-    if not changed:
-        raise ValueError("No oversized text tool output in the committed Codex window")
     return items
 
 

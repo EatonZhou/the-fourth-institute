@@ -98,7 +98,7 @@ def test_recovery_resends_unrecorded_input_with_attachments_and_persists_choice(
 
 @pytest.mark.parametrize("recorded", [True, False])
 @pytest.mark.parametrize("result", ["committed", "uncommitted", "reclaimed", "unreadable", "second_overflow",
-                                    "late_terminal", "reclaimed_preparation", "direct_overflow", "typed_overflow"])
+                                    "late_terminal", "reclaimed_preparation", "direct_overflow", "typed_overflow", "api_overflow"])
 def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded, result):
     """远端压缩溢出只在原线程提交了新历史后按投递凭证续办"""
     from management_portal.execution.providers.codex_app_server_protocol import CodexRemoteCompactOverflow, CodexTurnContinuationRequired, terminal_turn_error
@@ -114,6 +114,9 @@ def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded,
     elif result == "typed_overflow":
         reason = "Context limit reached"
         turn["error"] = {"message": reason, "codexErrorInfo": "contextWindowExceeded"}
+    elif result == "api_overflow":
+        reason = "Input exceeds the available tokens"
+        turn["error"] = {"message": reason, "code": "context_length_exceeded"}
     failure = terminal_turn_error(thread, turn)
     assert isinstance(failure, CodexRemoteCompactOverflow)
     assert str(failure) == "Codex turn failed: " + reason
@@ -123,6 +126,8 @@ def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded,
         rows.append(_input(invocation.user_prompt))
     if result not in {"unreadable", "late_terminal"}:
         rows.append(_event("task_complete"))
+        if result == "api_overflow":
+            rows[-1]["payload"]["error"] = turn["error"]
     client, registry = mock.Mock(), mock.Mock()
     registry.find_thread_rollout.return_value = path
     backend = CodexBackend(account_registry=registry)

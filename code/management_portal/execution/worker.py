@@ -152,6 +152,8 @@ class _ClaimedExecution:
         self._turn_control_lock = threading.Lock()
         self._receipt_lock = threading.Lock()
         self._checkpoint_lock = threading.Lock()
+        self._event_lock = threading.Lock()
+        self._provider_event_number = 0
         self.lease_deadline = time.monotonic() + float(lease_seconds)
         self._queue_wait_ms = _elapsed_since_iso_ms(str(execution.get("created_at") or ""))
         self._heartbeat = threading.Thread(
@@ -535,16 +537,20 @@ class _ClaimedExecution:
             self._last_checkpoint = payload
 
     def _emit_event(self, event_type: str, details: dict[str, Any]) -> None:
-        if event_type == "provider_event" and self.planned_handover.is_set():
-            details = {**details, "interruption_reason": "worker_handover"}
-        self.claim_scoped(
-            lambda: self._worker.scheduler.emit(
-                self.execution_id,
-                self.claim_token,
-                event_type,
-                details,
-            )
-        )
+        with self._event_lock:
+            if event_type != "provider_event":
+                self.claim_scoped(lambda: self._worker.scheduler.emit(
+                    self.execution_id, self.claim_token, event_type, details,
+                ))
+                return
+            payload = deepcopy(details)
+            if self.planned_handover.is_set():
+                payload["interruption_reason"] = "worker_handover"
+            self._provider_event_number += 1
+            number = self._provider_event_number
+            self.claim_scoped(lambda: self._worker.scheduler.emit(
+                self.execution_id, self.claim_token, event_type, payload, number,
+            ), retry_unknown=True)
 
     def _reassign_backend_route(self, backend_route_id: str) -> Any:
         return self.claim_scoped(

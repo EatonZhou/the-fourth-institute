@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict
 from collections.abc import Iterable
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator
@@ -150,9 +150,7 @@ class SchedulerChanges:
         # Event cursors survive service replacement.  Epoch microseconds stay
         # within JSON's exact integer range while advancing across processes.
         self._event_sequence = time.time_ns() // 1_000
-        self._transient_event_items: dict[str, deque[dict[str, Any]]] = defaultdict(
-            lambda: deque(maxlen=TRANSIENT_EVENTS_PER_EXECUTION)
-        )
+        self._transient_event_items: dict[str, OrderedDict[int, dict[str, Any]]] = defaultdict(OrderedDict)
 
     @contextmanager
     def connect(self) -> Iterator[Any]:
@@ -201,12 +199,17 @@ class SchedulerChanges:
             return
         with self.lock:
             for event in events:
-                self._transient_event_items[event["execution_id"]].append(event)
+                items = self._transient_event_items[event["execution_id"]]
+                sequence = event["sequence"]
+                self._event_sequence = max(self._event_sequence, sequence)
+                items.setdefault(sequence, event)
+                if len(items) > TRANSIENT_EVENTS_PER_EXECUTION:
+                    items.popitem(last=False)
         self.notify("execution")
 
     def transient_events(self, execution_id: str) -> list[dict[str, Any]]:
         with self.lock:
-            return list(self._transient_event_items.get(execution_id, ()))
+            return list(self._transient_event_items.get(execution_id, {}).values())
 
     @contextmanager
     def change_notifications(self) -> Iterator[None]:

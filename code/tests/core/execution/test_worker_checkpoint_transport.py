@@ -399,3 +399,23 @@ def test_concurrent_checkpoints_keep_order_and_detach_nested_payloads():
                 {"nested": {"cursor": 2}}]
     assert [args[-1] for args in probe.scheduler.calls["checkpoint"]] == expected
     assert persisted == expected
+
+
+def test_provider_event_retries_unknown_with_same_claim_and_delivery_number():
+    def emit(context):
+        for _ in range(2):
+            context.emit("provider_event", {"method": "item/completed"})
+
+    probe = ClaimProbe(emit)
+
+    def lose_first_reply(*args):
+        if len(probe.scheduler.calls["emit"]) == 1:
+            raise ExecutionResponseUnknown("connection reset")
+
+    probe.scheduler.hooks["emit"] = lose_first_reply
+    assert probe.run()["status"] == "completed"
+    probe.assert_identity()
+    first, retry, next_event = probe.scheduler.calls["emit"]
+    assert first == retry
+    assert next_event[:-1] == first[:-1]
+    assert [first[-1], next_event[-1]] == [1, 2]

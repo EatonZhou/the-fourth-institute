@@ -289,6 +289,9 @@ class ResidentConversationRepository:
     def states(self, resident_ids):
         return self.projection.states(resident_ids)
 
+    def cursors(self, resident_ids: Iterable[object]) -> dict[str, int]:
+        return self.projection.cursors(resident_ids)
+
     def state_snapshots(
         self,
         resident_ids: Iterable[object],

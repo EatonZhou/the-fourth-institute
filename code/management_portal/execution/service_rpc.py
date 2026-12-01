@@ -567,7 +567,14 @@ def complete_input_control(server: Any, params: dict[str, Any]) -> Any:
     return receipt
 
 
-def record_event(server: Any, params: dict[str, Any]) -> Any:
+def record_provider_event(server: Any, params: dict[str, Any]) -> Any:
+    number = params.get("provider_event_number")
+    if type(number) is not int or number < 1 or params.get("event_type") != "provider_event":
+        raise ValueError("a numbered provider event is required")
+    return record_event(server, params, provider_event_number=number)
+
+
+def record_event(server: Any, params: dict[str, Any], *, provider_event_number: int = 0) -> Any:
     details = params.get("details")
     execution_id = required(params, "execution_id")
     worker_id = required(params, "worker_id")
@@ -592,8 +599,10 @@ def record_event(server: Any, params: dict[str, Any]) -> Any:
         claim_token=required(params, "claim_token"),
         event_type=event_type,
         details=event_details,
+        provider_event_number=provider_event_number,
     )
-    server.project_activity(execution_id, event_type, activity)
+    if activity:
+        server.project_activity(execution_id, event_type, activity)
     return {"ok": True}
 
 
@@ -737,6 +746,7 @@ RPC_HANDLERS: dict[str, RpcHandler] = {
     "scheduler.control.wait": wait_for_worker_control,
     "scheduler.input.complete": complete_input_control,
     "scheduler.event": record_event,
+    "scheduler.provider_event": record_provider_event,
     "scheduler.checkpoint": checkpoint,
     "scheduler.capacity.reassign": reassign_capacity,
     "scheduler.quota_states": quota_states,

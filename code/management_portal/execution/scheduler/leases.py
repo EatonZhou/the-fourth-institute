@@ -1,6 +1,7 @@
 """Leases: what the Worker holding an execution reports until it finishes or gives it back."""
 from __future__ import annotations
 
+import hashlib
 import time
 from typing import Any
 
@@ -11,7 +12,7 @@ from .capacity import ActiveRequests, SchedulerCapacity
 from .changes import SchedulerChanges
 from .recovery import LeaseRecovery
 from ..recovery_checkpoint import checkpoint_resumable
-from .rows import ACTIVE_STATUSES, assert_owner, compact_json, handover_checkpoint, json_object, turn_kept_running
+from .rows import ACTIVE_STATUSES, assert_owner, compact_json, handover_checkpoint, json_object, metadata_object, turn_kept_running
 from .usage import TokenUsage, merge_normalized_usage, remaining_normalized_usage
 from .views import SchedulerViews
 
@@ -197,6 +198,7 @@ class Leases:
         claim_token: str,
         event_type: str,
         details: dict[str, Any] | None = None,
+        provider_event_number: int = 0,
     ) -> dict[str, Any]:
         if not str(event_type or "").strip():
             raise ValueError("execution event type is required")
@@ -216,18 +218,38 @@ class Leases:
                 raise RuntimeError(
                     f"cannot append event in state {row['status']}"
                 )
-            event = self.changes.event(
-                connection,
-                execution_id,
-                event_type,
-                details,
-            )
+            scope = {"actor": str(row["actor"]), "status": str(row["status"])}
+            receipt_key = f"provider_event:{execution_id}"
+            if provider_event_number:
+                # The Worker waits for delivery before advancing the counter. One
+                # watermark survives a service replacement, regardless of turn length.
+                saved = connection.execute(
+                    "SELECT value FROM execution_store_meta WHERE key=%s", (receipt_key,),
+                ).fetchone()
+                receipt = metadata_object(saved["value"]) if saved else {}
+                digest = hashlib.sha256(compact_json(details or {}).encode()).hexdigest()
+                if receipt.get("claim_token") == claim_token:
+                    if provider_event_number < receipt["number"]:
+                        return {}
+                    if provider_event_number == receipt["number"]:
+                        if receipt["digest"] != digest:
+                            raise ValueError("provider event number reused for different details")
+                        event = {"execution_id": execution_id, "type": event_type,
+                                 "sequence": receipt["sequence"], "created_at": receipt["created_at"],
+                                 "details": dict(details or {})}
+                        connection.pending_events.append(event)
+                        return {**event, **scope}
+            event = self.changes.event(connection, execution_id, event_type, details)
+            if provider_event_number:
+                connection.execute(
+                    "INSERT INTO execution_store_meta(key,value) VALUES (%s,%s) "
+                    "ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value",
+                    (receipt_key, compact_json({"claim_token": claim_token, "number": provider_event_number,
+                                                "digest": digest, "sequence": event["sequence"],
+                                                "created_at": event["created_at"]})),
+                )
             connection.commit()
-            return {
-                **event,
-                "actor": str(row["actor"]),
-                "status": str(row["status"]),
-            }
+            return {**event, **scope}
 
     def checkpoint(
         self,

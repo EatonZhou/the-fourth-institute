@@ -388,13 +388,16 @@ class ConversationProjection:
             if resident_id in existing
         }
 
-    def _snapshot_cursor(self, resident_id: str) -> int:
+    def cursors(self, resident_ids: Iterable[object]) -> dict[str, int]:
+        selected = [required_resident_id(value) for value in resident_ids]
+        if not selected:
+            return {}
         with self.state_store.database.read() as connection:
-            row = connection.execute(
-                'SELECT cursor FROM conversation_states WHERE resident_id = %s',
-                (resident_id,),
-            ).fetchone()
-        return int(row["cursor"] or 0) if row is not None else 0
+            rows = connection.execute(
+                "SELECT resident_id, cursor FROM conversation_states WHERE resident_id = ANY(%s)",
+                (selected,),
+            ).fetchall()
+        return {row["resident_id"]: int(row["cursor"] or 0) for row in rows}
 
     def _snapshot_projection(
         self,
@@ -456,7 +459,7 @@ class ConversationProjection:
         # attempt, the projection may include commits absent from that page;
         # claiming its later cursor would make those messages unrecoverable.
         for attempt in range(2):
-            before_cursor = self._snapshot_cursor(stream_id)
+            before_cursor = self.cursors([stream_id]).get(stream_id, 0)
             page = self.agent_data.read_chat_message_page(
                 stream_id,
                 limit=limit,

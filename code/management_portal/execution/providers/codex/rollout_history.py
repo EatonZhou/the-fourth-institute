@@ -297,7 +297,7 @@ def read_codex_turn_error(path: Path | str, turn_id: str) -> dict[str, Any] | No
                 if isinstance(error, dict) and error:
                     terminal_error = {
                         key: error[key] for key in
-                        ("message", "codexErrorInfo")
+                        ("message", "codexErrorInfo", "code", "error_code")
                         if key in error
                     }
                     if "codexErrorInfo" not in terminal_error and "codex_error_info" in error:

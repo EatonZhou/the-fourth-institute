@@ -343,10 +343,11 @@ class Scheduler:
         claim_token: str,
         event_type: str,
         details: dict[str, Any] | None = None,
+        provider_event_number: int = 0,
     ) -> dict[str, Any]:
         return self.leases.append_event(
             execution_id, worker_id=worker_id, claim_token=claim_token, event_type=event_type,
-            details=details,
+            details=details, provider_event_number=provider_event_number,
         )
 
     def checkpoint(
@@ -671,15 +672,17 @@ class SchedulerClient:
         claim_token: str,
         event_type: str,
         details: dict[str, Any] | None = None,
+        provider_event_number: int = 0,
     ) -> None:
         self.service.request(
-            "scheduler.event",
+            "scheduler.provider_event" if provider_event_number else "scheduler.event",
             {
                 "execution_id": execution_id,
                 "worker_id": self.worker_id,
                 "claim_token": claim_token,
                 "event_type": event_type,
                 "details": details or {},
+                **({"provider_event_number": provider_event_number} if provider_event_number else {}),
             },
         )
 

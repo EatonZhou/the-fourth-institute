@@ -470,6 +470,16 @@ async def tools_api(request: Request, caller: str, entry: str):
     return JSONResponse(result, status_code=status)
 
 
+def _instruction_response(result, status: int) -> JSONResponse:
+    if status == 404:
+        # All instructions share the same HTTP path. Identify the operation
+        # without recording request arguments or private error details.
+        logging.getLogger("uvicorn.error").info(
+            "HATG HTTP 404 instruction=%s instruction_id=%s", result.instruction, result.instruction_id,
+        )
+    return JSONResponse(result.to_payload(), status_code=status)
+
+
 @_authenticated_api("需要登录，或使用有效的 User / Resident 凭证", same_origin=True, details={"guide": "/guide/agent.md"})
 async def instruction_execute(request: Request, caller: str, entry: str):
     """The one instruction address (decision_898b8911a2ff “调用入口”)."""
@@ -496,8 +506,8 @@ async def instruction_execute(request: Request, caller: str, entry: str):
         )
     except InstructionError as exc:
         name = str(payload.get("instruction") or "") if isinstance(payload, dict) else ""
-        return JSONResponse(failed_result(new_instruction_id("entry"), name, exc).to_payload(),
-                            status_code=ERROR_STATUS.get(exc.code, 400))
+        return _instruction_response(failed_result(new_instruction_id("entry"), name, exc),
+                                     ERROR_STATUS.get(exc.code, 400))
     except Exception as exc:  # noqa: BLE001 - malformed JSON or call
         name = str(payload.get("instruction") or "") if isinstance(payload, dict) else ""
         error = InstructionError("instruction.invalid_arguments", str(exc) or "调用格式无效")
@@ -528,9 +538,8 @@ async def instruction_execute(request: Request, caller: str, entry: str):
                 failed_result(new_instruction_id("entry"), call.instruction, error).to_payload(),
                 status_code=503,
             )
-        body = result.to_payload()
         status = 200 if result.status == "committed" else ERROR_STATUS.get(str((result.error or {}).get("code")), 500)
-        return JSONResponse(body, status_code=status)
+        return _instruction_response(result, status)
 
     async def events() -> AsyncIterator[bytes]:
         from ..hatg.socket_rpc import StreamCancellation

@@ -287,6 +287,18 @@ class CodexEventRouter:
     def _observe_compaction(
         waiter: CompactWaiter, method: str, params: dict[str, Any], error: BaseException | None,
     ) -> None:
+        turn_id = notification_turn_id(params)
+        if waiter.turn_id and turn_id and waiter.turn_id != turn_id:
+            return
+        if method == "turn/started":
+            waiter.turn_id = turn_id
+        if method == "turn/completed":
+            turn = params.get("turn") or {}
+            if turn.get("status") == "failed" and (
+                (waiter.turn_id and turn_id == waiter.turn_id)
+                or any(is_context_compaction_item(item) for item in turn.get("items") or [])
+            ):
+                error = terminal_turn_error(waiter.thread_id, turn)
         if error is not None:
             fail_waiter(waiter, error)
         waiter.last_progress_at = time.monotonic()

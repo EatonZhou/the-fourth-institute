@@ -66,3 +66,28 @@ def test_compaction_windows_keep_order_and_open_tool_exchanges():
     exchange = [{"type": "function_call", "call_id": "call"}, user,
                 {"type": "function_call_output", "call_id": "call"}]
     assert list(_compaction_windows([*exchange, user], target_bytes=1)) == [exchange, [user]]
+
+
+def test_staged_windows_accept_complete_history_without_large_tool_outputs(tmp_path):
+    from management_portal.execution.providers.codex.overflow_compaction import _compaction_windows
+
+    source = tmp_path / "rollout"
+    messages = [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": str(i) * 2000}]}
+                for i in range(4)]
+    source.write_text("".join(json.dumps({"type": "response_item", "payload": item}) + "\n" for item in messages))
+    assert list(_compaction_windows(projected_items(source), target_bytes=3000)) == [messages[:2], messages[2:]]
+
+
+def test_compaction_waiter_receives_its_failed_terminal_turn():
+    from management_portal.execution.providers.codex_app_server_events import CodexEventRouter
+    from management_portal.execution.providers.codex_app_server_protocol import CompactWaiter, CodexRemoteCompactOverflow
+
+    waiter = CompactWaiter("thread")
+    observe = CodexEventRouter._observe_compaction
+    observe(waiter, "turn/started", {"turn": {"id": "compact"}}, None)
+    for turn_id in ("earlier", "compact"):
+        turn = {"id": turn_id, "status": "failed", "error": {"codexErrorInfo": "contextWindowExceeded"}}
+        observe(waiter, "turn/completed", {"turn": turn}, None)
+        assert waiter.event.is_set() == (turn_id == "compact")
+    assert isinstance(waiter.error, CodexRemoteCompactOverflow)
+    assert waiter.error.turn_id == "compact"

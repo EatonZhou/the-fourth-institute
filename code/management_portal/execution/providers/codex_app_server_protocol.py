@@ -226,7 +226,7 @@ def terminal_turn_error(
 ) -> CodexAppServerError:
     status = str(turn.get("status") or "").strip()
     raw_error = turn.get("error")
-    from .failures import failure_message, is_usage_limit_failure
+    from .failures import failure_code, failure_message, is_usage_limit_failure
 
     reason = failure_message(raw_error)
     turn_id = str(turn.get("id") or "")
@@ -245,6 +245,7 @@ def terminal_turn_error(
     if error_info == "usageLimitExceeded" or is_usage_limit_failure(reason):
         return CodexTurnUsageLimitExceeded(thread_id, turn_id, reason)
     if (error_info in {"contextWindowExceeded", "context_window_exceeded"}
+            or failure_code(raw_error) in {"context_length_exceeded", "context_window_exceeded"}
             or "codex ran out of room in the model's context window" in normalized_reason):
         return CodexRemoteCompactOverflow(thread_id, turn_id, reason)
     if status == "interrupted":
@@ -335,6 +336,7 @@ class GoalWaiter:
 @dataclass
 class CompactWaiter:
     thread_id: str
+    turn_id: str = ""
     event: threading.Event = field(default_factory=threading.Event)
     token_usage: dict[str, Any] = field(default_factory=dict)
     token_usage_events: set[tuple[Any, ...]] = field(default_factory=set)
