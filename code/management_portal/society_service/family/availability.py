@@ -1,0 +1,31 @@
+"""Read Family intake and lifecycle facts for relay admission and role display."""
+from __future__ import annotations
+
+from ..resident import backend, record_domain, work_recovery
+from ..resident.default_backend import awaits_account_choice, has_session_binding
+
+
+def availability_reason(record, *, operating_role, execution_gate=None):
+    """Return the stable relay reason, its display text and the recorded intake."""
+    if not record or record.get("deleted_at"):
+        return "member_unavailable", "成员不存在", ""
+    intake = record_domain.resident_intake_state(record)
+    if intake != "open":
+        return "intake_closed", "接单已关闭", intake
+    if operating_role:
+        if awaits_account_choice(record) and not (execution_gate or {}).get("account_id"):
+            if not has_session_binding(backend.session_record(record)):
+                return "account_unconfigured", "尚未配置执行账号，原任务已保留", intake
+        failed = work_recovery.latest_failed_input(record)
+        if failed:
+            recovery = work_recovery.recovery_entry(record, failed["message_id"])
+            if not recovery.get("disabled") and (recovery.get("owner_notified") or recovery.get("attempts", 0) >= work_recovery.MAX_RECOVERY_ATTEMPTS):
+                detail = "已通知 Family 创建人" if recovery.get("owner_notified") else "等待恢复"
+                return "recovery_failed", "自动恢复未成功，" + detail, intake
+    return "", "", intake
+
+
+def role_availability(record, *, execution_gate=None):
+    reason, text, intake = availability_reason(record, operating_role=True, execution_gate=execution_gate)
+    status = "paused" if reason == "intake_closed" else "unavailable" if reason else "available"
+    return {"status": status, "reason": text, "intake": intake}
