@@ -359,11 +359,11 @@ def test_start_failure_is_retryable_and_does_not_queue(control, check, monkeypat
 def test_real_import_package_is_repeatable_after_install_failure(control, monkeypatch, first_unit_failure):
     from management_portal.execution import claude_app_server_package
 
+    build_package = claude_app_server_package.build_package
+
     def build(source, destination, version):
+        build_package(source, destination, version)
         module = destination / "management_portal/execution/providers"
-        module.mkdir(parents=True)
-        (module / "__init__.py").write_text("")
-        (destination / "VERSION").write_text(version)
         (module / "claude_runtime.py").write_text(
             "from pathlib import Path\ndef native_cli_path(): return Path(__file__).resolve().parents[3] / 'fake-cli'")
         cli = destination / "fake-cli"
