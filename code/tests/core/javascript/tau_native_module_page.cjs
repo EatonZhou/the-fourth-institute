@@ -6,7 +6,7 @@ async function openNativeModulePage(page, html) {
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin === origin) {
-      if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+      if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
       if (url.pathname.startsWith('/static/')) return route.fulfill({ path: staticPath(url.pathname) });
     }
     return route.abort();

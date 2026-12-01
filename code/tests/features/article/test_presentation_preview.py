@@ -382,7 +382,7 @@ def test_chromium_renders_converted_pdf_pages_zoom_and_original_download(mode):
 
     :module: workbench.preview
     """
-    pdf = Path(__file__).with_name('fixtures') / 'paper-synthetic-counts.pdf'
+    pdf = Path(__file__).resolve().parents[2] / 'fixtures/paper-synthetic-counts.pdf'
     result = subprocess.run(
         ['node', str(Path(__file__).resolve().parents[2] / "core/javascript/presentation_preview.browser.cjs"),
          str(pdf), '2', 'Synthetic Counts Study', 'TAU SYNTHETIC SAMPLE - continued', *mode],
