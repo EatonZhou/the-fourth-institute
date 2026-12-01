@@ -1,6 +1,5 @@
 // Graph semantics and interaction belong to the exploration surface, not its hosts.
 import {t} from './frontier_model.js';
-let d3Ready;
 // Keep words together; CJK characters remain natural break opportunities.
 export function wrapNodeTitle(label, measureWidth, width=210) {
   const tokens=String(label ?? '').match(/\s+|[\u2e80-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]|[^\s\u2e80-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]+/gu)||[];
@@ -21,14 +20,6 @@ export function wrapNodeTitle(label, measureWidth, width=210) {
     result[1]=last.join('').trim()+'…';
   }
   return result;
-}
-export function ensureD3() {
-  if (window.d3?.zoom) return Promise.resolve(window.d3);
-  return d3Ready ||= new Promise((resolve,reject)=>{
-    const script=document.createElement('script');script.src='/static/vendor/d3/d3.v7.9.0.min.js';
-    script.onload=()=>resolve(window.d3);script.onerror=()=>{d3Ready=null;script.remove();reject(new Error(t('画布引擎加载失败，请刷新。')));};
-    document.head.append(script);
-  });
 }
 export const itemKey = r => r._lineage+':'+r.id;
 export function graphData(rows,{title,project,map,teams=[]}={}) {
@@ -81,8 +72,7 @@ export function graphData(rows,{title,project,map,teams=[]}={}) {
   return {nodes,edges};
 }
 
-export function createGraph(host,{onSelect,onNew,onDirection,onTeam,onLayout}={}) {
-  const d3=window.d3;
+export function createGraph(host,{d3,onSelect,onNew,onDirection,onTeam,onLayout}={}) {
   const measure=document.createElement('canvas').getContext('2d');measure.font='600 14px system-ui';
   function wrap(label) {
     return wrapNodeTitle(label,text=>measure.measureText(text).width);

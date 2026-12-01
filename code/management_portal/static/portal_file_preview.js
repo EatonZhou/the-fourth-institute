@@ -32,6 +32,23 @@
     });
     const readable = () => presented && authorized && !destroyed && identityKey() === ownerIdentity;
     const editable = () => readable() && !!verified && source.canEdit(verified);
+    let pendingScrollTop;
+    function canPositionReader() {
+      return readable() && rendered?.ready && body.clientHeight > 0;
+    }
+    function readingScrollTop() {
+      return pendingScrollTop ?? (canPositionReader() ? body.scrollTop : undefined);
+    }
+    function applyScrollTop() {
+      if (pendingScrollTop === undefined || !canPositionReader()) return;
+      body.scrollTop = pendingScrollTop;
+      pendingScrollTop = undefined;
+    }
+    function restoreScrollTop(value) {
+      if (!Number.isFinite(value) || value < 0) return;
+      pendingScrollTop = value;
+      applyScrollTop();
+    }
     let wordWrap = true;
     const setEditing = value => value ? session.beginEdit() : session.cancelEdit();
     const saveFile = () => session.save({save:({payload,draft}) => source.save(payload,draft)});
@@ -66,18 +83,24 @@
       progress.title = checking ? "正在核对当前访问权限" : state.dirty ? "有未保存草稿，切换展示会保留" : progress.textContent;
       progress.hidden = !progress.textContent;
       status.hidden = !status.textContent;
+      applyScrollTop();
       onChange?.({ ...state, accessStatus: checking ? "checking" : accessError ? "error" : allowed ? "ready" : "hidden" });
     }
     function disposeView() {
       window.PortalPreview.dispose(renderRoot); renderRoot.replaceChildren(); rendered = null; editor.value = "";
     }
     function render(payload) {
-      if (!payload || !readable() || rendered === payload) return;
-      rendered = payload; link.href = source.rawUrl(payload) || "#";
+      if (!payload || !readable() || rendered?.payload === payload) return;
+      const view = {payload, ready:false};
+      rendered = view; link.href = source.rawUrl(payload) || "#";
       const handle = window.PortalPreview.render({ root: renderRoot, document: payload,
         onPreviewRequest: request => { if (readable()) onOpen({ view: "preview", target: { address: request.resourceAddress || request.path || request.href } }); },
       });
-      handle.promise.catch(error => { if (readable() && rendered === payload) session.setReadError(error); });
+      handle.promise.then(() => {
+        if (rendered !== view) return;
+        view.ready = true;
+        applyScrollTop();
+      }, error => { if (readable() && rendered === view) session.setReadError(error); });
     }
     session = window.PortalDocumentSession.create({ canEdit: editable, onStateChange: update, onPresent: render });
     editor.addEventListener("input", () => { if (editable()) session.updateDraft(editor.value); });
@@ -89,6 +112,7 @@
     };
     root.addEventListener("mouseup", selection); root.addEventListener("keyup", selection);
     function invalidate(clear = false) {
+      pendingScrollTop = readingScrollTop();
       epoch++; controller?.abort(); authorized = false; checking = false;
       body.querySelectorAll("video,audio").forEach(media => media.pause());
       onSelection?.(null);
@@ -181,7 +205,7 @@
     const events = ["portal:identity-changed", "portal:permissions-changed", "portal:history-restored", "portal:history-restored-error"];
     for (const event of events) window.addEventListener(event, accessChanged);
     window.addEventListener("focus", focus); document.addEventListener("visibilitychange", visibility);
-    return { show, handlesReadErrors: true, snapshot: session.snapshot,
+    return { show, handlesReadErrors: true, snapshot: session.snapshot, readingScrollTop, restoreScrollTop,
       toolbar() {
         const state = session.snapshot(), allowed = readable(), canEdit = editable();
         return {document:allowed ? state.payload : null,

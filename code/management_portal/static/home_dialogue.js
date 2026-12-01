@@ -36,7 +36,9 @@
     function chooseResource() { preview.surface.element("toolbarState").click(); }
     function expandPreview() { root.classList.toggle("homeDialogueExpanded"); resize(); persist(); }
     function descriptor(entry) {
-      return {intent:entry.intent, originKey:entry.originKey, messageOrigin:entry.messageOrigin};
+      const scrollTop = entry.adapter?.readingScrollTop?.();
+      return {intent:entry.intent, originKey:entry.originKey, messageOrigin:entry.messageOrigin,
+        ...(Number.isFinite(scrollTop) ? {scrollTop} : {})};
     }
     function disposeEntry(entry) {
       if (entry.disposed) return;
@@ -217,7 +219,14 @@
       const previous = history.at(-1);
       if (!previous) {if (manual) state.manual(); return;}
       const entry = await navigate(previous.intent, manual, true, {...previous, readOnly:true, back:true});
-      if (entry && state.active === entry && history.at(-1) === previous) history.pop();
+      if (entry && state.active === entry && history.at(-1) === previous) {
+        history.pop();
+        if (Number.isFinite(previous.scrollTop)) {
+          // A tab restored from Page State creates its presenter on first selection.
+          const adapter = entry.adapter || await entry.adapterPromise?.catch(() => null);
+          if (state.active === entry && !entry.disposed) adapter?.restoreScrollTop?.(previous.scrollTop);
+        }
+      }
       refresh();
     }
     async function updateLabel(entry) {
@@ -330,7 +339,7 @@
         return documentTabs.get(key).entry;
       }
       // Each live tab retains its own domain view and draft; navigation history
-      // stores locators only. The shared controller decides replacement/pinning.
+      // stores locators and reading positions. The shared controller decides replacement/pinning.
       const sourceReport = intent.view === "report" && intent.target.kind !== "report";
       const entry = { id: window.PortalUIPrimitives.randomUUID(), intent, queued: !allowed, deferred: provenance.deferred === true,
         originKey: window.PortalHomeDialogueState.normalizeOriginKey(provenance.originKey)

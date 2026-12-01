@@ -1,6 +1,7 @@
 import {KEY,LABELS,progressOf,isHistory,validateItem,readItems,saveDocument,deliver,loadLineageSummary,t} from './frontier_model.js';
 import template from './frontier_template.js';
-import {ensureD3,createGraph,graphData,itemKey} from './frontier_graph.js';
+import {d3,loadGraphVendor} from './portal_graph_vendor.mjs';
+import {createGraph,graphData,itemKey} from './frontier_graph.js';
 export function mountFrontier(host, config = {}) {
 const shadow = host.shadowRoot || host.attachShadow({mode:'open'});
 shadow.innerHTML = '<link rel="stylesheet" href="/static/frontier.css">';
@@ -217,11 +218,11 @@ async function init() {
     const me=await window.PortalAPI.get('/api/me');actor=me.username;
     prefs=window.PortalPageState.create('exploration-frontier',{user:()=>actor});later=prefs.read({later:[]}).later;
     lineage=config.lineage||'';project=lineage?'':config.project||'';
-    await ensureD3();
+    await loadGraphVendor(window.PortalUIPrimitives.staticAssetUrl);
     if(controller.signal.aborted)return;
     const layoutPrefs=window.PortalPageState.create('frontier-layout-'+(lineage||project),{user:()=>actor});
     positions=layoutPrefs.read({positions:{}}).positions;
-    graph=createGraph($('#graph'),{
+    graph=createGraph($('#graph'),{d3,
       onSelect:r=>openDetail(rowKey(r)),onNew:()=>edit(),
       onDirection:d=>{config.onSelection?.({address:d.direction_id,label:d.title,kind:'direction',project_id:project});contextDetail(d.title,d.question || t('通过负责团队展开 Map 节点。团队关联不表示每个 Map 节点都直接属于该方向。'),config.onDirection?{label:'管理研究方向',run:()=>config.onDirection(d.direction_id)}:null);},
       onTeam:n=>{
