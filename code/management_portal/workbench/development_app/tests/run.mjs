@@ -30,6 +30,8 @@ try {
   for (const [variable, name] of Object.entries({
     HARNESS_DISCOVERY_FIXTURE: 'provider',
     PROVIDER_SESSION_FACTS: 'provider',
+    PROVIDER_FACTS: 'provider',
+    EXPLORATION_LOCAL_EXTERNAL_CAPTURE: 'provider',
     NATIVE_OPERATIONS_FACTS: 'provider',
     PROJECTION_MODEL_FIXTURE: 'projection',
     LINEAGE_MODEL_FIXTURE: 'lineage-model',

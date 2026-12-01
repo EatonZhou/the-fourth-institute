@@ -895,15 +895,21 @@ def test_incremental_retry_merges_each_path_resource_error() -> None:
 
 def test_existing_projection_does_not_scan_during_service_startup_contracts(subtests, isolated_portal_case):
     """已有投影启动时跳过扫描且恢复停机期间变更"""
+    def publish_existing(store, adapter, record):
+        store.publish_snapshot('paper', [record], {
+            'fingerprint': 'existing',
+            'projection_code_fingerprint': resource_index_adapters._adapter_projection_code_fingerprint(adapter),
+        })
+
     with subtests.test(contract='test_existing_projection_does_not_scan_during_service_startup'), isolated_portal_case() as case_path:
         record = _record('paper_0123456789ab', 'paper', adapter='paper')
         adapter = FakeAdapter('paper', [record], fingerprint='existing')
         store = backend.IndexStore()
-        store.publish_snapshot('paper', [record], {'fingerprint': 'existing'})
+        publish_existing(store, adapter, record)
         with configured_runtime(watch_filesystem=False):
             layer = resource_index_refresh.AdapterLayer(store, [adapter], reconcile_seconds=60)
         try:
-            time.sleep(0.1)
+            assert layer.wait(timeout=5)
             assert adapter.scan_count == 0
         finally:
             layer.stop()
@@ -911,7 +917,7 @@ def test_existing_projection_does_not_scan_during_service_startup_contracts(subt
         record = _record('paper_0123456789ab', 'paper', adapter='paper')
         adapter = FakeAdapter('paper', [record], fingerprint='changed')
         store = backend.IndexStore()
-        store.publish_snapshot('paper', [record], {'fingerprint': 'existing'})
+        publish_existing(store, adapter, record)
         with configured_runtime(watch_filesystem=False):
             layer = resource_index_refresh.AdapterLayer(store, [adapter], reconcile_seconds=60)
         try:

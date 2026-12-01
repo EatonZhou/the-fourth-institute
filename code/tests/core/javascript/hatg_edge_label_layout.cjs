@@ -23,7 +23,7 @@ const root=path.resolve(__dirname,'../../../management_portal/static');
     await loadHatgModules(page, ['lineage_graph']);
   await page.evaluate(()=>{
    window.graph=PortalHatgGraph.createGraph({root:'#canvas',world:'#world',edgeLayer:'#edges',effectLayer:'#effects',labelLayer:'#labels',nodeLayer:'#nodes',scaleExtent:[.05,3.2],nodeContent:node=>'<strong>'+PortalUIPrimitives.escapeHtml(node.title)+'</strong>',onEdgeClick:edge=>{window.clickedEdgeId=edge.id;}});
-   graph.render({nodes:[{id:'a',x:20,y:20},{id:'b',x:80,y:80},{id:'c',x:20,y:80},{id:'d',x:80,y:20}].map(n=>({...n,kind:'agent',title:n.id})),edges:[{id:'one',source:'a',target:'b',type:'route',label:'Route'},{id:'two',source:'c',target:'d',type:'route',label:'Route'}]});
+   graph.render({nodes:[{id:'a',x:20,y:20},{id:'b',x:80,y:80},{id:'c',x:20,y:80},{id:'d',x:80,y:20}].map(n=>({...n,kind:'agent',title:n.id})),edges:[{id:'one',source:'a',target:'b',type:'route',label:'Dispatch event'},{id:'two',source:'c',target:'d',type:'route',label:'Dispatch event'}]});
   });
   const verifyPathAttachment=async stage=>{
    const canvas=await page.locator('#canvas').boundingBox();assert.ok(canvas&&canvas.width>100&&canvas.height>100,stage+': canvas must have real area');
@@ -52,7 +52,7 @@ const root=path.resolve(__dirname,'../../../management_portal/static');
       anchorDistance=Math.min(anchorDistance,Math.hypot(start.x-point.x,start.y-point.y));
      }
     }
-    return {id:label.dataset.edgeId,distance:nearest,linked:anchorDistance<3&&labelDistance<3};
+    return {id:label.dataset.edgeId,distance:nearest,anchorDistance,labelDistance,stroke:leader&&getComputedStyle(leader).stroke,linked:anchorDistance<3&&labelDistance<3};
    }));
    if(!distances.every(row=>row.distance<3||row.linked)&&process.env.TAU_EDGE_LABEL_SCREENSHOT)
     await page.screenshot({path:process.env.TAU_EDGE_LABEL_SCREENSHOT});
@@ -82,7 +82,7 @@ const root=path.resolve(__dirname,'../../../management_portal/static');
   await page.evaluate(()=>graph.render({
    nodes:[{id:'source',x:15,y:45},{id:'blocker',x:50,y:45},{id:'target',x:85,y:45}]
     .map(n=>({...n,kind:'event_source',title:n.id})),
-   edges:[{id:'detour-route',source:'source',target:'target',type:'route',label:'Route'}],
+   edges:[{id:'detour-route',source:'source',target:'target',type:'route',label:'Dispatch event'}],
   }));
   await page.evaluate(()=>graph.fit({duration:0}));
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -99,7 +99,7 @@ const root=path.resolve(__dirname,'../../../management_portal/static');
    const cardWidth=document.querySelector('.hatgNode').offsetWidth;
    graph.render({nodes:[{id:'near-a',x:40,y:50},{id:'near-b',x:40+(cardWidth+10)/width*100,y:50}]
      .map(n=>({...n,kind:'agent',title:n.id})),
-     edges:[{id:'near-route',source:'near-a',target:'near-b',type:'route',label:'Route'}]});
+     edges:[{id:'near-route',source:'near-a',target:'near-b',type:'route',label:'Dispatch event'}]});
   });
   const verifyCards=async stage=>{
    await page.waitForFunction(()=>{
@@ -129,7 +129,7 @@ const root=path.resolve(__dirname,'../../../management_portal/static');
   if(process.env.TAU_EDGE_LABEL_SCREENSHOT)await page.screenshot({path:process.env.TAU_EDGE_LABEL_SCREENSHOT});
   await page.evaluate(()=>graph.fit({duration:0}));await verifyCards('close endpoints fit');
   await page.evaluate(()=>graph.render({nodes:[{id:'near-a',kind:'agent',title:'a',x:15,y:20},
-    {id:'near-b',kind:'agent',title:'b',x:85,y:80}],edges:[{id:'near-route',source:'near-a',target:'near-b',type:'route',label:'Route'}]}));
+    {id:'near-b',kind:'agent',title:'b',x:85,y:80}],edges:[{id:'near-route',source:'near-a',target:'near-b',type:'route',label:'Dispatch event'}]}));
   await page.evaluate(()=>graph.refresh());
   await verifyPathAttachment('separated endpoints');
   assert.equal(await page.locator('line.hatgEdgeLabelLeader').count(),0,'obsolete leaders disappear when the curve can hold its label');
@@ -215,7 +215,7 @@ const root=path.resolve(__dirname,'../../../management_portal/static');
     {id:'return-target',kind:'agent',title:'Resident title must remain readable',...target,ports:[{port_id:'invoke',type:'invoke',direction:'in'}]},
     {id:'return-blocker',kind:'filter',title:'Filter',x:50,y:45},
    ],edges:[{id:'return-route',source:'return-source',target:'return-target',type:'route',wire_type:'route',
-    _program_wire:true,source_port:'output',target_port:'invoke',label:'Route'}]}),{source,target});
+    _program_wire:true,source_port:'output',target_port:'invoke',label:'Dispatch event'}]}),{source,target});
    await page.evaluate(()=>graph.fit({duration:0}));await verifyReturnRoute(name+' fit');
    await page.evaluate(()=>graph.refresh());await verifyReturnRoute(name+' refresh');
    await page.locator('#canvas').evaluate(n=>Object.assign(n.style,{width:'700px',height:'620px'}));

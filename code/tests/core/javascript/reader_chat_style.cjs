@@ -9,7 +9,9 @@ for(const phase of ['current']){
  await page.goto(url);await page.waitForFunction(()=>ready);await installReaderChat(page);
  let homeFocus;
  if(!toggleOnly&&!timelineOnly&&!splitOnly){const homeInput=page.locator('#ordinaryChat [role=textbox]');await homeInput.focus();homeFocus=await homeInput.evaluate(focusedStyle);assert(homeFocus.focused);}
- await page.evaluate(()=>openDocument());await page.waitForFunction(()=>signals.length===1);
+ await page.evaluate(()=>openDocument());
+ // Cold PDF viewer startup includes its worker and the first document render.
+ await page.waitForFunction(()=>signals.length===1,undefined,{timeout:30000});
  await page.getByRole('button',{name:'打开 AI',exact:true}).click();
  await page.locator('.paperReaderChatHost [role=textbox]').waitFor();
  assert(await page.evaluate(()=>document.querySelector('.paperReaderChatHost').contains(sharedChatRoot)));

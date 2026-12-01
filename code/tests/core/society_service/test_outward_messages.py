@@ -655,14 +655,15 @@ def test_an_upload_crosses_real_nested_family_relays(nested_upload_route, monkey
         monkeypatch.setattr(repo, "input_state", lambda rid, mid: {"state": "cancelled"}
                             if (rid, mid) == (outer, sent["message_id"]) else state(rid, mid))
     elif mutation == "unlinked":
-        links = family_facade.relay_links
+        from management_portal.society_service.family import relay_ledger
+        links = relay_ledger.relay_links
         def without_original(record, message_ids=None):
             result = links(record, message_ids)
             if record["resident_id"] == outer:
                 result.pop(sent["message_id"], None)
             return result
 
-        monkeypatch.setattr(family_facade, "relay_links", without_original)
+        monkeypatch.setattr(relay_ledger, "relay_links", without_original)
     args = {"resident_id": inner, "message_id": first["message_id"], "member_id": worker}
     receipt = run("RelayMessage", args, actor="sample_admin")
     if mutation not in {"none", "file"}:
@@ -744,8 +745,9 @@ def test_another_familys_router_relays_the_members_uploads_its_facade_received(d
     set_role(other, family_id="fbi_family0002", actor="sample_admin")
     monkeypatch.setattr(outward_messages, "speaking_identity",
                         lambda sender, recipient: facade if sender == member else sender)
+    from management_portal.society_service.family import relay_protocol
     fronted = {(facade, member)}
-    monkeypatch.setattr(family_facade, "speaks_for", lambda facade_id, member_id: (facade_id, member_id) in fronted)
+    monkeypatch.setattr(relay_protocol, "speaks_for", lambda facade_id, member_id: (facade_id, member_id) in fronted)
     permissions.place(Fact("resident", other))
     permissions.grant(member, other, "@contributor")
     image = _upload("shot.png", "image/png", PNG, owner=member)

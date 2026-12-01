@@ -39,6 +39,7 @@ def family(delivery_resident, monkeypatch):
     # info sent to the steward would then be forwarded to it again.
     monkeypatch.setattr(roster, "relay_target_ids",
                         lambda record: sorted({*members, steward}) if record.get("resident_id") == facade else [])
+    monkeypatch.setattr(family_facade, "relay_target_ids", roster.relay_target_ids)
     marks = {}
     monkeypatch.setattr(family_facade, "validate_relay", lambda business_ref, actor: marks.get(business_ref))
     told = []

@@ -62,7 +62,7 @@ def test_list_reuses_registration_and_batch_login_facts(facts_case):
     states = {r['account_id']: r['login_state'] for r in result['accounts']}
     assert states == {'known': 'logged_in', 'legacy': 'logged_in', 'unregistered': 'logged_in', 'registered_only': 'login_expired'}
     assert case.counts == {'registration': 1, 'batch': 1, 'single': 1, 'probe': 1}
-    assert set(result) == {'accounts', 'default_routes'}
+    assert set(result) == {'accounts', 'default_routes', 'quota_model_defaults'}
     case.states['known'] = 'login_expired'
     second = isa.list_provider_accounts(case.invoke)
     assert next(r for r in second['accounts'] if r['account_id'] == 'known')['login_state'] == 'login_expired'
@@ -113,7 +113,7 @@ def test_client_fallback_reuses_internal_facts_without_public_leak(facts_case, m
     monkeypatch.setattr(isa, '_SERVER', None)
     monkeypatch.setattr(isa, '_client', lambda: service)
     result = isa.list_provider_accounts(facts_case.invoke)
-    assert set(result) == {'accounts', 'default_routes'}
+    assert set(result) == {'accounts', 'default_routes', 'quota_model_defaults'}
     assert facts_case.counts == {'registration': 1, 'batch': 1, 'single': 1, 'probe': 1}
     ordinary = service.accounts()
     assert 'account_facts' not in ordinary
@@ -128,7 +128,7 @@ def test_facts_keep_caller_authorization_and_refresh(facts_case, monkeypatch, re
     from management_portal.execution.service import ExecutionService
     case = facts_case
     calls = []
-    case.monitor.request_refresh = lambda: calls.append('refresh')
+    case.monitor.request_refresh = lambda *, manual_quota=False: calls.append(manual_quota)
     if remote:
         service = ExecutionService(client=NS(request=lambda method, params:
             service_rpc.list_accounts(NS(quota_monitor=case.monitor), params)))
@@ -139,11 +139,11 @@ def test_facts_keep_caller_authorization_and_refresh(facts_case, monkeypatch, re
     monkeypatch.setattr(account_hosting, 'codex_socket_path', lambda *a: '/synthetic/socket')
     for actor in ('manager', 'viewer'):
         result = isa.list_provider_accounts(NS(caller=actor, argument=lambda key: key == 'refresh'))
-        assert set(result) == {'accounts', 'default_routes'}
+        assert set(result) == {'accounts', 'default_routes', 'quota_model_defaults'}
         for item in result['accounts']:
             if 'registration' in item:
                 assert ('home_path' in item['registration']) == (actor == 'manager')
                 assert ('socket_path' in item['registration']) == (actor == 'manager')
             assert 'account_facts' not in item
-    assert calls == ['refresh', 'refresh']
+    assert calls == [False, False]
     assert case.counts == {'registration': 2, 'batch': 2, 'single': 1, 'probe': 1}

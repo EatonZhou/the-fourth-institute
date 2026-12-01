@@ -8,9 +8,12 @@ const fixturePath = process.env.PROVIDER_FACTS;
 const fixture = fixturePath ? JSON.parse(readFileSync(fixturePath, 'utf8')) : null;
 const textOf = descriptor => { const text = fixture.facts[descriptor.address].text; assert.equal(sha(text), descriptor.sha256); assert.equal(Buffer.byteLength(text), descriptor.size); return JSON.parse(text); };
 let model, batchKey, contents;
+const expandedBatch = '3f565481c7878fcc8c5d0876b0b31f9e4d3b305d4955c25d5a77a5dc926a0313';
+const preflightBatch = '0c67fa9f8d391ce1b2bf5a42f21fa5b4e000d8a3bcddcea9d13250cc3cd5f2fd';
 if (fixture) {
   textOf(fixture.entry); const manifest = textOf(fixture.manifest);
-  const approved={'3f565481c7878fcc8c5d0876b0b31f9e4d3b305d4955c25d5a77a5dc926a0313':['226ade465c813a0494d5819b70a7448483c311c171c1125416e3b3a5e56bec10',15],
+  const approved={[preflightBatch]:['daf11b2d9e220ca7ef37fc058e798931c6d610b8c98dd65ca326097ef05cecd7',18],
+    [expandedBatch]:['226ade465c813a0494d5819b70a7448483c311c171c1125416e3b3a5e56bec10',15],
     'ec379604ae9355d9426fd22456675a1118d5f58e2fe8a3a72b08a16f0bb68c73':['9105515ec8785625eec38571299947d6a877504af9ac3f17721d12a48a0103b8',18]};
   assert.ok(approved[fixture.manifest.sha256]);const [modelHash,count]=approved[fixture.manifest.sha256];
   const entry = Object.entries(fixture.facts).find(([address]) => address.endsWith(`model-${modelHash}.json`));
@@ -28,14 +31,26 @@ if (fixture) {
 const formal = (name, fn) => test(name, {skip: !fixturePath && 'Set PROVIDER_FACTS to the exact frozen domains-expanded fixture'}, fn);
 const content = id => structuredClone(contents.find(c => c.mechanism.id === id));
 const run = (id, caseId, stop) => { const sim = createProviderSimulation(content(id)); assert.equal(sim.chooseCase(caseId),true,`Unknown declared case: ${id}/${caseId}`); let scene; while ((scene = sim.getScene()).next && (!stop || scene.current?.id !== stop)) assert.equal(sim.perform(scene.next.id), true); return sim; };
+const beforeLifecycle = batchKey === expandedBatch;
+const hasPreflight = batchKey === preflightBatch;
+const lifecycleTest = (name, fn) => test(name, {skip: !fixturePath || beforeLifecycle}, fn);
 formal('Entry: exact authored defaults match fixed object membership and preserve nonleaf composition', () => {
+  const missing = new Set();
   for (const id of Object.keys(PROVIDER_OBJECT_ENTRIES)) {
     const entry = getProviderWorkbenchEntry(id), object = model.objects.find(item => item.id === id);
     assert.ok(object, id); assert.equal(entry.kind === 'composition', object.child_ids.length > 0, id);
     if (entry.kind === 'composition') { assert.equal(entry.defaultMechanismId, null); assert.equal(entry.factory, null); }
-    else { assert.ok(object.mechanism_ids.includes(entry.defaultMechanismId)); assert.equal(entry.factory, 'createProviderMechanisms'); }
-    for (const mode of [...entry.modeMechanismIds, ...entry.delegatedModes.map(item => item.mechanismId)]) assert.ok(object.mechanism_ids.includes(mode), `${id}/${mode}`);
+    else { assert.ok(entry.modeMechanismIds.includes(entry.defaultMechanismId)); assert.equal(entry.factory, 'createProviderMechanisms'); }
+    for (const mode of [...entry.modeMechanismIds, ...entry.delegatedModes.map(item => item.mechanismId)]) {
+      if (!object.mechanism_ids.includes(mode)) {
+        assert.ok(!model.mechanisms.some(m => m.id === mode), `${id}/${mode}`);
+        missing.add(mode);
+      }
+    }
   }
+  const laterModes = beforeLifecycle ? ['ps.mechanism.api-chat-lifecycle', 'ps.mechanism.api-jev-lifecycle', 'ps.mechanism.relay-connection'] : [];
+  if (!hasPreflight) laterModes.push('provider-capabilities.preflight');
+  assert.deepEqual(missing, new Set(laterModes));
   assert.equal(getProviderWorkbenchEntry('model-api').defaultMechanismId, 'ps.mechanism.api-chat-lifecycle');
   assert.equal(getProviderWorkbenchEntry('model-services.typed-decisions').defaultMechanismId, 'ps.mechanism.api-jev-lifecycle');
   assert.equal(getProviderWorkbenchEntry('provider-capabilities').defaultMechanismId, 'provider-capabilities.negotiate');
@@ -43,7 +58,7 @@ formal('Entry: exact authored defaults match fixed object membership and preserv
   const copy = getProviderWorkbenchEntry('model-api'); copy.modeMechanismIds.reverse();
   assert.equal(getProviderWorkbenchEntry('model-api').modeMechanismIds[0], 'ps.mechanism.api-chat-lifecycle');
 });
-formal('Modes: only same-object supplied valid mechanisms are offered; array order does not choose entry', () => {
+lifecycleTest('Modes: only same-object supplied valid mechanisms are offered; array order does not choose entry', () => {
   const c = {...content('ps.mechanism.api-chat-lifecycle'), mechanisms: [...model.mechanisms].reverse()};
   const entry = getProviderWorkbenchEntry('model-services.chat-completion');
   const session = createDomainModeSession(c, entry.objectId, entry, createProviderSimulation);
@@ -56,7 +71,7 @@ formal('Modes: only same-object supplied valid mechanisms are offered; array ord
   assert.equal(createDomainModeSession(invalid, entry.objectId, entry, createProviderSimulation).options.length, 1);
   assert.throws(() => createDomainModeSession({...c, evidence: []}, entry.objectId, entry, createProviderSimulation));
 });
-formal('Modes: per-mode prefixes and viewport snapshots restore atomically within one subject and batch', () => {
+lifecycleTest('Modes: per-mode prefixes and viewport snapshots restore atomically within one subject and batch', () => {
   const c = {...content('ps.mechanism.api-chat-lifecycle'), mechanisms: model.mechanisms}, entry = getProviderWorkbenchEntry('model-api');
   const session = createDomainModeSession(c, entry.objectId, entry, createProviderSimulation);
   const local = scrollTop => ({simulation: session.simulation.getViewState(), scrollTop, focusId: 'mode', sourcesOpen: false});
@@ -75,7 +90,9 @@ formal('Modes: per-mode prefixes and viewport snapshots restore atomically withi
 });
 formal('Modes: lifecycle delegated from capability uses exact parent route and supplied evidence', () => {
   const c = {...content('provider-capabilities.negotiate'), mechanisms: model.mechanisms};
-  assert.deepEqual(getProviderDelegatedModes(c, 'provider-capabilities').map(item => item.route), [{kind: 'protocol', objectId: 'provider-capabilities', mechanismId: 'execution.lifecycle'}]);
+  const mechanisms = hasPreflight ? ['execution.lifecycle', 'provider-capabilities.preflight'] : ['execution.lifecycle'];
+  assert.deepEqual(getProviderDelegatedModes(c, 'provider-capabilities').map(item => item.route),
+    mechanisms.map(mechanismId => ({kind: 'protocol', objectId: 'provider-capabilities', mechanismId})));
   assert.deepEqual(getProviderDelegatedModes({...c, mechanisms: []}, 'provider-capabilities'), []);
   assert.deepEqual(getProviderDelegatedModes({...c, evidence: []}, 'provider-capabilities'), []);
   assert.deepEqual(getProviderDelegatedModes(c, 'model-api'), []);
@@ -91,7 +108,7 @@ formal('All exact fixed mechanisms replay their declared typed paths and return 
     const end = sim.getScene(); assert.equal(end.next, null); assert.equal(sim.back(), true); assert.equal(sim.perform(item.path.at(-1)), true); assert.deepEqual(sim.getScene(), end);
   } }
 });
-formal('Increment: exact Chat/Jev and Relay lifecycle cases retain waiting and connection semantics',()=>{
+lifecycleTest('Increment: exact Chat/Jev and Relay lifecycle cases retain waiting and connection semantics',()=>{
   const added=contents.filter(c=>['apiLifecycle','relayLifecycle'].includes(PROVIDER_ADAPTERS[c.mechanism.adapter].view));assert.equal(added.length,3);
   for(const c of added){for(const item of c.mechanism.cases){const sim=run(c.mechanism.id,item.id);assert.equal(sim.getScene().next,null);}}
   for(const id of ['ps.mechanism.api-chat-lifecycle','ps.mechanism.api-jev-lifecycle']){

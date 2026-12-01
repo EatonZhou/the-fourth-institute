@@ -15,8 +15,6 @@ from tests.support.family_reassign_test_support import family, delivery_resident
 
 _REAL_RELAY_TARGET_IDS = family_facade.relay_target_ids
 
-_REAL_RELAY_TARGET_IDS = family_facade.relay_target_ids
-
 
 def _request(family, text, author='sample_admin'):
     return run('DeliverMessage', {'resident_id': family['facade'],
@@ -175,6 +173,8 @@ def test_nested_relay_retains_one_outer_previous_round(exchange, monkeypatch):
     set_role(inner, family_id='fbi_998877665544', actor='sample_admin')
     set_test_members(family['facade'], [inner, family['steward']])
     set_test_members(inner, [family['wrong']])
+    from management_portal.society_service.family import roster
+    monkeypatch.setattr(roster, 'relay_target_ids', _REAL_RELAY_TARGET_IDS)
     monkeypatch.setattr(family_facade, 'relay_target_ids', _REAL_RELAY_TARGET_IDS)
     mid = _request(family, '请这样修改')
     _candidate(family, mid)

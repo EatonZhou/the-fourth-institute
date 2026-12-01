@@ -248,9 +248,9 @@ def test_paper_review_runs_as_portal_business_task(
         assert stored_job["status"] == "done"
         assert stored_job["result"] == review
         assert paper_reviews.list_reviews(paper["id"]) == {"reviews": [review]}
-        # The stored review list has no file to watch; the review index is told.
         resource_service.return_value.notify_source_changed.assert_called_once_with(
-            resource_type="review", kind="updated",
+            path=str(tmp_path / "review.md"), resource_type="review",
+            resource_id=review["review_id"], kind="updated",
         )
 
 

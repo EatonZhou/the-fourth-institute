@@ -571,6 +571,13 @@ def _run_resident_execution_scoped(resident_id: str, continuation_id: str) -> No
         finish_resident_continuation(resident_id)
 
 
+def _stopped_before_dispatch(job: Mapping[str, Any]) -> bool:
+    """An accepted Stop can settle locally before any dispatch or submission."""
+    return bool(job.get("stop_requested_at")) and not any(
+        job.get(field) for field in ("dispatched_at", "execution_request", "submitted_at")
+    )
+
+
 def _claim_job(resident_id: str, continuation_id: str, claimed: _ContinuationJob) -> bool:
     """Read the continuation's Job and bind its backend; False when the continuation has nothing to run."""
 
@@ -585,6 +592,8 @@ def _claim_job(resident_id: str, continuation_id: str, claimed: _ContinuationJob
             return False
         if resident_restart_handoff.pending(record, job) or blocks_new_execution(record, job):
             return False
+        if _stopped_before_dispatch(job):
+            raise resident_domain_common.ResidentTurnCancelled("Resident stopped before dispatch")
         try:
             bind_before_execution(record, str(job.get("actor") or ""))
         except DefaultAccountUnavailable:
@@ -1178,13 +1187,13 @@ def _prepare_resident_continuation(record: dict[str, Any]) -> tuple[str, str] | 
             record["updated_at"] = resident_domain_common.now_iso()
             resident_record_domain.save_resident_record(record)
         return None
-    try:
-        bind_before_execution(record, str(job.get("actor") or ""))
-    except DefaultAccountUnavailable:
-        return None
-    job = resident_execution_work.read(record)
-    dispatched_at = resident_domain_common.now_iso()
-    job["dispatched_at"] = dispatched_at
+    if not _stopped_before_dispatch(job):
+        try:
+            bind_before_execution(record, str(job.get("actor") or ""))
+        except DefaultAccountUnavailable:
+            return None
+        job = resident_execution_work.read(record)
+        job["dispatched_at"] = resident_domain_common.now_iso()
     if not str(job.get("continuation_id") or "").strip():
         job.update(resident_execution_work.continuation_fields(record))
     continuation_id = str(job.get("continuation_id") or "")

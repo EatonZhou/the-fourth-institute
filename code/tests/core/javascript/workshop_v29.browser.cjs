@@ -20,6 +20,12 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   assert.equal(await page.evaluate(()=>JSON.stringify(LineageTemplateWorkshopDraft.payload(workshop.template()))),baseline);
   assert.equal(await root.locator('[data-toolbox-group="organizations"] .templateTile').count(),2);
   await root.locator('[data-graph-arrange]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),true);await root.locator('[data-workshop-history="undo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);
+  const route = root.locator('path.hatgEdge[data-edge-id="ask_reviewer"]');
+  const point = await route.evaluate(path => {
+    const {x, y} = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+    return {x, y};
+  });
+  await page.mouse.move(point.x, point.y);
   await root.locator('.edgeLabelBtn[data-edge-id="ask_reviewer"]').click();
   assert.equal(await page.evaluate(()=>workshop.template().body.wires.find(w=>w.key==='ask_reviewer').config.max_traversals),'{{param.max_rounds}}');
   const inspector=await root.locator('[data-graph-inspector]').boundingBox();assert.ok(inspector.y+inspector.height<=1000);

@@ -62,10 +62,12 @@ const paper = {id:'paper_000000000001', title:'Fixture paper', year:'2026', venu
       });
       try {
         await page.goto('http://portal.fixture/paper', {waitUntil:'domcontentloaded'});
-        await page.locator('[data-scope="repository"]').click();
+        await page.locator('#paperLibraryTrigger [data-activity-view="library"]').click();
         await page.waitForSelector('.paperRow');
+        await page.locator('#paperChatTrigger').hover();
         await page.waitForFunction(expected => document.querySelector('#paperResearchChatTitle')?.textContent === expected, displayed);
         const before=await page.evaluate(()=>window.__heartbeat);
+        await page.locator('#paperLibraryTrigger [data-activity-view="library"]').hover();
         await page.locator('#newPaperBtn').click();
         await page.getByText('Register Paper & Analysis', {exact:true}).waitFor();
         await page.waitForFunction(count => window.__heartbeat > count+2, before);

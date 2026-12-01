@@ -11,12 +11,16 @@ async function readEventEffectConnection(panel,{lineageId,eventId,effectId,wireI
   try {
     handles=await panel.elementHandles();phase='sample';
     for(const handle of handles) result.candidates.push(await handle.evaluate((root,{eventId,effectId,wireId})=>{
-      const visible=n=>{
+      const visible=(n,allowTypeLabelOpacity=false)=>{
         if(!n?.isConnected)return false;
         for(let p=n;p;p=p.parentElement){const s=getComputedStyle(p);
-          if(p.hidden || p.inert || p.getAttribute('aria-hidden')==='true' || s.display==='none' ||
-            ['hidden','collapse'].includes(s.visibility) || Number(s.opacity)===0)return false;}
-        const r=n.getBoundingClientRect();return r.width>0 && r.height>0;
+          if(p.hidden || p.inert || (p.getAttribute('aria-hidden')==='true' && !(p.matches('svg.hatgEdges') && n.matches('path.hatgEdge'))) || s.display==='none' ||
+            ['hidden','collapse'].includes(s.visibility) || (Number(s.opacity)===0 && !(allowTypeLabelOpacity && p===n)))return false;}
+        const r=n.getBoundingClientRect();if(n.matches('path.hatgEdge')){
+          const style=getComputedStyle(n);
+          return (r.width>0 || r.height>0) && n.getTotalLength()>0 && style.stroke!=='none' && parseFloat(style.strokeWidth)>0;
+        }
+        return r.width>0 && r.height>0;
       };
       const describe=n=>({tag:n.tagName,id:n.id,visible:visible(n),connected:n.isConnected,busy:n.getAttribute('aria-busy'),
         disabled:n.matches(':disabled'),aria_disabled:n.getAttribute('aria-disabled')});
@@ -34,6 +38,7 @@ async function readEventEffectConnection(panel,{lineageId,eventId,effectId,wireI
           draft_source_id:n.getAttribute('data-wire-draft-source-id'),draft_source_port:n.getAttribute('data-wire-draft-source-port')})),
         ports,edges:[...root.querySelectorAll('[data-edge-id]')].filter(n=>n.getAttribute('data-edge-id')===wireId)
           .map(n=>({...describe(n),edge_id:n.getAttribute('data-edge-id'),native_button:n.matches('button.edgeLabelBtn'),
+            native_path:n.matches('path.hatgEdge'),type_label:n.matches('button.edgeLabelBtn[data-label-mode="type"]') && visible(n,true),
             source:n.getAttribute('data-source-id'),target:n.getAttribute('data-target-id'),
             program_wire:n.getAttribute('data-program-wire'),wire_type:n.getAttribute('data-wire-type'),
             source_port:n.getAttribute('data-source-port'),target_port:n.getAttribute('data-target-port'),in_canvas:inside(n)}))};
@@ -45,9 +50,11 @@ async function readEventEffectConnection(panel,{lineageId,eventId,effectId,wireI
       c.canvases.length===1 && present(canvas) && canvas.visible;
     const buttons=c?.edges.filter(e=>e.native_button) || [];
     const edge=buttons[0];
-    result.edge_ready=identity && buttons.length===1 && present(edge) && edge.visible && edge.in_canvas &&
-      edge.program_wire==='true' && edge.wire_type==='route' && edge.source===eventId && edge.target===effectId &&
-      edge.source_port==='output' && edge.target_port==='invoke';
+    const paths=c?.edges.filter(e=>e.native_path) || [];
+    const matchesWire=e=>present(e) && e.in_canvas && e.program_wire==='true' && e.wire_type==='route' &&
+      e.source===eventId && e.target===effectId && e.source_port==='output' && e.target_port==='invoke';
+    result.edge_ready=identity && buttons.length===1 && matchesWire(edge) &&
+      (edge.visible || (edge.type_label && paths.length===1 && paths[0].visible && matchesWire(paths[0])));
     const outputs=c?.ports.filter(p=>p.node_id===eventId && p.port==='output') || [];
     const inputs=c?.ports.filter(p=>p.node_id===effectId && p.port==='invoke') || [];
     const source=outputs[0],target=inputs[0];

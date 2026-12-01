@@ -100,8 +100,8 @@ async function fixture() {
     const settled = () => !button('交宿主确认').disabled;
     return { ...h, app, root, state, button, textarea, open, submit, result, settled,
       async close() { app.destroy(); await h.close(); },
-      async draft() {
-        await app.session.select({ objectId: 'interface' }).catch(error => {
+      async draft(objectId = 'interface') {
+        await app.session.select({ objectId }).catch(error => {
           if (!state.error) throw error;
           assert.equal(error.code, state.error?.body.code, 'only the controlled source failure is allowed');
         });
@@ -162,6 +162,49 @@ for (const [name, status, code, expected] of [
     } finally { await h.close(); }
   });
 }
+
+test('ResourceService in the repository map links progress and evolution and reaches host confirmation', async () => {
+  const h = await fixture();
+  let progress;
+  try {
+    const text = fs.readFileSync(path.resolve(development, '../../../architecture/modules.yaml'), 'utf8');
+    const fixtures = await import(pathToFileURL(path.join(development, 'tests/progress-fixtures.mjs')));
+    const f = await fixtures.fixture();
+    f.db[mapRef] = text;
+    h.state.mapText = text;
+    await h.draft('resources');
+    const object = h.state.objects.at(-1);
+    assert.equal(object.kind, 'module:resources');
+    const line = Number(object.ref.split('#L')[1]);
+    assert.match(text.split('\n')[line - 1], /^\s*- id: resources\s*$/);
+
+    const bundle = require(path.join(development, 'node_modules/esbuild')).buildSync({
+      stdin: {resolveDir: development, contents: "export {mount} from './src/progress/index.js'; export {moduleFocusView} from './src/evolution/view.js'"},
+      bundle: true, write: false, format: 'iife', globalName: 'Regions', loader: {'.css': 'empty'},
+    }).outputFiles[0].text;
+    h.child.eval(bundle);
+    const region = h.child.document.createElement('main');
+    h.child.document.body.append(region);
+    const modules = [{id: 'resources', title: 'ResourceService'}];
+    const resources = { ...f.resources, async read(ref, format) {
+      const res = await f.resources.read(ref, format);
+      if (ref === mapRef && format === 'yaml') res.data = {modules};
+      return res;
+    } };
+    progress = await h.child.Regions.mount(region, {resources, sdk: {context: async () => ({focus: {object, revision: 1}})}});
+    assert.equal(region.querySelector('select[aria-label="模块"]').value, 'resources');
+    const evolution = h.child.Regions.moduleFocusView(object, {modules, mapMatches: true, directions: []});
+    assert.match(evolution.textContent, /当前模块：ResourceService/);
+    h.submit();
+    await until(() => h.window.document.querySelector('dialog[open]') || h.settled(), 'ResourceService confirmation');
+    const dialog = h.window.document.querySelector('dialog[open]');
+    assert.ok(dialog, h.result());
+    assert.equal(h.state.objects.at(-1).ref, object.ref);
+    dialog.close('cancel');
+    await until(h.settled, 'cancel without a business message');
+    assert.equal(h.state.facadeCalls, 1);
+  } finally { progress?.destroy(); await h.close(); }
+});
 
 test('valid reselected object reaches native confirmation with draft intact; cancellation sends nothing', async () => {
   const h = await fixture();

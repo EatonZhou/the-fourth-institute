@@ -56,6 +56,15 @@
     }
     return { id: instanceId, type, title: target.title, singleton: true, binding: target, options: { projectionId: target.workbench_id } };
   }
+  function restoreLineageProjection(workbench, opening, mobilePanelId) {
+    if (performance.getEntriesByType("navigation")[0]?.type !== "reload"
+      || opening.openChat || opening.messageId || opening.chatroomId || opening.workspaceId
+      || opening.programItemId || opening.dutyId || opening.view || opening.functionBlockTab) return false;
+    const id = (window.PortalResponsive?.isMobile?.() && mobilePanelId) || workbench.getActiveOpenTarget();
+    const descriptor = workbench.descriptors.get(id);
+    return !!descriptor?.restoreOnReload && isEditorType(descriptor.type)
+      && workbench.isPanelVisible(id) && workbench.focusPanel(id);
+  }
   async function lineage(workbench, editorTypes, lineageId) {
     if (!workbench || !editorTypes) return;
     if (connections.get(workbench)?.lineageId === lineageId) return;
@@ -97,7 +106,7 @@
     // Replacing each connection also invalidates all responses from the old actor.
     refreshConnections();
   });
-  window.PortalProjections = Object.freeze({ lineage, resource, descriptor, request, initializeNative });
+  window.PortalProjections = Object.freeze({ lineage, resource, descriptor, request, initializeNative, restoreLineageProjection });
   const initialized = new Set();
   function initializeEntry(name) {
     if (!name || initialized.has(name)) return;

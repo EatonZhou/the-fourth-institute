@@ -18,7 +18,8 @@ async function installReaderChat(page){
   const home=document.createElement('section');home.id='ordinaryChat';home.className='portalWorkbenchPanelFrame';
   home.style.cssText='position:fixed;right:0;top:40px;width:320px;height:600px;font:14px sans-serif';
   home.innerHTML='<section id="sharedChat" data-portal-workbench-panel></section>';document.body.append(home);
-  window.chatState={principalId:'reader_one',username:'reader_one',selectedId:'paper_0123456789ab',chat:[{id:'msg_0123456789abcdef0123456789abcdef',role:'assistant',content:'合成回答：仅当前论文选区。'}]};
+  window.chatState={principalId:'reader_one',username:'reader_one',selectedId:'paper_0123456789ab'};
+  const messages=[{id:'msg_0123456789abcdef0123456789abcdef',role:'agent',content_parts:[{type:'text',text:'合成回答：仅当前论文选区。'}]}];
   const dependencies=Object.fromEntries(PortalPaperChat.dependencies.map(k=>[k,()=>{}]));
   window.chatCalls=[];
   Object.assign(dependencies,{$:id=>document.getElementById(id),state:chatState,esc:String,md:String,
@@ -28,7 +29,8 @@ async function installReaderChat(page){
   const descriptor=chatOwner.paperChatDescriptor();
   window.sharedPanel=PortalChatWorkspace.panelPackage.create({...descriptor.options,root:document.getElementById('sharedChat')});
   descriptor.onShow({panel:{runtime:sharedPanel}});
-  sharedPanel.workspace.applyContract({composer:{can_send:true,can_edit:true},messages:chatState.chat,rendering:{empty_text:'Synthetic existing discussion'}});
+  descriptor.options.onDetail({messages});
+  sharedPanel.workspace.applyContract({composer:{can_send:true,can_edit:true},messages,rendering:{empty_text:'Synthetic existing discussion'}});
   sharedPanel.workspace.setDraftText('Existing draft');
   window.sharedChatRoot=sharedPanel.workspace.root;
   window.chatSurface={surface:'paper',workspace_key:'paper:paper_0123456789ab'};

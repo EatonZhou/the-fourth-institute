@@ -621,6 +621,9 @@
           if (loadSeq !== state.loadAllSeq) return;
           state.me = me.username || "";
           ensureLineageWorkbench();
+          // The Resident query also records the background Chat binding on this page.
+          const restoredProjection = loadSeq === 1
+            && window.PortalProjections?.restoreLineageProjection(lineageWorkbench, openingNavigation, readLineageUiState().mobilePanelId);
           applyLineageUiState({
             preserveSideView: state.sideViewInteractionSeq !== sideViewInteractionSeq,
           });
@@ -674,7 +677,7 @@
             && lineageWorkbench.getState().hidden.includes("chat");
           let initialResidentWorkspaceRequest = null;
           if (openExplicitResidentConversation) {
-            lineageWorkbench.focusPanel("chat");
+            if (!restoredProjection) lineageWorkbench.focusPanel("chat");
             bindLineageChatWorkspace(lineageWorkbench.getPanel("chat"));
           }
           if (
@@ -684,7 +687,7 @@
           ) {
             initialResidentWorkspaceRequest = selectResident(targetResidentSelection.id, {
               lineageId: targetResidentSelection.lineage_id,
-              forceView: true,
+              forceView: !restoredProjection,
             });
           }
           if (openExplicitResidentConversation) consumeOpenChatNavigationIntent();
@@ -992,11 +995,17 @@
           ],
           defaultPreset: "console",
           onPanelEvent: onLineagePanelBinding,
-          onChange: () => window.requestAnimationFrame(() => {
-            syncNavigationPanelControl();
-            syncPreviewPanelControl();
-            terminalController?.fit?.();
-          }),
+          onChange: ({ reason, mobileActivePanelId }) => {
+            if (["focus-panel", "responsive-mode", "create-editor"].includes(reason)
+              && readLineageUiState().mobilePanelId !== mobileActivePanelId) {
+              writeLineageUiState({ mobilePanelId: mobileActivePanelId });
+            }
+            window.requestAnimationFrame(() => {
+              syncNavigationPanelControl();
+              syncPreviewPanelControl();
+              terminalController?.fit?.();
+            });
+          },
         });
         terminalController = lineageWorkbench.getPanel("terminal") || null;
         window.PortalIdentity.load().then(applyTerminalAccess).catch(() => {});

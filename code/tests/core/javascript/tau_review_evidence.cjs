@@ -19,7 +19,13 @@ const residentId = 'resident_111111111111';
     const page = await browser.newPage({ viewport: { width: 1100, height: 820 } });
     const errors = [], requests = [];
     page.on('pageerror', e => errors.push(e.message));
-    page.on('request', r => requests.push(r.url()));
+    page.on('request', request => {
+      // Chat loads its avatar renderer independently of the evidence observer.
+      const url = new URL(request.url());
+      if (request.method() === 'GET' && url.origin === 'https://review.fixture.invalid'
+          && ['/static/portal_resident_avatar.css', '/static/portal_resident_avatar.js'].includes(url.pathname)) return;
+      requests.push(request.url());
+    });
     await page.route('**/*', route => route.request().url() === 'https://review.fixture.invalid/'
       ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><main id="fixture" style="width:850px;height:700px"></main>' }) : route.abort());
     await page.goto('https://review.fixture.invalid/');

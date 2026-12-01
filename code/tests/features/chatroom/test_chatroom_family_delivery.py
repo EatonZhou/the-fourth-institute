@@ -4,15 +4,20 @@
 :importance: P1
 :design: decision_a6bebf4ac283, decision_44cf587c1721, decision_2a3ff353165c
 """
-from tests.support.family_test_support import set_test_members
 from types import SimpleNamespace
 
 import pytest
 
 from management_portal.features.chatroom import backend as chatroom
-from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.resident import conversation_event_relay as resident_conversation_event_relay, conversation_stream as resident_conversation_stream, protocol as resident_protocol, record_domain as resident_record_domain
-from management_portal.society_service.resident import conversation_records as resident_conversation_records
-from tests.support.family_test_support import set_role
+from management_portal.society_service.family import facade as family_facade, relay_ledger, roster
+from management_portal.society_service.resident import (
+    conversation_event_relay as resident_conversation_event_relay,
+    conversation_records as resident_conversation_records,
+    conversation_stream as resident_conversation_stream,
+    protocol as resident_protocol,
+    record_domain as resident_record_domain,
+)
+from tests.support.family_test_support import set_role, set_test_members
 from tests.support.permission_test_support import permissions  # noqa: F401
 from tests.support.family_facade_test_support import MEMBER, _register_test_member
 from tests.support.chatroom_resident_delivery_test_support import chatroom_host  # noqa: F401
@@ -126,12 +131,14 @@ def test_nested_family_state_and_events_follow_the_original_request(monkeypatch)
     monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: Repository())
     monkeypatch.setattr(resident_record_domain, "find_resident", lambda rid: records[rid])
     monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", lambda rid: records[rid])
-    monkeypatch.setattr(family_facade, "is_facade", lambda r: r["resident_id"] in links)
+    members = {outer: [inner], inner: [worker]}
+    monkeypatch.setattr(roster.facade_members, "read_many",
+                        lambda connection, ids: {rid: members[rid] for rid in ids if rid in members})
     def relay_links(record, message_ids):
         available = links.get(record["resident_id"], {})
         return {mid: available[mid] for mid in message_ids if mid in available}
 
-    monkeypatch.setattr(family_facade, "relay_links", relay_links)
+    monkeypatch.setattr(relay_ledger, "relay_links", relay_links)
     monkeypatch.setattr(resident_protocol.resident_mailbox, "project_input_state", lambda r, mid, state: state)
     state = resident_protocol._stored_resident_input_state(outer, original, include_progress=True)
     assert state["message_id"] == original and state["state"] == "running"

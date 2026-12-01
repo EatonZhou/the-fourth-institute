@@ -14,26 +14,41 @@ function vmScript(file) {
   const ast = babelParse(source, file);
   const exported = ast.program.body.find(node => node.type === 'ExportNamedDeclaration'
     && node.declaration?.type === 'VariableDeclaration');
-  if (!exported) return source;
-  const {id, init} = exported.declaration.declarations[0];
-  const body = init.callee.body;
-  const factoryReturn = body.body.at(-1);
-  if (factoryReturn.type !== 'ReturnStatement') throw new Error(`${file} does not return its factory API`);
-  const edits = [[factoryReturn.start, factoryReturn.argument.start, `window.${id.name} = `]];
+  const edits = [];
+  let start = 0, end = source.length;
+  if (exported) {
+    const {id, init} = exported.declaration.declarations[0];
+    const body = init.callee.body;
+    const factoryReturn = body.body.at(-1);
+    if (factoryReturn.type !== 'ReturnStatement') throw new Error(`${file} does not return its factory API`);
+    start = body.start + 1;
+    end = body.end - 1;
+    edits.push([factoryReturn.start, factoryReturn.argument.start, `window.${id.name} = `]);
+  } else {
+    const functions = ast.program.body.filter(node => node.type === 'ExportNamedDeclaration'
+      && node.declaration?.type === 'FunctionDeclaration');
+    if (!functions.length) return source;
+    for (const node of ast.program.body.filter(node => node.type === 'ImportDeclaration')) {
+      edits.push([node.start, node.end, '']);
+    }
+    for (const node of functions) edits.push([node.start, node.declaration.start, '']);
+    const names = functions.map(node => node.declaration.id.name);
+    edits.push([end, end, `\nObject.assign(window, {${names.join(',')}});`]);
+  }
   traverse(ast, {
     ImportSpecifier(path) {
       const name = path.node.local.name;
       const fixtureName = name === 'graphGeometry' ? 'PortalGraphGeometry' : name;
       for (const reference of path.scope.getBinding(name).referencePaths) {
-        if (reference.parent.type === 'ExportSpecifier' || reference.node.start < body.start) continue;
+        if (reference.parent.type === 'ExportSpecifier' || reference.node.start < start) continue;
         const prefix = reference.parent.shorthand ? `${name}: ` : '';
         edits.push([reference.node.start, reference.node.end, `${prefix}window.${fixtureName}`]);
       }
     },
   });
-  let text = source.slice(body.start + 1, body.end - 1);
-  for (const [start, end, replacement] of edits.sort((a, b) => b[0] - a[0])) {
-    text = text.slice(0, start - body.start - 1) + replacement + text.slice(end - body.start - 1);
+  let text = source.slice(start, end);
+  for (const [from, to, replacement] of edits.sort((a, b) => b[0] - a[0])) {
+    text = text.slice(0, from - start) + replacement + text.slice(to - start);
   }
   const jsonDependency = ast.program.body.some(node => node.type === 'ImportDeclaration' && node.source.value.endsWith('/portal_json.mjs'));
   const prelude = jsonDependency ? fs.readFileSync(fixtureStaticPath('portal_json.js'), 'utf8') : '';

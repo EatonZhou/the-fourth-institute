@@ -287,9 +287,13 @@ const server = http.createServer((req, res) => {
     await previewStar.click();
     await page.waitForFunction(() => document.querySelectorAll('[data-resource-favorites] .resourceFavoriteOpen').length === 2);
     assert.deepEqual([...favorites], retained, 'unfavorite removes only selected knowledge, preserving other categories');
-    // Without a Preview host, the bookmark opens the authorized resource detail URL.
+    // Without a workspace host, previewable bookmarks use the shared document dialog.
     await page.evaluate(() => controller.destroy());
-    await Promise.all([page.waitForURL('**/destination/thinking_111111111111'), page.evaluate(() => PortalResourceFavorites.open('thinking_111111111111'))]);
+    await page.evaluate(() => PortalResourceFavorites.open('thinking_111111111111'));
+    const standalone = page.locator('dialog.portalDetailSurface[open]');
+    await standalone.getByText('预览正文来自所选资源 thinking_111111111111', {exact:true}).waitFor();
+    await standalone.locator('.portalDetailClose').click();
+    await Promise.all([page.waitForURL('**/destination/resident_333333333333'), page.evaluate(() => PortalResourceFavorites.open('resident_333333333333'))]);
     assert.deepEqual(errors, []);
     console.log('PASS real Navigation/My Favorite host: 310/220px × 100/125/150% CSS zoom; original headings, normal-weight single-line ellipsis, full hover text, visible stars, no overflow, mouse/keyboard collapse; persisted Knowledge -> actual Preview -> unfavorite sync; retained other categories and permission states.');
   } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

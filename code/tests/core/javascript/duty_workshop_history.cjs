@@ -47,11 +47,12 @@ test('duty workshop previews through the read instruction and only applies on co
   try {
     const graph = {destroy() {}};
     let confirmed = false;
+    w.eval(vmScript('template_workshop_surface.js'));
     Object.assign(w, {
       PortalI18n: {t: value => value, message: value => value},
       PortalUIPrimitives: {escapeHtml: value => value},
       PortalUI: {confirm: async () => confirmed},
-      TemplateWorkshopSurface: {mount: () => ({destroy() {}})},
+      TemplateWorkshopSurface: {...w.TemplateWorkshopSurface, mount: () => ({destroy() {}})},
       LineageTemplates: {mount: () => ({load: async () => {}, destroy() {}})},
       LineageTemplatesEditorElements: {createEditorElements: () => ({})},
       LineageTemplateGraph: {mount: () => graph, mountTools: () => graph, authoringItems: () => []},

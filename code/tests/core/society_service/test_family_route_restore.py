@@ -75,7 +75,7 @@ def test_failed_route_restores_original_once_with_failure_audit(family, failed_r
 def test_muted_member_is_excluded_from_relay(family, failed_route, monkeypatch):
     from management_portal.society_service.family import chat_storage as family_chat_storage
     root, repo = failed_route
-    monkeypatch.setattr(family_chat_storage, 'capture', lambda *_: {'muted_member_ids': [family['right']], 'solo_member_id': ''})
+    monkeypatch.setattr(family_chat_storage, 'read_snapshot', lambda *_: {'muted_member_ids': [family['right']], 'solo_member_id': ''})
     _requeue(family, root).raise_for_error()
     assert _relay(family, root).status == 'failed'
     assert repo.input_state(family['facade'], root)['state'] == 'queued'
@@ -85,7 +85,7 @@ def test_muted_member_is_excluded_from_relay(family, failed_route, monkeypatch):
 def test_invalid_routing_envelope_is_not_treated_as_empty(family, failed_route, monkeypatch):
     from management_portal.society_service.family import chat_storage as family_chat_storage
     root, repo = failed_route
-    monkeypatch.setattr(family_chat_storage, 'capture', lambda *_: {'muted_member_ids': 'invalid'})
+    monkeypatch.setattr(family_chat_storage, 'read_snapshot', lambda *_: {'muted_member_ids': 'invalid'})
     _requeue(family, root).raise_for_error()
     assert _relay(family, root).status == 'failed'
     assert repo.input_state(family['facade'], root)['state'] == 'queued'

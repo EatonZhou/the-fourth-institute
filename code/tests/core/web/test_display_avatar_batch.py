@@ -1,6 +1,6 @@
 """Bulk public principal avatars for visible chat authors.
 
-:module: interface.conversation
+:module: workbench.chat
 """
 from collections import Counter
 from types import SimpleNamespace

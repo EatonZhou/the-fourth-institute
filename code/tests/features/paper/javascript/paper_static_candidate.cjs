@@ -59,7 +59,7 @@ const {chromium,firefox}=require("../../../../management_portal/features/test_fr
  });
  await page.waitForFunction(()=>document.querySelectorAll('[data-row]').length===51);
  assert.equal(await page.locator('[data-export]').count(),0);
- assert.equal(await page.locator('.folderCount').first().textContent(),'51');
+ assert.deepEqual(await page.locator('[data-paper-tree-toggle]').evaluateAll(rows=>rows.map(row=>[row.querySelector('strong').textContent,row.querySelector('.folderCount').textContent])),[['General','50'],['RoboLab','1']]);
  assert.deepEqual(await page.locator('[data-row]').evaluateAll(es=>es.slice(0,3).map(e=>e.dataset.row)),['p0','p1','p2']);
  await page.locator('[data-paper-tree-toggle]').first().click();
  await page.locator('[data-view=favorites]').click();await page.waitForFunction(()=>document.querySelectorAll('[data-row]').length===2);

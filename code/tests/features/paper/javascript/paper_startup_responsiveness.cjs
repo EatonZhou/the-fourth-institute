@@ -95,6 +95,7 @@ const server = http.createServer((req, res) => {
       });
       await searchPage.goto(`http://127.0.0.1:${server.address().port}/paper?scope=library`);
       await searchPage.locator('[data-semantic-select="search_79"]').waitFor({state:"attached"});
+      await searchPage.locator('#paperLibraryTrigger [data-activity-view="library"]').hover();
       const work = await searchPage.evaluate(async () => {
         const panel = document.getElementById("semanticSearchList");
         const input = document.getElementById("searchInput");
@@ -203,6 +204,7 @@ const server = http.createServer((req, res) => {
       try {
         await page.reload();
         await page.waitForFunction(()=>document.querySelector('#libraryMeta').textContent.includes("4877"));
+        await page.locator('#paperLibraryTrigger [data-activity-view="library"]').hover();
         const search = page.locator("#searchInput");
         await page.evaluate(()=>{window.initialTag=document.querySelector("#tagFilter").options[1];});
         await search.pressSequentially("clip", {delay:40});
@@ -223,6 +225,7 @@ const server = http.createServer((req, res) => {
         await search.press("Enter");
         const candidate = page.locator(".paperRow").filter({hasText:"CLIP fixture"}).first();
         await candidate.waitFor();
+        await page.locator("#toggleLibraryPaneBtn").click();
         const box = await candidate.boundingBox();
         await page.mouse.move(box.x + 20, box.y + 20);
         await page.mouse.down();

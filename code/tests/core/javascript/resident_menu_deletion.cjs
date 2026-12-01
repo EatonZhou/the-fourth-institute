@@ -87,6 +87,8 @@ test('a deleted Resident cannot finish opening from an older asynchronous read',
     window: {PortalResidentProjection: {load: () => new Promise(resolve => { resolveResident = resolve; })},
       PortalInstructionClient: {execute: name => Promise.resolve(name === 'GetLineage' ? {lineage: {lineage_id: 'lineage_one'}} : {states: []})}},
   });
+  vm.runInContext(fs.readFileSync(path.join(root, 'portal_resident_menu_frame.js'), 'utf8'), ctx);
+  ctx.PortalResidentMenuFrame = ctx.window.PortalResidentMenuFrame;
   vm.runInContext(owner(menu, 'open', 2) + '\n' + owner(menu, 'removeDeletedResidents', 2), ctx);
   const opening = ctx.open({residentId: 'resident_deleted'});
   await new Promise(setImmediate);

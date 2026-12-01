@@ -8,6 +8,7 @@ import http.client
 
 import json
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.parse import urlencode
 
 from tests.support.security_http_support import server as _server
@@ -15,7 +16,7 @@ from tests.support.security_http_support import server as _server
 import pytest
 
 from management_portal.web import serve_management_portal as portal
-from management_portal.web import http_sign_in, web_accounts
+from management_portal.web import http_sign_in, personal_ama, web_accounts
 from management_portal.permission_system.access.portal_access_control import PortalAccessStore, PortalCredentialStore
 from management_portal.identity.portal_two_factor import PortalTwoFactorStore, generate_totp_secret, match_totp, totp_code
 
@@ -119,6 +120,8 @@ def test_enrolled_login_requires_second_factor_before_session(
     monkeypatch.setattr(web_accounts, "_verify_credentials", lambda *_args: True)
     monkeypatch.setattr(web_accounts, "_portal_user_allowed", lambda *_args: True)
     monkeypatch.setattr(web_accounts, "_load_users", lambda: {"engineer": "hash"})
+    provision = Mock(return_value={})
+    monkeypatch.setattr(personal_ama, "provision_account", provision)
     http_sign_in._LOGIN_CHALLENGES.clear()
 
     with _server(_QuietHandler) as server:
@@ -139,6 +142,7 @@ def test_enrolled_login_requires_second_factor_before_session(
             if key.lower() == "set-cookie" and value.startswith("db_login_challenge=")
         )
         assert all("db_session=" not in value for key, value in headers if key.lower() == "set-cookie")
+        provision.assert_not_called()
 
         verify_body = urlencode({"code": totp_code(secret)}).encode()
         status, headers, _body = _request(
@@ -155,6 +159,7 @@ def test_enrolled_login_requires_second_factor_before_session(
 
     assert status == 302
     assert dict(headers)["Location"] == "/"
+    provision.assert_called_once_with("engineer")
     assert any(
         value.startswith("db_session=") and "HttpOnly" in value
         for key, value in headers if key.lower() == "set-cookie"

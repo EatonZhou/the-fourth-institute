@@ -232,9 +232,9 @@ export default (() => {
       const visible = message => {
         const relay = message.family_reply || message.family_context || message.relay || message.family_history || {};
         if (['weixin', 'telegram'].includes(relay.request_channel?.kind)) return true;
-        if (solo && (relay.solo_member_id || relay.resident_id)) return (relay.solo_member_id || relay.resident_id) === solo;
+        if (solo && relay.solo_member_id) return relay.solo_member_id === solo;
         const chain = [...(relay.via || []).map(m => m.resident_id), relay.resident_id, message.origin?.initiated_by?.id];
-        const owner = chain.find(id => memberIds.has(id) || id === solo);
+        const owner = chain.find(id => memberIds.has(id) || id === solo) || (solo && relay.resident_id);
         return !owner || (solo ? owner === solo : !muted.has(owner));
       };
       const messages = cachedProjection?.messages || (() => {

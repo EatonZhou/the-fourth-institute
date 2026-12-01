@@ -17,23 +17,19 @@ def test_steward_defaults_have_separate_info_forward_contract(lineage):
 
 
 def test_customized_steward_source_adds_info_without_replacing_organization_text(lineage):
-    from copy import deepcopy
-    from management_portal.society_service.templates.persistence import get_persisted
-
     body = role_recipes.definition('steward')
-    duties = {row['key']: row for row in role_recipes.duties(body)}
-    organization = duties['organization']['template_id']
-    info = duties['info_forward']['template_id']
-    customized = deepcopy(get_persisted(organization))
-    customized['body']['duty']['description'] = '我的初始化职责'
-    customized['body']['duty']['memory']['prompt'] = '自定义组织指南'
-    body['duty_snapshots'] = {organization: customized}
+    expected_info = next(row for row in role_recipes.duties(body) if row['key'] == 'info_forward')
+    entries = {entry['key']: entry for entry in body['duties']}
+    organization = entries['organization']['body']['duty']
+    organization['description'] = '我的初始化职责'
+    organization['memory']['prompt'] = '自定义组织指南'
+    info = entries['info_forward']
     body['duties'].remove(info)
     before = role_recipes.duties(body)
     body['duties'].append(info)
     after = role_recipes.duties(body)
     assert after[:-1] == before
-    assert after[-1] == duties['info_forward']
+    assert after[-1] == expected_info
     organization_duty = next(d for d in after if d['key'] == 'organization')
     assert organization_duty['title'] == '我的初始化职责'
     assert organization_duty['guide'] == '自定义组织指南'
@@ -48,9 +44,10 @@ def test_steward_delivery_rejects_missing_or_wrong_duty_before_delivery(monkeypa
 
 
 def test_forwarded_info_explicitly_selects_info_forward_and_preserves_identity(monkeypatch):
+    from management_portal.society_service.family import steward_notifications
     calls=[]
-    monkeypatch.setattr(family_facade,'family_steward_id',lambda _:'resident_'+'2'*12)
-    monkeypatch.setattr(family_facade,'tell_steward',lambda *a,**kw:calls.append((a,kw)) or {})
+    monkeypatch.setattr(steward_notifications,'family_steward_id',lambda _:'resident_'+'2'*12)
+    monkeypatch.setattr(steward_notifications,'tell_steward',lambda *a,**kw:calls.append((a,kw)) or {})
     facade={'resident_id':'resident_'+'1'*12};message={'message_id':'msg_'+'3'*32,'content_parts':[{'type':'text','text':'Release时间改为周五'}]}
     family_facade.forward_info(facade,message,'author')
     args,options=calls[0]
@@ -75,11 +72,13 @@ def test_family_organization_projection_has_its_own_duties_without_changing_exec
     meta=projection['body']['presentation']
     assert {d['key'] for d in meta['organization']['duties']}=={'summary_registration'}
     summary = next(d for d in meta['organization']['duties'] if d['key']=='summary_registration')
-    assert summary['trigger'] == '成员完成业务输入'
+    assert summary['trigger'] == '事件'
     assert summary['members'] == []
     assert all(d['trigger'] for r in meta['residents'].values() for d in r['duties'])
     steward=next(t for t in ok('ListTemplates')['templates'] if t.get('builtin_key')=='family_role_steward')
-    assert set(steward['body']['duties']) == set(role_recipes.definition('steward')['duties'])
+    assert [d['key'] for d in steward['body']['duties']] == [
+        d['key'] for d in role_recipes.definition('steward')['duties']
+    ]
 
 
 def test_builtin_duty_and_content_groups_are_consistent(lineage):

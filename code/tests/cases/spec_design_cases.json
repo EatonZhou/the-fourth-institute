@@ -847,51 +847,33 @@
       "id": "test_0b1884218339",
       "key": "tests/core/society_service/test_duty_reference_binding.py::test_ordered_references_and_atomic_store_bundle",
       "title": "Ordered references and atomic store bundle",
-      "description": "",
+      "description": "旧版角色安装会连同引用的市场职责一起安装。内嵌职责顺序及独立快照由 test_d4d806c08f4c 验证。",
       "importance": "P2",
       "aspects": [
         "functional"
       ],
       "is_design_point": false,
       "design_refs": [],
-      "lifecycle": "active",
+      "lifecycle": "obsolete",
       "module": "lineage.family",
       "features": [],
-      "implementations": [
-        {
-          "id": "impl-ae36c3ed033cbb23",
-          "runner": "pytest",
-          "entrypoint": "tests/core/society_service/test_duty_reference_binding.py::test_ordered_references_and_atomic_store_bundle",
-          "source": "tests/core/society_service/test_duty_reference_binding.py",
-          "profiles": [],
-          "risk": "unspecified"
-        }
-      ]
+      "implementations": []
     },
     {
       "id": "test_1a14b0bddc5a",
       "key": "tests/core/society_service/test_duty_reference_binding.py::test_shared_marketplace_duties_keep_their_exact_version_across_role_installs",
       "title": "Shared marketplace duties keep their exact version across role installs",
-      "description": "",
+      "description": "角色已内嵌职责。此用例验证旧版角色安装时复用共享市场职责的版本。",
       "importance": "P2",
       "aspects": [
         "functional"
       ],
       "is_design_point": false,
       "design_refs": [],
-      "lifecycle": "active",
+      "lifecycle": "obsolete",
       "module": "lineage.family",
       "features": [],
-      "implementations": [
-        {
-          "id": "impl-25eab91c2e87a5e3",
-          "runner": "pytest",
-          "entrypoint": "tests/core/society_service/test_duty_reference_binding.py::test_shared_marketplace_duties_keep_their_exact_version_across_role_installs",
-          "source": "tests/core/society_service/test_duty_reference_binding.py",
-          "profiles": [],
-          "risk": "unspecified"
-        }
-      ]
+      "implementations": []
     },
     {
       "id": "test_c4941dcba322",

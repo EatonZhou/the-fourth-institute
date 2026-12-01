@@ -83,7 +83,8 @@ def test_browser_http_routes_complete_resource_lifecycle(lifecycle, monkeypatch)
     try:
         with pytest.raises(urllib.error.HTTPError) as unplaced:
             post("create", {"title": "HTTP lifecycle", "html": "<h1>Draft</h1>"})
-        assert unplaced.value.code == 400 and "@public" in unplaced.value.read().decode()
+        assert unplaced.value.code == 400
+        assert json.load(unplaced.value)["code"] == "projection.project_required"
         with pytest.raises(urllib.error.HTTPError) as mixed:
             post("create", {"title": "HTTP lifecycle", "html": "<h1>Draft</h1>", "project_ids": ["@public", "AI员工"]})
         assert mixed.value.code == 400

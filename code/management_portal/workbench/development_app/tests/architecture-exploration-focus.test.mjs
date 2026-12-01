@@ -15,6 +15,17 @@ test('current module and protocol focus use exact map rows and only the five pub
   assert.deepEqual(explorationSemanticObject(bundle, lease, map, object.observed_at), { ...object, kind: 'protocol:worker-lease', ref: object.ref + '#L5' });
   assert.equal(explorationSemanticObject(bundle, worker, '# new map preamble\n' + map, object.observed_at).ref, object.ref + '#L3');
 });
+test('flush-left map rows resolve the reviewed ResourceService, excluding nested and unrelated rows', async () => {
+  const target = mappedObject('resources');
+  const batch = { ...bundle, model: { objects: [target] } };
+  const text = ['modules:', '- id: resources', '  parts:', '  - id: resources',
+    'other:', '- id: resources', 'protocols:', '  - id: resources'].join('\n');
+  const resources = { read: async () => ({ readable: true, data: text }) };
+  const focus = await readExplorationSemanticObject(batch, target, resources);
+  assert.equal(focus.kind, 'module:resources');
+  assert.equal(focus.ref, MAP_REF + '#L2');
+});
+
 test('missing map rows, historical reads, local concepts and unknown owners never invent semantic identities', () => {
   assert.equal(explorationSemanticObject(bundle, worker, 'modules:\n', object.observed_at), null);
   assert.equal(explorationSemanticObject({ ...bundle, mode: 'history' }, worker, map, object.observed_at), null);

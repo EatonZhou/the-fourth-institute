@@ -124,12 +124,9 @@ def test_stop_reaps_source_change_finder_without_marking_source_failed(tmp_path,
     """停止索引回收来源变更查找子进程，且不把该来源记为失败"""
     marker = _slow_finder(tmp_path, monkeypatch)
     configure_runtime(watch_filesystem=False)
-    adapter = mock.Mock(name="adapter")
+    adapter = mock.Mock(spec_set=["name", "fingerprint", "scan"])
     adapter.name = "paper"
     adapter.fingerprint.side_effect = lambda: resource_index_refresh._find_source_changes({})
-    # No source_scope / scan_changes means a plain fingerprint-based adapter.
-    del adapter.source_scope
-    del adapter.scan_changes
     store = backend.IndexStore()
     layer = resource_index_refresh.AdapterLayer(store, [adapter])
     try:

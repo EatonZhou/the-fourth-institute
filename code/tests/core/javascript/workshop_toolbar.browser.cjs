@@ -103,7 +103,7 @@ fs.mkdirSync(folder,{recursive:true});
 
     assert.equal(await toolbar.getByRole('group',{name:'原语',exact:true}).count(),1);
     assert.equal(await toolbar.getByRole('group',{name:'绑定空位',exact:true}).count(),0);
-    const kinds=['event_source','effect','loop','filter','selector','reducer','seed','blackboard'];
+    const kinds=['event_source','effect','seed','blackboard'];
     assert.deepEqual(await toolbar.locator('button[data-template-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.templateId)),
       ['workshop_resident',...kinds.map(kind=>'workshop_'+kind)]);
     const iconSize=await resident.boundingBox();

@@ -83,6 +83,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     await page.waitForFunction(() => document.querySelector('[data-member="fixture_1"][data-family-mix="solo"]').getAttribute('aria-pressed') === 'true');
     await page.locator('[data-member="fixture_1"][data-family-mix="solo"]').click();
     await page.waitForFunction(() => document.querySelector('[data-member="fixture_0"][data-family-mix="mute"]').getAttribute('aria-pressed') === 'true');
+    let sawHorizontalScroll = false;
     for (const width of [1440, 840, 600, 390]) {
       await page.setViewportSize({ width, height: 900 });
       const metrics = await page.evaluate(async () => {
@@ -91,13 +92,12 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         let scroller = document.querySelector('.familyStatusBody');
         body.scrollLeft = 0;
         const navLeft = nav.getBoundingClientRect().left;
-        scroller.scrollLeft = 10000;
-        const tableScrollBefore = scroller.scrollLeft;
+        body.scrollLeft = 10000;
+        const scrollBefore = body.scrollLeft;
         refreshMember();
         scroller = document.querySelector('.familyStatusBody');
-        body.scrollLeft = 10000;
         await new Promise(resolve => requestAnimationFrame(resolve));
-        const r = scroller.getBoundingClientRect(), n = nav.getBoundingClientRect();
+        const r = body.getBoundingClientRect(), n = nav.getBoundingClientRect();
         const hit = document.elementFromPoint(n.left + n.width / 2, n.top + 10);
         body.scrollTop = 10000;
         const action = document.getElementById('after-members').getBoundingClientRect();
@@ -107,23 +107,25 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
           range.selectNodeContents(label);
           return [...range.getClientRects()].every(rect => rect.left >= cell.left && rect.right <= cell.right);
         });
-        return { outerScroll: body.scrollLeft, tableScroll: scroller.scrollLeft,
+        return { outerScroll: body.scrollLeft, tableScroll: scroller.scrollLeft, overflow: body.scrollWidth - body.clientWidth,
           runtimeFits,
-          scrollPreserved: scroller.scrollLeft === tableScrollBefore,
+          scrollPreserved: body.scrollLeft === scrollBefore,
           navStable: Math.abs(n.left - navLeft) < 1, navUncovered: nav.contains(hit),
           inContent: r.left >= n.right && r.right <= body.getBoundingClientRect().right,
           bottomReachable: action.bottom <= body.getBoundingClientRect().bottom,
           height: scroller.clientHeight, contentHeight: scroller.scrollHeight };
       });
       console.log(JSON.stringify({ width, ...metrics }));
-      assert.equal(metrics.outerScroll, 0, 'horizontal scrolling must not move the menu rail');
+      assert.equal(metrics.tableScroll, 0, 'the table stays in the settings pane scroll flow');
+      sawHorizontalScroll ||= metrics.outerScroll > 0;
       assert.ok(metrics.runtimeFits, 'complete runtime labels must wrap within their backend cells, without overlapping quota');
       assert.ok(metrics.scrollPreserved, 'live updates must preserve the table reading position');
-      assert.ok(metrics.tableScroll > 0 && metrics.navStable && metrics.navUncovered && metrics.inContent,
+      assert.ok((metrics.outerScroll === metrics.overflow) && metrics.navStable && metrics.navUncovered && metrics.inContent,
         'the wide member table must scroll only to the right of the divider');
       assert.ok(metrics.bottomReachable && metrics.height >= metrics.contentHeight - 1,
         'Settings retains one vertical scrollbar and its bottom actions stay reachable');
     }
+    assert.ok(sawHorizontalScroll, 'a narrow viewport exercises horizontal scrolling');
     assert.deepEqual(errors, []);
     if (process.env.FAMILY_SETTINGS_SCREENSHOT) {
       await page.setViewportSize({ width: 840, height: 900 });

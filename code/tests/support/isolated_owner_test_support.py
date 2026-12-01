@@ -170,14 +170,16 @@ class ControlledStatusCollectors:
         self._sample = None
         self._sample_at = float("-inf")
         self._refused = False
-        scheduler.accounts.side_effect = lambda force_refresh=False: self.collect(force=force_refresh)
+        scheduler.accounts.side_effect = self.collect
         monkeypatch.setattr(backend, "ExecutionService", lambda: scheduler)
         monkeypatch.setattr(backend, "get_gpu_device_status", lambda **kwargs: {"status": "ok", "devices": [], "servers": []})
         monkeypatch.setattr(backend, "get_disk_resource_status", lambda **kwargs: {"status": "ok", "resources": []})
         owner.control = self.control
         owner.observations = self.snapshot
 
-    def collect(self, *, force=False):
+    def collect(self, *, force_refresh=False, manual_quota=False):
+        assert manual_quota == force_refresh
+        force = force_refresh
         # Like ExecutionService: a plain read returns the current sample; a forced
         # read inside the window is refused and reports the wait until the next
         # accepted one, which clears it.

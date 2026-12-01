@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 59
+  number: 60
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-01T03:17:23Z"
+  updated_at: "2026-12-01T18:14:00Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_16310eab351e"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -88,6 +88,7 @@ Lineage 定义的合并提交、显式 `expected_version`、冲突详情和多 L
 | `UpdateLineageLayout` | 是 | 保存画布坐标 | 对 `lineage_id` 有 @contributor |
 | `DeleteLineage` | 是 | 删除一个 Lineage | 对 `lineage_id` 有 @admin |
 | `ListComponentTypes` | 否 | 读取可用的组件类型与事件类型 | 对“共享”有 @viewer |
+| `GenerateSeedCandidates` | 是 | 从 Seed 的候选来源派出探索者生成候选 | 对 `lineage_id` 有 @contributor |
 | `CreateCandidateFork` | 是 | 建立或替换 Seed 的候选 Fork | 对 `lineage_id` 有 @contributor |
 | `DeleteCandidateFork` | 是 | 删除 Seed 的候选 Fork | 对 `lineage_id` 有 @contributor |
 | `CreateWorkspaceHandoff` | 是 | 创建两个 Resident 之间的交接关系 | 对 `lineage_id` 有 @contributor |
@@ -176,6 +177,10 @@ Lineage 不保存待确认的修改方案。需要先让人确认的团队结构
 ## 候选 Fork
 
 候选 Fork 属于所在 Lineage 定义，建立、替换和删除都是一次 Lineage 定义提交。Seed 被删除时它的候选 Fork 一起删除；来源 Resident 被删除时只删除这条关系，Seed 保留，等待重新建立；放弃 Seed 不删除它。画布上候选 Fork 是从 Resident 指向 Seed 的虚线箭头，规则见 decision_4adcc1ff2f2c。
+
+### `GenerateSeedCandidates`
+
+从 `seed_id` 已连接的来源 Resident 派出探索者，按 `task` 生成 `count` 个候选 Seed（1 至 12 个）。`preset` 取 `idea` 或 `plan`。`created` 返回探索者和候选组件等创建记录，`delivered` 列出接收任务的 Resident 和消息 ID，`summary` 说明本次生成结果。
 
 ### `CreateCandidateFork`
 
@@ -284,6 +289,7 @@ Resident、Event Source、Filter、Reducer 的普通出端口为 output；Select
 | `UpdateLineageLayout` | `lineage_id`、`positions` |
 | `DeleteLineage` | `lineage_id` |
 | `ListComponentTypes` | 无 |
+| `GenerateSeedCandidates` | `lineage_id`、`seed_id`、`preset`、`count`、`task` |
 | `CreateCandidateFork` | `lineage_id`、`seed_id`、`source_resident_id` |
 | `DeleteCandidateFork` | `lineage_id`、`seed_id` |
 | `CreateWorkspaceHandoff` | `lineage_id`、`source_resident_id`、`target_resident_id`、`items`、`explanation`、`label` |

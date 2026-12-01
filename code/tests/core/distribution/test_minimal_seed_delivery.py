@@ -85,11 +85,14 @@ def test_installer_initializes_seed_before_freeze(monkeypatch, tmp_path):
     assert calls == ['initialize-seed', 'verify-frozen', 'initialize']
 
 def test_real_engineering_package_and_integrity(tmp_path):
+    from management_common.code_environment import source_inventory
     from tests.support.engineering_bundle_test_support import build_bundle
     from scripts.desktop_package import bundle_engineering
     from scripts.tfi_release_install import validate_engineering
-    bundle = build_bundle(tmp_path, include_examples=False, target_platforms=['linux'])
+    bundle = build_bundle(tmp_path, include_examples=False, target_platforms=['linux'],
+                          omit_generated_copies=True)
     manifest, _ = validate_engineering(bundle / 'manifest.json')
+    assert source_inventory(tmp_path / 'source/code') == source_inventory(bundle / manifest['code']['path'])
     assert len(manifest['minimal_seed']['projects']) == 1
     archive = tmp_path / 'release.zip'
     bundle_engineering(bundle, archive)

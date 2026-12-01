@@ -281,6 +281,58 @@ async function contracts(browser) {
     assert.equal(h.s.calls.some(call => call.asset), false, 'v1 does not require package assets');
   } finally { await h.close(); }
 }
+async function narrowLineageReload(browser) {
+  const h = await pageFor(browser, { embedded: true }, 'lineage-projection-narrow-reload');
+  h.s.app = { workbench_id: 'workbench_111111111111', revision: 1, title: 'Projection fixture',
+    bindings: {}, html: '<main>Restored component text</main>' };
+  const type = 'projection:workbench_111111111111';
+  const id = type + '-test-editor';
+  const mount = async () => h.page.evaluate(({ type, id }) => {
+    const root = document.querySelector('#root');
+    root.style.cssText = 'height:700px;width:100%';
+    window.PortalIdentity = { username: () => 'reload-fixture' };
+    PortalWorkbench.registerPanelPackage({ type: 'base-chat', version: 1,
+      presentation: { title: 'Chat', icon: 'chat' }, sizing: { minWidth: 100, minHeight: 100 },
+      instances: 'single', capabilities: [], behavior: {}, context: { channels: [] },
+      persistence: { schemaVersion: 1 }, create: () => document.createElement('textarea') });
+    const options = { id: 'lineage', root, initialEditors: [{ id: 'chat', type: 'base-chat' }],
+      defaultLayout: PortalWorkbench.model.stack(['chat']), mobilePrimaryPanelId: 'chat',
+      restorePanel: spec => PortalProjections.descriptor({ instanceId: spec.id, type: spec.type, resource: spec.binding }),
+      onChange: detail => {
+        if (['focus-panel', 'responsive-mode', 'create-editor'].includes(detail.reason))
+          sessionStorage.setItem('mobile', detail.mobileActivePanelId || '');
+      } };
+    window.wb = PortalWorkbench.create(options);
+    if (!wb.descriptors.has(id)) {
+      wb.addPanel({ ...PortalProjections.descriptor({ instanceId: id, type, resource: { title: 'Projection fixture' } }),
+        restoreOnReload: true }, {stackId: wb.getLayout().id});
+      wb.focusPanel(id);
+    }
+    return PortalProjections.restoreLineageProjection(wb, {}, sessionStorage.getItem('mobile'));
+  }, { type, id });
+  try {
+    await h.page.setViewportSize({ width: 1440, height: 900 });
+    assert.equal(await mount(), false);
+    const body = h.page.frameLocator('iframe').getByText('Restored component text');
+    await body.waitFor();
+    await h.page.setViewportSize({ width: 390, height: 844 });
+    const panel = key => h.page.locator('[data-portal-workbench-mobile-panel="' + key + '"]');
+    await panel('chat').click();
+    await panel(id).click();
+    await body.waitFor();
+    await h.page.reload();
+    assert.equal(await mount(), true);
+    await body.waitFor();
+    assert.equal(await panel(id).getAttribute('aria-pressed'), 'true');
+    assert.equal(await h.page.locator('[data-portal-workbench-tab="' + id + '"]').count(), 1);
+    await panel('chat').click();
+    await h.page.reload();
+    assert.equal(await mount(), false, 'a later Chat selection wins');
+    assert.equal(await h.page.evaluate(id => PortalProjections.restoreLineageProjection(wb, {openChat: true}, id), id), false);
+    assert.equal(await panel('chat').getAttribute('aria-pressed'), 'true');
+  } finally { await h.close(); }
+}
+
 async function embeddedLayout(browser) {
   const h = await pageFor(browser, { embedded: true }, 'embedded-panel-layout');
   h.s.target = { lineage_id: 'lineage_fixture', resident_id: 'resident_fixture' };
@@ -524,9 +576,10 @@ async function pagesNavigation(browser) {
   let browser;
   let passed = false;
   try { browser = await chromium.launch({ headless: true });
-    if (process.argv.includes('--typography-only')) await typography(browser);
+    if (process.argv.includes('--lineage-reload-only')) await narrowLineageReload(browser);
+    else if (process.argv.includes('--typography-only')) await typography(browser);
     else if (process.argv.includes('--pages-only')) await pagesNavigation(browser);
-    else { if (!measureOnly) await facadeIdentity(browser); if (!process.argv.includes('--contracts-only') && !process.argv.includes('--lifecycle-only') && !process.argv.includes('--embedded-only')) await timing(browser); if (!measureOnly) { if (!process.argv.includes('--embedded-only')) await contracts(browser); await embeddedLayout(browser); await pagesNavigation(browser); } }
+    else { if (!measureOnly) await facadeIdentity(browser); if (!process.argv.includes('--contracts-only') && !process.argv.includes('--lifecycle-only') && !process.argv.includes('--embedded-only')) await timing(browser); if (!measureOnly) { if (!process.argv.includes('--embedded-only')) await contracts(browser); await embeddedLayout(browser); await narrowLineageReload(browser); await pagesNavigation(browser); } }
     passed = true;
   }
   finally {

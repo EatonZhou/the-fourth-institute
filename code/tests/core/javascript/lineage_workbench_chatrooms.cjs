@@ -91,12 +91,14 @@ test('Chatroom cold links and in-page Mailbox navigation preserve the exact mess
 
 test('image and file messages have quote actions, attachment excerpts and original-message links', async t => {
   const page = startWorkbenchPage({ answers: { '/api/me': { username: 'fixture' } } });
+  t.after(page.close);
   page.window.performance.getEntriesByType = () => [];
+  await page.until(() => page.parts.PortalLineageWorkbenchEditors);
   await page.parts.PortalLineageWorkbenchEditors.dependencies.waitForInitialLineageReady();
   const root = page.document.createElement('div');
   page.document.body.append(root);
   const view = (await page.importFeatureModule('/static/portal_chatroom_view.js')).namespace.mount({ root, me: 'fixture' });
-  t.after(async () => { view.destroy(); await page.close(); });
+  t.after(() => view.destroy());
   view.room = room('1', { permissions: { can_post: true } });
   view.chatroomId = view.room.chatroom_id;
   const workspace = page.window.PortalChatWorkspace;

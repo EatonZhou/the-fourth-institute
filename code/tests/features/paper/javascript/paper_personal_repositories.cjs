@@ -18,7 +18,7 @@ const {chromium} = require('../../../../management_portal/features/test_framewor
     assert.equal(await page.locator('[data-directory-tools]').isVisible(),false);
     await page.waitForFunction(()=>document.querySelector('[data-paper-tree-toggle] strong') || document.querySelector('[data-status]').textContent);
     assert.equal(await page.locator('[data-status]').textContent(),'');
-    assert.equal(await page.locator('[data-paper-tree-toggle] strong').first().textContent(),'CoRL');
+    assert.equal(await page.locator('[data-paper-tree-toggle] strong').first().textContent(),'General');
     await page.locator('[data-archive]').selectOption('Legacy');
     await page.locator('[data-directory-open=""]').waitFor();
     assert.equal(await page.locator('[data-rows] [data-row]').count(),1,'legacy pointers remain at root');

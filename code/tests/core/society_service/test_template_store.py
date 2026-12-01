@@ -70,8 +70,15 @@ def test_snapshot_install_update_conflicts_and_unpublish(lineage, users):
     ('structure', {'roles':[{'key':'worker','from':'new','settings':{}}]}, 'organization',['CreateResident','Functionalize']),
     ('familize', {}, 'organization',['Familize']),
     ('prompt', {'message':'hello'}, 'task',['DeliverMessage']),
-    ('script', {'script':'ListTemplates\nGetTemplate template_id=template_0123456789ab\nListTemplates','endpoints':[]}, 'task',['ListTemplates','GetTemplate']),
-    ('explore', {}, 'task',['ForkResident','ApplyLineageChanges','DeliverMessage']),
+    ('structure', {
+        'roles':[{'key':'worker','from':'target'}],
+        'components':[{'key':'inspect','kind':'effect','config':{
+            'script':'ListTemplates\nGetTemplate template_id=template_0123456789ab\nListTemplates',
+            'endpoints':[],
+        }}],
+    }, 'duty',['ApplyLineageChanges','Functionalize','ListTemplates','GetTemplate']),
+    ('role', {'role_key':'router','resident':{},'duties':[],'memories':[]}, 'role',
+     ['Functionalize','ApplyLineageChanges']),
 ])
 def test_publish_kinds_and_instruction_summary(lineage, users, kind, body, group, used):
     source = create(kind=kind,body=body)

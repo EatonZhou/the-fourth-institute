@@ -82,10 +82,11 @@ def test_family_choice_delivers_to_writer_once_without_router(family_chat, monke
     assert REAL_DELIVER(payload, ACTOR)["message_id"] == accepted["message_id"]
     assert len(repository.input_states(member)) == 1
     # An explicit card choice retains its writer even after Solo preference changes.
-    monkeypatch.setattr(family_facade, "routing_snapshot", lambda *a: {"solo_member_id": "resident_ffffffffffff", "muted_member_ids": []})
+    from management_portal.society_service.family import routing_policy
+    monkeypatch.setattr(routing_policy, "routing_snapshot", lambda *a: {"solo_member_id": "resident_ffffffffffff", "muted_member_ids": []})
     assert family_facade.direct_member(facade, stored) == member
     family_chat_preferences.validate_target(facade, stored, member)
-    monkeypatch.setattr(family_facade, "quoted_member", lambda *a: "")
+    monkeypatch.setattr(routing_policy, "_can_take", lambda *a: False)
     with pytest.raises(ValueError, match="未重新路由"):
         family_facade.direct_member(facade, stored)
     with pytest.raises(ValueError, match="未重新路由"):

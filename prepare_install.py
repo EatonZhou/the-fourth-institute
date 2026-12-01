@@ -60,6 +60,9 @@ def prepare(repo, *, target_platforms=None, include_examples=True):
     if temporary.exists():
         shutil.rmtree(temporary)
     temporary.mkdir()
+    # Source installs run Web from this checkout. Inventory the same built
+    # browser assets in the bundle that the installer will find here.
+    prepare_frontend(repo / 'code')
     shutil.copytree(repo / 'code', temporary / 'code',
                     ignore=shutil.ignore_patterns(*GENERATED_CODE_DIRECTORIES, '*.pyc', '*.pyo'))
     def ignore_cases(directory, names):
@@ -72,7 +75,6 @@ def prepare(repo, *, target_platforms=None, include_examples=True):
     if selected_sql is not None:
         (temporary / manifest['database']['path']).write_text(selected_sql, encoding='utf-8', newline='\n')
     shutil.copyfile(repo / 'INSTALL.md', temporary / 'INSTALL.md')
-    prepare_frontend(temporary / 'code')
     rows = inventory(temporary)
     code_rows = [{**row, 'path': row['path'][5:]} for row in rows if row['path'].startswith('code/')]
     canonical = json.dumps(code_rows, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)

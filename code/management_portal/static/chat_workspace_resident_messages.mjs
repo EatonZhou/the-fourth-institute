@@ -30,9 +30,9 @@ export default (() => {
         const solo = policy?.solo_member_id;
         const relay = message.relay;
         if (['weixin', 'telegram'].includes(relay.request_channel?.kind)) return true;
-        if (solo && (relay.solo_member_id || relay.resident_id)) return (relay.solo_member_id || relay.resident_id) === solo;
-        const members = new Set((snapshot.family_facade.members || []).map(member => member.resident_id));
-        const owner = [...(relay.via || []).map(member => member.resident_id), relay.resident_id].find(id => members.has(id) || id === solo);
+        if (solo && relay.solo_member_id) return relay.solo_member_id === solo;
+        const members = new Set((snapshot?.family_facade?.members || []).map(member => member.resident_id));
+        const owner = [...(relay.via || []).map(member => member.resident_id), relay.resident_id].find(id => members.has(id) || id === solo) || (solo && relay.resident_id);
         return !owner || (solo ? owner === solo : !(policy?.muted_member_ids || []).includes(owner));
       })
       .map(message => ({ message_id: String(message.message_id), state: String(message.relay.state || ""),

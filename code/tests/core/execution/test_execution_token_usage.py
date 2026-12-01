@@ -609,13 +609,17 @@ def test_turns_claude_code_takes_on_its_own_count_for_the_resident_once(tmp_path
     import json
     from datetime import datetime, timezone
 
-    from management_portal.execution.providers.catalog import AGENT_PROVIDERS
+    from tests.support.model_api_test_support import DEEPSEEK_PRIMARY, register_accounts, register_apis
     from management_portal.execution.unattributed_usage import record_self_started_claude_usage
 
     from management_portal.execution.native import options as native_options
     monkeypatch.setattr(native_options, "portal_path", lambda area: tmp_path / area)
     resident_id, session_id, binding_id = "resident_0123456789ab", "5d0c7a52-0000-4000-8000-000000000001", "resident:binding"
-    # The Resident's requests name its runtime directory, which holds the transcripts.
+    # This API-backed Claude session stores transcripts under the request runtime root.
+    route = "claude_usage_fixture"
+    register_apis(DEEPSEEK_PRIMARY)
+    register_accounts({"account_id": route, "provider": "claude", "kind": "api_profile",
+                       "config": {"api_id": DEEPSEEK_PRIMARY["id"]}})
     runtime_root = tmp_path / "runtime" / "backend"
     projects = runtime_root / "claude" / "config" / "projects" / "-w"
     projects.mkdir(parents=True)
@@ -657,7 +661,7 @@ def test_turns_claude_code_takes_on_its_own_count_for_the_resident_once(tmp_path
         def provider_session_executions(provider: str, *, active_since: str) -> list[dict]:
             assert provider == "claude"
             return [{
-                "backend_session_id": session_id, "backend_route_id": AGENT_PROVIDERS["claude"].default_route,
+                "backend_session_id": session_id, "backend_route_id": route,
                 "agent_id": f"resident:{resident_id}", "created_at": "2026-08-03T08:45:00.000Z",
                 "binding_ids": [binding_id], "executions": [("2026-08-03T09:50:00.000Z", "2026-08-03T10:10:00.000Z")],
             }]

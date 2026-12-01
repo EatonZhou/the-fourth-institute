@@ -22,7 +22,10 @@ for (const region of [false, true]) {
       const panel=w.PortalProjectionHost.createPanel({root:w.document.querySelector('main'),app});
       const result=panel.ready.catch(e=>e);
       assert.equal(reads,1);
+      const shell=w.document.querySelector('.projectionWorkbenchShell');
+      assert.ok(shell, 'pending mount already owns its visible shell');
       panel.destroy(); panel.destroy();
+      assert.equal(shell.isConnected,false,'disposal removes the pending shell before the facade responds');
       response.resolve({resident_id:'resident_fixture',lineage_id:'lineage_fixture'});
       const error=await result;
       assert.equal(registrations,0,'destroyed outer panel must never register a nested workbench');

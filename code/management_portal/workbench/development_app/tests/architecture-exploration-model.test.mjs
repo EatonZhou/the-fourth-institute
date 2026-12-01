@@ -276,6 +276,16 @@ test('partial protocol research can omit contract only with a pending record and
   model.completion.status = 'complete'; invalid(model, 'false_complete'); invalid(model, 'protocol_contract');
 });
 
+// These byte-pinned packages predate local-only Model Services. Preserve the
+// rejection at admission while inspecting their original, authorized evidence.
+function assertHistoricalModelIdentity(model) {
+  const result = validateExplorationModel(model);
+  assert.equal(result.valid, false);
+  assert.deepEqual(result.errors.map(({code, path}) => ({code, path})), [
+    {code: 'local_external_identity', path: 'objects[model-services].identity'},
+  ]);
+}
+
 test('frozen Execution first package validates and projects named shared mechanisms', {
   skip: !process.env.EXPLORATION_MODEL_FIXTURE,
 }, () => {
@@ -284,7 +294,7 @@ test('frozen Execution first package validates and projects named shared mechani
   assert.equal(createHash('sha256').update(bytes).digest('hex'), '3f0a40767d900168d1e03ae366f740373963ac3d9c4b3b0e7dc2d4ebd324a6f3');
   const model = JSON.parse(bytes);
   assert.equal(model.objects.length, 71); assert.equal(model.relations.length, 18);
-  assert.deepEqual(validateExplorationModel(model), { valid: true, errors: [] });
+  assertHistoricalModelIdentity(model);
   const scopes = [];
   for (const root of model.objects) {
     const scope = projectExplorationScope(model, { rootId: root.id }); scopes.push(scope);
@@ -353,7 +363,7 @@ test('increment frozen Execution metadata preserves completed-result recovery, c
   assert.equal(createHash('sha256').update(bytes).digest('hex'), '3d26023d6dde185d4b74f5ae95c2f8ec7ab04dadad1291e753ce1357cfab329a');
   const model = JSON.parse(bytes);
   assert.equal(model.objects.length, 71); assert.equal(model.relations.length, 18);
-  assert.deepEqual(validateExplorationModel(model), { valid: true, errors: [] });
+  assertHistoricalModelIdentity(model);
   const original = model.mechanisms.find(m => m.id === 'execution.lifecycle');
   const scope = projectExplorationScope(freeze(model), { rootId: 'worker.runtime' });
   const entry = scope.mechanisms.find(m => m.id === original.id);
@@ -377,7 +387,7 @@ test('increment frozen Execution metadata preserves completed-result recovery, c
   assert.equal(entry.state_fields.find(f => f.id === 'provider_call_count').initial, 0);
   const protocol = projectExplorationScope(model, { rootId: 'hatg-isa' }).root;
   assert.equal(protocol.catalog_id, 'hatg'); assert.equal(protocol.identity.focus_kind, 'protocol:hatg-isa');
-  assert.equal(model.catalogs[protocol.catalog_id].manifest.sha256, '2f4f49e3a53f5232ac0b74843823a2e11ebefbb02fa45c03ca47912955600e54');
+  assert.equal(model.catalogs[protocol.catalog_id].manifest.sha256, 'e8608ab91901be39a7d86699a37f1473c5d5fccc46f49db3c0a2a275118a4126');
   // This checks preserved declarations, not execution of the domain interpreter.
   assert.equal(model.completion.status, 'in_progress');
 });
@@ -440,7 +450,7 @@ test('domains frozen package validates new domain declarations and projects thei
   const model = JSON.parse(modelText);
   assert.deepEqual(model.binding, manifest.binding);
   assert.deepEqual([model.objects.length, model.relations.length, model.mechanisms.length], [155, 117, 95]);
-  assert.deepEqual(validateExplorationModel(model), { valid: true, errors: [] });
+  assertHistoricalModelIdentity(model);
   assert.equal(new Set(model.mechanisms.map(m => m.adapter)).size, 73);
   // Inspect newly populated domain entries, without rerunning Execution's old
   // simulated journeys or interpreting any domain's state machine.
@@ -605,11 +615,17 @@ test('local external contract does not permit other null kinds or weaken missing
 });
 
 test('local external frozen aggregate validates the new package and changed identity scopes', {
-  skip: !process.env.EXPLORATION_LOCAL_EXTERNAL_FIXTURE,
+  skip: !process.env.EXPLORATION_LOCAL_EXTERNAL_FIXTURE && !process.env.EXPLORATION_LOCAL_EXTERNAL_CAPTURE,
 }, () => {
-  const bytes = readFileSync(process.env.EXPLORATION_LOCAL_EXTERNAL_FIXTURE);
+  function captureBytes() {
+    const capture = JSON.parse(readFileSync(process.env.EXPLORATION_LOCAL_EXTERNAL_CAPTURE));
+    const manifest = JSON.parse(capture.facts[capture.manifest.address].text);
+    return Buffer.from(capture.facts[manifest.model.address].text);
+  }
+  const bytes = process.env.EXPLORATION_LOCAL_EXTERNAL_FIXTURE
+    ? readFileSync(process.env.EXPLORATION_LOCAL_EXTERNAL_FIXTURE) : captureBytes();
   assert.equal(createHash('sha256').update(bytes).digest('hex'), 'daf11b2d9e220ca7ef37fc058e798931c6d610b8c98dd65ca326097ef05cecd7');
-  assert.equal(bytes.length, 4931539);
+  assert.equal(bytes.length, 4929722);
   const model = JSON.parse(bytes);
   assert.deepEqual([model.objects.length, model.relations.length, model.mechanisms.length, model.evidence.length], [184, 186, 159, 544]);
   assert.deepEqual(validateExplorationModel(model), { valid: true, errors: [] });

@@ -437,11 +437,13 @@ def exercise(root, include_examples, engineering, *, browser_only=False):
                 assert not (root / 'unused-output').exists()
                 # Native installation views must not silently manufacture resources.
                 assert request('GET', '/api/workbenches').json()['workbenches'] == []
-                index = request('GET', '/knowledge/api/index?refresh=1&wait=20&limit=500').json()
                 import yaml
+                packaged_knowledge = bundle / manifest['files']['projects'] / 'AI员工/knowledge_base'
                 documents = [yaml.safe_load(path.read_text().split('---', 2)[1])
-                             for path in (instance.area('projects') / 'AI员工/knowledge_base').glob('*/*.md')]
+                             for path in packaged_knowledge.glob('*/*.md')]
+                assert documents, packaged_knowledge
                 expected_knowledge = {document['kb_id'] for document in documents}
+                index = request('GET', f'/knowledge/api/index?refresh=1&wait=20&limit={len(documents) + 1}').json()
                 expected_counts = dict(Counter(document['type'] for document in documents))
                 def instruction(name, arguments):
                     result = request('POST', '/api/instructions/execute',
@@ -466,10 +468,7 @@ def exercise(root, include_examples, engineering, *, browser_only=False):
                 example_result = exercise_example(example_workspace) if include_examples else None
                 if not include_examples:
                     assert not example_workspace.exists()
-                assert len(index['items']) == len(expected_knowledge) == len(documents) == 199
-                if len(expected_knowledge) != len(documents):
-                    failures.append({'check': 'unique_knowledge_identity', 'documents': len(documents),
-                                     'identities': len(expected_knowledge)})
+                assert len(index['items']) == len(expected_knowledge) == len(documents)
                 for address in (sorted(expected_knowledge)[0], next(
                         document['kb_id'] for document in documents if document['type'] == 'decision')):
                     item = instruction('ReadResource', {'address': address})

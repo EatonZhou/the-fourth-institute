@@ -330,7 +330,7 @@ def test_publish_invokes_configured_dev_and_keeps_partial_push_receipt(monkeypat
 
 @pytest.mark.parametrize("stage", ["push", "activation"])
 def test_release_cli_reports_progress_before_a_failure(monkeypatch, tmp_path, capsys, stage):
-    from scripts import portal_seed_inventory, tfi_development_runtime
+    from scripts import portal_git, portal_seed_inventory, tfi_development_runtime
 
     main, dev = tmp_path / "main", tmp_path / "dev"
     monkeypatch.setattr(tfi_dev, "configuration", lambda: {
@@ -348,14 +348,13 @@ def test_release_cli_reports_progress_before_a_failure(monkeypatch, tmp_path, ca
     monkeypatch.setattr(portal_frontend_assets, "install_generated", lambda *_: None)
     monkeypatch.setattr(portal_seed_build, "install_generated", lambda *_: None)
     monkeypatch.setattr(portal_content_install, "install_published_content", lambda *_, **kwargs: {})
+    monkeypatch.setattr(portal_git, "changed_paths", lambda *_: ["code/SPEC.md"])
     calls = []
 
     def git(root, *args):
         calls.append(args)
         if args[0] == "rev-parse":
             return "dev-sha" if root == dev else "release-sha"
-        if args[0] == "diff":
-            return "code/SPEC.md"
         if args[0] == "push" and stage == "push":
             raise subprocess.CalledProcessError(1, ("git", *args), stderr="push diagnostic")
         return ""

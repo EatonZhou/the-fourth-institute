@@ -225,14 +225,14 @@ def test_home_builds_execution_accounts_inside_summary_refresh(tmp_path, monkeyp
     client.accounts.return_value = {"refreshing": False, "accounts": [{"account_id": "claude_one", "rate_limits": [{"remaining_percent": 100}]}]}
     result = status._build_agent_status_summary("resident")
     assert result["accounts"][0]["rate_limits"][0]["remaining_percent"] == 100
-    client.accounts.assert_called_once_with(force_refresh=False)
+    client.accounts.assert_called_once_with(force_refresh=False, manual_quota=False)
 
     client.accounts.reset_mock()
     read = status.get_agent_status_summary("resident")
     assert read["accounts"] == result["accounts"]
     assert read["status"] == "ok"
     assert not read["refreshing"]
-    client.accounts.assert_called_once_with(force_refresh=False)
+    client.accounts.assert_called_once_with(force_refresh=False, manual_quota=False)
     assert not ({"gpu", "disk", "scheduled_triggered", "cache_ttl_seconds"} & read.keys())
     assert status._agent_status_summary_cache_key("alice") == status._agent_status_summary_cache_key("bob")
     client.accounts.return_value["refreshing"] = True

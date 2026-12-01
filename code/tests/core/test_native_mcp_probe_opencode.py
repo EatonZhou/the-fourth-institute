@@ -60,7 +60,7 @@ def _assert_native_mcp_registration(tmp_path, installed_provider_paths, connecti
         with subprocess.Popen([str(binary), "serve", "--hostname", "127.0.0.1", "--port", str(port)],
                               cwd=tmp_path, env=env, stdout=console, stderr=subprocess.STDOUT) as process:
             try:
-                deadline = time.monotonic() + 10
+                deadline = time.monotonic() + 35  # Same cold-start allowance as the provider candidate probe.
                 while process.poll() is None and time.monotonic() < deadline:
                     try:
                         if request("/global/health", timeout=1)["healthy"]:
@@ -69,7 +69,8 @@ def _assert_native_mcp_registration(tmp_path, installed_provider_paths, connecti
                         time.sleep(0.05)
                 else:
                     console.seek(0)
-                    raise AssertionError(console.read())
+                    reason = f"exited with {process.returncode}" if process.poll() is not None else "not ready after 35s"
+                    raise AssertionError(f"OpenCode health probe: {reason}; log: {console.read()}")
                 request("/mcp", "POST", {"name": "fixture_local", "config": {
                     "type": "local", "command": [transport["command"], *transport["args"]],
                     "environment": {"PORTAL_MCP_FIXTURE_START_DELAY": str(startup_delay)},

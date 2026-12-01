@@ -13,7 +13,7 @@ const report={scope:'Native graph, program ports and CSS; graph data, header and
   try {
     const page=await browser.newPage({viewport:{width:1200,height:900}}),errors=[],requests=[];
     page.on('pageerror',e=>errors.push(e.message));
-    await openNativeModulePage(page,`<!doctype html><section id="panel" class="portalHatgPanelComponent" role="region"><div id="activeLineageIdentity"><code data-portal-resource-id="${L}">${L}</code></div><div id="hatgCanvas" class="hatgCanvas" style="position:relative;width:1050px;height:700px"><div id="world" class="hatgWorld"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></section>`);
+    await openNativeModulePage(page,`<!doctype html><html data-portal-theme="auto"><section id="panel" class="portalHatgPanelComponent" role="region"><div id="activeLineageIdentity"><code data-portal-resource-id="${L}">${L}</code></div><div class="hatgPane"><div id="hatgCanvas" class="hatgCanvas" style="position:relative;width:1050px;height:700px"><div id="world" class="hatgWorld"><svg class="hatgEdges" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><g id="edges"></g><g id="effects"></g></svg><div id="labels" class="hatgEdgeLabels"></div><div id="nodes" class="hatgNodes"></div></div></div></div></section>`);
     for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES])await page.addStyleTag({content:fs.readFileSync(fixtureStaticPath(n+'.css'),'utf8')});
     for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_json','lineage_program'])await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(n+'.js'),'utf8')});
     await loadNativeGraph(page);
@@ -44,6 +44,10 @@ const report={scope:'Native graph, program ports and CSS; graph data, header and
       const edge=root.locator(`button.edgeLabelBtn[data-edge-id="${W}"]`);
       report.ready=await read();assert.equal(report.ready.ready,true,JSON.stringify(report.ready));
       assert.equal(report.ready.candidates[0].ports.find(p=>p.node_id===E&&p.port==='output').visible,false,'Native ended-draft port is hidden, not missing');
+      const wirePath=root.locator('path.hatgEdge');
+      await wirePath.evaluate(n=>n.style.stroke='none');
+      assert.equal((await read()).edge_ready,false,'a transparent type label alone is insufficient');
+      await wirePath.evaluate(n=>n.style.removeProperty('stroke'));
       await page.evaluate(()=>renderLocal(true));
       report.pending=await read();assert.equal(report.pending.edge_ready,true);assert.equal(report.pending.draft_finished,false);
       await page.evaluate(()=>renderLocal());

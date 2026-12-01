@@ -632,8 +632,9 @@
     const { signal } = options;
     let disposed = signal?.aborted === true, openingConversation, layout;
     const dispose = () => { disposed = true; openingConversation?.destroy(); openingConversation = null; };
+    const cancelOpening = () => { dispose(); layout?.shell.remove(); };
     const checkActive = () => { if (disposed || (layout && layout.shell.parentNode !== root)) throw fail("cancelled", "工作台已关闭"); };
-    signal?.addEventListener("abort", dispose, { once: true });
+    signal?.addEventListener("abort", cancelOpening, { once: true });
     try {
       checkActive();
       layout = createLayout(root, null, options);
@@ -660,18 +661,24 @@
     } finally {
       // Keep the native snapshot alive until the Chat panel owns a subscription.
       dispose();
-      signal?.removeEventListener("abort", dispose);
+      signal?.removeEventListener("abort", cancelOpening);
     }
   }
   async function mount(root, app, options = {}) {
     if (options.signal?.aborted) throw fail("cancelled", "工作台已关闭");
     // A Studio preview may share a populated root with its replacement.
     const previous = root.firstChild;
-    const layout = previous ? null : createLayout(root, app, options);
-    const facade = app.manifest?.chat && !options.region ? await readFacade(app.workbench_id, !!options.preview) : null;
-    if (options.signal?.aborted) throw fail("cancelled", "工作台已关闭");
-    if (root.firstChild !== (layout?.shell || previous)) throw fail("cancelled", "工作台已关闭");
-    return mountWorkbench(root, app, options, facade, layout || createLayout(root, app, options));
+    let layout = previous ? null : createLayout(root, app, options);
+    const cancelOpening = () => layout?.shell.remove();
+    options.signal?.addEventListener("abort", cancelOpening, { once: true });
+    try {
+      const facade = app.manifest?.chat && !options.region ? await readFacade(app.workbench_id, !!options.preview) : null;
+      if (options.signal?.aborted || root.firstChild !== (layout?.shell || previous)) throw fail("cancelled", "工作台已关闭");
+      layout ??= createLayout(root, app, options);
+      return await mountWorkbench(root, app, options, facade, layout);
+    } finally {
+      options.signal?.removeEventListener("abort", cancelOpening);
+    }
   }
   async function mountWorkbench(root, app, options, facade, layout) {
     const pagesMode = app.manifest?.navigation?.mode === "pages";

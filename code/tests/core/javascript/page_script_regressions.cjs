@@ -192,7 +192,7 @@ async function familySettingsFixture({runtime = true, restart = true} = {}) {
   });
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
     '../../../management_portal/static/chat_workspace_family_status.js'), 'utf8'), {
-    window, Node: document.defaultView.Node, URLSearchParams, queueMicrotask, document: fixtureDocument, CSS: {escape: value => value},
+    window, Node: document.defaultView.Node, URLSearchParams, queueMicrotask, requestAnimationFrame: queueMicrotask, document: fixtureDocument, CSS: {escape: value => value},
   });
   const familyStatus = window.PortalChatWorkspaceFamilyStatus.createFamilyStatus({
     escapeHtml: value => String(value ?? ''), footerTime: () => '', sessionRestartActive: () => false,

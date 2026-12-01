@@ -10,7 +10,7 @@ const dom = new JSDOM('', { url: 'https://portal.test/', runScripts: 'outside-on
 const w = dom.window;
 const load = name => w.eval(fs.readFileSync(fixtureStaticPath(name + '.js'), 'utf8'));
 w.PortalI18n = { t: String };
-w.PortalUIPrimitives = { escapeHtml: String, registerEnhancer() {}, randomUUID: () => 'preview-source-test' };
+load('portal_ui_primitives');
 w.PortalCompatibility = { schemaMatches: (value, expected) => value === expected };
 w.PortalResourceRoutes = { schema: 'tfi.resource-portal-routes.v1', text_resource_types: [],
   navigation_resource_types: [], identity_parameters: [], routes: [] };

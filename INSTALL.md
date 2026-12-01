@@ -12,7 +12,7 @@ python3 code/scripts/tfi_release_install.py first-admin --instance my_portal --u
 ```
 
 - 应用源码位于 `code/`；最小种子源位于 `instance/example_instance/source/`；构建和发布生成 `instance/example_instance/seed/`（不提交 Git），代码目录中不放任何实例的数据。
-- `prepare_install.py` 校验发布内容并从当前代码组装安装工程，不导入数据库。
+- `prepare_install.py` 校验发布内容，在当前代码目录生成浏览器资源，再用这份代码组装安装工程。安装器会核对两边的文件和执行权限。
 - 实例根目录默认在代码目录之外的用户数据目录（Linux `~/.local/share/tfi/instances/<名称>`），登记在 `~/.config/tfi/instances.json`。
 - 运行环境与 PostgreSQL、NATS 等程序准备在代码旁的 `dependencies/`，由使用这份代码的实例共用。
 

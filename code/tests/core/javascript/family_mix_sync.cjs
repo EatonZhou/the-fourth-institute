@@ -41,7 +41,7 @@ w.PortalResidentProtocol = {loadSnapshot: () => { snapshotReads++; return snapsh
 w.eval(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/chat_workspace_family_status.js'), 'utf8'));
 const api = w.PortalChatWorkspaceFamilyStatus.createFamilyStatus({escapeHtml: String, footerTime: String, sessionRestartActive: () => false});
 const family = () => ({members: [{resident_id: 'member', title: 'Member'}], chat_preferences: structuredClone(policy)});
-const root = w.document.createElement('div'); root.innerHTML = '<span data-family-reply-controls data-family-reply-chain=\'["member"]\'></span>';
+const root = w.document.createElement('div'); root.innerHTML = '<div data-family-reply-member="member"><span data-speaker-title="Member" data-family-reply-controls data-family-reply-chain=\'["member"]\'></span></div>';
 w.document.body.append(root);
 const reply = api.createFamilyReplyControls('facade', root);
 reply.update(family());

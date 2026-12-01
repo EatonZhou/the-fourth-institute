@@ -314,7 +314,7 @@ async function openedAndMounted() {
     assert.ok(root.classList.contains('is-inline'));
     assert.equal(root.hidden, false);
     assert.equal(inline.isOpen(), true);
-    assert.equal(text(root), '正在加载…', 'the view says it is loading before the Family arrives');
+    assert.equal(root.getAttribute('aria-busy'), 'true', 'the view signals loading before the Family arrives');
     await settle();
     assert.equal(text(root.querySelector('.paneNote')), '额度暂不可用：quota offline');
     const before = calls.filter(call => call[0] === 'projection').length;
@@ -341,7 +341,7 @@ async function openedAndMounted() {
   const empty = chat.mountFamilyStatus('res_facade', container);
   try {
     await settle();
-    assert.equal(text(container), '暂无成员状态');
+    assert.equal(text(container.querySelector('.familyStatusBody > p')), '暂无成员状态');
   } finally {
     empty.destroy();
     container.remove();

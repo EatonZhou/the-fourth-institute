@@ -93,7 +93,8 @@ def test_nested_answer_requires_accepted_unchanged_ancestry_and_live_question(ne
     real_message = repo.message
     ancestor = deepcopy(repo.message(f.facade, answer_id))
     if mutation == "unlinked":
-        monkeypatch.setattr(family_facade, "relay_links", lambda *_: {})
+        from management_portal.society_service.family import relay_ledger
+        monkeypatch.setattr(relay_ledger, "relay_links", lambda *_: {})
     elif mutation == "changed-author":
         ancestor["author_id"] = "another-user"
     elif mutation == "changed-ancestor":

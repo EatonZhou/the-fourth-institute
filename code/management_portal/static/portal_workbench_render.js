@@ -63,6 +63,7 @@ window.PortalWorkbenchRender ??= (function (global) {
 
     function announceChange(reason) {
       const detail = { id, reason, layout: clone(shellState.model), hidden: [...shellState.hidden], collapsed: [...shellState.collapsed] };
+      detail.mobileActivePanelId = global.PortalResponsive?.isMobile?.() ? shellState.mobileActivePanelId : null;
       root.dispatchEvent(new CustomEvent("portal:workbench-change", { detail }));
       options.onChange?.(detail);
       requestAnimationFrame(() => {

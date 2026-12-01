@@ -100,9 +100,9 @@ def test_fresh_install_no_legacy_table(storage):
         assert rr.relation(c,old,layout.source) is None
 
 
+@pytest.mark.parametrize("storage", ["types"], indirect=True)
 def test_two_connection_cas_old_lock_and_new_layout(storage):
     layout,store,old,new=storage
-    if layout.alias:pytest.skip('CAS belongs to type state')
     fill(layout,store)
     # The original writer takes current_schema()+kind. The compatible owner must wait.
     with psycopg.connect(portal_database_url()) as legacy:
@@ -127,9 +127,9 @@ def test_two_connection_cas_old_lock_and_new_layout(storage):
     assert sorted(map(str,results))==['3','conflict']
 
 
+@pytest.mark.parametrize("storage", ["content"], indirect=True)
 def test_content_old_prepared_connection_and_invoker_privileges(installed_storage):
     layout,store,old,new=installed_storage
-    if not layout.alias:pytest.skip('Old SQL bridge belongs to content')
     role='reader_'+uuid4().hex[:12]
     with psycopg.connect(portal_database_url()) as c:
         c.execute(f'CREATE ROLE {role}');c.execute(f'GRANT USAGE ON SCHEMA {old},{new} TO {role}')
@@ -243,9 +243,9 @@ def test_cli_preflight_apply_readback_rollback(tmp_path,monkeypatch,kind):
         assert run('--rollback')['state']=='legacy'
 
 
+@pytest.mark.parametrize("storage", ["content"], indirect=True)
 def test_portable_dump_excludes_execution_content_after_merge(installed_storage,tmp_path,monkeypatch):
     layout,store,old,new=installed_storage
-    if not layout.alias:pytest.skip('Only content is execution-private')
     from management_portal.distribution import database as exporter
     from management_common.postgres import configuration as pgconfig
     monkeypatch.setattr(exporter,'_database_schema',lambda s:new if s=='resource_registry' else 'absent_'+s)
@@ -322,9 +322,9 @@ def test_original_backups_preserve_acl_and_sequence_permissions(installed_storag
         with psycopg.connect(portal_database_url()) as c:c.execute(f'DROP OWNED BY {role}');c.execute(f'DROP ROLE {role}')
 
 
+@pytest.mark.parametrize("storage", ["content"], indirect=True)
 def test_content_two_connections_compete_for_same_change_id(installed_storage):
     layout,store,old,new=installed_storage
-    if not layout.alias:pytest.skip('Content uniqueness competition')
     with psycopg.connect(portal_database_url()) as c:layout.move(c,retired=True)
     ready=Barrier(2)
     def old_writer():

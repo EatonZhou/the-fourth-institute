@@ -64,6 +64,7 @@ def test_facade_injected_page_gets_its_reply_without_loading_original(team, deli
     repo.append_message(rid, {"message_id": "msg_correction", "role": "agent", "author_id": rid,
         "reply_to_message_id": head, "execution_id": execution,
         "content_parts": [{"type": "text", "text": "correction result"}]})
+    repo.set_input_state(rid, head, "completed")
     request = {"message_id": "msg_facade_append", "role": "user", "author_id": "CASE-A"}
     page = family_facade.project_messages(facade, [request])
     assert [item["message_id"] for item in page] == ["msg_facade_append", "msg_correction"]
@@ -72,6 +73,26 @@ def test_facade_injected_page_gets_its_reply_without_loading_original(team, deli
     single = family_facade.projected_reply(facade, "msg_correction")
     assert single["family_reply"] == page[1]["family_reply"]
     assert single["display_reply_to_message_id"] == page[1]["display_reply_to_message_id"]
+
+
+def test_facade_terminal_round_with_member_only_steering(team, delivered_work):
+    """A member-only follow-up owns its answer even after the facade's work ends."""
+    rid, repo, _, head, appended, execution, _ = delivered_work
+    facade = team.source
+    request = {"message_id": "msg_facade_head", "role": "user", "author_id": "CASE-A"}
+    family_facade.record_relay_link(facade, request["message_id"], rid, head)
+    final_id = "msg_final_after_private_followup"
+    repo.append_message(rid, {"message_id": final_id, "role": "agent", "author_id": rid,
+        "reply_to_message_id": head, "execution_id": execution,
+        "content_parts": [{"type": "text", "text": "Answer including the member-only correction"}]})
+    repo.set_input_state(rid, head, "completed")
+
+    assert repo.input_state(rid, head)["reply_message_ids"] == [final_id]
+    assert repo.message(rid, final_id)["display_reply_to_message_id"] == appended
+    page = family_facade.project_messages(facade, [request])
+    assert page[0]["relay"]["state"] == "completed"
+    assert [item["message_id"] for item in page] == [request["message_id"]]
+    assert family_facade.projected_reply(facade, final_id) is None
 
 
 def test_request_blocks_browser():

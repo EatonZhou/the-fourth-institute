@@ -32,7 +32,7 @@ async function scenario({survivor = false, remount = false} = {}) {
   const api = w.PortalChatWorkspaceFamilyStatus.createFamilyStatus({escapeHtml: String, footerTime: String, sessionRestartActive: () => false});
   const mount = () => {
     const root = w.document.createElement('div');
-    root.innerHTML = '<span data-family-reply-controls data-family-reply-chain=\'["member"]\'></span>';
+    root.innerHTML = '<div data-family-reply-member="member"><span data-speaker-title="Member" data-family-reply-controls data-family-reply-chain=\'["member"]\' ></span></div>';
     w.document.body.append(root);
     const controls = api.createFamilyReplyControls('facade', root);
     controls.update({members: [{resident_id: 'member', title: 'Member'}], chat_preferences: policy});

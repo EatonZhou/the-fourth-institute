@@ -276,3 +276,27 @@ def test_terminal_publication_retry_keeps_one_notice_and_does_not_clear_early(ru
     assert len(notices) == 1
     assert repo.input_state(rid, MID)['state'] == 'cancelled'
     assert not resident_execution_work.read(record)
+
+
+def test_quiesce_settles_undispatched_input_without_account(resident_record, monkeypatch):
+    record = resident_record
+    repo = resident_conversation_stream.get_repository()
+    rid = record['resident_id']
+    repo.accept_user_message(rid, {'message_id': MID, 'role': 'user', 'author_id': 'CASE-A',
+                                   'content_parts': [{'type': 'text', 'text': 'pending duty'}]})
+    resident_execution_work.write(record, {
+        'execution_id': EID, 'user_message_id': MID, 'actor': 'CASE-A',
+        'started_at': '2026-10-16T00:00:00Z',
+    })
+    repo.set_input_state(rid, MID, 'running')
+    monkeypatch.setattr(resident_execution_domain, 'bind_before_execution',
+                        lambda *_: pytest.fail('stopping before dispatch must not require an account'))
+    receipt = resident_execution_domain.cancel_resident_execution_for_target(
+        rid, 'CASE-A', MID, continue_queue=False)
+    assert receipt['cancellation_requested']
+    with resident_record_domain.state_lock(rid):
+        prepared = resident_execution_domain._prepare_resident_continuation(record)
+    assert prepared and prepared[0] == rid
+    resident_execution_domain.run_resident_execution(*prepared)
+    assert repo.input_state(rid, MID)['state'] == 'cancelled'
+    assert not resident_execution_work.is_active(resident_execution_work.read(record))
