@@ -127,7 +127,11 @@ def test_nested_family_state_and_events_follow_the_original_request(monkeypatch)
     monkeypatch.setattr(resident_record_domain, "find_resident", lambda rid: records[rid])
     monkeypatch.setattr(resident_record_domain, "find_resident_for_admission", lambda rid: records[rid])
     monkeypatch.setattr(family_facade, "is_facade", lambda r: r["resident_id"] in links)
-    monkeypatch.setattr(family_facade, "relay_links", lambda r: links.get(r["resident_id"], {}))
+    def relay_links(record, message_ids):
+        available = links.get(record["resident_id"], {})
+        return {mid: available[mid] for mid in message_ids if mid in available}
+
+    monkeypatch.setattr(family_facade, "relay_links", relay_links)
     monkeypatch.setattr(resident_protocol.resident_mailbox, "project_input_state", lambda r, mid, state: state)
     state = resident_protocol._stored_resident_input_state(outer, original, include_progress=True)
     assert state["message_id"] == original and state["state"] == "running"
