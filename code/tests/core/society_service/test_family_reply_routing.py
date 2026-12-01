@@ -10,6 +10,7 @@ the facade hands it straight to the member, without the Router's model.
 """
 
 from __future__ import annotations
+from tests.support.family_test_support import set_test_members
 from tests.support.family_test_support import set_role
 
 import pytest
@@ -30,7 +31,7 @@ def sent_out(delivery_resident, monkeypatch):
     member = delivery_resident["resident_id"]
     facade = _register("Family 门面")["resident_id"]
     set_role(facade, family_id="fbi_reply00001", actor="sample_admin")
-    run('UpdateFacadeMembers', {'resident_id': facade, 'member_ids': [member]}, actor='sample_admin').raise_for_error()
+    set_test_members(facade, [member])
     outsider = _register("外部协作者")["resident_id"]
     monkeypatch.setattr(family_facade, "family_member_ids", lambda record: {member})
     monkeypatch.setattr(outward_messages, "speaking_identity",

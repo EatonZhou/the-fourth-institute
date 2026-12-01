@@ -428,6 +428,11 @@ class LineageDefinitions:
             delete_folder(connection, table='lineages', identity=lineage_id,
                           folder=lineage_folders([lineage_id], connection=connection)[lineage_id], actor=deleted_by)
             connection.execute('UPDATE lineages SET deleted_at=%s,deleted_by=%s WHERE lineage_id=%s AND deleted_at IS NULL', (deleted_at,deleted_by,lineage_id))
+            from ..family import relay_storage
+            relay_storage.purge_lineage(connection, lineage_id)
+            connection.execute("""DELETE FROM collaboration_projection_work WHERE resource_id=%s
+                OR resource_id IN (SELECT resource_id FROM families WHERE lineage_id=%s AND deleted_at IS NULL)""",
+                (lineage_id, lineage_id))
             # The Lineage's Families go with it, as when their Function Blocks are removed.
             family_storage.store_program(connection, lineage_id, {"function_blocks": []}, deleted_at)
             for path in connection.execute(

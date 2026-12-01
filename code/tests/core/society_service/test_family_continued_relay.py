@@ -112,7 +112,7 @@ def test_the_arrival_names_the_continued_member_and_the_facade_shows_it_deliveri
     family.relayed(SENDER, f.member, minutes_ago=10)
     message = family.send(SENDER)
     details = lineage_message_events.arrival_details(family.repo, f.facade, message["message_id"], SENDER, family.record())
-    assert details["quoted_member_id"] == "" and details["continued_member_id"] == f.member
+    assert details["direct_member_id"] == f.member
     projected = family_facade.project_messages(family.record(), [dict(message)],
                                                input_states={message["message_id"]: "queued"})
     assert projected[0]["relay"]["state"] == "delivering" and projected[0]["relay"]["resident_id"] == f.member
@@ -136,12 +136,12 @@ def test_the_router_effect_may_relay_only_the_member_it_recomputes(family, chang
              "elements": [{"id": EFFECT, "kind": "component", "key": "router"}],
              "family": {"facade": f.facade, "members": [f.member], "steward": f.steward}}]}
     args = dict(resident_id=f.facade, message_id=message["message_id"], member_id=f.member)
-    payload = {**args, "quoted_member_id": "", "continued_member_id": f.member}
+    payload = {**args, "direct_member_id": f.member}
     caller = SENDER
     if change == "forged-member":
-        args["member_id"] = payload["continued_member_id"] = f.spare
+        args["member_id"] = payload["direct_member_id"] = f.spare
     elif change == "no-payload":
-        payload["continued_member_id"] = ""
+        payload["direct_member_id"] = ""
     elif change == "other-author":
         caller = OTHER_SENDER
     event = SimpleNamespace(type="resident.message_received", subject_resident_id=f.facade, payload=payload)

@@ -276,7 +276,8 @@ def test_missing_recovery_payload_is_not_pushed(monkeypatch):
     from management_portal.society_service.family import facade as family_facade, recovery as family_recovery
 
     facade = {"resident_id": WORK_A}
-    repository = SimpleNamespace(input_state=Mock(return_value={"state": "queued"}), message=Mock(return_value=None))
+    repository = SimpleNamespace(input_state=Mock(return_value={"state": "queued"}), message=Mock(return_value=None),
+                                 retire_missing_arrival=Mock())
     monkeypatch.setattr(events.resident_conversation_stream, "get_repository", lambda: repository)
     monkeypatch.setattr(events, "_facade_record", lambda _: facade)
     monkeypatch.setattr(family_facade, "family_members", lambda _: [WORK_B])
@@ -291,6 +292,7 @@ def test_missing_recovery_payload_is_not_pushed(monkeypatch):
     assert events.dispatch_arrival({"event_sources": {"event_source_inbox": source}}, ACTOR,
                                    WORK_A, "msg_recovery", dispatch) == []
     repository.message.assert_called_once_with(WORK_A, "msg_missing_original")
+    repository.retire_missing_arrival.assert_called_once_with(WORK_A, "msg_missing_original", None)
     route.assert_not_called()
     dispatch.assert_not_called()
 

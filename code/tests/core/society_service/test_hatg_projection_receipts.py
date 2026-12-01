@@ -24,6 +24,11 @@ from management_portal.society_service.lineage import aggregate as lineage_aggre
 
 
 
+from tests.support.hatg_projection_receipts_test_support import synchronous_projection_receipts  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("synchronous_projection_receipts")
+
+
 def test_uncommitted_failures_do_not_offer_projection_recovery(projection_fixture, monkeypatch):
     """Lineage 写入事务回滚的失败不标记为已提交，也不提供投影恢复"""
     before, request, _records = projection_fixture

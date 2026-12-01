@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from tests.support.family_test_support import set_test_members
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -234,12 +235,12 @@ def test_admission_activates_staged_permission_and_terminal_input_revokes_it(par
 
 
 def test_ordinary_facade_info_still_forwards_after_acceptance(parties, monkeypatch):
-    from management_portal.society_service import facade_members; from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.resident import held_infos as resident_held_infos
+    from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.resident import held_infos as resident_held_infos
 
     resident_id, issuer = parties
     store = get_lineage_data_store()
     with store.database.transaction() as connection:
-        facade_members.replace(connection, resident_id, [issuer])
+        set_test_members(resident_id, [issuer])
     repository = resident_conversation_stream.get_repository()
     calls = []
 

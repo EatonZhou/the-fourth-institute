@@ -23,6 +23,33 @@ def recipients(record: Mapping[str, Any], *, message: Mapping[str, Any] | None =
     return [human] if human else []
 
 
+def recovery_contact(family, lineage):
+    """Use the recorded human who owns this escalation."""
+    if creator := family.get("human_familizer_id"):
+        return creator
+    creator = lineage.get("created_by")
+    return creator if creator and actor_principal(creator).kind == "user" else ""
+
+
+def recovery_recipients(record, message):
+    """Resolve a human contact for one failed input, preserving the original work."""
+    from ..lineage.state import lineage_access_projection
+    from ..resident.work_origin import human_initiator
+    from management_portal.permission_system.categories import accounts
+
+    contacts = recipients(record, message=message, creator_only=True)
+    if contacts:
+        return contacts
+    lineage = lineage_access_projection(record["lineage_id"])
+    if creator := recovery_contact({}, lineage):
+        return [creator]
+    if initiator := human_initiator(record["resident_id"], message=message):
+        return [initiator]
+    users = accounts().snapshot(read_only=True)["users"]
+    return sorted(name for name, user in users.items()
+                  if user.get("category") == "portal_admin" and user.get("status") == "active")
+
+
 def register_familizer(facade_id: str, actor: str) -> None:
     """Save the actual human Familize caller as the Family's contact."""
     if actor_principal(actor).kind != "user":

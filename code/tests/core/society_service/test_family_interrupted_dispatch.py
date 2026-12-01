@@ -113,8 +113,3 @@ def test_recovery_never_redirects_frozen_task_to_replacement_role(real_family, m
     assert resident_conversation_stream.get_repository().message(family['router'], mid) is None
     accepted = _snapshot(family, mid)
     assert len(accepted['accepted']) == 1 and accepted['message']['content_parts'] == args['message']['content_parts']
-
-
-def test_task_without_explicit_message_identity_is_not_reconciled():
-    from management_portal.society_service.family.task_dispatches import recover_dispatch
-    assert recover_dispatch('not-looked-up', 'summary', 'actor') is None

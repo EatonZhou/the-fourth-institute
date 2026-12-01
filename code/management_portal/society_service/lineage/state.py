@@ -835,26 +835,23 @@ def _write_definition_state(
         store = lineage_aggregate.lineage_catalog_store().state_store
         committed = store.database.write(lambda connection: store._lineage_definition_from_connection(connection, lineage_id))
         lineage.update(committed)
-    if (
-        domain == lineage_state_domains.GRAPH
-        and synchronize_resource_identities
-    ):
-        committed_revision = int(lineage["revision"])
-        creation = None
+    if domain == lineage_state_domains.GRAPH and synchronize_resource_identities:
+        from ..family.resource_projection import enqueue, enqueue_family_changes
+        store = lineage_aggregate.lineage_catalog_store().state_store
+        def queue_changes(connection):
+            enqueue_family_changes(connection, previous or {}, persisted)
+            if previous is not None:
+                enqueue(connection, lineage_id)
+        store.database.write(queue_changes)
         if previous is None:
+            # Registration still publishes its new identity before returning a handle.
+            revision = int(lineage["revision"])
             creation = _clone_json(lineage)
-        invariant_locks.defer_until_state_unlock(
-            lambda revision=committed_revision, creation=creation: (
-                project_committed(
-                    {
-                        "projection": "lineage.resource_identity",
-                        "lineage_id": lineage_id,
-                        "committed_revision": revision,
-                    },
-                    lambda: _publish_lineage_resource_projection(lineage_id, revision, creation=creation),
-                )
-            ),
-        )
+            invariant_locks.defer_until_state_unlock(lambda: project_committed(
+                {"projection": "lineage.resource_identity", "lineage_id": lineage_id,
+                 "committed_revision": revision},
+                lambda: _publish_lineage_resource_projection(lineage_id, revision, creation=creation),
+            ))
     if (
         domain == lineage_state_domains.GRAPH
         and synchronize_resident_identities

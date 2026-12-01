@@ -9,6 +9,7 @@ from contextlib import AbstractContextManager
 from typing import Any
 
 from management_common.portal.database import portal_database
+from .family import relay_storage
 from .graph import path_storage as trigger_path_storage; from .family import storage as family_storage; from .resident import storage as resident_storage, execution_storage as resident_execution_storage; from . import program_work_storage, domain_work_storage, relation_work_storage
 from .resident import delivery_storage as resident_delivery_storage, prepared_input_storage as resident_prepared_input_storage
 from . import blackboard_storage, workspace_dependencies
@@ -77,6 +78,7 @@ LINEAGE_DATA_COLUMNS = {
        for table, fields in resident_storage.DOMAIN_TABLES.items()},
     "workspace_move_scopes": ("operation_id", "workspace_ids", "relations"),
     "resident_workspace_bindings": ("resident_id", "workspace_id", "purpose"),
+    relay_storage.TABLE: relay_storage.FIELDS,
     **family_storage.COLUMNS,
     **duty_storage.COLUMNS,
     **trigger_path_storage.COLUMNS,
@@ -111,13 +113,14 @@ LINEAGE_DATA_COLUMNS = {
 from . import blackboard_storage, user_pending_question_storage
 
 POSTGRES_LINEAGE_DATA_COLUMNS = {
+    "collaboration_projection_work": ("resource_id", "lease_token", "available_at"),
+    "family_membership_versions": ("family_id", "resident_id", "revision"),
     **LINEAGE_DATA_COLUMNS,
     **user_pending_question_storage.TABLE_COLUMNS,
     **blackboard_storage.TABLE_COLUMNS,
     "input_scopes": (
         "resident_id", "message_id", "actor", "descriptor",
     ),
-    "facade_members": ("facade_id", "member_id"),
     "resident_prepared_inputs": ("message_id", "resident_id", "issuer", "intent_json", "intent_identity", "approval_json", "status",
                                  "created_at", "settled_at"),
 }
@@ -133,6 +136,7 @@ def create_lineage_data_schema(connection: Any) -> None:
     domain_work_storage.create_schema(connection)
     relation_work_storage.create_schema(connection)
     resident_storage.create_schema(connection)
+    relay_storage.install(connection)
     application_targets.create_schema(connection)
     # Human notifications that belong to no Lineage (lineage_human_notifications.py).
     connection.execute(
@@ -325,9 +329,6 @@ class LineageDataStore:
     lineage_drafts = domain_work_storage.repository("lineage_drafts")
     lineage_move_operations = domain_work_storage.repository("lineage_move_operations")
     resident_creation_operations = domain_work_storage.repository("resident_creation_operations")
-    family_relays = domain_work_storage.repository("family_relays")
-    family_quota_reviews = domain_work_storage.repository("family_quota_reviews")
-    family_quota_migrations = domain_work_storage.repository("family_quota_migrations")
     resident_mailbox_progress = domain_work_storage.repository("resident_mailbox_progress")
     lineage_shared_state = domain_work_storage.repository("lineage_shared_state")
     lineage_human_notifications = domain_work_storage.repository("lineage_human_notifications")
@@ -336,6 +337,7 @@ class LineageDataStore:
 
     def __init__(self, database: Any | None = None) -> None:
         self.database = database if database is not None else portal_database(schema="lineage")
+        self.family_relays = relay_storage.RelayRepository(self.database)
         self.database_identity = self.database.identity
         self.project_graphs = lineage_data_project_graphs.ProjectGraphs(self.database)
         self.runtimes = lineage_data_runtime.LineageRuntimes(self.database)
@@ -385,10 +387,18 @@ class LineageDataStore:
             connection.execute(
                 "ALTER TABLE IF EXISTS conversation_events ADD COLUMN routing_obsolete BOOLEAN NOT NULL DEFAULT FALSE"
             )
+        if has_any_table:
+            relay_storage.install(connection)
+        from .family import chat_storage, resource_projection, storage as family_storage
+        chat_storage.migrate_mute_columns(connection)
+        family_storage.install_membership_versions(connection)
+        resource_projection.install(connection)
         workspace_dependencies.install_workspace_binding_fence(connection)
         workspace_dependencies.install_workspace_move_fence(connection)
         user_pending_question_storage.create_schema(connection)
         # Blackboards joined the store after installation; their tables are created when absent.
+        from .family import maintenance_store
+        maintenance_store.install(connection)
         blackboard_storage.ensure_schema(connection)
         resident_prepared_input_storage.ensure_schema(connection)
         # Existing data is used by its owners. A metadata tag or an unrelated

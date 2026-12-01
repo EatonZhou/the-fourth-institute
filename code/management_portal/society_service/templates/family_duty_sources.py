@@ -9,12 +9,11 @@ from .registry import TemplateError, template_id
 ORDER = {
     'router': ('route',),
     'steward': ('queue', 'summary', 'review', 'organization', 'info_forward',
-                'recruit', 'route_review', 'recovery', 'quota'),
-    'organization': ('summary_registration', 'role_intake_assurance'),
+                'recruit', 'route_review', 'recovery',),
+    'organization': ('summary_registration',),
 }
 ORGANIZATION_TITLES = {
     'summary_registration': '成员做完一轮而没有登记工作摘要时，提醒该成员补登记',
-    'role_intake_assurance': '门面开放期间 Router 或 Steward 关闭接单时，自动重新打开，保证门面请求始终有人承接',
 }
 DUTY_NAMES = {
     'route': '路由',
@@ -26,16 +25,14 @@ DUTY_NAMES = {
     'recruit': '招募承接',
     'route_review': '路由复核',
     'recovery': '故障恢复',
-    'quota': '额度调度',
     'summary_registration': '摘要登记提醒',
-    'role_intake_assurance': '角色接单保障',
 }
 RESIDENTS = ('facade', 'router', 'steward')
 TOKEN = re.compile(r'\{\{organization\.([A-Za-z_][A-Za-z0-9_]*)\}\}')
 WIRE_KINDS = {'route', 'watch', 'target', 'attach'}
 HANDOFFS = (
-    ('router','recruit','成员招募'), ('router','quota','额度复核'),
-    ('route_relay','recruit','成员招募'), ('route_relay','quota','额度复核'),
+    ('router','recruit','成员招募'),
+    ('route_relay','recruit','成员招募'),
     ('route_relay','route_review','路由复核'),
 )
 PARAMETERS = {
@@ -53,7 +50,7 @@ def builtin_key(task):
 
 
 def references(holder):
-    return [template_id(builtin_key(task)) for task in ORDER[holder]]
+    return [template_id(builtin_key(task)) for task in ORDER[holder] if task != 'role_intake_assurance']
 
 
 def resolve_organization(refs):
@@ -77,80 +74,33 @@ def task_owner(key):
         return 'router', 'route'
     if key in {'member_done', 'summary_check', 'check_summary'} or key.startswith('watch_member_done:'):
         return 'organization', 'summary_registration'
-    if key in {'recovery_timer', 'role_intake', 'role_availability', 'check_role_intake',
-               'recheck_role_availability'} or key.startswith('watch_role_intake:'):
-        return 'organization', 'role_intake_assurance'
+    if key == 'recovery_timer':
+        return 'steward', 'recovery'
     from ..family.roles import owner
     return owner(key)
 
 
-def _capture(members):
-    from .family_reconcile import declare_family_program, values
-
-    variables = {name: '__context_' + name + '__' for name in (
-        *RESIDENTS, 'member', 'family_id', 'lineage_id', 'family_title', 'goal', 'human_familizer_id')}
-    family = {
-        **values({}), **{name: variables[name] for name in RESIDENTS},
-        'title': variables['family_title'], 'goal': variables['goal'],
-        'human_familizer_id': variables['human_familizer_id'],
-        'review_interval_seconds': 173281, 'route_threshold': 73,
-        'members': [variables['member']] if members else [],
-    }
-    rows = []
-
-    def collect(key, kind, **fields):
-        rows.append((key, kind, fields))
-        return key
-
-    declare_family_program({'lineage_id': variables['lineage_id']},
-                           {'id': variables['family_id'], 'family': family}, collect)
-    return variables, rows
-
-
-def _encode(value, variables):
-    def token(name):
-        return '{{organization.' + name + '}}'
-
-    if isinstance(value, dict):
-        return {key: val if key == 'script' else _encode(val, variables) for key, val in value.items()}
-    if isinstance(value, list):
-        if value == [variables['member']]:
-            return token('members')
-        if value == [variables[name] for name in ('facade', 'steward', 'router', 'member')]:
-            return token('recovery_members')
-        return [_encode(item, variables) for item in value]
-    if type(value) is int and value in (173281, 73):
-        return token('review_interval_seconds' if value == 173281 else 'route_threshold')
-    if isinstance(value, str):
-        for name, marker in variables.items():
-            value = value.replace(marker, token(name))
-    return value
-
-
 @lru_cache(maxsize=1)
 def _catalog():
-    variables, actual = _capture(True)
-    _, empty = _capture(False)
-    always = {key for key, _, _ in empty}
-    output = {key: [] for values in ORDER.values() for key in values}
-    for order, (key, kind, original) in enumerate(actual):
-        owner = task_owner(key)
-        if owner is None:
-            raise RuntimeError('Family declaration has no duty: ' + key)
-        task = owner[1]
-        base, sep, suffix = key.partition(':')
-        relative = {value: name for name, value in variables.items()}
-        suffix_key = relative.get(suffix) if sep else None
-        fields = _encode(original, variables)
-        for endpoint in ('source', 'target'):
-            raw = original.get(endpoint)
-            if raw in relative:
-                fields[endpoint] = 'ref__members' if relative[raw] == 'member' else 'ref__' + relative[raw]
-        output[task].append({'key': base + ('__' + suffix_key if suffix_key else ''),
-            'kind': kind, **fields, 'order': order,
-            **({'occurrence': suffix_key} if suffix_key else {}),
-            **({'requires_members': True} if key not in always and suffix_key != 'member' else {})})
-    return output
+    from .family_reconcile import declare_family_program
+
+    def token(key):
+        return '{{organization.' + key + '}}'
+
+    family = {key:token(key) for key in (*RESIDENTS, 'goal', 'route_threshold')}
+    family['title'] = token('family_title')
+    resident_slots = {family[key]:'ref__'+key for key in RESIDENTS}
+    rows = {key: [] for tasks in ORDER.values() for key in tasks}
+
+    def collect(key, kind, **fields):
+        for endpoint in ('source','target'):
+            if fields.get(endpoint) in resident_slots:
+                fields[endpoint] = resident_slots[fields[endpoint]]
+        rows[task_owner(key)[1]].append({'key':key, 'kind':kind, **fields})
+        return key
+
+    declare_family_program({'lineage_id':token('lineage_id')}, {'family':family}, collect)
+    return rows
 
 
 def _body(holder, task, description, guide, prompt):
@@ -194,8 +144,6 @@ def definitions():
             draft=_body(holder,task,title,guide,prompt)
             specs=[{'name':name,'type':kind,'default':default,'description':label}
                    for name,kind,default,label in PARAMETERS.get(task,())]
-            if task=='queue':
-                draft['components'][0]['config']['queue_length_threshold']='{{param.queue_length_threshold}}'
             yield {'template_id':template_id(key), 'builtin_key':key, 'kind':'structure','category':'structure',
                    'title':DUTY_NAMES[task],'description':title,
                    'targets':['resident'],'parameters':specs,'body':draft}
@@ -235,10 +183,11 @@ def _resolve(value, context):
 
 
 def context(body, block):
+    from ..family.owners import recovery_contact
     family = block['family']
     return {**family, 'family_title':family['title'], 'family_id':block['id'],
             'lineage_id':body.get('lineage_id') or body.get('id'),
-            'human_familizer_id':family.get('human_familizer_id') or '',
+            'human_familizer_id':recovery_contact(family, body),
             'recovery_members':list(dict.fromkeys([family['facade'],family['steward'],family['router'],*family['members']]))}
 
 
@@ -370,7 +319,11 @@ def emit(body, block, put):
         snapshot = parameters.get('family_structure')
         if snapshot:
             task = parameters['family_task']
-            recipes[task] = snapshot['components'] + snapshot['wires']
+            if task in {'recovery','review','summary','queue','role_intake_assurance','summary_registration'}:
+                snapshot.update(components=[],wires=[])
+                snapshot['organization']['bindings'] = []
+            else:
+                recipes[task] = snapshot['components'] + snapshot['wires']
             definitions[task] = (child, snapshot['organization']['holder'], parameters.get('family_arguments',{}),
                                  parameters.get('standalone_arguments',False))
     rows = [(task,row) for task,recipe in recipes.items() for row in recipe]

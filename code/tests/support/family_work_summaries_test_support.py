@@ -24,6 +24,7 @@ def setup_work(context, monkeypatch):
     monkeypatch.setattr(work, "_records", lambda ids: {rid: records[rid] for rid in ids if rid in records})
     monkeypatch.setattr(work, "_visible", lambda actor, rid: records[rid])
     monkeypatch.setattr(work, "_family", lambda record: ({"title": "登录组", "goal": "维护登录"}, roles))
+    monkeypatch.setattr(family_facade, "is_facade", lambda record: record["resident_id"] in roles["facade"])
     monkeypatch.setattr(family_facade, "relay_target_ids", lambda record: roles["member"] + roles["steward"]
                         if record["resident_id"] == C else [])
     # These Families' facades kept no notices (their relay state lives in no Lineage here).

@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.family_test_support import set_test_members
 from copy import deepcopy
 
 import pytest
@@ -107,7 +108,7 @@ def test_family_relay_to_member_keeps_source_channel(facade):
     from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, intake_domain as resident_intake_domain
     facade_id = facade['resident_id']
     _register_test_member(facade, '成员')
-    relay_domain.update_facade_members(facade_id, [MEMBER], 'CASE-A')
+    set_test_members(facade_id, [MEMBER])
     original = 'msg_' + 'e' * 32
     resident_intake_domain.deliver_resident_message_content(facade_id, 'CASE-A', 'hello', message_id=original, channel='weixin')
     routed = 'msg_' + 'f' * 32

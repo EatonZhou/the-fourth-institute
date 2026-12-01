@@ -365,26 +365,25 @@ class ConversationMessages:
         return members
 
     def tool_status_messages(self, messages: list[dict[str, Any]], *, resident_id: str) -> list[dict[str, Any]]:
-        for message in messages:
-            if message.get("role") != "agent":
-                continue
-            for part in message.get("content_parts") or []:
-                if part.get("type") != "tool_call" or part.get("tool_name") not in {"request_user_input", "request_approval", "mcp_elicitation"}:
-                    continue
-                source = (self.agent_data.operation_record if part.get("type") in {"native_turn", "resource_changes", "subagent_run"} else self.agent_data.segment)(str(part.get("segment_id") or ""))
+        parts = [part for message in messages if message.get("role") == "agent"
+                 for part in message.get("content_parts") or [] if part.get("type") == "tool_call"
+                 and part.get("tool_name") in {"request_user_input", "request_approval", "mcp_elicitation"}]
+        if parts:
+            segments, executions = self.agent_data.interactive_tool_facts(
+                [part.get(key) for part in parts for key in ("segment_id","result_segment_id")],
+                {part["execution_id"] for part in parts if part.get("execution_id")},
+            )
+            for part in parts:
+                source = segments[str(part.get("segment_id") or "")]
                 if source.get("created_by_agent_id") != resident_id:
                     part["status"] = "expired"
                     continue
-                try:
-                    result = self.agent_data.segment(str(part.get("result_segment_id") or ""))
-                except KeyError:
-                    result = {}
-                content = result.get("content") or {}
+                content = segments.get(part.get("result_segment_id"), {}).get("content") or {}
                 if content:
                     part["status"] = content.get("status", "expired")
                     part["answers"] = content.get("answers", {})
                 else:
-                    execution = self.agent_data.execution(str(part.get("execution_id") or "")) or {}
+                    execution = executions.get(part.get("execution_id"), {})
                     turn_id = str(execution.get("provider_turn_id") or "")
                     if execution.get("status") in TERMINAL_STATUSES or (turn_id and turn_id != part.get("turn_id")):
                         part["status"] = "expired"

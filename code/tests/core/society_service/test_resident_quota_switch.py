@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.execution.accounts import registrations as account_registrations
-from management_portal.society_service.family import quota as quota; from management_portal.society_service.resident import account_policy as policy, backend as resident_backend, execution_work as work, input_queue_domain as intake, record_domain as records, restart_domain as restart, conversation_stream as conversation
+from management_portal.society_service.family import role_intake as quota; from management_portal.society_service.resident import account_policy as policy, backend as resident_backend, execution_work as work, input_queue_domain as intake, record_domain as records, restart_domain as restart, conversation_stream as conversation
 from management_portal.society_service.domain_ports import execution_port
 from tests.support.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
 from tests.support.team_workflow_test_support import team  # noqa: F401
@@ -61,20 +61,6 @@ def test_projection_never_requests_manual_choice_without_confirmed_quota(switchi
     assert projected["auto_switch_on_quota"] is False
     assert projected["reason"] != "auto_switch_disabled"
     assert projected["state"] != "manual_required"
-
-
-@pytest.mark.parametrize("gate, expected", [
-    ({"state": "open"}, "ready"),
-    ({"state": "closed", "reason": "quota_used_up"}, "manual_required"),
-])
-def test_legacy_failed_switch_receipt_only_applies_to_a_closed_gate(switching, gate, expected):
-    f = switching
-    rid = f.record["resident_id"]
-    with quota.get_lineage_data_store().family_quota_migrations.transaction(f.record["lineage_id"], rid) as migration:
-        migration.update(source_account="codex_one", switch_reason="migration_failed", status="unavailable")
-    observed = quota.quota_switch_state(f.record, execution_gate={"account_id": "codex_one", **gate})
-    assert observed["state"] == expected
-    assert not f.calls
 
 
 def test_different_model_or_unconfirmed_support_yields_to_user_order(switching):

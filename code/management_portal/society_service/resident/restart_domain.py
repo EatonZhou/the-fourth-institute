@@ -417,7 +417,7 @@ def restart_resident_session(
         target_runtime_settings["account_selection"] = "fixed"
     strategy, unbound_previous_session = _restart_strategy(
         record, source, restart_target, requested_strategy,
-        automatic_handoff=portal_reason in {"quota_switch", "steward_weekly_reserve", "steward_quota_recovery"},
+        automatic_handoff=portal_reason in {"quota_switch", "steward_quota_recovery"},
     )
     if admitted_strategy:
         strategy = admitted_strategy

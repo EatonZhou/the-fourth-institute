@@ -47,7 +47,7 @@ def test_admission_snapshot_survives_later_toggle(family_chat):
 
 
 @pytest.mark.parametrize('solo_at_admission', [False, True])
-def test_unrelayed_status_matches_frozen_solo_target(family_chat, solo_at_admission):
+def test_unrelayed_status_matches_frozen_solo_target(family_chat, solo_at_admission, monkeypatch):
     """The first waiting projection must not announce Router work for Solo.
 
     A later toggle cannot change either the destination or the displayed phase
@@ -68,6 +68,10 @@ def test_unrelayed_status_matches_frozen_solo_target(family_chat, solo_at_admiss
             'state': {'work_state': 'queued'},
         })
 
+    from management_portal.society_service.family import chat_storage
+    def unexpected_capture(*args):
+        pytest.fail('Reading the conversation attempted to freeze routing preferences')
+    monkeypatch.setattr(chat_storage, 'capture', unexpected_capture)
     before = shown()
     relay = before['messages'][0]['relay']
     assert relay['state'] == ('delivering' if solo_at_admission else 'routing')
@@ -218,7 +222,16 @@ def test_old_exclude_merges_into_mute_and_can_be_cleared(family_chat):
     f, m = family_chat
     db = get_lineage_data_store().database
     p.change(f['resident_id'], ACTOR, m, 'mute', False)
-    db.write(lambda c: c.execute('UPDATE family_chat_preferences SET excluded_member_ids=%s WHERE facade_id=%s', ([m], f['resident_id'])))
+    from management_portal.society_service.family.chat_storage import migrate_mute_columns, read_snapshot
+    with db.transaction() as connection:
+        connection.execute("ALTER TABLE family_chat_preferences ADD excluded_member_ids text[] DEFAULT '{}'")
+        connection.execute("UPDATE family_chat_preferences SET excluded_member_ids=%s WHERE facade_id=%s", ([m], f['resident_id']))
+        connection.execute("ALTER TABLE family_chat_inputs RENAME COLUMN muted_member_ids TO excluded_member_ids")
+        connection.execute("""INSERT INTO family_chat_inputs(facade_id,message_id,excluded_member_ids,solo_member_id)
+            VALUES (%s,'frozen',%s,%s)""", (f['resident_id'], [m], m))
+        migrate_mute_columns(connection)
+        migrate_mute_columns(connection)
+        assert read_snapshot(connection, f['resident_id'], 'frozen') == {'muted_member_ids': [m], 'solo_member_id': m}
     assert p.read(f, ACTOR) == {'muted_member_ids':[m], 'solo_member_id':''}
     assert p.allowed(f, p.read(f, ACTOR)) == []
     assert p.change(f['resident_id'], ACTOR, m, 'mute', False)['muted_member_ids'] == []

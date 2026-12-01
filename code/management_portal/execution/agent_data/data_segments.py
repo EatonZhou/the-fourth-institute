@@ -174,6 +174,7 @@ def read_segment(
 def read_segments(
     connection: Any,
     segment_ids: Sequence[str],
+    *, allow_missing: bool = False,
 ) -> list[dict[str, Any]]:
     requested = list(dict.fromkeys(
         str(item or "").strip()
@@ -198,9 +199,9 @@ def read_segments(
                 _decode_content(raw, str(row["content_type"])),
             )
     missing = next((item for item in requested if item not in found), "")
-    if missing:
+    if missing and not allow_missing:
         raise KeyError(missing)
-    return [found[item] for item in requested]
+    return [found[item] for item in requested if item in found]
 
 
 def existing_segment_ids(

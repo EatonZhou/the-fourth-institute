@@ -1,6 +1,7 @@
 """Shared test fixtures for family facade."""
 
 from __future__ import annotations
+from tests.support.family_test_support import set_test_members
 from tests.support.family_test_support import set_role
 import pytest
 from management_portal.society_service.resident import record_domain as resident_record_domain
@@ -31,11 +32,10 @@ def _register_test_member(facade, title):
 def facade(input_delivery):
     resident_id = input_delivery["resident_id"]
     set_role(resident_id, family_id="fbi_family0001", actor="CASE-A")
-    from tests.support.isa_test_support import ok
 
     facade = _find_resident(resident_id)
     _register_test_member(facade, "Member")
-    ok("UpdateFacadeMembers", {"resident_id": resident_id, "member_ids": [MEMBER]}, actor="CASE-A")
+    set_test_members(resident_id, [MEMBER])
     return facade
 
 

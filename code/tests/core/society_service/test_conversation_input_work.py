@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from tests.support.family_test_support import set_test_members
 from tests.support.cross_owner_storage_test_support import owners  # noqa: F401 - fixture dependencies
 
 from tests.support.conversation_input_work_test_support import _message, delivered_work
@@ -230,7 +231,7 @@ def test_family_preserves_worker_work_on_both_read_surfaces(team, delivered_work
     facade = team.source["resident_id"]
     set_role(facade, family_id="fbi_work_projection", actor=ACTOR)
     set_role(rid, family_id="fbi_work_projection", role="member", actor=ACTOR)
-    instruction(team, "UpdateFacadeMembers", {"resident_id": facade, "member_ids": [rid]}).raise_for_error()
+    set_test_members(facade, [rid])
     root = "msg_facade_work"
     repo.append_message(facade, _message(root))
     repo.set_input_state(facade, root, "queued")

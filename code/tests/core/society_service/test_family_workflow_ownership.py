@@ -45,7 +45,7 @@ def _update(lineage_id, family, **changes):
 
 
 def _block(view, family):
-    return next(b for b in view["function_blocks"] if b["id"] == family["family_id"])
+    return next(b for b in view["function_blocks"] if b["id"] == family["function_block_id"])
 
 
 def _assert_owner(view, ids, family=None):
@@ -357,6 +357,6 @@ def test_adopted_effect_does_not_acquire_generated_family_identity(lineage, work
     _assert_owner(view, [ordinary_effect], family)
     facade, router = family["facade_resident_id"], family["router_resident_id"]
     assert family_familize.facade_for_internal_note(view, ordinary_effect, router) == ""
-    assert family_familize.facade_for_family_state(view, ordinary_effect, "family_corrections_" + facade) == ""
+    assert family_familize.facade_for_family_state(view, ordinary_effect, f"family.{family['function_block_id']}.corrections") == ""
     assert family_familize.facade_for_internal_note(view, generated_router, router) == facade
-    assert family_familize.facade_for_family_state(view, generated_router, "family_corrections_" + facade) == facade
+    assert family_familize.facade_for_family_state(view, generated_router, f"family.{family['function_block_id']}.corrections") == facade

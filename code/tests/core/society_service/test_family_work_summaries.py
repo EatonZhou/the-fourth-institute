@@ -11,6 +11,8 @@ from tests.support.family_familize_test_support import lineage, charters, future
 from management_portal.society_service.resident_context import work_summary as work
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, intake_domain as resident_intake_domain, protocol as resident_protocol
 
+from management_portal.society_service.family import maintenance
+
 REAL_DELIVER_INPUT = resident_protocol.deliver_resident_input
 
 
@@ -190,49 +192,31 @@ def test_global_summary_jobs_delete_on_familize_but_internal_work_stays_readable
     assert context.contexts(actor="caller", resident_ids=[A])["residents"][0]["summary"]["current_focus"] == "维护登录"
 
 
-def test_completion_summary_check_uses_event_subject():
-    """完成摘要检查从事件主体读取 Resident
-
-    :module: platform.core"""
-    from dataclasses import asdict
-    from tests.support.family_router_script_test_support import _run
-    from management_portal.society_service.family.definition import FAMILY_SUMMARY_CHECK_SCRIPT
-    from management_portal.society_service.lineage.primitives import make_event
-
-    # A terminal event keeps its Resident in the envelope, not in its payload.
-    event = make_event("resident.work_finished", subject_resident_id=A,
-                       payload={"message_id": "completed-input", "job_id": "completed-input"})
-    reminder = {"message_id": "summary-reminder", "content_parts": [{"type": "text", "text": "Record the round"}]}
-    outcome, calls = _run(FAMILY_SUMMARY_CHECK_SCRIPT, {"event": asdict(event)}, {
-        "GetResidentSummaries": {"summaries": [{"missing_message_ids": ["completed-input"], "reminder": reminder}]},
-        "DeliverMessage": {"message_id": reminder["message_id"]},
-    })
-    assert outcome.status == "succeeded"
-    assert calls == [
-        ("GetResidentSummaries", {"resident_ids": [A], "include_maintenance": True}),
-        ("DeliverMessage", {"resident_id": A, "business_ref": "duty/work-summary-reminder",
-                            "activation_policy": "attach_to_next", "message": reminder}),
-    ]
-    assert outcome.outputs == {"status": "reminder_attached", "message_id": reminder["message_id"]}
+def test_completion_summary_check_uses_event_subject(monkeypatch):
+    sent = []
+    reminder = {"message_id": "summary-reminder"}
+    def view(facade, rid):
+        assert (facade, rid) == (C, A)
+        return {"missing_message_ids": ["completed-input"], "reminder": reminder}
+    monkeypatch.setattr(work, "maintenance_view", view)
+    monkeypatch.setattr(maintenance, "send", lambda *args: sent.append(args))
+    family = {"facade": C, "steward": B}
+    assert maintenance.summarize(family, A, "completed-input", {"work_state": "running"}) == "waiting"
+    assert sent == [(family, A, "work-summary-reminder", reminder, "attach_to_next")]
 
 
-def test_hourly_effect_skips_unchanged_and_busy_stewards():
-    """每小时汇总跳过材料未变或 steward 忙碌的情况"""
-    from tests.support.family_router_script_test_support import _run
-    from management_portal.society_service.family.definition import FAMILY_SUMMARY_ROLLUP_SCRIPT
-    inputs = {"arguments": {"facade": C, "steward": B}, "event": {"payload": {}}}
-    notification = {"message_id": "rollup", "content_parts": [{"type": "text", "text": "Consolidate"}]}
-    for state, needs, expected in [("idle", False, "unchanged"), ("running", True, "busy"), ("idle", True, "requested")]:
-        result, calls = _run(FAMILY_SUMMARY_ROLLUP_SCRIPT, inputs, {
-            "ListResidentStates": {"states": [{"resident_id": B, "state": {"work_state": state, "queued_count": 0}}]},
-            "GetFacadeSummaryInputs": {"needs_update": needs, "source_versions": {A: 1}, "notification": notification},
-            "DeliverMessage": {"message_id": "rollup"},
-        })
-        assert result.status == "succeeded" and result.outputs["status"] == expected
-        sent = [args for name, args in calls if name == "DeliverMessage"]
-        assert bool(sent) == (expected == "requested")
-        if sent:
-            assert sent[0] == {"resident_id": B, "business_ref": "duty/family-work-summary", "message": notification}
+def test_hourly_effect_skips_unchanged_and_busy_stewards(monkeypatch):
+    family = {"facade": C, "steward": B}
+    sent = []
+    monkeypatch.setattr(work, "maintenance_view", lambda *args: {})
+    monkeypatch.setattr(maintenance, "send", lambda *args: sent.append(args))
+    for state, needs, expected in [("idle", False, "closed"), ("running", True, "waiting"), ("idle", True, "closed")]:
+        inputs = {"needs_update": needs, "notification": {"message_id": "rollup"},
+                  "notification_delivery": {"status": "unsubmitted"}}
+        monkeypatch.setattr(work, "get_facade_summary_inputs", lambda *args, **kwargs: inputs)
+        assert maintenance.summarize(family, A, "one", {"work_state": state}) == expected
+        assert bool(sent) == (state == "idle" and needs)
+    assert sent == [(family, B, "family-work-summary", {"message_id": "rollup"})]
 
 
 @pytest.mark.parametrize(
@@ -248,9 +232,6 @@ def test_hourly_effect_skips_unchanged_and_busy_stewards():
     ],
 )
 def test_rollup_overview_and_effect_agree_on_durable_receipt(setup_work, monkeypatch, envelope, state, expected):
-    from tests.support.family_router_script_test_support import _run
-    from management_portal.society_service.family.definition import FAMILY_SUMMARY_ROLLUP_SCRIPT
-
     _, roles, *_ = setup_work
     steward = roles["steward"][0]
     first = work.get_facade_summary_inputs(C, C, overview_only=True)
@@ -267,17 +248,13 @@ def test_rollup_overview_and_effect_agree_on_durable_receipt(setup_work, monkeyp
     assert same["notification"]["message_id"] == message_id
     assert same["needs_update"]
     assert same["notification_delivery"] == {"resident_id": steward, "status": expected}
-    result, calls = _run(FAMILY_SUMMARY_ROLLUP_SCRIPT, {"arguments": {"facade": C, "steward": steward}}, {
-        "ListResidentStates": {"states": [{"state": {"work_state": "idle", "queued_count": 0}}]},
-        "GetFacadeSummaryInputs": same,
-        "DeliverMessage": {"message_id": message_id},
-    })
-    assert any(name == "DeliverMessage" for name, _ in calls) is (expected == "unsubmitted")
-    if expected == "conflict":
-        assert result.status == "failed"
-    else:
-        assert result.status == "succeeded"
-        assert result.outputs["status"] == ("already_accepted" if expected == "accepted" else "requested")
+    sent = []
+    monkeypatch.setattr(maintenance, "send", lambda *args: sent.append(args))
+    monkeypatch.setattr(work, "maintenance_view", lambda *args: {})
+    family = {"facade": C, "steward": steward}
+    result = maintenance.summarize(family, A, "one", {"work_state": "idle"})
+    assert bool(sent) == (expected == "unsubmitted")
+    assert result == ("waiting" if expected == "conflict" else "closed")
     work.update_resident_work_summary(A, A, summary=SUMMARY, message_ids=["one"])
     later = work.get_facade_summary_inputs(C, C, overview_only=True)
     assert later["notification"]["message_id"] != message_id
@@ -323,27 +300,22 @@ def test_rollup_recognizes_real_session_admission_and_new_fresh_delivery(lineage
     ("conflict", "first", None),
     ("unsubmitted", "first", None),
 ])
-def test_rollup_checks_exact_receipt_after_delivery_loses_race(status, recheck_id, expected):
-    from management_portal.society_service.family.definition import FAMILY_SUMMARY_ROLLUP_SCRIPT
-    from tests.support.family_router_script_test_support import _run
-
-    def overview(message_id, delivery):
-        return {
-            "needs_update": True,
-            "notification": {"message_id": message_id, "content_parts": [{"type": "text", "text": "Rollup"}]},
-            "notification_delivery": {"resident_id": B, "status": delivery},
-        }
+def test_rollup_checks_exact_receipt_after_delivery_loses_race(status, recheck_id, expected, monkeypatch):
+    def overview(message_id, status):
+        return {"needs_update": True, "notification": {"message_id": message_id},
+                "notification_delivery": {"status": status}}
 
     replies = iter([overview("first", "unsubmitted"), overview(recheck_id, status)])
-    result, calls = _run(FAMILY_SUMMARY_ROLLUP_SCRIPT, {"arguments": {"facade": C, "steward": B}}, {
-        "ListResidentStates": {"states": [{"state": {"work_state": "idle", "queued_count": 0}}]},
-        "GetFacadeSummaryInputs": lambda _args: next(replies),
-    }, failing={"DeliverMessage": "instruction.invalid_arguments"})
-    assert [name for name, _args in calls] == [
-        "ListResidentStates", "GetFacadeSummaryInputs", "DeliverMessage", "GetFacadeSummaryInputs",
-    ]
+    monkeypatch.setattr(work, "get_facade_summary_inputs", lambda *args, **kwargs: next(replies))
+    monkeypatch.setattr(work, "maintenance_view", lambda *args: {})
+    def raced(family, target, ref, notification):
+        assert (target, notification["message_id"]) == (B, "first")
+        raise ValueError("delivery race")
+    monkeypatch.setattr(maintenance, "send", raced)
+    args = ({"facade": C, "steward": B}, A, "one", {"work_state": "idle"})
     if expected:
-        assert result.status == "succeeded"
-        assert result.outputs == {"status": expected, "message_id": "first"}
+        assert maintenance.summarize(*args) == "closed"
     else:
-        assert result.status == "failed"
+        with pytest.raises(ValueError, match="delivery race"):
+            maintenance.summarize(*args)
+    assert list(replies) == []

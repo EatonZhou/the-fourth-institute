@@ -18,8 +18,6 @@ MESSAGE = "msg_" + "1" * 32
 EVENT = "event_1234567890abcdef"
 REASONS = {
     "direct_member_id": "按发送者的直连目标转交",
-    "quoted_member_id": "引用了这个成员的消息，直接交回",
-    "continued_member_id": "同一 Resident 接着发来的请求，交给承接它上一条请求的成员",
 }
 
 

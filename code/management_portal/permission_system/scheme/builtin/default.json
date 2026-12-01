@@ -1137,6 +1137,18 @@
     "RegisterResource": {
       "a": "@contributor"
     },
+    "RelayRequest": {
+      "a": "@contributor"
+    },
+    "KeepFacadeNotice": {
+      "a": "@contributor"
+    },
+    "ReassignRequest": {
+      "a": "@contributor"
+    },
+    "ReplyToFacadeMessage": {
+      "a": "@message"
+    },
     "RelayMessage:relay": {
       "a": "@contributor"
     },
@@ -1573,9 +1585,11 @@
     "GetEffectivePermissions": {
       "a": "@admin"
     },
+    "GetFacadeSummaryStatus": {
+      "a": "@viewer"
+    },
     "GetFacadeSummaryInputs": {
-      "a": "@free",
-      "r": "@portal"
+      "a": "@viewer"
     },
     "GetInstructionSchema": {
       "a": "@free",
@@ -1922,9 +1936,6 @@
     },
     "UpdateFamilyChatPreferences": {
       "a": "@viewer"
-    },
-    "UpdateFacadeMembers": {
-      "a": "@admin"
     },
     "CheckRelayTarget": {
       "a": "@viewer"

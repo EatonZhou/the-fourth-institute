@@ -440,7 +440,9 @@ def _finalize_deleted_resident_projection(lineage_id: str) -> None:
     """Publish projections after the enclosing delete transaction commits."""
 
     lineage = lineage_aggregate.read_lineage_state(lineage_id)
-    lineage_state._publish_lineage_resource_projection(lineage_id, int(lineage["revision"]))
+    from ..family.resource_projection import enqueue
+    store = lineage_aggregate.lineage_catalog_store().state_store
+    store.database.write(lambda connection: enqueue(connection, lineage_id))
     resident_domain.sync_lineage_member_credentials(
         lineage,
         previous_lineage=None,

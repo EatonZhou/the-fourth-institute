@@ -72,8 +72,8 @@ def change(facade_id, actor, member_id, control, enabled):
             # in family_chat_preferences. Reopening the same Solo gets a new token.
             lineage_graph_state.update_cell(target.record['lineage_id'], _solo_notice_key(facade_id, identity),
                                             secrets.token_hex(16))
-        c.execute('UPDATE family_chat_preferences SET muted_member_ids=%s,excluded_member_ids=%s,solo_member_id=%s WHERE facade_id=%s AND actor=%s',
-                  (muted, [], solo, facade_id, identity))
+        c.execute('UPDATE family_chat_preferences SET muted_member_ids=%s,solo_member_id=%s WHERE facade_id=%s AND actor=%s',
+                  (muted, solo, facade_id, identity))
         return {'muted_member_ids': muted, 'solo_member_id': solo}
     result = _db().write(write)
     changes.resident_changed(facade_id)

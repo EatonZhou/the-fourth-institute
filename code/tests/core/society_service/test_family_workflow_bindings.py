@@ -82,7 +82,7 @@ def test_moved_workflow_joins_lineage_family_and_only_rebinds_cache(
     else:
         family = ok("Familize", {"lineage_id": target, "scope": "lineage"})
     current = graph(target)
-    block = next(b for b in current["function_blocks"] if b["id"] == family["family_id"])
+    block = next(b for b in current["function_blocks"] if b["id"] == family["function_block_id"])
     assert member in block["family"]["members"]
     assert target_of(current, direct) == member
     assert flow_objects(current, state) == before

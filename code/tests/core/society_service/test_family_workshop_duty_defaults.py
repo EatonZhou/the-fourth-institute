@@ -104,7 +104,7 @@ def test_existing_family_reconciliation_preserves_guides_ids_and_withdrawal(line
     from management_portal.society_service.templates import familize
     family=ok('Familize',{'lineage_id':lineage,'resident_ids':[resident(lineage,'Migration member')]})
     def customize_guide(body):
-        parent=next(b for b in body['function_blocks'] if b['id']==family['family_id'])
+        parent=next(b for b in body['function_blocks'] if b['id']==family['function_block_id'])
         role=next(r for r in family_roles.role_blocks(body,parent) if r['role']['key']=='steward')
         org=next(d for d in family_roles.duties(body,role) if d['duty']['parameters']['family_task']=='organization')
         org['duty']['memory']['prompt']='保留我的初始化交接指南'
@@ -112,7 +112,7 @@ def test_existing_family_reconciliation_preserves_guides_ids_and_withdrawal(line
     lineage_graph_edits.commit_lineage_edit(lineage,'sample_admin',customize_guide,reason='Customize organization guide')
     before=graph(lineage);ids={n['id'] for n in before['nodes']};program=deepcopy(before['program'])
     familize.sync_generated_structure(lineage)
-    after=graph(lineage);parent=next(b for b in after['function_blocks'] if b['id']==family['family_id'])
+    after=graph(lineage);parent=next(b for b in after['function_blocks'] if b['id']==family['function_block_id'])
     assert after['program']==program
     assert {n['id'] for n in after['nodes']}==ids
     configured=family_tasks.configured(after,parent)
@@ -123,5 +123,5 @@ def test_existing_family_reconciliation_preserves_guides_ids_and_withdrawal(line
     identity=steward['role']['duties']['info_forward']
     ok('DeleteFunctionBlock',{'lineage_id':lineage,'function_block_id':identity})
     familize.sync_generated_structure(lineage)
-    final=graph(lineage);parent=next(b for b in final['function_blocks'] if b['id']==family['family_id'])
+    final=graph(lineage);parent=next(b for b in final['function_blocks'] if b['id']==family['function_block_id'])
     assert 'info_forward' not in family_tasks.configured(final,parent)

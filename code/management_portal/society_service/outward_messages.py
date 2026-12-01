@@ -32,7 +32,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
-from datetime import datetime, timezone
+from .family.message_facts import message_time
 from typing import Any, Mapping
 
 from management_common.actor_identity import canonical_actor_id
@@ -70,17 +70,6 @@ def _last_direct_messages(party: str, resident_ids: list[str]) -> dict[str, str]
     }
 
 
-def _moment(value: object) -> datetime | None:
-    text = str(value or "").strip()
-    try:
-        moment = datetime.fromisoformat(text.replace("Z", "+00:00")) if text else None
-    except ValueError:
-        return None
-    if moment is not None and moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
-    return moment
-
-
 def _last_written_to(party: str, identities: list[str]) -> str:
     """Which of ``identities`` ``party`` last wrote to itself, or "" if none.
 
@@ -92,8 +81,8 @@ def _last_written_to(party: str, identities: list[str]) -> str:
     chosen, newest = "", None
     written = _last_direct_messages(party, identities)
     for identity in reversed(identities):
-        at = _moment(written.get(identity))
-        created = _moment(_find(identity).get("created_at"))
+        at = message_time(written.get(identity))
+        created = message_time(_find(identity).get("created_at"))
         if at is None or (created is not None and at < created):
             continue
         if newest is None or at > newest:
@@ -419,7 +408,7 @@ def reply_hint(resident_id: str, actor: str, message_id: str, business_ref: str 
     return (
         f"这条消息由门面 {facade_id} 代它的成员发出。本轮用 DeliverMessage 发给 {facade_id}，"
         "平台会把它记成对这条消息的回复，直接交给写它的成员；"
-        f"以后的轮次再回复它，调用 RelayMessage，传 resident_id={facade_id}、"
+        f"以后的轮次再回复它，调用 ReplyToFacadeMessage，传 resident_id={facade_id}、"
         f"reply_to_message_id={message_id} 和你的回复 message。"
     )
 

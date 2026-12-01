@@ -2,13 +2,14 @@
 
 :module: platform.core
 """
+from management_portal.society_service import relay_domain
 from unittest.mock import Mock
 
 import pytest
 
 from tests.support.family_chat_preferences_test_support import family_chat, lineage, charters, future_creation_store  # noqa: F401
 from tests.support.isa_test_support import ACTOR
-from management_portal.society_service.family import chat_preferences as family_chat_preferences, facade as family_facade, quota as family_quota, direct_delivery as family_direct_delivery; from management_portal.society_service.lineage import message_events as lineage_message_events; from management_portal.society_service.resident import protocol as resident_protocol, conversation_stream as resident_conversation_stream, intake_domain as resident_intake_domain
+from management_portal.society_service.family import chat_preferences as family_chat_preferences, facade as family_facade, role_intake as family_quota, direct_delivery as family_direct_delivery; from management_portal.society_service.lineage import message_events as lineage_message_events; from management_portal.society_service.resident import protocol as resident_protocol, conversation_stream as resident_conversation_stream, intake_domain as resident_intake_domain
 REAL_DELIVER_INPUT = resident_protocol.deliver_resident_input
 REAL_INTAKE = resident_intake_domain.deliver_resident_message_content
 
@@ -64,7 +65,7 @@ def test_terminal_source_never_direct_delivers(monkeypatch, state):
     from types import SimpleNamespace
     monkeypatch.setattr(resident_conversation_stream, 'get_repository', lambda: SimpleNamespace(
         input_state=lambda *a: {'state': state}))
-    monkeypatch.setattr(family_quota, 'relay_message', lambda *a: pytest.fail('terminal input relayed'))
+    monkeypatch.setattr(relay_domain, 'relay_message', lambda *a: pytest.fail('terminal input relayed'))
     assert family_direct_delivery.deliver({'resident_id': 'resident_a'}, 'msg_a', ACTOR) is None
 
 

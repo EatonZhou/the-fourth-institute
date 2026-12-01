@@ -2,18 +2,19 @@
 
 :module: lineage.hatg
 """
+from management_portal.society_service import relay_domain
+from tests.support.family_test_support import set_test_members
 from copy import deepcopy
 
 import pytest
 
 from management_common.async_questions import question_answer_id, question_message_parts
 from management_common.principal.principal_core import message_origin
-from management_portal.society_service.family import facade as family_facade, quota as family_quota; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
+from management_portal.society_service.family import facade as family_facade, role_intake as family_quota; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 from management_portal.society_service.resident.input_queue_domain import build_message as _message
 from management_portal.society_service.resident.questions import prepare_question_answer
 from management_portal.society_service.resident.record_domain import find_resident as _find_resident
 from tests.support.family_test_support import set_role
-from tests.support.isa_test_support import run
 from tests.support.cross_owner_storage_test_support import ACTOR
 from tests.support.family_quota_test_support import quota_family, owners, team  # noqa: F401
 
@@ -23,7 +24,7 @@ def nested_answer(quota_family, monkeypatch):
     f = quota_family
     set_role(f.member, role="facade", family_id="fbi_inner", actor=ACTOR)
     set_role(f.spare, role="member", family_id="fbi_inner", actor=ACTOR)
-    run('UpdateFacadeMembers', {'resident_id': f.member, 'member_ids': [f.spare]}, actor=ACTOR).raise_for_error()
+    set_test_members(f.member, [f.spare])
     monkeypatch.setattr(family_facade, "family_member_ids", lambda record:
                         {f.member} if record["resident_id"] == f.facade else {f.spare})
     repo = resident_conversation_stream.get_repository()
@@ -54,7 +55,7 @@ def nested_answer(quota_family, monkeypatch):
     # Pause only the automatic next hop while admitting the inner facade.
     with monkeypatch.context() as boundary:
         boundary.setattr(family_direct_delivery, "resume", lambda *_: None)
-        first = family_quota.relay_message(f.facade, answer_id, f.member, ACTOR)
+        first = relay_domain.relay_message(f.facade, answer_id, f.member, ACTOR)
     assert first["message_id"] == answer_id
     assert family_facade.relay_source_of(f.member, answer_id) == (f.facade, answer_id)
     assert repo.message(f.member, question["message_id"]) is None
@@ -68,7 +69,7 @@ def test_nested_answer_reaches_writer_once_with_original_question_and_author(nes
     inner = repo.message(f.member, answer_id)
     assert "message_id" not in inner["quote"]
     assert family_facade.quoted_member(_find_resident(f.member), inner) == f.spare
-    result = family_quota.relay_message(f.member, answer_id, f.spare, ACTOR)
+    result = relay_domain.relay_message(f.member, answer_id, f.spare, ACTOR)
     assert result["status"] == "relayed"
     delivered = repo.message(f.spare, answer_id)
     assert delivered["content_parts"] == original["content_parts"]
@@ -78,7 +79,7 @@ def test_nested_answer_reaches_writer_once_with_original_question_and_author(nes
     assert repo.question_set_state(f.facade, question["message_id"]) == "answered"
     assert family_facade.relay_sources_of(f.spare, answer_id) == [(f.member, answer_id), (f.facade, answer_id)]
     cursor = repo.current_projection(f.spare)["cursor"]
-    assert family_quota.relay_message(f.member, answer_id, f.spare, ACTOR) == result
+    assert relay_domain.relay_message(f.member, answer_id, f.spare, ACTOR) == result
     assert repo.current_projection(f.spare)["cursor"] == cursor
     assert repo.message(f.facade, answer_id) == before
 
@@ -120,5 +121,5 @@ def test_nested_answer_requires_accepted_unchanged_ancestry_and_live_question(ne
 def test_cancelled_nested_answer_is_not_delivered(nested_answer):
     f, repo, _, answer_id = nested_answer
     repo.set_input_state(f.member, answer_id, "cancelled")
-    assert family_quota.relay_message(f.member, answer_id, f.spare, ACTOR)["status"] == "withdrawn"
+    assert relay_domain.relay_message(f.member, answer_id, f.spare, ACTOR)["status"] == "withdrawn"
     assert repo.message(f.spare, answer_id) is None

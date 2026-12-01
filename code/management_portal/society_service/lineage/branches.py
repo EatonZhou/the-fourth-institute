@@ -7,6 +7,7 @@ import logging
 import secrets
 from typing import Any
 
+from management_common.directory.paths import case_probe_scope
 from management_common.projection_receipts import CommittedProjectionError
 
 from ..errors import LineageConflictError
@@ -351,6 +352,7 @@ def _attach_lineage_branch(
     return lineage, title_sync_status, title_sync_error
 
 
+@case_probe_scope()
 def fork_lineage_resident(
     lineage_id: str,
     payload: dict[str, Any],

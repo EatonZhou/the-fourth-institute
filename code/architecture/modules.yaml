@@ -5786,11 +5786,9 @@ modules:
   - tests/core/society_service/test_family_activity.py
   - tests/core/society_service/test_family_activity_review.py
   - tests/core/society_service/test_family_async_answer_relay.py
-  - tests/core/society_service/test_family_attachment_recovery.py
   - tests/core/society_service/test_family_chat_preferences.py
   - tests/core/society_service/test_family_check_read_counts.py
   - tests/core/society_service/test_family_continued_relay.py
-  - tests/core/society_service/test_family_delegated_dispatch.py
   - tests/core/society_service/test_family_direct_delivery.py
   - tests/core/society_service/test_family_elements.py
   - tests/core/society_service/test_family_exact_reply_lookup.py
@@ -5804,7 +5802,6 @@ modules:
   - tests/core/society_service/test_family_notification_mute.py
   - tests/core/society_service/test_family_owners.py
   - tests/core/society_service/test_family_previous_round.py
-  - tests/core/society_service/test_family_progress.py
   - tests/core/society_service/test_family_quality_input_boundary.py
   - tests/core/society_service/test_family_quality_reviewers.py
   - tests/core/society_service/test_family_question_projection.py
@@ -5816,7 +5813,6 @@ modules:
   - tests/core/society_service/test_family_reply_routing.py
   - tests/core/society_service/test_family_requeue_schema.py
   - tests/core/society_service/test_family_result_archive.py
-  - tests/core/society_service/test_family_review_dependency_contract.py
   - tests/core/society_service/test_family_review_duty.py
   - tests/core/society_service/test_family_role_templates.py
   - tests/core/society_service/test_family_route_restore.py
@@ -5825,7 +5821,6 @@ modules:
   - tests/core/society_service/test_family_routing_context.py
   - tests/core/society_service/test_family_strategy_effects.py
   - tests/core/society_service/test_family_summary_authority.py
-  - tests/core/society_service/test_family_supervision.py
   - tests/core/society_service/test_family_task_idempotency.py
   - tests/core/society_service/test_family_tasks.py
   - tests/core/society_service/test_family_template_graph.py
@@ -5954,7 +5949,6 @@ modules:
   - tests/core/society_service/test_move_intake_preservation.py
   - tests/core/society_service/test_native_live_plan.py
   - tests/core/society_service/test_native_script_run.py
-  - tests/core/society_service/test_nested_family_waiting.py
   - tests/core/society_service/test_object_directory_lifecycle.py
   - tests/core/society_service/test_observed_resident_intake.py
   - tests/core/society_service/test_operator_completion_claim.py
@@ -7017,7 +7011,6 @@ modules:
   - tests/support/family_recovery_test_support.py
   - tests/support/family_route_restore_test_support.py
   - tests/support/family_router_script_test_support.py
-  - tests/support/family_supervision_test_support.py
   - tests/support/family_task_idempotency_test_support.py
   - tests/support/family_tasks_test_support.py
   - tests/support/family_test_support.py
@@ -7298,26 +7291,20 @@ modules:
   - management_portal/society_service/family/direct_delivery.py
   - management_portal/society_service/family/facade.py
   - management_portal/society_service/family/familize.py
-  - management_portal/society_service/family/ledger_retention.py
+  - management_portal/society_service/family/maintenance_store.py
   - management_portal/society_service/family/owners.py
-  - management_portal/society_service/family/progress.py
   - management_portal/society_service/family/quality_reviewers.py
-  - management_portal/society_service/family/quota.py
+  - management_portal/society_service/family/role_intake.py
   - management_portal/society_service/family/quota_projection.py
   - management_portal/society_service/family/reassign.py
   - management_portal/society_service/family/recovery.py
-  - management_portal/society_service/family/recovery_effects.py
+  - management_portal/society_service/family/maintenance.py
   - management_portal/society_service/family/resource_projection.py
-  - management_portal/society_service/family/review.py
   - management_portal/society_service/family/review_duty.py
-  - management_portal/society_service/family/review_effects.py
   - management_portal/society_service/family/role_composition.py
-  - management_portal/society_service/family/role_quota_questions.py
   - management_portal/society_service/family/roles.py
   - management_portal/society_service/family/routing_context.py
   - management_portal/society_service/family/storage.py
-  - management_portal/society_service/family/supervision.py
-  - management_portal/society_service/family/task_dispatches.py
   - management_portal/society_service/family/task_receipts.py
   - management_portal/society_service/family/tasks.py
   - management_portal/society_service/family/workflows.py

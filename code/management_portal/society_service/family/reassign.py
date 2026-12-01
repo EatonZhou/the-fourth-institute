@@ -9,7 +9,7 @@ it - the same content, from the original sender - and the facade shows the
 request with that member from then on.
 
 Each reassignment is a correction the next routing can learn from: the
-platform appends it to the Lineage State Cell ``family_corrections_<facade>``
+platform appends it to the Lineage State Cell ``family.<family_id>.corrections``
 (newest last, at most ``MAX_CORRECTIONS``), which the Family Router reads with
 its guide, and tells the steward, who folds lasting lessons into the members'
 division and keeps the corrections as examples.
@@ -24,6 +24,7 @@ from management_common.async_questions import ANSWER_PART
 from management_common.clock import utc_now_iso
 from management_portal.hatg.contracts import InstructionError
 
+from .message_facts import text_parts
 from . import facade as family_facade; from ..lineage import graph_state as lineage_graph_state; from ..resident import conversation_stream as resident_conversation_stream, lineage as resident_lineage, message_contract as resident_message_contract
 
 MAX_CORRECTIONS = 20
@@ -31,16 +32,12 @@ MAX_REQUEST_EXCERPT = 200
 _BUSY_STATES = {"running", "stopping"}
 
 
-def corrections_key(facade_id: str) -> str:
-    return f"family_corrections_{facade_id}"
+def corrections_key(family_id: str) -> str:
+    return f"family.{family_id}.corrections"
 
 
 def _text(message: dict[str, Any]) -> str:
-    return " ".join(
-        str(part.get("text") or "")
-        for part in message.get("content_parts") or []
-        if isinstance(part, dict) and part.get("type") == "text"
-    ).strip()
+    return " ".join(text_parts(message)).strip()
 
 
 def _may_reassign(facade: dict[str, Any], message: dict[str, Any], actor: str) -> bool:
@@ -86,7 +83,7 @@ def _holder_state(resident_id, message_id):
 
 
 def _update(facade, message_id, intent):
-    with _ledger(facade).transaction(facade["lineage_id"], facade["resident_id"]) as state:
+    with _ledger(facade).transaction(facade["lineage_id"], facade["resident_id"], messages=[message_id]) as state:
         entries = _entries(state, message_id)
         if not entries or entries[-1]["message_id"] != intent["message_id"]:
             raise InstructionError("instruction.conflict", "改派意图已变化")
@@ -105,7 +102,7 @@ def _reassign_owned(facade, message, member_id, actor, reason):
     facade_id, message_id = facade["resident_id"], message["message_id"]
     lineage_id = facade["lineage_id"]
     repository = resident_conversation_stream.get_repository()
-    state = _ledger(facade).get(lineage_id, facade_id)
+    state = _ledger(facade).get(lineage_id, facade_id, messages=[message_id])
     entries = (state.get("reassignments") or {}).get(message_id) or []
     intent = copy.deepcopy(entries[-1]) if entries else None
     if repository.input_state(facade_id, message_id).get("state") == "cancelled":
@@ -128,6 +125,12 @@ def _reassign_owned(facade, message, member_id, actor, reason):
         previous_state = _holder_state(link["resident_id"], link["message_id"])
         if previous_state in _BUSY_STATES:
             raise ValueError("原成员正在处理这条请求，先停止本轮再改派")
+        if previous_state == "failed" and not family_facade.is_facade(target):
+            from ..domain_ports import execution_port
+            from ..resident.account_policy import resident_account, reserve_remaining
+            accounts = execution_port.service().accounts().get("accounts") or []
+            if reserve_remaining(resident_account(target, accounts)) == 0:
+                raise ValueError("改派目标的执行账号额度已耗尽，请选择其他成员")
         history = [*(link.get("reassigned_from") or []), {
             "resident_id": link["resident_id"], "message_id": link["message_id"],
             "relayed_at": str(link.get("relayed_at") or ""), "state": previous_state or "queued",
@@ -153,7 +156,7 @@ def _reassign_owned(facade, message, member_id, actor, reason):
                   "link": {"resident_id": member_id, "message_id": delivered_id, "relayed_at": at,
                            "reassigned_from": history, "reassigned_by": actor}}
         intent["correction"] = _correction(message, link, target, actor, reason, at, delivered_id)
-        with _ledger(facade).transaction(lineage_id, facade_id) as state:
+        with _ledger(facade).transaction(lineage_id, facade_id, messages=[message_id]) as state:
             if (state.get("links") or {}).get(message_id) != link:
                 raise InstructionError("instruction.conflict", "原请求的承接成员已变化")
             _entries(state, message_id).append(copy.deepcopy(intent))
@@ -175,7 +178,7 @@ def _reassign_owned(facade, message, member_id, actor, reason):
                 else:
                     @contextmanager
                     def guard():
-                        with _ledger(facade).transaction(lineage_id, facade_id):
+                        with _ledger(facade).transaction(lineage_id, facade_id, messages=[message_id]):
                             _check_holder(facade, message_id, intent)
                             if repository.input_state(facade_id, message_id).get("state") == "cancelled":
                                 raise _Withdrawn()
@@ -218,7 +221,7 @@ class _Withdrawn(Exception):
 
 
 def _check_holder(facade, message_id, intent):
-    state = _ledger(facade).get(facade["lineage_id"], facade["resident_id"])
+    state = _ledger(facade).get(facade["lineage_id"], facade["resident_id"], messages=[message_id])
     entries = (state.get("reassignments") or {}).get(message_id) or []
     if entries and entries[-1]["message_id"] == intent["message_id"] and entries[-1]["status"] == "withdrawn":
         raise _Withdrawn()
@@ -257,7 +260,7 @@ def _accepted(intent):
 def _commit_accepted(facade, message_id, intent):
     if not _accepted(intent):
         raise RuntimeError("改派受理事实尚未可核验")
-    with _ledger(facade).transaction(facade["lineage_id"], facade["resident_id"]) as state:
+    with _ledger(facade).transaction(facade["lineage_id"], facade["resident_id"], messages=[message_id]) as state:
         _check_holder(facade, message_id, intent)
         state.setdefault("links", {})[message_id] = copy.deepcopy(intent["link"])
         intent["accepted"] = True
@@ -275,14 +278,14 @@ def withdraw_reassignment(facade_id, message_id, actor):
     facade = resident_record_domain.find_resident(facade_id)
     if not family_facade.is_facade(facade):
         return None
-    state = _ledger(facade).get(facade["lineage_id"], facade_id)
+    state = _ledger(facade).get(facade["lineage_id"], facade_id, messages=[message_id])
     entries = (state.get("reassignments") or {}).get(message_id) or []
     if not entries or entries[-1]["status"] == "relayed":
         return None
     message = resident_conversation_stream.get_repository().message(facade_id, message_id)
     if not message or not _may_reassign(facade, message, actor):
         raise PermissionError("只有原请求发送者、门面管理者或本 Family steward 可以撤回改派")
-    with _ledger(facade).transaction(facade["lineage_id"], facade_id) as state:
+    with _ledger(facade).transaction(facade["lineage_id"], facade_id, messages=[message_id]) as state:
         entries = (state.get("reassignments") or {}).get(message_id) or []
         if not entries or entries[-1]["status"] == "relayed":
             return None
@@ -339,11 +342,12 @@ def _finish(facade, message_id, intent):
         raise RuntimeError("改派受理事实尚未可核验")
     if intent["status"] == "relayed":
         return
-    if family_facade.facade_configuration(facade) and not intent.get("corrected"):
+    family_id = family_facade.facade_configuration(facade).get("family_id")
+    if family_id and not intent.get("corrected"):
         # The bounded correction cell and this handoff's receipt commit together;
         # pruning an old example must not cause a retry to insert it again.
         with _ledger(facade).database.transaction():
-            _record_correction(resident_lineage.lineage_id(facade), facade_id, correction)
+            _record_correction(resident_lineage.lineage_id(facade), family_id, correction)
             intent["corrected"] = True
             _update(facade, message_id, intent)
     steward_id = intent["steward"]
@@ -354,7 +358,7 @@ def _finish(facade, message_id, intent):
                 f"改派：门面请求 {facade_id}/message/{message_id} 从 {correction['from']['title'] or correction['from']['resident_id']} "
                 f"改派给 {correction['to']['title'] or intent['target']}，由 {intent['actor']} 判断。"
                 f"理由：{correction['reason'] or '（未填写）'}。请求摘录：{correction['request']}。"
-                f"纠正已记入共享状态 {corrections_key(facade_id)}；按需调整成员标题和分工，不把单条纠正扩展成整类话题规则。")
+                f"纠正已记入共享状态 {corrections_key(family_id)}；按需调整成员标题和分工，不把单条纠正扩展成整类话题规则。")
             record = resident_record_domain.find_resident(steward_id)
             if record and (record.get("family") or {}).get("role") == "steward":
                 note = family_tasks.render(record, "organization", {"change": note})
@@ -372,8 +376,8 @@ def _finish(facade, message_id, intent):
     changes.resident_changed(facade_id)
 
 
-def _record_correction(lineage_id: str, facade_id: str, correction: dict[str, Any]) -> None:
-    key = corrections_key(facade_id)
+def _record_correction(lineage_id: str, family_id: str, correction: dict[str, Any]) -> None:
+    key = corrections_key(family_id)
     for _attempt in range(5):
         current = lineage_graph_state.read_cell(lineage_id, key)
         before = current["value"] if current["exists"] else None

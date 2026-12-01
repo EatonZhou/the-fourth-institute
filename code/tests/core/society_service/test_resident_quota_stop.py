@@ -4,6 +4,7 @@
 
 :module: resident.identity
 """
+from tests.support.family_test_support import set_test_members
 from dataclasses import replace
 import time
 import uuid
@@ -248,11 +249,10 @@ def test_nested_family_cancel_resolves_member_owner_under_quota(sessionless, wai
         set_role(facade_id, family_id=f"fbi_00000000000{index}", actor="CASE-A")
         facades.append(resident_record_domain.find_resident(facade_id))
     outer, inner = facades
-    from management_portal.society_service import facade_members
     from management_portal.society_service.state_store import get_lineage_data_store
     store = get_lineage_data_store()
-    store.database.write(lambda c: facade_members.replace(c, outer["resident_id"], [inner["resident_id"]]))
-    store.database.write(lambda c: facade_members.replace(c, inner["resident_id"], [record["resident_id"]]))
+    set_test_members(outer['resident_id'], [inner['resident_id']])
+    set_test_members(inner['resident_id'], [record['resident_id']])
     outer_message = deliver(outer, "outer request")
     inner_message = deliver(inner, "inner request")
     family_facade.complete_relay((inner["resident_id"], inner_message), record["resident_id"], target)

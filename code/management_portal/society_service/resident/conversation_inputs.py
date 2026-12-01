@@ -461,14 +461,16 @@ class ConversationInputs:
 
     def routing_retry_at(self, resident_id: str, message_id: str) -> str:
         """Use the reopened input receipt clock shared by retry arrivals."""
+        return self.routing_retry_times(resident_id, [message_id]).get(message_id, "")
+
+    def routing_retry_times(self, resident_id, message_ids):
         with self.state_store.database.read() as connection:
-            row = connection.execute(
-                "SELECT payload_json->'input_state'->>'updated_at' AS reopened_at FROM conversation_events "
-                "WHERE resident_id=%s AND event_type=%s AND subject_id=%s "
-                "AND payload_json->>'routing_retry'='true' ORDER BY cursor DESC LIMIT 1",
-                (resident_id, INPUT_STATE_CHANGED, message_id),
-            ).fetchone()
-        return (row["reopened_at"] or "") if row else ""
+            rows = connection.execute("""SELECT DISTINCT ON(subject_id) subject_id,
+                payload_json->'input_state'->>'updated_at' AS reopened_at FROM conversation_events
+                WHERE resident_id=%s AND event_type=%s AND subject_id=ANY(%s)
+                AND payload_json->>'routing_retry'='true' ORDER BY subject_id,cursor DESC""",
+                (resident_id, INPUT_STATE_CHANGED, list(message_ids))).fetchall()
+        return {row["subject_id"]: row["reopened_at"] or "" for row in rows}
 
     def input_states_by_id(
         self, requests: Sequence[tuple[str, str]],

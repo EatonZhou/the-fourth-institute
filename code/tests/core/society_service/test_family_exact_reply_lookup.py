@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.family_test_support import set_test_members
 import pytest
 
 from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, record_domain as resident_record_domain
@@ -10,7 +11,6 @@ from management_portal.society_service.state_store import get_lineage_data_store
 from tests.support.family_test_support import set_role
 from tests.support.family_facade_test_support import facade, _register_test_member, MEMBER  # noqa: F401
 from tests.support.resident_execution_test_support import input_delivery, resident_record  # noqa: F401
-from tests.support.isa_test_support import ok
 
 
 @pytest.mark.parametrize('history', [0, 10000])
@@ -43,8 +43,7 @@ def test_selected_replies_read_only_selected_edges(facade, monkeypatch, history)
     original = PostgresConnection.execute
     def counted(self, statement, parameters=None, **kwargs):
         queries.append(statement)
-        if 'family_relays' in statement:
-            assert "#> ARRAY['links',requested.message_id]" in statement
+        if 'JOIN family_relay_entries relay' in statement:
             edges.append(parameters)
         return original(self, statement, parameters, **kwargs)
     monkeypatch.setattr(PostgresConnection, 'execute', counted)
@@ -116,7 +115,7 @@ def test_exact_reply_is_bounded_by_relay_depth(facade, monkeypatch, nested, hist
         store = get_lineage_data_store()
         lineage = store.lineage_definition(facade["lineage_id"])
         publish_registered_lineage_members({**lineage, "nodes": [{"id": worker, "title": "nested worker"}]}, actor="CASE-A")
-        ok('UpdateFacadeMembers', {'resident_id': MEMBER, 'member_ids': [worker]}, actor='CASE-A')
+        set_test_members(MEMBER, [worker])
         source = (MEMBER, inner["message_id"])
     else:
         source = (facade["resident_id"], outer["message_id"])
@@ -177,7 +176,7 @@ def test_legacy_lookup_limits_holders_to_selected_reply_inputs(facade, monkeypat
         store = get_lineage_data_store()
         lineage = store.lineage_definition(facade['lineage_id'])
         publish_registered_lineage_members({**lineage, 'nodes': [{'id': worker, 'title': 'legacy worker'}]}, actor='CASE-A')
-        ok('UpdateFacadeMembers', {'resident_id': MEMBER, 'member_ids': [worker]}, actor='CASE-A')
+        set_test_members(MEMBER, [worker])
         inner = build_message('user', 'inner', 'CASE-A')
         repo.append_message(MEMBER, inner)
         via = [MEMBER]

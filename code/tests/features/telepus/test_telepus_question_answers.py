@@ -283,7 +283,7 @@ def test_receipt_failure_does_not_persist_or_log_answer(answers, monkeypatch, ca
 def test_real_kernel_default_policy_allows_recipient_answer_and_denies_other_user(permissions, monkeypatch):
     from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError
     from management_portal.hatg.kernel import InstructionKernel
-    from management_portal.society_service import isa; from management_portal.society_service.family import quota as family_quota; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
+    from management_portal.society_service import isa; from management_portal.society_service.family import role_intake as family_quota; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
     from management_portal.society_service.isa import conversation, execution
     from management_portal.features.telepus.question_answer import reply
     from management_portal.permission_system.facts import Fact

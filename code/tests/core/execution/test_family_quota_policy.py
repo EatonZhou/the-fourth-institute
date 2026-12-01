@@ -5,7 +5,7 @@
 import pytest
 
 from management_portal.execution.accounts import registrations as account_registrations
-from management_portal.society_service.family import quota as quota
+from management_portal.society_service.family import role_intake as quota
 from tests.support.family_quota_test_support import quota_family, _record  # noqa: F401
 from tests.support.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
 from tests.support.team_workflow_test_support import team  # noqa: F401

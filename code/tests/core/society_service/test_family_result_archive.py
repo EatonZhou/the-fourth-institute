@@ -8,7 +8,7 @@ import uuid
 
 import pytest
 
-from management_portal.society_service.family import facade as family_facade, supervision as family_supervision; from management_portal.society_service import relay_review_resolution; from management_portal.society_service.resident import access as resident_access, conversation_stream as resident_conversation_stream
+from management_portal.society_service.family import facade as family_facade; from management_portal.society_service import relay_review_resolution; from management_portal.society_service.resident import access as resident_access, conversation_stream as resident_conversation_stream
 from management_portal.society_service.resident.input_queue_domain import build_message as _message
 from management_portal.society_service.resident.record_domain import find_resident as _find_resident
 from tests.support.isa_test_support import run
@@ -56,7 +56,6 @@ def test_archive_preserves_original_failure_and_projects_real_result_once(family
     assert shown["message_id"] == reply
     assert "已创建并入册" in str(shown)
     record = _find_resident(facade_id)
-    assert family_supervision._observe(record, dict(request_message_id=root, resident_id=facade_id, message_id=root))[0] == "resolved"
     assert family_facade.relay_links(record)[root]["archive"]["failed_receipt"] == failed
 
 
@@ -88,14 +87,6 @@ def test_relay_target_includes_only_own_steward_and_roster(family):
     assert family_facade.relay_delegates((family["facade"], "unused"), family["steward"])
     assert not family_facade.is_relay_target(record, "resident_ffffffffffff")
     assert not family_facade.is_relay_target(record, "")
-
-
-def test_shipped_role_guides_upgrade_but_custom_edits_survive():
-    """只迁移精确匹配的旧默认，保留使用者编辑。"""
-    from management_portal.society_service.family import tasks as family_tasks
-    for key, old in [("route", family_tasks._OLD_ROUTE_GUIDE), ("route_review", family_tasks._OLD_ROUTE_REVIEW_GUIDE)]:
-        assert family_tasks.saved_fields(key, {"guide": old, "prompt": "custom"}) == {"prompt": "custom"}
-        assert family_tasks.saved_fields(key, {"guide": "custom", "prompt": "custom"}) == {"guide": "custom", "prompt": "custom"}
 
 
 def test_empty_roster_arrival_keeps_original_event_when_steward_exists(family, monkeypatch):

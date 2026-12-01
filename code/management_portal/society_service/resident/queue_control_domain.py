@@ -27,7 +27,7 @@ def cancel_reassignment_input(facade_id: str, request_id: str, holder_id: str, h
         raise PermissionError("撤回改派没有原请求授权")
     repository = resident_conversation_stream.get_repository()
     original = repository.message(facade_id, request_id)
-    state = get_lineage_data_store().family_relays.get(facade["lineage_id"], facade_id)
+    state = get_lineage_data_store().family_relays.get(facade["lineage_id"], facade_id, messages=[request_id])
     entries = (state.get("reassignments") or {}).get(request_id) or []
     if not entries or not original or original.get("role") != "user":
         raise PermissionError("这条请求没有改派意图")

@@ -32,6 +32,6 @@ def legacy_family(lineage, charters):
     result = ok('ApplyTemplate', {'lineage_id': lineage, 'template_id': saved['template_id'],
         'target': {'kind': 'resident', 'resident_ids': [resident(lineage, 'Legacy A')]}})
     body = graph(lineage)
-    block = next(b for b in body['function_blocks'] if b['id'] == result['family_id'])
+    block = next(b for b in body['function_blocks'] if b['id'] == result['function_block_id'])
     assert not block['family'].get('role_bindings')
     return body, block

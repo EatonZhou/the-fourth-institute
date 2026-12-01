@@ -76,10 +76,10 @@ def test_organization_route_accepts_only_own_steward():
     """本 Steward 是组织请求候选，其他 Family 的角色仍被拒绝。"""
     outcome, calls = _relay({"target": STEWARD, "confidence": 100, "scope": "in"})
     assert outcome.status == "succeeded"
-    assert _call(calls, "RelayMessage")["member_id"] == STEWARD
+    assert _call(calls, "RelayRequest")["member_id"] == STEWARD
     outcome, calls = _relay({"target": "resident_ffffffffffff", "confidence": 100, "scope": "in"})
     assert outcome.status == "failed"
-    assert [name for name, _ in calls] == ["DeliverMessage"]
+    assert [name for name, _ in calls] == ["CheckRelayTarget", "DeliverMessage"]
     assert '已不在名册' in _review(calls)
 
 
@@ -93,8 +93,8 @@ def test_the_relay_hands_the_facade_message_to_the_member_the_router_named():
     outcome, calls = _relay({"target": MEMBERS[0], "confidence": 90})
 
     assert outcome.status == "succeeded"
-    assert [name for name, _ in calls] == ["CheckRelayTarget", "RelayMessage"]
-    assert _call(calls, "RelayMessage") == {
+    assert [name for name, _ in calls] == ["CheckRelayTarget", "RelayRequest"]
+    assert _call(calls, "RelayRequest") == {
         "resident_id": FACADE, "message_id": MESSAGE_ID, "member_id": MEMBERS[0],
     }
     assert outcome.outputs == {"target": MEMBERS[0], "confidence": 90, "reason": "负责登录"}
@@ -104,7 +104,7 @@ def test_low_confidence_also_notifies_the_steward_and_deep_relays_fail():
     """持续角色按需取材，Effect 保留原请求绑定与路由保护。"""
     outcome, calls = _relay({"target": MEMBERS[0], "confidence": 40})
     assert outcome.status == "succeeded"
-    assert [name for name, _ in calls] == ['CheckRelayTarget', 'RelayMessage', 'DeliverMessage']
+    assert [name for name, _ in calls] == ['CheckRelayTarget', 'RelayRequest', 'DeliverMessage']
     text = _review(calls)
     assert '低置信度' in text and json.loads(text.split('Router 输出：', 1)[1])['confidence'] == 40
     failed, none = _ask(relay_depth=4)
@@ -129,7 +129,7 @@ def test_a_request_no_member_owns_waits_for_the_steward_instead_of_a_member():
     assert 'Router 未写明' in _review(calls)
     # An in-scope answer relays as before.
     _outcome, calls = _relay({"target": MEMBERS[0], "confidence": 90, "scope": "in"})
-    assert "scope_gap" not in _call(calls, "RelayMessage")
+    assert "scope_gap" not in _call(calls, "RelayRequest")
 
 
 def test_the_router_rules_ask_for_the_scope_and_two_waiting_requests_signal_the_steward():
@@ -137,9 +137,6 @@ def test_the_router_rules_ask_for_the_scope_and_two_waiting_requests_signal_the_
     from management_portal.society_service.family.tasks import TASKS
     rules = TASKS["route"][3]
     assert '"scope":"in"' in rules and 'scope="out"' in rules
-    queue = next(item for item in builtins.FAMILY_MEMBER_SIGNALS if item[0] == "member_queue")
-    # The source fires above the threshold: two waiting requests (CASE-A 10-11).
-    assert queue[2]["queue_length_threshold"] == 1
 
 
 def test_a_request_stopped_while_routed_ends_the_relay_without_a_review():
@@ -152,7 +149,7 @@ def test_a_request_stopped_while_routed_ends_the_relay_without_a_review():
     outcome, calls = _relay({"target": MEMBERS[0], "confidence": 40}, relay_status="withdrawn")
 
     assert outcome.status == "succeeded"
-    assert [name for name, _ in calls] == ["CheckRelayTarget", "RelayMessage"]
+    assert [name for name, _ in calls] == ["CheckRelayTarget", "RelayRequest"]
     assert outcome.outputs == {"target": MEMBERS[0], "state": "withdrawn"}
 
 
@@ -161,7 +158,7 @@ def test_an_answer_naming_no_member_goes_to_the_steward_and_relays_nothing():
     for payload in ({}, {"target": "resident_ffffffffffff", "confidence": 99}):
         outcome, calls = _relay(payload)
         assert outcome.status == "failed"
-        assert [n for n, _ in calls] == ["DeliverMessage"]
+        assert [n for n, _ in calls] == (["CheckRelayTarget", "DeliverMessage"] if payload else ["DeliverMessage"])
         assert FACADE in _review(calls) and MESSAGE_ID in _review(calls)
 
 
@@ -177,8 +174,8 @@ def test_a_complete_router_choice_missing_only_the_closing_tag_relays_once():
     packet = parse_reply_packets(reply)[0]
     outcome, calls = _relay(packet.message["data"], prompt=packet.message["text"])
     assert outcome.status == "succeeded"
-    assert [name for name, _ in calls] == ["CheckRelayTarget", "RelayMessage"]
-    assert _call(calls, "RelayMessage")["message_id"] == MESSAGE_ID
+    assert [name for name, _ in calls] == ["CheckRelayTarget", "RelayRequest"]
+    assert _call(calls, "RelayRequest")["message_id"] == MESSAGE_ID
 
 
 def test_the_family_block_builds_the_router_from_a_resident_and_two_effects():
@@ -201,10 +198,14 @@ def test_the_family_block_builds_the_router_from_a_resident_and_two_effects():
     assert route["config"]["parallel"] is True
     arguments = route["config"]["invoke_profiles"]["effect"]["arguments"]
     assert arguments["router"] == {"value": ROUTER}
-    assert arguments["family"] == {"value": "登录"}
+    assert "members" not in arguments
     assert "context_key" not in arguments and "guide_key" not in arguments
     assert (relay["kind"], relay["source"], relay["target"]) == ("route", ROUTER, ids["route_relay"])
-    assert relay["config"]["invoke_profiles"]["effect"]["arguments"]["prompt"] == {"value": ""}
+    assert "members" not in relay["config"]["invoke_profiles"]["effect"]["arguments"]
+    original = json.dumps(body["program"], sort_keys=True)
+    block["family"]["members"] = [f"resident_{index:012x}" for index in range(4000)]
+    reconcile_in_body(body, block, "CASE-A")
+    assert json.dumps(body["program"], sort_keys=True) == original
     assert "CompleteChat" not in json.dumps(body, ensure_ascii=False)
 
 
@@ -257,7 +258,7 @@ def test_a_request_with_an_image_goes_to_a_member_that_reads_images():
 def test_a_quoted_members_message_goes_back_to_it_without_the_router_resident():
     """引用成员消息的请求不经 Router Resident 直接交回该成员
 
-    到达事件带 quoted_member_id 时 Router Effect 优先直接交回对应成员或 Steward，置信度 100，不询问 Router Resident；该规则在单成员和业务成员为空时同样优先。
+    到达事件带 direct_member_id 时 Router Effect 优先直接交回对应成员或 Steward，置信度 100，不询问 Router Resident；该规则在单成员和业务成员为空时同样优先。
 
     :importance: P1
     :design: decision_44cf587c1721
@@ -267,24 +268,24 @@ def test_a_quoted_members_message_goes_back_to_it_without_the_router_resident():
     for members in (MEMBERS, MEMBERS[:1], []):
         outcome, calls = _ask(quoted=MEMBERS[1], members=members)
         assert outcome.status == "succeeded"
-        assert [name for name, _ in calls] == ["GetRelayContext", "CheckRelayTarget", "RelayMessage"]
+        assert [name for name, _ in calls] == ["GetRelayContext", "CheckRelayTarget", "RelayRequest"]
         assert calls[-1][1]["member_id"] == MEMBERS[1] and outcome.outputs["confidence"] == 100
 
 
 def test_a_residents_continuing_request_goes_to_its_member_without_the_router_resident():
     """Resident 接着发来的请求不经 Router Resident 交给原承接成员
 
-    到达事件带 continued_member_id 时 Router Effect 直接交给该成员，置信度 100，不询问 Router Resident；同时带引用成员时引用优先。
+    到达事件带 direct_member_id 时 Router Effect 直接交给该成员，置信度 100，不询问 Router Resident；同时带引用成员时引用优先。
 
     :importance: P1
     :design: decision_44cf587c1721
     """
     outcome, calls = _ask(continued=MEMBERS[0])
     assert outcome.status == "succeeded"
-    assert [name for name, _ in calls] == ["GetRelayContext", "CheckRelayTarget", "RelayMessage"]
+    assert [name for name, _ in calls] == ["GetRelayContext", "CheckRelayTarget", "RelayRequest"]
     assert calls[-1][1]["member_id"] == MEMBERS[0] and outcome.outputs["confidence"] == 100
     outcome, calls = _ask(quoted=MEMBERS[1], continued=MEMBERS[0])
-    assert _call(calls, 'RelayMessage')['member_id'] == MEMBERS[1]
+    assert _call(calls, 'RelayRequest')['member_id'] == MEMBERS[1]
 
 
 def test_the_familys_calls_to_its_steward_and_router_come_from_the_facade():
@@ -326,8 +327,7 @@ def test_the_familys_calls_to_its_steward_and_router_come_from_the_facade():
                                     requester, lineage_id=here).caller
 
     # The Family's own State Cells are read and written as the facade, whoever sent the message.
-    for prefix in ("family_corrections_",):
-        assert state_caller("effect_router00001", "GetSharedState", prefix + FACADE) == FACADE
+    assert state_caller("effect_router00001", "GetSharedState", "family.fbi_family0001.corrections") == FACADE
     assert state_caller("effect_router00001", "UpdateSharedState", f"family_router_context_{FACADE}") == "CASE-A"
     # Another cell, another Family's cell, another Lineage or another component keep the requester.
     assert state_caller("effect_router00001", "UpdateSharedState", "notes") == "CASE-A"

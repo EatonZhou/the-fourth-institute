@@ -164,6 +164,7 @@ def _capture_installed_review(lineage, block, *, normalize):
     identities = {lineage["lineage_id"], *(v["id"] for v in lineage["nodes"]),
                   *(v["id"] for v in lineage["function_blocks"]),
                   *(v["id"] for s in ("components", "wires") for v in lineage["program"][s])}
+    identities.update(b["family"]["resource_id"] for b in lineage["function_blocks"] if b.get("family", {}).get("resource_id"))
     if any(identity in portable for identity in identities):
         raise TemplateError("职责正文仍含实例引用，不能保存为可移植模板")
     return {"kind":"structure", "category":"structure", "title":block["title"],

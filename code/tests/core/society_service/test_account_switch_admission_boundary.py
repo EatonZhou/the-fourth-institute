@@ -16,7 +16,7 @@ def test_actual_admission_blocks_even_after_candidate_selection(disabled,paused,
 
 @pytest.mark.parametrize('role',['general-research','non-paper-custom-role'])
 def test_fixed_true_is_global_and_ignores_site_and_family_order(monkeypatch,role):
-    from management_portal.society_service.family import quota as family_quota; from management_portal.society_service.resident import default_backend as resident_default_backend
+    from management_portal.society_service.family import role_intake as family_quota; from management_portal.society_service.resident import default_backend as resident_default_backend
     monkeypatch.setattr(resident_default_backend,'selection_priority',lambda record:pytest.fail('fixed+true must not ask for cross-provider priority'))
     record={'execution_settings':{'account_selection':'fixed','auto_switch_on_quota':True,'quota_switch_strategy':'same_provider_model','backend_role':role},'family':{'role':'member','family_id':'any-family'}}
     assert family_quota.auto_migration_priority(record)==[]

@@ -235,29 +235,6 @@ def test_submission_exposes_only_recovery_gates_not_lifecycle_payload(tmp_path):
     assert "secret" not in str(result) and "private-invalid-value" not in str(result)
 
 
-@pytest.mark.parametrize("source,expected", [("codex_old", False), ("antigravity_current", True), ("", "unknown")])
-def test_reserve_diagnostics_exposes_binding_mismatch_without_migration_body(monkeypatch, source, expected):
-    from management_portal.society_service.family import quota as family_quota; from management_portal.society_service.resident import default_backend as resident_default_backend
-
-    migration = {"status": "unavailable", "epoch": source + ":[('private-window', None)]:automatic-handoff" if source else "",
-                 "pending_restart": {"secret": "private restart"}, "reason": "private reason"}
-    monkeypatch.setattr(family_quota, "role_migration", lambda _: migration)
-    monkeypatch.setattr(family_quota, "auto_migration_enabled", lambda _: True)
-    monkeypatch.setattr(family_quota, "override_enabled", lambda _: False)
-    monkeypatch.setattr(resident_default_backend, "selection_mode", lambda _: "fixed")
-    monkeypatch.setattr(family_quota.execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": []}))
-    monkeypatch.setattr(family_quota, "resident_account", lambda *_: {
-        "account_id": "antigravity_current", "quota_reserve": {"fresh": False}})
-    result = family_quota.admission_diagnostics({})
-    assert result == {
-        "auto_migration_enabled": True, "selection_mode": "fixed", "migration_status": "unavailable",
-        "migration_pending_restart": True, "account_wait": False, "source_matches_current_account": expected,
-        "account_found": True, "reserve_remaining": "unknown", "quota_fresh": False, "override_enabled": False,
-    }
-    assert "private" not in str(result) and "codex_old" not in str(result)
-    assert migration["pending_restart"] == {"secret": "private restart"}
-
-
 @pytest.mark.parametrize(("error_kind", "level", "label"), [
     ("unavailable", "WARNING", "unavailable"),
     ("timeout", "WARNING", "timeout"),
@@ -266,9 +243,8 @@ def test_reserve_diagnostics_exposes_binding_mismatch_without_migration_body(mon
 ])
 def test_reserve_diagnostics_account_read_failure_stays_unknown(monkeypatch, caplog, error_kind, level, label):
     from management_portal.execution.transport import ExecutionResponseUnknown, ExecutionServiceUnavailable
-    from management_portal.society_service.family import quota as family_quota; from management_portal.society_service.resident import default_backend as resident_default_backend
+    from management_portal.society_service.family import role_intake as family_quota; from management_portal.society_service.resident import default_backend as resident_default_backend
 
-    monkeypatch.setattr(family_quota, "role_migration", lambda _: {})
     monkeypatch.setattr(family_quota, "auto_migration_enabled", lambda _: True)
     monkeypatch.setattr(family_quota, "override_enabled", lambda _: False)
     monkeypatch.setattr(resident_default_backend, "selection_mode", lambda _: "fixed")
@@ -283,7 +259,6 @@ def test_reserve_diagnostics_account_read_failure_stays_unknown(monkeypatch, cap
     monkeypatch.setattr(family_quota.execution_port, "service", Mock(side_effect=error))
     result = family_quota.admission_diagnostics({})
     assert result["account_found"] == result["reserve_remaining"] == "unknown"
-    assert result["migration_status"] == "none"
     assert "private" not in str(result)
     records = [record for record in caplog.records if record.name == family_quota.__name__]
     assert len(records) == 1 and records[0].levelname == level
@@ -291,7 +266,7 @@ def test_reserve_diagnostics_account_read_failure_stays_unknown(monkeypatch, cap
 
 
 def test_current_input_diagnostics_reads_reserve_gate_without_starting_work(boundary, monkeypatch):
-    from management_portal.society_service import execution_client, state_store; from management_portal.society_service.family import quota as family_quota; from management_portal.society_service.resident import execution_work as resident_execution_work
+    from management_portal.society_service import execution_client, state_store; from management_portal.society_service.family import role_intake as family_quota; from management_portal.society_service.resident import execution_work as resident_execution_work
 
     monkeypatch.setattr(execution_client, "service", lambda: SimpleNamespace(input_diagnostics=lambda **_: {
         "available": True, "resident_id": "resident", "message_id": "input", "execution_id": "execution-bound"}))

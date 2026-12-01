@@ -155,7 +155,7 @@ def _facade_message_waiting(repository: Any, facade: Mapping[str, Any], message_
 
     from ..family import facade as family_facade; from ..resident import held_infos as resident_held_infos
 
-    if message_id in family_facade.relay_links(facade):
+    if message_id in family_facade.relay_links(facade, [message_id]):
         return False
     if resident_held_infos.is_info(facade, message_id):
         # An info goes to the steward, never to the Router.
@@ -198,8 +198,10 @@ def arrival_details(
             return None
     message = repository.message(subject_id, message_id)
     if message is None:
-        if event_cursor is not None and original_id == message_id:
-            repository.retire_missing_arrival(subject_id, message_id, event_cursor)
+        # A push has no log cursor. Recovery may also translate the input to
+        # a different message. In both cases the store can retire only the
+        # missing message's arrivals superseded by a later terminal receipt.
+        repository.retire_missing_arrival(subject_id, message_id, event_cursor if original_id == message_id else None)
         LOGGER.warning("Skipping message arrival without a stored message: resident=%s message=%s occurrence=%s",
                        subject_id, message_id, occurrence_id)
         return None
@@ -214,15 +216,9 @@ def arrival_details(
     if facade:
         # A request quoting a member's message, or a Resident's next request,
         # goes straight to its member (decision_44cf587c1721).
-        from ..family.facade import continued_member, direct_member, quoted_member
+        from ..family.facade import direct_member
 
-        direct = direct_member(facade, message)
-        details["direct_member_id"] = direct
-        quoted = quoted_member(facade, message)
-        details["quoted_member_id"] = quoted if quoted == direct else ""
-        if not details["quoted_member_id"]:
-            continued = continued_member(facade, message)
-            details["continued_member_id"] = continued if continued == direct else ""
+        details["direct_member_id"] = direct_member(facade, message)
     return details
 
 
@@ -243,8 +239,6 @@ def arrival_event(event_source_id: str, subject_id: str, arrival: Mapping[str, A
             "author_id": arrival["author_id"],
             "relay_depth": arrival["relay_depth"],
             "direct_member_id": arrival.get("direct_member_id") or "",
-            "quoted_member_id": arrival.get("quoted_member_id") or "",
-            "continued_member_id": arrival.get("continued_member_id") or "",
         },
         correlation=f"{event_source_id}:{subject_id}:{arrival.get('occurrence_id') or arrival['message_id']}",
         identity=arrival["identity"],

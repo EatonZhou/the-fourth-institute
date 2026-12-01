@@ -76,7 +76,7 @@ class ResidentConversationRepository:
     ) -> dict[str, Any]:
         return self.events.events_after(resident_id, after_cursor, limit=limit, arrivals_only=arrivals_only)
 
-    def retire_missing_arrival(self, resident_id: str, message_id: str, cursor: int) -> None:
+    def retire_missing_arrival(self, resident_id: str, message_id: str, cursor: int | None) -> None:
         self.events.retire_missing_arrival(resident_id, message_id, cursor)
 
     def hydrate_events(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -212,6 +212,9 @@ class ResidentConversationRepository:
 
     def routing_retry_at(self, resident_id: str, message_id: str) -> str:
         return self.inputs.routing_retry_at(resident_id, message_id)
+
+    def routing_retry_times(self, resident_id, message_ids):
+        return self.inputs.routing_retry_times(resident_id, message_ids)
 
     def completed_input_cursor(self, resident_id: str, message_id: str) -> int | None:
         return self.inputs.completed_input_cursor(resident_id, message_id)

@@ -3,6 +3,7 @@
 :module: platform.core
 """
 
+from tests.support.family_test_support import set_test_members
 from tests.support.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture dependencies
 from tests.support.resident_delivery_test_support import delivery_resident  # noqa: F401 - fixture dependencies
 
@@ -11,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_portal.society_service import facade_members; from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.lineage import message_events as lineage_message_events; from management_portal.society_service.resident import record_domain as resident_record_domain
+from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.lineage import message_events as lineage_message_events; from management_portal.society_service.resident import record_domain as resident_record_domain
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.support.isa_test_support import run
 
@@ -69,7 +70,7 @@ def test_invalid_facade_approval_does_not_admit_or_wake(approval, monkeypatch, i
             permissions.store.delete(connection, where="entry_id=%s", parameters=(issuer_grant.entry_id,))
     elif invalid == "target-changed":
         with get_lineage_data_store().database.transaction() as connection:
-            facade_members.replace(connection, facade_id, [])
+            set_test_members(facade_id, [])
     elif invalid == "closed":
         source_id = args["message"]["content_parts"][1]["source_message_id"]
         repo.close_question_set(worker_id, source_id, actor=user)

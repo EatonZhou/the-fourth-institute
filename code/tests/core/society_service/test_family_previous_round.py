@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.family_test_support import set_test_members
 from types import SimpleNamespace
 import uuid
 
@@ -172,9 +173,8 @@ def test_nested_relay_retains_one_outer_previous_round(exchange, monkeypatch):
     family, previous, reply = exchange
     inner = family['right']
     set_role(inner, family_id='fbi_998877665544', actor='sample_admin')
-    run('UpdateFacadeMembers', {'resident_id': family['facade'],
-        'member_ids': [family['right'], family['wrong'], family['steward']]}).raise_for_error()
-    run('UpdateFacadeMembers', {'resident_id': inner, 'member_ids': [family['wrong']]}).raise_for_error()
+    set_test_members(family['facade'], [inner, family['steward']])
+    set_test_members(inner, [family['wrong']])
     monkeypatch.setattr(family_facade, 'relay_target_ids', _REAL_RELAY_TARGET_IDS)
     mid = _request(family, '请这样修改')
     _candidate(family, mid)

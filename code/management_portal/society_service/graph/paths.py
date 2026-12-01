@@ -499,6 +499,39 @@ def find_event_paths(lineage_id: str, payload: Mapping[str, str], *, limit: int 
     return results
 
 
+def latest_family_attempts(lineage_id, facade_id, message_ids):
+    """The latest route attempt per input, with failures from the same path."""
+    if not message_ids:
+        return {}
+    with data_store().database.snapshot() as connection:
+        rows = connection.execute("""
+            SELECT wanted.mid,attempt.trigger_path_id,attempt.occurred_at,attempt.status
+            FROM unnest(%s::text[]) wanted(mid) CROSS JOIN LATERAL (
+                SELECT trigger_path_id,occurred_at,status FROM trigger_paths p WHERE lineage_id=%s
+                  AND (p.input_json->'payload' @> jsonb_build_object('resident_id',%s::text,'message_id',wanted.mid)
+                    OR p.input_json->'payload' @> jsonb_build_object('input_business_ref',%s::text||wanted.mid))
+                ORDER BY occurred_at DESC, trigger_path_id DESC LIMIT 1
+            ) attempt""", (list(message_ids), lineage_id, facade_id, f"family-route/{facade_id}/message/")).fetchall()
+        attempts = {r["mid"]: {**decode_times(r, {"occurred_at"}), "failures": []} for r in rows}
+        failed_paths = {a["trigger_path_id"]: a for a in attempts.values() if a["status"] in {"failed","cancelled"}}
+        if failed_paths:
+            steps = connection.execute("""SELECT trigger_path_id,step_id,node_id,status,result_json
+                FROM trigger_path_steps WHERE trigger_path_id=ANY(%s) ORDER BY finished_at DESC""",
+                (list(failed_paths),)).fetchall()
+            links = connection.execute(f"""SELECT l.step_id,e.execution_id,e.status,e.finished_at
+                FROM trigger_path_execution_links l JOIN {agent_executions_table()} e USING(execution_id)
+                JOIN trigger_path_steps s USING(step_id) WHERE s.trigger_path_id=ANY(%s)""",
+                (list(failed_paths),)).fetchall()
+            outcomes = input_continuations.outcomes(connection, links)
+            failed = {r["step_id"] for r in links if outcomes[r["execution_id"]]["status"] in {"failed","cancelled"}}
+            for step in steps:
+                if step["status"] in {"failed","cancelled"} or step["step_id"] in failed:
+                    failed_paths[step["trigger_path_id"]]["failures"].append({
+                        "node_id": step["node_id"], "result": located_record(step["result_json"] or {}),
+                    })
+        return attempts
+
+
 def family_review_progress(lineage_id, family_id, facade_id, message_ids):
     """Read the latest route attempt for each unresolved input, including script-driven reviews."""
     if not message_ids:
@@ -518,8 +551,8 @@ def family_review_progress(lineage_id, family_id, facade_id, message_ids):
             "AND COALESCE(step.result_json->'outputs'->>'steward_message_id', '') <> ''",
             (list(message_ids), lineage_id, facade_id, f"family-route/{facade_id}/message/", family_id),
         ).fetchall()
-    states = {"waiting_for_quota_review": "quota_review", "waiting_for_steward": "scope_review"}
-    return {row["mid"]: {"state": states[row["review_state"]], "steward_message_id": row["steward_message_id"]} for row in rows if row["review_state"] in states}
+    states = {"waiting_for_steward": "scope_review"}
+    return {row["mid"]: {"state": states[row["review_state"]]} for row in rows if row["review_state"] in states}
 
 
 def list_paths(lineage_id: str, *, limit: int = 50, offset: int = 0, resident_id: str = "") -> tuple[list[dict[str, Any]], int]:

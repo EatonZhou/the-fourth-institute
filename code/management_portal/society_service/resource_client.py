@@ -407,13 +407,8 @@ def _family_resource_projection(family: Mapping[str, Any]) -> dict[str, Any]:
     )}
 
 
-def sync_families(resource_ids: Iterable[str]) -> list[dict[str, Any]]:
-    """Publish current live Families, rereading after concurrent domain edits.
-
-    Deleted Families belong to the deletion's publication, never this repair.
-    Keep retries bounded; the periodic reconciler owns eventual repair when a
-    Family remains busy. No state lock is held over the ResourceService call.
-    """
+def sync_families(resource_ids: Iterable[str], *, include_deleted: bool = False) -> list[dict[str, Any]]:
+    """Publish the queued Family facts and reread after a concurrent change."""
     from .errors import ResourceProjectionConflict
     from .state_store import get_lineage_data_store
     from .family import storage as family_storage
@@ -422,7 +417,7 @@ def sync_families(resource_ids: Iterable[str]) -> list[dict[str, Any]]:
         with get_lineage_data_store().database.snapshot() as connection:
             families = family_storage.resource_records(connection, resource_ids=ids)
         try:
-            return _sync_many(_family_resource_projection(family) for family in families if not family['deleted_at'])
+            return _sync_many(_family_resource_projection(family) for family in families if include_deleted or not family['deleted_at'])
         except Exception as exc:
             if not ResourceProjectionConflict.matches(exc) or attempt == 2:
                 raise
@@ -430,12 +425,20 @@ def sync_families(resource_ids: Iterable[str]) -> list[dict[str, Any]]:
 
 def sync_lineage(lineage: Mapping[str, Any], *, updated_by: object = "") -> dict[str, Any]:
     projection = _lineage_resource_projection(lineage, updated_by=updated_by)
+    if not lineage.get("deleted_at"):
+        return _sync_many([projection])[0]
     from .state_store import get_lineage_data_store
     from .family import storage as family_storage
+    # Only Families in the committed deletion scope share this Lineage tombstone.
+    removed = [b["family"]["resource_id"] for b in lineage.get("function_blocks", [])
+               if (b.get("family") or {}).get("resource_id")]
     with get_lineage_data_store().database.snapshot() as connection:
-        families = family_storage.resource_records(connection, lineage_id=lineage["lineage_id"])
+        families = family_storage.resource_records(connection, resource_ids=removed, lineage_id=lineage["lineage_id"])
     projections = [projection, *(_family_resource_projection(family) for family in families)]
     resources = _sync_many(projections)
+    if any(family["deleted_at"] for family in families):
+        with get_lineage_data_store().database.transaction() as connection:
+            family_storage.confirm_deletions(connection, [item["descriptor"] for item in resources])
     return resources[0]
 
 

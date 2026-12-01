@@ -89,7 +89,7 @@ def test_family_membership_commits_with_creation(lineage, monkeypatch, operation
     reply = run(operation, arguments)
     assert reply.status == "committed", __import__("json").dumps(reply.error, ensure_ascii=False)
     result = reply.result
-    block = next(item for item in graph(lineage)["function_blocks"] if item["id"] == family["family_id"])
+    block = next(item for item in graph(lineage)["function_blocks"] if item["id"] == family["function_block_id"])
     assert result["resident_id"] in [item["id"] for item in block["elements"]]
     record = resident_catalog.get_catalog().get(result["resident_id"])
     assert record["reporting"] == arguments["reporting"]

@@ -172,7 +172,7 @@ def test_monitor_publishes_authenticated_credit_readings_and_revokes_on_failure(
 
 
 def test_family_cannot_copy_session_consent_and_supervision_uses_scheduler(monkeypatch):
-    from management_portal.society_service.family import quota as family_quota; from management_portal.society_service.resident import record_domain as resident_record_domain
+    from management_portal.society_service.family import role_intake as family_quota; from management_portal.society_service.resident import record_domain as resident_record_domain
     facade = {"resident_id": "resident_aaaaaaaaaaaa", "quota_reserve_override": {
         "binding_id": "resident:resident_aaaaaaaaaaaa", "enabled": True, "revision": 1,
         "credits_scope": {"account_id": "codex_one", "operation_id": "one",

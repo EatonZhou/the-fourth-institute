@@ -15,7 +15,7 @@ from management_common.isa_tool_metadata import instruction_tool_description
 CONTEXT = InstructionContext(caller="resident_aaaaaaaaaaaa", entry="harness")
 
 D066_NEW_INSTRUCTIONS = {
-    "UpdateFacadeMembers", "CheckRelayTarget", "RelayMessage", "ResolveRelayedRequest",
+    "CheckRelayTarget", "RelayMessage", "ResolveRelayedRequest",
     "GetRelayContext", "GetFacadeSummaryInputs", "CreateKnowledgeFile", "UpdateKnowledgeFileName",
     "MoveKnowledgeItems", "UpdateDeviceSshCredential", "DeleteDeviceSshCredential",
     "CheckDeviceSsh", "RunDeviceCommand", "UpdateWorkbenchPage", "UpdateWorkbenchReversePlan",

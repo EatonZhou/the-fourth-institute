@@ -67,3 +67,23 @@ def create_graph_object(lineage_id, kind, value, **options):
     ]}, **options)
     object_id, = result["created_ids"]
     return object_id
+
+
+def set_test_members(facade_id, members):
+    """Arrange a test Family using the same role rows as the graph hydrator."""
+    store = get_lineage_data_store()
+    with store.database.transaction() as c:
+        row = c.execute("SELECT family_id FROM family_residents WHERE resident_id=%s AND role='facade'",
+                        (facade_id,)).fetchone()
+        family_id = row['family_id'] if row else 'fbi_' + facade_id.removeprefix('resident_')
+        if not row:
+            set_role(facade_id, family_id=family_id)
+        roles = {r['resident_id']: r['role'] for r in c.execute(
+            "SELECT resident_id,role FROM family_residents WHERE family_id=%s", (family_id,))}
+        for rid, role in roles.items():
+            if role == 'member' and rid not in members:
+                c.execute('DELETE FROM function_block_elements WHERE function_block_id=%s AND element_id=%s', (family_id, rid))
+                c.execute('DELETE FROM family_residents WHERE family_id=%s AND resident_id=%s', (family_id, rid))
+        for rid in members:
+            if rid not in roles:
+                set_role(rid, family_id=family_id, role='member')

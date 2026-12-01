@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from management_portal.society_service import relay_domain
 import time
 from types import SimpleNamespace
 
@@ -145,26 +146,18 @@ def test_session_scope_validation_remains_strict(scheduler, scope):
 from tests.support.family_quota_test_support import quota_family, ACTOR, owners, team  # noqa: E402,F401
 
 
-@pytest.mark.parametrize('already_waiting', [False, True])
-def test_family_member_paid_account_releases_existing_review_without_replay(quota_family, already_waiting, monkeypatch):
-    from management_portal.society_service.family import quota as family_quota
+def test_family_member_paid_account_relays_without_restarting(quota_family, monkeypatch):
+    from management_portal.society_service.family import role_intake as family_quota
     def forbidden(*args, **kwargs):
         pytest.fail("relaying the original input must not migrate its account")
     monkeypatch.setattr(family_quota, "auto_migration_priority", forbidden)
-    monkeypatch.setattr(family_quota.resident_domain_port, "restart_resident_session", forbidden)
+    monkeypatch.setattr(relay_domain.resident_domain_port, "restart_resident_session", forbidden)
     f = quota_family
-    if already_waiting:
-        from management_portal.society_service.resident.record_domain import find_resident
-        from management_portal.society_service.state_store import get_lineage_data_store
-
-        ledger = get_lineage_data_store().family_quota_reviews
-        with ledger.transaction(find_resident(f.facade)['lineage_id'], f.facade) as state:
-            state.setdefault('requests', {})[f.message] = {'member_id': f.member, 'status': 'waiting'}
     f.accounts[0]['quota_reserve'].update(status='reserved', used_up=True, remaining=0,
                                          credits_active=True, automatic_paused=False)
-    result = family_quota.relay_message(f.facade, f.message, f.member, ACTOR)
+    result = relay_domain.relay_message(f.facade, f.message, f.member, ACTOR)
     assert result['status'] == 'relayed'
-    assert family_quota.relay_message(f.facade, f.message, f.member, ACTOR) == result
+    assert relay_domain.relay_message(f.facade, f.message, f.member, ACTOR) == result
 
 
 def test_paid_available_does_not_fabricate_migration_headroom(scheduler):

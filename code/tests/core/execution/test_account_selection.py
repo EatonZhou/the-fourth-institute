@@ -275,7 +275,7 @@ def test_no_candidate_or_missing_scope_never_uses_unrelated_api(monkeypatch):
 
 def test_backend_priority_drives_first_choice_and_recovery(monkeypatch):
     from management_portal.execution.accounts import selection as account_selection, registrations as account_registrations
-    from management_portal.society_service.family import quota as family_quota
+    from management_portal.society_service.family import role_intake as family_quota
     source, fuller, claude = account("one", 10), account("two", 80), account("claude", 50)
     claude.update(provider="claude", selection_catalog={"fresh": True, "default_model": "sonnet", "models": ["sonnet"]})
     for a in [source, fuller]:

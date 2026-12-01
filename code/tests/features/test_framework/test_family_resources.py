@@ -14,7 +14,15 @@ from tests.support.family_familize_test_support import charters  # noqa: F401
 from tests.support.lineage_lifecycle_test_support import future_creation_store, lineage, resident, graph  # noqa: F401
 from tests.support import permission_test_support
 
+from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker, enqueue
+
 REAL_SYNC_LINEAGE = resource_client.sync_lineage
+
+
+def drain():
+    worker = FamilyResourceProjectionWorker()
+    while worker.reconcile():
+        pass
 
 
 @pytest.mark.parametrize('already_removed', [False, True])
@@ -24,11 +32,13 @@ def test_tau_family_cleanup_uses_domain_owner_and_preserves_existing_member(line
 
     member = resident(lineage, 'Existing member')
     made = ok('Familize', {'lineage_id': lineage, 'resident_ids': [member], 'title': 'TAU family'})
+    drain()
     monkeypatch.setattr(tau_fixtures, 'TAU_ACTOR', 'sample_admin')
     if already_removed:
         ok('Unfamilize', {'lineage_id': lineage, 'family_id': made['resource_id']})
     tau_fixtures._release_resource(made['resource_id'], 'tau-family-cleanup')
     tau_fixtures._release_resource(made['resource_id'], 'tau-family-cleanup-recheck')
+    drain()
     assert get_resource_service().resolve(made['resource_id'], actor='sample_admin')['exists'] is False
     nodes = {node['id'] for node in graph(lineage)['nodes']}
     assert member in nodes
@@ -55,6 +65,7 @@ def test_family_resource_lifecycle_and_legacy_function_block_address(lineage, ch
     rid, bid = made["resource_id"], made["family_id"]
     assert rid.startswith("family_") and bid.startswith("fbi_") and rid != made["facade_resident_id"]
     service = get_resource_service()
+    drain()
     got = service.reference(rid, actor="sample_admin")
     assert got["title"] == "Resource Family"
     assert got["attributes"]["permission_parents"] == [lineage]
@@ -68,17 +79,21 @@ def test_family_resource_lifecycle_and_legacy_function_block_address(lineage, ch
 
     changed = ok("UpdateFamily", {"lineage_id": lineage, "family_id": rid, "title": "Updated Family", "goal": "Updated goal"})
     assert changed["resource_id"] == rid and changed["family_id"] == bid
+    drain()
     assert service.reference(rid, actor="sample_admin")["title"] == "Updated Family"
     extra = ok("CreateResident", {"lineage_id": lineage, "family_id": rid, "title": "Added member"})["resident_id"]
+    drain()
     assert extra in service.reference(rid, actor="sample_admin")["attributes"]["member_resident_ids"]
     ok("UpdateResident", {"lineage_id": lineage, "resident_id": made["facade_resident_id"], "title": "Renamed facade"})
+    drain()
     assert service.reference(rid, actor="sample_admin")["title"] == "Renamed facade"
-    # The published descriptor carries the new title at once, not after the reconciliation poll.
+    # Publication has consumed the rename event.
     from management_portal.resources.registry_store import get_registry_store
     assert get_registry_store().get("family", rid)["title"] == "Renamed facade"
     assert service.query(q=rid, resource_types=["family"], actor="sample_admin")["total"] == 1
 
     removed = ok("Unfamilize", {"lineage_id": lineage, "family_id": rid})
+    drain()
     assert removed["resource_id"] == rid and removed["family_id"] == bid
     assert service.resolve(rid, actor="sample_admin")["exists"] is False
     assert service.query(q=rid, resource_types=["family"], actor="sample_admin")["total"] == 0
@@ -92,6 +107,7 @@ def test_empty_lineage_family_has_stable_resource_id_and_follows_lineage_deletio
     made = ok("Familize", {"lineage_id": lineage, "scope": "lineage"})
     repeated = ok("Familize", {"lineage_id": lineage, "scope": "lineage"})
     assert repeated["resource_id"] == made["resource_id"]
+    drain()
     payload = json.loads(ok("ReadResource", {"address": made["resource_id"]})["text"])
     assert payload["lineage_scope"] is True and payload["members"] == []
     ok("DeleteLineage", {"lineage_id": lineage})
@@ -124,7 +140,7 @@ def test_family_projection_reconciles_missing_descriptors_from_domain(lineage, c
     registry = get_registry_store()
     with registry.writer('family') as writer:
         writer.delete('family', made['resource_id'])
-    assert FamilyResourceProjectionWorker().reconcile() == 1
+    drain()
     assert get_resource_service().reference(made['resource_id'], actor='sample_admin')['resource_id'] == made['resource_id']
 
 
@@ -135,6 +151,8 @@ def test_family_reconciliation_rereads_after_concurrent_edit_or_deletion(
     from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
     from management_portal.resources.registry_store import get_registry_store
     made = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'})
+    drain()
+    get_lineage_data_store().database.write(lambda c: enqueue(c, made["resource_id"]))
     sync = resource_client._sync_many
     pending = True
 
@@ -153,7 +171,7 @@ def test_family_reconciliation_rereads_after_concurrent_edit_or_deletion(
         return sync(projections)
 
     monkeypatch.setattr(resource_client, '_sync_many', race)
-    assert FamilyResourceProjectionWorker().reconcile() == (0 if deleted else 1)
+    drain()
     record = get_registry_store().get('family', made['resource_id'])
     if deleted:
         assert record['status'] == 'deleted'
@@ -183,17 +201,19 @@ def test_family_reconciliation_bounds_conflicts_but_reports_other_errors(
     from management_portal.resources.errors import resource_error_from_payload, resource_error_payload
     from management_portal.society_service.errors import ResourceProjectionConflict
     from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
-    ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'})
+    made = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'})
+    drain()
+    get_lineage_data_store().database.write(lambda c: enqueue(c, made["resource_id"]))
     failure = (resource_error_from_payload(resource_error_payload(ResourceProjectionConflict('changed again')))
                if conflict else ValueError('invalid descriptor'))
     publish = Mock(side_effect=failure)
     monkeypatch.setattr(resource_client, '_sync_many', publish)
-    assert FamilyResourceProjectionWorker().reconcile() == 0
+    with pytest.raises(type(failure)):
+        FamilyResourceProjectionWorker().reconcile()
     assert publish.call_count == (3 if conflict else 1)
-    if conflict:
-        assert 'deferred' in caplog.text and 'Traceback' not in caplog.text
-    else:
-        assert 'invalid descriptor' in caplog.text and 'Traceback' in caplog.text
+    with get_lineage_data_store().database.read() as connection:
+        assert connection.execute("SELECT 1 FROM collaboration_projection_work WHERE resource_id=%s",
+                                  (made["resource_id"],)).fetchone()
 
 
 def test_family_reconciliation_does_not_replay_published_deletions(lineage, charters, caplog):
@@ -210,6 +230,7 @@ def test_family_reconciliation_does_not_replay_published_deletions(lineage, char
     gone = ok("Familize", {"lineage_id": lineage, "resident_ids": [resident(lineage, "Former member")],
                            "title": "Removed Family"})
     ok("Unfamilize", {"lineage_id": lineage, "family_id": gone["resource_id"]})
+    drain()
     live = ok("Familize", {"lineage_id": lineage, "resident_ids": [resident(lineage, "Current member")],
                            "title": "Current Family"})
     with get_lineage_data_store().database.transaction() as connection:
@@ -218,7 +239,7 @@ def test_family_reconciliation_does_not_replay_published_deletions(lineage, char
     with get_registry_store().writer('family') as writer:
         writer.delete('family', live['resource_id'])
     with caplog.at_level(logging.ERROR):
-        assert FamilyResourceProjectionWorker().reconcile() == 1
+        drain()
     assert get_resource_service().reference(live['resource_id'], actor='sample_admin')['resource_id'] == live['resource_id']
     assert "Family resource reconciliation failed" not in caplog.text
 
@@ -231,6 +252,7 @@ def test_family_permission_follows_its_current_lineage_and_deletes(lineage, char
     from management_portal import permission_system
     made = ok("Familize", {"lineage_id": lineage, "scope": "lineage"})
     rid = made['resource_id']
+    drain()
     record = get_resource_service().get(rid, actor='sample_admin')
     destination = 'lineage_aaaaaaaaaaaa'
     permissions = permission_test_support.enable(monkeypatch)
@@ -258,6 +280,7 @@ def test_family_permission_follows_its_current_lineage_and_deletes(lineage, char
 def test_family_current_personal_scope_is_applied_before_descriptor_access(lineage, charters):
     """Family 读取描述前应用当前个人隐私范围"""
     made = ok("Familize", {"lineage_id": lineage, "scope": "lineage"})
+    drain()
     # The discovery descriptor still describes a public scope at this point.
     with get_lineage_data_store().database.transaction() as connection:
         connection.execute("UPDATE lineages SET lineage_membership='personal',created_by='alice' WHERE lineage_id=%s", (lineage,))
@@ -265,3 +288,40 @@ def test_family_current_personal_scope_is_applied_before_descriptor_access(linea
     with pytest.raises(KeyError):
         service.reference(made['resource_id'], actor='bob')
     assert service.reference(made['resource_id'], actor='alice')['attributes']['personal_owner_id'] == 'alice'
+
+
+def test_member_delta_compares_only_requested_members(lineage, charters, monkeypatch):
+    from tests.support.isa_test_support import run
+    anchor, first, second = [resident(lineage, name) for name in ('anchor', 'first', 'second')]
+    made = ok('Familize', {'lineage_id': lineage, 'resident_ids': [anchor]})
+    version = graph(lineage)['revision']
+    args = {'lineage_id': lineage, 'family_id': made['family_id']}
+    # ResourceService can be down for the duration of both accepted edits.
+    with monkeypatch.context() as offline:
+        offline.setattr(lineage_state, '_sync_lineage_resource_identity',
+                        lambda *_: pytest.fail('editing waited for a resource sync'))
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier, local
+        from management_portal.society_service.lineage import graph_edits
+        # Both proposals have been built from the same revision before either commits.
+        barrier = Barrier(2)
+        participant = local()
+        compare = graph_edits._program_execution_contract_change
+        def compare_after_both_read(*values):
+            if not getattr(participant, "ready", False):
+                participant.ready = True
+                barrier.wait(timeout=10)
+            return compare(*values)
+        with offline.context() as concurrent:
+            concurrent.setattr(graph_edits, "_program_execution_contract_change", compare_after_both_read)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                calls = [pool.submit(ok, 'UpdateFamily', {**args, 'add_member_ids': [rid]}, version=version)
+                         for rid in (first, second)]
+                for call in calls:
+                    call.result(timeout=30)
+        rejected = run('UpdateFamily', {**args, 'remove_member_ids': [first]}, version=version)
+        assert rejected.error['code'] == 'instruction.conflict', rejected.error
+    drain()
+    descriptor = get_resource_service().reference(made['resource_id'], actor='sample_admin')
+    assert set(descriptor['attributes']['member_resident_ids']) == {anchor, first, second}
+    assert FamilyResourceProjectionWorker().reconcile() == 0

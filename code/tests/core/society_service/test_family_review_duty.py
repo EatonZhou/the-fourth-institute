@@ -38,7 +38,7 @@ def remove_builtin_review(lid, steward):
 
 def parent(lid, fid):
     body = graph(lid)
-    return body, next(b for b in body['function_blocks'] if b['id'] == fid)
+    return body, next(b for b in body['function_blocks'] if fid in (b["id"], b.get("family", {}).get("resource_id")))
 
 
 def test_review_lifecycle_preserves_shared_structure_and_never_resurrects(lineage, charters):
@@ -62,22 +62,14 @@ def test_review_lifecycle_preserves_shared_structure_and_never_resurrects(lineag
     assert duty['duty']['parameters']['standalone_arguments'] is True
     assert {e['key']: e['id'] for e in family_elements(body, family) if e.get('key') in shared} == shared
     assert not any(e.get('key') in family_review_duty.ELEMENT_KEYS for e in family['elements'])
-    effect = next(e['id'] for e in duty['elements'] if e.get('key') == 'notify_periodic_review_task')
-    assert family_familize.component_family(body, effect)['id'] == family['id']
+    assert duty['elements'] == []
     assert run('ApplyTemplate', {'lineage_id': lineage, 'template_id': template()['template_id'],
                'target': {'kind': 'resident', 'resident_ids': [f['steward_resident_id']]}}).error
-    timer = next(e['id'] for e in duty['elements'] if e.get('key') == 'periodic_review')
-    config = deepcopy(next(c['config'] for c in body['program']['components'] if c['id'] == timer))
-    config['interval_seconds'] = 900
-    ok('ApplyLineageChanges', {'lineage_id': lineage, 'function_block_id': bid,
-        'operations': [{'op': 'update', 'kind': 'component', 'id': timer, 'changes': {'config': config}}]}, version=body['revision'])
     ok('UpdateFamily', {'lineage_id': lineage, 'family_id': f['family_id'], 'remove_member_ids': [member]})
     ok('UpdateFamily', {'lineage_id': lineage, 'family_id': f['family_id'], 'add_member_ids': [member]})
     body, family = parent(lineage, f['family_id'])
     duty = family_review_duty.find(body, family)
-    assert next(c for c in body['program']['components'] if c['id'] == timer)['config']['interval_seconds'] == 900
-    assert sum(e.get('key') == 'record_review_activity' for e in duty['elements']) == 1
-    assert all(e['id'] in {w['id'] for w in body['program']['wires']} for e in duty['elements'] if e['kind'] == 'wire')
+    assert duty['elements'] == []
     removed = {e['id'] for e in duty['elements']}
     ok('DeleteFunctionBlock', {'lineage_id': lineage, 'function_block_id': bid})
     ok('UpdateFamily', {'lineage_id': lineage, 'family_id': f['family_id'], 'goal': 'Edited after removal'})
@@ -89,7 +81,7 @@ def test_review_lifecycle_preserves_shared_structure_and_never_resurrects(lineag
     assert not removed & {i['id'] for k in ('components', 'wires') for i in body['program'][k]}
     assert 'review' not in family_tasks.configured(body, family)
     assert not any(e.get('key') == 'notify_periodic_review_task' for e in family_elements(body, family))
-    assert any(e.get('key') == 'check_summary' for e in family_elements(body, family))
+    assert 'summary' in family_tasks.configured(body, family)
     assert install(lineage, f['steward_resident_id'])['function_block_ids'][0] != bid
     body, family = parent(lineage, f['family_id'])
     current_review = family_review_duty.find(body, family)['id']
@@ -106,7 +98,7 @@ def test_saved_review_template_rebinds_to_another_family(lineage, charters):
     saved = ok('CreateTemplate', {'from_selection': {'lineage_id': lineage, 'element_ids': [bid]}})['template']
     assert saved['kind'] == 'structure'
     assert saved['body']['organization']['holder'] == 'steward'
-    assert saved['body']['organization']['bindings']
+    assert saved['body']['organization']['bindings'] == []
     assert families[0]['family_id'] not in str(saved['body'])
     item = ok('PublishTemplate', {'template_id': saved['template_id']})['item']
     assert item['group'] == 'duty'
@@ -114,32 +106,8 @@ def test_saved_review_template_rebinds_to_another_family(lineage, charters):
     install(lineage, families[1]['steward_resident_id'], installed['template_id'])
     body, block = parent(lineage, families[1]['family_id'])
     duty = family_review_duty.find(body, block)
-    owned = {e['id'] for e in duty['elements']}
-    wires = [w for w in body['program']['wires'] if w['id'] in owned]
-    assert all(w['config']['invoke_profiles']['effect']['arguments']['review_key']['value'] == f"family.{block['id']}.review" for w in wires)
-    # Editing an owned wire must not be undone by roster/startup reconciliation.
-    activity = next(e['id'] for e in duty['elements'] if e.get('key') == 'record_review_activity')
-    ok('ApplyLineageChanges', {'lineage_id': lineage, 'function_block_id': duty['id'],
-       'operations': [{'op': 'delete', 'kind': 'wire', 'id': activity}]}, version=body['revision'])
-    familize.sync_generated_structure(lineage)
-    assert activity not in {w['id'] for w in graph(lineage)['program']['wires']}
-    assert run('CreateTemplate', {'from_selection': {'lineage_id': lineage, 'element_ids': [duty['id']]}}).error
-
-
-def test_independent_review_keeps_activity_idle_and_replay_gates(team, monkeypatch):
-    from management_portal.society_service.family import review as family_review
-    t = team
-    remove_builtin_review(t.body['lineage_id'], t.family['steward'])
-    install(t.body['lineage_id'], t.family['steward'])
-    assert t.check()['status'] == 'unchanged'
-    assert t.check(t.completed(1))['status'] == 'recorded'
-    t.runtime['work_state'] = 'running'
-    assert t.check()['status'] == 'busy'
-    t.runtime['work_state'] = 'idle'
-    sent = t.check()
-    assert sent['status'] == 'requested'
-    assert t.repo.message(t.family['steward'], sent['message_id'])['author_id'] == t.family['facade']
-    assert t.check()['status'] == 'unchanged'
+    assert duty['elements'] == []
+    assert 'review' in family_tasks.configured(body,block)
 
 
 def test_owned_review_effect_retains_scoped_facade_identity(team):
@@ -150,40 +118,13 @@ def test_owned_review_effect_retains_scoped_facade_identity(team):
     install(t.body['lineage_id'], t.family['steward'])
     body, block = parent(t.body['lineage_id'], t.block['id'])
     duty = family_review_duty.find(body, block)
-    eid = next(e['id'] for e in duty['elements'] if e.get('key') == 'notify_periodic_review_task')
-    context = InstructionContext(caller='resident_eeeeeeeeeeee', entry='lineage')
-    args = {'lineage_id': body['lineage_id'], 'key': f"family.{block['id']}.review"}
-    assert _family_note_context(body, eid, 'GetSharedState', args, context,
-               lineage_id=body['lineage_id'], event=SimpleNamespace(type='time.reached', payload={}, subject_resident_id='')).caller == t.family['facade']
-    assert _family_note_context(body, eid, 'GetSharedState', {**args, 'key': 'family.fbi_000000000000.review'}, context,
-               lineage_id=body['lineage_id'], event=SimpleNamespace(type='time.reached', payload={}, subject_resident_id='')).caller == context.caller
-
-
-def test_removal_and_reinstall_resume_accepted_review_without_duplicate(team, monkeypatch):
-    from management_portal.society_service.family import review as family_review
-    t = team
-    lid = t.body['lineage_id']
-    remove_builtin_review(lid, t.family['steward'])
-    bid = install(lid, t.family['steward'])['function_block_ids'][0]
-    t.check(t.completed(1))
-    accepted = []
-    def interrupted(name, args, value):
-        if name == 'DeliverMessage':
-            accepted.append(value)
-            raise OSError('after admission')
-    t.after = interrupted
-    with pytest.raises(OSError):
-        t.check()
-    mid = accepted[0]['message_id']
-    original = deepcopy(t.repo.message(t.family['steward'], mid))
-    ok('DeleteFunctionBlock', {'lineage_id': lid, 'function_block_id': bid})
-    familize.sync_generated_structure(lid)
-    assert t.check()['status'] == 'disabled'
-    install(lid, t.family['steward'])
-    t.after = lambda *a: None
-    assert t.check()['message_id'] == mid
-    assert t.repo.message(t.family['steward'], mid) == original
-    assert t.check()['status'] == 'unchanged'
+    assert duty["elements"] == []
+    router_effect = next(e["id"] for e in family_elements(body, block) if e.get("key") == "router")
+    context = InstructionContext(caller="resident_eeeeeeeeeeee", entry="lineage")
+    args = {"lineage_id": body["lineage_id"], "key": f"family.{block['id']}.review"}
+    assert _family_note_context(body, router_effect, "UpdateSharedState", args, context,
+               lineage_id=body["lineage_id"], event=SimpleNamespace(type="time.reached", payload={},
+               subject_resident_id="")).caller == context.caller
 
 
 @pytest.mark.parametrize("standalone", [False, True])
@@ -219,13 +160,12 @@ def test_review_capture_preserves_effective_source_and_authority(lineage, charte
     install(lineage, second['steward_resident_id'], installed['template_id'])
     rebound, family = parent(lineage, second['family_id'])
     child = family_review_duty.find(rebound, family)
-    timer = next(e['id'] for e in child['elements'] if e['key'] == 'periodic_review')
-    assert next(c for c in rebound['program']['components'] if c['id'] == timer)['config']['interval_seconds'] == expected_interval
-    owned = {e['id'] for e in child['elements']}
-    for wire in rebound['program']['wires']:
-        if wire['id'] in owned:
-            args = wire['config']['invoke_profiles']['effect']['arguments']
-            assert args['review_key']['value'] == f"family.{family['id']}.review"
+    assert child['elements'] == []
+    from management_portal.society_service.state_store import get_lineage_data_store
+    with get_lineage_data_store().database.read() as c:
+        policy = c.execute("SELECT enabled,review_seconds FROM family_maintenance_policy WHERE family_id=%s",
+                           (family['id'],)).fetchone()
+    assert 'review' in policy['enabled'] and policy['review_seconds'] == expected_interval
     ok('UpdateTemplate', {'template_id': installed['template_id'], 'title': 'Source changed'})
     assert run('CreateTemplate', {'from_selection': {'lineage_id': lineage, 'element_ids': [child['id']]}}).error
 
@@ -235,11 +175,10 @@ def test_review_capture_refuses_manual_timer_edit(lineage, charters):
     body, family = parent(lineage, f['family_id'])
     from tests.support.family_tasks_test_support import _task_duty
     duty = _task_duty(body, family, 'review')
-    timer = next(e['id'] for e in duty['elements'] if e['key'] == 'periodic_review')
-    config = deepcopy(next(c['config'] for c in body['program']['components'] if c['id'] == timer))
-    config['interval_seconds'] = 987
     ok('ApplyLineageChanges', {'lineage_id': lineage, 'function_block_id': duty['id'],
-        'operations': [{'op': 'update', 'kind': 'component', 'id': timer, 'changes': {'config': config}}]}, version=body['revision'])
+        'operations': [{'op': 'create', 'kind': 'component', 'value': {'kind':'event_source','title':'Manual timer',
+        'config':{'event_type':'time.reached','schedule_mode':'recurring','recurrence_kind':'interval',
+                  'interval_seconds':987}}}]}, version=body['revision'])
     before = graph(lineage)
     refused = run('CreateTemplate', {'from_selection': {'lineage_id': lineage, 'element_ids': [duty['id']]}})
     assert refused.error
@@ -255,10 +194,10 @@ def test_review_capture_refuses_nonportable_graph(lineage, charters, damage):
     from tests.support.family_tasks_test_support import _task_duty
     duty = _task_duty(body, family, 'review')
     if damage == 'missing':
-        owned = {e['id'] for e in duty['elements']}
-        body['program']['components'] = [c for c in body['program']['components'] if c['id'] not in owned]
+        duty['elements'].append({'kind':'component','id':'effect_000000000001','key':'missing'})
     elif damage == 'duplicate':
-        duty['elements'].append(deepcopy(duty['elements'][0]))
+        element = next(e for e in family_elements(body, family) if e["key"] == "router")
+        duty["elements"].extend([deepcopy(element), deepcopy(element)])
     elif damage == 'holder':
         duty['duty']['holder_id'] = f['router_resident_id']
     else:

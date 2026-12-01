@@ -133,9 +133,10 @@ def _resolve_source(connection, repository, caller: str, execution_id: str, job:
                 break
             source_resident, source_id = source
             ledger = connection.execute(
-                "SELECT relay_json FROM family_relays WHERE resident_id=%s FOR SHARE", (source_resident,),
+                "SELECT value FROM family_relay_entries WHERE resident_id=%s AND section='links' "
+                "AND message_id=%s AND expires_at>now() FOR SHARE", (source_resident, source_id),
             ).fetchone()
-            link = (located_record(ledger["relay_json"]).get("links") or {}).get(source_id) if ledger else None
+            link = located_record(ledger["value"]) if ledger else None
             if not link or (link.get("resident_id"), link.get("message_id")) != (holder, held_id):
                 break
             visited.add(source)

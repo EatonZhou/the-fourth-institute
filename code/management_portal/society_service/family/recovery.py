@@ -11,12 +11,13 @@ from datetime import datetime, timezone
 from management_common.actor_identity import same_actor
 from management_common.principal.principal_core import message_quote
 
+from .message_facts import message_time
 from . import facade as family_facade; from ..resident import conversation_stream as resident_conversation_stream, lineage as resident_lineage
 from ..state_store import get_lineage_data_store
 
 
 def _instant(value):
-    return datetime.fromisoformat(str(value).replace("Z", "+00:00")) if value else datetime.min.replace(tzinfo=timezone.utc)
+    return message_time(value) or datetime.min.replace(tzinfo=timezone.utc)
 
 
 def is_command(message: Mapping[str, Any]) -> bool:
@@ -26,23 +27,23 @@ def is_command(message: Mapping[str, Any]) -> bool:
     ).strip().rstrip("。.!！").casefold() in {"continue", "继续", "继续执行", "继续处理"}
 
 
-def records(facade: Mapping[str, Any]) -> dict:
-    facade_id = resident_lineage.resident_id(facade)
-    return get_lineage_data_store().family_relays.by_keys([facade_id]).get(facade_id, {}).get("recoveries") or {}
+def records(facade: Mapping[str, Any], message_ids=None) -> dict:
+    return get_lineage_data_store().family_relays.get(
+        facade.get("lineage_id"), facade["resident_id"], sections=["recoveries"], messages=message_ids,
+    ).get("recoveries", {})
 
 
-def route_restorations(facade: Mapping[str, Any]) -> dict:
-    """Direct failed-route recovery intents, separate from conversational continue inputs."""
-    return get_lineage_data_store().family_relays.by_keys([facade["resident_id"]]).get(
-        facade["resident_id"], {}).get("route_restorations") or {}
+def route_restorations(facade: Mapping[str, Any], message_ids=None) -> dict:
+    return get_lineage_data_store().family_relays.get(
+        facade.get("lineage_id"), facade["resident_id"], sections=["route_restorations"], messages=message_ids,
+    ).get("route_restorations", {})
 
 
 def register(facade: Mapping[str, Any], message: Mapping[str, Any]) -> bool:
     """Register before publishing the queued input, so arrival cannot route 'continue'."""
     if not is_command(message):
         return False
-    with get_lineage_data_store().family_relays.transaction(resident_lineage.lineage_id(facade), resident_lineage.resident_id(facade)) as state:
-        state.setdefault("recoveries", {}).setdefault(message["message_id"], {"status": "selecting"})
+    get_lineage_data_store().family_relays.register_continue(facade["lineage_id"], facade["resident_id"], message["message_id"])
     return True
 
 
@@ -54,36 +55,54 @@ def _state(repository, resident_id: str, message_id: str) -> dict:
 
 
 def request_status(facade: Mapping[str, Any], message_id: str) -> dict:
-    from . import storage as family_storage; from ..graph import paths as trigger_paths
-    from ..resident import record_domain as resident_record_domain
+    return _request_statuses(facade, [message_id])[message_id]
 
-    facade_id = resident_lineage.resident_id(facade)
+
+def _request_statuses(facade, message_ids, *, status_only=False):
+    from . import storage as family_storage
+    from ..graph import paths as trigger_paths
+
+    facade_id = facade["resident_id"]
     repository = resident_conversation_stream.get_repository()
-    links = family_facade.relay_links(facade)
-    if message_id in links:
-        via, (member, member_message) = family_facade.relay_holder(facade_id, message_id)
-        record = resident_record_domain.find_resident(member) or {}
-        return {**_state(repository, member, member_message), "resident_id": member,
-                "member_message_id": member_message, "title": record.get("title") or member, "via": via}
-    own = _state(repository, facade_id, message_id)
-    if own["state"] != "queued":
-        return own
-    lineage_id = resident_lineage.lineage_id(facade)
-    attempts = trigger_paths.find_event_paths(lineage_id, {"resident_id": facade_id, "message_id": message_id})
-    attempts += trigger_paths.find_event_paths(lineage_id, {"input_business_ref": f"family-route/{facade_id}/message/{message_id}"})
-    retry_at = max((_instant(item.get("requested_at")) for item in records(facade).values()
-                    if item.get("request_message_id") == message_id and item.get("route_occurrence")), default=_instant(""))
-    retry_at = max([retry_at, _instant(repository.routing_retry_at(facade_id, message_id)), *(_instant(item["requested_at"]) for item in
-                               route_restorations(facade).get(message_id) or [])])
-    latest = max((item for item in attempts if _instant(item["occurred_at"]) >= retry_at), key=lambda item: _instant(item["occurred_at"]), default={})
+    links = family_facade.relay_links(facade, message_ids)
+    batch = family_facade._RelayBatch(links, via=(facade_id,))
+    targets = {mid: batch.holders.get(mid, ([], (facade_id, mid))) for mid in message_ids}
+    read_states = repository.input_statuses_by_id if status_only else repository.input_states_by_id
+    states = read_states([pair for _, pair in targets.values()])
+    result = {}
+    queued = []
+    for mid, (via, (owner, held)) in targets.items():
+        state = states.get((owner, held), {"state": "missing"})
+        if mid in links:
+            state = {**state, "resident_id": owner, "member_message_id": held,
+                     "title": batch.record(owner).get("title") or owner, "via": via}
+        elif state["state"] == "queued":
+            queued.append(mid)
+        result[mid] = state
+    if not queued:
+        return result
+    attempts = trigger_paths.latest_family_attempts(facade["lineage_id"], facade_id, queued)
+    retries = repository.routing_retry_times(facade_id, queued)
+    restorations = route_restorations(facade, queued)
+    clocks = {mid: max([_instant(retries.get(mid)), *(_instant(item["requested_at"])
+                       for item in restorations.get(mid, []))]) for mid in queued}
+    for item in get_lineage_data_store().family_relays.recoveries_for(facade_id, queued).values():
+        mid = item.get("request_message_id")
+        if mid in clocks and item.get("route_occurrence"):
+            clocks[mid] = max(clocks[mid], _instant(item.get("requested_at")))
     with get_lineage_data_store().database.read() as connection:
         routing_nodes = family_storage.routing_nodes(connection, facade["family"]["family_id"])
-    failures = [item["result"] for item in latest.get("failures") or [] if item["node_id"] in routing_nodes]
-    if latest.get("status") in {"failed", "cancelled"} and failures:
-        failure = failures[0]
-        detail = failure.get("failure") or failure.get("error") or failure
-        return {"state": "failed", "error": detail, "attempt_at": latest["occurred_at"]}
-    return {"state": "routing"}
+    for mid in queued:
+        latest = attempts.get(mid, {})
+        result[mid] = {"state": "routing"}
+        if _instant(latest.get("occurred_at")) >= clocks[mid]:
+            for failure in latest.get("failures", []):
+                if failure["node_id"] in routing_nodes:
+                    detail = failure["result"]
+                    result[mid] = {"state": "failed", "error": detail.get("failure") or detail.get("error") or detail,
+                                   "attempt_at": latest["occurred_at"]}
+                    break
+    return result
 
 
 def can_recover(facade, request, actor):
@@ -92,31 +111,40 @@ def can_recover(facade, request, actor):
     return same_actor(request.get("author_id"), actor) or resident_access.can_manage(facade, actor)
 
 
-def _select(facade, message, entries):
+def _select(facade, message):
     repository = resident_conversation_stream.get_repository()
     facade_id = resident_lineage.resident_id(facade)
     quoted = str(message_quote(message).get("message_id") or "")
     if quoted:
+        entries = records(facade, [quoted])
         quoted = str((entries.get(quoted) or {}).get("request_message_id") or quoted)
         found = repository.message(facade_id, quoted)
         if not found:
             reply = family_facade.relayed_reply(facade, quoted)
             quoted = str((reply or {}).get("request_message_id") or "")
             found = repository.message(facade_id, quoted) if quoted else None
-        if found and found.get("role") == "user" and quoted not in entries and can_recover(facade, found, message["author_id"]):
+        if found and found.get("role") == "user" and not records(facade, [quoted]) and can_recover(facade, found, message["author_id"]):
             return {"request_message_id": quoted}
         return {"status": "unavailable", "error": "引用的消息不是你可以恢复的 Family 请求。"}
     candidates, waiting, seen = [], [], set()
     completed = None
     # Bare continue only considers the sender's requests, never another user's work.
-    for item in reversed(repository.read_messages(facade_id, limit=200)):
+    selected = {}
+    page = repository.read_messages(facade_id, limit=200)
+    entries = records(facade, [item.get("message_id") for item in page])
+    roots = {entries[mid]["request_message_id"] for item in page if (mid := item.get("message_id")) in entries
+             and entries[mid].get("request_message_id")}
+    if roots:
+        entries.update(records(facade, roots))
+    originals = repository.messages.stored_messages_many([(facade_id, mid) for mid in roots]) if roots else {}
+    for item in reversed(page):
         mid = str(item.get("message_id") or "")
         if mid == message["message_id"] or item.get("role") != "user" or not same_actor(item.get("author_id"), message["author_id"]):
             continue
         historical = mid in entries
         if historical:
             mid = str(entries[mid].get("request_message_id") or "")
-            item = repository.message(facade_id, mid) if mid else None
+            item = originals.get((facade_id, mid))
             if not item or item.get("role") != "user" or not same_actor(item.get("author_id"), message["author_id"]):
                 continue
         if mid in seen or mid in entries:
@@ -124,7 +152,10 @@ def _select(facade, message, entries):
         seen.add(mid)
         if any(item.get(key) for key in family_facade.INFO_MARKS):
             continue
-        status = request_status(facade, mid)["state"]
+        selected[mid] = (item, historical)
+    statuses = _request_statuses(facade, list(selected), status_only=True)
+    for mid, (item, historical) in selected.items():
+        status = statuses[mid]["state"]
         if status == "failed":
             candidates.append(item)
         elif status in {"queued", "running", "routing"}:
@@ -150,8 +181,7 @@ def handle(facade: Mapping[str, Any], message_id: str) -> bool:
     facade_id, lineage_id = resident_lineage.resident_id(facade), resident_lineage.lineage_id(facade)
     repository = resident_conversation_stream.get_repository()
     with resident_record_domain.state_lock(facade_id):
-        entries = records(facade)
-        entry = entries.get(message_id)
+        entry = records(facade, [message_id]).get(message_id)
         if entry is None:
             return False
         if _state(repository, facade_id, message_id)["state"] == "cancelled":
@@ -162,7 +192,7 @@ def handle(facade: Mapping[str, Any], message_id: str) -> bool:
             if previous["state"] == "cancelled":
                 # Withdrawal wins over a saved retry intent, regardless of timestamps.
                 entry.update(status="observing")
-                with get_lineage_data_store().family_relays.transaction(lineage_id, facade_id) as state:
+                with get_lineage_data_store().family_relays.transaction(lineage_id, facade_id, messages=[message_id]) as state:
                     state.setdefault("recoveries", {})[message_id] = entry
                 repository.set_input_state(facade_id, message_id, "completed")
                 return True
@@ -174,8 +204,8 @@ def handle(facade: Mapping[str, Any], message_id: str) -> bool:
         message = repository.message(facade_id, message_id)
         if entry["status"] == "selecting":
             entry = {"status": "selected", "requested_at": _state(repository, facade_id, message_id).get("updated_at") or message["created_at"],
-                     **_select(facade, message, entries)}
-            with get_lineage_data_store().family_relays.transaction(lineage_id, facade_id) as state:
+                     **_select(facade, message)}
+            with get_lineage_data_store().family_relays.transaction(lineage_id, facade_id, messages=[message_id]) as state:
                 state.setdefault("recoveries", {})[message_id] = entry
         root = entry.get("request_message_id")
         if root:
@@ -197,7 +227,7 @@ def handle(facade: Mapping[str, Any], message_id: str) -> bool:
                         else:
                             # This input is the new occurrence; payload remains the original request.
                             entry.update(status="routing", route_occurrence=message_id, resumed=True)
-                            with get_lineage_data_store().family_relays.transaction(lineage_id, facade_id) as state:
+                            with get_lineage_data_store().family_relays.transaction(lineage_id, facade_id, messages=[message_id]) as state:
                                 state.setdefault("recoveries", {})[message_id] = entry
                             if _state(repository, facade_id, root)["state"] == "failed":
                                 repository.reopen_input(facade_id, root)
@@ -209,7 +239,7 @@ def handle(facade: Mapping[str, Any], message_id: str) -> bool:
                         entry.update(status="observing")
                     else:
                         entry.update(status="failed", error=str(exc))
-        with get_lineage_data_store().family_relays.transaction(lineage_id, facade_id) as state:
+        with get_lineage_data_store().family_relays.transaction(lineage_id, facade_id, messages=[message_id]) as state:
             state.setdefault("recoveries", {})[message_id] = entry
         if entry.get("status") != "routing":
             repository.set_input_state(facade_id, message_id, "completed")
@@ -218,11 +248,11 @@ def handle(facade: Mapping[str, Any], message_id: str) -> bool:
 
 def arrival(facade, message_id: str) -> str | None:
     """Translate a recovery occurrence into its original routing payload, or suppress it."""
-    entries = records(facade)
+    entries = records(facade, [message_id])
     if message_id in entries:
         handle(facade, message_id)
-        entries = records(facade)
-        entry = entries[message_id]
+        entry = records(facade, [message_id])[message_id]
+        entries = get_lineage_data_store().family_relays.recoveries_for(facade["resident_id"], [entry.get("request_message_id")])
         if _state(resident_conversation_stream.get_repository(), resident_lineage.resident_id(facade), message_id)["state"] != "queued":
             return None
         related = [item for item in entries.values() if item.get("route_occurrence")
@@ -230,8 +260,9 @@ def arrival(facade, message_id: str) -> str | None:
         latest = max(related, key=lambda item: _instant(item.get("requested_at")), default={})
         return str(entry["request_message_id"]) if latest.get("route_occurrence") == message_id else None
     # The recovery occurrence owns the retry; the reopened original must not also trigger it.
-    if message_id in route_restorations(facade):
+    if message_id in route_restorations(facade, [message_id]):
         return None  # Explicit recovery already owns direct delivery to its verified target.
+    entries = get_lineage_data_store().family_relays.recoveries_for(facade["resident_id"], [message_id])
     if any(item.get("request_message_id") == message_id and item.get("route_occurrence") for item in entries.values()):
         return None
     return message_id
@@ -239,7 +270,7 @@ def arrival(facade, message_id: str) -> str | None:
 
 def relay_completed(facade, request_id):
     repository = resident_conversation_stream.get_repository()
-    for mid, entry in records(facade).items():
+    for mid, entry in get_lineage_data_store().family_relays.recoveries_for(facade["resident_id"], [request_id]).items():
         if (entry.get("request_message_id") == request_id and entry.get("route_occurrence")
                 and _state(repository, resident_lineage.resident_id(facade), mid)["state"] == "queued"):
             repository.set_input_state(resident_lineage.resident_id(facade), mid, "completed")
@@ -308,7 +339,7 @@ def routing_failed(event, error: str, *, node_id: str = ""):
         if parsed:
             facade_id, request_id = parsed
     facade = resident_record_domain.find_resident(facade_id) if facade_id else None
-    if not family_facade.is_facade(facade) or not request_id or request_id in family_facade.relay_links(facade):
+    if not family_facade.is_facade(facade) or not request_id or request_id in family_facade.relay_links(facade, [request_id]):
         return
     if node_id:
         from . import storage as family_storage
@@ -316,15 +347,15 @@ def routing_failed(event, error: str, *, node_id: str = ""):
             if node_id not in family_storage.routing_nodes(connection, facade["family"]["family_id"]):
                 return
     with resident_record_domain.state_lock(facade_id):
-        entries = records(facade)
+        entries = get_lineage_data_store().family_relays.recoveries_for(facade_id, [request_id])
         related = [(mid, item) for mid, item in entries.items() if item.get("request_message_id") == request_id and item.get("route_occurrence")]
         if any(_instant(item["requested_at"]) > _instant(event.get("occurred_at"))
-               for item in route_restorations(facade).get(request_id) or []):
+               for item in route_restorations(facade, [request_id]).get(request_id) or []):
             return
         if related and max(_instant(item.get("requested_at")) for _, item in related) > _instant(event.get("occurred_at")):
             return  # An earlier attempt cannot fail a newer retry.
         repository = resident_conversation_stream.get_repository()
-        if request_id in family_facade.relay_links(facade) or _state(repository, facade_id, request_id)["state"] != "queued":
+        if request_id in family_facade.relay_links(facade, [request_id]) or _state(repository, facade_id, request_id)["state"] != "queued":
             return
         if _instant(repository.routing_retry_at(facade_id, request_id)) > _instant(event.get("occurred_at")):
             return

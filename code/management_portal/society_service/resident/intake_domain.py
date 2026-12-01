@@ -899,24 +899,12 @@ def _deliver_to_facade(
             lambda: family_facade.forward_info(record, facade_message, request.actor_id)
         )
         return _receipt(request)
-    from ..family import recovery as family_recovery, role_quota_questions as family_role_quota_questions
+    from ..family import recovery as family_recovery
 
     approval = resident_prepared_input_admission.releasing_approval(facade_message_id)
     if approval is not None and approval.next_hop(record_id):
         return _deliver_projected_permission_answer(request, record, facade_item, approval=approval)
 
-    if family_role_quota_questions.question_of(record_id, facade_message) is not None:
-        # The facade asked this itself; the Router never routes the answer.
-        # Publish the answer before completing it, since completing an
-        # undelivered input removes its Mailbox entry.
-        repository = resident_conversation_stream.get_repository()
-        existing_resident_delivery(record_id, facade_item)
-        with _input_commit(request):
-            repository.commit_user_message(
-                record_id, facade_message, activated_at=resident_domain_common.now_iso(),
-            )
-            repository.set_input_state(record_id, facade_message_id, "completed")
-        return _receipt(request)
     replayed = existing_resident_delivery(record_id, facade_item)
     if not replayed:
         with _input_commit(request):

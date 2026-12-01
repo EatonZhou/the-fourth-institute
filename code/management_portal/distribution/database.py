@@ -311,7 +311,6 @@ class DatabaseSnapshot:
         take("lineage_observation_targets", edge_id=identities("lineage_edges", "edge_id"))
         take("lineage_fragment_attachments", fragment_id=identities("lineage_fragments", "fragment_id"))
         take("family_residents", family_id=identities("families", "family_id"), resident_id=active)
-        take("facade_members", facade_id=active)
 
         for key, rows in output.items():
             output[key] = [row for row in rows if not any(row.get(field) in stale for field in

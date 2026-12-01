@@ -34,7 +34,7 @@ def _family_to_join(lineage_id: str, inv: Invocation) -> str:
         instance = family_familize.family_for_new_resident(lineage, inv.caller, requested)
     except ValueError as exc:
         raise invalid(str(exc)) from exc
-    return str((instance or {}).get("id") or "")
+    return instance["family"]["resource_id"] if instance else ""
 
 
 def create_resident(inv: Invocation) -> dict[str, Any]:
@@ -661,6 +661,7 @@ HANDLERS = {
     "UpdateResidentWorkSummary": update_resident_work_summary,
     "UpdateResidentSummaryConsolidation": update_resident_summary_consolidation,
     "UpdateFacadeSummary": update_facade_summary,
+    "GetFacadeSummaryStatus": get_facade_summary_inputs,
     "GetFacadeSummaryInputs": get_facade_summary_inputs,
     "CreateResident": create_resident,
     "ForkResident": fork_resident,

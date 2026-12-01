@@ -12,7 +12,7 @@ import pytest
 from management_common.resident_handoff_cards import cards, projection, selection_id, selection_part, prompt_context
 from management_common.principal.principal_core import message_origin
 from management_common.async_questions import visible_message_input_ids
-from management_portal.society_service.resident import handoff_selection as resident_handoff_selection, conversation_stream as resident_conversation_stream, protocol as resident_protocol, intake_domain as resident_intake_domain, input_queue_domain as resident_input_queue_domain, prompt_domain as resident_prompt_domain; from management_portal.society_service.family import facade as family_facade, quota as family_quota, chat_preferences as family_chat_preferences; from management_portal.society_service.lineage import message_events as lineage_message_events
+from management_portal.society_service.resident import handoff_selection as resident_handoff_selection, conversation_stream as resident_conversation_stream, protocol as resident_protocol, intake_domain as resident_intake_domain, input_queue_domain as resident_input_queue_domain, prompt_domain as resident_prompt_domain; from management_portal.society_service.family import facade as family_facade, role_intake as family_quota, chat_preferences as family_chat_preferences; from management_portal.society_service.lineage import message_events as lineage_message_events
 from tests.support.family_chat_preferences_test_support import family_chat, lineage, charters, future_creation_store  # noqa: F401
 from tests.support.isa_test_support import ACTOR
 

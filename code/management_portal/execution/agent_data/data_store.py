@@ -154,6 +154,15 @@ class AgentDataStore:
     def segment(self, segment_id: str) -> dict[str, Any]:
         return self.segments.segment(segment_id)
 
+    def interactive_tool_facts(self, segment_ids, execution_ids):
+        from .data_segments import read_segments
+        with self.database.snapshot() as connection:
+            segments = read_segments(connection, segment_ids, allow_missing=True)
+            executions = connection.execute("""SELECT execution_id,status,provider_turn_id FROM executions
+                WHERE execution_id=ANY(%s)""", (list(execution_ids),)).fetchall() if execution_ids else []
+        return ({row["segment_id"]: row for row in segments},
+                {row["execution_id"]: row for row in executions})
+
     def add_relations(
         self,
         relations: Sequence[Mapping[str, Any]],

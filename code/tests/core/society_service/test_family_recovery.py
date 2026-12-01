@@ -459,3 +459,27 @@ def test_script_quota_review_is_visible_until_a_new_routing_attempt(family):
     trigger_paths.begin_event(lineage_id, "router", {**event, "id": "event_retry", "occurred_at": trigger_paths.now()},
                               cause_kind="input", cause_id=root)
     assert progress()["state"] == "routing"
+
+
+def test_continue_checks_two_hundred_queued_requests_in_one_batch(family, monkeypatch):
+    from management_common.postgres.database import PostgresConnection
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    facade = _record(family)
+    owner = facade["resident_id"]
+    requests = [f"msg_{i:016x}" for i in range(200)]
+    with get_lineage_data_store().database.transaction() as connection:
+        connection.execute("INSERT INTO conversation_states(resident_id) VALUES(%s) ON CONFLICT DO NOTHING", (owner,))
+        connection.executemany("""INSERT INTO conversation_input_states(resident_id,message_id,state,updated_at)
+            VALUES(%s,%s,'queued',now())""", [(owner, mid) for mid in requests])
+    queries = []
+    original = PostgresConnection.execute
+
+    def counted(connection, statement, parameters=None, **kwargs):
+        queries.append(statement)
+        return original(connection, statement, parameters, **kwargs)
+
+    monkeypatch.setattr(PostgresConnection, "execute", counted)
+    result = family_recovery._request_statuses(facade, requests, status_only=True)
+    assert result == {mid: {"state": "routing"} for mid in requests}
+    assert len(queries) < 25

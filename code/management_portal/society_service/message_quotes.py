@@ -44,7 +44,7 @@ def _shown(record: Mapping[str, Any], message_id: str) -> dict[str, Any] | None:
     resident_id = str(record.get("resident_id") or "")
     found = resident_conversation_stream.get_repository().message(resident_id, message_id)
     if found is None and family_facade.is_facade(record):
-        found = family_facade.projected_reply(record, message_id)
+        found = family_facade.projected_reply(record, message_id, current_member_only=True)
     return found
 
 
@@ -144,7 +144,7 @@ def relay_quote(source: tuple[str, str] | None, member_id: str) -> dict[str, str
                       for rid in (facade_id, member_id))
     if not quoted_id or not facade or not member:
         return excerpt
-    link = family_facade.relay_links(facade).get(quoted_id) or {}
+    link = family_facade.relay_links(facade, [quoted_id]).get(quoted_id) or {}
     if link.get("resident_id") == member_id and link.get("message_id"):
         quoted_id = str(link["message_id"])
     return quote_of(member, quoted_id) or excerpt

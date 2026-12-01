@@ -3,6 +3,7 @@
 :module: lineage.family
 :design: decision_9ad68dd077d4, decision_89b9df038a95
 """
+from management_portal.society_service import relay_domain
 from types import SimpleNamespace
 
 import pytest
@@ -44,7 +45,7 @@ def reply(relay_family, permissions):
              "family": {"facade": f.facade, "members": [f.member], "steward": f.steward}}]}
     args = dict(resident_id=f.facade, message_id=original["message_id"], member_id=f.member)
     event = SimpleNamespace(type="resident.message_received", subject_resident_id=f.facade,
-                            payload={**args, "quoted_member_id": f.member})
+                            payload={**args, "direct_member_id": f.member})
     return SimpleNamespace(f=f, repo=repo, original=original, view=view, args=args, event=event,
                            lineage=record["lineage_id"], context=InstructionContext(caller=EXTERNAL, entry="lineage"))
 
@@ -94,7 +95,7 @@ def test_automatic_capability_is_bound_to_generated_router_arrival_and_saved_quo
     elif change == "other-message":
         kwargs["args"] = {**r.args, "message_id": r.f.message}
     elif change == "forged-member":
-        r.args["member_id"] = r.event.payload["quoted_member_id"] = r.f.spare
+        r.args["member_id"] = r.event.payload["direct_member_id"] = r.f.spare
     elif change == "no-quote":
         r.args["message_id"] = r.event.payload["message_id"] = r.f.message
     elif change == "other-author":
@@ -135,7 +136,7 @@ def test_external_unquoted_arrival_can_only_ask_its_own_router_to_choose(reply, 
     message = _message("user", "An ordinary request without a quote.", EXTERNAL)
     r.repo.append_message(r.f.facade, message)
     r.repo.set_input_state(r.f.facade, message["message_id"], "queued")
-    r.event.payload.update(message_id=message["message_id"], quoted_member_id="")
+    r.event.payload.update(message_id=message["message_id"], direct_member_id="")
     args = dict(resident_id=r.f.facade, message_id=message["message_id"], section="request")
     kwargs = {}
     if mutation == "cancelled":
@@ -164,40 +165,25 @@ def test_external_unquoted_arrival_can_only_ask_its_own_router_to_choose(reply, 
         assert message["message_id"] not in family_facade.relay_links(_find_resident(r.f.facade))
 
 
-@pytest.mark.parametrize("old_review", [False, True])
-def test_nested_facade_retries_legacy_review_without_account_service(relay_family, old_review, monkeypatch):
+def test_nested_facade_retries_transfer_without_account_service(relay_family, monkeypatch):
     from tests.support.cross_owner_storage_test_support import ACTOR
-    from management_portal.society_service.family import quota as family_quota
+    from management_portal.society_service.family import role_intake as family_quota
 
     f = relay_family
     repo = resident_conversation_stream.get_repository()
     from management_portal.society_service.state_store import get_lineage_data_store
-    if old_review:
-        ledger = get_lineage_data_store().family_quota_reviews
-        with ledger.transaction(_find_resident(f.facade)["lineage_id"], f.facade) as state:
-            state.setdefault("requests", {})[f.message] = {
-                "member_id": f.member, "status": "waiting", "quota_remaining_percent": 4,
-            }
     f.nest()
     def unexpected_account_query():
         pytest.fail("relay consulted the account service")
     monkeypatch.setattr(family_quota.execution_port, "service", unexpected_account_query)
-    result = family_quota.relay_message(f.facade, f.message, f.member, ACTOR)
+    result = relay_domain.relay_message(f.facade, f.message, f.member, ACTOR)
     assert result["status"] == "relayed"
     assert result["member_id"] == f.member
     original = repo.message(f.facade, f.message)
     delivered = repo.message(f.member, result["message_id"])
     assert delivered["content_parts"] == original["content_parts"]
     assert delivered["author_id"] == original["author_id"]
-    assert family_quota.relay_message(f.facade, f.message, f.member, ACTOR) == result
-    if old_review:
-        from management_portal.society_service.state_store import get_lineage_data_store
-        review = get_lineage_data_store().family_quota_reviews.get(
-            _find_resident(f.facade)["lineage_id"], f.facade)["requests"][f.message]
-        assert review["quota_remaining_percent"] == 4
-        assert review["status"] == "relayed"
-
-
+    assert relay_domain.relay_message(f.facade, f.message, f.member, ACTOR) == result
 def test_nested_reply_resolves_outward_writer_through_saved_relay_not_quote_excerpt(relay_family):
     from tests.support.cross_owner_storage_test_support import ACTOR
     from management_portal.society_service import relay_domain
@@ -223,7 +209,7 @@ def test_nested_reply_resolves_outward_writer_through_saved_relay_not_quote_exce
     assert family_facade.quoted_member(inner, {**copy, "content_parts": []}) == ""
     assert family_facade.quoted_member(inner, {**copy, "message_id": "msg_unlinked"}) == ""
     event = SimpleNamespace(type="resident.message_received", subject_resident_id=f.member,
-                            payload={"resident_id": f.member, "message_id": copy["message_id"], "quoted_member_id": f.spare})
+                            payload={"resident_id": f.member, "message_id": copy["message_id"], "direct_member_id": f.spare})
     view = {"function_blocks": [{"id": f.inner_id, "family": {"facade": f.member, "members": [f.spare]},
              "elements": [{"id": EFFECT, "kind": "component", "key": "router"}]}]}
     args = dict(resident_id=f.member, message_id=copy["message_id"], member_id=f.spare)

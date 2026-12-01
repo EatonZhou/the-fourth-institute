@@ -74,10 +74,10 @@ def read_input_diagnostics(*, actor: str, resident_id: str, message_id: str) -> 
             result['resident_id'], result['message_id'], result['execution_id'],
         )}
         if result['submission'].get('current_job_matches'):
-            from ..family import quota as family_quota; from . import execution_work as resident_execution_work
+            from ..family import role_intake; from . import execution_work as resident_execution_work
 
             record = resident_record_domain.find_resident(result['resident_id'])
             if record and not record.get('deleted_at'):
-                result['reserve_admission'] = family_quota.admission_diagnostics(record)
+                result['reserve_admission'] = role_intake.admission_diagnostics(record)
                 result['continuation_running'] = resident_execution_work.continuation_running(record)
     return result

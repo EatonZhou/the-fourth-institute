@@ -172,10 +172,6 @@ def deliver_message(inv: Invocation) -> dict[str, Any]:
         business_ref=business_ref,
     ) as prepared:
         result = deliver(inv, resident_id, message, business_ref=business_ref, prepared=prepared)
-    if any(isinstance(part, dict) and part.get("type") == "async_question_answer" for part in message.get("content_parts") or []):
-        from management_portal.society_service.family import quota as family_quota
-        # A facade's own question about its Router/Steward account is answered here, not by any Resident.
-        family_quota.answer_role_quota_question(result["resident_id"], result["message_id"], inv.caller)
     return result
 
 
@@ -198,8 +194,8 @@ def relay_message(inv: Invocation) -> dict[str, Any]:
         raise invalid("message 和 business_ref 只用于回复门面外发消息")
     return transfer(
         resident_id, inv.argument("message_id"), inv.argument("member_id"), inv.caller,
-        notice=inv.argument("notice") is True, continue_previous=inv.argument("continue_previous") is True,
-        reassign=inv.argument("reassign") is True, reason=inv.argument("reason") or "",
+        notice=inv.name == "KeepFacadeNotice" or inv.argument("notice") is True, continue_previous=inv.argument("continue_previous") is True,
+        reassign=inv.name == "ReassignRequest" or inv.argument("reassign") is True, reason=inv.argument("reason") or "",
     )
 
 
@@ -477,6 +473,10 @@ def accept_user_authorization(inv: Invocation) -> dict[str, Any]:
 
 HANDLERS = {
     "AcceptUserAuthorization": accept_user_authorization,
+    "RelayRequest": relay_message,
+    "KeepFacadeNotice": relay_message,
+    "ReassignRequest": relay_message,
+    "ReplyToFacadeMessage": relay_message,
     "RelayMessage": relay_message,
     "DeliverMessage": deliver_message,
     "PrepareResidentInput": prepare_resident_input,
