@@ -3,8 +3,10 @@
 :module: resident.workspace-memory
 :importance: P1
 """
+import os
 from pathlib import Path
 import subprocess
+import sys
 
 from management_portal.web import local_terminal_backend as terminal
 
@@ -26,6 +28,13 @@ def test_terminal_read_failure_budget():
 def test_terminal_restored_panel_browser():
     script = Path(__file__).resolve().parents[1] / "javascript/terminal_restore.browser.cjs"
     result = subprocess.run(['node', str(script)], capture_output=True, text=True, timeout=35)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_lineage_terminal_can_be_added_closed_and_reopened_without_reloading():
+    script = Path(__file__).resolve().parents[1] / 'javascript/lineage_native_entry.browser.cjs'
+    result = subprocess.run(['node', str(script), '--terminal'], capture_output=True, text=True,
+                            env={**os.environ, 'TFI_TEST_PYTHON': sys.executable}, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

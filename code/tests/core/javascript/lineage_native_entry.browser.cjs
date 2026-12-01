@@ -62,6 +62,56 @@ const server = http.createServer(async (request, response) => {
   response.setHeader('Content-Type', 'application/json');
   return response.end(JSON.stringify(data));
 });
+async function checkTerminalLayout(browser, origin) {
+  const page = await browser.newPage();
+  try {
+    let releaseIdentity;
+    const identityReady = new Promise(resolve => { releaseIdentity = resolve; });
+    await page.route('**/api/me', async route => {
+      await identityReady;
+      await route.fulfill({json: {username:'fixture-admin', access:{allows:{CreateTerminal:true}}}});
+    });
+    const starts = [], closes = [];
+    await page.route('**/local-terminal/**', route => {
+      const action = new URL(route.request().url()).pathname.split('/').pop();
+      const body = route.request().postDataJSON() || {};
+      if (action === 'start') starts.push('fixture-shell-' + (starts.length + 1));
+      if (body.action === 'close') closes.push(body.session_id);
+      return route.fulfill({json:{session_id:body.session_id || starts.at(-1), alive:true, cursor:0}});
+    });
+    await page.goto(origin + '/lineage');
+    releaseIdentity();
+    await page.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('terminal'));
+    const frame = page.locator('[data-portal-workbench-panel-frame] .portalWorkbenchTerminalPanel:visible');
+    for (const mode of ['new-tab', 'side']) {
+      await page.locator('.portalWorkbenchCustomizeButton:visible').first().click();
+      const menu = page.locator('.portalWorkbenchMenu:visible');
+      const options = menu.locator('.portalWorkbenchEditorOptions');
+      if (!await options.evaluate(el => el.open)) await options.locator('summary').click();
+      const add = menu.locator('[data-workbench-create-editor="terminal"][data-open-mode="' + mode + '"]');
+      assert.equal(await add.count(), 1, 'terminal creation is offered after identity resolves');
+      await Promise.all([page.waitForResponse(response => response.url().endsWith('/local-terminal/start')), add.click()]);
+      await frame.waitFor({timeout:5000});
+      await page.waitForFunction(() => document.querySelector('.portalWorkbenchTerminalPanel:not([hidden]) .xterm'));
+      const stack = page.locator('.portalWorkbenchStack').filter({has:page.locator('.portalWorkbenchTerminalPanel:visible')});
+      await stack.hover({position:{x:12, y:5}});
+      await stack.locator('.portalWorkbenchTabSlot:has([aria-selected=true]) .portalWorkbenchTabClose').click({timeout:5000});
+      await frame.waitFor({state:'hidden',timeout:5000});
+    }
+    assert.deepEqual(closes, starts);
+    assert.equal(starts.length, 2);
+
+    const member = await browser.newPage();
+    try {
+      await member.goto(origin + '/lineage');
+      await member.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('chat'));
+      await member.locator('.portalWorkbenchCustomizeButton:visible').first().click();
+      assert.equal(await member.locator('[data-workbench-create-editor="terminal"]').count(), 0);
+      assert.equal(await member.evaluate(() => PortalWorkbench.get('lineage').descriptors.has('terminal')), false);
+    } finally { await member.close(); }
+  } finally { await page.close(); }
+}
+
 async function checkPreviewHistory(page) {
   const residentId = 'resident_0123456789ab';
   let responseStatus = 403;
@@ -125,6 +175,10 @@ async function checkPreviewHistory(page) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch();
   try {
+    if (process.argv.includes('--terminal')) {
+      await checkTerminalLayout(browser, `http://127.0.0.1:${server.address().port}`);
+      return;
+    }
     const page = await browser.newPage();
     const errors = [], modules = [];
     page.on('pageerror', error => errors.push(error.message));

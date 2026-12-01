@@ -530,6 +530,9 @@ export default (async () => {
         selectNavigationView, setNavigationPinned, state,
       });
 
+      // Both the editor menu and the initial panels depend on the signed-in user.
+      const identity = await window.PortalIdentity.load();
+      state.me = String(identity.username || "");
       const {
         terminalAllowed, terminalEditorType, lineageEditorTypes, terminalEditorDescriptor, workshopEditorDescriptor,
         currentLineageEditorResource, lineageEditorDescriptor, lineageHatgWorkspace,
@@ -1201,10 +1204,6 @@ export default (async () => {
         writeLineageUiState({ sideView: state.sideView || "agents", lastSideView: state.sideView || "agents" });
       }
 
-      // Permission-dependent panels must exist before the saved layout is read.
-      await window.PortalIdentity.load();
-      const bootstrappedIdentity = window.PortalIdentity.peek();
-      state.me = String(bootstrappedIdentity.username || "");
       ensureLineageWorkbench();
       const usernameLabel = $id("portalUsername");
       if (usernameLabel) usernameLabel.textContent = state.me;
