@@ -154,10 +154,10 @@ def test_exported_repo_registration_has_only_its_materialized_source_root(tmp_pa
                               {'path': '/other/checkout', 'head': 'b' * 40}],
                 'remotes': [{'name': 'origin', 'url': '/source/remote'}],
                 'push_enabled': True, 'ssh_key': '/source/private-key'}
-    source.data['resource_registry', 'registry_documents'] = [
-        {'collection': 'repo', 'document_id': REPO,
+    source.data['resource_registry', 'repo_records'] = [
+        {'collection': 'repo', 'document_id': REPO, 'revision': 7, 'project_ids': None,
          'document_json': json.dumps(document) if json_text else deepcopy(document)}]
-    source.tables['resource_registry', 'registry_documents'] = SimpleNamespace(columns={})
+    source.tables['resource_registry', 'repo_records'] = SimpleNamespace(columns={})
     source.read_index = lambda **_: {SYSTEM: {'resource_type': 'lineage'},
         APP: {'resource_type': 'workbench'},
         WORKSPACE: {'resource_type': 'workspace'},
@@ -179,7 +179,9 @@ def test_exported_repo_registration_has_only_its_materialized_source_root(tmp_pa
     before = deepcopy(source.data)
     result = resolve(snapshot, source)
     assert not result['unresolved']
-    row, = result['tables']['resource_registry', 'registry_documents']
+    row, = result['tables']['resource_registry', 'repo_records']
+    assert row['document_id'] == REPO and row['revision'] == 7
+    assert 'project_ids' not in row  # PostgreSQL computes this column on install.
     exported = row['document_json']
     target = tmp_path / 'target'
     installed = json.loads(map_directories(exported if isinstance(exported, str) else json.dumps(exported),
