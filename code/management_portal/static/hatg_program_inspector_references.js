@@ -7,7 +7,7 @@ export const PortalHatgProgramInspectorReferences = (() => {
 
   const DEPENDENCIES = Object.freeze([
     "canonicalProgramEndpointId", "canonicalProgramResidentId", "displayNodeById", "displayProgramComponentById",
-    "displayProgramWireById", "displayedProgram", "esc", "isOperatorExecutorNode", "programResidentReferenceError",
+    "displayProgramWireById", "displayedProgram", "esc", "programResidentReferenceError",
     "programWireAllowedTargetKinds", "referenceChangeMessage", "renderGraph", "state", "toast",
   ]);
 
@@ -16,7 +16,7 @@ export const PortalHatgProgramInspectorReferences = (() => {
     if (missing.length) throw new Error(`PortalHatgProgramInspectorReferences is missing: ${missing.join(", ")}`);
     const {
       canonicalProgramEndpointId, canonicalProgramResidentId, displayNodeById, displayProgramComponentById,
-      displayProgramWireById, displayedProgram, esc, isOperatorExecutorNode, programResidentReferenceError,
+      displayProgramWireById, displayedProgram, esc, programResidentReferenceError,
       programWireAllowedTargetKinds, referenceChangeMessage, renderGraph, state, toast,
     } = dependencies;
 
@@ -116,7 +116,7 @@ export const PortalHatgProgramInspectorReferences = (() => {
 
     function programWatchedResidentPicker(watchedIds, readonly = false) {
       const watched = new Set(watchedIds);
-      const nodes = (state.lineage?.nodes || []).filter(node => !isOperatorExecutorNode(node));
+      const nodes = (state.lineage?.nodes || []);
       const known = new Set(nodes.map(node => canonicalProgramResidentId(node.id)));
       const outside = watchedIds.filter(id => !known.has(id)).map(id => ({ id, title: id }));
       return [...nodes, ...outside].map(node => {
@@ -141,8 +141,6 @@ export const PortalHatgProgramInspectorReferences = (() => {
       const allowed = programWireAllowedTargetKinds(wire);
       const residentOptions = (state.lineage?.nodes || [])
         .filter(node => (
-          !isOperatorExecutorNode(node)
-          &&
           String(node?.id || "") !== String(wire?.source || "")
           && allowed.has(
             "agent",

@@ -18,11 +18,12 @@ for (const retained of [components, components.slice(1)]) {
   const graph = program.projectGraph({components: retained, wires: [watch]}, [leader, dedicated]);
   assert.equal(graph.nodes.filter(node => node.id === leader.id).length, 1,
     'a shared ordinary member remains a graph node, including after one operator is deleted');
+  assert.deepEqual(Array.from(graph.components,c=>c.kind), ['event_source']);
   assert.equal(graph.nodes.find(node => node.id === leader.id).primitive_kind, 'agent');
-  assert.equal(graph.nodes.some(node => node.id === dedicated.id), false,
-    'dedicated executors continue to be represented by their operator');
+  assert.equal(graph.nodes.some(node => node.id === dedicated.id), true,
+    'Resident identities remain visible without an operator projection');
   assert.equal(graph.edges.some(edge => edge.id === watch.id && edge.target === leader.id), true,
     'passive references to the ordinary Leader retain their target');
 }
 assert.equal(leader.operator_executor, undefined, 'projection does not assign dedicated ownership');
-console.log('Shared ordinary operator members retain graph identity and references; dedicated executors stay hidden');
+console.log('Shared ordinary operator members retain graph identity and references; retired operators are absent');

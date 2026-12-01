@@ -73,7 +73,6 @@ export const LineageDutyWorkshop = (() => {
       const elementFields = PortalLineageElementFields;
       if (row.kind === 'event_source') PortalLineagePrimitiveInspector.bindInspector(settings,{onChange:applySettings,onTypeChange:() => { applySettings(); inspect(key); }});
       if (row.kind === 'effect') elementFields.bindEffectFields(settings,{notify:applySettings});
-      if (elementFields.isOperatorKind(row.kind)) elementFields.bindOperatorFields(settings,false,{onChange:applySettings});
       if (row.kind === 'route') {
         elementFields.syncDeliveryFields(settings);
         const binding = PortalLineageInvocationInspector.bindMappingEditor(settings,{onChange:applySettings});

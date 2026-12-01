@@ -210,9 +210,6 @@
 
 .hatgNode:is(
   [data-node-kind="event_source"],
-  [data-node-kind="filter"],
-  [data-node-kind="selector"],
-  [data-node-kind="reducer"],
   [data-node-kind="effect"]
 ) {
   --program-node-tone: var(--hatg-program-event-color);
@@ -229,15 +226,9 @@
     inset 3px 0 0 color-mix(in srgb, var(--program-node-tone) 78%, transparent);
 }
 
-.hatgNode[data-node-kind="filter"] { --program-node-tone: #388f78; }
-.hatgNode[data-node-kind="selector"] { --program-node-tone: #6f69d9; }
-.hatgNode[data-node-kind="reducer"] { --program-node-tone: var(--hatg-program-route-color); }
 .hatgNode[data-node-kind="effect"] { --program-node-tone: var(--hatg-program-target-color); }
 .hatgNode:is(
   [data-node-kind="event_source"],
-  [data-node-kind="filter"],
-  [data-node-kind="selector"],
-  [data-node-kind="reducer"],
   [data-node-kind="effect"]
 ):is(:hover, .selected) {
   border-color: color-mix(in srgb, var(--program-node-tone) 68%, var(--border));
@@ -264,9 +255,6 @@
 }
 .hatgNode:is(
   [data-node-kind="event_source"],
-  [data-node-kind="filter"],
-  [data-node-kind="selector"],
-  [data-node-kind="reducer"],
   [data-node-kind="effect"]
 ) > strong {
   display: block;

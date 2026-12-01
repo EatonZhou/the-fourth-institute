@@ -9,7 +9,7 @@ export const PortalHatgProgramInspectorSaving = (() => {
 
   const DEPENDENCIES = Object.freeze([
     "applyProgramMutation", "canonicalProgramEndpointId", "canonicalProgramResidentId", "clone", "commitLineage",
-    "definitionRevisions", "displayProgramWireById", "executeHatgInstruction", "isPacketOperatorComponent",
+    "definitionRevisions", "displayProgramWireById", "executeHatgInstruction",
     "nodeById", "programComponentById", "programEffectReferenceError", "programEventSourceReferenceError",
     "programEventWireReferenceError", "programInvokeEditorState", "programInvokeProfileKey",
     "programPrimitiveDefaultType", "programResidentReferenceError", "programWireTargetReferenceError",
@@ -34,7 +34,7 @@ export const PortalHatgProgramInspectorSaving = (() => {
     if (missing.length) throw new Error(`PortalHatgProgramInspectorSaving is missing: ${missing.join(", ")}`);
     const {
       applyProgramMutation, canonicalProgramEndpointId, canonicalProgramResidentId, clone, commitLineage,
-      definitionRevisions, displayProgramWireById, executeHatgInstruction, isPacketOperatorComponent, nodeById,
+      definitionRevisions, displayProgramWireById, executeHatgInstruction, nodeById,
       programComponentById, programEffectReferenceError, programEventSourceReferenceError,
       programEventWireReferenceError, programInvokeEditorState, programInvokeProfileKey, programPrimitiveDefaultType,
       programResidentReferenceError, programWireTargetReferenceError, renderLineageSurface, seedById,
@@ -190,23 +190,6 @@ export const PortalHatgProgramInspectorSaving = (() => {
         if (response?.component) await selectAfterProjection(response, selectSaved, selection);
         return response;
       }
-      if (component.kind === "loop") {
-        const response = await applyProgramMutation(
-          mutation => societyService.saveProgramComponent({ ...mutation,
-            lineage_id: state.lineage.lineage_id,
-            expected_version: definitionRevisions.get(form),
-            component_id: component.id,
-            component: {
-              title: String(data.get("title") || "").trim(),
-              config: PortalLineageElementFields.loopConfigFromFields(form),
-            },
-          }),
-          "循环已保存。",
-          { draftForm: form },
-        );
-        if (response?.component) await selectAfterProjection(response, selectSaved, selection);
-        return response;
-      }
       if (component.kind === "blackboard") {
         const response = await applyProgramMutation(
           mutation => societyService.saveProgramComponent({ ...mutation,
@@ -222,30 +205,6 @@ export const PortalHatgProgramInspectorSaving = (() => {
           { draftForm: form },
         );
         if (response?.component) await selectAfterProjection(response, selectSaved, selection);
-        return response;
-      }
-      if (isPacketOperatorComponent(component)) {
-        const { config, error } = PortalLineageElementFields.operatorConfigFromFields(form, component);
-        if (error) {
-          toast(error, "warning", 6200);
-          return;
-        }
-        const response = await applyProgramMutation(
-          mutation => societyService.saveProgramComponent( { ...mutation,
-            lineage_id: state.lineage.lineage_id,
-            expected_version: definitionRevisions.get(form),
-            component_id: component.id,
-            component: {
-              title: String(data.get("title") || "").trim(),
-              config,
-            },
-          }),
-          `${component.kind} 已保存；组件身份与连线保持不变。`,
-          { draftForm: form },
-        );
-        if (response?.component) {
-          await selectAfterProjection(response, selectSaved, selection);
-        }
         return response;
       }
       const parsedConfig = PortalLineagePrimitiveInspector.readConfig(form);

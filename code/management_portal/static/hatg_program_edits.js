@@ -76,7 +76,7 @@ export const PortalHatgProgramEdits = (() => {
     async function saveOpenProgramComponentDraftBeforeWire() {
       const panel = $id("programInspectorPanel");
       const form = panel?.querySelector(
-        "[data-program-component-form], [data-program-operator-form]",
+        "[data-program-component-form]",
       );
       if (!form || form.dataset.programDraftDirty !== "true") return "unchanged";
       if (form.dataset.programDraftConflict === "true") {
@@ -166,8 +166,6 @@ export const PortalHatgProgramEdits = (() => {
         toast(
           validation?.reason === "effect_endpoint_occupied"
                 ? window.PortalI18n.t("这个 Effect 端点已经绑定了对象。")
-              : validation?.reason === "packet_operator_cycle"
-                ? window.PortalI18n.t("Packet Operator 的 Packet 路由不能形成循环。")
             : window.PortalI18n.t("这个端口与当前连线类型不兼容；连线仍保持选择。"),
           "warning",
           3000,

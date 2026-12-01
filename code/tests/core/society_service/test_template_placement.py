@@ -55,10 +55,10 @@ def test_created_role_uses_the_layout_owner_and_keeps_the_existing_anchor(lineag
 def test_browser_and_server_use_the_same_template_geometry():
     from management_portal.society_service.templates.structure_layout import positions
     body = {'roles': [{'key': 'target', 'from': 'target'}, {'key': 'worker', 'from': 'new'}],
-            'components': [{'key': 'event', 'kind': 'event_source'}, {'key': 'loop', 'kind': 'loop'}],
+            'components': [{'key': 'event', 'kind': 'event_source'}, {'key': 'act', 'kind': 'effect'}],
             'match': [], 'wires': [{'key': 'watch', 'kind': 'watch', 'source': 'event', 'target': 'target'},
-                                   {'key': 'route', 'kind': 'route', 'source': 'event', 'target': 'loop'},
-                                   {'key': 'cycle', 'kind': 'route', 'source': 'loop', 'target': 'event'}],
+                                   {'key': 'route', 'kind': 'route', 'source': 'event', 'target': 'act'},
+                                   {'key': 'deliver', 'kind': 'target', 'source': 'act', 'target': 'target'}],
             'layout': {'worker': {'x': 75, 'y': 60}}}
     script = Path(__file__).resolve().parents[1] / "javascript/template_geometry.cjs"
     result = subprocess.run(

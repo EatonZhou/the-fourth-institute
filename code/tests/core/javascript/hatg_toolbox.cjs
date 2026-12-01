@@ -192,8 +192,8 @@
       assert.equal(drawer.hidden,true);assert.equal(toggle.getAttribute('aria-expanded'),'false');
       toggle.click();drawer.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(drawer.hidden,true);
       const primitives=drawer.querySelector('#hatgPrimitiveLibrary');assert.equal(primitives.open,false);
-      assert.deepEqual([...primitives.querySelectorAll('[data-hatg-library-kind]')].map(node=>node.dataset.hatgLibraryKind),['event_source','filter','selector','reducer','effect','seed','blackboard']);
-      w.PortalCompatibility={identifier:name=>name};w.PortalLineageProgram={componentKinds:['event_source','filter','selector','reducer','effect','seed','blackboard']};
+      assert.deepEqual([...primitives.querySelectorAll('[data-hatg-library-kind]')].map(node=>node.dataset.hatgLibraryKind),['event_source','effect','seed','blackboard']);
+      w.PortalCompatibility={identifier:name=>name};w.PortalLineageProgram={componentKinds:['event_source','effect','seed','blackboard']};
       w.eval(source('hatg_program_edits'));
       const edits=Object.fromEntries(w.PortalHatgProgramEdits.dependencies.map(key=>[key,none]));
       Object.assign(edits,{$id:deps.$id,$queryAll:deps.$queryAll,$eventRoot:deps.$eventRoot,state:{lineage:{lineage_id:'lineage_a'}}});

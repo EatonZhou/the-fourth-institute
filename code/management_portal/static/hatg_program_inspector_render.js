@@ -1,16 +1,16 @@
 import { default as PortalLineageElementFields } from "/static/lineage_element_fields.mjs";
 export const PortalHatgProgramInspectorRender = (() => {
-  // Drawing the inspector for the open object (Seed, loop, Event Source,
-  // Effect, Packet Operator or wire) with its listeners, keeping an open
+  // Drawing the inspector for the open object (Seed, Blackboard, Event Source,
+  // Effect or wire) with its listeners, keeping an open
   // draft through redraws, and syncing the Event Source fields.
 
   const DEPENDENCIES = Object.freeze([
     "$id", "AUTO_LAYOUT_VIEW", "applyProgramMutation", "bindProgramInvokeEditor", "bindProgramPrimitiveInspector",
     "bindProgramReferenceControls", "bindProgramTriggerPathObservation", "candidateForkOf", "definitionRevisions",
     "deleteProgramComponent", "deleteProgramWire", "displayNodeById", "displayProgramComponentById",
-    "displayProgramWireById", "emitManualProgramEvent", "esc", "formatDate", "isPacketOperatorComponent",
-    "loopRuntimeRowsHtml", "normalizeOptionalLimit", "openEditLineageModal", "openEffectRecipientsEditor",
-    "packetOperatorImplementation", "programComponentSwitchHtml", "programDeliveryWireFieldsHtml",
+    "displayProgramWireById", "emitManualProgramEvent", "esc", "formatDate",
+    "normalizeOptionalLimit", "openEditLineageModal", "openEffectRecipientsEditor",
+    "programComponentSwitchHtml", "programDeliveryWireFieldsHtml",
     "programEffectRuntime", "programEffectRuntimeHtml", "programEventSourceRuntime", "programEventSourceStatus",
     "programExecutionExplanationHtml", "programFeature", "programPrimitiveDefaultType",
     "programPrimitiveInspectorHtml", "programResidentOptions", "programResourceAddressHtml",
@@ -33,8 +33,8 @@ export const PortalHatgProgramInspectorRender = (() => {
       $id, AUTO_LAYOUT_VIEW, applyProgramMutation, bindProgramInvokeEditor, bindProgramPrimitiveInspector,
       bindProgramReferenceControls, bindProgramTriggerPathObservation, candidateForkOf, definitionRevisions,
       deleteProgramComponent, deleteProgramWire, displayNodeById, displayProgramComponentById, displayProgramWireById,
-      emitManualProgramEvent, esc, formatDate, isPacketOperatorComponent, loopRuntimeRowsHtml, normalizeOptionalLimit,
-      openEditLineageModal, openEffectRecipientsEditor, packetOperatorImplementation, programComponentSwitchHtml,
+      emitManualProgramEvent, esc, formatDate, normalizeOptionalLimit,
+      openEditLineageModal, openEffectRecipientsEditor, programComponentSwitchHtml,
       programDeliveryWireFieldsHtml, programEffectRuntime, programEffectRuntimeHtml, programEventSourceRuntime,
       programEventSourceStatus, programExecutionExplanationHtml, programFeature, programPrimitiveDefaultType,
       programPrimitiveInspectorHtml, programResidentOptions, programResourceAddressHtml,
@@ -83,7 +83,7 @@ export const PortalHatgProgramInspectorRender = (() => {
       const wire = objectId ? displayProgramWireById(objectId) : null;
       const readonly = state.programMutationInFlight;
       const openInspectorDraft = panel.querySelector(
-        "[data-program-component-form], [data-program-operator-form]",
+        "[data-program-component-form]",
       );
       const draftObjectId = component?.id || "";
       if (
@@ -161,56 +161,6 @@ export const PortalHatgProgramInspectorRender = (() => {
         }
         panel.querySelector("[data-seed-candidate-fork]")?.addEventListener("change", event => {
           setSeedCandidateFork(component.id, event.currentTarget.value).catch(() => {});
-        });
-        panel.querySelector("[data-program-delete]")?.addEventListener("click", () => {
-          deleteProgramComponent(component.id).catch(() => {});
-        });
-      } else if (component?.kind === "loop") {
-        const config = component.config || {};
-        const runtime = state.lineage?.program_loop_runtime?.[component.id] || {};
-        panel.dataset.inspectorKind = "loop";
-        panel.dataset.componentId = component.id;
-        panel.innerHTML = window.PortalI18n.html`<div class="programInspectorHead">
-          <span><em>LOOP</em><strong>循环</strong></span>
-          <button type="button" data-program-inspector-close aria-label="关闭循环设置" data-portal-icon="close"></button>
-        </div>
-        <form class="programInspectorForm" data-program-component-form>
-          ${programResourceAddressHtml("component", component.id)}
-          <label><span>名称</span><input name="title" maxlength="120" value="${esc(component.title || "")}" required${readonly ? " disabled" : ""}></label>
-          ${PortalLineageElementFields.loopFieldsHtml(config, readonly)}
-          <div class="programInspectorActions" data-portal-inbox-avoid data-loop-runtime-actions>
-            <button type="button" data-loop-refresh>读取运行状态</button>
-            <button type="button" data-loop-pause${readonly ? " disabled" : ""}>暂停</button>
-            <button type="button" data-loop-resume${readonly ? " disabled" : ""}>恢复</button>
-            <button type="button" data-loop-reset${readonly ? " disabled" : ""}>重新计数</button>
-          </div>
-          <dl class="programInspectorLifecycle" data-loop-runtime>${loopRuntimeRowsHtml(runtime)}</dl>
-          ${programExecutionExplanationHtml(component.id)}
-          <div class="programInspectorActions" data-portal-inbox-avoid>
-            <button type="button" data-program-delete${readonly ? " disabled" : ""}>删除</button>
-            <button type="submit" data-program-save${readonly ? " disabled" : ""}>保存循环</button>
-          </div>
-        </form>`;
-        const runtimeSlot = panel.querySelector("[data-loop-runtime]");
-        const lineageId = state.lineage?.lineage_id || "";
-        const refreshRuntime = async () => {
-          const result = await societyService.getComponentRuntime({ lineage_id: lineageId, component_id: component.id });
-          if (runtimeSlot && panel.contains(runtimeSlot)) runtimeSlot.innerHTML = loopRuntimeRowsHtml((result?.components || [])[0] || {});
-        };
-        const runtimeAction = (method, message) => async () => {
-          try {
-            await applyProgramMutation(() => societyService[method]({ lineage_id: lineageId, component_id: component.id }), message);
-            await refreshRuntime();
-          } catch {}
-        };
-        panel.querySelector("[data-loop-refresh]")?.addEventListener("click", () => refreshRuntime().catch(error => toast(error.message || String(error), "error")));
-        panel.querySelector("[data-loop-pause]")?.addEventListener("click", runtimeAction("pauseComponent", "循环已暂停。"));
-        panel.querySelector("[data-loop-resume]")?.addEventListener("click", runtimeAction("resumeComponent", "循环已恢复。"));
-        panel.querySelector("[data-loop-reset]")?.addEventListener("click", runtimeAction("resetProgramEvent", "循环已重新计数。"));
-        refreshRuntime().catch(() => {});
-        panel.querySelector("[data-program-component-form]")?.addEventListener("submit", event => {
-          event.preventDefault();
-          saveProgramComponentFromInspector(component.id, event.currentTarget, { onSaved }).catch(() => {});
         });
         panel.querySelector("[data-program-delete]")?.addEventListener("click", () => {
           deleteProgramComponent(component.id).catch(() => {});
@@ -452,39 +402,6 @@ export const PortalHatgProgramInspectorRender = (() => {
         panel.querySelector("[data-program-delete]")?.addEventListener("click", () => {
           deleteProgramComponent(component.id).catch(() => {});
         });
-      } else if (isPacketOperatorComponent(component)) {
-        const config = component.config || {};
-        const implementation = packetOperatorImplementation(config, component.kind);
-        const executorId = String(config.resident_executor_id || "");
-        const executor = executorId ? displayNodeById(executorId) : null;
-        panel.dataset.inspectorKind = component.kind;
-        panel.dataset.componentId = component.id;
-        panel.innerHTML = window.PortalI18n.html`<div class="programInspectorHead">
-          <span><em>${esc(component.kind.toUpperCase())} OPERATOR</em><strong>${esc(component.title || component.id)}</strong></span>
-          <button type="button" data-program-inspector-close aria-label="关闭 Packet Operator 设置" data-portal-icon="close"></button>
-        </div>
-        <form class="programInspectorForm programOperatorComponentForm" data-program-operator-form>
-          ${programResourceAddressHtml("component", component.id)}
-          <label><span>名称</span><input name="title" maxlength="120" value="${esc(component.title || "")}" required${readonly ? " disabled" : ""}></label>
-          <dl class="programInspectorLifecycle programOperatorIdentity"><div><dt>图身份</dt><dd><code>${esc(component.id)}</code></dd></div><div><dt>执行器</dt><dd>${implementation === "rules" ? window.PortalI18n.t("确定性规则（无 Chat）") : executor ? window.PortalI18n.text`${esc(executor.title || executorId)} · 可对话` : window.PortalI18n.t("保存后创建 Resident 执行器")}</dd></div></dl>
-          ${PortalLineageElementFields.operatorFieldsHtml(component, readonly)}
-          ${programExecutionExplanationHtml(component.id)}
-          <div class="programInspectorActions" data-portal-inbox-avoid>
-            <button type="button" data-program-delete${readonly ? " disabled" : ""}>删除 ${esc(component.kind)}</button>
-            <button type="submit" data-program-save${readonly ? " disabled" : ""}>保存 ${esc(component.kind)}</button>
-          </div>
-        </form>`;
-        const operatorForm = panel.querySelector("[data-program-operator-form]");
-        PortalLineageElementFields.bindOperatorFields(operatorForm, readonly, {
-          busy: () => state.programMutationInFlight,
-        });
-        operatorForm?.addEventListener("submit", event => {
-          event.preventDefault();
-          saveProgramComponentFromInspector(component.id, event.currentTarget, { onSaved }).catch(() => {});
-        });
-        panel.querySelector("[data-program-delete]")?.addEventListener("click", () => {
-          deleteProgramComponent(component.id).catch(() => {});
-        });
       } else if (wire) {
         panel.dataset.inspectorKind = "wire";
         panel.dataset.wireId = wire.id;
@@ -534,7 +451,7 @@ export const PortalHatgProgramInspectorRender = (() => {
         toggleProgramComponent(panel, component).catch(() => {});
       });
       const inspectorDraftForm = panel.querySelector(
-        "[data-program-component-form], [data-program-operator-form]",
+        "[data-program-component-form]",
       );
       if (inspectorDraftForm && !readonly) {
         inspectorDraftForm.dataset.programDraftDirty = "false";

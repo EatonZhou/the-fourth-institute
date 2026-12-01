@@ -9,9 +9,8 @@ export const LineageTemplateGraph = (() => {
   // body.layout, which only this editor reads.
   const t = value => window.PortalI18n.t(value);
   const esc = value => window.PortalUIPrimitives.escapeHtml(String(value ?? ''));
-  const PALETTE = ['event_source', 'effect', 'loop', 'filter', 'selector', 'reducer'];
   const PRIMITIVE_MIME = window.PortalCompatibility.identifier("primitive_transfer");
-  const ROLE_PREFIX = { target: 'target', lineage_leader: 'leader', new: 'resident', fork: 'fork' };
+  const ROLE_PREFIX = { target: 'target', new: 'resident' };
   const WIRE_KINDS = ['route', 'target', 'watch'];
   const roleLabels = () => ({ target: t('目标 Resident'), lineage_leader: 'Lineage Leader', new: t('新建 Resident'), fork: 'Fork' });
   const stateLabels = () => ({ keep: t('已有'), update: t('修改'), delete: t('删除') });
@@ -221,7 +220,6 @@ export const LineageTemplateGraph = (() => {
       if (config.script_draft) return t(config.script_draft.script ? '待确认候选脚本' : '待编写') + (config.script ? ` · ${t('原脚本继续运行')}` : '');
       return (config.endpoints || []).length ? window.PortalI18n.text`端点：${config.endpoints.join(', ')}` : t('Effect 脚本');
     }
-    if (component.kind === 'loop') return window.PortalI18n.text`最多 ${config.max_rounds ?? 5} 轮`;
     return program.manifest.component_kinds[component.kind]?.title || component.kind;
   }
 
@@ -635,16 +633,9 @@ export const LineageTemplateGraph = (() => {
     let validateWireTarget;
     let currentNodesById = new Map();
     let hintTimer = null;
-    const labels = roleLabels();
     root.classList.add('portalHatgOverlayComponent', 'templateGraph');
     root.classList.toggle('is-workshop',workshop);
     root.innerHTML = `<div class="templateGraphPalette" ${workshop ? 'hidden' : ''} role="toolbar" aria-label="${esc(t('添加到结构'))}">
-        <span class="templateGraphPaletteLabel">${esc(t('角色'))}</span>${Object.keys(ROLE_PREFIX).map(from => `<button type="button" class="templateGraphChip" data-add-role="${from}" title="${esc(t('添加角色'))}：${esc(labels[from])}">+ ${esc(labels[from])}</button>`).join('')}
-        <span class="templateGraphPaletteLabel">${esc(t('组件'))}</span>${PALETTE.map(kind => {
-          const definition = program.manifest.component_kinds[kind] || {};
-          return `<button type="button" class="templateGraphChip" draggable="true" data-add-component="${kind}" title="${esc(t('点击添加，或拖到图中'))}"><span aria-hidden="true" data-portal-icon="${esc(definition.icon || kind)}"></span>${esc(definition.title || kind)}</button>`;
-        }).join('')}
-        <span class="templateGraphPaletteLabel">${esc(t('已有'))}</span><button type="button" class="templateGraphChip" data-add-found title="${esc(t('施加时在目标附近查找的已有元素'))}">+ ${esc(t('已有元素'))}</button>
       </div>
       <div class="templateGraphStage">
         <div class="hatgCanvas templateGraphCanvas" tabindex="0" aria-label="${esc(t('模板结构图：拖动节点调整位置，先点输出端口再点输入端口连线'))}">
@@ -795,7 +786,7 @@ export const LineageTemplateGraph = (() => {
 
     function addComponent(kind, position = center()) {
       const definition = program.manifest.component_kinds[kind];
-      if (!definition) return;
+      if (!program.componentKinds.includes(kind)) return;
       change(source => {
         const key = nextKey(source, kind === 'event_source' ? 'event' : kind);
         keepPlaces(source);
@@ -805,27 +796,13 @@ export const LineageTemplateGraph = (() => {
       });
     }
 
-    function addRole(from) {
-      const origin = collections(body()).roles.find(role => role.key === selected) || body().roles[0];
-      if (from === 'fork' && !origin) { hint(t('先添加一个角色，Fork 才有来源')); return; }
-      const position = center();
+    function addRole(from, position = center()) {
+      if (!Object.hasOwn(ROLE_PREFIX, from)) return;
       change(source => {
         const taken = ['roles', 'components', 'wires'].some(list => source[list].some(item => item.key === ROLE_PREFIX[from]));
         const key = taken ? nextKey(source, ROLE_PREFIX[from]) : ROLE_PREFIX[from];
         keepPlaces(source);
-        source.roles.push({ key, from, title: '', ...(from === 'new' ? { provider: 'codex', settings: {} } : {}), ...(from === 'fork' ? { fork_of: origin.key, fork_mode: 'full', settings: {} } : {}) });
-        source.layout[key] = point(position);
-        return key;
-      });
-    }
-
-    // A found element starts as a kept Event; the inspector changes its kind.
-    function addFound() {
-      const position = center();
-      change(source => {
-        const key = nextKey(source, 'existing');
-        keepPlaces(source);
-        source.match.push({ key, kind: 'event_source', title: '', config: {}, where: {}, op: 'keep' });
+        source.roles.push({ key, from, title: '', ...(from === 'new' ? { provider: 'codex', settings: {} } : {}) });
         source.layout[key] = point(position);
         return key;
       });
@@ -900,7 +877,7 @@ export const LineageTemplateGraph = (() => {
       isPortCompatible: (source, target) => validateWireTarget(source, target).ok,
       onPortClick: port => connect(port),
       onWireDraftCancel: () => { wireDraft = null; hint(''); render(); },
-      onPrimitiveDrop: (kind, position) => addComponent(kind, position),
+      onPrimitiveDrop: (kind, position) => kind === 'resident' ? addRole('new', position) : addComponent(kind, position),
       onNodeClick: node => select(node.id),
       onNodeDoubleClick: node => {select(node.id);if(node._template_menu)onOpenResident(node.id);},
       onEdgeClick: edge => select(edge.id),
@@ -926,18 +903,13 @@ export const LineageTemplateGraph = (() => {
       const zoom=event.target.closest('[data-graph-zoom-in],[data-graph-zoom-out]');
       if(zoom){const old=controller.getTransform(),k=Math.max(scaleExtent[0],Math.min(scaleExtent[1],old.k*(zoom.hasAttribute('data-graph-zoom-in')?1.25:.8))),ratio=k/old.k;
         controller.setTransform({x:canvas.clientWidth/2-(canvas.clientWidth/2-old.x)*ratio,y:canvas.clientHeight/2-(canvas.clientHeight/2-old.y)*ratio,k},{duration:0});return;}
-      const chip = event.target.closest('[data-add-role], [data-add-component], [data-add-found]');
-      if (!chip) return;
-      if (chip.dataset.addRole) addRole(chip.dataset.addRole);
-      else if (chip.dataset.addComponent) addComponent(chip.dataset.addComponent);
-      else if (chip.hasAttribute('data-add-found')) addFound();
     }, { signal: abort.signal });
-    root.addEventListener('dragstart', event => {
-      const chip = event.target.closest('[data-add-component]');
-      if (!chip) return;
-      event.dataTransfer.setData(PRIMITIVE_MIME, chip.dataset.addComponent);
-      event.dataTransfer.effectAllowed = 'copy';
-    }, { signal: abort.signal });
+    const editorTools = workshop || readOnly ? null : mountTools({
+      root: root.querySelector('.templateGraphPalette'),
+      items: authoringItems({includeResident:true}),
+      primitiveDrag: true,
+      onInsert: (id, from) => id === 'workshop_resident' ? addRole(from) : addComponent(id.slice('workshop_'.length)),
+    });
     canvas.addEventListener('keydown', event => {
       const node=event.target.closest('[data-node-id]');
       if(node && ['Enter','ContextMenu'].includes(event.key) && current.nodes.find(item=>item.id===node.dataset.nodeId)?._template_menu){event.preventDefault();onOpenResident(node.dataset.nodeId);return;}
@@ -964,7 +936,7 @@ export const LineageTemplateGraph = (() => {
       selected: () => selected,
       fit, arrange,
       remove: key => { if (!isReadonly(key)) change(source => { removeElement(source, key); return ''; }); },
-      destroy() { stopCamera();summaryResize.disconnect();summaryBindings.forEach(binding=>binding.destroy());clearTimeout(hintTimer); abort.abort(); controller.destroy(); root.replaceChildren(); },
+      destroy() { editorTools?.destroy();stopCamera();summaryResize.disconnect();summaryBindings.forEach(binding=>binding.destroy());clearTimeout(hintTimer); abort.abort(); controller.destroy(); root.replaceChildren(); },
     });
   }
 
@@ -972,7 +944,7 @@ export const LineageTemplateGraph = (() => {
     const items = [], body = (list,row) => ({roles:[],components:[],wires:[],match:[],[list]:[row]});
     const add = (key,title,content,icon) => items.push({template_id:`workshop_${key}`,kind:'structure',title,targets:['canvas'],toolbox_group:'primitives',body:content,icon});
     if(includeResident)add('resident','Resident',body('roles',{key:'resident',from:'new',settings:{}}),'user');
-    for (const kind of ['event_source','effect','loop','filter','selector','reducer','seed','blackboard']) {
+    for (const kind of PortalLineageProgram.componentKinds) {
       const definition = PortalLineageProgram.manifest.component_kinds[kind];
       add(kind,definition.title,body('components',{key:kind,kind,title:definition.default_title || definition.title,config:PortalJSON.clone(definition.default_config || {})}),definition.icon || kind);
     }
@@ -1041,8 +1013,8 @@ export const LineageTemplateGraph = (() => {
     },{signal:abort.signal});
     if (primitiveDrag) root.addEventListener('dragstart',event => {
       const item = items.find(item=>item.template_id === event.target.closest('[data-template-id]')?.dataset.templateId);
-      if (!item?.body.components[0]) return;
-      event.dataTransfer.setData(PRIMITIVE_MIME,item.body.components[0].kind);
+      if (!item) return;
+      event.dataTransfer.setData(PRIMITIVE_MIME, item.template_id === 'workshop_resident' ? 'resident' : item.body.components[0].kind);
       event.dataTransfer.effectAllowed = 'copy';
     },{signal:abort.signal});
     return {setEnabled(enabled) {if(!enabled)residentMenu?.close();root.querySelectorAll('[data-template-id]').forEach(button=>{button.disabled=!enabled;button.draggable=enabled;});},destroy(){residentMenu?.destroy();abort.abort();root.replaceChildren();}};

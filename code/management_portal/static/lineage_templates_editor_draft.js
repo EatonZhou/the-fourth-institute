@@ -1,3 +1,4 @@
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
 import { default as PortalCodeEditor } from "/static/portal_code_editor.mjs";
 export const LineageTemplatesEditorDraft = (() => {
   // The draft of the template editor: the code editor for JSON and script
@@ -54,6 +55,7 @@ export const LineageTemplatesEditorDraft = (() => {
         if (draft.kind === 'structure') {
           const value = JSON.parse(codeText);
           if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(t('结构 JSON 必须是对象'));
+          PortalLineageProgram.validateComponentKinds(value);
           draft.body = value;
         }
       }

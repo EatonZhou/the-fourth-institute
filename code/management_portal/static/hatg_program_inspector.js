@@ -15,9 +15,9 @@ export const PortalHatgProgramInspector = (() => {
     "$id", "applyProgramMutation", "AUTO_LAYOUT_VIEW", "candidateForkOf", "clone",
     "commitLineage", "definitionRevisions", "displayedProgram", "displayNodeById",
     "displayProgramComponentById", "displayProgramWireById", "esc", "executeHatgInstruction",
-    "formatDate", "isOperatorExecutorNode", "isPacketOperatorComponent", "manualProgramEventKey",
+    "formatDate", "manualProgramEventKey",
     "nodeById", "normalizeOptionalLimit", "openEditLineageModal", "openEffectRecipientsEditor",
-    "packetOperatorImplementation", "programComponentById", "programComponentPaused",
+    "programComponentById", "programComponentPaused",
     "programComponentSwitchHtml", "programEffectRuntime", "programEventSourceRuntime",
     "programEventSourceStatus", "programExecutionExplanationHtml", "programFeature",
     "programResourceAddressHtml", "publishLocation", "refreshFunctionBlockMenu",
@@ -83,9 +83,6 @@ export const PortalHatgProgramInspector = (() => {
     const names = [
       ...(allowed.has("agent") ? ["Agent"] : []),
       ...(allowed.has("role") ? ["Role"] : []),
-      ...(allowed.has("filter") ? ["Filter"] : []),
-      ...(allowed.has("selector") ? ["Selector"] : []),
-      ...(allowed.has("reducer") ? ["Reducer"] : []),
       ...(allowed.has("effect") ? ["Effect"] : []),
       ...(allowed.has("event_source") ? [window.PortalI18n.t("Event Source")] : []),
     ];
@@ -129,7 +126,7 @@ export const PortalHatgProgramInspector = (() => {
   //     the fields it leaves to the HATG
   //   hatg_program_inspector_delivery.js  a Route wire's invoke arguments,
   //     message budget and waiting deliveries
-  //   hatg_program_inspector_observation.js  Effect and loop runtime, Trigger
+  //   hatg_program_inspector_observation.js  Effect runtime, Trigger
   //     Paths and Effect script diagnostics
   //   hatg_program_inspector_manual_events.js  triggering and resetting Event
   //     Sources
@@ -145,9 +142,9 @@ export const PortalHatgProgramInspector = (() => {
     const {
       $id, applyProgramMutation, AUTO_LAYOUT_VIEW, candidateForkOf, clone, commitLineage,
       definitionRevisions, displayedProgram, displayNodeById, displayProgramComponentById,
-      displayProgramWireById, esc, executeHatgInstruction, formatDate, isOperatorExecutorNode,
-      isPacketOperatorComponent, manualProgramEventKey, nodeById, normalizeOptionalLimit,
-      openEditLineageModal, openEffectRecipientsEditor, packetOperatorImplementation,
+      displayProgramWireById, esc, executeHatgInstruction, formatDate,
+      manualProgramEventKey, nodeById, normalizeOptionalLimit,
+      openEditLineageModal, openEffectRecipientsEditor,
       programComponentById, programComponentPaused, programComponentSwitchHtml,
       programEffectRuntime, programEventSourceRuntime, programEventSourceStatus,
       programExecutionExplanationHtml, programFeature, programResourceAddressHtml,
@@ -164,7 +161,7 @@ export const PortalHatgProgramInspector = (() => {
       programWireTargetReferenceError, showProgramReferenceWire,
     } = PortalHatgProgramInspectorReferences.createReferences({
       canonicalProgramEndpointId, canonicalProgramResidentId, displayNodeById, displayProgramComponentById,
-      displayProgramWireById, displayedProgram, esc, isOperatorExecutorNode, programResidentReferenceError,
+      displayProgramWireById, displayedProgram, esc, programResidentReferenceError,
       programWireAllowedTargetKinds, referenceChangeMessage, renderGraph, state, toast,
     });
 
@@ -185,7 +182,7 @@ export const PortalHatgProgramInspector = (() => {
     });
 
     const {
-      bindProgramTriggerPathObservation, loopRuntimeRowsHtml, programEffectRuntimeHtml,
+      bindProgramTriggerPathObservation, programEffectRuntimeHtml,
       programTriggerPathObservationHtml, renderEffectDiagnostics,
     } = PortalHatgProgramInspectorObservation.createObservation({
       displayNodeById, esc, executeHatgInstruction, formatDate, programComponentById, programEffectRuntime,
@@ -205,7 +202,7 @@ export const PortalHatgProgramInspector = (() => {
       generateCandidates, setSeedCandidateFork,
     } = PortalHatgProgramInspectorSaving.createSaving({
       applyProgramMutation, canonicalProgramEndpointId, canonicalProgramResidentId, clone, commitLineage,
-      definitionRevisions, displayProgramWireById, executeHatgInstruction, isPacketOperatorComponent, nodeById,
+      definitionRevisions, displayProgramWireById, executeHatgInstruction, nodeById,
       programComponentById, programEffectReferenceError, programEventSourceReferenceError,
       programEventWireReferenceError, programInvokeEditorState, programInvokeProfileKey, programPrimitiveDefaultType,
       programResidentReferenceError, programWireTargetReferenceError, renderLineageSurface, seedById,
@@ -217,8 +214,8 @@ export const PortalHatgProgramInspector = (() => {
       $id, AUTO_LAYOUT_VIEW, applyProgramMutation, bindProgramInvokeEditor, bindProgramPrimitiveInspector,
       bindProgramReferenceControls, bindProgramTriggerPathObservation, candidateForkOf, definitionRevisions,
       deleteProgramComponent, deleteProgramWire, displayNodeById, displayProgramComponentById, displayProgramWireById,
-      emitManualProgramEvent, esc, formatDate, isPacketOperatorComponent, loopRuntimeRowsHtml, normalizeOptionalLimit,
-      openEditLineageModal, openEffectRecipientsEditor, packetOperatorImplementation, programComponentSwitchHtml,
+      emitManualProgramEvent, esc, formatDate, normalizeOptionalLimit,
+      openEditLineageModal, openEffectRecipientsEditor, programComponentSwitchHtml,
       programDeliveryWireFieldsHtml, programEffectRuntime, programEffectRuntimeHtml, programEventSourceRuntime,
       programEventSourceStatus, programExecutionExplanationHtml, programFeature, programPrimitiveDefaultType,
       programPrimitiveInspectorHtml, programResidentOptions, programResourceAddressHtml,

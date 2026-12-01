@@ -109,7 +109,7 @@ export const PortalHatgPanel = (() => {
     displayProgramWireById, isProgramComponent, isFunctionBlockInstance, candidateForkOf,
     activeSeeds, displaySeedById, seedById, graphSelectedId, graphSelectedEdgeId,
     displayGraphItemById, graphItemById, displayNodeById, displayEdgeById, nodeById, edgeById,
-    isPacketOperatorComponent, isOperatorExecutorNode, packetOperatorImplementation,
+
     lineageEdgeReferencesResident, manualProgramEventKey, programEventSourceRuntime,
     programEffectRuntime, programExecutionExplanation, relationFamily, relationVisibleInView,
     fillWorkspaceSelect, selectedBoundWorkspace, effectiveNodeStatus, setNodeRuntimeStatus,
@@ -208,7 +208,7 @@ export const PortalHatgPanel = (() => {
     displayNodeById, displayProgramComponentById, displayProgramWireById, displaySeedById,
     executeHatgInstruction, familyForFacade, familyRoles, foldedFamilyObjects,
     functionBlockInstanceById, graphSelectedId, isFunctionBlockInstance,
-    isPacketOperatorComponent, isProgramComponent, nodeById, nodeResidentId,
+    isProgramComponent, nodeById, nodeResidentId,
     programComponentById, programFeature, publishLocation, renderLineageSurface, setBusy,
     showFamilyAlone, societyService, state, toast,
     // The canvas projection, the program inspector, Seeds and Resident dialogs
@@ -379,9 +379,9 @@ export const PortalHatgPanel = (() => {
   } = PortalHatgProgramInspector.createProgramInspector({
     $id, applyProgramMutation, AUTO_LAYOUT_VIEW, candidateForkOf, clone, commitLineage,
     definitionRevisions, displayedProgram, displayNodeById, displayProgramComponentById,
-    displayProgramWireById, esc, executeHatgInstruction, formatDate, isOperatorExecutorNode,
-    isPacketOperatorComponent, manualProgramEventKey, nodeById, normalizeOptionalLimit,
-    openEditLineageModal, openEffectRecipientsEditor, packetOperatorImplementation,
+    displayProgramWireById, esc, executeHatgInstruction, formatDate,
+    manualProgramEventKey, nodeById, normalizeOptionalLimit,
+    openEditLineageModal, openEffectRecipientsEditor,
     programComponentById, programComponentPaused, programComponentSwitchHtml,
     programEffectRuntime, programEventSourceRuntime, programEventSourceStatus,
     programExecutionExplanationHtml, programFeature, programResourceAddressHtml, publishLocation,

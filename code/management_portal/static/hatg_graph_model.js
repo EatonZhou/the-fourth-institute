@@ -1,4 +1,3 @@
-import { default as PortalLineageElementFields } from "/static/lineage_element_fields.mjs";
 import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
 import { PortalHatgWorkspaceProjection } from "/static/hatg_workspace_projection.js";
 
@@ -17,18 +16,6 @@ export const PortalHatgGraphModel = (() => {
     candidate_fork: "context",
     handoff: "workspace",
   });
-
-  function isPacketOperatorComponent(node) {
-    return PortalLineageElementFields.isOperatorKind(node?.kind);
-  }
-
-  function isOperatorExecutorNode(node) {
-    return Boolean(node?.operator_executor?.component_id);
-  }
-
-  function packetOperatorImplementation(config, kind = "") {
-    return PortalLineageElementFields.operatorImplementation(config, kind);
-  }
 
   function lineageEdgeReferencesResident(edge, residentId) {
     const normalizedId = String(residentId || "");
@@ -351,7 +338,7 @@ export const PortalHatgGraphModel = (() => {
       displayProgramWireById, isProgramComponent, isFunctionBlockInstance, candidateForkOf,
       activeSeeds, displaySeedById, seedById, graphSelectedId, graphSelectedEdgeId,
       displayGraphItemById, graphItemById, displayNodeById, displayEdgeById, nodeById, edgeById,
-      isPacketOperatorComponent, isOperatorExecutorNode, packetOperatorImplementation,
+
       lineageEdgeReferencesResident, manualProgramEventKey, programEventSourceRuntime,
       programEffectRuntime, programExecutionExplanation, relationFamily, relationVisibleInView,
       fillWorkspaceSelect, selectedBoundWorkspace, effectiveNodeStatus, setNodeRuntimeStatus,
@@ -360,8 +347,8 @@ export const PortalHatgGraphModel = (() => {
   }
 
   return Object.freeze({
-    createGraphModel, dependencies: DEPENDENCIES, isPacketOperatorComponent,
-    isOperatorExecutorNode, packetOperatorImplementation, lineageEdgeReferencesResident,
+    createGraphModel, dependencies: DEPENDENCIES,
+    lineageEdgeReferencesResident,
     relationFamily, relationVisibleInView, nodeResidentId, nodeIsDerived,
   });
 })();

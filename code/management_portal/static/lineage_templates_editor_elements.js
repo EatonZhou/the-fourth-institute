@@ -54,8 +54,6 @@ export const LineageTemplatesEditorElements = (() => {
           return PortalLineagePrimitiveInspector.inspectorHtml({ typeId, config, readonly: false });
         }
         if (row.kind === 'effect') return fields.effectFieldsHtml(config, false, {reviewId:row.key});
-        if (row.kind === 'loop') return fields.loopFieldsHtml(config, false);
-        if (fields.isOperatorKind(row.kind)) return fields.operatorFieldsHtml({ kind: row.kind, config }, false);
         return `<p class="programInspectorNote">${esc(t('这个元素没有额外设置，可在下方 JSON 中编辑。'))}</p>`;
       }
       if (invokeWire(row)) {
@@ -123,8 +121,6 @@ export const LineageTemplatesEditorElements = (() => {
             return { config, error: errors.join(' ') };
           }
           if (row.kind === 'effect') return { config: fields.effectConfigFromFields(root) };
-          if (row.kind === 'loop') return { config: fields.loopConfigFromFields(root) };
-          if (fields.isOperatorKind(row.kind)) return fields.operatorConfigFromFields(root, { kind: row.kind, config: row.config || {} });
           return { config: null };
         });
         if (result.error) return result.error;

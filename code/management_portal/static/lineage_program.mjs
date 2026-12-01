@@ -4,13 +4,10 @@ export default (function (global) {
   "use strict";
 
   const PROGRAM_SCHEMA = "tfi.hatg-program.v2";
-  const PACKET_OPERATOR_KINDS = Object.freeze(["filter", "selector", "reducer"]);
   const COMPONENT_KINDS = Object.freeze([
     "event_source",
     "effect",
     "seed",
-    ...PACKET_OPERATOR_KINDS,
-    "loop",
     "blackboard",
   ]);
   const WIRE_TYPES = Object.freeze(["route", "target", "watch", "attach"]);
@@ -20,10 +17,6 @@ export default (function (global) {
     event_source: "event_source",
     effect: "effect",
     seed: "seed",
-    filter: "filter",
-    selector: "selector",
-    reducer: "reducer",
-    loop: "loop",
     blackboard: "blackboard",
     wire: "wire",
   });
@@ -98,101 +91,6 @@ export default (function (global) {
           { id: "invoke", type: "invoke", direction: "in", label: "激活" },
         ],
       },
-      filter: {
-        title: "Filter",
-        description: window.PortalI18n.t("单入单出的 Packet 过滤原语；规则式不创建 Resident。"),
-        icon: "filter",
-        tone: "slate",
-        id_prefix: ID_PREFIX.filter,
-        default_title: "Prompt 过滤器",
-        default_config: {
-          operator_implementation: "rules",
-          prompt: "比较同一 Event 下的候选 Packet，只保留符合当前下游契约的候选，不改写内容。",
-          selection: {
-            mode: "all",
-            conditions: [],
-            order_by: "priority_desc",
-            limit: 1,
-          },
-        },
-        ports: [
-          { id: "invoke", type: "invoke", direction: "in", label: "Invoke" },
-          { id: "output", type: "route", direction: "out", label: "输出" },
-        ],
-      },
-      selector: {
-        title: "Selector",
-        description: window.PortalI18n.t("单入多出的 Packet 路由原语；每个具名分支拥有自己的匹配规则。"),
-        icon: "selector",
-        tone: "cyan",
-        id_prefix: ID_PREFIX.selector,
-        default_title: "Prompt 选择器",
-        default_config: {
-          operator_implementation: "rules",
-          prompt: "把候选 Packet 路由到合适的具名输出分支，不改写内容。",
-          branches: [
-            {
-              id: "branch_a",
-              label: "分支 A",
-              description: "接收路由标签为 branch_a 的 Packet。",
-              match: {
-                mode: "all",
-                conditions: [{ from: "packet.key", operator: "equals", value: "branch_a" }],
-                order_by: "input",
-                limit: null,
-              },
-            },
-            {
-              id: "branch_b",
-              label: "分支 B",
-              description: "接收路由标签为 branch_b 的 Packet。",
-              match: {
-                mode: "all",
-                conditions: [{ from: "packet.key", operator: "equals", value: "branch_b" }],
-                order_by: "input",
-                limit: null,
-              },
-            },
-          ],
-        },
-        ports: [
-          { id: "invoke", type: "invoke", direction: "in", label: "Invoke" },
-        ],
-      },
-      reducer: {
-        title: "Reducer",
-        description: window.PortalI18n.t("单入单出的 Packet 汇合原语；可使用规则或 Resident 语义执行器。"),
-        icon: "reducer",
-        tone: "violet",
-        id_prefix: ID_PREFIX.reducer,
-        default_title: "Prompt 汇合者",
-        default_config: {
-          operator_implementation: "resident",
-          prompt: "保留每个上游的重要判断，消除重复与冲突，合并为一条清楚、可执行的 Packet。",
-          reduce_strategy: "join",
-          reduce_separator: "\n\n",
-          output_key: "reduced",
-        },
-        ports: [
-          { id: "invoke", type: "invoke", direction: "in", label: "Invoke" },
-          { id: "output", type: "route", direction: "out", label: "输出" },
-        ],
-      },
-      loop: {
-        title: window.PortalI18n.t("循环"),
-        description: window.PortalI18n.t("记录往复交互进行了几轮；达到最大轮数或收到完成信号时从 stop 输出。"),
-        icon: "refresh",
-        tone: "violet",
-        id_prefix: ID_PREFIX.loop,
-        default_title: "循环",
-        default_config: { max_rounds: 5, completion: "complete" },
-        ports: [
-          { id: "invoke", type: "invoke", direction: "in", label: "Invoke" },
-          { id: "done", type: "invoke", direction: "in", label: window.PortalI18n.t("Done") },
-          { id: "continue", type: "route", direction: "out", label: window.PortalI18n.t("Continue") },
-          { id: "stop", type: "route", direction: "out", label: window.PortalI18n.t("Stop") },
-        ],
-      },
       blackboard: {
         title: window.PortalI18n.t("黑板"),
         description: window.PortalI18n.t("Lineage 内 Resident 共用的读写消息板：连接 attach 的 Resident 按读写权限追加或读取条目；写入不会激活任何人。"),
@@ -232,8 +130,8 @@ export default (function (global) {
         title: "Route",
         description: window.PortalI18n.t("沿连线传递路由包；包可以包含消息、事件或两者。"),
         tone: "violet",
-        source_kinds: ["agent", "event_source", "loop", "filter", "selector", "reducer"],
-        target_kinds: ["agent", "filter", "selector", "reducer", "effect", "loop", "seed"],
+        source_kinds: ["agent", "event_source"],
+        target_kinds: ["agent", "effect", "seed"],
         delivery_config: ["invoke_profiles", "include_envelope", "unavailable_policy", "queue_limit", "expires_after_seconds", "max_messages", "context_policy", "parallel"],
       },
       target: {
@@ -241,7 +139,7 @@ export default (function (global) {
         description: window.PortalI18n.t("Effect 的具名端点指向调用对象；它不触发目标。"),
         tone: "amber",
         source_kinds: ["effect"],
-        target_kinds: ["agent", "filter", "selector", "reducer", "event_source", "effect", "loop", "seed"],
+        target_kinds: ["agent", "event_source", "effect", "seed"],
         delivery_config: [],
       },
       watch: {
@@ -376,101 +274,6 @@ export default (function (global) {
     }));
   }
 
-  function normalizePacketFilter(value) {
-    const source = object(value);
-    const mode = ["all", "any"].includes(text(source.mode).toLowerCase())
-      ? text(source.mode).toLowerCase()
-      : "all";
-    const orderBy = ["input", "priority_desc"].includes(
-      text(source.order_by).toLowerCase(),
-    ) ? text(source.order_by).toLowerCase() : "input";
-    const operators = new Set([
-      "exists", "missing", "equals", "not_equals", "contains",
-      "not_contains", "greater_than", "greater_or_equal", "less_than",
-      "less_or_equal",
-    ]);
-    const conditions = list(source.conditions).flatMap(condition => {
-      const item = object(condition);
-      const from = text(item.from).replace(/^\$/, "");
-      const operator = text(item.operator).toLowerCase();
-      if (!from || !operators.has(operator)) return [];
-      return [{
-        from,
-        operator,
-        ...(["exists", "missing"].includes(operator)
-          ? {}
-          : { value: clone(item.value) }),
-      }];
-    }).slice(0, 24);
-    const numericLimit = Number(source.limit);
-    const limit = source.limit === null || source.limit === undefined || source.limit === ""
-      ? null
-      : Number.isFinite(numericLimit)
-        ? Math.max(1, Math.min(24, Math.trunc(numericLimit)))
-        : null;
-    return { mode, conditions, order_by: orderBy, limit };
-  }
-
-  function selectorBranchPort(branchId) {
-    const normalized = text(branchId).trim().toLowerCase();
-    return /^[a-z][a-z0-9_-]{0,31}$/.test(normalized)
-      ? `branch:${normalized}`
-      : "";
-  }
-
-  function normalizeSelectorBranches(value) {
-    const seen = new Set();
-    return list(value).flatMap(branch => {
-      const source = object(branch);
-      const id = text(source.id).trim().toLowerCase();
-      if (!selectorBranchPort(id) || seen.has(id)) return [];
-      seen.add(id);
-      return [{
-        id,
-        label: text(source.label, id).slice(0, 80),
-        description: text(source.description).slice(0, 1000),
-        match: normalizePacketFilter(source.match),
-      }];
-    }).slice(0, 12);
-  }
-
-  function normalizePacketOperatorConfig(kind, value, defaults = {}) {
-    const source = object(value);
-    const fallback = object(defaults);
-    const implementation = ["rules", "resident"].includes(
-      text(source.operator_implementation).toLowerCase(),
-    ) ? text(source.operator_implementation).toLowerCase() : text(
-      fallback.operator_implementation,
-      kind === "reducer" ? "resident" : "rules",
-    );
-    const result = {
-      operator_implementation: implementation,
-      prompt: text(source.prompt, text(fallback.prompt)).slice(0, 12000),
-      ...(text(source.resident_executor_id)
-        ? { resident_executor_id: text(source.resident_executor_id) }
-        : {}),
-    };
-    if (kind === "filter") {
-      result.selection = normalizePacketFilter(
-        Object.hasOwn(source, "selection") ? source.selection : fallback.selection,
-      );
-    } else if (kind === "selector") {
-      result.branches = normalizeSelectorBranches(
-        Object.hasOwn(source, "branches") ? source.branches : fallback.branches,
-      );
-    } else if (kind === "reducer") {
-      result.reduce_strategy = ["join", "first", "highest_priority"].includes(
-        text(source.reduce_strategy).toLowerCase(),
-      ) ? text(source.reduce_strategy).toLowerCase() : text(fallback.reduce_strategy, "join");
-      result.reduce_separator = String(
-        source.reduce_separator ?? fallback.reduce_separator ?? "\n\n",
-      ).slice(0, 200);
-      result.output_key = text(source.output_key, text(fallback.output_key, "reduced"))
-        .toLowerCase();
-    }
-    return result;
-  }
-
   function normalizeInvokeProfiles(value) {
     return Object.fromEntries(Object.entries(object(value)).map(([key, profile]) => (
       [text(key).toLowerCase(), {
@@ -592,22 +395,11 @@ export default (function (global) {
               ? { failure_recipients: list(sourceConfig.failure_recipients).map(item => text(item)).filter(Boolean) }
               : {}),
           }
-      : hasCanonicalConfig && kind === "loop"
-        ? {
-            max_rounds: Math.max(1, Math.trunc(finiteNumber(sourceConfig.max_rounds, 5))),
-            completion: text(sourceConfig.completion) === "rearm" ? "rearm" : "complete",
-          }
       : hasCanonicalConfig && kind === "blackboard"
         ? {
             ...(text(sourceConfig.description) ? { description: text(sourceConfig.description) } : {}),
             retention: clone(object(sourceConfig.retention)),
           }
-      : PACKET_OPERATOR_KINDS.includes(kind)
-        ? normalizePacketOperatorConfig(
-            kind,
-            sourceConfig,
-            definition?.default_config,
-          )
         : kind === "seed"
           ? {
               ...clone(sourceConfig),
@@ -711,7 +503,7 @@ export default (function (global) {
     const source = candidate.program && typeof candidate.program === "object"
       ? object(candidate.program)
       : candidate;
-    const components = list(source.components)
+    const components = list(source.components).filter(item => COMPONENT_KINDS.includes(item?.kind))
       .map(normalizeComponent)
       .filter(component => component.id);
     const wires = list(source.wires)
@@ -775,9 +567,6 @@ export default (function (global) {
     }));
     const nodes = [
       ...list(residentNodes)
-        // Only dedicated executors are represented by an operator card.
-        // An ordinary member can serve several operators and remain a Leader.
-        .filter(node => !object(node?.operator_executor).component_id)
         .map(node => ({
           ...node,
           primitive_kind: "agent",
@@ -832,20 +621,9 @@ export default (function (global) {
     const nodeKind = text(port.node_kind);
     if (direction === "in" && type === "invoke") {
       if (nodeKind === "seed") return window.PortalI18n.t("连接 Event，事件发生时激活这个候选。");
-      if (nodeKind === "loop") return port.port_id === "done"
-        ? window.PortalI18n.t("接收完成信号，结束循环。")
-        : window.PortalI18n.t("接收 Event 或结果，推进一轮循环。");
       return nodeKind === "effect"
         ? window.PortalI18n.t("把 Route 连到这里；收到输入后，这个动作会立即执行。")
-        : PACKET_OPERATOR_KINDS.includes(nodeKind)
-          ? window.PortalI18n.t("把 Route 连到这里；输入会由规则或绑定的 Resident 执行器处理。")
         : window.PortalI18n.t("把 Route 连到这里；收到输入后，这个 Resident 会开始一轮工作。");
-    }
-    if (direction === "out" && type === "route" && text(port.branch_id)) {
-      return window.PortalI18n.text`Selector 分支 ${text(port.label, port.branch_id)}：${text(
-        port.branch_description,
-        window.PortalI18n.t("匹配到此分支的 Packet 从这里输出。"),
-      )}`;
     }
     const outputHelp = {
       route: window.PortalI18n.t("从这里输出消息或事件，沿 Route 交给下游输入。"),
@@ -870,20 +648,6 @@ export default (function (global) {
             id: endpoint, type: "target", direction: "out", label: endpoint,
           })),
         ]
-      : kind === "selector"
-        ? [
-            ...list(definition?.ports),
-            ...normalizeSelectorBranches(object(node?.config).branches).map(
-              branch => ({
-                id: selectorBranchPort(branch.id),
-                type: "route",
-                direction: "out",
-                label: branch.label,
-                branch_id: branch.id,
-                branch_description: branch.description,
-              }),
-            ),
-          ]
       : list(definition?.ports);
     const contract = watchContract(node);
     const bindingPorts = contract ? [{
@@ -892,15 +656,15 @@ export default (function (global) {
     }] : [];
     const labels = {
       invoke: kind === "agent" ? "调用" : kind === "effect" ? "执行"
-        : kind === "seed" ? "激活" : kind === "loop" ? "推进" : "输入",
+        : kind === "seed" ? "激活" : "输入",
       output: "输出",
-      event: "触发", continue: "继续", stop: "结束", done: "完成",
+      event: "触发",
     };
     return [...ports, ...bindingPorts]
       .map((port, index) => {
         const projected = {
           ...clone(port),
-          label: port.type === "target" || port.branch_id ? port.label
+          label: port.type === "target" ? port.label
             : window.PortalI18n.t(labels[port.id] || port.label),
           key: `${nodeId}:${port.direction}:${port.id}:${index}`,
           node_id: nodeId,
@@ -967,7 +731,7 @@ export default (function (global) {
 
   // One connection draft checks many destinations against the same graph.
   // Index endpoint facts once without copying wire delivery configuration.
-  function createConnectionValidator({ existingWires, nodes } = {}) {
+  function createConnectionValidator({ existingWires } = {}) {
     let graph;
     const readGraph = () => {
       if (graph) return graph;
@@ -975,7 +739,6 @@ export default (function (global) {
       const watchSources = new Set();
       const effectEndpoints = new Set();
       const wiresById = new Map();
-      const routes = new Map();
       for (const value of list(existingWires)) {
         const wire = object(value);
         const type = text(wire.kind, "unknown");
@@ -987,15 +750,8 @@ export default (function (global) {
         if (!wiresById.has(id)) wiresById.set(id, { type, source });
         if (type === "watch") watchSources.add(source);
         if (type === "target") effectEndpoints.add(connectionKey(type, source, sourcePort, "", ""));
-        if (type === "route") {
-          if (!routes.has(source)) routes.set(source, new Set());
-          routes.get(source).add(target);
-        }
       }
-      const operatorIds = new Set(list(nodes)
-        .filter(node => PACKET_OPERATOR_KINDS.includes(primitiveKind(node)))
-        .map(node => text(node?.id)));
-      graph = { connections, watchSources, effectEndpoints, wiresById, routes, operatorIds };
+      graph = { connections, watchSources, effectEndpoints, wiresById };
       return graph;
     };
     return (source, target) => validateConnectionWithGraph(source, target, readGraph);
@@ -1046,10 +802,7 @@ export default (function (global) {
       return { ok: false, reason: "direction_mismatch", source, target };
     }
     const invokesTarget = (
-      (
-        target.port_id === "invoke"
-        || (target.node_kind === "loop" && target.port_id === "done")
-      )
+      target.port_id === "invoke"
       && ["route"].includes(source.type)
     );
     const bindsObject = binding && target.type === "object" && !target.port_id;
@@ -1070,31 +823,6 @@ export default (function (global) {
       || !definition.target_kinds.includes(target.node_kind)
     ) {
       return { ok: false, reason: "kind_mismatch", source, target };
-    }
-    if (
-      source.type === "route"
-      && ["filter", "selector", "reducer"].includes(source.node_kind)
-      && ["filter", "selector", "reducer"].includes(target.node_kind)
-    ) {
-      const { operatorIds, routes } = readGraph();
-      const pending = [target.node_id];
-      const seen = new Set();
-      while (pending.length) {
-        const current = pending.pop();
-        if (current === source.node_id) {
-          return {
-            ok: false,
-            reason: "packet_operator_cycle",
-            source,
-            target,
-          };
-        }
-        if (seen.has(current)) continue;
-        seen.add(current);
-        for (const next of routes.get(current) || []) {
-          if (next === source.node_id || operatorIds.has(next)) pending.push(next);
-        }
-      }
     }
     if (
       source.type === "target"
@@ -1127,8 +855,16 @@ export default (function (global) {
     };
   }
 
+  function validateComponentKinds(body) {
+    for (const component of body?.components || []) {
+      if (!COMPONENT_KINDS.includes(component?.kind)) {
+        throw new Error(global.PortalI18n.t("未知原语") + ": " + (component?.kind || ""));
+      }
+    }
+  }
+
   function buildComponentCreateRequest(lineage, kind, position = {}, overrides = {}) {
-    if (!MANIFEST.component_kinds[kind]) {
+    if (!COMPONENT_KINDS.includes(kind)) {
       throw new Error(`Unsupported Lineage program component: ${kind}`);
     }
     const definition = MANIFEST.component_kinds[kind];
@@ -1174,10 +910,8 @@ export default (function (global) {
     eventFields,
     normalizedPrimitiveFieldValue,
     componentKinds: COMPONENT_KINDS,
-    packetOperatorKinds: PACKET_OPERATOR_KINDS,
+    validateComponentKinds,
     normalizeProgram,
-    normalizePacketFilter,
-    normalizeSelectorBranches,
     normalizeOptionalLimit,
     authoredProgram,
     primitiveKind,

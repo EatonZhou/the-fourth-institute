@@ -1347,10 +1347,6 @@
     "en": "Trigger interval (seconds)",
     "zh-CN": "触发间隔（秒）"
   },
-  "最多循环轮数": {
-    "en": "Maximum number of rounds",
-    "zh-CN": "最多循环轮数"
-  },
   "Flag": {
     "zh-CN": "Flag",
     "en": "Flag"
@@ -5723,10 +5719,6 @@
     "en": "Event Source only accepts canonical Event exits",
     "zh-CN": "Event Source 只接受规范 Event 出口"
   },
-  "Event Source 或循环组件产生事实，触发目标的 Invoke 入口。": {
-    "en": "Event Source or loop components produce facts and trigger the target's Invoke entry.",
-    "zh-CN": "Event Source 或循环组件产生事实，触发目标的 Invoke 入口。"
-  },
   "Event Source 时间必须使用有效的 ISO 日期时间": {
     "en": "Event Source time must use a valid ISO datetime",
     "zh-CN": "Event Source 时间必须使用有效的 ISO 日期时间"
@@ -5742,10 +5734,6 @@
   "Event Source 观察的对象；目标使用 Event Source 的 Reference 入口。": {
     "en": "The object observed by the Event Source; the target uses the Event Source's Reference entry.",
     "zh-CN": "Event Source 观察的对象；目标使用 Event Source 的 Reference 入口。"
-  },
-  "Event id identifies a different operator barrier": {
-    "en": "Event id identifies a different operator barrier",
-    "zh-CN": "Event id 标识了不同的操作员屏障"
   },
   "Event identity disagrees with its dispatch principal": {
     "en": "Event identity disagrees with its dispatch principal",
@@ -6166,22 +6154,6 @@
   "Filter": {
     "en": "Filter",
     "zh-CN": "筛选"
-  },
-  "Filter result 不是有效 JSON": {
-    "en": "Filter result is not valid JSON",
-    "zh-CN": "Filter result 不是有效 JSON"
-  },
-  "Filter result 只能包含 selected_packet_ids": {
-    "en": "Filter result may only contain selected_packet_ids",
-    "zh-CN": "Filter result 只能包含 selected_packet_ids"
-  },
-  "Filter 回复必须且只能包含一个 <filter-result>{...}</filter-result>": {
-    "en": "Filter reply must contain exactly one <filter-result>{...}</filter-result>",
-    "zh-CN": "Filter 回复必须且只能包含一个 <filter-result>{...}</filter-result>"
-  },
-  "Filter 选择了不存在的 Packet ID": {
-    "en": "Filter selected a non-existent Packet ID",
-    "zh-CN": "Filter 选择了不存在的 Packet ID"
   },
   "Finding": {
     "en": "Finding",
@@ -9347,10 +9319,6 @@
     "en": "Packet",
     "zh-CN": "Packet"
   },
-  "Packet Event identity does not match operator barrier": {
-    "en": "Packet Event identity does not match operator barrier",
-    "zh-CN": "提案事件身份与操作员屏障不匹配"
-  },
   "Packet Invoke 的下游已不存在": {
     "en": "The downstream of Packet Invoke no longer exists",
     "zh-CN": "Packet Invoke 的下游已不存在"
@@ -9362,54 +9330,6 @@
   "Packet Invoke 缺少 Prompt": {
     "en": "Packet Invoke is missing Prompt",
     "zh-CN": "Packet Invoke 缺少 Prompt"
-  },
-  "Packet Operator Event barrier was explicitly cancelled": {
-    "en": "Packet Operator Event barrier was explicitly cancelled",
-    "zh-CN": "提案操作员事件屏障已被明确取消"
-  },
-  "Packet Operator Resident 执行器创建失败": {
-    "en": "Failed to create Packet Operator Resident executor",
-    "zh-CN": "Packet Operator Resident 执行器创建失败"
-  },
-  "Packet Operator Resident 执行器已不存在": {
-    "en": "Packet Operator Resident executor no longer exists",
-    "zh-CN": "Packet Operator Resident 执行器已不存在"
-  },
-  "Packet Operator Resident 执行器绑定无效": {
-    "en": "Packet Operator Resident executor binding is invalid",
-    "zh-CN": "Packet Operator Resident 执行器绑定无效"
-  },
-  "Packet Operator component 已不存在": {
-    "en": "Packet Operator component no longer exists",
-    "zh-CN": "Packet Operator component 已不存在"
-  },
-  "Packet Operator implementation 必须是 rules 或 resident": {
-    "en": "Packet Operator implementation must be rules or resident",
-    "zh-CN": "Packet Operator implementation 必须是 rules 或 resident"
-  },
-  "Packet Operator kind 无效": {
-    "en": "Packet Operator kind is invalid",
-    "zh-CN": "Packet Operator kind 无效"
-  },
-  "Packet Operator 不能改绑到其他 Resident": {
-    "en": "Packet Operator cannot be rebound to another Resident",
-    "zh-CN": "Packet Operator 不能改绑到其他 Resident"
-  },
-  "Packet Operator 消息已发送，但无法确认对应的 Resident job": {
-    "en": "Packet Operator message was sent, but the corresponding Resident job could not be confirmed",
-    "zh-CN": "Packet Operator 消息已发送，但无法确认对应的 Resident job"
-  },
-  "Packet Operator 的 Packet 路由不能形成循环": {
-    "en": "Packet Operator's Packet routing cannot form a cycle",
-    "zh-CN": "Packet Operator 的 Packet 路由不能形成循环"
-  },
-  "Packet Operator 的 Packet 路由不能形成循环。": {
-    "en": "Packet Operator's Packet routing cannot form a cycle.",
-    "zh-CN": "Packet Operator 的 Packet 路由不能形成循环。"
-  },
-  "Packet Operator 的 Resident 执行器不在当前 HATG": {
-    "en": "Packet Operator's Resident executor is not in the current HATG",
-    "zh-CN": "Packet Operator 的 Resident 执行器不在当前 HATG"
   },
   "Packet Resident 来源必须与 from_node_id 一致": {
     "en": "Packet Resident source must match from_node_id",
@@ -9466,10 +9386,6 @@
   "Packet filter 最多包含 {p0} 个条件": {
     "en": "Packet filter can contain at most {p0} conditions",
     "zh-CN": "Packet filter 最多包含 {p0} 个条件"
-  },
-  "Packet from_node_id 必须是 Resident 或 Packet Operator": {
-    "en": "Packet from_node_id must be Resident or Packet Operator",
-    "zh-CN": "Packet from_node_id 必须是 Resident 或 Packet Operator"
   },
   "Packet key 必须以小写字母开头，且只包含小写字母、数字、_ 或 -": {
     "en": "Packet key must start with a lowercase letter and contain only lowercase letters, digits, _ or -",
@@ -10719,38 +10635,6 @@
     "en": "Reduced",
     "zh-CN": "Reduced"
   },
-  "Reducer": {
-    "en": "Reducer",
-    "zh-CN": "Reducer"
-  },
-  "Reducer output_key 无效": {
-    "en": "Reducer output_key is invalid",
-    "zh-CN": "Reducer output_key 无效"
-  },
-  "Reducer result 不是有效 JSON": {
-    "en": "Reducer result is not valid JSON",
-    "zh-CN": "Reducer result 不是有效 JSON"
-  },
-  "Reducer rule strategy 无效": {
-    "en": "Reducer rule strategy is invalid",
-    "zh-CN": "Reducer rule strategy 无效"
-  },
-  "Reducer 回复必须且只能包含一个 <reducer-result>{...}</reducer-result>": {
-    "en": "Reducer reply must contain exactly one <reducer-result>{...}</reducer-result>",
-    "zh-CN": "Reducer 回复必须且只能包含一个 <reducer-result>{...}</reducer-result>"
-  },
-  "Reducer 至少需要一个 Packet": {
-    "en": "Reducer requires at least one Packet",
-    "zh-CN": "Reducer 至少需要一个 Packet"
-  },
-  "Reducer 规则": {
-    "en": "Reducer rules",
-    "zh-CN": "Reducer 规则"
-  },
-  "Reducer 输出 key 必须以小写字母开头，并只包含小写字母、数字、_ 或 -。": {
-    "en": "Reducer output key must start with a lowercase letter and contain only lowercase letters, digits, _ or -.",
-    "zh-CN": "Reducer 输出 key 必须以小写字母开头，并只包含小写字母、数字、_ 或 -。"
-  },
   "Reference": {
     "en": "Reference",
     "zh-CN": "引用"
@@ -11511,10 +11395,6 @@
     "en": "Resident name saved, but the interface failed to refresh: {p0}",
     "zh-CN": "Resident 名称已保存，但界面刷新失败：{p0}"
   },
-  "Resident 回复或 Packet 算子产生的候选；进入目标的 Invoke 入口。": {
-    "en": "Candidates produced by Resident replies or Packet operators; enter the target's Invoke entry point.",
-    "zh-CN": "Resident 回复或 Packet 算子产生的候选；进入目标的 Invoke 入口。"
-  },
   "Resident 在实例中的角色": {
     "en": "The Resident's role in the instance",
     "zh-CN": "Resident 在实例中的角色"
@@ -11574,14 +11454,6 @@
   "Resident 开始一轮工作": {
     "en": "Resident started a round of work",
     "zh-CN": "Resident 开始一轮工作"
-  },
-  "Resident 式 Packet Operator 必须绑定 Resident 执行器": {
-    "en": "Resident-style Packet Operator must be bound to a Resident executor",
-    "zh-CN": "Resident 式 Packet Operator 必须绑定 Resident 执行器"
-  },
-  "Resident 式 Packet Operator 的执行器已不存在": {
-    "en": "The executor of the Resident-style Packet Operator no longer exists",
-    "zh-CN": "Resident 式 Packet Operator 的执行器已不存在"
   },
   "Resident 排队消息操作": {
     "en": "Resident queued message operation",
@@ -12263,10 +12135,6 @@
     "en": "Selected Claude route does not support images",
     "zh-CN": "所选 Claude 路由不支持图片"
   },
-  "Selector": {
-    "en": "Selector",
-    "zh-CN": "选择器"
-  },
   "Selector branch id 不能重复": {
     "en": "Selector branch id cannot be duplicated",
     "zh-CN": "Selector branch id 不能重复"
@@ -12282,58 +12150,6 @@
   "Selector branches 必须是数组": {
     "en": "Selector branches must be an array",
     "zh-CN": "Selector branches 必须是数组"
-  },
-  "Selector packet wire 必须来自已声明的 branch:<id> 出口": {
-    "en": "Selector packet wire must come from a declared branch:<id> outlet",
-    "zh-CN": "Selector packet wire 必须来自已声明的 branch:<id> 出口"
-  },
-  "Selector result branches 必须是 JSON object": {
-    "en": "Selector result branches must be a JSON object",
-    "zh-CN": "Selector result branches 必须是 JSON object"
-  },
-  "Selector result 不是有效 JSON": {
-    "en": "Selector result is not valid JSON",
-    "zh-CN": "Selector result 不是有效 JSON"
-  },
-  "Selector result 只能包含 branches": {
-    "en": "Selector result may only contain branches",
-    "zh-CN": "Selector result 只能包含 branches"
-  },
-  "Selector result 必须恰好返回全部已配置分支": {
-    "en": "Selector result must return exactly all configured branches",
-    "zh-CN": "Selector result 必须恰好返回全部已配置分支"
-  },
-  "Selector 分支 {p0}：{p1}": {
-    "en": "Selector branch {p0}: {p1}",
-    "zh-CN": "Selector 分支 {p0}：{p1}"
-  },
-  "Selector 分支不能包含空 Packet ID": {
-    "en": "Selector branches cannot contain an empty Packet ID",
-    "zh-CN": "Selector 分支不能包含空 Packet ID"
-  },
-  "Selector 同一分支内的 Packet ID 不能重复": {
-    "en": "Packet IDs within the same Selector branch cannot be duplicated",
-    "zh-CN": "Selector 同一分支内的 Packet ID 不能重复"
-  },
-  "Selector 回复必须且只能包含一个 <selector-result>{...}</selector-result>": {
-    "en": "Selector reply must contain exactly one <selector-result>{...}</selector-result>",
-    "zh-CN": "Selector 回复必须且只能包含一个 <selector-result>{...}</selector-result>"
-  },
-  "Selector 必须包含 2 到 {p0} 个输出分支": {
-    "en": "Selector must contain 2 to {p0} output branches",
-    "zh-CN": "Selector 必须包含 2 到 {p0} 个输出分支"
-  },
-  "Selector 每个分支的 Packet ID 必须是数组": {
-    "en": "Each Selector branch's Packet ID must be an array",
-    "zh-CN": "Selector 每个分支的 Packet ID 必须是数组"
-  },
-  "Selector 路由了不存在的 Packet ID": {
-    "en": "Selector routed a nonexistent Packet ID",
-    "zh-CN": "Selector 路由了不存在的 Packet ID"
-  },
-  "Selector 输出分支": {
-    "en": "Selector output branch",
-    "zh-CN": "Selector 输出分支"
   },
   "Semantic": {
     "en": "Semantic",
@@ -15275,10 +15091,6 @@
     "en": "event unavailable policy is invalid",
     "zh-CN": "事件不可用策略无效"
   },
-  "event wire 的来源必须是 Event Source、循环组件或模块输出端口": {
-    "en": "The source of an event wire must be an Event Source, a loop component, or a module output port",
-    "zh-CN": "event wire 的来源必须是 Event Source、循环组件或模块输出端口"
-  },
   "event {p0} Watch contract kind 无效：{p1}": {
     "en": "event {p0} Watch contract kind is invalid: {p1}",
     "zh-CN": "event {p0} Watch contract kind 无效：{p1}"
@@ -16619,10 +16431,6 @@
     "en": "invalid_workbench_bindings",
     "zh-CN": "invalid_workbench_bindings"
   },
-  "invoke 入口每收到一次输入进行一轮：未到最大轮数时从 continue 输出，达到最大轮数或 done 入口收到完成信号时从 stop 输出。": {
-    "en": "The invoke entry runs one round for each input received: when the maximum number of rounds has not been reached, output from continue; when the maximum number of rounds is reached or the done entry receives a completion signal, output from stop.",
-    "zh-CN": "invoke 入口每收到一次输入进行一轮：未到最大轮数时从 continue 输出，达到最大轮数或 done 入口收到完成信号时从 stop 输出。"
-  },
   "is-active": {
     "en": "is-active",
     "zh-CN": "is-active"
@@ -17407,10 +17215,6 @@
     "en": "packet wire must come from a Packet outlet",
     "zh-CN": "packet wire 必须来自 Packet 出口"
   },
-  "packet wire 的来源必须是 Resident、Packet 算子或模块输出端口": {
-    "en": "packet wire must originate from a Resident, a Packet operator, or a module output port",
-    "zh-CN": "packet wire 的来源必须是 Resident、Packet 算子或模块输出端口"
-  },
   "pageIndicator": {
     "en": "pageIndicator",
     "zh-CN": "pageIndicator"
@@ -17722,10 +17526,6 @@
   "principalLineageCard": {
     "en": "principalLineageCard",
     "zh-CN": "principalLineageCard"
-  },
-  "priority 从高到低": {
-    "en": "priority from high to low",
-    "zh-CN": "priority 从高到低"
   },
   "program Event Source not found": {
     "en": "program Event Source not found",
@@ -18991,10 +18791,6 @@
     "en": "source and destination are identical",
     "zh-CN": "源和目标相同"
   },
-  "source wire is outside the operator barrier": {
-    "en": "source wire is outside the operator barrier",
-    "zh-CN": "源 wire 位于操作员屏障之外"
-  },
   "source_session_id, absolute cwd, and absolute config_dir are required": {
     "en": "source_session_id, absolute cwd, and absolute config_dir are required",
     "zh-CN": "需要 source_session_id、绝对 cwd 和绝对 config_dir"
@@ -20099,10 +19895,6 @@
     "en": "{p0} must be a Program Operator or Resident id",
     "zh-CN": "{p0} 必须是 Program Operator 或 Resident id"
   },
-  "{p0} must be a Resident or Packet Operator id": {
-    "en": "{p0} must be a Resident or Packet Operator id",
-    "zh-CN": "{p0} 必须是 Resident 或 Packet Operator id"
-  },
   "{p0} must be a canonical {p1}_* ID": {
     "en": "{p0} must be a canonical {p1}_* ID",
     "zh-CN": "{p0} 必须是规范的 {p1}_* ID"
@@ -20842,10 +20634,6 @@
   "{p0} 状态": {
     "en": "{p0} status",
     "zh-CN": "{p0} 状态"
-  },
-  "{p0} 的 Graph Draft 只能创建规则式 Packet Operator；插入后可切换为 Resident 语义执行": {
-    "en": "{p0}'s Graph Draft can only create rule-based Packet Operators; after insertion, it can be switched to Resident semantic execution",
-    "zh-CN": "{p0} 的 Graph Draft 只能创建规则式 Packet Operator；插入后可切换为 Resident 语义执行"
   },
   "{p0} 的 component kind 无效": {
     "en": "{p0}'s component kind is invalid",
@@ -21587,10 +21375,6 @@
     "en": "\"{p0}\" lets the forked Resident write out candidates; it can only run once per Resident and cannot be placed in a persistent instance",
     "zh-CN": "「{p0}」让 Fork 出的 Resident 写出候选，只能对 Resident 运行一次，不能放入持续存在的实例"
   },
-  "一个 Invoke → 多个具名输出端口": {
-    "en": "One Invoke → multiple named output ports",
-    "zh-CN": "一个 Invoke → 多个具名输出端口"
-  },
   "一个 Seed 只有一个候选 Fork。改换来源：把另一个 Resident 的“+”拖到这个 Seed 上，或在 Seed 设置中选择。": {
     "en": "A Seed has only one candidate Fork. To change the source: drag another Resident's \"+\" onto this Seed, or select in Seed settings.",
     "zh-CN": "一个 Seed 只有一个候选 Fork。改换来源：把另一个 Resident 的“+”拖到这个 Seed 上，或在 Seed 设置中选择。"
@@ -21751,10 +21535,6 @@
     "en": "Next {p4}",
     "zh-CN": "下次 {p4}"
   },
-  "下次外部触发时重新计数": {
-    "en": "Recount on next external trigger",
-    "zh-CN": "下次外部触发时重新计数"
-  },
   "下次触发": {
     "en": "Next trigger",
     "zh-CN": "下次触发"
@@ -21910,10 +21690,6 @@
   "两次验证": {
     "en": "Two verifications",
     "zh-CN": "两次验证"
-  },
-  "两种方式共享同一个 wait-all、输入与输出协议。": {
-    "en": "Both methods share the same wait-all, input, and output protocol.",
-    "zh-CN": "两种方式共享同一个 wait-all、输入与输出协议。"
   },
   "严重": {
     "en": "Critical",
@@ -22419,10 +22195,6 @@
     "en": "Fork with the most recent 5 conversation turns as context",
     "zh-CN": "以最近 5 轮对话为上下文执行 Fork"
   },
-  "任一条件满足（any）": {
-    "en": "Any condition met (any)",
-    "zh-CN": "任一条件满足（any）"
-  },
   "任一选中 Effect 的脚本结束时触发。": {
     "en": "Triggered when the script of any selected Effect ends.",
     "zh-CN": "任一选中 Effect 的脚本结束时触发。"
@@ -22454,10 +22226,6 @@
   "任意事件类型": {
     "en": "Any event type",
     "zh-CN": "任意事件类型"
-  },
-  "会从对应的": {
-    "en": "will from the corresponding",
-    "zh-CN": "会从对应的"
   },
   "这个 Stop 会一次停止这里正在执行的全部 {p0} 条请求：成员正在处理的停止本轮，正在选择成员的撤回。": {
     "en": "This Stop stops all {p0} requests executing here at once: members currently processing will stop this round, and member selection in progress will be withdrawn.",
@@ -22586,10 +22354,6 @@
   "使用服务端默认预算": {
     "en": "Use the server default budget",
     "zh-CN": "使用服务端默认预算"
-  },
-  "使用高级匹配规则": {
-    "en": "Use advanced matching rules",
-    "zh-CN": "使用高级匹配规则"
   },
   "例如 Project、Device、Resident": {
     "en": "e.g. Project, Device, Resident",
@@ -22723,10 +22487,6 @@
     "en": "Saving turns off failure notifications for these {p0} Effects.",
     "zh-CN": "保存后关闭这 {p0} 个 Effect 的失败通知。"
   },
-  "保存后创建 Resident 执行器": {
-    "en": "Create Resident executor after saving",
-    "zh-CN": "保存后创建 Resident 执行器"
-  },
   "保存后各 Effect 的收件人：": {
     "en": "Recipients of each Effect after saving:",
     "zh-CN": "保存后各 Effect 的收件人："
@@ -22819,10 +22579,6 @@
     "en": "Failed to save todo",
     "zh-CN": "保存待办失败"
   },
-  "保存循环": {
-    "en": "Save loop",
-    "zh-CN": "保存循环"
-  },
   "保存本次 Prompt": {
     "en": "Save this Prompt",
     "zh-CN": "保存本次 Prompt"
@@ -22883,14 +22639,6 @@
     "en": "Saving requires the current version and resource ownership table",
     "zh-CN": "保存需要当前版本与资源归属表"
   },
-  "保持停止": {
-    "en": "Keep stopped",
-    "zh-CN": "保持停止"
-  },
-  "保持输入顺序": {
-    "en": "Keep input order",
-    "zh-CN": "保持输入顺序"
-  },
   "保留": {
     "en": "Keep",
     "zh-CN": "保留"
@@ -22918,10 +22666,6 @@
   "保留天数已保存。": {
     "en": "Retention saved.",
     "zh-CN": "保留天数已保存。"
-  },
-  "保留子集": {
-    "en": "Keep subset",
-    "zh-CN": "保留子集"
   },
   "保留完整历史轨迹，新 Session 先压缩继承上下文再开始工作。": {
     "en": "Keep the full history trajectory; new Sessions compress inherited context before starting work.",
@@ -23127,10 +22871,6 @@
     "en": "Stopping",
     "zh-CN": "停止中"
   },
-  "停止之后": {
-    "en": "After stopping",
-    "zh-CN": "停止之后"
-  },
   "停止并删除门面及内部所有成员、子 Family 和工作流，移除 Session；所属目录及其嵌套对象按资源归属永久删除，共享目录中的其他文件保留；绑定同步解除。对话和运行轨迹保留。": {
     "en": "Stop and delete the facade, all internal members, child Families, and workflows, and remove their Sessions. Owned directories and their nested objects are permanently deleted according to resource ownership; unrelated files in shared directories are preserved. Bindings are removed. Conversations and execution traces are retained.",
     "zh-CN": "停止并删除门面及内部所有成员、子 Family 和工作流，移除 Session；所属目录及其嵌套对象按资源归属永久删除，共享目录中的其他文件保留；绑定同步解除。对话和运行轨迹保留。"
@@ -23323,10 +23063,6 @@
     "en": "Collapse all",
     "zh-CN": "全部折叠"
   },
-  "全部条件都满足（all）": {
-    "en": "All conditions are met (all)",
-    "zh-CN": "全部条件都满足（all）"
-  },
   "全部模块": {
     "en": "All modules",
     "zh-CN": "全部模块"
@@ -23459,10 +23195,6 @@
     "en": "Closing Menu will lose unsaved changes.",
     "zh-CN": "关闭 Menu 将丢失尚未保存的修改。"
   },
-  "关闭 Packet Operator 设置": {
-    "en": "Close Packet Operator settings",
-    "zh-CN": "关闭 Packet Operator 设置"
-  },
   "关闭 Resident 编辑窗口": {
     "en": "Close Resident edit window",
     "zh-CN": "关闭 Resident 编辑窗口"
@@ -23554,10 +23286,6 @@
   "关闭当前面板": {
     "en": "Close current panel",
     "zh-CN": "关闭当前面板"
-  },
-  "关闭循环设置": {
-    "en": "Close loop settings",
-    "zh-CN": "关闭循环设置"
   },
   "关闭接单只暂停后续任务，当前工作继续": {
     "en": "Closing task acceptance only pauses subsequent tasks; current work continues",
@@ -23771,10 +23499,6 @@
     "en": "Conflict",
     "zh-CN": "冲突"
   },
-  "决定稳定输出端口": {
-    "en": "Determine stable output port",
-    "zh-CN": "决定稳定输出端口"
-  },
   "冻结并合并一组候选。": {
     "en": "Freeze and merge a set of candidates.",
     "zh-CN": "冻结并合并一组候选。"
@@ -23830,14 +23554,6 @@
   "分支操作会创建继承当前对话的普通 Resident，并挂到所选 Resident 节点下。": {
     "en": "Branching creates a regular Resident that inherits the current conversation and attaches it under the selected Resident node.",
     "zh-CN": "分支操作会创建继承当前对话的普通 Resident，并挂到所选 Resident 节点下。"
-  },
-  "分支说明": {
-    "en": "Branch description",
-    "zh-CN": "分支说明"
-  },
-  "分支路由": {
-    "en": "Branch routing",
-    "zh-CN": "分支路由"
   },
   "分析": {
     "en": "Analysis",
@@ -24018,10 +23734,6 @@
   "创建 Lineage 分支": {
     "en": "Create Lineage branch",
     "zh-CN": "创建 Lineage 分支"
-  },
-  "创建 Packet Operator 时不能复用其他 Resident 执行器": {
-    "en": "Cannot reuse another Resident executor when creating a Packet Operator",
-    "zh-CN": "创建 Packet Operator 时不能复用其他 Resident 执行器"
   },
   "创建 Project": {
     "en": "Create Project",
@@ -24719,33 +24431,13 @@
     "en": "Match",
     "zh-CN": "匹配"
   },
-  "匹配到此分支的 Packet 从这里输出。": {
-    "en": "Packets matching this branch are output from here.",
-    "zh-CN": "匹配到此分支的 Packet 从这里输出。"
-  },
   "匹配条件 JSON": {
     "en": "Match conditions JSON",
     "zh-CN": "匹配条件 JSON"
   },
-  "匹配条件（JSON array）": {
-    "en": "Match Conditions (JSON array)",
-    "zh-CN": "匹配条件（JSON array）"
-  },
-  "协议：同一 Event 的本轮输入集合在开始时冻结。Filter 单出并只保留候选；Selector 从一个 Invoke 入口路由到多个具名输出；Reducer 把输入归约为一个 Packet。": {
-    "en": "Protocol: The input set for the current round of the same Event is frozen at the start. Filter outputs singly and keeps only candidates; Selector routes from one Invoke entry to multiple named outputs; Reducer reduces inputs to one Packet.",
-    "zh-CN": "协议：同一 Event 的本轮输入集合在开始时冻结。Filter 单出并只保留候选；Selector 从一个 Invoke 入口路由到多个具名输出；Reducer 把输入归约为一个 Packet。"
-  },
   "单个 Graph State value 不能超过 64 KiB": {
     "en": "A single Graph State value cannot exceed 64 KiB",
     "zh-CN": "单个 Graph State value 不能超过 64 KiB"
-  },
-  "单入单出的 Packet 汇合原语；可使用规则或 Resident 语义执行器。": {
-    "en": "Single-input single-output Packet merge primitive; can use rules or a Resident semantic executor.",
-    "zh-CN": "单入单出的 Packet 汇合原语；可使用规则或 Resident 语义执行器。"
-  },
-  "单入单出的 Packet 过滤原语；规则式不创建 Resident。": {
-    "en": "Single-input single-output Packet filter primitive; rule-based does not create a Resident.",
-    "zh-CN": "单入单出的 Packet 过滤原语；规则式不创建 Resident。"
   },
   "单条超过 {p0} KiB 时，仅保留预览与可召回的精确原文": {
     "en": "When a single item exceeds {p0} KiB, only the preview and recallable exact original text are retained",
@@ -25131,10 +24823,6 @@
     "en": "Replace",
     "zh-CN": "取代"
   },
-  "取最高 priority": {
-    "en": "Take highest priority",
-    "zh-CN": "取最高 priority"
-  },
   "取消": {
     "en": "Cancel",
     "zh-CN": "取消"
@@ -25222,10 +24910,6 @@
   "取消连线（Esc）": {
     "en": "Cancel connection (Esc)",
     "zh-CN": "取消连线（Esc）"
-  },
-  "取第一条": {
-    "en": "Take first",
-    "zh-CN": "取第一条"
   },
   "受保护": {
     "en": "Protected",
@@ -25471,10 +25155,6 @@
     "en": "Send only the event body of this one input",
     "zh-CN": "只送出这一条输入的事件正文"
   },
-  "只选择，不改写 Packet": {
-    "en": "Select only, do not modify Packet",
-    "zh-CN": "只选择，不改写 Packet"
-  },
   "只通知我": {
     "en": "Only me",
     "zh-CN": "只通知我"
@@ -25499,17 +25179,9 @@
     "en": "You can enter the SSH Host during device registration, or the parent device can provide the connection.",
     "zh-CN": "可在设备注册时填写 SSH Host，或由父设备提供连接。"
   },
-  "可对话 AI Resident": {
-    "en": "Conversational AI Resident",
-    "zh-CN": "可对话 AI Resident"
-  },
   "可拖动原语": {
     "en": "Draggable primitives",
     "zh-CN": "可拖动原语"
-  },
-  "可按 key、priority、payload.* 等组合条件；高级模式下以这里的规则为准。": {
-    "en": "Can combine conditions such as key, priority, payload.*, etc.; in advanced mode, the rules here take precedence.",
-    "zh-CN": "可按 key、priority、payload.* 等组合条件；高级模式下以这里的规则为准。"
   },
   "可暂不提供": {
     "en": "Can leave blank for now",
@@ -25979,10 +25651,6 @@
     "en": "Graph canvas controls",
     "zh-CN": "图谱画布控制"
   },
-  "图身份": {
-    "en": "Graph identity",
-    "zh-CN": "图身份"
-  },
   "在 HATG 中打开 Lineage": {
     "en": "Open Lineage in HATG",
     "zh-CN": "在 HATG 中打开 Lineage"
@@ -26370,14 +26038,6 @@
   "子图已迁移，自动断开 {p0} 条跨边界关系。": {
     "en": "Subgraph migrated; automatically disconnected {p0} cross-boundary relationships.",
     "zh-CN": "子图已迁移，自动断开 {p0} 条跨边界关系。"
-  },
-  "字段路径以 packet. 开头，例如 packet.key、packet.message.text、packet.message.data.*、packet.events.0.type。操作符支持 equals、contains、数值比较、exists 等。": {
-    "en": "Field paths start with packet., such as packet.key, packet.message.text, packet.message.data.*, and packet.events.0.type. Operators include equals, contains, numeric comparisons, and exists.",
-    "zh-CN": "字段路径以 packet. 开头，例如 packet.key、packet.message.text、packet.message.data.*、packet.events.0.type。操作符支持 equals、contains、数值比较、exists 等。"
-  },
-  "字段路径必须以 packet. 开头，例如 packet.events.0.type。": {
-    "en": "Field paths must start with packet., for example packet.events.0.type.",
-    "zh-CN": "字段路径必须以 packet. 开头，例如 packet.events.0.type。"
   },
   "存为模板": {
     "en": "Save as template",
@@ -27927,14 +27587,6 @@
     "en": "Archive policy",
     "zh-CN": "归档策略"
   },
-  "归约策略": {
-    "en": "Reduction policy",
-    "zh-CN": "归约策略"
-  },
-  "当 Packet": {
-    "en": "When Packet",
-    "zh-CN": "当 Packet"
-  },
   "当内联图片合计超过 {p0} KiB 时，只让模型继续看到最近 {p1} 张。“发送前”治理已有历史；“工具返回后”在下一次模型调用前治理可拦截的 Portal 动态工具图片。旧图片仍留在 Portal 对话里，只退出模型的活跃上下文；通常能显著降低长图片会话的输入量和等待时间，但重新分析旧图时需要再次把它带回上下文。": {
     "en": "When inline images total more than {p0} KiB, only let the model continue to see the most recent {p1}. \"Before send\" governance applies to existing history; \"after tool return\" governs interceptable Portal dynamic tool images before the next model call. Old images remain in the Portal conversation and only leave the model's active context; this usually significantly reduces input volume and wait time for long image sessions, but re-analyzing old images requires bringing them back into context.",
     "zh-CN": "当内联图片合计超过 {p0} KiB 时，只让模型继续看到最近 {p1} 张。“发送前”治理已有历史；“工具返回后”在下一次模型调用前治理可拦截的 Portal 动态工具图片。旧图片仍留在 Portal 对话里，只退出模型的活跃上下文；通常能显著降低长图片会话的输入量和等待时间，但重新分析旧图时需要再次把它带回上下文。"
@@ -28378,18 +28030,6 @@
   "循环": {
     "en": "Loop",
     "zh-CN": "循环"
-  },
-  "循环组件已不存在": {
-    "en": "The loop component no longer exists",
-    "zh-CN": "循环组件已不存在"
-  },
-  "循环组件的 completion 只能是 complete 或 rearm": {
-    "en": "The completion of a loop component can only be complete or rearm",
-    "zh-CN": "循环组件的 completion 只能是 complete 或 rearm"
-  },
-  "循环组件的出口只能是 continue 或 stop": {
-    "en": "The exit of a loop component can only be continue or stop",
-    "zh-CN": "循环组件的出口只能是 continue 或 stop"
   },
   "必填": {
     "en": "Required",
@@ -29523,10 +29163,6 @@
     "en": "Drag tabs to dock or group",
     "zh-CN": "拖动标签可停靠或分组"
   },
-  "拖动汇总者到 HATG 画布": {
-    "en": "Drag an aggregator onto the HATG canvas",
-    "zh-CN": "拖动汇总者到 HATG 画布"
-  },
   "拖动画布 · 滚轮缩放": {
     "en": "Drag canvas · scroll wheel to zoom",
     "zh-CN": "拖动画布 · 滚轮缩放"
@@ -29559,14 +29195,6 @@
     "en": "Drag to adjust workspace file tree and Preview height",
     "zh-CN": "拖动调整工作区文件树与 Preview 高度"
   },
-  "拖动过滤器到 HATG 画布": {
-    "en": "Drag a filter onto the HATG canvas",
-    "zh-CN": "拖动过滤器到 HATG 画布"
-  },
-  "拖动选择器到 HATG 画布": {
-    "en": "Drag a selector onto the HATG canvas",
-    "zh-CN": "拖动选择器到 HATG 画布"
-  },
   "拖动项目排序": {
     "en": "Drag projects to reorder",
     "zh-CN": "拖动项目排序"
@@ -29574,10 +29202,6 @@
   "拖拽排序；Alt+↑/↓ 调序": {
     "en": "Drag to reorder; Alt+↑/↓ to move",
     "zh-CN": "拖拽排序；Alt+↑/↓ 调序"
-  },
-  "拼接分隔符": {
-    "en": "Join delimiter",
-    "zh-CN": "拼接分隔符"
   },
   "拼接多个片段": {
     "en": "Join multiple fragments",
@@ -29706,10 +29330,6 @@
   "按账号状态过滤": {
     "en": "Filter by account status",
     "zh-CN": "按账号状态过滤"
-  },
-  "按输入顺序拼接": {
-    "en": "Join in input order",
-    "zh-CN": "按输入顺序拼接"
   },
   "按钮 SVG 默认保持轮廓；显式声明的状态图标保留填充。": {
     "en": "Button SVG keeps outline by default; explicitly declared state icons retain fill.",
@@ -31351,18 +30971,6 @@
     "en": "Last field",
     "zh-CN": "最后一个字段"
   },
-  "最多 {p0} 轮": {
-    "en": "Up to {p0} rounds",
-    "zh-CN": "最多 {p0} 轮"
-  },
-  "最多保留": {
-    "en": "Max retained",
-    "zh-CN": "最多保留"
-  },
-  "最多推进 {p0} 轮。": {
-    "en": "Run up to {p0} rounds.",
-    "zh-CN": "最多推进 {p0} 轮。"
-  },
   "最多积压数量": {
     "en": "Max backlog count",
     "zh-CN": "最多积压数量"
@@ -31375,17 +30983,9 @@
     "en": "Max results",
     "zh-CN": "最多结果数"
   },
-  "最大轮数": {
-    "en": "Max rounds",
-    "zh-CN": "最大轮数"
-  },
   "最大随机延迟（秒）": {
     "en": "Max random delay (seconds)",
     "zh-CN": "最大随机延迟（秒）"
-  },
-  "最常用的配置是“Packet 路由标签 → 分支”。例如标签": {
-    "en": "The most common configuration is \"Packet routing label → branch\". For example, label",
-    "zh-CN": "最常用的配置是“Packet 路由标签 → 分支”。例如标签"
   },
   "最早一条待处理消息的等待秒数大于该值时产生；队列清空后重新武装。": {
     "en": "Produced when the wait in seconds of the earliest pending message exceeds this value; re-armed after the queue is emptied.",
@@ -31950,10 +31550,6 @@
   "条件是否成立": {
     "en": "Whether the condition is true",
     "zh-CN": "条件是否成立"
-  },
-  "条件组合": {
-    "en": "Condition combination",
-    "zh-CN": "条件组合"
   },
   "条目状态": {
     "en": "Entry status",
@@ -33207,14 +32803,6 @@
     "zh-CN": "气泡不透明度",
     "en": "Bubble opacity"
   },
-  "汇总者": {
-    "en": "Aggregators",
-    "zh-CN": "汇总者"
-  },
-  "汇总者（Reducer）：等待多条角色建议并合并，或直接处理事件": {
-    "en": "Reducer: waits for multiple role suggestions and merges them, or handles events directly",
-    "zh-CN": "汇总者（Reducer）：等待多条角色建议并合并，或直接处理事件"
-  },
   "没有 Resident 能访问本资源。": {
     "en": "No Resident can access this resource.",
     "zh-CN": "没有 Resident 能访问本资源。"
@@ -33534,10 +33122,6 @@
   "添加 Lineage": {
     "en": "Add Lineage",
     "zh-CN": "添加 Lineage"
-  },
-  "添加分支": {
-    "en": "Add branch",
-    "zh-CN": "添加分支"
   },
   "添加到上下文": {
     "en": "Add to context",
@@ -34119,10 +33703,6 @@
     "en": "Leave blank to not set",
     "zh-CN": "留空表示不设置"
   },
-  "留空表示不限": {
-    "en": "Leave blank for unlimited",
-    "zh-CN": "留空表示不限"
-  },
   "登录": {
     "en": "Sign in",
     "zh-CN": "登录"
@@ -34331,10 +33911,6 @@
     "en": "Reasoning effort supported by the target model",
     "zh-CN": "目标模型支持的推理强度"
   },
-  "目标每完成一轮就发送同一条提示词，由循环组件限制次数。": {
-    "en": "Send the same prompt after each completed turn, up to the loop's round limit.",
-    "zh-CN": "目标每完成一轮就发送同一条提示词，由循环组件限制次数。"
-  },
   "目标消息：{p0}": {
     "en": "Target message: {p0}",
     "zh-CN": "目标消息：{p0}"
@@ -34443,10 +34019,6 @@
     "en": "When omitted, reads all",
     "zh-CN": "省略时读取全部"
   },
-  "省略时读取全部事件源与循环组件": {
-    "en": "When omitted, reads all event sources and loop components",
-    "zh-CN": "省略时读取全部事件源与循环组件"
-  },
   "省略时迁入一个新 Lineage": {
     "en": "When omitted, migrates in a new Lineage",
     "zh-CN": "省略时迁入一个新 Lineage"
@@ -34534,10 +34106,6 @@
   "确定删除「{p0}」吗？": {
     "en": "Are you sure you want to delete \"{p0}\"?",
     "zh-CN": "确定删除「{p0}」吗？"
-  },
-  "确定性规则（无 Chat）": {
-    "en": "Deterministic rules (no Chat)",
-    "zh-CN": "确定性规则（无 Chat）"
   },
   "确定要{p0}{p1}吗？": {
     "en": "Are you sure you want to {p0}{p1}?",
@@ -34863,10 +34431,6 @@
     "en": "The port types do not match",
     "zh-CN": "端口类型不匹配"
   },
-  "端口输出。": {
-    "en": "Port output.",
-    "zh-CN": "端口输出。"
-  },
   "端点：{p0}": {
     "en": "Endpoints: {p0}",
     "zh-CN": "端点：{p0}"
@@ -34978,10 +34542,6 @@
   "等待完成": {
     "en": "Waiting to complete",
     "zh-CN": "等待完成"
-  },
-  "等待并合并": {
-    "en": "Wait and merge",
-    "zh-CN": "等待并合并"
   },
   "等待执行": {
     "en": "Waiting to execute",
@@ -35223,17 +34783,9 @@
     "en": "Component {p0} is missing title",
     "zh-CN": "组件 {p0} 缺少 title"
   },
-  "组件不存在，或不是事件源或循环组件：{p0}": {
-    "en": "Component does not exist, or is not an event source or loop component: {p0}",
-    "zh-CN": "组件不存在，或不是事件源或循环组件：{p0}"
-  },
   "组件定义必须是对象": {
     "en": "Component definition must be an object",
     "zh-CN": "组件定义必须是对象"
-  },
-  "组件身份与执行器分离：切换规则式 / Resident 式不会改变组件 ID、分支或连线。规则式没有 Chat；Resident 式使用一个真实、可对话的执行器。": {
-    "en": "Component identity is separated from executor: switching between rule-based / Resident style does not change component ID, branch, or connections. Rule-based has no Chat; Resident style uses a real, conversational executor.",
-    "zh-CN": "组件身份与执行器分离：切换规则式 / Resident 式不会改变组件 ID、分支或连线。规则式没有 Chat；Resident 式使用一个真实、可对话的执行器。"
   },
   "组合后的 prompt 超过 {p0} 字符，不投递截断的消息": {
     "en": "The combined prompt exceeds {p0} characters; the truncated message will not be delivered",
@@ -36119,10 +35671,6 @@
     "en": "Planning",
     "zh-CN": "规划"
   },
-  "规则式": {
-    "en": "Rule-based",
-    "zh-CN": "规则式"
-  },
   "角色 {p0} 未映射，使用站点默认": {
     "en": "Role {p0} is not mapped; using the site default",
     "zh-CN": "角色 {p0} 未映射，使用站点默认"
@@ -36298,10 +35846,6 @@
   "记录一段往复交互进行了几轮；达到 max_rounds 或收到完成信号时从 stop 输出。completion 为 complete 时停止后保持停止，为 rearm 时下次外部触发重新计数。": {
     "en": "Records how many rounds a back-and-forth interaction has performed; outputs from stop when max_rounds is reached or a completion signal is received. When completion is complete, it stays stopped after stopping; when rearm, the next external trigger restarts counting.",
     "zh-CN": "记录一段往复交互进行了几轮；达到 max_rounds 或收到完成信号时从 stop 输出。completion 为 complete 时停止后保持停止，为 rearm 时下次外部触发重新计数。"
-  },
-  "记录往复交互进行了几轮；达到最大轮数或收到完成信号时从 stop 输出。": {
-    "en": "Records how many rounds of back-and-forth interaction occurred; outputs from stop when the maximum number of rounds is reached or a completion signal is received.",
-    "zh-CN": "记录往复交互进行了几轮；达到最大轮数或收到完成信号时从 stop 输出。"
   },
   "记录来源的派生关系 ID": {
     "en": "Derivation relationship ID of the record source",
@@ -36591,17 +36135,9 @@
     "en": "Details workbench",
     "zh-CN": "详情工作台"
   },
-  "语义分流 Prompt": {
-    "en": "Semantic routing Prompt",
-    "zh-CN": "语义分流 Prompt"
-  },
   "语义匹配": {
     "en": "Semantic match",
     "zh-CN": "语义匹配"
-  },
-  "语义归约 Prompt": {
-    "en": "Semantic reduction Prompt",
-    "zh-CN": "语义归约 Prompt"
   },
   "语义搜索": {
     "en": "Semantic search",
@@ -36626,10 +36162,6 @@
   "语义缩放层级": {
     "en": "Semantic zoom level",
     "zh-CN": "语义缩放层级"
-  },
-  "语义过滤 Prompt": {
-    "en": "Semantic filtering Prompt",
-    "zh-CN": "语义过滤 Prompt"
   },
   "说": {
     "en": "Say",
@@ -37287,10 +36819,6 @@
     "zh-CN": "路由包",
     "en": "Packet"
   },
-  "路由标签": {
-    "en": "Route label",
-    "zh-CN": "路由标签"
-  },
   "跳到被引用的消息": {
     "en": "Jump to referenced message",
     "zh-CN": "跳到被引用的消息"
@@ -37455,10 +36983,6 @@
     "en": "Enter the email registered by the administrator for your Portal account.",
     "zh-CN": "输入管理员为你的 Portal 账户登记的邮箱。"
   },
-  "输入集合 → 一个 Packet": {
-    "en": "Input set → one Packet",
-    "zh-CN": "输入集合 → 一个 Packet"
-  },
   "输入验证器中的 6 位动态码，或使用一枚恢复码。": {
     "en": "Enter the 6-digit code from your authenticator, or use a recovery code.",
     "zh-CN": "输入验证器中的 6 位动态码，或使用一枚恢复码。"
@@ -37466,10 +36990,6 @@
   "输出": {
     "zh-CN": "输出",
     "en": "Output"
-  },
-  "输出 Packet key": {
-    "en": "Output Packet key",
-    "zh-CN": "输出 Packet key"
   },
   "输出{p0}": {
     "en": "Output{p0}",
@@ -37486,10 +37006,6 @@
   "输出必须是 JSON 对象": {
     "en": "Output must be a JSON object",
     "zh-CN": "输出必须是 JSON 对象"
-  },
-  "输出顺序": {
-    "en": "Output order",
-    "zh-CN": "输出顺序"
   },
   "本连线仅保留最新一份待投递内容；新内容替换旧内容，待接收方可接收时投递。": {
     "en": "Keep only the latest pending content on this wire. New content replaces the previous content and is delivered when the receiver can accept it.",
@@ -37582,14 +37098,6 @@
   "过期身份资料": {
     "en": "Expired identity profile",
     "zh-CN": "过期身份资料"
-  },
-  "过滤器": {
-    "en": "Filters",
-    "zh-CN": "过滤器"
-  },
-  "过滤器（Filter）：按规则或语义保留一部分 Packet，内容与身份保持不变": {
-    "en": "Filter: retain a subset of Packets by rule or semantics, keeping content and identity unchanged",
-    "zh-CN": "过滤器（Filter）：按规则或语义保留一部分 Packet，内容与身份保持不变"
   },
   "运行": {
     "en": "Run",
@@ -37843,10 +37351,6 @@
     "en": "This Provider did not give the full task",
     "zh-CN": "这个 Provider 没有给出任务全文"
   },
-  "这个 Resident 是另一个 Packet Operator 的专用执行器": {
-    "en": "This Resident is a dedicated executor for another Packet Operator",
-    "zh-CN": "这个 Resident 是另一个 Packet Operator 的专用执行器"
-  },
   "这个 Seed 已经被采纳或抛弃": {
     "en": "This Seed has already been adopted or discarded",
     "zh-CN": "这个 Seed 已经被采纳或抛弃"
@@ -38042,10 +37546,6 @@
   "这里只验证确认 Surface，不会执行删除。": {
     "en": "This only verifies the confirmation Surface and will not perform deletion.",
     "zh-CN": "这里只验证确认 Surface，不会执行删除。"
-  },
-  "这里是上方结构化配置的只读投影，不是第二份配置来源。": {
-    "en": "This is a read-only projection of the structured configuration above, not a second source of configuration.",
-    "zh-CN": "这里是上方结构化配置的只读投影，不是第二份配置来源。"
   },
   "这里显示最近一次执行；每次执行都记在 Trigger Path 中。": {
     "en": "This shows the latest execution; each execution is recorded in its Trigger Path.",
@@ -38274,10 +37774,6 @@
   "选择器": {
     "en": "Selectors",
     "zh-CN": "选择器"
-  },
-  "选择器（Selector）：把一次输入按分支规则路由到多个具名 Packet 出口": {
-    "en": "Selector: route one input to multiple named Packet outputs by branching rules",
-    "zh-CN": "选择器（Selector）：把一次输入按分支规则路由到多个具名 Packet 出口"
   },
   "选择团队": {
     "zh-CN": "选择团队",
@@ -38591,10 +38087,6 @@
     "en": "Edit again",
     "zh-CN": "重新编辑"
   },
-  "重新计数": {
-    "en": "Recount",
-    "zh-CN": "重新计数"
-  },
   "重新读取": {
     "en": "Read again",
     "zh-CN": "重新读取"
@@ -38814,10 +38306,6 @@
   "阅读状态": {
     "en": "Read status",
     "zh-CN": "阅读状态"
-  },
-  "阈值固定为有效上下文窗口的 {p0}%。“Turn 前检查”会在发送新 Prompt 前检查并按需 compact 已有 Session；“Agent Loop 自动”会配置 Provider 原生阈值，让工具结果推高上下文后在下一次模型调用前自动 compact。它不引入 Portal 自己的摘要模型，但 compact 仍可能丢失细节，保真度取决于 Provider 原生机制。": {
-    "en": "The threshold is fixed at {p0}% of the effective context window. \"Check before Turn\" checks before sending a new Prompt and compacts the existing Session as needed; \"Agent Loop automatic\" configures the Provider's native threshold so that after tool results push up the context, it automatically compacts before the next model call. It does not introduce Portal's own summarization model, but compaction may still lose details, and fidelity depends on the Provider's native mechanism.",
-    "zh-CN": "阈值固定为有效上下文窗口的 {p0}%。“Turn 前检查”会在发送新 Prompt 前检查并按需 compact 已有 Session；“Agent Loop 自动”会配置 Provider 原生阈值，让工具结果推高上下文后在下一次模型调用前自动 compact。它不引入 Portal 自己的摘要模型，但 compact 仍可能丢失细节，保真度取决于 Provider 原生机制。"
   },
   "队列丢下了这条消息，它没有送达，已撤回": {
     "en": "The queue dropped this message; it was not delivered and has been withdrawn",
@@ -39359,17 +38847,9 @@
     "en": "Highlighted text is the original message; the rest is what Portal added.",
     "zh-CN": "高亮部分是消息原文，其余是 Portal 加上的内容。"
   },
-  "高级 · 查看规范 JSON": {
-    "en": "Advanced · View canonical JSON",
-    "zh-CN": "高级 · 查看规范 JSON"
-  },
   "高级 · 页面代码与 Lineage / Resident 绑定": {
     "en": "Advanced · Page code and Lineage / Resident binding",
     "zh-CN": "高级 · 页面代码与 Lineage / Resident 绑定"
-  },
-  "高级匹配规则": {
-    "en": "Advanced matching rules",
-    "zh-CN": "高级匹配规则"
   },
   "高级工作路径": {
     "en": "Advanced working path",
@@ -41391,10 +40871,6 @@
     "en": "Region",
     "zh-CN": "功能区"
   },
-  "单入多出的 Packet 路由原语；每个具名分支拥有自己的匹配规则。": {
-    "en": "A Packet routing primitive with one input and multiple outputs; each named branch has its own matching rules.",
-    "zh-CN": "单入多出的 Packet 路由原语；每个具名分支拥有自己的匹配规则。"
-  },
   "单轮独立": {
     "en": "Single turn",
     "zh-CN": "单轮独立"
@@ -41571,10 +41047,6 @@
     "en": "Connect a Route here; this action executes immediately when input arrives.",
     "zh-CN": "把 Route 连到这里；收到输入后，这个动作会立即执行。"
   },
-  "把 Route 连到这里；输入会由规则或绑定的 Resident 执行器处理。": {
-    "en": "Connect a Route here; input is handled by the rule or the bound Resident executor.",
-    "zh-CN": "把 Route 连到这里；输入会由规则或绑定的 Resident 执行器处理。"
-  },
   "把这段想法发给团队？": {
     "en": "Send this idea to the team?",
     "zh-CN": "把这段想法发给团队？"
@@ -41590,14 +41062,6 @@
   "按后端策略提前 compact": {
     "en": "Compact early according to Backend policy",
     "zh-CN": "按后端策略提前 compact"
-  },
-  "接收 Event 或结果，推进一轮循环。": {
-    "en": "Receives an Event or result to advance the loop by one iteration.",
-    "zh-CN": "接收 Event 或结果，推进一轮循环。"
-  },
-  "接收完成信号，结束循环。": {
-    "en": "Receives a completion signal to end the loop.",
-    "zh-CN": "接收完成信号，结束循环。"
   },
   "提醒本聊天室所有其他用户": {
     "en": "Notify all other users in this chatroom",

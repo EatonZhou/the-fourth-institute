@@ -30,7 +30,7 @@ export const LineageTemplates = (() => {
     text: '文本', time: '时间', integer: '整数', number: '数值', boolean: '开关', enum: '枚举选项', duration: '时长（秒）',
     target: '目标', lineage_leader: '当前 Lineage 的负责人', new: '新建', fork: '派生',
     full: '完整上下文', compacted: '压缩后的上下文', recent: '最近几轮',
-    event_source: '事件源', effect: '执行动作', loop: '循环', filter: '筛选', selector: '选择', reducer: '汇总', seed: '种子',
+    event_source: '事件源', effect: '执行动作', blackboard: '黑板', seed: '种子',
     route: '传递', watch: '观察', keep: '保留', delete: '删除', update: '修改', one: '恰好一个', all: '全部',
   });
   const optionsHtml = (choices, chosen) => choices.map(choice => {

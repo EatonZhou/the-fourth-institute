@@ -1,3 +1,4 @@
+import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
 import { default as PortalJSON } from "/static/portal_json.mjs";
 import { LineageTemplateGraph } from "/static/lineage_template_graph.js";
 
@@ -33,6 +34,7 @@ export const LineageTemplateWorkshopDraft = (() => {
     return (template.body.match || []).length ? ['selection'] : ['canvas'];
   }
   function payload(template) {
+    if (template.kind === "structure") PortalLineageProgram.validateComponentKinds(template.body);
     const result = Object.fromEntries(['kind', 'title', 'description', 'parameters', 'body'].map(key => [key, clone(template[key] ?? (key === 'parameters' ? [] : ''))]));
     result.category = template.kind === 'structure' ? 'structure' : template.category || 'apply';
     result.targets = targets(template);
@@ -42,6 +44,7 @@ export const LineageTemplateWorkshopDraft = (() => {
     return result;
   }
   function append(body, incoming, position) {
+    PortalLineageProgram.validateComponentKinds(incoming);
     const source = clone(incoming);
     const geometry=LineageTemplateGraph.placement(source);
     source.layout=geometry.layout;
@@ -93,6 +96,7 @@ export const LineageTemplateWorkshopDraft = (() => {
     return renamed.values().next().value;
   }
   function appendTemplate(draft, incoming, position) {
+    PortalLineageProgram.validateComponentKinds(incoming.body);
     const source = clone(incoming);
     draft.parameters ||= [];
     const names = new Map();

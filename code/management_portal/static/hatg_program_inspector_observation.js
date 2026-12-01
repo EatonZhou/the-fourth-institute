@@ -1,7 +1,7 @@
 import { default as PortalScriptRuns } from "/static/portal_script_runs.mjs";
 export const PortalHatgProgramInspectorObservation = (() => {
-  // What the open object did: the last run of an Effect, the rounds of a
-  // loop, the Trigger Path of the last run with its steps, Executions and
+  // What the open object did: the last run of an Effect,
+  // the Trigger Path of the last run with its steps, Executions and
   // unknown outcomes to resolve, and the saved Effect script's diagnostics.
 
   const DEPENDENCIES = Object.freeze([
@@ -144,15 +144,6 @@ export const PortalHatgProgramInspectorObservation = (() => {
       load();
     }
 
-    function loopRuntimeRowsHtml(runtime = {}) {
-      const rows = [
-        ["当前轮数", runtime.round ?? 0],
-        ["状态", runtime.paused ? "已暂停" : runtime.state === "stopped" ? "已停止" : "进行中"],
-        ["运行代次", runtime.generation ?? 0],
-      ];
-      return rows.map(([label, value]) => window.PortalI18n.html`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("");
-    }
-
     // The saved script's diagnostics, from the server's Lineage diagnostics (decision_4adcc1ff2f2c).
     async function renderEffectDiagnostics(panel, componentId) {
       const slot = panel?.querySelector("[data-effect-diagnostics]");
@@ -179,7 +170,7 @@ export const PortalHatgProgramInspectorObservation = (() => {
     }
 
     return {
-      bindProgramTriggerPathObservation, loopRuntimeRowsHtml, programEffectRuntimeHtml,
+      bindProgramTriggerPathObservation, programEffectRuntimeHtml,
       programTriggerPathObservationHtml, renderEffectDiagnostics,
     };
   }

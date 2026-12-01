@@ -2,7 +2,7 @@
 const { vmScript } = require("./hatg_module_vm.cjs");
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm');
 const context={window:{PortalCompatibility:{identifier:String},PortalI18n:{t:String},PortalUIPrimitives:{escapeHtml:String}}};
-for(const file of ['lineage_template_graph.js','lineage_template_workshop_draft.js','lineage_template_workshop_chat.js'])vm.runInNewContext(vmScript(file),context);
+for(const file of ['portal_json.js','lineage_program.js','lineage_template_graph.js','lineage_template_workshop_draft.js','lineage_template_workshop_chat.js'])vm.runInNewContext(vmScript(file),context);
 const data=context.window.LineageTemplateWorkshopDraft;
 test('blank drafts and local history coalesce text, branch redo and rebase saves',()=>{
   assert.equal(data.empty().roles.length,0);
@@ -44,9 +44,23 @@ test('assistant discovery follows its Function Block template identity rather th
 });
 test('copied recipes keep their parameter definitions and remap conflicting names once',()=>{
   const draft={parameters:[{name:'rounds',type:'integer',default:3}],body:{roles:[],components:[],wires:[]}};
-  const source={parameters:[{name:'rounds',type:'integer',default:5}],body:{roles:[{key:'target',from:'target'}],components:[{key:'loop',kind:'loop',config:{max_rounds:'{{param.rounds}}'}}],wires:[]}};
+  const source={parameters:[{name:'rounds',type:'integer',default:5}],body:{roles:[{key:'target',from:'target'}],components:[{key:'event',kind:'event_source',config:{max_fires:'{{param.rounds}}'}}],wires:[]}};
   data.appendTemplate(draft,source,{x:50,y:50});
   assert.equal(draft.parameters[1].name,'rounds_1');
-  assert.equal(draft.body.components[0].config.max_rounds,'{{param.rounds_1}}');
+  assert.equal(draft.body.components[0].config.max_fires,'{{param.rounds_1}}');
   assert.equal(source.parameters[0].name,'rounds');
+});
+
+test('retired component types cannot enter a composed or saved structure',()=>{
+  const program=context.window.PortalLineageProgram;
+  assert.deepEqual(plain(program.componentKinds),['event_source','effect','seed','blackboard']);
+  for (const kind of ['loop','filter','selector','reducer']) {
+    const draft={parameters:[],body:data.empty()};
+    const source={kind:'structure',parameters:[{name:'unused'}],body:{components:[{key:'old',kind}]}};
+    assert.throws(()=>data.appendTemplate(draft,source,{x:50,y:50}),/未知原语/);
+    assert.equal(draft.parameters.length,0);
+    assert.equal(draft.body.components.length,0);
+    assert.throws(()=>data.payload(source),/未知原语/);
+    assert.throws(()=>program.buildComponentCreateRequest({},kind),/Unsupported/);
+  }
 });

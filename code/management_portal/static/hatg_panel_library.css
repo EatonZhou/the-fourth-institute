@@ -225,9 +225,6 @@
 }
 
 .hatgPrimitiveCard.role { --primitive-tone: #b14670; }
-.hatgPrimitiveCard.filter { --primitive-tone: #388f78; }
-.hatgPrimitiveCard.selector { --primitive-tone: #6f69d9; }
-.hatgPrimitiveCard.reducer { --primitive-tone: var(--hatg-program-route-color); }
 .hatgPrimitiveCard.effect { --primitive-tone: var(--hatg-program-target-color); }
 
 .hatgPrimitiveCard:hover,

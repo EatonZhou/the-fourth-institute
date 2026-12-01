@@ -21,7 +21,7 @@ export default (() => {
     trigger: "触发时", turn: "每轮", session: "会话开始和压缩后", on_demand: "按需读取",
   });
   const KIND_LABELS = Object.freeze({
-    event_source: "事件", effect: "Effect", loop: "循环", filter: "过滤", selector: "选择", reducer: "汇总",
+    event_source: "事件", effect: "Effect", blackboard: "黑板",
     seed: "Seed", resident: "Resident", function_block: "Function Block", wire: "连线",
   });
 

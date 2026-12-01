@@ -10,7 +10,7 @@ export const PortalHatgCanvasSelection = (() => {
     "displayProgramComponentById", "displayProgramWireById", "displaySeedById",
     "executeHatgInstruction", "familyForFacade", "familyRoles", "foldedFamilyObjects",
     "functionBlockInstanceById", "graphSelectedId", "graphVisibleModel",
-    "isFunctionBlockInstance", "isPacketOperatorComponent", "isProgramComponent", "loadResults",
+    "isFunctionBlockInstance", "isProgramComponent", "loadResults",
     "nodeById", "nodeResidentId", "openNodeSettingsModal", "programComponentById",
     "programFeature", "publishLocation", "renderControls", "renderGraph", "renderGraphSelection",
     "renderLineageHeader", "renderLineageSurface", "renderProgramInspector",
@@ -27,7 +27,7 @@ export const PortalHatgCanvasSelection = (() => {
       displayProgramComponentById, displayProgramWireById, displaySeedById,
       executeHatgInstruction, familyForFacade, familyRoles, foldedFamilyObjects,
       functionBlockInstanceById, graphSelectedId, graphVisibleModel, isFunctionBlockInstance,
-      isPacketOperatorComponent, isProgramComponent, loadResults, nodeById, nodeResidentId,
+      isProgramComponent, loadResults, nodeById, nodeResidentId,
       openNodeSettingsModal, programComponentById, programFeature, publishLocation,
       renderControls, renderGraph, renderGraphSelection, renderLineageHeader,
       renderLineageSurface, renderProgramInspector, renderSeedInspector, revealSelectedGraphNode,
@@ -93,19 +93,6 @@ export const PortalHatgCanvasSelection = (() => {
 
     async function selectProgramComponent(component) {
       if (!component?.id) return;
-      if (isPacketOperatorComponent(component)) {
-        const config = component.config || {};
-        const executorId = String(config.resident_executor_id || "");
-        if (
-          config.operator_implementation === "resident"
-          && executorId
-          && displayNodeById(executorId)
-        ) {
-          await selectNode(executorId, { force: true });
-        } else {
-          clearNodeSelection();
-        }
-      }
       await selectProgramObject(component.id);
     }
 

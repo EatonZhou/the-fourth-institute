@@ -29,7 +29,7 @@ export const LineageTemplatesEditorInspector = (() => {
     // a wire between them can be one the template finds or one it adds.
     const existingEnd = key => (draft.body.roles || []).some(role => role.key === key && ['target', 'lineage_leader'].includes(role.from))
       || (draft.body.match || []).some(row => row.key === key && !isWire(row));
-    const FOUND_KINDS = ['resident', 'event_source', 'effect', 'loop', 'filter', 'selector', 'reducer', 'seed'];
+    const FOUND_KINDS = ['resident', ...PortalLineageProgram.componentKinds];
     const UPDATABLE_WIRES = ['route', 'target'];
 
     function bindElementSettings(host, list, row) {
@@ -60,8 +60,6 @@ export const LineageTemplatesEditorInspector = (() => {
         PortalLineagePrimitiveInspector.bindInspector(root, { onChange: apply, onTypeChange: apply });
       } else if (settingsList === 'components' && subject.kind === 'effect') {
         fields.bindEffectFields(root, { notify: message => { status.textContent = message; } });
-      } else if (settingsList === 'components' && fields.isOperatorKind(subject.kind)) {
-        fields.bindOperatorFields(root, false, { onChange: apply });
       } else if (settingsList === 'wires' && invokeWire(subject)) {
         fields.syncDeliveryFields(root);
         PortalLineageInvocationInspector.bindMappingEditor(root, { onChange: apply });
