@@ -1,5 +1,5 @@
 schema: tfi.portal-evolution.v2
-observed_at: '2026-12-01T07:35:07Z'
+observed_at: '2026-12-01T08:17:29Z'
 sources:
   design: decision_13e1a748cf04
   design_version: '9'
@@ -325,12 +325,12 @@ plans:
     cost_level: medium
     cost: 需要协调知识条目状态的保存、修改和展示，并核对已有条目的显示。
 
-  - id: plan_0392b85f7862
-    title: 代码仓库只放代码：不建额外工作树，搬迁不留残留，过程文件放进 Workspace
+  - id: plan_79ca1f85e2ca
+    title: 仓库自包含：站点专用技能名不进产品代码，外部下载写进安装文档
     status: proposed
-    source: {ref: plan_0392b85f7862, version: '4'}
-    modules: [engineering, engineering.validation]
+    source: {ref: plan_79ca1f85e2ca, version: '2'}
+    modules: [interface.content, engineering, engineering.validation]
     depends_on: []
     suggested_after: []
-    cost_level: high
-    cost: 涉及命令环境、目录搬迁工具、审计统计和存量工作树清理，需保留未提交成果。
+    cost_level: medium
+    cost: 需要区分发行物自带对象和站点配置，核对新装实例的技能、外部下载说明和审计清单。

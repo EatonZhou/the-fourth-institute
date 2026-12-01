@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-29'
 version:
-  number: 9
+  number: 10
   created_at: "2026-10-29"
   created_by:
     user: "weihao"
     agent: "resident_dbfb834a0539"
-  updated_at: "2026-12-01T03:17:25Z"
+  updated_at: "2026-12-01T08:16:15Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 ai_generated: false
 links:
@@ -21,7 +21,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/map_web_isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/map_instructions.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/projects/map_automation.py
-  - /share/Skills/write-research-map/SKILL.md
+  - core_skills/write-research-map/SKILL.md
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_map.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_map_drawer.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/project_map_layout.js
