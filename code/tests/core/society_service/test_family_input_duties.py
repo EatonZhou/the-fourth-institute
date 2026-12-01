@@ -202,6 +202,23 @@ def test_receipt_events_escalate_and_stop(configured_family, monkeypatch):
         ).fetchone()
 
 
+def test_reviewed_failure_requires_reply_after_original_failure():
+    from types import SimpleNamespace
+    from management_portal.society_service.family.maintenance import reviewed_failure
+
+    notice = {"steward": "steward", "notice_id": "review"}
+    review = {"state": "completed", "reply_message_ids": ["reply"]}
+    def read_review(resident, message):
+        assert (resident, message) == ("steward", "review")
+        return review
+    repo = SimpleNamespace(message=lambda *_: {"created_at": "2026-12-01T10:00:00Z"}, input_state=read_review)
+    old = {"updated_at": "2026-11-28T03:03:35Z"}
+    assert reviewed_failure(repo, notice, old)
+    assert not reviewed_failure(repo, notice, {"updated_at": "2026-12-01T10:01:00Z"})
+    review["reply_message_ids"] = []
+    assert not reviewed_failure(repo, notice, old)
+
+
 def test_review_coalesces_completed_work_and_keeps_other_intervals(configured_family, monkeypatch):
     from management_portal.society_service.family import maintenance
     from management_portal.society_service.resident.conversation_stream import get_repository

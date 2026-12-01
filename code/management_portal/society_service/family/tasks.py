@@ -100,7 +100,7 @@ TASKS = {
         "用 ResolveRelayedRequest 将既有成果归档到原失败请求，再用 GetInputState 核验。",
         "复核原请求的路由，必要时纠正。"),
     "recovery": ("recheck_recovery", "steward", "工作失败或接单阻塞",
-        "用 GetSharedState 读取 Family 的恢复记录，按需读 GetInputState、GetTriggerPath、"
+        "先用 GetInputState 核对所指原输入及其执行回执，按需读 GetTriggerPath、"
         "ListResidentStates，恢复原任务并核验结果。原输入的持久终态是恢复结果。"
         "门面原请求因 Router 失败且尚未转交时，用 RequeueMessage 重开原 ID，"
         "核定承接者后用 RelayRequest(member_id=核定成员, reason=理由) 转交。"

@@ -69,9 +69,23 @@ def reserve_notice(c, item, family, identifier, attempt, brief):
     ).fetchone()
 
 
+def reviewed_failure(repo, notice, source):
+    """Only reuse a completed review of the same, unchanged terminal input."""
+    from .message_facts import message_time
+
+    target, mid = notice["steward"], notice["notice_id"]
+    failed_at = message_time(source.get("updated_at"))
+    sent_at = message_time((repo.message(target, mid) or {}).get("created_at"))
+    if failed_at is None or sent_at is None or failed_at > sent_at:
+        return False
+    review = repo.input_state(target, mid)
+    return review.get("state") == "completed" and bool(review.get("reply_message_ids"))
+
+
 def recover(database, repo, item, family, states):
     rid, mid = item["resident_id"], item["message_id"]
-    status = repo.input_statuses_by_id([(rid, mid)]).get((rid, mid), {}).get("state")
+    source = repo.input_statuses_by_id([(rid, mid)]).get((rid, mid), {})
+    status = source.get("state")
     if rid == family["facade"] and status == "queued":
         # A failed routing path can precede a member receipt.
         from . import recovery
@@ -103,11 +117,21 @@ def recover(database, repo, item, family, states):
             return "waiting"
     attempts = max(item["attempts"], notice["attempt"] if notice and receipt else 0)
     replay = notice and receipt is None and notice["steward"] == family["steward"]
-    if (attempts >= 3 and not replay) or rid == family["steward"] or receipt in {"failed", "cancelled"}:
+    reviewed = (receipt == "completed" and source.get("state") == status == "failed"
+                and notice["steward"] == family["steward"] and reviewed_failure(repo, notice, source))
+    if reviewed or (attempts >= 3 and not replay) or rid == family["steward"] or receipt in {"failed", "cancelled"}:
         from .owners import recovery_recipients
         recipients = recovery_recipients({"resident_id": rid, "lineage_id": family["lineage_id"],
                                           "family": {"family_id": item["family_id"]}}, repo.message(rid, mid))
-        text = f"原请求 {mid} 由 {rid} 承接，当前状态 {status}，已尝试恢复 {attempts} 次。"
+        text = f"原请求 {mid} 由 {rid} 承接，输入状态 {status}。Family 恢复通知次数：{attempts}。"
+        if source.get("state") == status == "failed":
+            code = (source.get("error") or {}).get("code")
+            if code:
+                text += f" 失败原因：{code}。"
+            if source.get("updated_at"):
+                text += f" 原输入更新时间：{source['updated_at']}。"
+        if reviewed:
+            text += f" Steward 已提交复核结果，见 {notice['steward']} 的输入 {notice['notice_id']}。"
         notice_id = identity(item, "escalation")
         if recipients:
             create_notification(
