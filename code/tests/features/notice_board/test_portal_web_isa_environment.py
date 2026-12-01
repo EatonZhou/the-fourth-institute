@@ -117,8 +117,11 @@ def test_web_objects_report_their_version_tokens(monkeypatch):
     assert web_isa.build_kernel().binding.version_of(invocation({"user_id": "alice"}, bind_contact), "alice") == 7
     # Personal navigation, also named by user_id, has no version token.
     assert web_isa.version_of(invocation({"user_id": "alice"}, "SetUserNavigationFavorite"), "alice") is None
-    # A post instruction asks the Notice Board for the post's version.
-    assert web_isa.version_of(invocation({"post_id": "post_0123456789ab"}, "UpdatePost"), "post_0123456789ab") == 3
+    # Notice Board owns the post Tool and its notification revision.
+    post_id = "post_0123456789ab"
+    update_post = invocation({"post_id": post_id}, "UpdatePost")
+    assert "UpdatePost" not in instruction_catalog()
+    assert notice_board_web_isa.version_of(update_post, post_id) == 3
     # The inbox handler checks the displayed completion during its target read.
     assert web_isa.version_of(invocation({"key": "resident:resident_aaaaaaaaaaaa"}, "SetMailboxItemRead"), "resident:resident_aaaaaaaaaaaa") is None
     # Personal navigation has no version token: expected_version is accepted and not compared.
