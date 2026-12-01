@@ -884,7 +884,7 @@ class IndexStore:
         limit, offset = max(1, min(int(limit), 500)), max(0, int(offset))
         # Existing deployments may retain the original TEXT JSON column.
         # Cast at the read boundary; do not migrate the index to serve a page.
-        document = "record_json"
+        document = "record_json::jsonb"
         clauses = [f"{document}->>'resource_type' = 'paper'"]
         parameters: list[Any] = []
         if options.get("year"):
