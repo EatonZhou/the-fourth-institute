@@ -143,7 +143,7 @@ def project_teams(project_ids: list[str], actor: str) -> dict[str, dict[str, Any
     """
     from . import principal_hierarchy
     from .lineage.access_policy import changeable_ids
-    from .resident.protocol import read_resident_states
+    from .resident.protocol import read_work_states
 
     wanted = list(dict.fromkeys(str(item or "").strip() for item in project_ids if str(item or "").strip()))
     catalog = lineage_aggregate.lineage_catalog_store()
@@ -161,8 +161,8 @@ def project_teams(project_ids: list[str], actor: str) -> dict[str, dict[str, Any
                                    if (row.get(principal_hierarchy.FIELD) or {}).get("level") != "project"
                                    or node not in leaders]
                for row in rows}
-    states = read_resident_states([node for nodes in members.values() for node in nodes])
-    running = {resident_id for resident_id, state in states.items() if state.get("work_state") == "running"}
+    states = read_work_states([node for nodes in members.values() for node in nodes])
+    running = {resident_id for resident_id, state in states.items() if state == "running"}
     teams = {project_id: {"project_resident_id": "", "project_lineage_id": "", "lineages": [],
                           "resident_count": 0, "running_resident_count": 0} for project_id in wanted}
     for row in sorted(rows, key=lambda item: (str(item.get("title") or "").casefold(), item["lineage_id"])):

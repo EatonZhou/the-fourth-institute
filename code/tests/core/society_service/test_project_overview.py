@@ -233,9 +233,9 @@ def test_project_team_is_its_readable_lineages_with_leaders_and_running_members(
     monkeypatch.setattr(lineage_aggregate, "lineage_catalog_store", lambda: Catalog())
     monkeypatch.setattr(lineage_access_policy, "changeable_ids",
                         lambda actor, owners, instruction, parameter: set(owners) - {"lineage_00000000000c"})
-    monkeypatch.setattr(resident_protocol, "read_resident_states", lambda ids: {
-        resident_id: {"work_state": "running" if resident_id in {"resident_00000000000a", "resident_000000000002"}
-                      else "idle"} for resident_id in ids})
+    monkeypatch.setattr(resident_protocol, "read_work_states", lambda ids: {
+        resident_id: "running" if resident_id in {"resident_00000000000a", "resident_000000000002"}
+                      else "idle" for resident_id in ids})
     teams = project_domain.project_teams(["Demo", "Empty"], "alice")
     assert teams["Empty"] == {"project_resident_id": "", "project_lineage_id": "", "lineages": [],
                               "resident_count": 0, "running_resident_count": 0}

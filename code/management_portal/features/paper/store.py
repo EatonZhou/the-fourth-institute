@@ -21,7 +21,7 @@ from management_common.instance.manifest import AREAS
 from management_common import secure_paths
 from management_common.instance.locations import current_instance
 from management_common.portal.paths import path as portal_path
-from management_common.scan_cancellation import check_scan_cancelled, walk_paths
+from management_common.scan_cancellation import check_scan_cancelled
 from management_portal.features.paper import state_store as paper_state_store
 from management_portal.notifications import publish_local_projection_change
 from management_portal.features.paper.pdf import _extract_pdf_text_file, _has_pdf_header
@@ -162,22 +162,23 @@ class PaperStore:
     def index_path(self, name: str) -> Path:
         return self.index_root / name
 
-    def manifest_paths(self) -> list[Path]:
+    def _manifest_candidates(self):
         if not self.items_root.exists():
-            return []
-        manifests = []
+            return
         for year in self.items_root.iterdir():
             check_scan_cancelled()
             if year.is_dir():
-                from management_common.directory.cleanup_store import get_directory_cleanup_store
-                from ...resources.directory.registrations import is_deleted
-                for path in walk_paths(year):
-                    if path.name != 'manifest.json' or get_directory_cleanup_store().pending_at(path):
-                        continue
-                    if is_deleted(str(self.read_manifest(path).get('paper_id') or '')):
-                        continue
-                    manifests.append(path)
-        return sorted(manifests)
+                for directory, _, files in os.walk(year):
+                    check_scan_cancelled()
+                    if "manifest.json" in files:
+                        yield Path(directory) / "manifest.json"
+
+    def manifest_paths(self) -> list[Path]:
+        from management_common.directory.cleanup_store import get_directory_cleanup_store
+        from ...resources.directory.registrations import is_deleted
+        return sorted(path for path in self._manifest_candidates()
+                      if not get_directory_cleanup_store().pending_at(path)
+                      and not is_deleted(str(self.read_manifest(path).get("paper_id") or "")))
 
     def read_manifest(self, path: Path) -> dict:
         data = _load_json(path, {})
@@ -664,17 +665,19 @@ class PaperStore:
         renamed or deleted Project would otherwise leave relations to an ID that
         no longer exists.  Returns the IDs of the papers that change.
         """
+        from ...resources.directory.registrations import excluded_from_scan
+
         old = str(project_id or "").strip()
         new = str(new_project_id or "").strip()
         changed: list[str] = []
         if not old or old == new:
             return changed
-        for path in self.manifest_paths():
+        for path in sorted(self._manifest_candidates()):
             manifest = self.read_manifest(path)
             relations = manifest.get("relations") if isinstance(manifest.get("relations"), dict) else {}
             projects = relations.get("projects") if isinstance(relations.get("projects"), list) else []
             linked = {str(item.get("project_id") or "").strip() for item in projects if isinstance(item, dict)}
-            if old not in linked:
+            if old not in linked or excluded_from_scan(str(manifest.get("paper_id") or ""), path):
                 continue
             kept = []
             for item in projects:
