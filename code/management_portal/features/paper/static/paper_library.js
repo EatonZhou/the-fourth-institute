@@ -202,7 +202,7 @@
         retry.addEventListener('click', () => loadLibrary({keepDetail, hydrateDetail, startup}).catch(alertError));
         header.append(`${window.PortalI18n.t('错误')}: ${error.message || error} `, retry);
       };
-      if (header && state.leftFace === "library") header.textContent = window.PortalI18n.t('Loading...');
+      if (header && state.leftFace === "library") header.replaceChildren();
       let firstPayload;
       const initialQuery = libraryQuery();
       const requestedHistory = new URLSearchParams(initialQuery.split('?')[1] || '');

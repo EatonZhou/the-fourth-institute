@@ -144,7 +144,7 @@
         return;
       }
       const workspaceTitle = isLibraryMode
-        ? (semantic ? window.PortalI18n.text`Search: ${semantic.query || window.PortalI18n.t("Semantic search")}` : (collection ? window.PortalI18n.text`Collect: ${collection.direction || window.PortalI18n.t("Paper collection")}` : window.PortalI18n.t(state.paperHome?'Paper Library':state.paperListScope==='recent'?'近期阅读':state.paperListScope==='favorites'?'我的收藏':state.mode === "today" ? "今日新增" : "全库")))
+        ? (semantic ? window.PortalI18n.text`Search: ${semantic.query || window.PortalI18n.t("Semantic search")}` : (collection ? window.PortalI18n.text`Collect: ${collection.direction || window.PortalI18n.t("Paper collection")}` : window.PortalI18n.t(state.paperHome?'Paper Library':state.paperListScope==='recent'?'近期阅读':state.paperListScope==='favorites'?'个人档案':state.mode === "today" ? "今日新增" : "全库")))
         : (paper?.title || window.PortalI18n.t("Paper Research"));
       renderPaperResourceIdentity(workspaceTitle, isLibraryMode ? semantic : paper);
       const bareHome = state.paperHome && !new URL(location.href).searchParams.toString()

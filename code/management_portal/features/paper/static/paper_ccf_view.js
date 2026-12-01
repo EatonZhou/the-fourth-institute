@@ -36,8 +36,6 @@
         btn.classList.toggle("active", btn.dataset.leftFace === state.leftFace);
       });
       const isCcf = state.leftFace === "ccf";
-      const paneTitle = document.querySelector(".leftPane .paneTitle");
-      if (paneTitle) paneTitle.textContent = isCcf ? window.PortalI18n.t("CCF A/B + Curated") : window.PortalI18n.t("Paper Library");
       const libraryMeta = $("libraryMeta");
       if (libraryMeta && isCcf) libraryMeta.textContent = window.PortalI18n.t("CCF v7 + curated venues from DBLP");
       $("ccfFilterBar")?.classList.toggle("hidden", !isCcf);

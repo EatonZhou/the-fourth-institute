@@ -99,6 +99,11 @@
       view = next; ++sequence; loading = false;
       if (!preview) state.paperListScope=view==='repository'?'library':view;
       const personal = view !== 'repository';
+      const title = document.getElementById('paperLibrarySectionTitle');
+      const section = window.PortalI18n.t(personal ? (view === 'recent' ? '近期阅读' : '个人档案') : '全库');
+      if (title) title.textContent = section;
+      const libraryMeta = document.getElementById('libraryMeta');
+      if (libraryMeta) libraryMeta.hidden = personal;
       if (!preview && !personal && state.filters?.favorite) {
         delete state.filters.favorite;
         const requestedSequence = sequence, requestedAccount = account;
@@ -111,7 +116,7 @@
       host.querySelector('[data-personal-tabs]').hidden = !personal;
       host.querySelectorAll('[data-scope]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scope === (personal ? 'personal' : 'repository'))));
       host.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
-      host.querySelector('[data-heading]').textContent = window.PortalI18n.t(view === 'recent' ? '近期阅读' : '我的收藏');
+      host.querySelector('[data-heading]').textContent = section;
       panel.setAttribute('aria-label', host.querySelector('[data-heading]').textContent);
       host.querySelector('[data-archive-field]').hidden = view !== 'favorites';
       host.querySelector('[data-new-archive]').hidden = view !== 'favorites';
@@ -260,6 +265,7 @@
       const current = ++sequence, requestedView = view, requestedArchive = state.paperArchive;
       const principal = account;
       loading = true; more.disabled = true;
+      status.textContent = window.PortalI18n.t('Loading...');
       if (reset) {
         cursor = ""; offset = 0; rows.replaceChildren();
         views.delete(view); loadedViews.delete(view); scopeData.delete(view); publishPersonalList([]);
@@ -471,7 +477,7 @@
     window.addEventListener('portal:language-changed', () => {
       for (const option of archiveSelect.options) option.textContent = archiveName(option.value);
       picker?.remove(); picker = null;
-      host.querySelector('[data-heading]').textContent = window.PortalI18n.t(view === 'recent' ? '近期阅读' : '我的收藏');
+      host.querySelector('[data-heading]').textContent = section;
       panel.setAttribute('aria-label', host.querySelector('[data-heading]').textContent);
       if (view !== 'repository') renderPersonalTree();
     });
