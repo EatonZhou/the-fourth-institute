@@ -102,9 +102,10 @@ def test_search_authorizes_one_batch_before_reading_any_message(monkeypatch):
         calls.append((ids, actor, service_actor))
         return [{"resident_id": visible}]
     class Repository:
-        def search_messages(self, ids, query, **options):
+        def search_messages(self, ids, query, *, project_messages, **options):
             assert calls == [([visible, hidden], "CASE-A", "portal")]
             assert ids == [visible]
+            assert project_messages(visible, [{"message_id": "own"}]) == [{"message_id": "own"}]
             assert query == "body" and options == {"page_token": "2", "limit": 3}
             return {"results": []}
     monkeypatch.setattr(resident_protocol.resident_access, "visible_resident_records", authorized)

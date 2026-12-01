@@ -243,3 +243,69 @@ def test_multiple_relay_requests_batch_group_and_reply_reads(grouped_family, mon
     assert len(calls["rounds"][0]) == len(expected)
     assert calls["groups"][0][0] == case.member_id
     assert set(calls["groups"][0][1]) == set(case.originals)
+
+
+def test_page_search_finds_replayed_member_reply_in_facade_history(grouped_family, monkeypatch, record_property):
+    """The page searches the visible Family conversation, including shared member replies."""
+    import asyncio
+    import json
+    from types import SimpleNamespace
+    from starlette.requests import Request
+    from management_portal.web import asgi
+    from management_portal.society_service.family import chat_preferences
+    from tests.support.cross_owner_storage_test_support import ACTOR
+
+    case = grouped_family
+    request = case.requests[0]
+    title, detail = '青藤回访答复', '写明现状'
+    request = {**request, 'content_parts': [{'type': 'text', 'text': f'首行写“{title}”'}]}
+    case.repository.update_message(case.facade_id, request['message_id'], message=request)
+    progress = _run_group(case)
+    reply = {**progress, 'message_id': 'msg_4f112876eceb3d449538a8d5834a7550',
+             'created_at': '2026-10-26T00:02:00Z',
+             'content_parts': [{'type': 'text', 'text': title}, {'type': 'text', 'text': detail}]}
+    for _ in range(2):
+        case.repository.append_message(case.member_id, reply)
+    # A member's other turns do not belong to the facade's visible conversation.
+    unrelated = {**reply, 'message_id': 'msg_' + uuid.uuid4().hex, 'reply_to_message_id': case.head}
+    case.repository.append_message(case.member_id, unrelated)
+    monkeypatch.setattr(asgi, '_instruction_principal', lambda _: (ACTOR, 'web'))
+    monkeypatch.setattr(asgi, '_same_origin', lambda _: True)
+
+    def execute(name, args):
+        body = json.dumps({'schema': 'tfi.hatg-instruction.v2', 'instruction': name, 'arguments': args}).encode()
+        async def receive():
+            return {'type': 'http.request', 'body': body, 'more_body': False}
+        scope = {'type': 'http', 'method': 'POST', 'path': '/api/instructions/execute',
+                 'headers': [], 'query_string': b'', 'app': SimpleNamespace(state=SimpleNamespace())}
+        response = asyncio.run(asgi.instruction_execute(Request(scope, receive)))
+        assert response.status_code == 200, response.body
+        return json.loads(response.body)['result']
+
+    def search(query, **paging):
+        return execute('SearchResidentMessages', {'resident_ids': [case.facade_id], 'query': query,
+                                                   'limit': 50, **paging})
+
+    snapshot = execute('GetConversation', {'resident_id': case.facade_id})
+    displayed = snapshot['messages']
+    index = next(i for i, msg in enumerate(displayed) if msg['message_id'] == reply['message_id'])
+    shared = search(title)
+    only_reply = search(detail)
+    hits = [hit['message']['message_id'] for hit in shared['results']]
+    detail_hits = [hit['message']['message_id'] for hit in only_reply['results']]
+    record_property('page_search', json.dumps({'http': 200, 'facade': case.facade_id,
+                    'input': request['message_id'], 'reply': reply['message_id'], title: hits,
+                    detail: detail_hits}, ensure_ascii=False))
+    assert hits == [reply['message_id'], request['message_id']]
+    assert detail_hits == [reply['message_id']]
+    hit = only_reply['results'][0]
+    assert hit['resident_id'] == case.facade_id
+    assert hit['message'] == displayed[index]
+    assert hit['previous_message_id'] == displayed[index - 1]['message_id']
+    assert hit['next_message_id'] == displayed[index + 1]['message_id']
+    assert search('group progress')['results'][0]['message']['message_id'] == progress['message_id']
+    page = search(title, limit=1)
+    assert page['results'] == shared['results'][:1]
+    assert search(title, limit=1, cursor=page['next_cursor'])['results'] == shared['results'][1:]
+    chat_preferences.change(case.facade_id, ACTOR, case.member_id, 'mute', True)
+    assert search(title)['results'] == []

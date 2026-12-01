@@ -1,7 +1,7 @@
 """Reading a Resident Conversation's history: pages, replies, input history and search."""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from management_common.async_questions import visible_message_input_ids
@@ -10,6 +10,9 @@ from .conversation_inputs import ConversationInputs
 from .conversation_messages import ConversationMessages
 from .conversation_records import DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT, message_from_storage, required_resident_id
 from ..state_store import LineageDataStore
+
+
+MessageProjection = Callable[[str, list[dict[str, Any]]], list[dict[str, Any]]]
 
 
 class ConversationHistory:
@@ -176,6 +179,7 @@ class ConversationHistory:
         *,
         page_token: object = "",
         limit: int = 50,
+        project_messages: MessageProjection | None = None,
     ) -> dict[str, Any]:
         requested = [
             required_resident_id(item)
@@ -196,13 +200,14 @@ class ConversationHistory:
         def conversations():
             for start in range(0, len(requested), 50):
                 batch = requested[start:start + 50]
-                histories = self.read_chat("read_chat_messages_many", batch)
+                histories = self.public_messages_many(batch)
                 for stream_id in batch:
                     yield stream_id, histories[stream_id]
 
         for stream_id, messages in conversations():
-            for index, stored in enumerate(messages):
-                message = message_from_storage(stored)
+            if project_messages is not None:
+                messages = project_messages(stream_id, messages)
+            for index, message in enumerate(messages):
                 searchable = "\n".join(
                     str(part.get("text") or "")
                     for part in message.get("content_parts") or []

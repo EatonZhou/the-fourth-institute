@@ -11,7 +11,7 @@ from ..execution_client import read_agent_chat
 
 from .conversation_activity import ConversationActivity
 from .conversation_events import ConversationEvents
-from .conversation_history import ConversationHistory
+from .conversation_history import ConversationHistory, MessageProjection
 from .conversation_inputs import ConversationInputs
 from .conversation_messages import ConversationMessages
 from .conversation_records import DEFAULT_HISTORY_LIMIT
@@ -387,8 +387,11 @@ class ResidentConversationRepository:
         *,
         page_token: object = "",
         limit: int = 50,
+        project_messages: MessageProjection | None = None,
     ) -> dict[str, Any]:
-        return self.history.search_messages(resident_ids, query, page_token=page_token, limit=limit)
+        return self.history.search_messages(
+            resident_ids, query, page_token=page_token, limit=limit, project_messages=project_messages,
+        )
 
     # Activity across Conversations
 
