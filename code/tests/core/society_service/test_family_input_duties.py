@@ -379,3 +379,46 @@ def test_legacy_review_notice_and_unrelated_cells_survive_upgrade(db):
     assert db.execute("SELECT cells_json::jsonb AS cells_json FROM lineage_shared_state").fetchone()[
         "cells_json"
     ]["cells"] == {untouched: {"value": 1}}
+
+
+@pytest.mark.parametrize("disposition", ["verified", "blocked", "other-request", "other-author"])
+def test_completed_recovery_disposition(configured_family, monkeypatch, disposition):
+    from management_portal.society_service.family import maintenance, tasks
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    from management_portal.society_service.resident.input_queue_domain import build_message
+
+    _, block = configured_family
+    family = block["family"]
+    rid, mid = family["members"][0], "msg_" + "7" * 32
+    db = get_lineage_data_store().database
+    repo = get_repository()
+    monkeypatch.setattr(repo, "state_snapshots", lambda ids: {k: {"state": {"intake_state": "open"}} for k in ids})
+    repo.set_input_state(rid, mid, "failed", updated_at="2026-11-28T10:17:36.931000Z")
+    notice_ids = []
+    def send(family, target, ref, envelope, policy="enqueue_and_trigger"):
+        assert tasks.recovery_closure_line(mid) in envelope["content_parts"][0]["text"]
+        source = build_message("user", envelope["content_parts"][0]["text"], family["facade"])
+        source["message_id"] = envelope["message_id"]
+        repo.append_message(target, source)
+        notice_ids.append(envelope["message_id"])
+        repo.set_input_state(target, notice_ids[-1], "queued")
+    alerts = []
+    monkeypatch.setattr(maintenance, "send", send)
+    monkeypatch.setattr(maintenance, "create_notification", lambda lid, **kw: alerts.append(kw))
+    maintenance.drain()
+    notice_id, = notice_ids
+    steward = family["steward"]
+    text = "需要人工处理"
+    if disposition != "blocked":
+        text = "已核对发布回执。\n" + tasks.recovery_closure_line("other" if disposition == "other-request" else mid)
+    reply = build_message("agent", text, rid if disposition == "other-author" else steward,
+                          reply_to_message_id=notice_id)
+    repo.append_message(steward, reply)
+    repo.set_input_state(steward, notice_id, "completed")
+    maintenance.drain()
+    assert len(alerts) == int(disposition != "verified")
+    assert repo.input_state(rid, mid)["state"] == "failed"
+    with db.read() as c:
+        assert not c.execute("SELECT 1 FROM family_input_duties WHERE message_id=%s AND kind='recovery'", (mid,)).fetchone()

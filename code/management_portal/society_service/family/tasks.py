@@ -253,6 +253,10 @@ def guide(record: dict, body: dict | None = None, block: dict | None = None) -> 
     return str(path), version, content
 
 
+def recovery_closure_line(message_id: str) -> str:
+    return f"Family 恢复结案 {message_id}"
+
+
 def render(record: dict, trigger: str, facts: dict, *, guide_version: str | None = None) -> str:
     body, block = _guide_family(record)
     entries = configured(body, block)
@@ -281,6 +285,11 @@ def render(record: dict, trigger: str, facts: dict, *, guide_version: str | None
         if not {"guide_path", "guide_version"} <= set(Template(prompt).get_identifiers()):
             prompt += "\n指南：${guide_path}（${guide_version}）"
         prompt += "\n指南版本变化或尚未读取时，先按上述路径重读；其余资料按指南中的入口按需查看。"
+    if trigger == "recovery" and facts.get("message_id"):
+        line = recovery_closure_line(facts["message_id"])
+        prompt += ("\n若已核实原业务已有交付或故障已修复，且无需人工协助，"
+                   "在最终回复中列出验证依据，并单独以此行结尾：" + line +
+                   "。结案行本身不带句号。仍需人工处理时说明所需动作，勿附结案行。")
     if role == "steward":
         prompt += "\n账号换号由各 Resident 的运行设置控制。用 GetResidentSettings 核对同类型和应急开关，以及该 Resident 的应急顺序。"
     return Template(prompt).substitute(facts=json.dumps(facts, ensure_ascii=False),

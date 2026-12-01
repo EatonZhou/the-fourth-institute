@@ -82,6 +82,23 @@ def reviewed_failure(repo, notice, source):
     return review.get("state") == "completed" and bool(review.get("reply_message_ids"))
 
 
+def review_closes_incident(repo, notice, message_id):
+    from .message_facts import text_parts
+    from .tasks import recovery_closure_line
+
+    steward, review_id = notice["steward"], notice["notice_id"]
+    review = repo.input_state(steward, review_id)
+    if review.get("state") != "completed" or not review.get("reply_message_ids"):
+        return False
+    reply = repo.message(steward, review["reply_message_ids"][-1]) or {}
+    if (reply.get("role"), reply.get("author_id"), reply.get("reply_to_message_id")) != (
+        "agent", steward, review_id
+    ):
+        return False
+    lines = "\n".join(text_parts(reply)).strip().splitlines()
+    return len(lines) > 1 and lines[-1].strip() == recovery_closure_line(message_id)
+
+
 def recover(database, repo, item, family, states):
     rid, mid = item["resident_id"], item["message_id"]
     source = repo.input_statuses_by_id([(rid, mid)]).get((rid, mid), {})
@@ -119,6 +136,8 @@ def recover(database, repo, item, family, states):
     replay = notice and receipt is None and notice["steward"] == family["steward"]
     reviewed = (receipt == "completed" and source.get("state") == status == "failed"
                 and notice["steward"] == family["steward"] and reviewed_failure(repo, notice, source))
+    if reviewed and review_closes_incident(repo, notice, mid):
+        return "closed"
     if reviewed or (attempts >= 3 and not replay) or rid == family["steward"] or receipt in {"failed", "cancelled"}:
         from .owners import recovery_recipients
         recipients = recovery_recipients({"resident_id": rid, "lineage_id": family["lineage_id"],
