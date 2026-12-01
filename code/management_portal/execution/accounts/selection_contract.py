@@ -38,10 +38,13 @@ def quota_updates(data):
     if "quota_model_order" in data:
         rows = data["quota_model_order"]
         if not isinstance(rows, list) or any(
-                not isinstance(row, dict) or set(row) != {"kind", "model"}
-                or not isinstance(row["model"], str) for row in rows):
+                not isinstance(row, dict) or set(row) - {"kind", "model", "enabled"}
+                or not isinstance(row.get("kind"), str) or type(row.get("enabled", True)) is not bool
+                or not isinstance(row.get("model"), str) for row in rows):
             raise ValueError("quota_model_order requires kind and model")
-        validate_priority([row["kind"] for row in rows])
+        validate_priority(list(dict.fromkeys(row["kind"] for row in rows)))
+        if len({(row["kind"], row["model"]) for row in rows}) != len(rows):
+            raise ValueError("quota_model_order contains a duplicate kind/model pair")
         result["quota_model_order"] = [dict(row) for row in rows]
     return result
 

@@ -877,13 +877,51 @@
     else window.setTimeout(load, 0);
   }
 
+  let pendingResidentMenu;
+
   async function openResidentMenu(options = {}) {
+    pendingResidentMenu?.abort();
+    const request = new AbortController();
+    pendingResidentMenu = request;
+    // A cold page has neither the menu modules nor the Resident data yet.
+    // Keep the opening interaction dismissible even during those reads.
+    let loading;
+    const dismiss = () => {
+      if (loading?.open) loading.close();
+      loading?.remove();
+    };
     try {
+      if (!document.querySelector("#nodeSettingsModal:not([hidden])")
+          && !residentMenuModule) {
+        loading = document.createElement("dialog");
+        loading.className = "portalResidentMenuLoading";
+        loading.setAttribute("aria-label", window.PortalI18n.t("Menu"));
+        const heading = document.createElement("strong");
+        heading.textContent = window.PortalI18n.t("Menu");
+        const status = document.createElement("p");
+        status.setAttribute("role", "status");
+        status.textContent = options.node?.title || options.residentId || options.principalId || window.PortalI18n.t("加载中…");
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "portalButton is-icon is-quiet";
+        close.textContent = "×";
+        close.setAttribute("aria-label", window.PortalI18n.t("关闭"));
+        close.onclick = () => request.abort();
+        loading.addEventListener("cancel", () => request.abort());
+        request.signal.addEventListener("abort", dismiss, {once: true});
+        loading.append(heading, close, status);
+        document.body.append(loading);
+        loading.showModal();
+      }
       await loadResidentMenu();
-      return await residentMenuModule.open(options);
+      if (request.signal.aborted) return null;
+      return await residentMenuModule.open(options, request.signal, dismiss);
     } catch (error) {
-      window.PortalUI.toast(error.message || window.PortalI18n.t("无法打开 Resident Menu"), "error");
+      if (!request.signal.aborted) window.PortalUI.toast(error.message || window.PortalI18n.t("无法打开 Resident Menu"), "error");
       return null;
+    } finally {
+      dismiss();
+      if (pendingResidentMenu === request) pendingResidentMenu = null;
     }
   }
 

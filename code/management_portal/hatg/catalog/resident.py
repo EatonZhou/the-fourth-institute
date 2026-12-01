@@ -56,7 +56,7 @@ SETTINGS_FIELDS = {
     "quota_candidate_percent": {"type": "integer", "minimum": 0, "maximum": 100},
     "quota_account_order": {"type": "array", "items": {"type": "string"}},
     "quota_model_order": {"type": "array", "items": {"type": "object", "properties": {
-        "kind": {"type": "string"}, "model": {"type": "string"}}, "required": ["kind", "model"]}},
+        "kind": {"type": "string"}, "model": {"type": "string"}, "enabled": {"type": "boolean"}}, "required": ["kind", "model"]}},
     "emergency_switch_order": {"type": "array", "items": {"type": "string"}, "description": "本 Resident 允许的应急账号种类 ID，按使用顺序排列，默认空数组。"},
     "capability_config": {"type": "object", "description": "tools/skills 声明引用及 enabled/required；MCP 可带 capabilities。保存不调用模型或重建会话"},
     "agent_harness": {"type": "object"},

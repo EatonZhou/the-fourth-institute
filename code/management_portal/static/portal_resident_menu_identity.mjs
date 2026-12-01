@@ -28,12 +28,12 @@ export default (() => {
             }
             return projection;
           }),
-          window.PortalInstructionClient.execute("GetResident", {resident_id: context.residentId}),
+          menuState.options?.identity || window.PortalInstructionClient.execute("GetResident", {resident_id: context.residentId}),
         ]);
         if (menuState.nodeMenuContext !== context) return;
         const intakeState = context.node.intake_state;
         context.node = {...context.node, ...identity.resident};
-        if (context.intakeBusy || context.intakeRevision !== intakeRevision) context.node.intake_state = intakeState;
+        if (menuState.options?.identity || context.intakeBusy || context.intakeRevision !== intakeRevision) context.node.intake_state = intakeState;
         renderNodeSettingsIntake(context.node);
         context.canEditIdentity = projection.allows?.UpdateResident === true;
         $id("nodeMenuName").textContent = context.node.title || context.residentId;

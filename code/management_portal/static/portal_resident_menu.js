@@ -57,6 +57,7 @@ window.PortalResidentMenu ??= (() => {
   function removeDeletedResidents(residentIds) {
     const deleted = new Set(residentIds.map(id => String(id || "").trim()).filter(Boolean));
     if (deleted.has(openingResidentId)) {
+      instance?.closeLoading();
       openSequence += 1;
       openingResidentId = "";
     }
@@ -173,6 +174,16 @@ window.PortalResidentMenu ??= (() => {
     });
     const modal = host.firstElementChild;
     document.body.append(modal);
+    const loading = document.createElement("p");
+    loading.setAttribute("role", "status");
+    loading.hidden = true;
+    modal.querySelector("[data-portal-detail-body]").before(loading);
+    function setLoading(residentId) {
+      loading.hidden = !residentId;
+      loading.textContent = residentId || "";
+      modal.querySelector("[data-portal-detail-body]").hidden = Boolean(residentId);
+      modal.querySelector(".residentMenuIdentity").hidden = Boolean(residentId);
+    }
     const $id = id => modal.id === id ? modal : modal.querySelector(`#${CSS.escape(id)}`);
     const societyService = window.PortalSocietyService.createClient();
     // The state the parts share: the Lineage and options the Menu was opened
@@ -197,7 +208,7 @@ window.PortalResidentMenu ??= (() => {
         void leaveNodeMenu().then(allowed => { if (allowed && context === menuState.nodeMenuContext) dialog.close({force: true}); });
         return false;
       },
-      onClose: () => { modal.hidden = true; disposeGroupPanel(); disposeNodeMailbox(); disposeNodeHarness(); disposeNodeEditor(); disposeNodeMenu(); menuState.nodeTransferContext = null; },
+      onClose: () => { openSequence++; openingResidentId = ""; modal.hidden = true; disposeGroupPanel(); disposeNodeMailbox(); disposeNodeHarness(); disposeNodeEditor(); disposeNodeMenu(); menuState.nodeTransferContext = null; },
     });
 
     const {
@@ -268,8 +279,23 @@ window.PortalResidentMenu ??= (() => {
 
     window.PortalUIPrimitives.mountIcons(modal);
     return {
-      async open(next) {
-        if (!await leaveNodeMenu()) return false;
+      async waiting(residentId, isCurrent, show) {
+        if (!await leaveNodeMenu() || !isCurrent()) return false;
+        disposeGroupPanel();
+        disposeNodeEditor();
+        disposeNodeMailbox();
+        disposeNodeHarness();
+        disposeNodeMenu();
+        setLoading(residentId);
+        show();
+        dialog.open();
+        return true;
+      },
+      closeLoading() { if (!loading.hidden) dialog.close({force: true}); },
+      async open(next, isCurrent, show) {
+        if (!await leaveNodeMenu() || !isCurrent()) return false;
+        show();
+        setLoading("");
         menuState.options = next;
         menuState.lineage = next.lineage;
         disposeGroupPanel();
@@ -305,30 +331,42 @@ window.PortalResidentMenu ??= (() => {
     };
   }
 
-  async function open(options = {}) {
+  async function open(options = {}, signal, show = () => {}) {
     const sequence = ++openSequence;
+    const isCurrent = () => sequence === openSequence && !signal?.aborted;
     openingResidentId = String(options.residentId || options.principalId || nodeResidentId(options.node)).trim();
     const active = (options.group?.tabs || []).find(tab => tab.key === options.group.active);
     if (active && !active.residentId) {
       if (!options.lineage) throw new TypeError("lineage is required");
       instance ||= createMenu();
-      await instance.open({...options, node: null});
+      if (!await instance.open({...options, node: null}, isCurrent, show)) return null;
       return instance;
     }
     const residentId = String(options.residentId || options.principalId || nodeResidentId(options.node));
     if (!residentId) throw new TypeError("residentId is required");
-    const node = options.node || (await window.PortalInstructionClient.execute("GetResident", {resident_id: residentId})).resident;
-    if (!node) throw new Error("Resident 不存在或不可访问");
-    const lineageId = node.lineage_id || options.lineageId;
-    const [lineage, runtime] = await Promise.all([
-      options.lineage || window.PortalInstructionClient.execute("GetLineage", {lineage_id: lineageId}).then(result => result.lineage),
-      options.node ? null : window.PortalInstructionClient.execute("ListResidentStates", {resident_ids: [residentId], include_viewer_state: false})
-        .then(result => result.states?.[0] || null),
-    ]);
-    if (sequence !== openSequence) return null;
-    openingResidentId = "";
     instance ||= createMenu();
-    await instance.open({...options, node: {...node, id: residentId, backend: node.provider || node.backend, intake_state: runtime?.state?.intake_state || node.intake_state}, lineage});
+    if ((!options.node || !options.lineage) && !await instance.waiting(residentId, isCurrent, show)) return null;
+    try {
+      const identity = options.node ? null : window.PortalInstructionClient.execute("GetResident", {resident_id: residentId});
+      const nodeRead = options.node || identity.then(result => {
+        if (!result.resident) throw new Error("Resident 不存在或不可访问");
+        return result.resident;
+      });
+      const readLineage = lineageId => window.PortalInstructionClient.execute("GetLineage", {lineage_id: lineageId}).then(result => result.lineage);
+      const [node, lineage, runtime] = await Promise.all([
+        nodeRead,
+        options.lineage || Promise.resolve(nodeRead).then(node => readLineage(node.lineage_id || options.lineageId)),
+        options.node ? null : window.PortalInstructionClient.execute("ListResidentStates", {resident_ids: [residentId], include_viewer_state: false})
+          .then(result => result.states?.[0] || null),
+      ]);
+      if (!isCurrent()) return null;
+      openingResidentId = "";
+      if (!await instance.open({...options, identity, node: {...node, id: residentId, backend: node.provider || node.backend, intake_state: runtime?.state?.intake_state || node.intake_state}, lineage}, isCurrent, show)) return null;
+    } catch (error) {
+      if (!isCurrent()) return null;
+      instance.closeLoading();
+      throw error;
+    }
     return instance;
   }
   return Object.freeze({open, removeFamily, removeDeletedResidents});

@@ -190,8 +190,8 @@ window.PortalResidentMenuRuntime ??= (() => {
           host.append(t("暂无可选项"));
           return;
         }
-        const saved = settings[field] || [];
-        const key = value => typeof value === "string" ? value : value.kind;
+        const saved = (settings[field] || []).filter(value => typeof value === "string" || value.model);
+        const key = value => typeof value === "string" ? value : JSON.stringify([value.kind, value.model]);
         const byKey = new Map(entries.map(entry => [key(entry.value), entry]));
         const order = [...new Set([...saved.map(key), ...byKey.keys()])].filter(id => byKey.has(id));
         function persist(next, changedId, selection) {
@@ -209,23 +209,17 @@ window.PortalResidentMenuRuntime ??= (() => {
         let dragging = null;
         for (const [index, id] of order.entries()) {
           const item = document.createElement("li");
-          const {label: name, models, value} = byKey.get(id);
-          item.append(name);
-          if (models) {
-            const select = document.createElement("select");
-            select.setAttribute("aria-label", name + " · " + t("模型"));
-            select.add(new Option(t("未选择"), ""));
-            for (const model of models) select.add(new Option(model, model));
-            if (value.model && !models.includes(value.model)) {
-              const unavailable = new Option(value.model + " · " + t("不可用"), value.model);
-              unavailable.disabled = true;
-              select.add(unavailable);
-            }
-            select.value = value.model;
-            select.disabled = disabled;
-            select.onchange = () => persist(order, id, {kind: id, model: select.value});
-            item.append(select);
+          const {label: name, value} = byKey.get(id);
+          if (typeof value === "object") {
+            const check = document.createElement("input");
+            check.type = "checkbox";
+            check.setAttribute("aria-label", name);
+            check.checked = value.enabled !== false;
+            check.disabled = disabled;
+            check.onchange = () => persist(order, id, {...value, enabled: check.checked});
+            item.append(check);
           }
+          item.append(name);
           item.draggable = !disabled && order.length > 1;
           item.ondragstart = event => {
             dragging = index;
@@ -299,11 +293,13 @@ window.PortalResidentMenuRuntime ??= (() => {
             if (type.id !== kind || choice !== model) kinds.get(type.id).models.add(choice);
           }
         }
-        const selected = new Map((settings.quota_model_order || []).map(row => [row.kind, row.model]));
-        const entries = [...kinds.keys()].sort(compare).map(id => ({
-          label: kinds.get(id).label, models: [...kinds.get(id).models].sort(compare),
-          value: {kind: id, model: selected.get(id) || ""},
-        }));
+        const selected = new Map((settings.quota_model_order || []).map(row =>
+          [JSON.stringify([row.kind, row.model]), row]));
+        const entries = [...kinds.keys()].sort(compare).flatMap(kind =>
+          [...kinds.get(kind).models].sort(compare).map(model => ({
+            label: kinds.get(kind).label + " · " + model,
+            value: selected.get(JSON.stringify([kind, model])) || {kind, model, enabled: false},
+          })));
         orderedList(backups, t("备用顺序"), "quota_model_order", entries);
       }).catch(error => { if (root.contains(peers)) peers.textContent = error.message; });
     }

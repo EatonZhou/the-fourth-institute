@@ -3035,15 +3035,6 @@
           return null;
         }
         if (!await this.prepareSurfaceResident(this.options.resolveBeforeSettings)) return null;
-      } else if (!this.protocol) {
-        const loading = this.reload();
-        const binding = this.surfaceBinding.pending;
-        const revision = this.targetRevision;
-        await loading;
-        // A surface reload advances the Resident revision as its target resolves.
-        if ((binding && binding.revision !== this.surfaceBinding.revision)
-          || (binding?.targetRevision ?? revision) !== this.targetRevision
-          || !this.protocol) return null;
       }
       const residentId = this.target().resident_id;
       return window.PortalNav.openResidentMenu({

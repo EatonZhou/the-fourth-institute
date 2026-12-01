@@ -28,7 +28,8 @@ def test_quota_setting_roundtrip_cas_and_no_provider_io(resident_record, monkeyp
     assert initial["runtime_settings"]["emergency_switch_on_quota"] is False
     assert initial["runtime_settings"]["emergency_switch_order"] == []
     preference = {"quota_alert_percent": 4, "quota_candidate_percent": 17,
-                  "quota_model_order": [{"kind": "claude:subscription_login", "model": "m"}],
+                  "quota_model_order": [{"kind": "claude:subscription_login", "model": "z"},
+                                       {"kind": "claude:subscription_login", "model": "a", "enabled": False}],
                   "quota_account_order": ["codex_b", "codex_a"]}
     for enabled in (True, False):
         before = read()
@@ -97,6 +98,8 @@ def test_fork_resets_quota_policy_even_if_target_also_has_settings():
 
 
 @pytest.mark.parametrize("invalid", [
+    {"quota_model_order": [{"kind": "codex:subscription_login", "model": "m"}] * 2},
+    {"quota_model_order": [{"kind": "bad", "model": "m"}]},
     {"quota_alert_percent": True}, {"quota_candidate_percent": -1}, {"quota_candidate_percent": 101},
     {"quota_account_order": ["duplicate", "duplicate"]},
     {"quota_model_order": [{"kind": "codex:subscription_login"}]},

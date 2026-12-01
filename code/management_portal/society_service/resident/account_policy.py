@@ -89,7 +89,7 @@ def fallback_account(accounts: list[dict], provider: str, route: str, tried: lis
     if own:
         return own
     for row in priority or ():
-        if not row["model"]:
+        if not row["model"] or row.get("enabled") is False:
             continue
         group = [a for a in eligible if migration_type(a)["id"] == row["kind"]]
         if group and (target := first(group, group[0], row["model"])):
