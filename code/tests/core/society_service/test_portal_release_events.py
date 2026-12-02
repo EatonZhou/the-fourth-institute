@@ -202,7 +202,6 @@ def test_external_scheduler_recovers_and_fires_registered_deadline(validation_li
     from threading import Event
     from management_portal.society_service.coordinator import LineageCoordinator
 
-    recovered = Event()
     alarm = Event()
     payloads = []
     lineage_domain.register_provider_validation('codex', 'recovery-test', 1)
@@ -217,14 +216,12 @@ def test_external_scheduler_recovers_and_fires_registered_deadline(validation_li
     def recover():
         result = reconcile(validation_lineage)
         assert result['events'] or result['next_wake_at'], result
-        recovered.set()
         return {'wake_lineages': {validation_lineage: result['next_wake_at']}}
 
     coordinator = LineageCoordinator(resume_residents=dict, resume_resident=lambda _: {},
                                      reconcile_all=recover, reconcile_lineage=reconcile)
     coordinator.start()
     try:
-        assert recovered.wait(10), coordinator.snapshot()
         assert alarm.wait(10), coordinator.snapshot()
         assert [p['candidate'] for p in payloads] == ['recovery-test']
     finally:

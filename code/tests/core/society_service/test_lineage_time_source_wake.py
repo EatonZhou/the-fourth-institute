@@ -172,8 +172,9 @@ def test_coordinator_wakes_a_lineage_when_its_source_is_due() -> None:
     assert 25 < wake <= 30
 
 
-def test_short_future_wake_uses_registered_deadline(monkeypatch) -> None:
-    """短截止时间按登记时间唤醒，不应套用已过期事件源的重试间隔。"""
+@pytest.mark.parametrize("seconds", [1, -1], ids=["future", "elapsed-during-scan"])
+def test_short_future_wake_uses_registered_deadline(monkeypatch, seconds) -> None:
+    """恢复扫描按登记时间唤醒，扫描中已到期的截止时间及时补发。"""
     from management_portal.society_service import coordinator as scheduling
 
     class Clock(datetime):
@@ -181,13 +182,14 @@ def test_short_future_wake_uses_registered_deadline(monkeypatch) -> None:
         def now(cls, tz=None):
             return cls(2026, 1, 1, tzinfo=timezone.utc)
 
-    coordinator = _coordinator()
+    due = Clock.now(timezone.utc) + timedelta(seconds=seconds)
+    lineage_id = "lineage_aaaaaaaaaaaa"
+    coordinator = _coordinator(reconcile_all=lambda: {"wake_lineages": {lineage_id: due.isoformat()}})
     monkeypatch.setattr(scheduling, "datetime", Clock)
-    soon = Clock.now(timezone.utc) + timedelta(seconds=1)
     start = time.monotonic()
-    coordinator._schedule_lineage_wake("lineage_aaaaaaaaaaaa", soon.isoformat())
-    scheduled = coordinator._lineage_wakes["lineage_aaaaaaaaaaaa"]
-    assert start + 1 <= scheduled <= time.monotonic() + 1
+    coordinator._reconcile()
+    scheduled = coordinator._lineage_wakes[lineage_id]
+    assert start + max(seconds, 0) <= scheduled <= time.monotonic() + 1
 
 
 def test_a_past_due_time_does_not_spin_the_coordinator() -> None:

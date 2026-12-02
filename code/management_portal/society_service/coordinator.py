@@ -303,7 +303,7 @@ class LineageCoordinator:
                 queue[clean_id] = due_at
         self._wake.set()
 
-    def _schedule_lineage_wake(self, lineage_id: str, wake_at: object) -> None:
+    def _schedule_lineage_wake(self, lineage_id: str, wake_at: object, *, recovered: bool = False) -> None:
         """Look at a Lineage again when its next time or file source is due.
 
         Time sources fire only when their Lineage is reconciled, so without
@@ -321,8 +321,11 @@ class LineageCoordinator:
         if moment.tzinfo is None:
             moment = moment.replace(tzinfo=timezone.utc)
         delay = (moment - datetime.now(timezone.utc)).total_seconds()
-        # A past or immediate due time is looked at shortly, never in a tight loop.
-        self._schedule_lineage_retry(lineage_id, delay if delay > 0 else 5.0, wake=True)
+        # Deadlines can pass while recovery scans other Lineages. Dispatch the
+        # first targeted pass promptly. Back off if that pass returns a stale time.
+        if delay <= 0 and not recovered:
+            delay = 5.0
+        self._schedule_lineage_retry(lineage_id, delay, wake=True)
 
     def _renew_timer_lease(self) -> None:
         try:
@@ -544,7 +547,7 @@ class LineageCoordinator:
         for lineage_id, wake_at in wakes.items():
             with self._lock:
                 self._blocked_lineages.pop(str(lineage_id), None)
-            self._schedule_lineage_wake(str(lineage_id), wake_at)
+            self._schedule_lineage_wake(str(lineage_id), wake_at, recovered=True)
 
     def _block_lineage(self, lineage_id: str, reason: str) -> None:
         with self._lock:
