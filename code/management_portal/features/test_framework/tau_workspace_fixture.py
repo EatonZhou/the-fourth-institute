@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import re
 from pathlib import Path
 from uuid import uuid4
@@ -47,3 +49,27 @@ def prepare_workspace(root: Path, directory: Path, resident_id: str, *, instruct
             ('workspace_document_pending', 'operation_id') if key in result}}
         atomic_replace_json(path, state)
     return request['receipt']
+
+
+def prepare_home_document(root: Path, resident_id: str, *, instruction):
+    """Provide a disposable Home preview target; the browser still checks its own ACL."""
+    content = tau_fixture_paths.inspect_content(root)
+    if content is None:
+        raise ValueError('A framework content fixture receipt is required')
+    directory = content / 'home-document'
+    directory.mkdir(mode=0o700, exist_ok=True)
+    binding = prepare_workspace(root, directory, resident_id, instruction=instruction)
+    document = directory / '展示笔记.txt'
+    # Publish a complete seed once. A resumed setup never replaces a user's edit.
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=directory) as seed:
+        seed.write('展示笔记\n\n' + '\n'.join(
+            f'第 {line} 段：阅读后在此处记录修订。' for line in range(1, 81)) + '\n')
+        seed.flush()
+        try:
+            os.link(seed.name, document)
+        except FileExistsError:
+            if document.is_symlink() or not document.is_file():
+                raise ValueError('Home fixture document must be a regular file')
+    return {'workspace_id': binding['workspace_id'],
+            'address': binding['workspace_id'] + '/file/' + document.name,
+            'directory': str(directory)}

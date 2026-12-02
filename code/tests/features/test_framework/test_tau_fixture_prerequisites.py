@@ -442,3 +442,29 @@ def test_tau_configuration_does_not_restart_or_send_during_fork_initialization(c
     with pytest.raises(CaseNotSent, match='RetryResidentInitialization'):
         tau_runtime.prepare_configuration(configured.assignment, cancelled=lambda: False, emit=lambda _: None)
     configured.restart.assert_not_called()
+
+
+def test_home_document_preview_and_resume(lineage, tmp_path):
+    from management_portal.features.test_framework import tau_fixture_paths, tau_workspace_fixture
+    from management_portal.hatg import isa_client
+    from management_portal.hatg.contracts import InstructionError
+    from tests.support.isa_test_support import ACTOR
+    from functools import partial
+
+    owner = resident(lineage, 'Home fixture')
+    call = partial(isa_client.call, ACTOR)
+    tau_fixture_paths.prepare_content(tmp_path)
+    fixture = tau_workspace_fixture.prepare_home_document(tmp_path, owner, instruction=call)
+    target = {'address': fixture['address']}
+    before = call('ReadResource', target)
+    assert '第 80 段' in before['text']
+    call('UpdateWorkspaceFile', {**target, 'content': '实际保存'}, version=before['version'])
+    with pytest.raises(InstructionError) as conflict:
+        call('UpdateWorkspaceFile', {**target, 'content': '过期修订'}, version=before['version'])
+    assert conflict.value.code == 'instruction.version_conflict'
+    assert tau_workspace_fixture.prepare_home_document(tmp_path, owner, instruction=call) == fixture
+    assert call('ReadResource', target)['text'] == '实际保存'
+    call('UnbindWorkspace', {'resident_id': owner, 'workspace_id': fixture['workspace_id']})
+    call('UnregisterResource', {'resource_id': fixture['workspace_id']})
+    with pytest.raises(InstructionError):
+        call('ReadResource', target)
