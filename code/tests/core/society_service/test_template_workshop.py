@@ -20,10 +20,14 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_workshop_draft_semantics():
-    result = subprocess.run(['node', '--test', str(ROOT / 'tests/core/javascript/template_workshop.cjs'),
-                             str(ROOT / 'tests/core/javascript/duty_workshop_history.cjs')],
-                            cwd=ROOT, capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0, result.stdout + result.stderr
+    # Each script registers its own node:test cases. Run them directly so a
+    # parallel pytest shard doesn't launch another pool of Node workers.
+    for script in ("template_workshop.cjs", "duty_workshop_history.cjs"):
+        result = subprocess.run(
+            ["node", str(ROOT / "tests/core/javascript" / script)],
+            cwd=ROOT, capture_output=True, text=True, timeout=60,
+        )
+        assert result.returncode == 0, f"{script}\n{result.stdout}{result.stderr}"
 
 
 @pytest.mark.parametrize('script', ['template_workshop.browser.cjs', 'template_workshop_reload.browser.cjs',
