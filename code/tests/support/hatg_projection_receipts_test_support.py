@@ -48,7 +48,6 @@ def execution_record(instruction_id):
 def synchronous_projection_receipts(monkeypatch):
     """Generate pre-outbox receipts for compatibility tests of ISA replay and RPC errors."""
     from management_common.projection_receipts import project_committed
-    from management_portal.society_service.family import resource_projection
     from management_portal.society_service.lineage import state
 
     def publish_on_commit(connection, lineage_id):
@@ -59,4 +58,4 @@ def synchronous_projection_receipts(monkeypatch):
         invariant_locks.defer_until_state_unlock(lambda: project_committed(
             reference, lambda: state._publish_lineage_resource_projection(lineage_id, revision)))
 
-    monkeypatch.setattr(resource_projection, "enqueue", publish_on_commit)
+    monkeypatch.setattr(state, "enqueue", publish_on_commit)
