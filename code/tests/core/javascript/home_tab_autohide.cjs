@@ -18,7 +18,12 @@ module.exports=async function(page,out,viewport) {
     const r=el.getBoundingClientRect(),t=tabs.getBoundingClientRect(),b=body.getBoundingClientRect();
     const style=getComputedStyle(tabs),close=tabs.querySelector('.portalWorkbenchTabClose'),c=close.getBoundingClientRect();
     const hit=document.elementFromPoint(c.x+c.width/2,c.y+c.height/2);
-    return {stack:r.toJSON(),tabs:t.toJSON(),body:b.toJSON(),display:style.display,position:style.position,
+    // Check the interactive strip, including clipped controls whose layout box stays put.
+    let hitBelowEdge = false;
+    for (let y = Math.ceil(r.top + 5); y < t.bottom; y++) {
+      if (tabs.contains(document.elementFromPoint(t.x + t.width / 2, y))) { hitBelowEdge = true; break; }
+    }
+    return {hitBelowEdge,stack:r.toJSON(),tabs:t.toJSON(),body:b.toJSON(),display:style.display,position:style.position,
       transform:style.transform,opacity:Number(style.opacity),revealed:el.classList.contains('is-tab-strip-revealed'),
       closeHit:close===hit||close.contains(hit),headerBottom:document.querySelector('.portalSiteHeader').getBoundingClientRect().bottom};
   });
@@ -53,7 +58,7 @@ module.exports=async function(page,out,viewport) {
     return result;
   }
   await leave();result.hidden=await snap();
-  assert.ok(result.hidden.tabs.bottom<=result.hidden.stack.top+5,'grouped header retracts to edge');
+  assert.ok(!result.hidden.hitBelowEdge && !result.hidden.revealed,'grouped header retracts to edge');
   assert.ok(Math.abs(result.hidden.body.top-result.hidden.stack.top)<=2,'no reserved header row');
   await page.screenshot({path:path.join(out,`tabs-hidden-${viewport.width}.png`)});
   const nested=page.locator('[data-portal-workbench-tab="agent-accounts"]').first();
@@ -72,10 +77,10 @@ module.exports=async function(page,out,viewport) {
   assert.equal(await tabs.locator('[data-portal-workbench-tab]').count(),2,'drop retains both grouped panels');
   await tab('dialogue-display').click();await leave();
   result.afterSwitch=await snap();
-  assert.ok(result.afterSwitch.tabs.bottom<=result.afterSwitch.stack.top+5,'mouse switching does not pin the header open');
+  assert.ok(!result.afterSwitch.hitBelowEdge && !result.afterSwitch.revealed,'mouse switching does not pin the header open');
   await page.setViewportSize({width:1000,height:800});await leave();
   result.resized=await snap();
-  assert.ok(result.resized.tabs.bottom<=result.resized.stack.top+5,'resize retains folding');
+  assert.ok(!result.resized.hitBelowEdge && !result.resized.revealed,'resize retains folding');
   await reveal();result.resizeReveal=await snap();
   assert.ok(result.resizeReveal.closeHit,'close remains reachable after resize: '+JSON.stringify(result.resizeReveal));
   await page.screenshot({path:path.join(out,'tabs-resized-1000.png')});
@@ -83,7 +88,7 @@ module.exports=async function(page,out,viewport) {
   await leave();
   await homeAction(page,'展开');await homeAction(page,'返回原布局');await leave();
   result.returned=await snap();
-  assert.ok(result.returned.tabs.bottom<=result.returned.stack.top+5,'restored layout retains folding');
+  assert.ok(!result.returned.hitBelowEdge && !result.returned.revealed,'restored layout retains folding');
   // Keyboard focus keeps a revealed strip reachable after the mouse leaves.
   await page.keyboard.press('Tab');await tab('dialogue-display').focus();
   assert.ok((await snap()).closeHit,'keyboard focus reveals controls');
@@ -93,7 +98,7 @@ module.exports=async function(page,out,viewport) {
   assert.ok(await page.evaluate(()=>PortalWorkbench.get('home').getState().hidden.includes('dialogue-display')));
   await page.evaluate(()=>document.activeElement.blur());await leave();
   result.single=await snap();
-  assert.ok(result.single.tabs.bottom<=result.single.stack.top+5,'remaining single tab also retracts');
+  assert.ok(!result.single.hitBelowEdge && !result.single.revealed,'remaining single tab also retracts');
   await reveal();
   await tabs.locator('.portalWorkbenchTabClose[aria-label$="Agent 状态"]').click();
   assert.ok(await page.evaluate(()=>PortalWorkbench.get('home').getState().hidden.includes('agent-status')));

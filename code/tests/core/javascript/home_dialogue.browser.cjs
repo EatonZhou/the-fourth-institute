@@ -355,7 +355,7 @@ async function checkStoredWorkbench(page, errors) {
     const fileSave=await page.evaluate(()=>calls.find(c=>c.name==='UpdateWorkspaceFile'));
     assert.equal(fileSave.args.address,'workspace_0123456789ab/file/notes 100%25.md'); assert.equal(fileSave.args.content,'workspace saved');
     assert.equal(fileSave.options.expectedVersion[fileSave.args.address],require('node:crypto').createHash('sha256').update('workspace original').digest('hex'));
-    assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c.name==='CheckInstructionPermission').at(-1).args),{principal_id:'home-fixture',instruction:'UpdateWorkspaceFile',arguments:{address:'workspace_0123456789ab/file/notes 100%25.md'}});
+    assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c.name==='CheckInstructionPermission').at(-1).args),{principal_id:'home-fixture',instruction:'UpdateWorkspaceFile',arguments:{address:'workspace_0123456789ab/file/notes 100%25.md',content:''}});
     await page.evaluate(async()=>{filePreview.destroy(); window.filePreview=mountFilePreview(); await filePreview.show({address:workspaceAddress});});
     assert.equal(await page.evaluate(()=>filePreview.snapshot().payload.content),'workspace saved','fresh read returns saved file content');
     assert.ok((await page.locator('.portalFileDocument').innerText()).includes('workspace saved'));
