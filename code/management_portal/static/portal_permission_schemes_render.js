@@ -29,7 +29,9 @@ window.PortalPermissionSchemesRender ??= (() => {
       const focus = active?.dataset.focus || "";
       const caret = typeof active?.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
       const scrolls = [...root.querySelectorAll("[data-scroll]")].map(item => [item.dataset.scroll, item.scrollTop, item.scrollLeft]);
+      const openNotes = new Set([...root.querySelectorAll("details[data-scheme-note][open]")].map(note => note.dataset.schemeNote));
       root.innerHTML = listHtml() + editorHtml();
+      for (const note of root.querySelectorAll("details[data-scheme-note]")) note.open = openNotes.has(note.dataset.schemeNote);
       for (const [key, top, left] of scrolls) {
         const item = root.querySelector(`[data-scroll="${key}"]`);
         if (item) { item.scrollTop = top; item.scrollLeft = left; }
@@ -58,25 +60,24 @@ window.PortalPermissionSchemesRender ??= (() => {
       const system = state.system;
       const title = system?.scheme?.title || system?.scheme?.scheme_id || "";
       const status = !system ? "" : typeof system.enabled !== "boolean"
-        ? `<p class="permSchemeMuted" data-system-status>${esc(t("权限系统状态未读取"))}</p>` : !enabled()
-        ? `<p class="permSchemeMuted" data-system-status>${esc(t("权限系统已关闭：方案暂不参与判定，规则和实例可以照常查看和编辑，开启权限系统后生效。"))}${title ? ` ${esc(tx`开启时使用：${title}`)}` : ""}</p>`
-        : `<p class="permSchemeMuted" data-system-status>${esc(tx`当前启用：${title}`)}</p>`;
+        ? `<p class="permSchemeMuted" data-system-status>${esc(t("权限系统状态未读取"))}</p>`
+        : title && !state.schemes.some(item => item.active && item.scheme_id === system.scheme?.scheme_id) ? `<p class="permSchemeMuted" data-system-status>${esc(enabled() ? tx`当前启用：${title}` : tx`开启时使用：${title}`)}</p>` : "";
       const items = state.schemes.map(item => {
         const selected = item.scheme_id === state.current?.scheme_id;
         const badges = [item.builtin ? `<span class="permSchemeBadge">${esc(t("内置"))}</span>` : "",
           item.active ? `<span class="permSchemeBadge is-active">${esc(activeLabel())}</span>` : "",
           item.outdated ? `<span class="permSchemeBadge is-outdated" data-outdated>${esc(t("来源有新修改"))}</span>` : ""].join("");
-        const count = Number.isFinite(item.entry_count) ? ` · ${esc(tx`实例 ${item.entry_count} 条表项`)}` : "";
+        const count = Number.isFinite(item.entry_count) ? `<small>${esc(tx`实例 ${item.entry_count} 条表项`)}</small>` : "";
         // A built-in's rules change only through a copy, so its card offers one.
         const copy = item.builtin ? `<button type="button" class="portalButton is-compact permSchemeListCopy" data-copy-scheme="${esc(item.scheme_id)}"
           ${may("CreatePermissionScheme") && !state.busy ? "" : "disabled"}>${esc(t("复制"))}</button>` : "";
         return `<div class="permSchemeListCard"><button type="button" class="permSchemeListItem" data-open-scheme="${esc(item.scheme_id)}" aria-current="${selected}">
           <span class="permSchemeListTitle"><strong>${esc(item.title || item.scheme_id)}</strong>${badges}</span>
-          <small>${esc(item.description || "")}${count}</small></button>${copy}</div>`;
+          ${count}</button>${copy}</div>`;
       }).join("");
       return `<aside class="permSchemeList"><h2>${esc(t("权限方案"))}</h2>${status}
-        <p class="permSchemeHelp">${esc(t("一套权限方案由规则和实例组成：规则规定 Portal 的主体、动作和资源怎样放进三棵权限树、新对象带来哪些表项；实例是按规则生成的树和权限表，判定只查实例，可以逐行编辑。内置方案的规则只读，要改规则先复制为新方案；内置方案本身可以直接启用，实例可以直接编辑。"))}</p>
-        <div class="permSchemeListItems">${items}</div></aside>`;
+        <div class="permSchemeListItems">${items}</div>
+        <details class="permSchemeDisclosure" data-scheme-note="rules"><summary>${esc(t("规则与实例"))}</summary><p class="permSchemeHelp">${esc(t("一套权限方案由规则和实例组成：规则规定 Portal 的主体、动作和资源怎样放进三棵权限树、新对象带来哪些表项；实例是按规则生成的树和权限表，判定只查实例，可以逐行编辑。内置方案的规则只读，要改规则先复制为新方案；内置方案本身可以直接启用，实例可以直接编辑。"))}</p></details></aside>`;
     }
 
     function editorHtml() {
@@ -86,16 +87,20 @@ window.PortalPermissionSchemesRender ??= (() => {
       const doc = state.draft;
       const locked = editable() ? "" : "disabled";
       const tabs = [["trees", "三棵树"], ["entries", "表规则"], ["instructions", "指令映射"], ["instance", "实例表"], ["check", "试判定"]]
-        .map(([view, label]) => `<button type="button" role="tab" class="portalButton is-compact${state.view === view ? " is-primary" : ""}" aria-selected="${state.view === view}" data-view="${view}">${esc(t(label))}</button>`).join("");
+        .map(([view, label]) => `<button type="button" role="tab" class="permSchemeViewTab" data-focus="view-${view}" aria-selected="${state.view === view}" data-view="${view}">${esc(t(label))}</button>`).join("");
       const body = {trees: treesHtml, entries: entriesHtml, instructions: instructionsHtml, instance: instanceHtml, check: checkHtml}[state.view]();
       return `<section class="permSchemeEditor">
         ${notice}
         <header class="permSchemeHeader">
-          <div class="permSchemeTitleFields">
+          ${state.current.builtin || !may("UpdatePermissionScheme") ? `
+            <div class="permSchemeIdentity"><h2>${esc(doc.title || state.current.scheme_id)}</h2>
+              <code title="${esc(t("方案 ID"))}">${esc(state.current.scheme_id)}</code>
+            ${doc.description || state.current.builtin ? `<details class="permSchemeDisclosure" data-scheme-note="description-${esc(state.current.scheme_id)}"><summary>${esc(t("说明"))}</summary><p>${esc(doc.description || "")}</p>
+              ${state.current.builtin ? `<p data-builtin-note>${esc(t("内置方案的规则跟随代码发布，只读；要改规则先复制。实例可以直接编辑。"))}</p>` : ""}</details>` : ""}</div>` : `<div class="permSchemeTitleFields">
             <label class="portalField"><span>${esc(t("方案名称"))}</span><input data-doc-field="title" data-focus="title" value="${esc(doc.title || "")}" ${locked} /></label>
             <p class="permSchemeMuted">${esc(t("方案 ID"))} <code>${esc(state.current.scheme_id || "")}</code></p>
             <label class="portalField"><span>${esc(t("说明"))}</span><textarea data-doc-field="description" data-focus="description" rows="2" ${locked}>${esc(doc.description || "")}</textarea></label>
-          </div>
+          </div>`}
           ${actionsHtml()}
         </header>
         ${validationHtml()}
@@ -116,14 +121,11 @@ window.PortalPermissionSchemesRender ??= (() => {
         dirty() ? `<span class="permSchemeBadge is-draft">${esc(t("规则有未保存的修改"))}</span>` : "",
         state.merged ? `<span class="permSchemeBadge is-draft" data-merged>${esc(t("已合并来源的修改，保存后来源记录更新"))}</span>` : "",
         SCHEME_WRITES.some(may) ? "" : `<span class="permSchemeMuted">${esc(t("你只能查看方案。"))}</span>`,
-        // A built-in's rules follow the code and are read-only; the scheme is activated and its instance edited
-        // as it is (b820 §5.11).
-        current.builtin ? `<span class="permSchemeMuted" data-builtin-note>${esc(t("内置方案的规则跟随代码发布，只读；要改规则先复制。实例可以直接编辑。"))}</span>` : "",
-        current.builtin ? releaseNoteHtml() : sourceNoteHtml(),
+        current.builtin ? "" : sourceNoteHtml(),
       ].join("");
       const allowed = name => may(name) && !state.busy;
       const clean = !state.serverErrors.length;
-      const buttons = [];
+      const buttons = current.builtin ? [releaseNoteHtml()] : [];
       // A merge is saved even when the draft already matched the source: saving moves the source record.
       const changes = dirty() || Boolean(state.merged);
       if (!current.builtin) {

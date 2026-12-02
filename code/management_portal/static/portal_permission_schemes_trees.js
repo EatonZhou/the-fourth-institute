@@ -37,8 +37,8 @@ window.PortalPermissionSchemesTrees ??= (() => {
           <div class="permSchemeTreeBar">
             <div class="permSchemeTreeSwitch portalSegmented" role="group" aria-label="${esc(t("权限树"))}">${switcher}</div>
             ${!selected && editable() ? `<button type="button" class="portalButton is-compact" data-add-node="${esc(index.tree.root)}">${esc(t("在根下新增分类节点"))}</button>` : ""}
+          <details class="permSchemeDisclosure" data-scheme-note="tree-${esc(state.tree)}"><summary>${esc(t("读图说明"))}</summary><p class="permSchemeHelp">${esc(t(help))}${editable() ? ` ${esc(t("拖动节点改变父节点。"))}` : ""} ${esc(t(editable() ? "点击节点查看和修改它的属性。" : "点击节点查看属性。"))}</p></details>
           </div>
-          <p class="permSchemeHelp">${esc(t(help))}${editable() ? ` ${esc(t("拖动节点改变父节点。"))}` : ""} ${esc(t("点击节点查看和修改它的属性。"))}</p>
           <div class="permSchemeTreeScroll" data-scroll="tree"><ul class="permSchemeTree" role="tree" aria-label="${esc(t(TREE_TITLES[state.tree]))}">${nodeHtml(index, index.tree.root)}</ul></div>
           ${unplacedHtml(index)}
         </div>
