@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || '../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
 const { lazyModuleMarkup } = require("./hatg_module_fixture.cjs");
-const root = path.resolve(__dirname, '../../../management_portal/static');
+const mimeTypes = { '.css': 'text/css', '.json': 'application/json', '.js': 'text/javascript', '.mjs': 'text/javascript' };
 const entry = '/static/hatg_panel.js';
 const seed = '/static/hatg_seeds.js';
 
@@ -30,7 +30,7 @@ const seed = '/static/hatg_seeds.js';
           }
           return route.fulfill({
             body: fs.readFileSync(fixtureStaticPath(name.slice(8))),
-            contentType: name.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8',
+            contentType: mimeTypes[path.extname(name)],
           });
         }
         return route.fulfill({ contentType: 'text/html; charset=utf-8',
@@ -59,7 +59,7 @@ const seed = '/static/hatg_seeds.js';
         assert.equal(requests.some(request => request.kind === 'script' && request.name === entry), false);
         recovered = true;
       } else {
-        assert.equal(first.ready, true);
+        assert.equal(first.ready, true, first.error);
       }
       const ready = await page.evaluate(async () => {
         const panel = await PortalHatgLoader.load();
