@@ -42,7 +42,7 @@ def fake_team(monkeypatch, nodes, *, create=None, reads=None):
     """Graph reads and Resident creation the Workbench service performs."""
     from types import SimpleNamespace
 
-    from management_portal import society_service
+    from management_portal.society_service import service_access
 
     def graph(actor, lineage_id):
         if reads is not None:
@@ -53,5 +53,5 @@ def fake_team(monkeypatch, nodes, *, create=None, reads=None):
         raise AssertionError("no Resident may be created")
 
     monkeypatch.setattr(service, "lineage_graph", graph)
-    monkeypatch.setattr(society_service, "get_society_service", lambda: SimpleNamespace(
+    monkeypatch.setattr(service_access, "get_society_service", lambda: SimpleNamespace(
         lineage=SimpleNamespace(create_lineage_resident=create or refuse)))
