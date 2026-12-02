@@ -21,7 +21,10 @@ from . import (
 )
 
 
-class ResourceService:
+from .society_facts import SocietyFacts
+
+
+class ResourceService(SocietyFacts):
     """Public facade for resource identity, addressing and discovery."""
 
     Unavailable = ResourceServiceUnavailable
@@ -66,6 +69,42 @@ class ResourceService:
         self._mutation_providers_loaded = False
         self._mutation_provider_lock = threading.RLock()
         self._changes = ResourceChangeDispatcher(self._route_change, self._enqueue_change)
+
+    def personal_entry_candidates(self, resident_ids):
+        """Private title candidates for Web to join to its current primary entry."""
+        if not isinstance(resident_ids, list) or len(resident_ids) > 100:
+            raise ValueError("Expected at most 100 resident IDs")
+        records = self._collaboration.resident_descriptors(resident_ids)
+        return {
+            rid: {"owner": owner, "title": record["title"]}
+            for rid, record in records.items()
+            if (owner := str(record["attributes"].get("personal_owner_id") or "").strip())
+        }
+
+    def disk_workspace_paths(self):
+        from .workspace.store import get_workspace_store
+
+        return [record["attributes"]["path"] for record in get_workspace_store().descriptors().values()
+                if record["status"] == "active"]
+
+    def update_detail_file(self, address, *, actor, text=None, body=None, expected_version=None):
+        """Edit an Article or Experiment text file through its existing versioned editor."""
+        from knowledge_board_lan import knowledge_backend
+        from management_portal import permission_system
+        from .errors import ResourceVersionConflict
+
+        root = self.parse_address(address).root_id
+        if self.validate_id(root).resource_type not in {"article", "experiment"}:
+            raise ValueError("Expected Article or Experiment detail")
+        if not actor or not permission_system.allows(actor, "UpdateResource", {"resource_id": root}):
+            raise PermissionError("UpdateResource permission required")
+        try:
+            return knowledge_backend.update_item_text(
+                address, text=text, body=body, expected_version=expected_version, actor=actor,
+            )
+        except knowledge_backend.KnowledgeVersionConflict as exc:
+            raise ResourceVersionConflict(str(exc), expected_version=exc.expected_version,
+                                          current_version=exc.current_version) from exc
 
     def catalog_search(self, operation: str, arguments: Mapping[str, Any], *, actor: str, replay: bool = False):
         from .catalog_search import execute
@@ -326,6 +365,11 @@ class ResourceService:
         from .providers.knowledge import update_knowledge_file_name
         return update_knowledge_file_name(self, resource_id, filename, expected_version,
                                           actor=actor, operation_id=operation_id)
+
+    def resume_project_deletion_effects(self, project_id, *, deleted_by, deleted_at, deletion_id=None):
+        from .project_deletion_effects import resume_deletion
+
+        return resume_deletion(project_id, deleted_by=deleted_by, deleted_at=deleted_at, deletion_id=deletion_id)
 
     def resume_scoped_project_deletion(self, project_id, *, scope_id, actor, deleted_at, deletion_id=None):
         from .project_deletion_effects import resume_scoped_deletion

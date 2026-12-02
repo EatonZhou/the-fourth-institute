@@ -30,7 +30,7 @@ def favorites(monkeypatch):
             presentation_store.set_favorite(actor, 'workbench', target, True)
         presentation_store.set_favorite(actor, 'paper', 'workbench_aaaaaaaaaaaa', True)
     return {
-        'project_id': 'Reused', 'deleted_by': 'alice',
+        'project_id': 'Reused', 'deleted_by': 'alice', 'deleted_at': '2026-09-01T00:00:00Z',
         'workbench_ids': ['workbench_aaaaaaaaaaaa', 'workbench_bbbbbbbbbbbb'],
         'effects': {'status': 'pending', 'attempts': 1,
                     'completed': {'permissions': None, 'avatar': None, 'index': None},

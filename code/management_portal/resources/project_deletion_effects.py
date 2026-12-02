@@ -92,38 +92,54 @@ def exclusive(project_id):
 
 
 def run(project_id):
-    registry = get_registry_store()
+    return _resume_receipt(get_registry_store().get(COLLECTION, project_id))
+
+
+def _resume_receipt(entry):
+    from . import get_resource_service
+
+    if not entry or not entry.get('effects') or entry['effects']['status'] == 'complete':
+        return entry
+    effects = get_resource_service().resume_project_deletion_effects(
+        entry['project_id'], deleted_by=entry['deleted_by'], deleted_at=entry['deleted_at'],
+        deletion_id=entry.get('deletion_id'))
+    return {**entry, 'effects': effects}
+
+
+def resume_deletion(project_id, *, deleted_by, deleted_at, deletion_id=None):
     with exclusive(project_id):
-        entry = registry.get(COLLECTION, project_id)
-        if not entry or not entry.get('effects') or entry['effects']['status'] == 'complete':
-            return entry
-        return _apply_pending(registry, project_id, entry)
+        return _resume_current(project_id, deleted_by, deleted_at, deletion_id)
 
 
 def resume_scoped_deletion(project_id, *, scope_id, actor, deleted_at, deletion_id=None):
     """Resume only the committed deletion still owned by this closing lifecycle."""
     from management_common.resource.lifecycle import LifecycleStore
-    from . import project_registry
-
-    registry = get_registry_store()
     with exclusive(project_id):
         lifecycle = LifecycleStore()
         scope = lifecycle.scope(scope_id)
         if (not scope or scope['state'] != 'closing' or scope['actor'] != actor
                 or project_id not in lifecycle.pending(scope_id)):
             raise ValueError('Project deletion recovery requires its pending closing allocation')
-        entry = registry.get(COLLECTION, project_id)
-        if (not actor or not deleted_at or not entry or entry.get('project_id') != project_id
-                or entry.get('deleted_by') != actor or entry.get('deleted_at') != deleted_at
-                or entry.get('deletion_id') != deletion_id
-                or any(row['id'] == project_id for row in project_registry.projects_readonly())):
-            raise ValueError('Project deletion recovery receipt is no longer current')
-        status = (entry.get('effects') or {}).get('status')
-        if status == 'pending':
-            return _apply_pending(registry, project_id, entry)['effects']
-        if status == 'complete':
-            return entry['effects']
-        raise ValueError('Project deletion has no recoverable effects')
+        return _resume_current(project_id, actor, deleted_at, deletion_id)
+
+
+def _resume_current(project_id, actor, deleted_at, deletion_id):
+    """The owner holds the same name lock as creation for the entire pass."""
+    from . import project_registry
+
+    registry = get_registry_store()
+    entry = registry.get(COLLECTION, project_id)
+    if (not actor or not deleted_at or not entry or entry.get('project_id') != project_id
+            or entry.get('deleted_by') != actor or entry.get('deleted_at') != deleted_at
+            or entry.get('deletion_id') != deletion_id
+            or any(row['id'] == project_id for row in project_registry.projects_readonly())):
+        raise ValueError('Project deletion recovery receipt is no longer current')
+    status = (entry.get('effects') or {}).get('status')
+    if status == 'pending':
+        return _apply_pending(registry, project_id, entry)['effects']
+    if status == 'complete':
+        return entry['effects']
+    raise ValueError('Project deletion has no recoverable effects')
 
 
 def _apply_pending(registry, project_id, entry):
@@ -155,7 +171,7 @@ def run_pending(*, limit=100):
         if entry.get('effects', {}).get('status') != 'pending':
             continue
         try:
-            result = run(project_id)
+            result = _resume_receipt(entry)
             results.append({'project_id': project_id, 'effects': result['effects']})
         except Exception as exc:
             results.append({'project_id': project_id, 'error': str(exc)})
@@ -168,7 +184,7 @@ def finish(contents):
     """Report the committed identity independently from file/projection progress."""
     result = {**contents, 'registration_status': 'unregistered'}
     try:
-        entry = run(contents['project_id'])
+        entry = _resume_receipt(contents)
         if entry:
             result['effects'] = entry.get('effects', {})
     except Exception as exc:

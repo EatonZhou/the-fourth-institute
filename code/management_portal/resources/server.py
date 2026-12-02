@@ -26,7 +26,9 @@ from management_portal.notifications import (
 from .config import resource_rpc_signing_key_file, resource_service_socket
 from .errors import resource_rpc_failure
 from .rpc_auth import (
+    SOCIETY_FACT_METHODS,
     PERMISSION_RPC_METHODS,
+    WEB_PROJECTION_METHODS,
     RPC_ACTOR_METHODS,
     load_rpc_signing_key,
     rpc_auth_required,
@@ -326,9 +328,11 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         raw_auth: object,
     ) -> str:
         if raw_auth is None:
+            if method in WEB_PROJECTION_METHODS or method in {"resource.catalog_search", "resource.update_detail_file"}:
+                raise PermissionError("authenticated RPC actor required")
             from .rpc_auth import DOMAIN_PROJECTION_METHODS
-            if (self._rpc_auth_required or method in PERMISSION_RPC_METHODS or method in DOMAIN_PROJECTION_METHODS
-                    or method == "resource.resume_scoped_project_deletion"):
+            if (self._rpc_auth_required or method in PERMISSION_RPC_METHODS or method in DOMAIN_PROJECTION_METHODS or method in SOCIETY_FACT_METHODS
+                    or method in {"resource.resume_scoped_project_deletion", "resource.resume_project_deletion_effects"}):
                 raise PermissionError("authenticated RPC actor required")
             return str(params.pop("actor", "") or "").strip()
         if self._rpc_signing_key is None:
@@ -351,6 +355,10 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         from .rpc_auth import DOMAIN_PROJECTION_METHODS
         if method in DOMAIN_PROJECTION_METHODS and actor != "society-service":
             raise PermissionError("Domain projection requires authenticated SocietyService")
+        if method in SOCIETY_FACT_METHODS:
+            if actor != "society-service":
+                raise PermissionError("Resource facts require authenticated SocietyService")
+            return getattr(self.service, SOCIETY_FACT_METHODS[method])(**params)
         if method == "permission.prepare":
             # Asked while the permission system is still off, just before it is turned on.
             if params:
@@ -366,6 +374,16 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                     "notifications": self.publisher.health(),
                 },
             }
+        if method in WEB_PROJECTION_METHODS:
+            if actor != "portal":
+                raise PermissionError("Web projection requires the authenticated Portal service")
+            if method == "resource.disk_workspace_paths":
+                if params:
+                    raise ValueError("Disk workspace path projection takes no parameters")
+                return self.service.disk_workspace_paths()
+            return self.service.personal_entry_candidates(**params)
+        if method == "resource.update_detail_file":
+            return self.service.update_detail_file(actor=actor, **params)
         if method == "resource.catalog_search":
             return self.service.catalog_search(actor=actor, **params)
         if method == "resource.query":
@@ -448,6 +466,10 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             return self.service.capabilities(
                 self._required(params, "resource_type")
             )
+        if method == "resource.resume_project_deletion_effects":
+            if actor != "directory-retention":
+                raise PermissionError("Project deletion maintenance requires authenticated directory retention")
+            return self.service.resume_project_deletion_effects(**params)
         if method == "resource.resume_scoped_project_deletion":
             return self.service.resume_scoped_project_deletion(**params, actor=actor)
         if method == "resource.refresh":

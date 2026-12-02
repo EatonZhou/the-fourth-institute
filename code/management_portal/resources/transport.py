@@ -12,7 +12,7 @@ from .address import AddressParser, ResourceAddress
 from .config import resource_rpc_signing_key_file, resource_service_socket
 from .errors import ResourceServiceUnavailable, resource_error_from_payload
 from .portal import portal_url_for_address
-from .rpc_auth import DOMAIN_PROJECTION_METHODS, RPC_ACTOR_METHODS, load_rpc_signing_key, sign_rpc_auth
+from .rpc_auth import SOCIETY_FACT_METHODS, DOMAIN_PROJECTION_METHODS, RPC_ACTOR_METHODS, WEB_PROJECTION_METHODS, load_rpc_signing_key, sign_rpc_auth
 
 
 class ResourceServiceClient:
@@ -66,6 +66,20 @@ class ResourceServiceClient:
         return max(self.timeout, requested + self._RPC_GRACE_SECONDS)
 
 
+    def personal_entry_candidates(self, resident_ids):
+        return self._exchange("resource.personal_entry_candidates", {
+            "resident_ids": list(resident_ids), "actor": "portal",
+        })
+
+    def disk_workspace_paths(self):
+        return self._exchange("resource.disk_workspace_paths", {"actor": "portal"})
+
+    def update_detail_file(self, address, *, actor, text=None, body=None, expected_version=None):
+        return self._exchange("resource.update_detail_file", {
+            "address": address, "text": text, "body": body, "expected_version": expected_version,
+            "actor": actor,
+        })
+
     def catalog_search(self, operation: str, arguments: Mapping[str, Any], *, actor: str, replay: bool = False):
         return self._exchange("resource.catalog_search", {
             "operation": operation, "arguments": dict(arguments), "actor": actor, "replay": replay,
@@ -108,10 +122,10 @@ class ResourceServiceClient:
         clean_params = json_value(params or {})
         from management_common.resource.lifecycle import current_lifecycle
 
-        internal_projection = method_name in DOMAIN_PROJECTION_METHODS
+        internal_projection = method_name in DOMAIN_PROJECTION_METHODS or method_name in SOCIETY_FACT_METHODS or method_name in WEB_PROJECTION_METHODS
         if not internal_projection and method_name in RPC_ACTOR_METHODS and clean_params.get("actor") and current_lifecycle():
             clean_params["_resource_lifecycle_id"] = current_lifecycle()
-        if method_name == "resource.update":
+        if method_name in {"resource.update", "resource.update_detail_file"}:
             from management_common.execution.association import current_execution_id
 
             if current_execution_id():
@@ -231,6 +245,12 @@ class ResourceServiceClient:
         return self._exchange("resource.update_knowledge_file_name", {
             "resource_id": resource_id, "filename": filename, "expected_version": expected_version,
             "operation_id": operation_id, "actor": actor,
+        })
+
+    def resume_project_deletion_effects(self, project_id, *, deleted_by, deleted_at, deletion_id=None):
+        return self._exchange("resource.resume_project_deletion_effects", {
+            "project_id": project_id, "deleted_by": deleted_by, "deleted_at": deleted_at,
+            "deletion_id": deletion_id, "actor": "directory-retention",
         })
 
     def resume_scoped_project_deletion(self, project_id, *, scope_id, actor, deleted_at, deletion_id=None):
@@ -379,6 +399,31 @@ class ResourceServiceClient:
         )
         return dict(result or {})
 
+
+    def workspace_rows(self, workspace_ids, *, include_deleted=False):
+        return self._exchange("resource.society.workspace_rows", {
+            "actor": "society-service", "workspace_ids": list(workspace_ids), "include_deleted": include_deleted,
+        })
+
+    def workspace_ancestors(self, path):
+        return self._exchange("resource.society.workspace_ancestors", {"actor": "society-service", "path": str(path)})
+
+    def workspace_lifecycle(self, workspace_ids):
+        return self._exchange("resource.society.workspace_lifecycle", {"actor": "society-service", "workspace_ids": list(workspace_ids)})
+
+    def registered_projects(self):
+        return self._exchange("resource.society.registered_projects", {"actor": "society-service"})
+
+    def project_deletion_receipt(self, project_id, deleted_by):
+        return self._exchange("resource.society.project_deletion_receipt", {
+            "actor": "society-service", "project_id": project_id, "deleted_by": deleted_by,
+        })
+
+    def resident_creation_status(self, resource_id):
+        return self._exchange("resource.society.resident_creation_status", {"actor": "society-service", "resource_id": resource_id})
+
+    def lineage_creator(self, lineage_id):
+        return self._exchange("resource.society.lineage_creator", {"actor": "society-service", "lineage_id": lineage_id})
 
     def sync_collaboration_resource(
         self,
