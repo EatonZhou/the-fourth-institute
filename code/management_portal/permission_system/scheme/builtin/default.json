@@ -1676,7 +1676,7 @@
       "a": "@viewer",
       "r": "@shared"
     },
-    "AcceptUserAuthorization": {
+    "RequestPermission": {
       "a": "@free",
       "r": "@portal"
     },

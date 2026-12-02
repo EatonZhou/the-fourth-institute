@@ -15,7 +15,7 @@ from typing import Any, Mapping
 EXECUTION_SETTING_FIELDS = frozenset({
     "model", "reasoning_effort", "service_tier", "collaboration_mode",
     "permission_preset",
-    "prompt_injection", "capability_config", "allow_subagents", "updated_at", "updated_by",
+    "prompt_injection", "capability_config", "allow_subagents", "allow_request_permission", "updated_at", "updated_by",
     "prompt_context", "backend_options",
     "backend_role", "backend_role_fallback", "account_selection", *QUOTA_SETTINGS,
     "runtime_settings_authority", "runtime_settings_authority_at",

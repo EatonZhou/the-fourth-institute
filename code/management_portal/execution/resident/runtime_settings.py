@@ -136,6 +136,8 @@ def normalize_settings(raw: object, *, backend: str = "") -> dict[str, Any]:
         out["runtime_settings_authority_by"] = authority_by
     if "allow_subagents" in data:
         out["allow_subagents"] = boolean_setting(data["allow_subagents"], default=False)
+    if "allow_request_permission" in data:
+        out["allow_request_permission"] = boolean_setting(data["allow_request_permission"], default=False)
     out.update(quota_updates(data))
     if "account_selection" in data:
         from ..accounts.selection import mode
@@ -198,6 +200,7 @@ def merge_settings(base: object, updates: object, *, actor: str = "", updated_at
         "prompt_injection",
         "capability_config",
         "allow_subagents",
+        "allow_request_permission",
         "agent_harness",
         "prompt_context",
         "backend_options",

@@ -30,9 +30,13 @@ Portal 可以提供 Resident 摘要、`resident.md`、Binding 投影、附加引
 
 修改文件可以使用任何当前可用的工具。Chat 中的“本轮修改”卡片只根据文件编辑工具的调用记录生成，通过命令写入的文件不会出现在卡片上，回复中写明这些文件。
 
-## 随任务交出权限
+## 申请与交出任务权限
 
-使用当前实例的指令目录核对可用接口。确需附带任务权限时，以同一真实发起人身份调用 `PrepareResidentInput` 固定接收方、消息 ID、完整消息和投递参数，逐项调用 `CreateTemporaryCredential`（任务型使用所绑定的 `message_id`，省略 `expires_in_seconds`），确认均为 pending 后，以原参数调用 `DeliverMessage`。同意图重试复用原 ID 和凭证；已释放时沿用原投递。准备未投递时，发起人可用原会话的 `CancelInput` 撤回。结构化 User 审批使用问题卡片和服务端解析的实际获权接收方。当前轮已有明确的真实 User 自然语言授权时，沿用 `AcceptUserAuthorization` 的来源核验。
+使用当前实例的指令目录核对可用接口。
+
+执行任务时若需要当前输入的直接认证发送方（User 或 Resident）持有的权限，调用 `RequestPermission` 提交准确的 `credentials`（每项含 `a` 和 `resource_id`）；用户用自然语言明确授权或指定有效期时同样调用 `RequestPermission`，指定时长时填写 `expires_in_seconds`。该 Resident 开启“自动申请发送方权限”开关且发送方此刻持有这些权限时，平台直接签发凭证并返回，凭证默认随当前任务结束失效，按时长签发的到期失效。当开关关闭或指令返回发送方不持有该权限时，改用带 `credentials` 的 `portal-question` 卡片请持有这项权限的人确认，回答受理时平台按同一规则检查签发者持有并激活凭证。
+
+Resident 之间在发送任务前主动附带权限的三步流程保持不变：以同一真实发起人身份调用 `PrepareResidentInput` 固定接收方、消息 ID、完整消息和投递参数，逐项调用 `CreateTemporaryCredential`（任务型使用所绑定的 `message_id`，省略 `expires_in_seconds`），确认均为 pending 后，以原参数调用 `DeliverMessage`。同意图重试复用原 ID 和凭证；已释放时沿用原投递。准备未投递时，发起人可用原会话的 `CancelInput` 撤回。
 
 ## 黑板
 

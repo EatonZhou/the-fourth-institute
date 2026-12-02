@@ -1109,6 +1109,9 @@ html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggi
   border-radius:2px; background:#b18b59; pointer-events:none;
 }
 .hatgNode .boardCapacity { font-size:10px; color:#d4e0d3; }
+.hatgCanvas .hatgNode[data-node-kind="blackboard"]:not(.is-template-external) :is(.boardHeading, strong) {
+  color: #f4f5e9;
+}
 .hatgNode .boardHeading { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 
 .hatgCanvas .hatgNode[data-node-kind][data-control-kind] {
@@ -1117,7 +1120,7 @@ html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggi
   align-content: center;
   align-items: center;
   gap: 1px 6px;
-  width: 92px;
+  width: 108px;
   min-width: 0;
   height: 46px;
   min-height: 0;
@@ -1125,7 +1128,13 @@ html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggi
   border-radius: 12px 4px;
 }
 .hatgDecisionIcon { grid-row: span 2; }
-.hatgCanvas .hatgNode[data-node-kind][data-control-kind] strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.hatgCanvas .hatgNode[data-node-kind][data-control-kind] strong {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .hatgCanvas .hatgNode[data-node-kind][data-control-kind] small { font-size: 10px; }
 }
 .portalDetailOverlay > .hatgControlSettings { width: min(490px, calc(100vw - 24px)); height:auto; max-height:calc(100dvh - 24px); }

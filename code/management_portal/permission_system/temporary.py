@@ -181,8 +181,15 @@ def issue_prepared(engine: Engine, scheme: CompiledScheme, *, issuer: str, recip
         return {**credential(_loan(store, connection, loan.entry_id)), "state": "pending"}
 
 
+def _epoch(value: Any) -> float | None:
+    if value is None:
+        return None
+    return value.timestamp() if hasattr(value, "timestamp") else float(value)
+
+
 def activate_approved(connection, *, issuer: str, resident_id: str, message_id: str,
-                      credentials: list[dict[str, str]]) -> int:
+                      credentials: list[dict[str, str]],
+                      source_resident_id: str = "", source_digest: str = "") -> int:
     """Validate a durable question's entire approved scope, then activate it atomically.
 
     Society supplies the stored issuer, final recipient, answer message and
@@ -191,20 +198,14 @@ def activate_approved(connection, *, issuer: str, resident_id: str, message_id: 
     caller may supply this proof. Locks and reads use the supplied connection;
     this path never initializes or migrates a store or consults decision caches.
     """
-    from .personal_ama import readonly_owners_of
+    from . import user_authorization
     from .scheme.repository import Schemes
 
     if connection is None or any(not isinstance(value, str) or not value or value != value.strip()
                                  for value in (issuer, resident_id, message_id)):
         raise ValueError("批准受理需要真实事务、签发者、最终 Resident 和消息 ID")
-    if not isinstance(credentials, list) or any(
-            not isinstance(item, dict) or set(item) != {"a", "resource_id"} or
-            any(not isinstance(value, str) or not value or value != value.strip() for value in item.values())
-            for item in credentials):
-        raise ValueError("批准凭证必须为准确的 {a, resource_id} 列表")
-    expected = {(item["a"], item["resource_id"]) for item in credentials}
-    if len(expected) != len(credentials):
-        raise ValueError("批准凭证不能重复")
+    requests = user_authorization.validate_requests(credentials, allow_empty=True)
+    expected = set(requests)
     inline.lock(connection, message_id)
     store = ReadOnlyStore()  # Read the installed owner tables on the admission connection.
     receipts = store.execute(connection, "SELECT * FROM {s}.prepared_task_credentials "
@@ -240,33 +241,51 @@ def activate_approved(connection, *, issuer: str, resident_id: str, message_id: 
         return 0
     scheme = schemes.compiled(scheme_id, connection)
     store = store.scoped(scheme_id)
-    owner = readonly_owners_of([issuer]).get(issuer)
-    principals = [issuer, owner] if owner else [issuer]
-    stored_paths = store.paths("P", principals, connection)
-    path = set(node for principal in principals for node in
-               (stored_paths.get(principal) or scheme.trees["P"].element_path(principal)))
-    grants = Grants(store.entries(connection, where="p_node=ANY(%s) AND NOT disabled", parameters=(list(path),)),
-                    scheme.trees["A"].element_path)
-    resource_paths = store.paths("R", [r for _a, r in expected if r not in scheme.trees["R"].nodes], connection)
-    # Use decision time after all owner reads; a deadline can pass while an
-    # owner read waits even though these credential rows remain locked.
-    now = float(store.execute(connection, "SELECT extract(epoch FROM clock_timestamp()) AS now").fetchone()["now"])
-    if any(loan["expires_at"].timestamp() <= now for loan in entries):
-        raise LoanRefused("原任务凭证已过期，不能受理批准凭证")
-    for a, resource in expected:
-        if (a not in scheme.trees["A"].nodes or not grants.decide(
-                scheme.trees["A"].element_path(a), resource_paths.get(resource) or
-                scheme.trees["R"].element_path(resource), now).allowed):
-            raise LoanRefused(f"签发者对 {resource} 已无 {a}，不能受理批准凭证")
-    if states == {"active"}:
-        return 0  # Validate a release replay without reissuing or extending anything.
     credential_ids = [row["credential_id"] for row in receipts]
-    store.execute(connection, "UPDATE {s}.scheme_entries SET disabled=FALSE,version=version+1 "
-                  "WHERE scheme_id=%s AND entry_id=ANY(%s)", (scheme_id, credential_ids))
-    store.execute(connection, "UPDATE {s}.prepared_task_credentials SET state='active' "
-                  "WHERE scheme_id=%s AND credential_id=ANY(%s)", (scheme_id, credential_ids))
-    store.bump(connection)
-    return len(credential_ids)
+    by_permission = {(row["a_node"], row["r_node"]): by_id[scheme_id, row["credential_id"]] for row in receipts}
+
+    def check_not_expired(now: float) -> None:
+        if any(loan["expires_at"].timestamp() <= now for loan in entries):
+            raise LoanRefused("原任务凭证已过期，不能受理批准凭证")
+
+    def activate(to_authorize: list[tuple[str, str]], _now: float) -> list[Entry]:
+        if states == {"active"}:
+            return []  # Validate a release replay without reissuing or extending anything.
+        store.execute(connection, "UPDATE {s}.scheme_entries SET disabled=FALSE,version=version+1 "
+                      "WHERE scheme_id=%s AND entry_id=ANY(%s)", (scheme_id, credential_ids))
+        store.execute(connection, "UPDATE {s}.prepared_task_credentials SET state='active' "
+                      "WHERE scheme_id=%s AND credential_id=ANY(%s)", (scheme_id, credential_ids))
+        store.bump(connection)
+        return [
+            Entry(
+                entry_id=loan["entry_id"], effect=loan["effect"], p=loan["p_node"], a=loan["a_node"], r=loan["r_node"],
+                disabled=False, version=int(loan["version"]) + 1, issued_by=loan["issued_by"],
+                issued_at=_epoch(loan["issued_at"]) or 0.0, expires_at=_epoch(loan["expires_at"]),
+                message_id=loan["message_id"],
+            )
+            for item in to_authorize
+            for loan in (by_permission[item],)
+        ]
+
+    outcome = user_authorization.authorize(
+        store,
+        scheme,
+        connection,
+        issuer=issuer,
+        resident_id=resident_id,
+        message_id=message_id,
+        requests=requests,
+        source_resident_id=source_resident_id or resident_id,
+        bound_input_message_id=message_id,
+        execution_id="",
+        source_digest=source_digest,
+        expires_in_seconds=None,
+        activate=activate,
+        before_decide=check_not_expired,
+        verify_existing=True,
+        allow_invalid_a_refusal=True,
+    )
+    return outcome["activated_count"]
 
 
 def message_credentials(engine: Engine, *, issuer: str, recipient: str, message_id: str,

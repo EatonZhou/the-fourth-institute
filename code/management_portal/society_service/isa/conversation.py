@@ -472,19 +472,19 @@ def create_notification(inv: Invocation) -> dict[str, Any]:
     }
 
 
-def accept_user_authorization(inv: Invocation) -> dict[str, Any]:
+def request_permission(inv: Invocation) -> dict[str, Any]:
     from ..resident import user_authorization as resident_user_authorization
 
-    return resident_user_authorization.accept(
+    return resident_user_authorization.request_permission(
         caller=inv.caller, execution_id=inv.context.execution_id,
-        message_id=inv.argument("message_id"), credentials=inv.argument("credentials"),
-        evidence=inv.argument("evidence"),
+        credentials=inv.argument("credentials"),
+        message_id=inv.argument("message_id"),
         expires_in_seconds=inv.argument("expires_in_seconds"),
     )
 
 
 HANDLERS = {
-    "AcceptUserAuthorization": accept_user_authorization,
+    "RequestPermission": request_permission,
     "RelayRequest": relay_message,
     "KeepFacadeNotice": relay_message,
     "ReassignRequest": reassign_request,

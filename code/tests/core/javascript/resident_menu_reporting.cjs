@@ -104,3 +104,59 @@ test('uncertain save retries the same idempotency key before allowing another se
  assert.equal(writes.length,2);assert.equal(writes[1].key,first.key);assert.equal(writes[1].expected,first.expected);
  assert.equal(f.reporting.quality,'high');assert.equal([...f.form.elements.quality].every(r=>r.disabled),false);f.w.close();
 });
+test('permission request switch defaults off, toggles via UpdateResidentSettings, and hides on Family facade',async()=>{
+ const dom=new JSDOM('<section id="permHost" hidden></section><section id="facadeHost" hidden></section>',{runScripts:'outside-only'}),w=dom.window;
+ const calls=[],changedEvents=[];
+ let allow=false,rev='rev-1',writable=true;
+ const tag=(parts,...values)=>parts.reduce((s,p,i)=>s+p+(values[i]??''),'');
+ w.PortalI18n={t:String,html:tag,text:tag};w.PortalUIPrimitives={randomUUID:()=>`k-${calls.length}`};
+ w.PortalResidentRuntimeController={invalidate(id){calls.push({invalidated:id});}};
+ w.PortalResidentService={
+  projection:async()=>({allows:{UpdateResidentSettings:writable}}),
+  runtimeSettings:async id=>({runtime_settings_access:'available',runtime_settings_resident_id:id,runtime_settings_revision:rev,settings:{allow_request_permission:allow}}),
+ };
+ w.PortalInstructionClient={
+  execute:async(instruction,args,opts)=>{
+   calls.push({instruction,args,opts});
+   assert.equal(instruction,'UpdateResidentSettings');
+   assert.equal(args.expected_revision,rev);
+   allow=args.changes.allow_request_permission;
+   rev=`rev-${calls.length+1}`;
+   return {runtime_settings_access:'available',runtime_settings_resident_id:args.resident_id,runtime_settings_revision:rev,settings:{allow_request_permission:allow}};
+  },
+ };
+ w.eval(fs.readFileSync(path.resolve(__dirname,'../../../management_portal/static/portal_resident_menu_runtime.js'),'utf8'));
+ const state={nodeMenuContext:{residentId:'resident_111111111111',lineageId:'lineage_111111111111',node:{},family:null}};
+ const runtime=w.PortalResidentMenuRuntime.createRuntime({changed:async detail=>{changedEvents.push(detail);},$id:id=>w.document.getElementById(id),esc:String,menuState:state,nodeMenuNotice(){}});
+ const host=w.document.getElementById('permHost');
+ const ctl=runtime.mountNodeMenuPermissionRequest(host,state.nodeMenuContext);
+ await tick();
+ assert.equal(host.hidden,false);
+ const toggle=host.querySelector('[data-menu-request-permission-switch]');
+ assert.equal(toggle.getAttribute('role'),'switch');
+ assert.equal(toggle.getAttribute('aria-checked'),'false');
+ assert.equal(toggle.disabled,false);
+ toggle.click();await tick();
+ assert.equal(toggle.getAttribute('aria-checked'),'true');
+ assert.equal(calls.find(c=>c.instruction)?.args.changes.allow_request_permission,true);
+ assert.equal(host.querySelector('[role=status]').textContent,'已保存');
+ assert.equal(changedEvents.length,1);
+ toggle.click();await tick();
+ assert.equal(toggle.getAttribute('aria-checked'),'false');
+ assert.equal(calls.filter(c=>c.instruction).at(-1).args.changes.allow_request_permission,false);
+ ctl.destroy();
+
+ writable=false;
+ const roCtl=runtime.mountNodeMenuPermissionRequest(host,state.nodeMenuContext);
+ await tick();
+ assert.equal(host.querySelector('[data-menu-request-permission-switch]').disabled,true);
+ roCtl.destroy();
+
+ const facadeHost=w.document.getElementById('facadeHost');
+ const facadeCtx={residentId:'resident_222222222222',lineageId:'lineage_111111111111',node:{},family:{id:'fam'}};
+ state.nodeMenuContext=facadeCtx;
+ runtime.mountNodeMenuPermissionRequest(facadeHost,facadeCtx);
+ await tick();
+ assert.equal(facadeHost.hidden,true);
+ w.close();
+});

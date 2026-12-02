@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: 2026-10-16
 version:
-  number: 75
+  number: 76
   created_at: "2026-10-16T16:03:37Z"
   created_by:
     user: "weihao"
     agent: "resident_9c94c8b365fe"
-  updated_at: "2026-11-29T10:51:16Z"
+  updated_at: "2026-12-02T08:38:26Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_7baaf84c7ae9"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -62,7 +62,7 @@ A 根：全部动作（@actions）
 | 要求 | 指令 |
 | --- | --- |
 | 免检：调用者本人的数据 | Mailbox 条目（UpdateMailboxItem）、撤销自己的访问凭据（RevokeUserAccessToken）、上传（CreateUpload、CreateUploadFromFile）、作者对自己消息与回复的修改（UpdateChatroomMessage、RetractChatroomMessage、DeleteReply）、退出聊天室（LeaveChatroom） |
-| 免检：处理器按固定角色核对调用者 | 门面摘要材料（GetFacadeSummaryInputs，只允许门面本身或对门面有管理权的调用者）、工作摘要（UpdateResidentWorkSummary 只允许本人；UpdateResidentSummaryConsolidation、UpdateFacadeSummary 只允许本 Family 的 Steward）、独立摘要队列（ClaimResidentSummaryJobs 只允许 resident-summary 职责承担者，SubmitResidentSummary、ReleaseResidentSummaryJob 只允许认领者）、临时凭证（AcceptUserAuthorization 由 Society 证明调用 Resident 当前执行中的真实 User 授权来源、由引擎核验签发者持有；CreateTemporaryCredential 由引擎核对签发者此刻持有，任务型另核对同一签发者的待受理准备输入，UpdateTemporaryCredential 只允许签发者，RevokeTemporaryCredential 只允许签发者或接收者） |
+| 免检：处理器按固定角色核对调用者 | 门面摘要材料（GetFacadeSummaryInputs，只允许门面本身或对门面有管理权的调用者）、工作摘要（UpdateResidentWorkSummary 只允许本人；UpdateResidentSummaryConsolidation、UpdateFacadeSummary 只允许本 Family 的 Steward）、独立摘要队列（ClaimResidentSummaryJobs 只允许 resident-summary 职责承担者，SubmitResidentSummary、ReleaseResidentSummaryJob 只允许认领者）、临时凭证（RequestPermission 由 Society 核验调用 Resident 的自动申请开关与当前执行输入的直接认证发送方（User 或 Resident）、由引擎核验签发者持有；CreateTemporaryCredential 由引擎核对签发者此刻持有，任务型另核对同一签发者的待受理准备输入，UpdateTemporaryCredential 只允许签发者，RevokeTemporaryCredential 只允许签发者或接收者） |
 | 对参数所指记录保存的对象有 `@admin` / `@viewer`，在入口判定（`via` 槽位，decision_22227d0ad075；828f133f 起处理代码不再另问引擎） | UpdatePermissionEntry（对 `entry_id` 所指表项已保存的 `r` 要求 `@admin`，改 `r` 时对新 `r` 也要求 `@admin`）、DeletePermissionEntry（对 `entry_ids` 每条表项已保存的 `r` 要求 `@admin`）/ GetInstructionExecution（对 `instruction_id` 所指回执记录的 Lineage 要求 `@viewer`，回执没有 Lineage 时不产生请求；另有免检槽位，只看调用者自己回执的情况由处理代码按调用者过滤） |
 | 免检：目录与创建 | GetDirectoryCleanup、GetProjectDeletion（按 ID 读取清理与删除回执，处理器再核对对象）、GetInstructionSchema、ListInstructions、GetPermissionSystem、ListPermissionSchemes、GetPermissionScheme、GetPermissionNode、SearchPermissionNodes；CreateChatroom、CreatePost、CreateProject（创建后按创建者规则管理）；CompleteChat（使用已登记的模型接口，与运行 Resident 同级，不返回凭据） |
 | 对“共享”有 `@viewer`（全员） | 运行状态与用量（GetPortalStatus、GetDeviceStatus、GetRuntimeCapacity、GetUsage、GetProviderUsageEvents、ListProviderAccounts、ListModelApis）、目录与列表（GetResidentSummaryQueue、GetResourceType、ListComponentTypes、GetTemplate、ListTemplates、ListPosts、ListProjects、ListUsers、SearchResidents、SearchResources）、只给出对象 ID 的读取（GetMoveOperation、GetWorkspaceHandoff，处理器再核对所属 Lineage）；已配置账号的最小探针与本人结果（CheckProviderAccount、GetProviderAccountCheck，执行 owner 继续核对调用者与账号） |

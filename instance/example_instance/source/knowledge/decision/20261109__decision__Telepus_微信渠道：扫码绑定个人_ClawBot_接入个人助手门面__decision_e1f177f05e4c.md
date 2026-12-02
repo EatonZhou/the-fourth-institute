@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-09'
 version:
-  number: 27
+  number: 28
   created_at: "2026-11-09"
   created_by:
     user: ""
     agent: "resident_a3dc51f3859d"
-  updated_at: "2026-11-30T04:31:40Z"
+  updated_at: "2026-12-02T08:38:28Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_7baaf84c7ae9"
 importance: 6
 ai_generated: false
 links:
@@ -127,7 +127,7 @@ Telepus 投递的消息在 Portal 中带渠道来源：消息的 `origin.channel
 - Family 门面把请求交给 Router、steward 或成员时，转交的输入沿用原请求的渠道来源，写回复的成员看到同样的说明。
 - Chat 页面在这条消息的作者旁显示“微信”或“Telegram”标记。
 
-渠道来源不改变身份和权限：这条输入就是该用户本人的输入，用户在微信里明确给出的授权与网页上同样有效，接收方按原有规则用 `AcceptUserAuthorization` 提交。
+渠道来源不改变身份和权限：这条输入就是该用户本人的输入，开启自动申请发送方权限开关的接收方按原有规则用 `RequestPermission` 申请该用户持有的权限。
 
 ## 回复回到微信
 

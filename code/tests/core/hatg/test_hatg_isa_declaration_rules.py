@@ -306,13 +306,13 @@ def test_each_object_has_one_parameter_name():
 
 # Changes with no single object to name: a work queue, a Portal instance,
 # Portal-wide settings.
-# AcceptUserAuthorization creates credentials from a verified input; it does
+# RequestPermission creates credentials from a verified current input; it does
 # not modify that message. CorrectResourceLifecycleAssociation changes the
 # (scope_id, resource_id) allocation, not the Workspace used as read evidence.
 # Neither operation has a single resource version to use as scalar CAS.
 WITHOUT_TARGET = {"ClaimResidentSummaryJobs", "RestartPortal",
                   "UpdateExecutionSettings",
-                  "AcceptUserAuthorization", "CorrectResourceLifecycleAssociation",
+                  "RequestPermission", "CorrectResourceLifecycleAssociation",
                   # The authenticated caller owns these preferences and compound keys.
                   "UpdatePortalPreferences", "PutUIAssociation", "RemoveUIAssociation",
                   # Start a job, record feedback, or refresh the installed index.

@@ -1,29 +1,33 @@
-"""Issue a Resident's interpretation of an authenticated User's current input.
+"""Unified credential authorization for RequestPermission and question-card approval.
 
-Society owns the source proof and checks it under the message lock in its input
-transaction. This internal API joins that transaction; it must never be exposed
-as a caller-supplied issuer API. Permission owns issuance, replay and its durable
-receipt. It does not interpret natural language or contact Society over RPC.
+Both paths share the same issuer-capability check on the active transaction and
+the same durable authorization receipt in ``permission.user_authorizations``.
+They differ only in activation: ``RequestPermission`` creates active entries
+immediately during the executing input; question-card approval activates its
+pre-staged entries when the answer input is admitted.
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
+import time
+from typing import Any
 from uuid import uuid4
 
 from . import inline, temporary
+from .engine import Grants
+from .engine.model import Entry, PERMIT
+from .engine.store import Store, new_entry_id
+from .scheme.compiler import CompiledScheme
 
 
-def accept(engine, scheme, connection, *, issuer: str, resident_id: str, message_id: str,
-           credentials: list[dict[str, str]], evidence: str, source_digest: str,
-           bound_input_message_id: str, execution_id: str, source_resident_id: str,
-           expires_in_seconds: int | None = None) -> dict:
-    if (not issuer or not resident_id.startswith("resident_") or not message_id or not source_digest
-            or not evidence.strip() or not bound_input_message_id or not execution_id or not source_resident_id):
-        raise ValueError("需要当前用户输入的完整授权证明")
-    if expires_in_seconds is not None:
-        temporary._seconds(expires_in_seconds)
-    if not isinstance(credentials, list) or not 1 <= len(credentials) <= 20:
-        raise ValueError("每次接受 1 至 20 项明确权限")
-    requests = []
+def validate_requests(credentials: Any, *, allow_empty: bool = False) -> list[tuple[str, str]]:
+    if not isinstance(credentials, list):
+        raise ValueError("权限列表必须为准确的 {a, resource_id} 列表")
+    if not allow_empty and not 1 <= len(credentials) <= 20:
+        raise ValueError("每次申请 1 至 20 项明确权限")
+    if allow_empty and len(credentials) > 20:
+        raise ValueError("每次最多申请 20 项明确权限")
+    requests: list[tuple[str, str]] = []
     for item in credentials:
         if not isinstance(item, dict) or set(item) != {"a", "resource_id"}:
             raise ValueError("每项权限只包含 a 和 resource_id")
@@ -32,48 +36,233 @@ def accept(engine, scheme, connection, *, issuer: str, resident_id: str, message
         requests.append((item["a"], item["resource_id"]))
     if len(set(requests)) != len(requests):
         raise ValueError("权限列表不可重复")
+    return requests
+
+
+def authorize(
+    store: Store,
+    scheme: CompiledScheme,
+    connection,
+    *,
+    issuer: str,
+    resident_id: str,
+    message_id: str,
+    requests: Sequence[tuple[str, str]],
+    source_resident_id: str,
+    bound_input_message_id: str,
+    execution_id: str,
+    source_digest: str,
+    expires_in_seconds: int | None,
+    activate: Callable[[list[tuple[str, str]], float], list[Entry]],
+    clock: Callable[[], float] | None = None,
+    before_decide: Callable[[float], None] | None = None,
+    verify_existing: bool = False,
+    allow_invalid_a_refusal: bool = False,
+) -> dict[str, Any]:
+    """Check issuer rights on ``connection``, activate missing grants, and write receipts."""
+    from .personal_ama import readonly_owners_of
+
+    if resident_id == issuer:
+        raise ValueError("不能给自己签发临时凭证")
+    if temporary._party(resident_id) == temporary._party(issuer):
+        raise ValueError("个人 AMA 的 Resident 与其主人是同一身份，主人的权限它已经拥有，不能在两者之间签发临时凭证")
+
+    previous = store.user_authorizations(connection, resident_id, message_id)
+    if any(
+        row["issuer"] != issuer
+        or (row["source_digest"] and row["source_digest"] != source_digest)
+        or row["scheme_id"] != store.scheme_id
+        or (row["execution_id"] and row["execution_id"] != execution_id)
+        or row["source_resident_id"] != source_resident_id
+        or row["bound_input_message_id"] != bound_input_message_id
+        or row["lifetime_seconds"] != expires_in_seconds
+        for row in previous
+    ):
+        raise temporary.LoanRefused("原授权的来源或权限方案已变化，不能重新签发")
+
+    loans = {
+        loan.entry_id: loan
+        for loan in store.entries(
+            connection,
+            where="entry_id=ANY(%s)",
+            parameters=([row["credential_id"] for row in previous],),
+        )
+    } if previous else {}
+    recorded = {(row["a_node"], row["r_node"]): row for row in previous}
+    to_authorize = [(a, resource) for a, resource in requests if (a, resource) not in recorded]
+    to_check = list(requests) if verify_existing else to_authorize
+
+    grants: Grants | None = None
+    resource_paths: dict[str, list[str]] = {}
+    if to_check:
+        owner = readonly_owners_of([issuer]).get(issuer)
+        principals = [issuer, owner] if owner else [issuer]
+        stored_paths = store.paths("P", principals, connection)
+        path = {
+            node
+            for principal in principals
+            for node in (stored_paths.get(principal) or scheme.trees["P"].element_path(principal))
+        }
+        grants = Grants(
+            store.entries(connection, where="p_node=ANY(%s) AND NOT disabled", parameters=(list(path),)),
+            scheme.trees["A"].element_path,
+        )
+        resource_paths = store.paths(
+            "R",
+            [resource for _a, resource in to_check if resource not in scheme.trees["R"].nodes],
+            connection,
+        )
+
+    # Read decision time after all owner reads so blocking reads cannot hide an expiry.
+    now = (
+        float(store.execute(connection, "SELECT extract(epoch FROM clock_timestamp()) AS now").fetchone()["now"])
+        if clock is None else float(clock())
+    )
+    if before_decide is not None:
+        before_decide(now)
+
+    # Receipts survive revocation, expiry, task completion and regeneration.
+    # Even a later superset must not recreate an earlier revoked grant.
+    expected_message_id = bound_input_message_id if expires_in_seconds is None else ""
+    for row in previous:
+        loan = loans.get(row["credential_id"])
+        if (
+            loan is None
+            or loan.disabled
+            or not loan.live(now)
+            or (loan.p, loan.a, loan.r, loan.issued_by) != (resident_id, row["a_node"], row["r_node"], issuer)
+            or loan.message_id != expected_message_id
+        ):
+            raise temporary.LoanRefused("原授权凭证已失效，不能凭同一条消息重新签发")
+
+    if grants is not None:
+        for a, resource in to_check:
+            if a not in scheme.trees["A"].nodes:
+                if allow_invalid_a_refusal:
+                    raise temporary.LoanRefused(f"签发者 {issuer} 对 {resource} 没有 {a}，不能签发")
+                raise ValueError(f"{a} 不是 A 树的节点")
+            if not grants.decide(
+                scheme.trees["A"].element_path(a),
+                resource_paths.get(resource) or scheme.trees["R"].element_path(resource),
+                now,
+            ).allowed:
+                raise temporary.LoanRefused(f"签发者 {issuer} 对 {resource} 没有 {a}，不能签发")
+
+    authorization_id = previous[0]["authorization_id"] if previous else "authorization_" + uuid4().hex
+    activated: list[Entry] = []
+    if to_authorize:
+        activated = activate(to_authorize, now)
+        for entry in activated:
+            store.record_user_authorization(
+                connection,
+                resident_id=resident_id,
+                message_id=message_id,
+                a=entry.a,
+                resource_id=entry.r,
+                authorization_id=authorization_id,
+                credential_id=entry.entry_id,
+                issuer=issuer,
+                source_digest=source_digest,
+                evidence=None,
+                source_resident_id=source_resident_id,
+                bound_input_message_id=bound_input_message_id,
+                execution_id=execution_id,
+                lifetime_seconds=expires_in_seconds,
+            )
+            loans[entry.entry_id] = entry
+            recorded[(entry.a, entry.r)] = {"credential_id": entry.entry_id}
+
+    result = [
+        temporary.credential(loans[recorded[(a, resource)]["credential_id"]])
+        for a, resource in requests
+        if (a, resource) in recorded
+    ]
+    return {
+        "authorization_id": authorization_id,
+        "credentials": result,
+        "replayed": not bool(activated),
+        "activated_count": len(activated),
+    }
+
+
+def request(
+    engine,
+    scheme: CompiledScheme,
+    connection,
+    *,
+    issuer: str,
+    resident_id: str,
+    message_id: str,
+    credentials: list[dict[str, str]],
+    source_digest: str,
+    bound_input_message_id: str,
+    execution_id: str,
+    source_resident_id: str,
+    expires_in_seconds: int | None = None,
+) -> dict[str, Any]:
+    """Issue immediate credentials for a Resident's current executing input."""
+    if (
+        not issuer
+        or not resident_id.startswith("resident_")
+        or not message_id
+        or not source_digest
+        or not bound_input_message_id
+        or not execution_id
+        or not source_resident_id
+    ):
+        raise ValueError("需要当前执行输入的完整来源证明")
+    if expires_in_seconds is not None:
+        temporary._seconds(expires_in_seconds)
+    requests = validate_requests(credentials, allow_empty=False)
+    for a, _resource in requests:
+        if a not in scheme.trees["A"].nodes:
+            raise ValueError(f"{a} 不是 A 树的节点")
 
     store = engine.store
     with store.transaction(connection) as connection:
         inline.lock(connection, bound_input_message_id)
-        previous = store.user_authorizations(connection, resident_id, message_id)
-        if any(row["issuer"] != issuer or row["source_digest"] != source_digest or
-               row["scheme_id"] != store.scheme_id or row["execution_id"] != execution_id or
-               row["source_resident_id"] != source_resident_id or
-               row["bound_input_message_id"] != bound_input_message_id or
-               row["lifetime_seconds"] != expires_in_seconds for row in previous):
-            raise temporary.LoanRefused("原授权的来源或权限方案已变化，不能重新签发")
-        loans = {loan.entry_id: loan for loan in store.entries(connection,
-            where="entry_id=ANY(%s)", parameters=([row["credential_id"] for row in previous],))}
-        # Receipts survive revocation, expiry, task completion and regeneration.
-        # Even a later superset must not recreate an earlier revoked grant.
-        now = engine.clock()
-        for row in previous:
-            loan = loans.get(row["credential_id"])
-            if (loan is None or loan.disabled or not loan.live(now) or
-                    (loan.p, loan.a, loan.r, loan.issued_by) != (resident_id, row["a_node"], row["r_node"], issuer) or
-                    loan.message_id != (bound_input_message_id if expires_in_seconds is None else "")):
-                raise temporary.LoanRefused("原授权凭证已失效，不能凭同一条消息重新签发")
-        recorded = {(row["a_node"], row["r_node"]): row for row in previous}
-        authorization_id = previous[0]["authorization_id"] if previous else "authorization_" + uuid4().hex
-        result = []
-        replayed = True
-        for a, resource in requests:
-            if (a, resource) in recorded:
-                result.append(temporary.credential(loans[recorded[a, resource]["credential_id"]]))
-                continue
-            replayed = False
-            # Society already proved this exact input is active under the same
-            # lock/transaction. A reverse RPC here could deadlock that owner.
-            loan = temporary.issue(engine, scheme, issuer=issuer, recipient=resident_id,
-                a=a, resource=resource, message_id=bound_input_message_id if expires_in_seconds is None else "",
-                seconds=expires_in_seconds,
-                input_open=lambda recipient, message: recipient == resident_id and message == bound_input_message_id,
-                connection=connection)
-            store.record_user_authorization(connection, resident_id=resident_id, message_id=message_id,
-                a=a, resource_id=resource, authorization_id=authorization_id, credential_id=loan["credential_id"],
-                issuer=issuer, source_digest=source_digest, evidence=evidence,
-                source_resident_id=source_resident_id, bound_input_message_id=bound_input_message_id,
-                execution_id=execution_id, lifetime_seconds=expires_in_seconds)
-            result.append(loan)
-        return {"authorization_id": authorization_id, "credentials": result, "replayed": replayed}
+        lasting = temporary.MAX_SECONDS if expires_in_seconds is None else temporary._seconds(expires_in_seconds)
+        bound_message_id = bound_input_message_id if expires_in_seconds is None else ""
+
+        def activate(to_authorize: list[tuple[str, str]], now: float) -> list[Entry]:
+            entries = [
+                Entry(
+                    new_entry_id(), PERMIT, resident_id, a, resource,
+                    issued_by=issuer, issued_at=now, expires_at=now + lasting,
+                    message_id=bound_message_id,
+                )
+                for a, resource in to_authorize
+            ]
+            store.add(connection, entries)
+            stored = {
+                entry.entry_id: entry
+                for entry in store.entries(
+                    connection,
+                    where="entry_id=ANY(%s)",
+                    parameters=([entry.entry_id for entry in entries],),
+                )
+            }
+            return [stored[entry.entry_id] for entry in entries]
+
+        clock = None if engine.clock is time.time else engine.clock
+        outcome = authorize(
+            store,
+            scheme,
+            connection,
+            issuer=issuer,
+            resident_id=resident_id,
+            message_id=message_id,
+            requests=requests,
+            source_resident_id=source_resident_id,
+            bound_input_message_id=bound_input_message_id,
+            execution_id=execution_id,
+            source_digest=source_digest,
+            expires_in_seconds=expires_in_seconds,
+            activate=activate,
+            clock=clock,
+        )
+        return {
+            "authorization_id": outcome["authorization_id"],
+            "credentials": outcome["credentials"],
+            "replayed": outcome["replayed"],
+        }

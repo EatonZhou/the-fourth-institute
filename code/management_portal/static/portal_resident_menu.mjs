@@ -155,6 +155,7 @@ export default (() => {
       confirmIdentityLeave: (...args) => confirmIdentityLeave(...args),
       loadNodeMenuRuntime: (...args) => loadNodeMenuRuntime(...args),
       loadNodeMenuReporting: (...args) => loadNodeMenuReporting(...args),
+      mountNodeMenuPermissionRequest: (...args) => mountNodeMenuPermissionRequest(...args),
       mountNodeMenuPrompt: (...args) => mountNodeMenuPrompt(...args),
       renderFamilySettings: (...args) => renderFamilySettings(...args), menuState, nodeResidentId,
       nodeSettingsNode: (...args) => nodeSettingsNode(...args), toast,
@@ -201,7 +202,7 @@ export default (() => {
       $id, esc, focusNodeDuty, menuState, switchNodeSettingsTab,
     });
 
-    const { loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPrompt, renderNodeMenuSession } = PortalResidentMenuRuntime.createRuntime({
+    const { loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPermissionRequest, mountNodeMenuPrompt, renderNodeMenuSession } = PortalResidentMenuRuntime.createRuntime({
       $id, changed, esc, menuState, nodeMenuNotice,
     });
 

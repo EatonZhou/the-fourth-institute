@@ -226,7 +226,7 @@ def prepare_resident_runtime_settings_change(resident_id: str, actor: str = "", 
             result["active_turn_fields"] = []
             result["next_turn_fields"] = [
                 name for name in next_turn_fields
-                if name not in result["active_turn_fields"] and name not in {*QUOTA_SETTINGS}
+                if name not in result["active_turn_fields"] and name not in {*QUOTA_SETTINGS, "allow_request_permission"}
             ]
             return result
 

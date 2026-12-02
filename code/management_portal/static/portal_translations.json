@@ -1,4 +1,16 @@
 {
+  "规则与实例": {
+    "en": "Rules and instances",
+    "zh-CN": "规则与实例"
+  },
+  "读图说明": {
+    "en": "How to read this tree",
+    "zh-CN": "读图说明"
+  },
+  "点击节点查看属性。": {
+    "en": "Select a node to view its properties.",
+    "zh-CN": "点击节点查看属性。"
+  },
   "名称与说明": {
     "en": "Name and description",
     "zh-CN": "名称与说明"
@@ -44690,5 +44702,13 @@
   "MCP 启动状态未知": {
     "en": "MCP startup status is unknown",
     "zh-CN": "MCP 启动状态未知"
+  },
+  "自动申请发送方权限": {
+    "en": "Auto-request sender permissions",
+    "zh-CN": "自动申请发送方权限"
+  },
+  "打开后，该 Resident 在这条消息触发的工作期间可申请发送方持有的任意权限；关闭时走问答卡片。": {
+    "en": "When enabled, this Resident can request any permission held by the message sender during the work triggered by that message; when off, permission requests use question cards.",
+    "zh-CN": "打开后，该 Resident 在这条消息触发的工作期间可申请发送方持有的任意权限；关闭时走问答卡片。"
   }
 }

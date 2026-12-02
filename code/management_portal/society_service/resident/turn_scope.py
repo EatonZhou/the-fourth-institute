@@ -4,10 +4,16 @@ from __future__ import annotations
 from management_portal import permission_system
 
 
-def context_prompt(scope: dict, job: dict, resident_folder: str) -> str:
+def context_prompt(scope: dict, job: dict, resident_folder: str, *, allow_request_permission: bool = False) -> str:
     rows = [f"本轮执行者：{scope['principal_id']}；消息来源：{scope['source_principal_id']}。"]
     rows.append("工作目录参考：")
     rows.extend(f"- {path}" for path in dict.fromkeys(item["path"] for item in scope["paths"]))
+    if permission_system.mode() == permission_system.PAR:
+        rows.append(
+            "自动申请发送方权限：已开启（需要发送方持有的权限时可直接调用 RequestPermission）。"
+            if allow_request_permission else
+            "自动申请发送方权限：已关闭（需要他人权限时通过带 credentials 的 portal-question 卡片请持有者确认）。"
+        )
     rows.append(permission_system.prompt_rule())
     return "<portal-authorization-context>\n" + "\n".join(rows) + "\n</portal-authorization-context>"
 

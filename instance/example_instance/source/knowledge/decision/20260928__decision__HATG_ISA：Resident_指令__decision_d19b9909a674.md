@@ -26,15 +26,15 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 version:
-  number: 99
+  number: 100
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-01T03:17:27Z"
+  updated_at: "2026-12-02T08:38:28Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_7baaf84c7ae9"
 metaness: 2
 ---
 # HATG ISA：Resident 指令
@@ -274,7 +274,7 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 
 **修改 Resident 的运行设置。**
 
-- 参数：`resident_id`、`expected_revision`（可选，读取时得到的 `settings_revision`）、非空对象 `changes`。运行参数只放在 `changes` 内，不接受顶层平铺。`changes` 接受 `model`、`reasoning_effort`、`service_tier`、`permission_preset`、`prompt_injection`、`allow_subagents`、`account_selection`、`auto_switch_on_quota`、`emergency_switch_on_quota`、`emergency_switch_order`、`agent_harness`、`capability_config`、`collaboration_mode`、`prompt_context`、`backend_options` 和仅供 Model API 使用的 `backend_route_id`。`service_tier` 表示速度：空字符串对应 Standard，`priority` 对应 Fast；模型相关字段取值由目标 Provider 校验。`account_selection` 为 `auto` 或 `fixed`，两个额度切换开关为布尔值，`emergency_switch_order` 为按使用顺序排列的账号种类 ID 数组。`changes.reporting` 不属于运行设置，直接拒绝，汇报策略用 `UpdateResidentReporting` 修改。
+- 参数：`resident_id`、`expected_revision`（可选，读取时得到的 `settings_revision`）、非空对象 `changes`。运行参数只放在 `changes` 内，不接受顶层平铺。`changes` 接受 `model`、`reasoning_effort`、`service_tier`、`permission_preset`、`prompt_injection`、`allow_subagents`、`allow_request_permission`、`account_selection`、`auto_switch_on_quota`、`emergency_switch_on_quota`、`emergency_switch_order`、`agent_harness`、`capability_config`、`collaboration_mode`、`prompt_context`、`backend_options` 和仅供 Model API 使用的 `backend_route_id`。`service_tier` 表示速度：空字符串对应 Standard，`priority` 对应 Fast；模型相关字段取值由目标 Provider 校验。`allow_request_permission` 为布尔值（默认关闭，开启后允许该 Resident 在任务期间通过 `RequestPermission` 直接申请发送方持有的权限，关闭时走问答卡片，修改后立即生效），`account_selection` 为 `auto` 或 `fixed`，两个额度切换开关为布尔值，`emergency_switch_order` 为按使用顺序排列的账号种类 ID 数组。`changes.reporting` 不属于运行设置，直接拒绝，汇报策略用 `UpdateResidentReporting` 修改。
 - `changes.prompt_injection` 给出 `preset`（`standard`、`full`、`minimal`、`pure`、`custom`）、`parts`（要改的类别及其时机），至少一项：
   - 只给 `preset` 时，设置换成这个预设。
   - 给了 `parts` 时，在所给预设上修改；没给预设时，在当前设置上修改。结果记为自定义；与某个预设完全相同时，记为该预设。

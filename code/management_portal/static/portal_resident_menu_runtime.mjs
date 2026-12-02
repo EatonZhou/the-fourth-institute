@@ -612,8 +612,111 @@ export default (() => {
       } finally { context.reportingLoading = false; }
     }
 
+    function mountNodeMenuPermissionRequest(host, context) {
+      if (!host || !context || context.family) {
+        if (host) host.hidden = true;
+        return {isBusy: () => false, destroy() {}};
+      }
+      const t = value => window.PortalI18n.t(value);
+      const service = window.PortalResidentService;
+      let result = null, writable = false, disposed = false, saving = false;
+      let priorAttempt = null;
+      const active = () => !disposed && menuState.nodeMenuContext === context;
+      host.innerHTML = window.PortalI18n.html`
+        <div class="menuRow residentMenuPermissionSwitchRow">
+          <div class="menuRowCopy">
+            <strong>自动申请发送方权限</strong>
+            <small>打开后，该 Resident 在这条消息触发的工作期间可申请发送方持有的任意权限；关闭时走问答卡片。</small>
+          </div>
+          <button type="button" class="portalButton residentMenuToggle" data-menu-request-permission-switch="1"
+            role="switch" aria-label="自动申请发送方权限" aria-checked="false" disabled></button>
+        </div>
+        <p class="residentMenuSaveStatus" role="status" hidden></p>`;
+      const button = host.querySelector("[data-menu-request-permission-switch]");
+      const status = host.querySelector("[role=status]");
+      function showStatus(text, retry = null) {
+        status.replaceChildren(text || "");
+        status.hidden = !text;
+        if (retry) {
+          const control = document.createElement("button");
+          control.type = "button";
+          control.className = "portalButton is-compact";
+          control.textContent = t("重试");
+          control.onclick = retry;
+          status.append(control);
+        }
+      }
+      function paint() {
+        const enabled = result?.settings?.allow_request_permission === true;
+        button.setAttribute("aria-checked", String(enabled));
+        button.disabled = saving || !writable || !result;
+      }
+      async function load() {
+        try {
+          const [loaded, projection] = await Promise.all([
+            service.runtimeSettings(context.residentId),
+            service.projection({residentId: context.residentId}),
+          ]);
+          if (!active()) return;
+          if (loaded.runtime_settings_access !== "available" || loaded.runtime_settings_resident_id !== context.residentId) {
+            host.hidden = true;
+            return;
+          }
+          result = loaded;
+          writable = projection.allows?.UpdateResidentSettings === true;
+          host.hidden = false;
+          showStatus("");
+          paint();
+        } catch (error) {
+          if (!active()) return;
+          host.hidden = false;
+          result = null;
+          paint();
+          showStatus(error.message || String(error), load);
+        }
+      }
+      async function toggle() {
+        if (!active() || saving || !writable || !result) return;
+        const next = result.settings?.allow_request_permission !== true;
+        saving = true;
+        paint();
+        showStatus(t("保存中"));
+        try {
+          const args = {
+            resident_id: context.residentId,
+            changes: {allow_request_permission: next},
+            expected_revision: result.runtime_settings_revision,
+          };
+          const fingerprint = JSON.stringify(args);
+          if (priorAttempt?.fingerprint !== fingerprint) priorAttempt = {fingerprint, key: window.PortalUIPrimitives.randomUUID()};
+          const saved = await window.PortalInstructionClient.execute("UpdateResidentSettings", args,
+            {idempotencyKey: priorAttempt.key});
+          window.PortalResidentRuntimeController?.invalidate?.(context.residentId);
+          if (!active()) return;
+          result = saved;
+          priorAttempt = null;
+          showStatus(t("已保存"));
+          void changed({type: "settings", residentId: context.residentId, lineageId: context.lineageId})
+            .catch(error => { if (active()) nodeMenuNotice(error.message); });
+        } catch (error) {
+          if (active()) {
+            if (error.code === "instruction.conflict" || error.status === 409) {
+              priorAttempt = null;
+              showStatus(t("运行设置已发生变化，请离开后重新打开并核对。"), load);
+            } else showStatus(error.message || String(error), toggle);
+          }
+        } finally {
+          saving = false;
+          if (active()) paint();
+        }
+      }
+      button.onclick = () => { void toggle(); };
+      void load();
+      return {isBusy: () => saving, destroy() { disposed = true; }};
+    }
+
     return {
-      loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPrompt, renderNodeMenuSession,
+      loadNodeMenuRuntime, loadNodeMenuReporting, mountNodeMenuPermissionRequest, mountNodeMenuPrompt, renderNodeMenuSession,
     };
   }
 

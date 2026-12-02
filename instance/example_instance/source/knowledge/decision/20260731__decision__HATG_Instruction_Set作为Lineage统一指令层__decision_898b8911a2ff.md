@@ -55,15 +55,15 @@ links:
   derived_from:
   - thinking_ca8f397a47de
 version:
-  number: 137
+  number: 138
   created_at: "2026-07-31"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-01T05:24:14Z"
+  updated_at: "2026-12-02T08:38:26Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_7baaf84c7ae9"
 metaness: 2
 ---
 # HATG ISA：指令格式、调用入口与执行规则
@@ -331,7 +331,7 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 
 | 动词 | 含义 | 例子 |
 | --- | --- | --- |
-| `Request` | 提出请求，由服务稍后处理 | `RequestResidentSummaryRebuild` |
+| `Request` | 提出请求，由服务核验并处理 | `RequestPermission`、`RequestResidentSummaryRebuild` |
 | `Claim` | 领取待处理的工作 | `ClaimResidentSummaryJobs` |
 | `Release` | 交还已领取的工作 | `ReleaseResidentSummaryJob` |
 | `Submit` | 提交已完成的工作结果 | `SubmitResidentSummary` |
@@ -340,7 +340,6 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 
 | 动词 | 含义 | 例子 |
 | --- | --- | --- |
-| `Accept` | 接受当前真实用户输入中的明确授权并签发凭证 | `AcceptUserAuthorization` |
 | `Authorize` | 按调用者当前权限判定本次访问是否放行，不授予新权限或签发凭证 | `AuthorizeSshHost` |
 | `Revoke` | 撤销凭证、邀请或会话 | `RevokeUserAccessToken` |
 | `Activate` | 让一个已保存的配置开始生效 | `ActivatePermissionScheme` |
@@ -482,7 +481,7 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 
 在“命名规则”和“调用格式”之外，指令声明还要满足：
 
-- **目标对象用统一 ID 指定，且必填。** 指令作用的对象写在参数中，用统一 ID 或资源地址。不允许省略参数时默认为调用者自己；读取自己的资料也写明自己的 ID。唯一的例外是 RunScript 的 `lineage_id`：Effect 内由激活确定，Resident 省略时取其所在 Lineage（decision_8b510cbd9c58）；入口按这样确定的 Lineage 判定（要求对它有 `@admin`），User 省略时拒绝，不落到其他节点或免检。声明的 `target` 指向这个参数；修改已有对象的指令都声明 `target`，调用信封的单个 `expected_version` 按它比较。没有单一目标对象的修改不声明：认领摘要队列、新开终端、重启 Portal 实例，以及全站执行设置。知识标签配置作为具名资源经 `UpdateResource` 更新，以该资源为目标。`AcceptUserAuthorization` 依据当前真实授权输入签发新凭证，不修改证据消息；`CorrectResourceLifecycleAssociation` 修改 `(scope_id, resource_id)` 定位的关联审计，不修改证据 Workspace，因此两者不声明单一资源 `target`。前者仍核验当前输入、签发者权限及重复签发；后者仍由生命周期准入锁与关联事务保证并发和幂等。此规则仅适用于这些明确语义，不按动词类别普遍豁免 target。
+- **目标对象用统一 ID 指定，且必填。** 指令作用的对象写在参数中，用统一 ID 或资源地址。不允许省略参数时默认为调用者自己；读取自己的资料也写明自己的 ID。唯一的例外是 RunScript 的 `lineage_id`：Effect 内由激活确定，Resident 省略时取其所在 Lineage（decision_8b510cbd9c58）；入口按这样确定的 Lineage 判定（要求对它有 `@admin`），User 省略时拒绝，不落到其他节点或免检。声明的 `target` 指向这个参数；修改已有对象的指令都声明 `target`，调用信封的单个 `expected_version` 按它比较。没有单一目标对象的修改不声明：认领摘要队列、新开终端、重启 Portal 实例，以及全站执行设置。知识标签配置作为具名资源经 `UpdateResource` 更新，以该资源为目标。`RequestPermission` 依据当前执行输入的直接认证发送方签发新凭证，不修改来源消息；`CorrectResourceLifecycleAssociation` 修改 `(scope_id, resource_id)` 定位的关联审计，不修改证据 Workspace，因此两者不声明单一资源 `target`。前者仍核验当前输入、签发者权限及重复签发；后者仍由生命周期准入锁与关联事务保证并发和幂等。此规则仅适用于这些明确语义，不按动词类别普遍豁免 target。
 - **一个对象只有一种写法。** 同一个对象不能既用 ID、又用路径、账号编号或执行编号指定。指令可以作用于不同类型的对象时，每种类型一个参数，在声明中使用 `one_of` 表示恰好给一组，每个目标参数都有判定槽。例如 `GetMailbox` 用 `resident_id` 或 `user_id`。按多个条件筛选的读取指令可以声明“至少给一个”，给出的每个参数都按它的判定槽判定，例如 `ListPermissionEntries` 的 `p` 和 `r`。
 - **同一类对象在所有指令中使用同一个参数名。** 例如 Resident 一律用 `resident_id`，Project 一律用 `project_id`。
 - **分页读取一组条目用 `cursor`、`limit` 和 `next_cursor`。** `limit` 是每页最多的条数；`cursor` 是上一页结果中的 `next_cursor`，原样交回，不填时读第一页；还有下一页时结果带 `next_cursor`，它不出现或为空就表示已经读完。cursor 是不透明的字符串，调用者不解析、不自己拼写。不用 `offset`、`page_token`、`before` 这类其他名字；结果可以另外给出总数 `total`。例如 `GetConversation` 返回的 `next_cursor` 交给 `ListMessages` 继续往前读，`ListPermissionEntries` 一页页列出表项。三种读取不属于这条：按位置读取一个对象内部序列的指令用 `offset`，调用者可以从任意位置读起——`ReadScriptRunOutput`（日志的字节位置）、`ReadScriptRunArtifact`（产物的字节位置）、`GetSubagentRun`（子 agent 轨迹，界面直接从末尾附近读）、`GetTriggerPath`（一个流程的步骤、边与执行四个列表共用一个位置）；只取前几条、不翻页的读取只有 `limit`；读取某个位置之后的新变化用 Watch 指令的 `after_cursor`（见“流式指令”），`ListChatroomMessages` 的 `after` 与 `change_cursor` 读取某个位置之后的新消息和变更，也不是翻页。

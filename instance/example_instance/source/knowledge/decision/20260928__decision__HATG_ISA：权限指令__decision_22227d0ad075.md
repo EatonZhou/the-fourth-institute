@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 75
+  number: 76
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-28T08:49:29Z"
+  updated_at: "2026-12-02T08:38:25Z"
   updated_by:
     user: ""
-    agent: "resident_f0be6136f8c8"
+    agent: "resident_7baaf84c7ae9"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -39,7 +39,6 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 ---
-
 # HATG ISA：权限指令
 
 权限指令是 HATG ISA 中操作权限系统（decision_b820faf42218）本身的一组指令：读取开关和启用的权限方案，管理方案，读取和搜索方案实例中的树，增删改实例中的表项，查看有效权限和试判定，签发临时凭证。它们都由 ResourceService 处理。每条指令按什么判定写在它声明的判定槽里，每个判定槽要求什么写在启用方案的指令分类里，由 PAR 引擎判定（decision_b820faf42218 §3.2；默认方案见 decision_600ae27b0538）；少数取决于参数本身的检查（表项写在哪个资源上、查看谁的权限）也问引擎：代码询问调用者能否通过保护该动作的那条指令，不写死任何等级或管理员身份。
@@ -76,7 +75,7 @@ links:
 | `DeletePermissionEntry` | 是 | 按各表项原资源授权，同事务批量删除；任何一条拒权或不存在时不删除。 | 入口按每条已保存的表项判定（声明 `via="permission_entry.r"`）：调用者在每条表项已保存的 r 上要有 @admin，任何一条不通过或不存在时整批不删除；表项只用 `entry_ids` 给出（1–1000 个） |
 | `GetEffectivePermissions` | 否 | 读取一个主体在 A 树各分类节点上被授权的 R 节点及其中的洞、它的全部有效表项和有效的临时凭证；持久凭证展示读取这里。 | 对该主体有 @admin |
 | `CheckPermission` | 否 | 检查主体对资源的 A 节点权限。 | 对该主体有 @admin |
-| `AcceptUserAuthorization` | 是 | Resident 理解当前执行中真实 User 的自然语言授权后，提交源 message_id、原文 evidence 与准确 credentials；Society 核验来源与执行关系，权限 owner 检查 User 持有并原子签发、审计。凭证只给调用 Resident，默认随当前任务，明确时长可给 expires_in_seconds；重试不重签，附件不阻止授权 | 免检；处理器证明当前 User 来源及执行归属，引擎核验签发者持有 |
+| `RequestPermission` | 是 | Resident 在开启自动申请发送方权限开关（`allow_request_permission`）后，直接申请当前执行输入直接认证发送方（User 或 Resident）此刻持有的权限；可选有效期 `expires_in_seconds` 与来源 `message_id`。Society 核验开关、来源与执行关系，权限 owner 与问答卡片共用同一持权检查与持久回执逻辑并原子签发。开关关闭或发送方不持有时返回明确原因且不签发 | 免检；处理器核验 Resident 开关、当前发送方来源及执行归属，引擎核验签发者持有 |
 | `CreateTemporaryCredential` | 是 | 交出本人当前持有的指定 A 节点。给出 `message_id` 时，凭证绑定本人尚未受理的准备输入，待受理才启用；省略时按时长立即生效（默认一天）。最长七天。 | 门户根固定槽为 @free。任务型由处理器核对准备记录与实际签发者，权限 owner 核验签发者当前持有待授出的权限 |
 | `UpdateTemporaryCredential` | 是 | 签发者在按时长签发的凭证到期前续期：新的过期时间为此刻加 `expires_in_seconds`，不晚于签发后 7 天；随任务签发的凭证不能续期 | 免检；只有签发者 |
 | `RevokeTemporaryCredential` | 是 | 撤销一张临时凭证：签发者撤回，接收者做完事后交还 | 免检；处理器只允许签发者或接收者（固定角色，开关关闭时同样生效） |
@@ -86,7 +85,7 @@ links:
 | `CheckInstructionPermission` | 否 | 检查主体的一次指令调用，保留全部目标与管理员保底判断。 | 对 `principal_id` 有 @admin |
 | `SetPermissionSystemEnabled` | 是 | 切换权限系统；Portal 管理员保底放行，开启前按原 owner 生命周期补齐实例。 | 对“Portal”有 @admin |
 
-`AcceptUserAuthorization.message_id` 可以是当前执行已送达的正式 Family 转交副本、中间副本或原始 User 消息 ID。Society 逐跳校验持久化 business_ref 与 family_relays 的源消息、目标 Resident、目标消息一致，抵达原始消息后核验真实 User 来源和直接正文 evidence。回执以原始消息 ID 和正文摘要去重，仍绑定接收者当前执行；换用副本 ID 重试不会重复签发，撤销或过期后不能换 ID 重签。普通转发、引用、附件自述及没有完整正式转交记录的消息不能授权。
+`RequestPermission` 省略 `message_id` 时默认使用当前正在执行的主输入（单发送方的合并 Mailbox 组自动解析到同一发送方）；给出 `message_id` 时可以是当前执行已送达的 Mailbox 成员、追加输入、正式 Family 转交副本、中间副本或原始消息 ID。Society 核验调用 Resident 已开启 `allow_request_permission` 开关（默认关闭），并逐跳校验持久化 business_ref 与 family_relays 的源消息、目标 Resident、目标消息一致，抵达原始消息后核验直接认证的 User 或 Resident 发送方，不再要求 `evidence` 原文。回执以原始消息 ID 和正文摘要去重，仍绑定接收者当前执行；换用副本 ID 重试不会重复签发，撤销或过期后不能换 ID 重签。普通转发、引用、附件自述及没有完整正式转交记录的消息不能作为发送方。
 
 表中“免检”是默认方案的显式分类（放在“免检”节点下，固定槽对 Portal 节点判定）；默认方案给全部 A 元素分类，没有分类的 A 元素只有 Portal 管理员能调用（见 decision_600ae27b0538）。写表项的要求按表项所在的方案区分：启用方案实例中的行按上表；其他方案实例中的行，调用者要能通过 UpdatePermissionScheme。查看主体的指令（GetEffectivePermissions、CheckPermission、CheckInstructionPermission）都要求写明 `principal_id`，查看自己也写自己的 ID，不再有“省略即自己”（weihao 2026-10-18）；它们把 `principal_id` 当作 R 树上的这个 User 或 Resident 判定，处理器不再另问其他指令：默认方案中账号本人对自己的账号有 @admin，Project 中的 Resident 对本 Project 有 @admin，个人 AMA 中的 Resident 与所有者相同，所以查看自己总能通过。默认方案把每个 User 按分类放在 P 树的 Portal 管理员、一般用户或实习用户节点下，并把“共享”上的全部动作交给 Portal 管理员节点，所以方案管理等指令默认只有 Portal 管理员满足。
 
@@ -102,17 +101,17 @@ links:
 
 以实际 User 或 Resident 身份依次调用 `PrepareResidentInput`、`CreateTemporaryCredential`、原参数 `DeliverMessage`。 每一项 `a` 和 `resource_id` 单独签发，`principal_id`、`message_id` 使用准备记录绑定的接收方和输入。门面权限回答使用准备回执中的最终提问成员和回答 ID（decision_1e2eb869bc10）。任务型签发省略 `expires_in_seconds`。
 
-权限 owner 校验真实签发者、接收者和准备状态，按当前方案检查签发者实际可授出的权限。签发成功先保存禁用 permit 和可追踪回执。待受理的 `pending` 凭证不能用于访问；同事务受理成功后才启用。Family 结构化审批还要复核持久问题批准的精确集合与当前授出能力，全部匹配才整批启用。受理拒绝不留下本次激活；取消准备或输入完成、失败、取消时在原事务回收。该流程保留 User 经当前执行中的真实授权消息调用 `AcceptUserAuthorization` 的既有来源核验。
+权限 owner 校验真实签发者、接收者和准备状态，按当前方案检查签发者实际可授出的权限。签发成功先保存禁用 permit 和可追踪回执。待受理的 `pending` 凭证不能用于访问；同事务受理成功后才启用。结构化问题卡片审批在回答受理时与 `RequestPermission` 共用同一份签发者持权检查与持久授权回执，只在激活时机上区分（卡片启用预备的停用凭证，指令立即创建活跃凭证）。Family 结构化审批复核持久问题批准的精确集合与当前授出能力，全部匹配才整批启用。受理拒绝不留下本次激活；取消准备或输入完成、失败、取消时在原事务回收。
 
 同一签发者、接收方、消息、A 节点和资源的重试复用原有效凭证和截止时间。已受理的准备不得新签，凭证过期、回收或方案不再匹配时不得借重试恢复。
 
 ## 临时凭证回执
 
-AcceptUserAuthorization 的 credentials、CreateTemporaryCredential、UpdateTemporaryCredential，以及 GetEffectivePermissions 返回的 temporary 使用同一生命周期说明：
+RequestPermission 的 credentials、CreateTemporaryCredential、UpdateTemporaryCredential，以及 GetEffectivePermissions 返回的 temporary 使用同一生命周期说明：
 
 - `state`（`CreateTemporaryCredential`）：`pending` 表示待正式受理且不授予权限；`active` 表示已启用。
 - `lifetime=task`：凭证绑定 `message_id` 的输入；该输入完成、失败或取消即失效。`expires_at=null` 表示结束时刻未知，不能解释为永不过期。默认接受用户授权属于此类，后台脚本不延长其生命周期。
-- `lifetime=duration`：按明确时长签发，`expires_at` 是计划到期的 Unix 秒。AcceptUserAuthorization 仅在用户明确授权时长时接受 expires_in_seconds；直接 CreateTemporaryCredential 未绑定消息且省略时长时仍默认一天。
+- `lifetime=duration`：按明确时长签发，`expires_at` 是计划到期的 Unix 秒。RequestPermission 仅在明确指定时长时接受 expires_in_seconds；直接 CreateTemporaryCredential 未绑定消息且省略时长时仍默认一天。
 - `deadline_at`：两种凭证的最迟截止 Unix 秒。任务型凭证可在此前结束；按时长凭证的 deadline_at 与 expires_at 相等。续期不超过最初签发后七天，任务型凭证不能续期。
 - 撤回、交还或当前权限变化仍可使调用提前拒绝；回执不保证后续调用一定获权。任务结束自动删除、已撤回或到期后已清理的凭证再次调用 RevokeTemporaryCredential 返回 `instruction.not_found`。同一条已失效授权消息不能重签。
 
@@ -180,7 +179,7 @@ UpdatePermissionScheme 和 ActivatePermissionScheme 的结果带 `auth_diff`，�
 | `DeletePermissionEntry` | `scheme_id`、`entry_ids` |
 | `GetEffectivePermissions` | `principal_id` |
 | `CheckPermission` | `principal_id`、`a`、`resource_id` |
-| `AcceptUserAuthorization` | `message_id`、`evidence`、`credentials`、`expires_in_seconds` |
+| `RequestPermission` | `credentials`、`expires_in_seconds`、`message_id` |
 | `CreateTemporaryCredential` | `principal_id`、`a`、`resource_id`、`message_id`、`expires_in_seconds` |
 | `UpdateTemporaryCredential` | `credential_id`、`expires_in_seconds` |
 | `RevokeTemporaryCredential` | `credential_id` |

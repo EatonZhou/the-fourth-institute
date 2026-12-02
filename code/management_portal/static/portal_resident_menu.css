@@ -15,6 +15,9 @@
 .residentMenuFamilyActions > section > div { flex: 1; min-width: 0; }
 .residentMenuFamilyActions p { margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .residentMenuFamilyActions button { flex-shrink: 0; }
+.residentMenuPermissionRequest { padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.residentMenuPermissionRequest[hidden] { display: none; }
+.residentMenuPermissionRequest .residentMenuSaveStatus { margin-top: 4px; }
 .familyAutoMigrateSetting { display:flex; align-items:center; gap:8px; margin:12px 0; font-size:12px; line-height:1.5; color:var(--muted); }
 .familyAutoMigrateSetting > span { min-width:0; }
 .familyAutoMigrateSetting > button { flex:none; }

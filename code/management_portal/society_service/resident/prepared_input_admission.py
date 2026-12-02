@@ -220,10 +220,15 @@ def accepting(resident_id: str, message_id: str, issuer: str, *, activation_poli
                 if accepted["state"] not in {"queued", "running"}:
                     raise ValueError("提问成员未接收授权回答")
                 from management_portal.permission_system import activate_approved_task_credentials
+                from . import conversation_stream as resident_conversation_stream, user_authorization as resident_user_authorization
 
+                source_resident = approval.route[0]
+                stored_answer = resident_conversation_stream.get_repository().message(source_resident, message_id) or {}
                 activate_approved_task_credentials(
                     connection, issuer=issuer, resident_id=recipient, message_id=message_id,
                     credentials=[{"a": a, "resource_id": resource} for a, resource in approval.credentials],
+                    source_resident_id=source_resident,
+                    source_digest=resident_user_authorization.text_parts_digest(stored_answer),
                 )
             elif accepted["state"] in {"queued", "running"}:
                 activate_prepared_task_credentials(connection, resident_id, message_id)

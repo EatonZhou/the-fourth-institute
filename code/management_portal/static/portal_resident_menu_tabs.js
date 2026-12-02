@@ -8,14 +8,14 @@ window.PortalResidentMenuTabs ??= (() => {
 
   const DEPENDENCIES = Object.freeze([
     "$id", "changed", "confirmIdentityLeave", "disposeFamilySettings", "loadNodeDuties", "loadNodeJournal", "loadNodeMemory",
-    "loadNodeMenuReporting", "loadNodeMenuRuntime", "mountNodeMenuPrompt", "renderFamilySettings", "menuState", "nodeResidentId", "nodeSettingsNode", "toast",
+    "loadNodeMenuReporting", "loadNodeMenuRuntime", "mountNodeMenuPermissionRequest", "mountNodeMenuPrompt", "renderFamilySettings", "menuState", "nodeResidentId", "nodeSettingsNode", "toast",
   ]);
 
   function createTabs(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalResidentMenuTabs is missing: ${missing.join(", ")}`);
     const {
-      $id, changed, confirmIdentityLeave, disposeFamilySettings, loadNodeDuties, loadNodeJournal, loadNodeMemory, loadNodeMenuReporting, loadNodeMenuRuntime, mountNodeMenuPrompt, renderFamilySettings, menuState,
+      $id, changed, confirmIdentityLeave, disposeFamilySettings, loadNodeDuties, loadNodeJournal, loadNodeMemory, loadNodeMenuReporting, loadNodeMenuRuntime, mountNodeMenuPermissionRequest, mountNodeMenuPrompt, renderFamilySettings, menuState,
       nodeResidentId, nodeSettingsNode, toast,
     } = dependencies;
 
@@ -229,41 +229,63 @@ window.PortalResidentMenuTabs ??= (() => {
         return;
       }
       if (tab === "display") { await loadNodeMenuRuntime(); return; }
-      if (tab !== "details" && tab !== "tools") return;
+      if (tab === "details") {
+        const epoch = nodeEditorEpoch;
+        const panel = panelOf(tabs.get(tab));
+        const permissionHost = document.createElement("section");
+        permissionHost.className = "residentMenuPermissionRequest";
+        permissionHost.setAttribute("aria-label", window.PortalI18n.t("任务权限申请"));
+        permissionHost.hidden = true;
+        const container = document.createElement("div");
+        container.textContent = window.PortalI18n.t("正在加载 Package…");
+        panel.replaceChildren(permissionHost, container);
+        const permissionControl = mountNodeMenuPermissionRequest(permissionHost, menuState.nodeMenuContext);
+        nodeEditorInstance = permissionControl;
+        try {
+          const detailsInstance = await window.PortalNav.mountPrincipalDetails({ container, principalId: nodeResidentId(node) });
+          if (epoch !== nodeEditorEpoch) {
+            permissionControl?.destroy?.();
+            detailsInstance?.destroy?.();
+            return;
+          }
+          nodeEditorInstance = {
+            isBusy: () => Boolean(permissionControl?.isBusy?.() || detailsInstance?.isBusy?.()),
+            hasUnsavedChanges: () => Boolean(detailsInstance?.hasUnsavedChanges?.()),
+            destroy() { permissionControl?.destroy?.(); detailsInstance?.destroy?.(); },
+          };
+        } catch (error) {
+          if (epoch === nodeEditorEpoch) container.textContent = window.PortalI18n.text`Package 加载失败：${error.message || error}`;
+        }
+        return;
+      }
+      if (tab !== "tools") return;
       const epoch = nodeEditorEpoch;
       const container = document.createElement("div");
-      container.textContent = window.PortalI18n.t(tab === "tools" ? "正在加载工具设置…" : "正在加载 Package…");
-      (tab === "tools" ? $id("nodeToolsEditor") : panelOf(tabs.get(tab))).replaceChildren(container);
+      container.textContent = window.PortalI18n.t("正在加载工具设置…");
+      $id("nodeToolsEditor").replaceChildren(container);
       try {
-        let instance;
-        if (tab === "tools") {
-          await window.PortalUIPrimitives.loadAsset("/static/portal_tool_settings.js", {ready: () => window.PortalToolSettings});
-          if (epoch !== nodeEditorEpoch) return;
-          const extensions = $id("nodeMenuExtensions");
-          extensions.replaceChildren();
-          extensions.hidden = true;
-          menuState.options.renderExtensions?.(extensions, nodeResidentId(node));
-          if (!extensions.hidden) {
-            const heading = document.createElement("h3");
-            heading.textContent = window.PortalI18n.t("扩展");
-            extensions.prepend(heading);
-          } else if (!menuState.options.renderExtensions) mountWatchboardExtension(extensions, menuState.nodeMenuContext);
-          instance = window.PortalToolSettings.mount(container, {
-            residentId: nodeResidentId(node), inline: true,
-            projectId: menuState.lineage.project_id || node.project_id,
-          });
-        } else {
-          instance = await window.PortalNav.mountPrincipalDetails({ container, principalId: nodeResidentId(node) });
-        }
+        await window.PortalUIPrimitives.loadAsset("/static/portal_tool_settings.js", {ready: () => window.PortalToolSettings});
+        if (epoch !== nodeEditorEpoch) return;
+        const extensions = $id("nodeMenuExtensions");
+        extensions.replaceChildren();
+        extensions.hidden = true;
+        menuState.options.renderExtensions?.(extensions, nodeResidentId(node));
+        if (!extensions.hidden) {
+          const heading = document.createElement("h3");
+          heading.textContent = window.PortalI18n.t("扩展");
+          extensions.prepend(heading);
+        } else if (!menuState.options.renderExtensions) mountWatchboardExtension(extensions, menuState.nodeMenuContext);
+        const instance = window.PortalToolSettings.mount(container, {
+          residentId: nodeResidentId(node), inline: true,
+          projectId: menuState.lineage.project_id || node.project_id,
+        });
         if (epoch !== nodeEditorEpoch) {
           instance?.destroy?.();
           return;
         }
         nodeEditorInstance = instance;
       } catch (error) {
-        if (epoch === nodeEditorEpoch) container.textContent = tab === "tools"
-          ? window.PortalI18n.text`工具设置加载失败：${error.message || error}`
-          : window.PortalI18n.text`Package 加载失败：${error.message || error}`;
+        if (epoch === nodeEditorEpoch) container.textContent = window.PortalI18n.text`工具设置加载失败：${error.message || error}`;
       }
     }
 

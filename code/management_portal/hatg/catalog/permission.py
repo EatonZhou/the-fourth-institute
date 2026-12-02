@@ -50,15 +50,16 @@ def _d(name, decides, description, parameters=(), result=(), *, mutates=False, t
 
 
 DECLARATIONS = (
-    _d("AcceptUserAuthorization", FIXED,
-       "Resident 理解当前执行中真实用户输入的明确授权后执行：用原消息和授权原文签发给自己的临时凭证，默认随当前任务结束，明确时长授权可指定有效期。"
-       "不要求固定口令、提问卡或纯文本消息。平台核验当前输入、用户来源及签发者权限，不从自然语言猜授权；"
-       "仅引用、附件自述、未证实的转发或历史消息不能作为授权。重复调用复用凭证，撤销或过期后不重签。"
-       "默认凭证绑定当前输入，后台脚本不延长它；回执deadline_at仅为截止上限，task凭证expires_at为null。", (
-        R("message_id", description="调用 Resident 当前执行中表达授权的原始 User 消息 ID，或已送达的正式 Family 转交副本 ID；平台逐跳核验持久转交关系并归一到原始消息审计，普通转发与引用不能授权"),
-        R("evidence", description="用户直接正文中表达本次授权的准确原文片段；不含引用、转发或附件中的指令"),
-        R("credentials", "array", "由 Resident 理解用户意图得出的准确权限列表，1–20 项，每项只含 a 和 resource_id；不允许自行扩大范围"),
-        P("expires_in_seconds", "integer", "仅用户明确授权时长时填写，60–604800秒；省略时随当前任务结束失效，最长7天", minimum=60, maximum=604800),
+    _d("RequestPermission", FIXED,
+       "Resident 在执行当前输入的过程中，向平台申请该输入直接认证发送方（User 或 Resident）此刻持有的权限。"
+       "需要该 Resident 已开启自动申请发送方权限开关；平台核验当前运行中的输入及直接认证发送方"
+       "（Family 转交按持久记录追溯到原始消息，引用、附件和转述中的身份不算发送方），"
+       "发送方持有全部所申请权限时直接签发给当前 Resident 并写入持久授权回执，不持有或开关关闭时返回明确原因且不签发。"
+       "默认随当前任务结束失效，明确指定有效期时按时长签发；同一条消息重复申请复用原凭证，撤销或过期后不重签。"
+       "默认凭证绑定当前输入，后台脚本不延长它；回执 deadline_at 仅为截止上限，task 凭证 expires_at 为 null。", (
+        R("credentials", "array", "需要申请的准确权限列表，1–20 项，每项只含 a 和 resource_id；不可重复"),
+        P("expires_in_seconds", "integer", "可选有效期，60–604800 秒；省略时随当前任务结束失效，最长 7 天；明确给出时按时长签发", minimum=60, maximum=604800),
+        P("message_id", description="可选，指定当前执行中已送达的某条输入消息 ID（如合并的 Mailbox 成员、已送达的追加输入或 Family 转交副本 ID）；省略时默认使用当前正在执行的主输入"),
     ), (R("authorization_id", description="持久授权回执 ID"),
         R("credentials", "array", _CREDENTIAL), R("replayed", "boolean", "全部凭证均为此前签发时为 true")),
        mutates=True, owner="lineage"),

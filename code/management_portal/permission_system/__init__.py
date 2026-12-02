@@ -442,7 +442,8 @@ def activate_prepared_task_credentials(connection: Any, resident_id: str, messag
 
 
 def activate_approved_task_credentials(connection: Any, *, issuer: str, resident_id: str,
-                                       message_id: str, credentials: list[dict[str, str]]) -> int:
+                                       message_id: str, credentials: list[dict[str, str]],
+                                       source_resident_id: str = "", source_digest: str = "") -> int:
     """Society approval admission: verify the stored exact scope and enable it in this TX.
 
     The caller proves the durable question, issuer, final recipient and exact
@@ -453,7 +454,8 @@ def activate_approved_task_credentials(connection: Any, *, issuer: str, resident
     from .temporary import activate_approved
 
     return activate_approved(connection, issuer=issuer, resident_id=resident_id,
-                             message_id=message_id, credentials=credentials)
+                             message_id=message_id, credentials=credentials,
+                             source_resident_id=source_resident_id, source_digest=source_digest)
 
 
 def end_task_credentials(connection: Any, resident_id: str, message_id: str) -> int:
@@ -477,29 +479,39 @@ def maintain() -> None:
 # -- permission instructions ------------------------------------------------------
 
 
-def accept_user_authorization(connection: Any, *, issuer: str, resident_id: str, message_id: str,
-                              credentials: list[dict[str, str]], evidence: str, source_digest: str,
-                              bound_input_message_id: str, execution_id: str, source_resident_id: str,
-                              expires_in_seconds: int | None = None) -> dict[str, Any]:
+def request_permission(connection: Any, *, issuer: str, resident_id: str, message_id: str,
+                       credentials: list[dict[str, str]], source_digest: str,
+                       bound_input_message_id: str, execution_id: str, source_resident_id: str,
+                       expires_in_seconds: int | None = None) -> dict[str, Any]:
     """Society's authenticated current-input proof, in its locked transaction."""
-    from . import user_authorization
-    from . import inline
+    from . import inline, user_authorization
+    from .personal_ama import owner_of
     from .schemes import instruction_errors
     from management_portal.permission_system.access.identity_store import lock_active_user
 
+    principal = _principal(issuer)
+    if principal is None or principal.kind not in {"user", "resident"}:
+        raise PermissionError("授权来源必须是已认证的 User 或 Resident")
     implementation = active()
     _scheme, initial_engine, _instance = implementation.current()
     with instruction_errors():
         with initial_engine.store.transaction(connection) as connection:
             inline.lock(connection, bound_input_message_id)
-            lock_active_user(connection, issuer)
+            if principal.kind == "user":
+                lock_active_user(connection, issuer)
+            else:
+                owner = owner_of(issuer)
+                if owner:
+                    lock_active_user(connection, owner)
             initial_engine.store.lock_version(connection)
             # The scheme may have changed before we acquired the version lock.
             scheme, engine, _instance = implementation.current()
-            return user_authorization.accept(engine, scheme, connection, issuer=issuer, resident_id=resident_id,
-                message_id=message_id, credentials=credentials, evidence=evidence, source_digest=source_digest,
+            return user_authorization.request(
+                engine, scheme, connection, issuer=issuer, resident_id=resident_id,
+                message_id=message_id, credentials=credentials, source_digest=source_digest,
                 bound_input_message_id=bound_input_message_id, execution_id=execution_id,
-                source_resident_id=source_resident_id, expires_in_seconds=expires_in_seconds)
+                source_resident_id=source_resident_id, expires_in_seconds=expires_in_seconds,
+            )
 
 
 PREVIEW_INSTRUCTIONS = frozenset({

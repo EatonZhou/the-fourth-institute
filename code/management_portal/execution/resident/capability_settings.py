@@ -143,4 +143,6 @@ def settings_application(settings: Mapping[str, Any], *, backend: str, revision:
     for key in QUOTA_SETTINGS:
         if key in settings:
             add(key, "configured", "used_at_next_quota_check", delivery="not_applicable")
+    if "allow_request_permission" in settings:
+        add("allow_request_permission", "configured", "checked_on_permission_request", delivery="not_applicable")
     return {"schema": "tfi.resident-application.v1", "settings_revision": revision, "items": items}

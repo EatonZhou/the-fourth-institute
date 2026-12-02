@@ -64,7 +64,7 @@
     },
     {
       "path": "knowledge/decision/20260731__decision__HATG_Instruction_Set作为Lineage统一指令层__decision_898b8911a2ff.md",
-      "sha256": "638c3f2922ddf382b86a52bbf83c5d0e1b10680f94b64b0036fd0631011b9e76"
+      "sha256": "9e0aab4130c2936a720743cc1961c9d752741a2eba11e33606f65ea5f5c429f7"
     },
     {
       "path": "knowledge/decision/20260803__decision__Portal_Core_NATS变化通知与浏览器实时刷新__decision_abaedeefca6f.md",
@@ -120,7 +120,7 @@
     },
     {
       "path": "knowledge/decision/20260901__decision__AskMeAnything个人Resident与上下文生命周期__decision_bd5217d08c09.md",
-      "sha256": "2d9108132a727d9041cb3e7236f083e3bda7d5bae3b06be4691bcc886f0b2b90"
+      "sha256": "08a59f4d8b354d2cc6d0772d6894b45d0b250ec98a108898720333e3d7026240"
     },
     {
       "path": "knowledge/decision/20260901__decision__ExecutionService_请求、生命周期与控制协议__decision_6ad0384e020d.md",
@@ -500,7 +500,7 @@
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：Resident_指令__decision_d19b9909a674.md",
-      "sha256": "fea2d96a72c03b5ec74c49aebb8afa83ebce5b9ff619a39525fd59aadc3ce103"
+      "sha256": "29c0c9a3d6a4f04152f309717656e6383ff18fb077d1f6c1d5b8e67e1be35880"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：公共讨论指令__decision_3e063aac15b3.md",
@@ -516,7 +516,7 @@
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：权限指令__decision_22227d0ad075.md",
-      "sha256": "510585c7677706769c88bf4f69e1b7cf8c1088cfc4214d42dbf79891f97d9e29"
+      "sha256": "f258b5a00842ddc5654a0ebcf40739666189533ab291ca8d2ee3fa38ca2ac5a1"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：用户指令__decision_6eac174d85bf.md",
@@ -540,7 +540,7 @@
     },
     {
       "path": "knowledge/decision/20260930__decision__Resident_聊天中的提问、审批与本轮修改卡片__decision_1e2eb869bc10.md",
-      "sha256": "33153fb6f45186d4ac514e3a1e5be6b5060db1c25d6eab6d651f8880fcb1da2e"
+      "sha256": "333134da6475908dec2fb8a7057f2c299e89a9264ec6938ed76fe4c40751e8b7"
     },
     {
       "path": "knowledge/decision/20260930__decision__Resident_运行设置：模型、推理强度、速度、权限与协作模式__decision_8b2fa224616b.md",
@@ -600,11 +600,11 @@
     },
     {
       "path": "knowledge/decision/20261016__decision__Portal_权限系统：PAR_引擎架构与开关__decision_b820faf42218.md",
-      "sha256": "6e1df5c6723be2675fb3c4bd3a7096802c1a61ddf229f18efa9d8abad44c62c6"
+      "sha256": "c74871b44f5bb72e8838ba0b8f8ac4b8a63dcb98ac00a3965341e0d4556802eb"
     },
     {
       "path": "knowledge/decision/20261016__decision__Portal_权限默认方案：P、A、R_三棵树与表规则__decision_600ae27b0538.md",
-      "sha256": "8f13f34cf060870f7ff7e291585fd17d665b58a924d4a2ec8139aab51f451c9a"
+      "sha256": "cc3cf2c664e733a9379a4c4ef3ea6201df03f14ef76d69a9fbedf141c4f99ee1"
     },
     {
       "path": "knowledge/decision/20261017__decision__Portal_管理页：权限方案编辑器__decision_ea13b85216d0.md",
@@ -688,7 +688,7 @@
     },
     {
       "path": "knowledge/decision/20261109__decision__Telepus_微信渠道：扫码绑定个人_ClawBot_接入个人助手门面__decision_e1f177f05e4c.md",
-      "sha256": "ad82ce64001513b41419784626849efe2fc962efff7e8440584f6c2308abf597"
+      "sha256": "a1a97e42f407777424b4d320eb18e3376df6f13162f0c978adbdcd425782314f"
     },
     {
       "path": "knowledge/decision/20261110__decision__Telepus_手机助手：手机渠道消息直连个人_Family_的专用成员__decision_d09c55133f12.md",

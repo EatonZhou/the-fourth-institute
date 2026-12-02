@@ -163,7 +163,7 @@ CREATE TABLE IF NOT EXISTS {s}.user_authorizations (
     credential_id TEXT NOT NULL,
     issuer TEXT NOT NULL,
     source_digest TEXT NOT NULL,
-    evidence TEXT NOT NULL,
+    evidence TEXT,
     source_resident_id TEXT NOT NULL,
     bound_input_message_id TEXT NOT NULL,
     execution_id TEXT NOT NULL,
@@ -299,6 +299,15 @@ class Store:
         tables = {**_table_ddl(_DDL), **dict(self._shared.extra)}
         with self.database.install_schema() as connection:
             connection.executescript(self.sql("".join(tables.values())))
+            nullable = connection.execute(
+                "SELECT a.attnotnull FROM pg_attribute a "
+                "JOIN pg_class c ON c.oid = a.attrelid "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE n.nspname = %s AND c.relname = 'user_authorizations' AND a.attname = 'evidence'",
+                (self.schema,),
+            ).fetchone()
+            if nullable is not None and nullable["attnotnull"]:
+                connection.execute(self.sql("ALTER TABLE {s}.user_authorizations ALTER COLUMN evidence DROP NOT NULL"))
 
     @contextmanager
     def transaction(self, connection=None) -> Iterator[Any]:
@@ -330,7 +339,7 @@ class Store:
 
     def record_user_authorization(self, connection, *, resident_id: str, message_id: str, a: str,
                                   resource_id: str, authorization_id: str, credential_id: str,
-                                  issuer: str, source_digest: str, evidence: str, source_resident_id: str,
+                                  issuer: str, source_digest: str, evidence: str | None = None, source_resident_id: str,
                                   bound_input_message_id: str, execution_id: str, lifetime_seconds: int | None) -> None:
         self.execute(connection, "INSERT INTO {s}.user_authorizations"
             " (resident_id,message_id,a_node,r_node,authorization_id,scheme_id,credential_id,issuer,source_digest,evidence,"

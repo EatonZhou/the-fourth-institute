@@ -41,6 +41,7 @@ def test_fork_inherits_every_runtime_setting_of_the_source(resident_record) -> N
                     "permission_preset": "full-access",
                     "prompt_injection": {"preset": "pure"},
                     "allow_subagents": True,
+                    "allow_request_permission": True,
                 },
                 actor="CASE-A",
                 updated_at="2026-09-30T10:00:00Z",
@@ -64,6 +65,7 @@ def test_fork_inherits_every_runtime_setting_of_the_source(resident_record) -> N
     assert set(persisted).isdisjoint(resident_runtime_settings.DERIVED_PERMISSION_FIELDS)
     assert codex_runtime_settings.codex_cli_overrides(persisted)["sandbox"] == "danger-full-access"
     assert persisted["permission_preset"] == "full-access"
+    assert persisted["allow_request_permission"] is False
 
 
 def _full_access_settings() -> dict:

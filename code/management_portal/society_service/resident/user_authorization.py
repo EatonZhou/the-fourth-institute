@@ -1,7 +1,9 @@
-"""Prove the authenticated User input a Resident is currently acting on.
+"""Prove the authenticated input a Resident is currently acting on.
 
-Resident interprets intent. Society checks immutable source text and executing
-input ownership; the permission owner signs and audits in this transaction.
+Society checks the calling Resident's permission-request switch, active running
+input ownership, and direct authenticated sender (User or Resident, including
+persisted Family relay chains); the permission owner checks issuer rights and
+signs/audits in this transaction.
 """
 from __future__ import annotations
 
@@ -9,19 +11,36 @@ import hashlib
 import json
 from collections.abc import Mapping
 
-from management_common.portal.database import _database_schema
 from management_common.location_records import located_record
-from management_common.principal.principal_core import actor_principal, validate_message_origin
+from management_common.portal.database import _database_schema
+from management_common.principal.principal_core import MAILBOX_SENDER, actor_principal, validate_message_origin
 from management_portal import permission_system
 from management_portal.permission_system import inline
 
-from . import execution_storage as resident_execution_storage, execution_work as resident_execution_work, record_domain as resident_record_domain, conversation_stream as resident_conversation_stream
+from . import (
+    conversation_stream as resident_conversation_stream,
+    execution_storage as resident_execution_storage,
+    execution_work as resident_execution_work,
+    record_domain as resident_record_domain,
+)
 from ..lineage.data_mailbox import lock_active_resident
 from ..state_store import get_lineage_data_store
 
 
 def _refuse(reason: str):
-    raise PermissionError("User authorization requires " + reason)
+    raise PermissionError("Permission request requires " + reason)
+
+
+def text_parts_digest(message: Mapping) -> str:
+    """Hash direct text parts with exact part boundaries and Unicode codepoints."""
+    texts = [
+        part["text"]
+        for part in message.get("content_parts") or []
+        if isinstance(part, Mapping) and part.get("type") == "text" and isinstance(part.get("text"), str)
+    ]
+    return hashlib.sha256(json.dumps(
+        texts, ensure_ascii=False, separators=(",", ":"),
+    ).encode("utf-8")).hexdigest()
 
 
 def _source(item: Mapping, message_id: str) -> Mapping | None:
@@ -34,35 +53,28 @@ def _source(item: Mapping, message_id: str) -> Mapping | None:
     return None
 
 
-def _source_proof(message: Mapping, message_id: str, evidence: str, *, actor: str = "") -> tuple[str, str]:
+def _source_proof(message: Mapping, message_id: str, *, actor: str = "") -> tuple[str, str]:
     if message.get("message_id") != message_id or message.get("role") != "user":
-        _refuse("the original accepted User message")
+        _refuse("the original accepted input message")
     try:
         origin = validate_message_origin(message.get("origin") or {})
     except (ValueError, TypeError):
         _refuse("an authenticated source origin")
     sender = origin["sender"]
-    if (sender["kind"] != "user" or message.get("author_id") != sender["id"]
-            or (actor and actor != sender["id"])
-            or origin.get("initiated_by", sender) != sender):
-        _refuse("a direct authenticated User sender, not a forwarded identity")
-    texts = [part["text"] for part in message.get("content_parts") or []
-             if isinstance(part, Mapping) and part.get("type") == "text"
-             and isinstance(part.get("text"), str)]
-    if not any(evidence in text for text in texts):
-        _refuse("evidence appearing verbatim in a direct User text part")
-    # Keep text-part boundaries and all exact Unicode/codepoints. Attachments,
-    # quotes and context references cannot contribute evidence or this digest.
-    source_digest = hashlib.sha256(json.dumps(
-        texts, ensure_ascii=False, separators=(",", ":"),
-    ).encode("utf-8")).hexdigest()
-    return sender["id"], source_digest
+    if (
+        sender["kind"] not in {"user", "resident"}
+        or message.get("author_id") != sender["id"]
+        or (actor and actor != sender["id"])
+        or origin.get("initiated_by", sender) != sender
+    ):
+        _refuse("a direct authenticated User or Resident sender, not a forwarded identity")
+    return sender["id"], text_parts_digest(message)
 
 
 def _original(repository, resident_id: str, message_id: str) -> Mapping:
     """Read the first accepted segment, never an inherited/harness display copy."""
-    from management_portal.execution.agent_data.data_store import chat_segment_id
     from management_portal.execution.agent_data.data_chat import chat_payload
+    from management_portal.execution.agent_data.data_store import chat_segment_id
 
     try:
         segment = repository.agent_data.segment(chat_segment_id(resident_id, message_id))
@@ -145,32 +157,80 @@ def _resolve_source(connection, repository, caller: str, execution_id: str, job:
     _refuse("a delivered input or its persisted accepted Family relay source")
 
 
-def accept(*, caller: str, execution_id: str, message_id: str,
-           credentials: list[dict[str, str]], evidence: str, expires_in_seconds: int | None = None) -> dict:
-    """Accept only this authenticated Resident's current executing User input."""
+def _resolve_sender(connection, repository, caller: str, execution_id: str, job: Mapping, message_id: str | None):
+    bound = job["user_message_id"]
+    if message_id is not None:
+        source_resident, source_id, source_message, source_actor = _resolve_source(
+            connection, repository, caller, execution_id, job, message_id,
+        )
+        issuer, source_digest = _source_proof(source_message, source_id, actor=source_actor)
+        return source_resident, source_id, issuer, source_digest
+
+    source_resident, source_id, source_message, source_actor = _resolve_source(
+        connection, repository, caller, execution_id, job, bound,
+    )
+    origin = source_message.get("origin")
+    if isinstance(origin, Mapping) and origin.get("sender") == MAILBOX_SENDER and job.get("mailbox_members"):
+        resolved = []
+        for member in job.get("mailbox_members") or []:
+            member_id = str(member.get("user_message_id") or "").strip()
+            if not member_id:
+                _refuse("a single unambiguous sender; pass message_id for the specific Mailbox member")
+            m_resident, m_id, m_message, m_actor = _resolve_source(
+                connection, repository, caller, execution_id, job, member_id,
+            )
+            m_issuer, m_digest = _source_proof(m_message, m_id, actor=m_actor)
+            resolved.append((m_resident, m_id, m_issuer, m_digest))
+        if len({entry[2] for entry in resolved}) != 1:
+            _refuse("a single unambiguous sender; pass message_id for the specific Mailbox member")
+        return resolved[0]
+    issuer, source_digest = _source_proof(source_message, source_id, actor=source_actor)
+    return source_resident, source_id, issuer, source_digest
+
+
+def request_permission(
+    *,
+    caller: str,
+    execution_id: str,
+    credentials: list[dict[str, str]],
+    message_id: str | None = None,
+    expires_in_seconds: int | None = None,
+) -> dict:
+    """Request sender-held credentials for this authenticated Resident's current input."""
     if actor_principal(caller).kind != "resident":
         _refuse("an authenticated Resident caller")
-    if not isinstance(message_id, str) or not message_id.strip():
-        raise ValueError("message_id is required")
-    if not isinstance(evidence, str) or not evidence.strip():
-        raise ValueError("evidence is a nonempty direct User text excerpt")
+    if message_id is not None and (not isinstance(message_id, str) or not message_id.strip()):
+        raise ValueError("message_id must be a nonempty string when provided")
     if not isinstance(credentials, list) or not 1 <= len(credentials) <= 20:
         raise ValueError("credentials requires 1..20 exact permissions")
-    if any(not isinstance(item, dict) or set(item) != {"a", "resource_id"}
-           or any(not isinstance(item[key], str) or not item[key].strip()
-                  for key in ("a", "resource_id")) for item in credentials):
+    if any(
+        not isinstance(item, dict)
+        or set(item) != {"a", "resource_id"}
+        or any(not isinstance(item[key], str) or not item[key].strip() for key in ("a", "resource_id"))
+        for item in credentials
+    ):
         raise ValueError("each credential contains only nonempty a and resource_id")
     if not execution_id:
         _refuse("the calling execution association")
     store = get_lineage_data_store()
     repository = resident_conversation_stream.get_repository()
-    # Resident mutation lock has the same ordering as stop/admission. Pin its
-    # work row too, so SQL control/cancellation cannot change ownership at commit.
+    # Resident mutation lock has the same ordering as stop/admission/settings.
+    # Pin its config and work rows too, so settings or cancellation cannot race commit.
     with resident_record_domain.state_lock(caller), store.database.transaction() as connection:
         try:
             lock_active_resident(connection, caller)
         except KeyError:
             _refuse("a live Resident identity")
+        config = connection.execute(
+            "SELECT execution_settings_json FROM resident_execution_configuration WHERE resident_id=%s FOR SHARE",
+            (caller,),
+        ).fetchone()
+        settings = located_record(config["execution_settings_json"]) if config else {}
+        if settings.get("allow_request_permission") is not True:
+            raise PermissionError(
+                "当前 Resident 未开启「自动申请发送方权限」开关，不能直接申请发送方权限；"
+                "请使用带 credentials 的 portal-question 卡片请持有者确认"
+            )
         row = connection.execute(
             "SELECT * FROM resident_execution_work WHERE resident_id=%s FOR SHARE", (caller,),
         ).fetchone()
@@ -188,11 +248,16 @@ def accept(*, caller: str, execution_id: str, message_id: str,
             "SELECT state FROM conversation_input_states WHERE resident_id=%s AND message_id=%s",
             (caller, bound),
         ).fetchone()
-        if (not state or state["state"] != "running"
-                or job.get("execution_id") != execution_id
-                or not resident_execution_work.is_active(job)
-                or not job.get("submitted_at") or job.get("operation")
-                or job.get("stop_requested_at") or job.get("execution_terminal_status")):
+        if (
+            not state
+            or state["state"] != "running"
+            or job.get("execution_id") != execution_id
+            or not resident_execution_work.is_active(job)
+            or not job.get("submitted_at")
+            or job.get("operation")
+            or job.get("stop_requested_at")
+            or job.get("execution_terminal_status")
+        ):
             _refuse("the actively executing input, not queued, stopped or historical work")
         prefix = '"' + _database_schema("agent") + '".'
         execution = connection.execute(
@@ -201,13 +266,24 @@ def accept(*, caller: str, execution_id: str, message_id: str,
         ).fetchone()
         if not execution or execution["agent_id"] != caller or execution["status"] != "running":
             _refuse("this Resident's running execution")
-        source_resident, source_id, source_message, source_actor = _resolve_source(
-            connection, repository, caller, execution_id, job, message_id,
+        source_resident, source_id, issuer, source_digest = _resolve_sender(
+            connection, repository, caller, execution_id, job,
+            message_id.strip() if isinstance(message_id, str) else None,
         )
-        issuer, source_digest = _source_proof(source_message, source_id, evidence, actor=source_actor)
-        return permission_system.accept_user_authorization(
-            connection, issuer=issuer, resident_id=caller, message_id=source_id,
-            bound_input_message_id=bound, execution_id=execution_id, source_resident_id=source_resident,
-            credentials=credentials, evidence=evidence, source_digest=source_digest,
+        if actor_principal(issuer).kind == "resident":
+            try:
+                lock_active_resident(connection, issuer)
+            except KeyError:
+                _refuse("an active Resident sender")
+        return permission_system.request_permission(
+            connection,
+            issuer=issuer,
+            resident_id=caller,
+            message_id=source_id,
+            bound_input_message_id=bound,
+            execution_id=execution_id,
+            source_resident_id=source_resident,
+            credentials=credentials,
+            source_digest=source_digest,
             expires_in_seconds=expires_in_seconds,
         )

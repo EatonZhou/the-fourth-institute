@@ -18,7 +18,7 @@ def runtime_settings_updates_from_payload(
     allowed = {
         "model", "reasoning_effort", "service_tier",
         "permission_preset", "collaboration_mode", "agent_harness",
-        "prompt_injection", "capability_config", "allow_subagents",
+        "prompt_injection", "capability_config", "allow_subagents", "allow_request_permission",
         "prompt_context", "backend_options",
         "backend_role", "account_selection", *QUOTA_SETTINGS,
     }
@@ -54,6 +54,8 @@ def runtime_settings_updates_from_payload(
                 updates[target_key] = text
     if "allow_subagents" in data:
         updates["allow_subagents"] = boolean_setting(data["allow_subagents"], default=False)
+    if "allow_request_permission" in data:
+        updates["allow_request_permission"] = boolean_setting(data["allow_request_permission"], default=False)
     if "prompt_injection" in data:
         from management_portal.execution.prompt import prompt_injection
         updates["prompt_injection"] = prompt_injection.normalize(data["prompt_injection"])
