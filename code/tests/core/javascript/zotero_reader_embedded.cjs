@@ -18,7 +18,11 @@ assert.equal(calls,1);
 assert(await outer.locator('body').evaluate(e=>e.classList.contains('sidebar-open')));
 await outer.locator('button.note').click();await pdf.locator('.page').first().click({position:{x:160,y:160}});await outer.locator('[contenteditable=true]').last().fill('retained layout draft');
 await outer.locator('#pageNumber').fill('2');await outer.locator('#pageNumber').press('Enter');
-await outer.locator('#pageNumber').blur();await p.waitForTimeout(250);
+await outer.locator('#pageNumber').blur();
+// The toolbar accepts the number before PDF.js has navigated the live viewport.
+await outer.waitForFunction(() =>
+  document.querySelector('iframe')?.contentWindow.PDFViewerApplication?.pdfViewer.currentPageNumber === 2);
+
 assert.equal(await outer.locator('#pageNumber').inputValue(),'2','navigation completed before layout change');
 await p.evaluate(()=>{window.savedFrame=document.querySelector('iframe');window.savedWindow=savedFrame.contentWindow;});
 await p.locator('.paperLayoutExit').click();assert.equal(await p.getByLabel('翻译模式').isVisible(),false);
