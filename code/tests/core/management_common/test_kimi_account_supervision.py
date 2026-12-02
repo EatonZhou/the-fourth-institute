@@ -27,7 +27,7 @@ def host(tmp_path, monkeypatch):
     client = SimpleNamespace(_request=Mock(return_value={'items': []}))
     monkeypatch.setattr(runtime, '_client', lambda *args: client)
     monkeypatch.setattr(runtime, '_subscription_tools', lambda row, native: native)
-    from management_portal.execution.providers import service_units as portal_service_units
+    from management_portal.execution.providers import unit_control as portal_service_units
     def launch(account_id, *, action):
         assert (account_id, action) == ('sample', 'start')
         runtime.record_service(account, binary, 12345)
@@ -140,7 +140,7 @@ def test_account_service_definition_and_command_are_independent(tmp_path, monkey
 
 def test_service_lifecycle_uses_registered_owner_and_stable_listener(tmp_path, monkeypatch):
     from management_common.instance.manifest import load
-    from management_common import instance_services, tfi_release_platform_linux as linux; from management_portal.execution.providers import service_units as units
+    from management_common import instance_services, tfi_release_platform_linux as linux; from management_portal.execution.providers import unit_control as units
     from tests.support.provider_service_test_support import FakeControl, provider_instance
     root, _ = provider_instance(monkeypatch, tmp_path)
     directory = tmp_path / 'units'

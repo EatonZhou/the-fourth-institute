@@ -15,7 +15,7 @@ import pytest
 @pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
 def test_stopping_a_codex_account_before_its_first_start_is_a_noop(tmp_path, monkeypatch, platform):
     """API credential preparation may stop a registered account that has no service yet."""
-    from management_common import instance_services; from management_portal.execution.providers import service_units as units
+    from management_common import instance_services; from management_portal.execution.providers import unit_control as units
     from tests.support.provider_service_test_support import provider_instance
 
     root, _ = provider_instance(monkeypatch, tmp_path)
@@ -31,9 +31,9 @@ def test_stopping_a_codex_account_before_its_first_start_is_a_noop(tmp_path, mon
 
 @pytest.fixture(params=["darwin", "win32"])
 def native(request, tmp_path, monkeypatch):
-    from management_common import instance_services; from management_portal.execution.providers import service_units as units
+    from management_common import instance_services; from management_portal.execution.providers import unit_control as units
     from management_common import tfi_release_platform_macos, tfi_release_platform_windows
-    from management_portal.execution.accounts import hosting as account_hosting
+    from management_portal.execution.accounts import paths as account_paths
     from tests.support.provider_service_test_support import FakeControl, provider_instance, real_provider_links
     links = real_provider_links()
     root, _ = provider_instance(monkeypatch, tmp_path)
@@ -62,7 +62,7 @@ def native(request, tmp_path, monkeypatch):
 
     monkeypatch.setattr(adapter, "register_services", register)
     monkeypatch.setattr(adapter, "remove_services", remove)
-    monkeypatch.setattr(account_hosting, "ensure_account_home", lambda *args: tmp_path / "account")
+    monkeypatch.setattr(account_paths, "ensure_account_home", lambda *args: tmp_path / "account")
     yield SimpleNamespace(root=root, platform=platform, adapter=adapter, directory=directory,
                           control=control, events=events, units=units)
     assert real_provider_links() == links

@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest.mock import PropertyMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "code"))
-from management_portal.execution.providers import service_units as units
+from management_portal.execution.providers import unit_control as units
 from management_portal.execution.providers import updates as updates
 
 

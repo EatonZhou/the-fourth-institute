@@ -8,8 +8,9 @@ from types import SimpleNamespace
 
 from management_common import host_instances
 from management_common.instance.manifest import load
-from management_portal.execution.accounts import hosting as account_hosting
-from management_portal.execution.providers import service_units as units; from management_common import instance_services
+from management_portal.execution.accounts import paths as account_paths
+from management_portal.execution.providers import unit_control as units
+from management_common import instance_services
 from management_common import tfi_release_platform_linux as linux
 from management_common.instance_service_definitions import render
 from tests.support.instance_test_support import write_instance
@@ -40,7 +41,7 @@ def test_new_account_definition_is_accepted_by_instance_control(tmp_path, monkey
     root = write_instance(tmp_path / 'instance')
     monkeypatch.setenv('PORTAL_INSTANCE_ROOT', str(root))
     monkeypatch.setattr(host_instances, 'registry_path', lambda: tmp_path / 'host/instances.json')
-    monkeypatch.setattr(account_hosting, 'ensure_account_home', lambda *args: tmp_path / 'account')
+    monkeypatch.setattr(account_paths, 'ensure_account_home', lambda *args: tmp_path / 'account')
     directory = tmp_path / 'units'
     directory.mkdir()
     monkeypatch.setattr(linux, 'unit_directory', lambda: directory)

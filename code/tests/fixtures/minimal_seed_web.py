@@ -4,7 +4,7 @@ Run as a module with ROOT and include/exclude. Only host path selection and
 runtime topology are configured; authentication, HTTP routes and owners are real.
 """
 from collections import Counter
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 import io
 from html.parser import HTMLParser
 from http.cookiejar import CookieJar
@@ -20,6 +20,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from types import SimpleNamespace
 
@@ -86,7 +87,25 @@ def configure(root, dsn):
     bind_configuration(RuntimeConfiguration(database_url=dsn, database_namespace='',
         component='web', web_deployment='release', local_services=frozenset({'society', 'resource'}),
         isa_routing='local', notifications_enabled=False, watch_filesystem=False,
-        socket_paths=(('web', root / 'web.sock'),)))
+        socket_paths=(('web', root / 'web.sock'), ('execution', root / 'execution.sock'))))
+
+
+@contextmanager
+def execution_owner(root):
+    from management_portal.execution.accounts.accounts import ExecutionAccounts
+    from management_portal.execution.scheduler.service import Scheduler
+    from management_portal.execution.service import ExecutionServiceServer
+
+    scheduler = Scheduler(accounts=ExecutionAccounts(()))
+    with ExecutionServiceServer(root / 'execution.sock', scheduler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            assert server.started.wait(10), 'isolated ExecutionService did not start'
+            yield
+        finally:
+            server.shutdown()
+            thread.join()
 
 
 def serve(root, port):
@@ -103,10 +122,11 @@ def serve(root, port):
     # Use the production server/app, without its asset-build CLI side effect.
     import uvicorn
     from management_portal.web.web_server import APP, PortalWebServer
-    (root / 'owners-ready').touch()
     try:
-        PortalWebServer(uvicorn.Config(APP, host='127.0.0.1', port=port,
-            access_log=False, timeout_graceful_shutdown=5)).run()
+        with execution_owner(root):
+            (root / 'owners-ready').touch()
+            PortalWebServer(uvicorn.Config(APP, host='127.0.0.1', port=port,
+                access_log=False, timeout_graceful_shutdown=5)).run()
     finally:
         resource._index().adapter_layer.stop(timeout=10)
         from management_common.postgres.database import close_all_database_pools

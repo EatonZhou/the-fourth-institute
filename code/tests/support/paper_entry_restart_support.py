@@ -48,6 +48,7 @@ def main():
     with (
         patch('management_common.host_instances.user_home', return_value=Path(args['host_home'])),
         patch.object(paper_registration, 'PAPER_STORE', store),
+        patch.object(paper_store, 'PAPER_STORE', store),
         patch.object(paper_store, 'ALLOWED_FILE_ROOTS', [store.root]),
         patch.object(paper_registration, 'get_paper_detail', detail),
         patch.object(paper_registration, '_start_summary_task'),
