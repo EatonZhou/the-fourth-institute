@@ -493,6 +493,7 @@ window.PortalAgentInbox ??= (function () {
   }
 
   function entryIcon(entry) {
+    if (isNotification(entry) && entry.notification?.severity === "success") return "check";
     if (["failed", "interrupted"].includes(conversationStatus(entry))) return "alert-circle";
     const kind = String(entry?.kind || "");
     if (kind === "resident") return "chat";
