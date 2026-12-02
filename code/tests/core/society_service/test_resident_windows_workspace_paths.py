@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from management_portal import resources
 from management_portal.resources.workspace import store as workspace_store
 from management_portal.society_service.resident import catalog as resident_catalog, record_domain as resident_record_domain
 from management_portal.society_service.resident import workspace_domain as resident_workspace_domain; from management_portal.society_service import resource_client
@@ -113,8 +114,8 @@ def test_workspace_roots_keep_valid_owned_identity_primary(windows_record, monke
         record = storage.project_records([record], {RID: record["workspace_bindings"]},
                                         {OWN: current_path, EXTRA: extra_path},
                                         {LID: record["workspace_path"]})[0]
-    monkeypatch.setattr(workspace_store, "get_workspace_store", lambda: SimpleNamespace(
-        rows=lambda ids: {OWN: {"title": "Owned"}, EXTRA: {"title": "Reference"}}))
+    monkeypatch.setattr(resources, "get_resource_service", lambda: SimpleNamespace(
+        workspace_rows=lambda ids: {OWN: {"title": "Owned"}, EXTRA: {"title": "Reference"}}))
 
     roots, cwd = resident_record_domain.resident_workspace_roots_with_usage(record)
 
@@ -127,7 +128,7 @@ def test_workspace_roots_keep_valid_owned_identity_primary(windows_record, monke
 def test_workspace_api_keeps_canonical_path_equal_to_default_cwd(windows_record, monkeypatch):
     record = windows_record
     resident_record_domain.set_resident_owned_workspace_binding(record)
-    monkeypatch.setattr(workspace_store, "get_workspace_store", lambda: SimpleNamespace(rows=lambda ids: {}))
+    monkeypatch.setattr(resources, "get_resource_service", lambda: SimpleNamespace(workspace_rows=lambda ids: {}))
     monkeypatch.setattr(WindowsPath, "exists", lambda self: True, raising=False)
     monkeypatch.setattr(WindowsPath, "is_dir", lambda self: True, raising=False)
     monkeypatch.setattr(resident_record_domain, "find_resident", lambda rid: record)
