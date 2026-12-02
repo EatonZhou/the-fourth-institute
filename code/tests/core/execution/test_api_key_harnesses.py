@@ -23,6 +23,7 @@ import pytest
 
 from management_portal.execution.providers import claude_provider_catalog, opencode_provider_catalog
 from management_portal.execution.accounts import hosting as account_hosting, login as account_login; from management_portal.execution.providers.codex import api_accounts as codex_api_accounts; from management_portal.execution import isa
+from management_portal.execution.accounts import busy
 from management_portal.execution.accounts.adapters import CodexAccounts
 from management_portal.execution.accounts.hosting import account_home
 from management_portal.execution.accounts.monitor import _subscription
@@ -192,7 +193,7 @@ def test_a_codex_api_account_holds_back_restarts_only_while_its_work_runs(gatewa
     修改地址、密钥等会改写配置并重启 app-server：账号有执行时返回 conflict（account.running）且不修改登记；只有已绑定的会话时照常保存并重启，会话在重启后继续。编辑表单连同未改动的字段一起提交、只改模型目录时不重启，执行中也能保存。删除空闲的 Codex API 账号会停用实例并删除账号目录（auth.json 存有密钥）。
     """
     _account("gateway-codex", "codex")
-    monkeypatch.setattr(isa, "account_busy_counts", lambda row: {"session_count": 1, "execution_count": 1})
+    monkeypatch.setattr(busy, "account_busy_counts", lambda row: {"session_count": 1, "execution_count": 1})
     error = _failure(isa.update_model_api, api_id="gateway", changes={"base_url": "https://moved.invalid/v1"})
     assert (error.code, error.details["reason"]) == ("instruction.conflict", "account.running")
     assert _call(isa.list_model_apis)["apis"][0]["base_url"] == "https://gateway.invalid/v1"
@@ -203,7 +204,7 @@ def test_a_codex_api_account_holds_back_restarts_only_while_its_work_runs(gatewa
     restarts = len(fake_codex.hosting)
     _call(isa.update_model_api, api_id="gateway", changes=form)
     assert len(fake_codex.hosting) == restarts
-    monkeypatch.setattr(isa, "account_busy_counts", lambda row: {"session_count": 1, "execution_count": 0})
+    monkeypatch.setattr(busy, "account_busy_counts", lambda row: {"session_count": 1, "execution_count": 0})
     _call(isa.update_model_api, api_id="gateway", changes={**form, "base_url": "https://moved.invalid/v1"})
     assert fake_codex.hosting[-2:] == [("stop_codex_instance", "gateway-codex"), ("start_codex_instance", "gateway-codex")]
     monkeypatch.setattr(isa, "account_busy_counts", lambda row: {"session_count": 0, "execution_count": 0})
