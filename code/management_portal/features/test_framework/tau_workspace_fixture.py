@@ -42,7 +42,11 @@ def prepare_workspace(root: Path, directory: Path, resident_id: str, *, instruct
     if 'receipt' not in request:
         result = instruction('BindWorkspace', arguments, key=request['key'])
         receipt = result['binding']
-        if (receipt.get('path') != directory
+        # BindWorkspace resolves the submitted path before returning this binding.
+        # The authenticated response may omit the host path for this caller.
+        valid_directory = (receipt['path'] == directory if 'path' in receipt else
+                           receipt.get('exists') is True and receipt.get('is_dir') is True)
+        if (not valid_directory
                 or not re.fullmatch(r'workspace_[0-9a-f]{12}', receipt.get('workspace_id', ''))):
             raise ValueError('Workspace binding receipt does not match this fixture')
         request['receipt'] = {**receipt, **{key: result[key] for key in

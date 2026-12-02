@@ -158,7 +158,8 @@ def test_committed_permission_with_lost_reply_must_recover_receipt(permissions, 
     assert len(access.release_workspace_access(tmp_path, instruction=recipient)) == 2
 
 
-def test_workspace_fixture_prepares_owned_allocation_before_background_reuse(tmp_path, monkeypatch):
+@pytest.mark.parametrize('redacted', [False, True], ids=['path', 'redacted-path'])
+def test_workspace_fixture_prepares_owned_allocation_before_background_reuse(tmp_path, monkeypatch, redacted):
     from management_common.resource.identity import get_resource_type_registry
     from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     from management_portal.resources.workspace.store import get_workspace_store
@@ -176,7 +177,8 @@ def test_workspace_fixture_prepares_owned_allocation_before_background_reuse(tmp
             wid = workspaces.for_path(str(directory), new_id=lambda: get_resource_type_registry().new_id('workspace'))
         if len(keys) == 1:
             raise ConnectionError('binding reply unknown')
-        return {'binding': {'path': str(directory), 'workspace_id': wid}}
+        visible = {'exists': True, 'is_dir': True} if redacted else {'path': str(directory)}
+        return {'binding': {'workspace_id': wid, **visible}}
     with pytest.raises(ConnectionError):
         tau_workspace_fixture.prepare_workspace(tmp_path, directory, R, instruction=bind)
     receipt = tau_workspace_fixture.prepare_workspace(tmp_path, directory, R, instruction=bind)
