@@ -67,8 +67,10 @@ class PortalChanges:
         self.projection_candidates: dict[str, set[str]] = {}
         self.projection_fields: dict[str, dict[str, set[str]]] = {}
         self.projection_details: dict[str, dict[str, dict[str, object]]] = {}
+        self.unscoped_resource_change = False
         self.resource_projection_candidates: dict[str, set[str]] = {}
         self.resource_projection_snapshots: set[str] = set()
+        self.resource_projection_snapshot_types: dict[str, set[str] | None] = {}
         self.resource_projection_changes: dict[str, list[str]] = {}
         self.resident_events: list[dict[str, object]] = []
         self.visible_resident_events: list[dict[str, object]] = []
@@ -185,11 +187,16 @@ class PortalChanges:
             }
             if notification.payload.get("snapshot_required") or not resource_ids:
                 self.resource_projection_snapshots.add(adapter)
+                types = {item for item in notification.payload.get("resource_types") or []
+                         if isinstance(item, str) and item}
+                previous = self.resource_projection_snapshot_types.get(adapter, set())
+                self.resource_projection_snapshot_types[adapter] = previous | types if previous is not None and types else None
             else:
                 self.resource_projection_candidates.setdefault(adapter, set()).update(
                     resource_ids
                 )
             return
+        self.unscoped_resource_change = True
         self.changed_domains.add(domain)
         if len(parts) >= 5 and parts[3] in {"resident", "lineage"}:
             self.candidates[parts[3]].add(parts[4])
@@ -261,6 +268,8 @@ class PortalChanges:
                                self.actor, exc_info=True)
                 readable = set()
                 self.resource_projection_snapshots.update(self.resource_projection_candidates)
+                for adapter in self.resource_projection_candidates:
+                    self.resource_projection_snapshot_types[adapter] = None
             for adapter, resource_ids in self.resource_projection_candidates.items():
                 visible_ids = sorted(resource_ids & readable)
                 if visible_ids:
@@ -312,7 +321,12 @@ class PortalChanges:
                     self.resource_projection_changes.items()
                 )
             },
+            "unscoped_resource_change": self.unscoped_resource_change,
             "resource_projection_snapshots": sorted(self.resource_projection_snapshots),
+            "resource_projection_snapshot_types": {
+                adapter: sorted(types) for adapter, types in sorted(self.resource_projection_snapshot_types.items())
+                if types
+            },
             "resident_events": self.visible_resident_events,
             "resident_changes": {
                 resident_id: sorted(scopes)

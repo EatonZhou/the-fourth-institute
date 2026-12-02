@@ -162,6 +162,7 @@
       });
       document.addEventListener("portal:paper-scope-restore", event => {
         navigation.setActiveView(event.detail.scope === "ccf" ? "library" : event.detail.scope);
+        if (event.detail.reopen) setPane("library");
       });
       positionAssistant();
       const panels = drawers();

@@ -21,7 +21,6 @@ FEATURE = {
         'web.paper_recovery': 'management_portal.features.paper.job_ownership:web_lifespan',
         'web.paper_workspace_context': 'management_portal.features.paper.chat_context:workspace_context',
         'web.paper_research_slot': 'management_portal.features.paper.chat_research:get_slot',
-        'web.paper_research_material_index': 'management_portal.features.paper.chat_research:material_index',
         'workbench.paper_roles': 'management_portal.features.paper.projection:ROLES',
         'workbench.personal_export': 'management_portal.features.paper.conversations:export',
         'workbench.personal_detach': 'management_portal.features.paper.conversations:detach',

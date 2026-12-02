@@ -35,7 +35,7 @@ DEFAULT_ADAPTERS = (
 )
 
 
-def _publish_projection_change(adapter: str, result: dict[str, Any]) -> None:
+def _publish_projection_change(adapter: str, result: dict[str, Any], resource_types=()) -> None:
     if not configuration().owns_service('resource'):
         return
     changed_ids = sorted(
@@ -58,6 +58,7 @@ def _publish_projection_change(adapter: str, result: dict[str, Any]) -> None:
             "deleted": int(result.get("deleted") or 0),
             "resource_ids": [] if snapshot_required else changed_ids,
             "snapshot_required": snapshot_required,
+            "resource_types": list(resource_types),
         },
     )
 
@@ -81,6 +82,7 @@ class ResourceIndexService(ResourceIndexRuntime):
                 *DEFAULT_ADAPTERS[3:],
             )]
         )
+        types_by_adapter = {adapter.name: sorted(getattr(adapter, "resource_types", ())) for adapter in selected_adapters}
         if adapters is None:
             store_instance.discard_inactive_adapters(
                 adapter.name for adapter in selected_adapters
@@ -90,7 +92,8 @@ class ResourceIndexService(ResourceIndexRuntime):
             adapters=selected_adapters,
             adapter_layer_factory=AdapterLayer,
             start_worker=start_worker,
-            on_projection_changed=_publish_projection_change,
+            on_projection_changed=lambda adapter, result: _publish_projection_change(
+                adapter, result, types_by_adapter.get(adapter, ())),
         )
 
 

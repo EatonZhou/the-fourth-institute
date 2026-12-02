@@ -354,6 +354,7 @@ class PortalSseTest(unittest.TestCase):
                         {
                             "kind": "projection_updated",
                             "snapshot_required": True,
+                            "resource_types": ["paper"],
                         },
                     ),
                 ],
@@ -366,6 +367,8 @@ class PortalSseTest(unittest.TestCase):
             {"project_knowledge": ["todo_111111111111"]},
         )
         self.assertEqual(payload["resource_projection_snapshots"], ["paper"])
+        self.assertEqual(payload["resource_projection_snapshot_types"], {"paper": ["paper"]})
+        self.assertFalse(payload["unscoped_resource_change"])
 
     def test_resource_projection_permission_failure_requires_partition_snapshot(self) -> None:
         """资源投影的权限查询失败时，该分区改为要求重新取快照"""
@@ -395,6 +398,7 @@ class PortalSseTest(unittest.TestCase):
             payload["resource_projection_snapshots"],
             ["project_knowledge"],
         )
+        self.assertEqual(payload["resource_projection_snapshot_types"], {})
 
 if __name__ == "__main__":
     unittest.main()

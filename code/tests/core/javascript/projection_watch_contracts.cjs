@@ -83,7 +83,7 @@ async function createHarness({ sourceTransform = (_name, source) => source, cont
       releases.add(state.release);
     });
     let status = 200;
-    let json = { references: payload.refs.map(ref => ({ ref, root_id: ref.split(/[\/#]/)[0] })), observed_at: `observation-${sequence}` };
+    let json = { references: payload.refs.map(ref => ({ ref, root_id: ref.split(/[\/#]/)[0], root_type: ref.split("_")[0] })), observed_at: `observation-${sequence}` };
     if (payload.refs.length > 128) { status = 400; json = { code: 'projection.references', error: '最多128个对象地址' }; }
     else if (payload.refs.includes(state.denyRef) || (state.denyEmpty && !payload.refs.length)) {
       status = 403; json = { code: 'resource.forbidden', error: '当前查看者权限已撤销' };

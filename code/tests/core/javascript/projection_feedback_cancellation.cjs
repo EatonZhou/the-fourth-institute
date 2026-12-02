@@ -84,3 +84,22 @@ test('context invalidation while resolving recipient retains its reason and open
     assert.equal(h.facadeCalls, 1);
   } finally { h.releaseFacade(); await h.close(); }
 });
+
+
+test('only a matching typed projection snapshot cancels feedback', async () => {
+  const h = await fixture();
+  const snapshot = types => h.window.dispatchEvent(new h.window.CustomEvent('portal:change', {
+    detail: {domains: ['resource'], resource_projection_snapshots: ['index'],
+      resource_projection_snapshot_types: {index: types}},
+  }));
+  try {
+    const result = settle(h.sdk.feedback({ref: 'resource_A', text: '保留草稿'}));
+    await until(() => h.window.document.querySelector('dialog[open]'));
+    const dialog = h.window.document.querySelector('dialog');
+    snapshot(['paper']);
+    await pause(250);
+    assert.equal(h.window.document.querySelector('dialog[open]'), dialog);
+    snapshot(['resource']);
+    assert.match((await result).message, /资源观察需要重新核对/);
+  } finally { h.releaseFacade(); await h.close(); }
+});

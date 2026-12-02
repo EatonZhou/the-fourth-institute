@@ -90,6 +90,16 @@ def test_adapter_research_identity_stable_across_documents_and_no_code_root(monk
         identity = adapter._ensure('alice', 'paper', 'research:' + slot['slot_id'], shown, create=True)
         assert identity == {'resident_id': 'resident_own', 'lineage_id': 'lineage_private'}
         assert 'working_directory' not in shown
+        value = adapter.prepare_workspace('alice', {'surface': 'paper', 'workspace_key': 'research:' + slot['slot_id'],
+                                                     'context': context, 'message': 'Discuss this paper'})
+        reference = value['initial_context']['structured_reference']
+        admitted = research.resolve_reference(actor='alice', target_resident_id='resident_own', reference=reference)
+        assert admitted['current_document'] == context['document']
+        assert [item['paper_id'] for item in admitted['documents']] == [paper, *papers[:papers.index(paper)]]
+        with pytest.raises(ValueError, match='current Paper must match'):
+            research.resolve_reference(actor='alice', target_resident_id='resident_own', reference={
+                **reference, 'current_document': {**context['document'], 'attachment_version': 'unadmitted'},
+            })
     indexed = research.material_index(actor='alice', slot_id=slot['slot_id'])
     assert [doc['paper_id'] for doc in indexed['documents']] == papers
     with pytest.raises(PermissionError):

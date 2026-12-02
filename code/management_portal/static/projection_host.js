@@ -256,13 +256,17 @@
     const ids = value => Array.isArray(value) ? value.filter(id => typeof id === "string") : [];
     const resources = [...ids(detail.changed?.resource), ...Object.values(detail.resource_projection_changes || {}).flatMap(ids)];
     const targets = new Set([...resources, ...["lineage", "resident", "projection"].flatMap(domain => ids(detail.changed?.[domain]))]);
-    const snapshot = detail.snapshot_required === true
+    const partitions = ids(detail.resource_projection_snapshots);
+    const fullSnapshot = detail.snapshot_required === true || detail.unscoped_resource_change === true
       || (event?.type === "portal:events-ready" && detail.snapshot_required !== false)
-      || ids(detail.resource_projection_snapshots).length > 0
-      || (ids(detail.domains).includes("resource") && resources.length === 0);
-    if (!snapshot && !targets.size) return;
+      || (ids(detail.domains).includes("resource") && resources.length === 0 && partitions.length === 0);
+    if (!fullSnapshot && !partitions.length && !targets.size) return;
     for (const record of active.values()) {
       if (!record.visible || !record.refs?.length) continue;
+      const snapshot = fullSnapshot || partitions.some(partition => {
+        const types = ids(detail.resource_projection_snapshot_types?.[partition]);
+        return !types.length || record.references?.some(item => !item.root_type || types.includes(item.root_type));
+      });
       if (!snapshot && !record.references?.some(item => targets.has(item.root_id))) continue;
       cancelFeedback(record, snapshot ? "资源观察需要重新核对，请等待更新后再发送" : "所观察资源收到更新通知，请重新检查后发送");
       clearTimeout(record.refreshTimer);

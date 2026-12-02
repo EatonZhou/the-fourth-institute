@@ -5,7 +5,7 @@ const {createHarness}=require("../../../core/javascript/workbench_visibility_sta
 const {window:w,root}=h;root.id='paperWorkbench';
 root.innerHTML='<section id="paperLibraryPane"><button id="toggleLibraryPaneBtn"></button><div class="leftBody"><nav id="leftFaceTabs">Library CCF</nav><input id="filter" value="keep"><div id="collectorForm">collect</div><div id="folderTree"></div></div></section><section id="paperWorkspacePane">Reader</section><section id="chat">Chat</section>';
 const load=name=>w.eval(fs.readFileSync(fixtureStaticPath(name),'utf8'));
-load('paper_library_view.js');load('paper_personal.js');load('paper_layout.js');
+load('paper_library_view.js');load('paper_personal.js');load('paper_layout.js');load('paper_navigation.js');
 const state={principalId:'userA',favoriteIds:new Set(),favoritePending:new Set(),mode:'library'},calls=[];
 let feed=null;
 const paperApi={request:async url=>{calls.push(url);return feed?feed(url):{papers:[],next_cursor:null};}};
@@ -49,5 +49,15 @@ const loadedCalls=calls.length;host.querySelector('[data-scope=repository]').cli
 feed=()=>{throw Error('temporary list failure');};state.principalId='userD';w.dispatchEvent(new w.CustomEvent('portal:paper-principal-changed'));await new Promise(r=>setTimeout(r,0));assert.equal(host.querySelector('[data-status]').textContent,'temporary list failure');
 feed=()=>({papers:[],next_cursor:null});host.querySelector('[data-view=recent]').click();await new Promise(r=>setTimeout(r,0));assert.equal(host.querySelector('[data-status]').textContent,'暂无记录','failed load is retryable, not cached forever');
 assert.equal(w.document.getElementById('paperLibraryPane'),original);assert.equal(filter.value,'retained filter');
+if (!original.hidden) layout.togglePane('left');
+const navigation=w.PortalPaperNavigation.create({state});
+w.history.replaceState({},'', '?scope=library&view=list');
+navigation.seed();
+assert(!original.hidden, 'a reopened all-Paper list restores its drawer');
+assert.equal(w.document.getElementById('paperLibraryTrigger').getAttribute('aria-expanded'), 'true');
+layout.togglePane('left');await h.settle();assert(original.hidden);
+w.history.replaceState({},'', '?scope=library&paper=paper_fixture');
+navigation.seed();
+assert(original.hidden, 'a reader route does not open the list drawer');
 console.log('PASS Paper personal default/empty/repository/favorites and navigation drawer close/reopen, retained DOM/filter/scroll/selection');
 }finally{await h.cleanup();}})().catch(e=>{console.error(e);process.exitCode=1;});

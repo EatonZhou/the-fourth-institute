@@ -19,7 +19,7 @@ def observe(refs, actor):
         resolved = service.resolve(address, actor=actor)
         if resolved.get("exists") is False:
             raise ProjectionError("projection.reference_missing", "引用对象已不存在", 404)
-        observed.append({"ref": ref, "root_id": resolved["root_id"], "observed_at": utc_now_iso()})
+        observed.append({"ref": ref, "root_id": resolved["root_id"], "root_type": resolved.get("resource_type", ""), "observed_at": utc_now_iso()})
     return {"references": observed, "observed_at": utc_now_iso()}
 
 

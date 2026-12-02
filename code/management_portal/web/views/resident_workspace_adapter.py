@@ -158,13 +158,7 @@ def _project(
     initial_context = {"context_text": _runtime_context(
         actor=actor, surface=surface, workspace_key=workspace_key, context=context)}
     if surface == 'paper' and workspace_key.startswith('research:'):
-        material_index = contribution("web.paper_research_material_index")
-        if material_index is None:
-            raise ValueError(f"Unsupported discussion surface: {surface!r}")
-        index = material_index(actor=actor, slot_id=workspace_key.removeprefix('research:'))
-        initial_context = {'structured_reference': {'type': 'paper.research', 'version': 1,
-            'slot_id': workspace_key.removeprefix('research:'), 'expected_principal': actor,
-            'documents': index['documents']}}
+        initial_context = {'structured_reference': context['structured_reference']}
     return {
         "resident_id": resident_id,
         "binding_state": "bound" if resident_id else "unbound",
