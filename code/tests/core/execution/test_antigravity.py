@@ -973,3 +973,19 @@ def test_quota_summary_uses_reported_buckets_when_usage_is_absent(agent, monkeyp
     assert [w["remaining_percent"] for w in sample["rate_limits"]] == [97, 0]
     assert sample["rate_limits"][1]["resets_at"] is None
     assert all(call["method"] != "session/prompt" for call in requests(agent))
+
+@pytest.mark.parametrize("mode", ["tool-only-end", "twice-empty"])
+def test_tool_only_end_requests_final_reply_once_in_same_session(agent, mode):
+    backend = AntigravityBackend()
+    ctx = context()[0]
+    if mode == "twice-empty":
+        with pytest.raises(RuntimeError, match="without a final reply"):
+            backend.execute(invocation(agent, mode), ctx)
+    else:
+        result = backend.execute(invocation(agent, mode), ctx)
+        assert result.output["message"] == "Work complete."
+        assert result.usage["last"]["inputTokens"] == 83
+    prompts = [r["params"] for r in requests(agent) if r["method"] == "session/prompt"]
+    assert len(prompts) == 2
+    assert prompts[0]["sessionId"] == prompts[1]["sessionId"]
+    assert prompts[0]["prompt"] != prompts[1]["prompt"]
