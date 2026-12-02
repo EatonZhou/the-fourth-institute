@@ -263,6 +263,7 @@ def test_socket_domain_projection_uses_service_identity(tmp_path, monkeypatch, p
 
     :importance: P1
     :design: decision_b820faf42218
+    :design: decision_96a887d83e8a
     :design-point:
     """
     import json

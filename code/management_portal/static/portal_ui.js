@@ -10,6 +10,7 @@
     delete: window.PortalI18n.t("删除"),
     cancel: window.PortalI18n.t("取消"),
     save: window.PortalI18n.t("保存"),
+    apply: window.PortalI18n.t("应用"),
   });
 
   function actionLabel(action) {

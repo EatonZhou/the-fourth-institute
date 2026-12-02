@@ -161,7 +161,7 @@ class AgentDataStore:
             executions = connection.execute("""SELECT execution_id,status,provider_turn_id FROM executions
                 WHERE execution_id=ANY(%s)""", (list(execution_ids),)).fetchall() if execution_ids else []
         return ({row["segment_id"]: row for row in segments},
-                {row["execution_id"]: row for row in executions})
+                {row["execution_id"]: dict(row) for row in executions})
 
     def add_relations(
         self,

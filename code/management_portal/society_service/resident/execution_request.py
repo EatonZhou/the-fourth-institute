@@ -127,11 +127,12 @@ def build_native_turn_request(
     from management_portal.execution.input.variant_trace import trace
     trace('request_builder', business_ref=job.get('business_ref', '') or snapshot.get('business_ref', ''), role=exact_resident_id,
           prompt=str(job.get('raw_message') or job.get('message') or ''), spec=variants.get('input_variants'))
+    cwd = str((job.get("filesystem_scope") or {}).get("cwd") or job.get("prompt_cwd") or default_cwd)
     session_reset = {}
     if definition.session_reset_key and not fresh_context and not job.get("fork_context_input"):
         session_reset = definition.runtime_adapter().prepare_session_reset(
             lambda: resident_backend.session_record(record), backend_route_id,
-            runtime_options.get("runtime_settings") or {},
+            runtime_options.get("runtime_settings") or {}, cwd=cwd,
         )
     return build_agent_turn_request(
         actor=actor,
@@ -144,11 +145,7 @@ def build_native_turn_request(
         )) + (f"\n\n{review_instructions}" if review_instructions else ""),
         provider=backend,
         correlation_id=str(job.get("execution_id") or ""),
-        cwd=str(
-            (job.get("filesystem_scope") or {}).get("cwd")
-            or job.get("prompt_cwd")
-            or default_cwd
-        ),
+        cwd=cwd,
         permission_profile="owner",
         input_media=input_media,
         runtime_options=runtime_options,

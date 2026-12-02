@@ -79,3 +79,27 @@ def test_refuse_stale_reset_before_any_cli_call(agent):
     manager, req = bound_turn("resident_111111111111", {"session_id": "wrong", "route": "one"})
     with pytest.raises(ValueError, match="binding changed"):
         manager.prepare(req)
+
+
+def test_native_session_reset_tracks_workspace_without_changing_legacy_sessions(agent):
+    from management_portal.execution.providers.antigravity.cli import record_session, session_marker
+
+    old_workspace = agent / "old"
+    new_workspace = agent / "new"
+    new_workspace.mkdir()
+    old_id = "previous-session"
+    conversations = agent / "antigravity-acp" / "conversations"
+    conversations.mkdir(parents=True)
+    (conversations / (old_id + ".db")).touch()
+    record_session(agent, old_id, "1.5.18", cwd=old_workspace)
+    binding = {"provider": "antigravity", "backend_route_id": "one", "backend_session_id": old_id}
+    adapter = AGENT_PROVIDERS["antigravity"].runtime_adapter()
+    settings = {"permission_preset": "full-access"}
+
+    assert not adapter.prepare_session_reset(lambda: binding, "one", settings, cwd=old_workspace)
+    assert adapter.prepare_session_reset(lambda: binding, "one", settings, cwd=new_workspace) == {
+        "session_id": old_id, "route": "one",
+    }
+
+    session_marker(agent, old_id).write_text("1.5.18")
+    assert not adapter.prepare_session_reset(lambda: binding, "one", settings, cwd=new_workspace)

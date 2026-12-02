@@ -8,6 +8,7 @@ current DEV as test-actor and are not sandboxed.
 """
 from __future__ import annotations
 
+from importlib.util import find_spec
 import json
 import os
 import re
@@ -35,6 +36,14 @@ POLL_SECONDS = 0.5
 
 
 # ---------------------------------------------------------------- planning
+
+
+def pytest_runtime_issue(profiles: list[str] | tuple[str, ...]) -> str:
+    """For isolated Windows and macOS the pinned container provides pytest."""
+    uses_host_python = LIVE_PROFILE in profiles or sys.platform not in {"win32", "darwin"}
+    if uses_host_python and find_spec("pytest") is None:
+        return "当前执行 Python 缺少 pytest；请用 bootstrap_portal install test 准备该环境。"
+    return ""
 
 
 def lane(item: dict[str, Any]) -> str:
@@ -179,6 +188,10 @@ class PytestGroup:
                 items.append((int(item_index), item))
         if not items:
             return {}
+        issue = pytest_runtime_issue((LIVE_PROFILE,) if self.lane == "live" else ())
+        if issue:
+            self.report_rest(ctx, items, "unsupported", None, {"summary": issue})
+            return {"error": issue}
         ctx.patch({"status": "queued", "waiting": "等待并发名额"})
         lease = slots.acquire(self.slot, 1, stop=lambda: bool(ctx.stop_reason()))
         if lease is None:

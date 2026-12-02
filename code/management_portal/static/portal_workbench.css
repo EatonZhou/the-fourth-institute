@@ -1945,23 +1945,20 @@ html[data-portal-viewport="mobile"] .portalWorkbenchMobilePanel.is-active {
 .portalNavRowActions > .portalButton.is-icon .portalIcon { width: 14px; height: 14px; }
 .portalNavRowActions > .portalButton[data-nav-favorite][aria-pressed="true"],
 .portalNavRowActions > .portalButton[data-nav-favorite][aria-pressed="true"]:hover { color: #f5c518; }
-/* A row's count sits at the right edge; a count after the actions keeps the
- * row's padding. Revealed actions take no room until the row is pointed at,
- * focused or has its menu open, then open to the left of the count. They stay
- * in the tab order so the keyboard can reach them. */
+/* Keep row actions at stable coordinates before and after hover. Only
+ * their visibility and pointer hit testing change. The buttons remain in the
+ * tab order so keyboard focus reveals them. */
 .portalNavRowActions + .portalNavRowCount { margin-left: 0; padding-right: 9px; }
 .portalNavRowActions[data-reveal="hover"] {
-  max-width: 0;
-  overflow: hidden;
   opacity: 0;
-  padding-right: 0;
+  pointer-events: none;
 }
 .portalNavRow:is(:hover, :focus-within, .is-menu-open) > .portalNavRowActions[data-reveal="hover"] {
-  max-width: 64px;
   opacity: 1;
+  pointer-events: auto;
 }
 @media (hover: none) {
-  .portalNavRowActions[data-reveal="hover"] { max-width: 64px; opacity: 1; }
+  .portalNavRowActions[data-reveal="hover"] { opacity: 1; pointer-events: auto; }
 }
 
 /* Navigation sections ------------------------------------------------------

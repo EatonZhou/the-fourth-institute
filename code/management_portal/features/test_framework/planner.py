@@ -5,7 +5,7 @@ import json
 from typing import Any
 
 from management_portal.features.test_framework.catalog import ROOT, CatalogRepository, source_digests
-from management_portal.features.test_framework.local_runs import plan_groups
+from management_portal.features.test_framework.local_runs import plan_groups, pytest_runtime_issue
 from management_portal.features.test_framework.models import LIFECYCLES, CatalogError, clean_list
 from management_portal.features.test_framework.registry import NATIVE_PROVIDER_PROFILE, RunnerRegistry
 from management_portal.features.test_framework.runner_ids import TAU_RUNNER_ID, runner_ids
@@ -69,6 +69,7 @@ class RunPlanner:
         excluded: list[dict[str, str]] = []
         for case in cases:
             compatible = []
+            runtime_issue = ""
             native_opt_in_required = False
             for item in case.implementations:
                 if implementation_ids and item.id not in implementation_ids:
@@ -83,10 +84,15 @@ class RunPlanner:
                     continue
                 if profile_id and profile_id not in item.profiles:
                     continue
+                if item.runner == "pytest":
+                    runtime_issue = pytest_runtime_issue(item.profiles)
+                    if runtime_issue:
+                        continue
                 compatible.append(item)
             if not compatible:
                 reason = "native-provider-opt-in-required" if native_opt_in_required else "no-compatible-implementation"
-                excluded.append({"case_id": case.id, "title": case.title, "reason": reason})
+                excluded.append({"case_id": case.id, "title": case.title, "reason": reason,
+                                 **({"detail": runtime_issue} if runtime_issue else {})})
                 continue
             for item in compatible:
                 selected.append(

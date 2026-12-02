@@ -84,7 +84,7 @@
       return window.PortalI18n.html`<div class="testCatalogToolbar" data-catalog-toolbar>
         <label class="testSearch"><span class="testSearchIcon" data-portal-icon="search" aria-hidden="true"></span><input type="search" data-catalog-search placeholder="搜索标题、说明、key 或入口" aria-label="搜索用例" autocomplete="off" value="${esc(filters.q || "")}"></label>
         <select class="portalBoardSelect" data-catalog-module aria-label="功能模块">${moduleOptions()}</select>
-        <select class="portalBoardSelect" data-catalog-importance aria-label="重要等级">${options(["P0", "P1", "P2", "P3"].map(value => [value, value]), filters.importance || "", t("全部重要等级"))}</select>
+        <select class="portalBoardSelect" data-catalog-importance aria-label="${esc(t("重要等级"))}">${options([["P0", t("P0 · 最高")], ["P1", t("P1 · 高")], ["P2", t("P2 · 中")], ["P3", t("P3 · 最低")]], filters.importance || "", t("全部重要等级"))}</select>
         <select class="portalBoardSelect" data-catalog-design aria-label="设计点">${options([["true", t("设计点")], ["false", t("非设计点")]], filters.design || "", t("设计点与否"))}</select>
         <select class="portalBoardSelect" data-catalog-runner aria-label="执行方式">${options([["pytest", "pytest"], ["tau", "TAU"], ["none", t("缺实现")]], filters.runner || "", t("全部执行方式"))}</select>
         ${features.length ? `<select class="portalBoardSelect" data-catalog-feature aria-label="${esc(t("所需功能"))}" title="${esc(t("用例运行所需的可选功能；核心用例不需要任何可选功能"))}">${options(features.map(item => [item.id, item.label]), filters.feature || "", t("全部功能"))}</select>` : ""}

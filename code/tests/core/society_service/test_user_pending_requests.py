@@ -373,6 +373,26 @@ def test_native_request_expires_with_its_turn(marked_round, allowed):
     assert _pending("CASE-A") == []
 
 
+def test_answer_native_request_with_persisted_execution(marked_round, allowed):
+    """A live provider turn remains answerable when its Execution fact is in PostgreSQL."""
+    facade, repo, _, _, message, service, _ = marked_round
+    part = message["content_parts"][0]
+    with repo.agent_data.database.transaction() as connection:
+        connection.execute(
+            """INSERT INTO executions
+               (execution_id, agent_id, actor_ref, provider, provider_turn_id, status, usage_json, created_at)
+               VALUES (%s, %s, %s, 'codex', %s, 'running', '{}', now())""",
+            (part["execution_id"], MEMBER, "CASE-A", part["turn_id"]),
+        )
+
+    assert any(item["source_message_id"] == message["message_id"] for item in _pending("CASE-A"))
+    response = resident_protocol.respond_resident_user_input(facade["resident_id"], "CASE-A", {
+        "message_id": message["message_id"], "action": "cancel",
+    })
+    assert response["status"] == "cancelled"
+    assert service.append_input.call_args.kwargs["expected_turn_id"] == part["turn_id"]
+
+
 def test_cancelled_relay_drops_its_native_request(marked_round, allowed):
     """门面原请求取消后，成员的原生请求不再列出"""
     facade, repo, outer, inner, native, service, save = marked_round

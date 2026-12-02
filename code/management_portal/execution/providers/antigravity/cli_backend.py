@@ -305,7 +305,7 @@ class AntigravityCliBackend:
                 account_root = accounts.account_runtime(self.provider_id, account["account_id"])
                 if portal_only:
                     atomic_write_private_bytes(antigravity_cli.policy_marker(account_root, session_id), version.encode())
-                atomic_write_private_bytes(antigravity_cli.session_marker(account_root, session_id), version.encode())
+                antigravity_cli.record_session(account_root, session_id, version, cwd=None if portal_only else cwd)
             models = accounts.save_catalog(account["account_id"], opened, capabilities)
             model = str(request.runtime_options.get("model") or models["default_model"])
             if model not in models["models"]:

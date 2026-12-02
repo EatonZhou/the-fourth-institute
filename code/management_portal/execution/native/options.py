@@ -33,7 +33,7 @@ class NativeOptions:
     # Workspace path variables reach them through a per-Resident file.
     shared_shell_server = False
 
-    def prepare_session_reset(self, read_binding, route, settings):
+    def prepare_session_reset(self, read_binding, route, settings, *, cwd=None):
         return {}
 
     def session_replacement(self, metadata, key):

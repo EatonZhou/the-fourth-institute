@@ -62,7 +62,7 @@ def require_job_input(job: dict) -> None:
 def _prompt(job: dict) -> str:
     return """执行本次 Paper Collect 请求。你是 Paper canonical Lineage 已绑定的 paper:collector。
 用户 direction 是完整的本次业务要求，不是生成宽泛搜索关键词的种子。
-先通过已授权 Paper 资源查询核对现有库；已存在的论文直接作为 existing 返回，严禁重复登记。
+先用当前 Resident 的正式 SearchResources 指令查询现有库，resource_type 为 paper，q 分别使用论文标题或标识；用 ResolveResource 核对同一 Paper ID。不要调用用于建立浏览器页面会话的 Paper 页面入口。已存在的论文作为 existing 返回，严禁重复登记。
 严格遵守用户对来源、联网、只查现有库、禁止登记和数量的约束。若仅要求现有论文，
 不要启动 Reference/arXiv 或其他外部收集。不得自报身份、切换 provider 或绕过鉴权；授权/配置/正式保存失败立即如实失败。
 确实需要新论文且用户允许时，仅用已授权业务接口正式登记，取得并核实保存结果后返回 registered。

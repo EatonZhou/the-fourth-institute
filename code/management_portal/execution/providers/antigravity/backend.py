@@ -18,7 +18,7 @@ class AntigravityOptions(NativeOptions):
             definition.validate_settings(route, updates["model"])
         return dict(updates)
 
-    def prepare_session_reset(self, read_binding, route, settings):
+    def prepare_session_reset(self, read_binding, route, settings, *, cwd=None):
         from . import cli as antigravity_cli
 
         native_tools = self.native_options({}, settings)["native_tools_enabled"]
@@ -32,7 +32,7 @@ class AntigravityOptions(NativeOptions):
         account_id = row["account_id"]
         if not antigravity_cli.needs_new_session(
                 accounts.account_home("antigravity", account_id),
-                accounts.account_runtime("antigravity", account_id), session_id, not native_tools):
+                accounts.account_runtime("antigravity", account_id), session_id, not native_tools, cwd=cwd):
             return {}
         return {"session_id": session_id, "route": row["route_id"]}
 

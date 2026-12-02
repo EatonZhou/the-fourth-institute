@@ -4,6 +4,7 @@ CLI contract: https://antigravity.google/docs/cli/acp/
 Provider-specific extensions must be advertised by the selected executable.
 """
 import hashlib
+import os
 from pathlib import Path
 
 from management_common.file.permissions import atomic_write_private_bytes
@@ -23,12 +24,29 @@ def session_marker(account_root, session_id):
     return account_root / "cli-1518-sessions" / hashlib.sha256(session_id.encode()).hexdigest()
 
 
-def needs_new_session(gemini_home, account_root, session_id, portal_only):
+def _workspace_digest(cwd):
+    return hashlib.sha256(os.fsencode(os.path.normcase(os.path.abspath(cwd)))).hexdigest()
+
+
+def record_session(account_root, session_id, version, *, cwd):
+    workspace = _workspace_digest(cwd) if cwd else ""
+    atomic_write_private_bytes(session_marker(account_root, session_id), f"{version}\n{workspace}\n".encode())
+
+
+def needs_new_session(gemini_home, account_root, session_id, portal_only, *, cwd=None):
     if not session_id or Path(session_id).name != session_id or session_id in {".", ".."}:
         raise ValueError("Invalid Antigravity session ID")
     database = Path(gemini_home) / "antigravity-acp" / "conversations" / f"{session_id}.db"
-    return (not session_marker(account_root, session_id).is_file() or not database.is_file()
-            or policy_marker(account_root, session_id).is_file() != portal_only)
+    try:
+        _, _, workspace = session_marker(account_root, session_id).read_text().strip().partition("\n")
+    except FileNotFoundError:
+        return True
+    if not database.is_file() or policy_marker(account_root, session_id).is_file() != portal_only:
+        return True
+    # Previous marker versions carry no native cwd. Preserve those sessions.
+    # A recorded mismatch needs a new session because ACP can retain the old
+    # shell directory even when load/resume is called with the current cwd.
+    return bool(not portal_only and cwd and workspace and workspace != _workspace_digest(cwd))
 
 
 def write_portal_agent(cwd):
