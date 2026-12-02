@@ -95,8 +95,11 @@ def public_entry_titles(resident_ids):
 
 def provision_account(username: str) -> dict[str, Any]:
     """Account creation or login committed; retry provision without blocking access."""
+    from management_common.projection_receipts import independent_projection_scope
+
     try:
-        return provision(username)
+        with independent_projection_scope():
+            return provision(username)
     except Exception as exc:  # noqa: BLE001 - the next successful login retries the same operation
         logger.exception("Ask Me Anything provisioning failed for %s", username)
         return {"error": str(exc) or type(exc).__name__}

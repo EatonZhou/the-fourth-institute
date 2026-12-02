@@ -40,6 +40,16 @@ def collect_projection_failures() -> Iterator[list[dict[str, Any]]]:
         _FAILURES.reset(token)
 
 
+@contextmanager
+def independent_projection_scope() -> Iterator[None]:
+    """Raise projection failures at their source in an independent operation."""
+    token = _FAILURES.set(None)
+    try:
+        yield
+    finally:
+        _FAILURES.reset(token)
+
+
 def project_committed(
     receipt: dict[str, Any], projection: Callable[[], Any]
 ) -> None:
