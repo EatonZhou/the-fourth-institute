@@ -6,7 +6,6 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
 from management_portal import resources
-from management_portal.resources import semantic_search_jobs
 from management_portal.resources.content_payload import resolved_media_type
 from management_portal.society_service import SocietyServiceUnavailable
 from management_portal.web import (
@@ -28,13 +27,15 @@ class ResourceHttp:
         resource_scope = str((qs.get('resource_scope') or [''])[0]).strip()
         actor = actor or ''
         try:
-            return http_responses._serve_json(request, 200, semantic_search_jobs.list_searches(semantic_search_jobs.resource_scope(resource_scope), actor))
+            result = resources.get_resource_service().catalog_search(
+                "ListCatalogSemanticSearches", {"resource_scope": resource_scope}, actor=actor)
+            return http_responses._serve_json(request, 200, result)
         except PermissionError as exc:
             return http_responses._serve_json(request, 403, {'error': str(exc)})
         except ValueError as exc:
             return http_responses._serve_json(request, 400, {'error': str(exc)})
         except Exception as exc:
-            return http_responses._serve_exception_json(request, exc)
+            return http_responses._serve_resource_error(request, exc)
 
     def service_status(self, request, parsed, actor):
         return http_responses._serve_json(request, 200, http_overview._resource_service_status_payload())
@@ -183,16 +184,12 @@ class ResourceHttp:
         payload = http_request_body._read_request_json(request)
         actor = actor or ''
         try:
-            scope = semantic_search_jobs.resource_scope(payload.get('resource_scope'))
-            if operation == 'start':
-                result = semantic_search_jobs.start_search(scope, payload, actor)
-                kind = 'created'
-            elif operation == 'refresh':
-                result = semantic_search_jobs.refresh_search(scope, payload, actor)
-                kind = 'updated'
-            else:
-                result = semantic_search_jobs.delete_search(scope, payload, actor)
-                kind = 'deleted'
+            instruction, kind = {
+                "start": ("StartCatalogSemanticSearch", "created"),
+                "refresh": ("RefreshCatalogSemanticSearch", "updated"),
+                "delete": ("DeleteCatalogSemanticSearch", "deleted"),
+            }[operation]
+            result = resources.get_resource_service().catalog_search(instruction, payload, actor=actor)
             web_resources._notify_resource_index(resource_id=str(result.get('search_id') or ''), resource_type='search', kind=kind)
             return http_responses._serve_json(request, 200, result)
         except KeyError as exc:
@@ -202,7 +199,7 @@ class ResourceHttp:
         except ValueError as exc:
             return http_responses._serve_json(request, 400, {'error': str(exc)})
         except Exception as exc:
-            return http_responses._serve_exception_json(request, exc)
+            return http_responses._serve_resource_error(request, exc)
 
     def index_refresh(self, request, _parsed, actor):
         payload = http_request_body._read_request_json(request)
