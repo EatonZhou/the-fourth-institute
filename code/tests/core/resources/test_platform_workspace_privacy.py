@@ -2,7 +2,6 @@
 
 :module: platform.core
 """
-from contextlib import nullcontext
 from pathlib import PureWindowsPath
 from types import SimpleNamespace
 
@@ -84,13 +83,11 @@ def test_unc_personal_area(monkeypatch):
 
 def test_nested_windows_workspace_keeps_personal_owner(monkeypatch):
     import pathlib
-    from management_portal.resources.workspace import store as workspace_store
-    from management_portal.society_service import state_store
+    def ancestors(self, path):
+        assert path == r"C:\private\nested\secret"
+        return [{"path": r"C:\private\nested", "workspace_id": "workspace_nested"}]
 
-    rows = [{"path": r"C:\private\nested", "workspace_id": "workspace_nested"}]
-    connection = SimpleNamespace(execute=lambda *a, **k: SimpleNamespace(fetchall=lambda: rows))
-    monkeypatch.setattr(state_store, "get_lineage_data_store", lambda: SimpleNamespace(database=SimpleNamespace(read=lambda: nullcontext(connection))))
-    monkeypatch.setattr(workspace_store, "get_workspace_store", lambda: SimpleNamespace(table="workspaces"))
+    monkeypatch.setattr(ResourceService, "workspace_ancestors", ancestors)
     monkeypatch.setattr(policy, "personal_folders", lambda: [(r"C:\private", "lineage_private", "owner")])
     with monkeypatch.context() as patch:
         patch.setattr(pathlib, "Path", WindowsPath)
