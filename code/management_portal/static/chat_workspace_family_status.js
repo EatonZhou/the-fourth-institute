@@ -266,6 +266,7 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
       (container || document.body).append(root);
       const rows = new Map();
       let mix;
+      let familyError = "";
       let accounts = [], family = {}, quotaError = "", disposed = false, loading = false, reloadRequested = false;
 
       const popoverOptions = { trigger: anchor, panel: root, portal: true,
@@ -388,7 +389,7 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
         const scrollLeft = root.querySelector(".familyStatusBody")?.scrollLeft || 0;
         root.setAttribute("aria-label", window.PortalI18n.text`${family.title || "Family"} · 成员状态`);
         const template = document.createElement('template');
-        template.innerHTML = window.PortalI18n.html`<div class="familyStatusBody">${soloNotice}${quotaError ? window.PortalI18n.html`<p class="paneNote">额度暂不可用：${escapeHtml(quotaError)}</p>` : ""}${table(all)}${!loading && !rows.size ? window.PortalI18n.html`<p>暂无成员状态</p>` : ""}</div>${rows.size ? window.PortalI18n.html`<p class="familyStatusIntakeNote">关闭接单只暂停后续任务，当前工作继续</p>` : ""}`;
+        template.innerHTML = window.PortalI18n.html`<div class="familyStatusBody">${familyError ? `<p role="alert">${escapeHtml(familyError)}</p>` : ""}${soloNotice}${quotaError ? window.PortalI18n.html`<p class="paneNote">额度暂不可用：${escapeHtml(quotaError)}</p>` : ""}${table(all)}${!loading && !familyError && !rows.size ? window.PortalI18n.html`<p>暂无成员状态</p>` : ""}</div>${rows.size ? window.PortalI18n.html`<p class="familyStatusIntakeNote">关闭接单只暂停后续任务，当前工作继续</p>` : ""}`;
         patchContent(root, template.content);
         root.querySelector(".familyStatusBody").scrollTop = scrollTop;
         root.querySelector(".familyStatusBody").scrollLeft = scrollLeft;
@@ -420,7 +421,7 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
         requestAnimationFrame(() => { paintPending = false; render(); });
       };
       const load = async (refresh = false) => {
-        loading = true; render();
+        familyError = ""; loading = true; render();
         void loadQuota();
         try {
           void mix.state.refresh();
@@ -492,7 +493,8 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
           }));
           loading = false; render();
         } catch (error) {
-          if (!disposed) root.innerHTML = window.PortalI18n.html`<p role="alert">${escapeHtml(error.message)}</p>`;
+          familyError = error.message;
+          render();
         }
         finally {
           loading = false;
