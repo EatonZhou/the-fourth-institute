@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from management_portal.execution.accounts import registration_store
 from management_portal.execution.accounts import registrations as account_registrations
 from tests.support.codex_quota_reserve_test_support import scheduler, sample
 
@@ -22,7 +23,7 @@ def test_projection_reads_one_catalog_and_only_selected_disable_flags(scheduler,
     account_registrations.update_registration("codex_two", {"enabled": False}, 1, "alice")
     accounts = Mock(wraps=scheduler.accounts.accounts)
     monkeypatch.setattr(scheduler.accounts, "accounts", accounts)
-    database = account_registrations.database()
+    database = registration_store.database()
     reads = []
 
     class RecordingConnection:
@@ -39,7 +40,7 @@ def test_projection_reads_one_catalog_and_only_selected_disable_flags(scheduler,
         with database.read() as connection:
             yield RecordingConnection(connection)
 
-    monkeypatch.setattr(account_registrations, "database", lambda: type("DB", (), {"read": staticmethod(read)})())
+    monkeypatch.setattr(registration_store, "database", lambda: type("DB", (), {"read": staticmethod(read)})())
     bindings = {f"resident:resident_{n:012x}": "codex_one" for n in range(count)}
     result = scheduler.binding_quota_states(bindings)
     assert len(result) == count

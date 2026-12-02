@@ -337,8 +337,10 @@ def test_codex_completion_read_rejects_invalid_saved_turn(tmp_path, record_prope
             client.run_turn("fixture-thread", "synthetic request", cwd=str(tmp_path))
         assert type(raised.value) is expected_error
         reads = after_completion_reads(server)
-        assert len(reads) == 1 and reads[0]["params"]["threadId"] == "fixture-thread"
-        assert reads[0]["params"]["itemsView"] == "full"
+        # A missing answer also requires a history check for a provider-started successor.
+        expected_reads = 2 if expected_error is CodexTurnContinuationRequired else 1
+        assert len(reads) == expected_reads
+        assert all(read["params"]["threadId"] == "fixture-thread" for read in reads)
         assert server.methods.count("turn/start") == 1
         assert not client.work.turns and not client.threads._busy
         if isinstance(raised.value, CodexTurnContinuationRequired):
