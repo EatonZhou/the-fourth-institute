@@ -10,7 +10,7 @@ from management_portal.execution.agent_data.data_projection import AgentDataProj
 from management_portal.execution.agent_data.data_store import AgentDataStore, stable_segment_id
 from management_portal.execution.message_projection import model_message_id, project_message
 from management_portal.society_service.resident.conversation_records import message_from_storage
-from tests.support.agent_data_projection_test_support import _turn_request, _runtime_session, _invocation
+from tests.support.agent_data_projection_test_support import _turn_request, _runtime_session, _invocation, capture_reply
 from tests.support.resident_execution_test_support import resident_record
 
 
@@ -49,14 +49,15 @@ def test_native_async_questions_survive_completion_and_reload(text, resident_rec
     for _ in range(2):
         context.observe_provider_event(event, provider='codex', backend_route_id='zero',
                                        backend_session_id='question-session')
-    final_id = projector.complete(execution_id=request.execution_id, backend_session_id='question-session',
-                                 backend_route_id='zero', turn_id='turn-card', response='检查已完成。')
+    final_id = capture_reply(projector, request, "reply-item", '检查已完成。')
+    assert projector.complete(execution_id=request.execution_id, backend_session_id='question-session',
+                                 backend_route_id='zero', turn_id='turn-card') == ""
     assert store.segment(final_id)['content'] == '检查已完成。'
     # Resident output capture intentionally waits for ordered Conversation
     # delivery before appending to Chat. Reload the captured fact from SQL,
     # then deliver through that same Chat owner.
     segment_id = stable_segment_id('provider-model', request.execution_id,
-                                  'call-native-card', 'async')
+                                  'call-native-card')
     segment = store.segment(segment_id)
     from management_portal.execution.event_projection import execution_outputs_from_events
     from management_portal.society_service.resident import execution_engine_domain as resident_execution_engine_domain, execution_work as resident_execution_work
@@ -110,14 +111,15 @@ def test_native_async_notification_and_final_reply_have_distinct_message_ids(res
         projector.observe(provider='codex', backend_route_id='zero',
                           backend_session_id='notification-session',
                           execution_id=request.execution_id, event=event)
-    final_id = projector.complete(execution_id=request.execution_id, backend_session_id='notification-session',
-                                 backend_route_id='zero', turn_id='turn-notification', response='检查已完成。')
-    notification_id = stable_segment_id('provider-model', request.execution_id, 'call-notification', 'async')
+    final_id = capture_reply(projector, request, "reply-item", '检查已完成。')
+    assert projector.complete(execution_id=request.execution_id, backend_session_id='notification-session',
+                                 backend_route_id='zero', turn_id='turn-notification') == ""
+    notification_id = stable_segment_id('provider-model', request.execution_id, 'call-notification')
     notification = store.segment(notification_id)
     final = store.segment(final_id)
     assert notification['content'] == '后台任务已完成'
     assert notification['metadata']['message']['message_id'] == model_message_id(
-        request.execution_id, 'call-notification', 'async')
+        request.execution_id, 'call-notification')
     assert final['metadata']['message']['message_id'] != notification['metadata']['message']['message_id']
 
 

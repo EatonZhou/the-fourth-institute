@@ -59,7 +59,7 @@ def test_migrate_at_next_input(agent, monkeypatch, native_database, owner, origi
     projector.observe_invocation(req.execution_id, call)
     result = backend.execute(call, context()[0])
     projector.complete(execution_id=req.execution_id, backend_route_id="one",
-                       backend_session_id=result.backend_session_id, turn_id="t", response="done", usage={})
+                       backend_session_id=result.backend_session_id, turn_id="t", usage={})
     manager.complete(req, call.session, result.backend_session_id)
     assert manager.prepare(replace(req, metadata={})).backend_session_id == result.backend_session_id
     frames = requests(agent)

@@ -10,7 +10,7 @@ import pytest
 from management_portal.execution.agent_data.data_store import AgentDataStore, stable_segment_id
 from management_portal.execution.agent_data.data_projection import AgentDataProjector
 from management_portal.execution.message_projection import wrap_message, unwrap_message
-from tests.support.agent_data_projection_test_support import _turn_request, _runtime_session, _invocation, _deliver_captured_message
+from tests.support.agent_data_projection_test_support import _turn_request, _runtime_session, _invocation, _deliver_captured_message, capture_reply
 
 from management_portal.society_service.resident import conversation_records as resident_conversation_records
 
@@ -39,11 +39,12 @@ def test_turn_footer_projects_execution_usage_only_on_final_answer(raw_usage):
     from tests.support.live_trace_ingress_test_support import _emit
     store, projector, request, _ = _turn("codex")
     _emit(projector, request, {"id": "progress", "type": "agentMessage", "phase": "commentary", "text": "working"})
-    final_segment_id = projector.complete(execution_id=request.execution_id, backend_session_id="thread-native",
-                                          backend_route_id="one", turn_id="turn-footer", response="finished", usage=raw_usage)
+    final_segment_id = capture_reply(projector, request, "reply-item", "finished")
+    assert projector.complete(execution_id=request.execution_id, backend_session_id="thread-native",
+                                          backend_route_id="one", turn_id="turn", usage=raw_usage) == ""
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
     _deliver_captured_message(store, request.agent_id,
-                              stable_segment_id("provider-model", request.execution_id, "progress", "commentary"))
+                              stable_segment_id("provider-model", request.execution_id, "progress"))
     _deliver_captured_message(store, request.agent_id, final_segment_id)
     messages = store.read_chat_messages(request.agent_id)
     agent_messages = [m for m in messages if m["role"] == "agent"]
@@ -74,8 +75,9 @@ def test_turn_footer_shows_what_the_scheduler_counted_for_all_provider_turns():
     from tests.support.live_trace_support import _turn
     store, projector, request, _ = _turn("codex")
     last_provider_turn = {"last": {"inputTokens": 1234, "outputTokens": 56}, "context": {"inputTokens": 999}}
-    final_segment_id = projector.complete(execution_id=request.execution_id, backend_session_id="thread-native",
-                                          backend_route_id="one", turn_id="turn-footer", response="finished", usage=last_provider_turn)
+    final_segment_id = capture_reply(projector, request, "reply-item", "finished")
+    assert projector.complete(execution_id=request.execution_id, backend_session_id="thread-native",
+                                          backend_route_id="one", turn_id="turn", usage=last_provider_turn) == ""
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
     _deliver_captured_message(store, request.agent_id, final_segment_id)
     counted = {"input_tokens": 90_000_000, "cached_input_tokens": 88_000_000, "output_tokens": 260_000,
@@ -85,7 +87,7 @@ def test_turn_footer_shows_what_the_scheduler_counted_for_all_provider_turns():
     assert store.read_chat_messages(request.agent_id)[-1]["usage"] == counted
     # The Worker's terminal fact stays what the Provider reported; replaying it is still accepted.
     store.finish_execution(request.execution_id, status="completed", usage=last_provider_turn,
-                           finished_at=store.execution(request.execution_id)["finished_at"], provider_turn_id="turn-footer")
+                           finished_at=store.execution(request.execution_id)["finished_at"], provider_turn_id="turn")
 
 
 def test_final_message_pointer_keeps_partial_fork_correct():
@@ -102,15 +104,16 @@ def test_final_message_pointer_keeps_partial_fork_correct():
     source_ids = store.sequence_segment_ids(store.trace_sequence_id(request.agent_id))
     store.fork_agent(source_agent_id=request.agent_id, target_agent_id="resident_partial_usage_fork",
                      actor_ref="sample_admin", segment_ids=source_ids)
-    final_segment_id = projector.complete(
+    final_segment_id = capture_reply(projector, request, "reply-item", "finished")
+    assert projector.complete(
         execution_id=request.execution_id, backend_session_id="thread-native",
-        backend_route_id="one", turn_id="turn-footer", response="finished",
+        backend_route_id="one", turn_id="turn",
         usage={"input_tokens": 12, "output_tokens": 3},
-    )
+    ) == ""
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
     # Deliver the captured messages in their production order.
     _deliver_captured_message(store, request.agent_id,
-                              stable_segment_id("provider-model", request.execution_id, "progress", "commentary"))
+                              stable_segment_id("provider-model", request.execution_id, "progress"))
     _deliver_captured_message(store, request.agent_id, final_segment_id)
 
     parent = store.read_chat_messages(request.agent_id)
@@ -172,11 +175,12 @@ def test_late_collected_reply_replaces_terminal_pointer():
     from tests.support.live_trace_support import _turn
 
     store, projector, request, _ = _turn("codex")
-    final_segment_id = projector.complete(
+    final_segment_id = capture_reply(projector, request, "reply-item", "first")
+    assert projector.complete(
         execution_id=request.execution_id, backend_session_id="thread-native",
-        backend_route_id="one", turn_id="turn-footer", response="first",
+        backend_route_id="one", turn_id="turn",
         usage={"input_tokens": 9, "output_tokens": 1},
-    )
+    ) == ""
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
     _deliver_captured_message(store, request.agent_id, final_segment_id)
     earlier = stored_final_message_id(store, request.execution_id)
@@ -258,8 +262,9 @@ def test_current_input_is_the_only_trace_member_and_chat_uses_its_body(isolated_
     assert store.read_chat_messages("resident_current")[0]["content_parts"] == [{"type": "text", "text": "changed"}]
     assert store.read_chat_messages("resident_frozen")[0]["content_parts"] == [{"type": "text", "text": "original"}]
     assert store.segment(original["segment_id"])["content"] == wrap_message("original")
-    final_segment_id = projector.complete(execution_id=request.execution_id, backend_session_id=session.backend_session_id,
-                                          backend_route_id=session.backend_route_id, turn_id="turn-current", response="answer")
+    final_segment_id = capture_reply(projector, request, "reply-item", "answer")
+    assert projector.complete(execution_id=request.execution_id, backend_session_id=session.backend_session_id,
+                                          backend_route_id=session.backend_route_id, turn_id="turn-current") == ""
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
     _deliver_captured_message(store, request.agent_id, final_segment_id)
     replies = store.chat_replies("resident_current", "msg_input")
@@ -450,7 +455,7 @@ def test_completed_capture_replaces_the_earlier_ui_notice():
     from tests.support.live_trace_ingress_test_support import _emit
     from management_portal.execution.message_projection import model_message_id
     store, projector, request, _ = _turn('codex')
-    mid = model_message_id(request.execution_id, 'live-item', 'commentary')
+    mid = model_message_id(request.execution_id, 'live-item')
     store.display_chat_message(request.agent_id, {**message(mid, 'completed text'),
         'role': 'agent', 'author_id': request.agent_id, 'execution_id': request.execution_id,
         'provider_response': {'attachments': [{'name': 'report.txt'}]}})
@@ -463,8 +468,8 @@ def test_completed_capture_replaces_the_earlier_ui_notice():
         assert connection.execute("SELECT COUNT(*) FROM operation_positions p JOIN agent_operations o USING(operation_id) WHERE o.kind='notice'").fetchone()[0] == 0
 
 
-def test_only_the_selected_visible_final_enters_trace():
-    """仅选定展示的最终回复进入 trace
+def test_both_completed_items_enter_trace_in_delivery_order():
+    """两个收尾条目按投递顺序进入 trace
 
     :design-point:"""
     from tests.support.live_trace_support import _turn
@@ -472,14 +477,15 @@ def test_only_the_selected_visible_final_enters_trace():
     store, projector, request, _ = _turn('codex')
     for item, text in [('answer', 'the answer'), ('ack', 'acknowledged')]:
         _emit(projector, request, {'id': item, 'type': 'agentMessage', 'phase': 'final_answer', 'text': text})
-    first_segment_id = stable_segment_id('provider-model', request.execution_id, 'answer', 'final_answer')
-    second_segment_id = stable_segment_id('provider-model', request.execution_id, 'ack', 'final_answer')
+    first_segment_id = stable_segment_id('provider-model', request.execution_id, 'answer')
+    second_segment_id = stable_segment_id('provider-model', request.execution_id, 'ack')
     assert store.segment(second_segment_id)['content'] == 'acknowledged'
     _deliver_captured_message(store, request.agent_id, first_segment_id)
+    _deliver_captured_message(store, request.agent_id, second_segment_id)
     events = [s for s in store.read_sequence(store.trace_sequence_id(request.agent_id))['segments'] if s['segment_type'] == 'model']
-    assert [s['content'] for s in events] == ['the answer']
+    assert [s['content'] for s in events] == ['the answer', 'acknowledged']
     messages = [m for m in store.read_chat_messages(request.agent_id) if m['role'] == 'agent']
-    assert [m['content_parts'][0]['text'] for m in messages] == ['the answer']
+    assert [m['content_parts'][0]['text'] for m in messages] == ['the answer', 'acknowledged']
     assert all(not {'show_in_chat', 'hidden_from_chat', 'send_to_ai', 'native_id'} & s['metadata'].keys() for s in events)
 
 
@@ -643,10 +649,11 @@ def test_a_captured_final_that_asks_questions_reaches_chat_as_its_question_card(
     store, projector, request, _ = _turn("codex")
     answer = "正式名字是 AI员工。\n\n"
     fence = '```portal-question\n{"title":"改成哪个名字？","options":["AI员工","AlignMe"]}\n```'
-    final_segment_id = projector.complete(
+    final_segment_id = capture_reply(projector, request, "reply-item", answer + fence)
+    assert projector.complete(
         execution_id=request.execution_id, backend_session_id="thread-native",
-        backend_route_id="one", turn_id="turn-question", response=answer + fence,
-    )
+        backend_route_id="one", turn_id="turn-question",
+    ) == ""
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
     segment = store.segment(final_segment_id)
     message = project_message(final_segment_id, segment["metadata"]["message"], segment["content"])

@@ -38,19 +38,6 @@ def chat_message_text(message: Mapping[str, Any]) -> str:
     )
 
 
-def answer_text(agent_id: str, message: Mapping[str, Any]) -> str:
-    """The text of an Agent reply once its ``portal-question`` fences became its question card.
-
-    The delivery decodes the fences; the captured Segment keeps them.
-    """
-    from management_common.async_questions import decode_question_content
-
-    parts = [dict(part) for part in message.get("content_parts") or [] if isinstance(part, Mapping)]
-    return chat_message_text({
-        "content_parts": decode_question_content(parts, agent_id, str(message.get("message_id") or "")),
-    })
-
-
 def canonical_chat_message(message: Mapping[str, Any]) -> dict[str, Any]:
     from management_common.principal.principal_core import message_attribution, message_quote, message_recipients
 

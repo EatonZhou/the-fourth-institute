@@ -13,7 +13,6 @@ import pytest
 
 from management_common.async_questions import decode_question_content, normalize_async_questions, question_answer_id
 from management_portal.execution import event_projection
-from management_portal.society_service.resident import execution_domain as resident_execution_domain
 from management_portal.society_service.resident import intake_domain as resident_intake_domain
 from management_portal.society_service.resident import lifecycle_domain as resident_lifecycle_domain
 from management_portal.society_service.resident import session_backend_domain as resident_session_backend_domain
@@ -69,13 +68,8 @@ def test_normal_provider_output_is_stored_as_typed_message(resident_record, phas
     item.update(id="ordinary-question-output", phase=phase)
     item.pop("questions")
     outputs = event_projection.execution_outputs_from_events([event])
-    if phase == "commentary":
-        source = resident_execution_engine_domain.persist_execution_display_messages(resident_id,  "execution-question", outputs)[0]
-        replay = resident_execution_engine_domain.persist_execution_display_messages(resident_id,  "execution-question", outputs)[0]
-    else:
-        message = resident_input_queue_domain.build_message("agent", CARD_OUTPUT)
-        source = resident_execution_domain._persist_execution_final_message(resident_id,  "execution-question", message)
-        replay = resident_execution_domain._persist_execution_final_message(resident_id,  "execution-question", message)
+    source, = resident_execution_engine_domain.persist_execution_display_messages(resident_id, "execution-question", outputs)
+    replay, = resident_execution_engine_domain.persist_execution_display_messages(resident_id, "execution-question", outputs)
     assert replay == source
     assert replay["conversation_position"] == {"resident_id": resident_id, "ordinal": 2}
     assert [part["type"] for part in source["content_parts"]] == ["text", "async_questions", "text"]
@@ -167,10 +161,10 @@ def test_unanswered_card_preserves_runtime_and_does_not_block_final_output(resid
         assert after[field] == before[field]
     answer_id = question_answer_id(resident_id, source["message_id"])
     assert repository.message(resident_id, answer_id) is None
-    final = resident_execution_domain._persist_execution_final_message(
-        resident_id,  "execution-question", resident_input_queue_domain.build_message("agent", "可独立完成的检查已经结束。"),
+    final, = resident_execution_engine_domain.persist_execution_display_messages(
+        resident_id, "execution-question", [{"output_id": "msg_" + "f" * 32, "phase": "final_answer", "text": "可独立完成的检查已经结束。"}],
     )
-    assert final is not None
+    assert final["message_id"] == "msg_" + "f" * 32
     assert repository.message(resident_id, source["message_id"])["content_parts"] == source["content_parts"]
     assert repository.message(resident_id, answer_id) is None
 

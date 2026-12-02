@@ -385,7 +385,7 @@ def test_a_lost_zero_turn_fork_thread_is_replaced_on_the_first_turn(tmp_path, fo
     # The answer is not enough: completion must persist the recovered binding,
     # and the next request must resume that same thread.
     projector.complete(execution_id=request.execution_id, backend_session_id=result.backend_session_id,
-                       backend_route_id=result.backend_route_id, turn_id='child-turn', response='done')
+                       backend_route_id=result.backend_route_id, turn_id='child-turn')
     sessions.complete(request, session, backend_session_id=result.backend_session_id,
                       backend_route_id=result.backend_route_id)
     assert sessions.prepare(request).backend_session_id == 'replacement-thread'

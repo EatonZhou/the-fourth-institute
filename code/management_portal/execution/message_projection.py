@@ -163,10 +163,11 @@ def provider_agent_message_phase(item: Mapping[str, Any]) -> str:
     return str(item.get("phase") or "").strip()
 
 
-def model_message_id(execution_id: str, item_id: str, phase: str) -> str:
+def model_message_id(execution_id: str, item_id: str) -> str:
     from management_common.message_identity import derived_message_identity
-    key = "final" if phase in {"final", "final_answer"} else "provider:" + item_id
-    return derived_message_identity("resident-execution-message", execution_id, key)
+    if not item_id.strip():
+        raise ValueError("Model messages require a Provider item identity")
+    return derived_message_identity("resident-execution-message", execution_id, "provider:" + item_id)
 
 
 def wrap_message(content: str) -> str:

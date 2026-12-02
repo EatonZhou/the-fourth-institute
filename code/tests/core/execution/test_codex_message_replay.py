@@ -214,17 +214,15 @@ def test_live_review_projection_completion_has_no_synthetic_second_message(tmp_p
             _notify_review_message(client)
             client.events.dispatch_notification("turn/completed", {"threadId": waiter.thread_id,
                 "turn": {"id": waiter.turn_id, "status": "completed", "items": []}})
-            result = _finish_live_review(client, waiter)
+            assert _finish_live_review(client, waiter).response == "审查完成"
             final = projector.complete(execution_id=request.execution_id, backend_session_id="thread-one",
-                                       backend_route_id="zero", turn_id=waiter.turn_id, response=result.response)
+                                       backend_route_id="zero", turn_id=waiter.turn_id)
             from management_portal.execution.agent_data.data_store import stable_segment_id
-            expected = stable_segment_id("provider-model", request.execution_id, "msg_review_native", "final_answer")
-            assert final == expected
+            expected = stable_segment_id("provider-model", request.execution_id, "msg_review_native")
+            assert final == ""
             assert store.segment(expected)["content"] == "审查完成"
             with pytest.raises(KeyError):
-                store.segment(stable_segment_id("provider-model", request.execution_id, "final", "final"))
-            with pytest.raises(KeyError):
-                store.segment(stable_segment_id("provider-model", request.execution_id, "msg_review_native", "message"))
+                store.segment(stable_segment_id("provider-model", request.execution_id, "final"))
             # Conversation delivery consumes the one captured native segment.
             from tests.support.agent_data_projection_test_support import _deliver_captured_message
             _deliver_captured_message(store, request.agent_id, expected)
@@ -409,7 +407,7 @@ def test_restarted_worker_replays_native_message_identity_without_text_dedup_con
                 item = event.get("params", {}).get("item", {})
                 if item.get("type") == "agentMessage":
                     _deliver_captured_message(store, request.agent_id, stable_segment_id(
-                        "provider-model", request.execution_id, item["id"], item["phase"],
+                        "provider-model", request.execution_id, item["id"],
                     ))
             if worker == 0:
                 observe({"method": "item/completed", "params": {"turnId": "turn-one", "item": {

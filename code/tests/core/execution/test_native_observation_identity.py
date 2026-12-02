@@ -7,7 +7,6 @@ import json
 
 import pytest
 
-from management_portal.execution.agent_data import data_output_capture as agent_data_output_capture
 from management_portal.execution.agent_data.data_projection import AgentDataProjector
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
@@ -57,9 +56,9 @@ def test_native_model_identity_preserves_replay_and_equal_text_outputs():
     assert rows[0]["content_sha256"] == rows[1]["content_sha256"]
     assert all(r["execution_id"] == request.execution_id for r in rows)
     projector.complete(execution_id=request.execution_id, backend_session_id="native-thread",
-        backend_route_id="one", turn_id="native-turn", response="private-fallback", usage={})
-    fallback = [r for r in evidence()["trace"]["positions"]["entries"] if r["segment_type"] == "model"][-1]
-    assert "provider_item_id" not in fallback  # Synthetic final is not a native item.
+        backend_route_id="one", turn_id="native-turn", usage={})
+    completed = [r["segment_id"] for r in evidence()["trace"]["positions"]["entries"] if r["segment_type"] == "model"]
+    assert completed == [r["segment_id"] for r in rows]
     assert "private-" not in json.dumps(evidence())
 
 
@@ -91,9 +90,15 @@ def test_completed_command_without_typed_native_exit_is_unknown(exit_code):
 
 def test_replaying_legacy_segments_does_not_backfill_native_evidence(monkeypatch):
     """旧片段重放不改写不可变元数据，也不追补以前未记录的原生事实"""
-    _, _, _, send, evidence = capture()
+    store, _, _, send, evidence = capture()
+    put_segment = store.put_segment
+
+    def legacy_put(**fields):
+        fields["metadata"] = {k: v for k, v in fields["metadata"].items() if k != "provider_observation"}
+        return put_segment(**fields)
+
     with monkeypatch.context() as old_writer:
-        old_writer.setattr(agent_data_output_capture, "_provider_observation_metadata", lambda *args: {})
+        old_writer.setattr(store, "put_segment", legacy_put)
         send(model("native-old-message"))
         send(command("native-old-command", exitCode=0))
     before = evidence()

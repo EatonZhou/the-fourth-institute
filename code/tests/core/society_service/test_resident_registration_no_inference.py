@@ -132,15 +132,19 @@ def test_first_real_input_is_the_only_model_request_and_remains_auditable(
                               started_at="2026-10-27T14:59:00Z")
         store.bind_execution_provider_session(request.execution_id,
             provider_session_ref=resident_backend.session_record(record)["provider_session_ref"])
-        store.finish_execution(request.execution_id, status="completed")
         return {"execution_id": request.execution_id}
 
     def wait(_service, execution_id, **options):
         assert execution_id == calls[0].execution_id
+        from management_portal.society_service.resident.execution_engine_domain import persist_execution_display_messages
+        persist_execution_display_messages(rid, execution_id, [
+            {"output_id": "msg_" + "f" * 32, "phase": "final_answer", "text": "The visible task is complete."},
+        ])
+        get_agent_data_store().finish_execution(execution_id, status="completed")
         return {"execution_id": execution_id, "status": "completed",
                 "scheduler": {"updated_at": "2026-10-27T15:00:00Z"},
                 "result": {"status": "completed", "backend_route_id": "zero",
-                           "output": {"message": "The visible task is complete."}}}
+                           "output": {}}}
 
     monkeypatch.setattr(ExecutionService, "submit", submit)
     monkeypatch.setattr(ExecutionService, "wait", wait)

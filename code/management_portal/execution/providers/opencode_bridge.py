@@ -257,6 +257,7 @@ class Turn:
         self.native_status: dict = {}
         self.retry_failure: dict = {}
         self.event_counts: dict[str, int] = {}
+        self.previous_messages: set[str] = set()
         self.items_started: set[str] = set()
         self.items_completed: set[str] = set()
         self.steered: set[str] = set()
@@ -701,16 +702,18 @@ class Bridge:
         arguments = value if isinstance(value, dict) else {}
         return {ARGUMENT_NAMES.get(key, key): item for key, item in arguments.items() if key != "__portal_origin"}
 
-    def translate(self, turn: Turn, part: dict, session: str, *, child: bool = False) -> list[dict]:
+    def translate(self, turn: Turn, part: dict, session: str, *, child: bool = False, message_finished: bool = False) -> list[dict]:
         """The common item events of one OpenCode part (an assistant's text, reasoning or tool call)."""
 
-        if self.roles.get(str(part.get("messageID"))) != "assistant":
+        if (part.get("messageID") in turn.previous_messages
+                or self.roles.get(str(part.get("messageID"))) != "assistant"):
             return []
         params = {"threadId": session if child else self.session_id, "turnId": turn.id}
         kind = part.get("type")
         if kind in {"text", "reasoning"}:
             key = f"{session}:{part.get('id')}"
-            if part.get("synthetic") or not (part.get("time") or {}).get("end") or key in turn.items_completed:
+            finished = message_finished or (part.get("time") or {}).get("end")
+            if part.get("synthetic") or not finished or key in turn.items_completed:
                 return []
             turn.items_completed.add(key)
             text = str(part.get("text") or "")
@@ -784,8 +787,10 @@ class Bridge:
             turn.detach_timer.cancel()
             turn.detach_timer = None
         turn.emit, turn.owner = emit, owner
-        for event in turn.events[turn.sent:]:
-            emit({"type": "event", "event": event})
+        for index, event in enumerate(turn.events):
+            # A write to the previous socket did not acknowledge Segment capture.
+            if index >= turn.sent or self._model_item(event):
+                emit({"type": "event", "event": event})
         turn.sent = len(turn.events)
         for entry in self.pending.values():
             emit({"type": "tool_call", **entry["call"]})
@@ -841,7 +846,7 @@ class Bridge:
             if turn is None:
                 record = self.state["turns"].get(turn_id)
                 if record and record.get("status") == "completed" and record.get("result"):
-                    return self._replay(turn_id, record["result"], emit)
+                    return self._replay(turn_id, record, emit)
                 if record and record.get("status") == "submitting":
                     raise BridgeError("OpenCode prompt submission outcome is unknown", error_code="provider_observation_lost")
                 if record or params.get("continue_prompt"):
@@ -868,18 +873,27 @@ class Bridge:
             raise BridgeError(turn.failure, error_code=turn.failure_code)
         return turn.result or {}
 
-    def _replay(self, turn_id: str, result: dict, emit) -> dict:
+    @staticmethod
+    def _model_item(event: dict) -> dict | None:
+        item = event.get("params", {}).get("item", {})
+        if event.get("method") == "item/completed" and item.get("type") == "agentMessage":
+            return item
+        return None
+
+    def _replay(self, turn_id: str, record: dict, emit) -> dict:
         """The turn completed while no Worker followed it: its answer and outcome."""
 
         def event(method: str, **params) -> None:
             emit({"type": "event", "event": {"method": method, "params": {"threadId": self.session_id, **params}}})
 
         event("turn/started", turn={"id": turn_id})
-        if result.get("response"):
-            event("item/completed", turnId=turn_id,
-                  item={"id": f"{turn_id}:answer", "type": "agentMessage", "text": result["response"]})
+        if "model_items" not in record and record["result"].get("response"):
+            raise BridgeError("Historical turn has no recorded native item identities",
+                              error_code="provider_observation_lost")
+        for item in record.get("model_items", ()):
+            event("item/completed", turnId=turn_id, item=item)
         event("turn/completed", turn={"id": turn_id, "status": "completed"})
-        return result
+        return record["result"]
 
     def _start(self, params: dict, emit, owner) -> Turn:
         text = str(params.get("prompt") or "")
@@ -895,6 +909,10 @@ class Bridge:
         if params.get("effort"):
             body["variant"] = str(params["effort"])
         turn = Turn(str(params["turn_id"]), emit, owner)
+        # Consecutive turns may start in the same millisecond. Snapshot
+        # membership at dispatch gives each native message an exact boundary.
+        history = self.server.request("GET", f"/session/{session}/message", timeout=360) or []
+        turn.previous_messages = {message["info"]["id"] for message in history}
         limit = params.get('turn_timeout_seconds', 0)
         if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 <= limit <= 1800:
             raise BridgeError('turn_timeout_seconds must be between 0 and 1800')
@@ -975,7 +993,7 @@ class Bridge:
                 raise BridgeError('OpenCode turn deadline reached; native abort confirmed idle', error_code='provider_turn_deadline')
         messages = self.server.request("GET", f"/session/{self.opencode_session}/message", timeout=360) or []
         mine = [message for message in messages
-                if int(((message.get("info") or {}).get("time") or {}).get("created") or 0) >= turn.started_ms - 1000]
+                if message["info"]["id"] not in turn.previous_messages]
         answers = [message for message in mine if (message.get("info") or {}).get("role") == "assistant"]
         last = answers[-1] if answers else {}
         info = last.get("info") or {}
@@ -991,14 +1009,26 @@ class Bridge:
         model = str(info.get("modelID") or "")
         result = {"session_id": self.session_id, "turn_id": turn.id, "response": response,
                   "usage": usage, "context": context, "model": model, "context_window": self.window(model)}
-        self.notify(turn, {"method": "turn/completed", "params": {
-            "threadId": self.session_id, "turn": {"id": turn.id, "status": "completed" if completed else "failed"}}})
+        with self.lock:
+            for message in answers:
+                self.roles[message["info"]["id"]] = "assistant"
+                for part in message.get("parts") or []:
+                    if part.get("type") == "text":
+                        for event in self.translate(turn, part, self.opencode_session,
+                                                    message_finished=bool(message["info"].get("finish"))):
+                            self.notify(turn, event)
+            # Save the actual root item events, including observations the
+            # snapshot no longer lists. A replacement Worker reuses their IDs.
+            model_items = [item for event in turn.events if (item := self._model_item(event))]
+            self.notify(turn, {"method": "turn/completed", "params": {
+                "threadId": self.session_id, "turn": {"id": turn.id, "status": "completed" if completed else "failed"}}})
         if not completed:
             self.state["turns"][turn.id]["status"] = "failed"
             self.save()
             detail = describe_error(error) if error else "no answer"
             raise BridgeError(f"OpenCode operation {turn.id} did not complete: {detail}. It will not be resubmitted automatically.")
-        self.state["turns"][turn.id] = {"status": "completed", "started_ms": turn.started_ms, "result": result}
+        self.state["turns"][turn.id] = {"status": "completed", "started_ms": turn.started_ms, "result": result,
+                                       "model_items": model_items}
         # Keep the outcome of recent turns only.
         for old in sorted(self.state["turns"], key=lambda key: self.state["turns"][key].get("started_ms") or 0)[:-50]:
             self.state["turns"].pop(old, None)

@@ -11,24 +11,28 @@ from psycopg import OperationalError
 
 from management_common.postgres.database import PostgresConnection
 from management_portal.execution.agent_data.data_store import AgentDataStore
+from management_portal.execution.chat.execution_annotations import record_completion_details
 from management_portal.society_service.resident.conversation_records import immutable_message_fields, message_for_storage, message_from_storage, protocol_message
 
 
 AT = "2026-11-10T00:00:00Z"
 
 
-def _conversation(store, suffix, *, input_variant=None):
+def _conversation(store, suffix, *, input_variant=None, earlier_final=False, model="recorded-model"):
     agent_id = f"resident_{suffix}"
     execution_id = f"execution_{suffix}"
     store.ensure_agent(agent_id)
     store.begin_execution(execution_id=execution_id, agent_id=agent_id,
                           actor_ref="sample_admin", provider="codex", started_at=AT)
-    for message_id, role, content in ((f"input_{suffix}", "user", "question"),
-                                      (f"answer_{suffix}", "agent", f"answer {suffix}")):
+    entries = [(f"input_{suffix}", "user", "question", "user_message")]
+    if earlier_final:
+        entries.append((f"early_{suffix}", "agent", "first reply", "final_answer"))
+    entries.append((f"answer_{suffix}", "agent", f"answer {suffix}", "commentary" if earlier_final else "final_answer"))
+    for message_id, role, content, kind in entries:
         segment_id = store.put_segment(
             segment_type="input" if role == "user" else "model", content=content,
             created_by_agent_id=agent_id, execution_id=execution_id if role == "agent" else "",
-            metadata={"kind": "user_message" if role == "user" else "final_answer", "message": {
+            metadata={"kind": kind, "message": {
                 "message_id": message_id, "role": role, "created_at": AT,
                 "author_id": "sample_admin" if role == "user" else agent_id,
                 **({"execution_id": execution_id, "reply_to_message_id": f"input_{suffix}",
@@ -40,7 +44,7 @@ def _conversation(store, suffix, *, input_variant=None):
         backend_session_id=f"session_{suffix}", agent_id=agent_id, actor_ref="sample_admin")
     store.bind_execution_provider_session(execution_id, provider_session_ref=session["provider_session_ref"])
     store.finish_execution(execution_id, status="completed", usage={
-        "input_tokens": 3, "output_tokens": 2, "model": "recorded-model",
+        "input_tokens": 3, "output_tokens": 2, "model": model,
     })
     return agent_id
 
@@ -51,7 +55,7 @@ def _break_annotation_query(monkeypatch):
     def broken(connection, statement, parameters=None, **kwargs):
         if statement.startswith("SELECT e.execution_id,e.usage_json,e.final_message_id"):
             # A real PostgreSQL error, including its aborted-transaction effect.
-            statement = "SELECT e.request_json FROM executions e WHERE e.execution_id=ANY(%s)"
+            statement = "SELECT e.request_json FROM executions e WHERE e.execution_id=ANY(%s) AND e.final_message_id=ANY(%s)"
         return original(connection, statement, parameters, **kwargs)
 
     monkeypatch.setattr(PostgresConnection, "execute", broken)
@@ -174,6 +178,29 @@ def test_input_variant_survives_durable_chat_annotation_and_protocol():
         assert protocol_message(answer)["usage"]["input_variant"] == receipt
 
 
+def test_completion_details_read_on_last_model_item_across_pages_and_replays():
+    store = AgentDataStore()
+    agent = _conversation(store, "details", earlier_final=True)
+    response = {"id": "native-result"}
+    receipt = {"selected": "full"}
+    assert "provider_response" not in store.read_chat_messages(agent)[-1]
+    for _ in range(2):
+        record_completion_details("execution_details", provider_response=response, input_variant=receipt)
+    with pytest.raises(ValueError, match="different facts"):
+        record_completion_details("execution_details", provider_response={"id": "changed"}, input_variant=receipt)
+
+    page = store.read_chat_message_page(agent, limit=1)
+    last = page["messages"][0]
+    assert last["message_id"] == "answer_details"
+    assert last["provider_response"] == response
+    assert last["usage"]["input_variant"] == receipt
+    assert last["usage"]["input_tokens"] == 3
+    assert message_from_storage(last)["content_parts"][-1]["artifact_id"] == "answer_details:provider_response"
+    earlier = store.read_chat_message_page(agent, before_ordinal=page["next_before_ordinal"], limit=1)["messages"][0]
+    assert earlier["message_id"] == "early_details"
+    assert "provider_response" not in earlier and "usage" not in earlier
+
+
 def test_input_usage_includes_predecessor_without_reply_and_excludes_independent_retry():
     """原输入的用量包含没有回复的前序执行；独立尝试另计。"""
     store = AgentDataStore()
@@ -200,3 +227,11 @@ def test_input_usage_includes_predecessor_without_reply_and_excludes_independent
             {"execution_id": "second", "status": "completed", "usage": {"total_tokens": 3}},
         ],
     }
+
+def test_model_falls_back_to_request_when_provider_reports_no_model():
+    store = AgentDataStore()
+    agent = _conversation(store, "requestmodel", model="")
+    record_completion_details("execution_requestmodel", provider_response=None, input_variant=None,
+                              requested_model="requested-model")
+    source = store.read_chat_messages(agent)[-1]["generation_source"]
+    assert (source["model"], source["model_evidence"]) == ("requested-model", "execution_request")

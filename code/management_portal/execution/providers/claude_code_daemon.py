@@ -358,10 +358,11 @@ class TurnConnection:
     the turn as if no handover happened.
     """
 
-    emit: Callable[[dict[str, Any]], Awaitable[None]]
+    emit: Callable[[dict[str, Any]], Awaitable[None]] | None
     dispatch_tool: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None
     detached: bool = False
     held: list[dict[str, Any]] = field(default_factory=list)
+    delivered_model_events: list[dict[str, Any]] = field(default_factory=list)
     dropped: int = 0
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     _attached: asyncio.Event = field(default_factory=asyncio.Event)
@@ -373,17 +374,27 @@ class TurnConnection:
         self.detached = True
         self._attached.clear()
 
+    @staticmethod
+    def _is_model_completion(event: dict[str, Any]) -> bool:
+        return (event.get("method") == "item/completed"
+                and (event.get("params", {}).get("item") or {}).get("type") == "agentMessage")
+
     def _hold(self, event: dict[str, Any]) -> None:
         self.held.append(event)
         if len(self.held) > DETACHED_EVENT_LIMIT:
-            del self.held[0]
-            self.dropped += 1
+            for i, candidate in enumerate(self.held):
+                if not self._is_model_completion(candidate):
+                    del self.held[i]
+                    self.dropped += 1
+                    break
 
     async def send_event(self, event: dict[str, Any]) -> None:
         async with self._lock:
-            if not self.detached:
+            if not self.detached and self.emit is not None:
                 try:
                     await self.emit(event)
+                    if self._is_model_completion(event):
+                        self.delivered_model_events.append(event)
                     return
                 except Exception:
                     # The Worker closed its connection (a handover, or it
@@ -401,8 +412,14 @@ class TurnConnection:
 
         async with self._lock:
             try:
+                # A socket write can precede the old Worker's durable capture.
+                for event in self.delivered_model_events:
+                    await emit(event)
                 while self.held:
-                    await emit(self.held[0])
+                    event = self.held[0]
+                    await emit(event)
+                    if self._is_model_completion(event):
+                        self.delivered_model_events.append(event)
                     del self.held[0]
             except Exception:
                 LOGGER.warning("Attaching Worker connection lost; %d events stay held", len(self.held), exc_info=True)
@@ -827,27 +844,16 @@ class ClaudeTurn:
         self.answered.append(self.result)
         self.result = None
         # Its answer so far stays visible as commentary.
-        earlier_answer = str(self.answered[-1].result or "").strip()
-        if not self.pending_text_items and earlier_answer:
-            self.pending_text_items.append({
-                "id": f"{self.turn_id}:answer:{len(self.answered)}",
-                "type": "agentMessage", "text": earlier_answer,
-            })
         await self._flush_commentary()
 
     async def _complete(self) -> dict[str, Any]:
         result = self._final_result()
         # Completing the same item replaces its live preview in Chat.
-        item_id = self.pending_text_items[0]["id"] if self.pending_text_items else f"{self.turn_id}:final"
-        response = str(result.result or "").strip() or "".join(
-            item["text"] for item in self.pending_text_items
-        ).strip()
-        self.pending_text_items.clear()
-        if response:
-            await self._emit_text({
-                "id": item_id, "type": "agentMessage",
-                "phase": "final_answer", "text": response,
-            })
+        text = "".join(item["text"] for item in self.pending_text_items)
+        response = str(result.result or "").strip() or text.strip()
+        if self.pending_text_items:
+            await self._emit_text({**self.pending_text_items[0], "phase": "final_answer", "text": text})
+            self.pending_text_items.clear()
         usage, model_usage, duration_ms = self._totals(result)
         await self.emit({
             "method": "turn/completed",
@@ -969,6 +975,7 @@ class ClaudeTurn:
     async def _on_assistant(self, message: AssistantMessage) -> None:
         await self._attach_session(str(message.session_id or ""))
         await _report_context_usage(self.handle, self.turn_id, self.emit)
+        await self._flush_commentary()
         self.assistant_message_index += 1
         # SDK message creation is not model request dispatch.
         timing: dict[str, Any] = {}
@@ -1370,12 +1377,14 @@ class ClaudeCodeDaemon:
                 async def discard_later() -> None:
                     # The request owner observes the result. Cleanup waits only for completion.
                     await asyncio.wait((task,))
-                    # Keep the result briefly for idempotent retries, but do
-                    # not retain a closed Worker socket after the turn ends,
-                    # unless it holds events the next Worker has not seen.
+                    # Keep the original messages with the cached result while
+                    # releasing the finished turn's Worker transport.
                     async with self._turn_tasks_lock:
-                        if self._turn_tasks.get(key) is task and not connection.detached:
-                            self._turn_connections.pop(key, None)
+                        for finished_key, running in self._turn_tasks.items():
+                            if running is task:
+                                stream = self._turn_connections[finished_key]
+                                stream.emit = stream.dispatch_tool = None
+                                stream._detach()
                     await asyncio.sleep(300)
                     async with self._turn_tasks_lock:
                         for finished_key, running in list(self._turn_tasks.items()):

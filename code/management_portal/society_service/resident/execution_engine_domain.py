@@ -421,6 +421,7 @@ def _project_resident_execution_snapshot(
     execution_id: str,
     snapshot: dict[str, Any],
     *,
+    persist_messages: bool = True,
     activity_projection: execution_events.ExecutionActivityProjection | None = None,
 ) -> None:
     projected_snapshot = dict(snapshot)
@@ -479,16 +480,12 @@ def _project_resident_execution_snapshot(
     )
     # The append-only Execution activity stream is the one ordered queue for
     # visible output. Do not also deliver from scheduler event callbacks.
-    persist_execution_display_messages(
-        exact_resident_id,
-
-        execution_id,
-        [
-            dict(item)
-            for item in transcript_projection.get("outputs") or []
-            if isinstance(item, Mapping)
-        ],
-    )
+    if persist_messages:
+        persist_execution_display_messages(
+            exact_resident_id,
+            execution_id,
+            [dict(item) for item in transcript_projection.get("outputs") or [] if isinstance(item, Mapping)],
+        )
     if activity_projection is not None:
         activity_projection.acknowledge()
     # The ownership fence is the committed revision: publish from one read,
@@ -644,25 +641,12 @@ def persist_execution_display_messages(
     repository = resident_conversation_stream.get_repository()
     for raw_output in outputs:
         output = dict(raw_output)
-        canonical_final = (
-            output.get("message")
-            if output.get("canonical_final") and isinstance(output.get("message"), Mapping)
-            else None
-        )
         message_id = str(output.get("output_id") or "").strip()
         content = str(output.get("text") or "").strip()
         questions = output.get("questions") or []
         native_parts = output.get("content_parts") or []
-        if not message_id or (canonical_final is None and not content and not questions and not native_parts):
+        if not message_id or not (content or questions or native_parts):
             continue
-        is_final = str(output.get("phase") or "").strip().casefold() in {
-            "final",
-            "final_answer",
-        }
-        if is_final and not questions and canonical_final is None:
-            continue
-        if is_final and not questions:
-            content = ""
 
         existing = repository.message(resident_id, message_id)
         # Capture the reply fence from the committed control. Authorization
@@ -690,9 +674,7 @@ def persist_execution_display_messages(
         exact_resident_id = resident_domain_common.record_resident_id(record)
         reply_to_message_id = str(job.get("user_message_id") or "")
 
-        if canonical_final is not None:
-            message = copy.deepcopy(dict(canonical_final))
-        elif output.get("role") == "system" and isinstance(output.get("message"), Mapping):
+        if output.get("role") == "system" and isinstance(output.get("message"), Mapping):
             # The Harness produced this input; the Conversation consumer
             # places it in the trace before publishing its event.
             message = copy.deepcopy(dict(output["message"]))
@@ -719,10 +701,6 @@ def persist_execution_display_messages(
             if (
                 str(current.get("execution_id") or "") != str(execution_id or "")
                 or str(current.get("user_message_id") or "") != reply_to_message_id
-                or (canonical_final is not None and (
-                    str(current.get("actor") or "") != str(output.get("actor") or "")
-                    or str(current.get("stop_requested_at") or "").strip()
-                ))
             ):
                 break
             try:
@@ -818,6 +796,7 @@ def wait_for_resident_execution(
 
                 execution_id,
                 snapshot,
+                persist_messages=persist_messages,
                 activity_projection=activity_projection,
             )
             return True

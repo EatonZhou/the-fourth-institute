@@ -162,11 +162,19 @@ def test_delivered_input_emits_work_even_when_execution_stays_running(team, deli
     assert any(state["message_id"] == mid and state["work"]["state"] == "running" for state in updates)
 
 
+def _legacy_turn_replacement(store, execution_id):
+    # Historical multi-turn executions can still be read, though current
+    # admission rejects a second turn on the same execution.
+    with store.database.transaction() as connection:
+        connection.execute("UPDATE executions SET provider_turn_id=%s WHERE execution_id=%s",
+                           ("legacy-replacement", execution_id))
+
+
 def test_turn_change_invalidates_previously_published_running_append(team, delivered_work):
     rid, repo, store, _main, appended, eid, _turn = delivered_work
     repo.inputs.publish_execution_work(rid, eid)
     before = repo.events_after(rid, 0)["cursor"]
-    store.record_execution_output(eid, provider_turn_id="provider-new-turn-same-execution")
+    _legacy_turn_replacement(store, eid)
     repo.inputs.publish_execution_work(rid, eid)
     states = [event["payload"]["input_state"] for event in repo.events_after(rid, before)["events"]
               if event["event_type"] == INPUT_STATE_CHANGED]
@@ -196,7 +204,7 @@ def test_same_status_execution_callbacks_publish_turn_invalidation(delivered_wor
                                            "updated_at": "2026-10-01T00:00:04Z"})
         repo.set_input_state(rid, fresh, "completed")
         assert options["on_snapshot"]({"status": "running"})
-        store.record_execution_output(eid, provider_turn_id="replacement-with-same-running-status")
+        _legacy_turn_replacement(store, eid)
         assert options["on_snapshot"]({"status": "running"})
         store.finish_execution(eid, status="completed", finished_at="2026-10-01T00:00:05Z")
         assert options["on_snapshot"]({"status": "completed"})

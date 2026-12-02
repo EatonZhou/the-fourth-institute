@@ -151,6 +151,15 @@ def test_completed_codex_turn_separates_accounting_and_context_usage(
             },
         },
     )
+    store = get_agent_data_store()
+    execution_id = "execution-" + "8" * 24
+    store.begin_execution(execution_id=execution_id, agent_id=resident_record["resident_id"],
+                          actor_ref="CASE-A", provider="codex", started_at="2026-08-16T23:59:00Z")
+    store.display_chat_message(resident_record["resident_id"], {
+        "message_id": "msg_counted_reply", "role": "agent", "execution_id": execution_id,
+        "reply_to_message_id": "message_708", "content_parts": [{"type": "text", "text": "完成"}],
+    })
+    store.finish_execution(execution_id, status="completed", finished_at="2026-08-17T00:00:00Z")
     outcome = _deliver_session(
         resident_record,
         {

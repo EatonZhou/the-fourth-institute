@@ -24,6 +24,7 @@ from management_common.message_identity import derived_message_identity
 from .config import execution_state_root
 from .harness.activity_card import harness_activity_card
 from .message_projection import model_message_id
+from .providers.activity_events import _compact_provider_activity_event
 from .providers.event_projection import project_provider_event
 from .recovery_messages import RECOVERY_INPUT_EVENT, recovery_input_message
 from .runtime_details import EventContext, RuntimeDetails, activity_identity, mapping, nonnegative_int
@@ -159,6 +160,19 @@ def _provider_event(event: dict[str, Any], context: EventContext, details: Runti
     project_provider_event(mapping(event.get("details")), context, details)
 
 
+def _provider_output(event: dict[str, Any], context: EventContext, details: RuntimeDetails) -> None:
+    output = mapping(event.get("details"))
+    if not output.get("id"):
+        return
+    item = {"id": output["id"], "type": "agentMessage", "text": output.get("text"),
+            "phase": "final_answer" if output.get("final") else "commentary"}
+    activity = _compact_provider_activity_event({
+        "method": "item/completed", "params": {"turnId": output.get("turn_id"), "item": item},
+    })
+    if activity is not None:
+        project_provider_event(activity, context, details)
+
+
 def _service_started(title: str) -> Callable[[dict[str, Any], EventContext, RuntimeDetails], None]:
     def project(event: dict[str, Any], context: EventContext, details: RuntimeDetails) -> None:
         details.add(context.detail(
@@ -185,6 +199,7 @@ _EXECUTION_EVENTS = {
     "runtime_activity": _stored_activity,
     RECOVERY_INPUT_EVENT: _harness_input,
     "provider_event": _provider_event,
+    "provider_output": _provider_output,
     "runtime_started": _service_started("Runtime started"),
     "service_started": _service_started("Execution service started"),
     "service_completed": _service_completed,
@@ -285,13 +300,12 @@ def _execution_output(detail: dict[str, Any], *, execution_id: str = "") -> dict
     if not phase and status in {"commentary", "final_answer"}:
         phase = status
     if questions:
-        # Every async question group owns its native item identity; it must
-        # not share the turn-wide canonical final message ID.
         phase = "async"
     provider_item = str(detail.get("provider_item_id") or "")
     if not provider_item and detail_id.startswith("runtime-update:"):
         provider_item = detail_id.removeprefix("runtime-update:")
-    output_id = model_message_id(execution_id, provider_item, phase) if provider_item else derived_message_identity(
+    # Historical activity rows may have only their recorded detail identity.
+    output_id = model_message_id(execution_id, provider_item) if provider_item else derived_message_identity(
         "resident-execution-message",
         execution_id or "unknown",
         detail_id or str(nonnegative_int(detail.get("event_line"), 0)),

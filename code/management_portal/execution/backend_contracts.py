@@ -17,6 +17,7 @@ from typing import Any, Callable, Mapping, Protocol
 
 from .contracts import ExecutionRequest, ProviderInputBinding, positive_int
 from .harness.core import AgentLoopProviderEventProcessor, AgentLoopToolBatchProcessor, HarnessTool, ProviderErrorRecoveryPolicy
+from .providers.model_items import completed_model_event, event_turn_id
 from .providers.activity_events import _compact_provider_activity_event
 from .session.manager import RuntimeSession
 
@@ -130,12 +131,14 @@ class BackendContext:
         turn_start_reason: str = "initial",
         turn_start_reason_changed: Callable[[str], None] | None = None,
         execution_started_at: str = "",
+        initial_turn_id: str = "",
         handover_requested: Callable[[], bool] | None = None,
         input_variant_observer: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         # When the Execution was accepted.  A recovered attempt keeps it, so
         # adapters can count the usage of every attempt of the turn.
         self.execution_started_at = str(execution_started_at or "")
+        self._turn_id = initial_turn_id
         self._input_variant_observer = input_variant_observer
         self._input_variant: dict[str, Any] | None = None
         self._emit_event = emit_event
@@ -178,7 +181,10 @@ class BackendContext:
             self._turn_start_reason_changed(reason)
 
     def emit(self, event_type: str, details: dict[str, Any] | None = None) -> None:
-        self._emit_event(str(event_type or ""), dict(details or {}))
+        payload = dict(details or {})
+        if event_type == "provider_output" and self._turn_id:
+            payload.setdefault("turn_id", self._turn_id)
+        self._emit_event(str(event_type or ""), payload)
 
     def observe_provider_event(
         self,
@@ -191,7 +197,9 @@ class BackendContext:
         """Project one Provider event into canonical and activity streams."""
 
         from .native.tool_events import normalize_native_tool_event
-        event = normalize_native_tool_event(event)
+        if event.get("method") == "turn/started":
+            self._turn_id = event_turn_id(event) or self._turn_id
+        event = completed_model_event(normalize_native_tool_event(event), self._turn_id)
 
         if self._provider_event_observer is not None:
             self._provider_event_observer(
@@ -272,6 +280,8 @@ class BackendContext:
         turn_id: str = "",
         backend_route_id: str = "",
     ) -> None:
+        if turn_id:
+            self._turn_id = turn_id
         self._set_interrupt_target(
             str(backend_session_id or ""),
             str(turn_id or ""),

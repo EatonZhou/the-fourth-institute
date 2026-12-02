@@ -2,7 +2,7 @@
 :module: execution.persistence
 """
 from __future__ import annotations
-from tests.support.agent_data_projection_test_support import _deliver_captured_message, _invocation, _runtime_session, _turn_request
+from tests.support.agent_data_projection_test_support import _deliver_captured_message, _invocation, _runtime_session, _turn_request, capture_reply
 from tests.support.agent_data_test_support import session_transcript_ids
 
 from pathlib import Path
@@ -23,7 +23,7 @@ from management_portal.execution.message_projection import project_message
 from management_portal.execution.session.manager import RuntimeSession
 
 
-def test_chat_matches_captured_final_with_surrounding_whitespace():
+def test_chat_delivers_captured_item_with_normalized_whitespace():
     store = AgentDataStore()
     agent_id = "resident_aaaaaaaaaaaa"
     request = _turn_request(agent_id)
@@ -32,23 +32,20 @@ def test_chat_matches_captured_final_with_surrounding_whitespace():
     projector.begin(request, session)
     projector.observe_invocation(request.execution_id, _invocation(request, session), [])
     reply = "\n\nFirst line\n\nSecond line\n"
-    segment_id = projector.complete(
+    segment_id = capture_reply(projector, request, "reply-item", reply)
+    assert projector.complete(
         execution_id=request.execution_id, backend_session_id="whitespace-session",
-        backend_route_id="zero", turn_id="turn-whitespace", response=reply,
-    )
+        backend_route_id="zero", turn_id="turn-whitespace",
+    ) == ""
     segment = store.segment(segment_id)
     assert segment["content"] == reply.strip()
     message = project_message(segment_id, segment["metadata"]["message"], segment["content"])
-    with pytest.raises(ValueError, match="Captured message does not match"):
-        store.project_chat_message(agent_id, {
-            **message, "content_parts": [{"type": "text", "text": "First line\nSecond line"}],
-        })
-    parts = [{"type": "text", "text": reply}]
-    delivered, changed = store.project_chat_message(agent_id, {**message, "content_parts": parts})
+    parts = [{"type": "text", "text": reply.strip()}]
+    delivered, changed = store.project_chat_message(agent_id, message)
     assert changed
     assert delivered["segment_id"] == segment_id
     assert delivered["content_parts"] == parts
-    _, changed = store.project_chat_message(agent_id, {**message, "content_parts": parts})
+    _, changed = store.project_chat_message(agent_id, message)
     assert not changed
 
 
@@ -265,7 +262,7 @@ def test_uncompacted_fork_image_is_frozen_in_agent_data(tmp_path, harness_prefix
         _invocation(request, session), user_prompt=harness_prefix + request.prompt,
     ))
     projector.complete(execution_id=request.execution_id, backend_session_id='image-thread',
-                       backend_route_id='zero', turn_id='image-turn', response='image received')
+                       backend_route_id='zero', turn_id='image-turn')
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
     image.unlink()
     snapshot = store.provider_context_snapshot(provider='codex', backend_route_id='zero',
@@ -301,7 +298,7 @@ def test_fork_seed_and_new_input_remain_distinct_database_context_members(tmp_pa
         _invocation(request, session), user_prompt=harness_prefix + request.prompt,
     ), [])
     projector.complete(execution_id=request.execution_id, backend_session_id='child-session',
-                       backend_route_id='zero', turn_id='child-turn', response='child-answer')
+                       backend_route_id='zero', turn_id='child-turn')
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
     snapshot = store.provider_context_snapshot(provider='codex', backend_route_id='zero',
                                                backend_session_id='child-session', agent_id='resident_child')
@@ -352,7 +349,7 @@ def test_harness_preparation_reports_have_immutable_replay_identity(tmp_path, re
         "id": "before-recovery", "text": "working", "phase": "commentary",
     })
     _deliver_captured_message(store, request.agent_id, stable_segment_id(
-        "provider-model", request.execution_id, "before-recovery", "message",
+        "provider-model", request.execution_id, "before-recovery",
     ))
     if recover_projector:
         projector = AgentDataProjector(store)
@@ -368,7 +365,7 @@ def test_harness_preparation_reports_have_immutable_replay_identity(tmp_path, re
     assert store.sequence_segment_ids(store.trace_sequence_id(request.agent_id)) == segment_ids
     projector.complete(
         execution_id=request.execution_id, backend_session_id=session.backend_session_id,
-        backend_route_id=session.backend_route_id, turn_id="recovery-turn", response="received",
+        backend_route_id=session.backend_route_id, turn_id="recovery-turn",
     )
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
     snapshot = store.provider_context_snapshot(
@@ -428,12 +425,12 @@ def test_execution_input_is_idempotent_across_claim_recovery_contracts(tmp_path,
         recovered.observe_runtime_event(request.execution_id, "provider_output", event)
 
         captured = store.segment(stable_segment_id(
-            "provider-model", request.execution_id, "provider-item-1", "message",
+            "provider-model", request.execution_id, "provider-item-1",
         ))
         assert captured["content"] == "working"
         assert "provider_item_id" not in captured["metadata"]
         assert captured["segment_id"] not in store.sequence_segment_ids(store.trace_sequence_id(request.agent_id))
-    with subtests.test(contract='test_first_provider_final_is_canonical_when_later_final_is_observed'), isolated_portal_case() as case_path:
+    with subtests.test(contract='test_both_completed_provider_items_are_captured'), isolated_portal_case() as case_path:
         tmp_path = case_path
         store = AgentDataStore()
         projector = AgentDataProjector(store)
@@ -455,20 +452,20 @@ def test_execution_input_is_idempotent_across_claim_recovery_contracts(tmp_path,
                 },
             )
 
-        final_segment_id = projector.complete(
+        final_segment_id = stable_segment_id("provider-model", request.execution_id, "answer")
+        assert projector.complete(
             execution_id=request.execution_id,
             backend_session_id="provider-session",
             backend_route_id="zero",
             turn_id="turn_multiple_finals",
-            response="reply after running the first command group",
-        )
+        ) == ""
         store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
 
         assert store.segment(final_segment_id)["content"] == (
             "full answer with the command list"
         )
         assert store.segment(stable_segment_id(
-            "provider-model", request.execution_id, "ack", "final",
+            "provider-model", request.execution_id, "ack",
         ))["content"] == "reply after running the first command group"
         assert final_segment_id not in store.sequence_segment_ids(store.trace_sequence_id(request.agent_id))
 
@@ -508,13 +505,13 @@ def test_new_persistent_session_never_uses_a_binding_as_provider_identity(
             "turn_id": "turn_actual",
         },
     )
-    final_segment_id = projector.complete(
+    final_segment_id = stable_segment_id("provider-model", request.execution_id, "output_before_bind")
+    assert projector.complete(
         execution_id=request.execution_id,
         backend_session_id="thread_actual",
         backend_route_id="zero",
         turn_id="turn_actual",
-        response="done",
-    )
+    ) == ""
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
     _deliver_captured_message(store, request.agent_id, final_segment_id)
 
@@ -593,13 +590,13 @@ def test_pre_turn_compaction_replaces_context_before_new_input_is_bound(
         _invocation(request, session),
         [],
     )
-    final_segment_id = projector.complete(
+    final_segment_id = capture_reply(projector, request, "reply-item", "new answer")
+    assert projector.complete(
         execution_id=request.execution_id,
         backend_session_id="thread_existing",
         backend_route_id="zero",
         turn_id="turn_compacted",
-        response="new answer",
-    )
+    ) == ""
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
     _deliver_captured_message(store, agent_id, final_segment_id)
 
@@ -676,7 +673,6 @@ def test_initial_fork_compact_projects_inherited_window_then_replacement(
         backend_session_id="compacted-child-session",
         backend_route_id="zero",
         turn_id="",
-        response="",
     )
     store.finish_execution(request.execution_id, status="completed", usage=store.execution(request.execution_id)["usage"])
 

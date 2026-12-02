@@ -87,7 +87,7 @@ def test_adopted_projection_records_only_the_named_turn_without_an_input():
                              "item": {"id": "foreign", "type": "agentMessage", "text": "foreign reply"}}})
     with pytest.raises(ValueError, match="different Provider turn"):
         projector.complete(execution_id=request.execution_id, backend_session_id="existing-session",
-                           backend_route_id="zero", turn_id="another", response="foreign reply")
+                           backend_route_id="zero", turn_id="another")
     with projector.store.database.readonly_snapshot() as connection:
         assert not connection.execute("SELECT segment_id FROM segments WHERE execution_id=%s",
                                       (request.execution_id,)).fetchall()

@@ -10,6 +10,7 @@ in AgentData, so the effective window a Fork inherits matches what Claude uses.
 """
 from __future__ import annotations
 
+from tests.support.agent_data_projection_test_support import capture_reply
 import json
 from pathlib import Path
 
@@ -279,13 +280,13 @@ def test_turn_end_compaction_keeps_the_current_turn_after_the_summary() -> None:
         retain_from="2021-01-01T00:00:00.000Z",
         provider_compaction_ref="b-turn",
     )
-    final_segment_id = projector.complete(
+    final_segment_id = capture_reply(projector, request, "reply-item", "answer")
+    assert projector.complete(
         execution_id=request.execution_id,
         backend_session_id="claude_session_turn",
         backend_route_id="claude_one",
         turn_id="turn_after_compaction",
-        response="answer",
-    )
+    ) == ""
     from tests.support.agent_data_projection_test_support import _deliver_captured_message
     _deliver_captured_message(store, agent_id, final_segment_id)
 

@@ -79,6 +79,7 @@ class AgentDataStore:
         metadata: Mapping[str, Any] | None = None,
         created_by_agent_id: str = "",
         execution_id: str = "",
+        replay_model_item: bool = False,
     ) -> str:
         return self.segments.put_segment(
             segment_id=segment_id, segment_type=segment_type, content=content,
@@ -86,6 +87,7 @@ class AgentDataStore:
             created_by_actor_ref=created_by_actor_ref,
             performed_by_actor_ref=performed_by_actor_ref, content_type=content_type,
             metadata=metadata, created_by_agent_id=created_by_agent_id, execution_id=execution_id,
+            replay_model_item=replay_model_item,
         )
 
     def has_segment(self, segment_id: str) -> bool:

@@ -161,6 +161,7 @@ def _record_harness_execution(
     resident_id: str,
     execution_id: str,
     *,
+    status: str,
     accepted: bool = True,
 ) -> None:
     store = get_agent_data_store()
@@ -171,9 +172,13 @@ def _record_harness_execution(
         provider="codex",
         started_at="2026-09-07T07:00:00Z",
     )
+    if status == "completed":
+        resident_execution_engine_domain.persist_execution_display_messages(resident_id, execution_id, [
+            {"output_id": "msg_" + "a" * 32, "phase": "final_answer", "text": "isolated work completed"},
+        ])
     store.finish_execution(
         execution_id,
-        status="failed",
+        status=status,
         provider_turn_id=f"turn-{execution_id}" if accepted else "",
     )
 
@@ -215,8 +220,8 @@ def test_lineage_projects_terminal_execution_without_harness_recovery(resident_r
         def wait(self, execution_id, **kwargs):
             assert kwargs['cancellation_requested']() is False
             status = next(outcomes)
-            _record_harness_execution(resident_id, execution_id, accepted=input_accepted)
-            result = {'status': status, 'error': error if status != 'completed' else '', 'output': {'message': 'isolated work completed'} if status == 'completed' else {}}
+            _record_harness_execution(resident_id, execution_id, accepted=input_accepted, status=status)
+            result = {'status': status, 'error': error if status != 'completed' else '', 'output': {}}
             snapshot = {**snapshots[execution_id], 'status': status, 'result': result, 'scheduler': {'status': status, 'updated_at': resident_domain_common.now_iso()}}
             snapshots[execution_id] = snapshot
             kwargs['on_snapshot'](snapshot)

@@ -231,7 +231,9 @@ class _CliTurn:
                 if self.context_window:
                     self.context.observe_context_usage(self.context_usage, self.context_window)
         usage = usage_payload(turn_usage, self.context_usage if self.compact else self.context_usage or turn_usage, self.context_window)
-        self.emit("item/completed", item={"id": f"{self.turn_id}:answer:{self.segment}", "type": "agentMessage", "text": output["message"], "phase": "final_answer"})
+        if not self.compact and self.text_parts:
+            self.emit("item/completed", item={"id": f"{self.turn_id}:answer:{self.segment}", "type": "agentMessage",
+                                              "text": "".join(self.text_parts), "phase": "final_answer"})
         _observe_tool_edit_artifacts(self.context, self.tool_edits, provider=self.provider_id, session_id=self.sid,
                                      turn_id=self.turn_id, status="completed")
         self.emit("turn/completed", turn={"id": self.turn_id, "status": "completed"})

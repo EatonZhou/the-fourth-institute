@@ -218,6 +218,8 @@ class KimiBackend(NativeSocketBackend):
         if not AGENT_PROVIDERS[self.provider_id].allows_subagents(dict(options)):
             disabled += sorted(KIMI_SUBAGENT_TOOLS)
         return {"native_tools": tools, "disabled_tools": disabled, "cancelled": context.is_cancelled,
+                "checkpoint_final": context.set_provider_recovery_state,
+                "observed_final": (invocation.recovery_checkpoint.get("provider_recovery_state") or {}).get("kimi_final"),
                 "prepend_system_prompt": invocation.attach_system_context and not invocation.is_new_backend_session}
 
     def compaction_options(self, options, backend_session_id=""):

@@ -7,8 +7,9 @@
 from tests.support.live_trace_ingress_test_support import _emit
 import pytest
 from management_portal.execution.agent_data.data_output_capture import live_tool_segment_id
+from management_portal.execution.agent_data.data_store import stable_segment_id
 from management_portal.execution.agent_data.data_segments import SegmentIdentityConflict
-from tests.support.agent_data_projection_test_support import _deliver_captured_message
+from tests.support.agent_data_projection_test_support import _deliver_captured_message, capture_reply
 
 from tests.support.live_trace_support import AGENT, _turn
 from management_portal.execution.control_messages import HARNESS_CONTROL_EVENT, report_harness_control
@@ -31,10 +32,8 @@ def _captured_model_ids(store, request):
 
 
 @pytest.mark.parametrize("kind", ["message", "reasoning", "tool"])
-def test_anonymous_equal_content_is_not_an_event_identity(kind):
-    """无后端 ID 的相同正文保留不同事件
-
-    无后端事件 ID 的消息、思考和工具观察分别分配身份，不能按正文合并。
+def test_idless_message_replay_and_distinct_reasoning_and_tool_observations(kind):
+    """同轮无 ID 同文消息重放共用身份，思考和工具保留各次观察。
     """
     store, projector, request, _ = _turn("codex")
     item = {
@@ -43,13 +42,25 @@ def test_anonymous_equal_content_is_not_an_event_identity(kind):
         "tool": {"type": "toolCall", "name": "Read", "input": "same", "output": "same", "status": "completed"},
     }[kind]
     before = set(store.sequence_segment_ids(store.trace_sequence_id(request.agent_id)))
-    _emit(projector, request, item)
-    _emit(projector, request, item)
     if kind == "message":
+        from management_portal.execution.backend_contracts import BackendContext
+
+        context = BackendContext(
+            emit_event=lambda *_: None, cancellation_requested=lambda: False, set_interrupt_target=lambda *_: None,
+            provider_event_observer=lambda provider, session, route, event: projector.observe(
+                provider=provider, backend_session_id=session, backend_route_id=route,
+                execution_id=request.execution_id, event=event),
+        )
+        for _ in range(2):
+            context.observe_provider_event({"method": "item/completed", "params": {"turnId": "turn", "item": item}},
+                                           provider="codex", backend_session_id="thread-native", backend_route_id="one")
         assert set(store.sequence_segment_ids(store.trace_sequence_id(request.agent_id))) == before
-        rows = [store.segment(segment_id) for segment_id in _captured_model_ids(store, request)]
-    else:
-        rows = [r for r in store.read_sequence(store.trace_sequence_id(request.agent_id))["segments"] if r["segment_id"] not in before]
+        segment_id, = _captured_model_ids(store, request)
+        assert store.segment(segment_id)["content"] == "same"
+        return
+    _emit(projector, request, item)
+    _emit(projector, request, item)
+    rows = [r for r in store.read_sequence(store.trace_sequence_id(request.agent_id))["segments"] if r["segment_id"] not in before]
     assert len(rows) == 2
     assert rows[0]["segment_id"] != rows[1]["segment_id"]
     if kind != "tool":
@@ -134,10 +145,9 @@ def test_completed_events_persist_before_turn_end_and_equal_text_keeps_occurrenc
     """运行期间单入口采集与子轨迹隔离"""
     store, projector, request, _ = _turn(provider)
     for item_id in ("first", "second", "first"):
-        before = _captured_model_ids(store, request)
         _emit(projector, request, {"id": item_id, "type": "agentMessage", "text": "checked", "phase": "commentary"})
-        for segment_id in _captured_model_ids(store, request) - before:
-            _deliver_captured_message(store, request.agent_id, segment_id)
+        segment_id = stable_segment_id("provider-model", request.execution_id, item_id)
+        _deliver_captured_message(store, request.agent_id, segment_id)
     rows = [r for r in store.read_sequence(store.trace_sequence_id(request.agent_id))["segments"] if r["segment_type"] == "model"]
     assert len(rows) == 2
     assert rows[0]["segment_id"] != rows[1]["segment_id"]
@@ -155,8 +165,9 @@ def test_progress_and_unfinished_tools_are_not_fabricated_at_turn_end():
                       }})
     _emit(projector, request, {"id": "tool", "type": "toolCall", "name": "Read", "input": "a.py"}, method="item/started")
     _emit(projector, request, {"id": "tool", "type": "toolCall", "status": "unknown"})
-    final_segment_id = projector.complete(execution_id=request.execution_id, backend_session_id="thread-native", backend_route_id="",
-                                          turn_id="turn", response="done")
+    final_segment_id = capture_reply(projector, request, "reply-item", "done")
+    assert projector.complete(execution_id=request.execution_id, backend_session_id="thread-native", backend_route_id="",
+                                          turn_id="turn") == ""
     _deliver_captured_message(store, request.agent_id, final_segment_id)
     rows = store.read_sequence(store.trace_sequence_id(request.agent_id))["segments"]
     assert not any(r["segment_type"] == "tool" for r in rows)
@@ -179,7 +190,7 @@ def test_child_events_share_writer_but_never_enter_parent_context(provider):
     ids_a, ids_b = ({r["segment_id"] for r in rows} for rows in (a, b))
     assert ids_a.isdisjoint(ids_b)
     assert (ids_a | ids_b).isdisjoint(store.session_context_ids(session_ref))
-    assert not projector._active[request.execution_id].final_segment_id
+    assert store.read_chat_messages(request.agent_id) == []
     assert all("native_id" not in r["metadata"] for r in a + b)
 
 

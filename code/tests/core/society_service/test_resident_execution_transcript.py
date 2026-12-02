@@ -112,7 +112,7 @@ def test_conversation_message_is_persisted_with_its_durable_event(
 def test_execution_display_message_reaches_transcript_and_notification(
     resident_record: dict[str, object],
 ) -> None:
-    """执行展示消息进入记录和通知且最终回答留给结果通道"""
+    """过程与收尾消息依次进入记录并发布"""
     resident_id = str(resident_record["resident_id"])
     execution_id = "execution-" + "3" * 24
     job = {
@@ -132,7 +132,7 @@ def test_execution_display_message_reaches_transcript_and_notification(
     provider_final = {
         "output_id": "msg_30000000000000000000000000000001",
         "phase": "final_answer",
-        "text": "最终回答由 ExecutionResult 统一提交",
+        "text": "第一条收尾回复",
         "created_at": "2026-08-17T00:00:01Z",
     }
 
@@ -145,23 +145,13 @@ def test_execution_display_message_reaches_transcript_and_notification(
         [output, provider_final],
     )
 
-    assert len(persisted) == 1
-    assert persisted[0]["role"] == "agent"
-    stored = resident_conversation_stream.get_repository().read_messages(
-        resident_id
-    )[-1]
-    assert stored["message_id"] == persisted[0]["message_id"]
-    assert _message_text(stored) == _message_text(persisted[0])
-    assert all(
-        item["message_id"] != provider_final["output_id"]
-        for item in resident_conversation_stream.get_repository().read_messages(
-            resident_id
-        )
-    )
+    expected = [output["output_id"], provider_final["output_id"]]
+    assert [item["message_id"] for item in persisted] == expected
+    assert [item["role"] for item in persisted] == ["agent", "agent"]
+    stored = repository.read_messages(resident_id)
+    assert [_message_text(item) for item in stored] == [output["text"], provider_final["text"]]
     events = repository.events_after(resident_id, before_cursor)["events"]
-    assert len(events) == 1
-    published = events[0]["payload"]["message"]
-    assert published["message_id"] == persisted[0]["message_id"]
+    assert [event["payload"]["message"]["message_id"] for event in events] == expected
 
 
 def test_captured_outputs_enter_trace_and_publish_in_one_queue_order(resident_record) -> None:
@@ -250,11 +240,12 @@ def test_execution_message_callbacks_do_not_hydrate_resources(resident_record, m
     resident_execution_engine_domain._advance_resident_execution_event_cursor(resident_id, "old-execution", 99)
     assert resident_execution_engine_domain._resident_execution_event_cursor(resident_id,  execution_id) == 7
     assert resident_execution_engine_domain._resident_execution_event_cursor(resident_id,  "old-execution") == 0
-    final = resident_input_queue_domain.build_message("agent", "final", message_id="msg_" + "c" * 32)
-    assert resident_execution_domain._persist_execution_final_message(resident_id,  "old-execution", final) is None
-    assert resident_execution_domain._persist_execution_final_message(resident_id,  execution_id, final)["message_id"] == final["message_id"]
+    final = {"output_id": "msg_" + "c" * 32, "text": "final", "phase": "final_answer"}
+    persist = resident_execution_engine_domain.persist_execution_display_messages
+    assert persist(resident_id, "old-execution", [final]) == []
+    assert persist(resident_id, execution_id, [final])[0]["message_id"] == final["output_id"]
     stored = resident_conversation_stream.get_repository().read_messages(resident_id)
-    assert [item["message_id"] for item in stored] == [output["output_id"], final["message_id"]]
+    assert [item["message_id"] for item in stored] == [output["output_id"], final["output_id"]]
     poison_message_id = "msg_" + "d" * 32
     poison_output = {
         "output_id": poison_message_id,
@@ -565,7 +556,7 @@ def test_execution_snapshot_recovers_display_messages_from_durable_transcript(
     provider_final = {
         "output_id": "msg_80000000000000000000000000000001",
         "phase": "final_answer",
-        "text": "final stays on the result path",
+        "text": "restart-safe final reply",
         "created_at": "2026-08-17T00:00:02Z",
     }
     monkeypatch.setattr(
@@ -580,6 +571,10 @@ def test_execution_snapshot_recovers_display_messages_from_durable_transcript(
 
     repository = resident_conversation_stream.get_repository()
     before_cursor = repository.current_projection(resident_id)["cursor"]
+    resident_execution_engine_domain._project_resident_execution_snapshot(
+        resident_id, execution_id, {"status": "running"}, persist_messages=False,
+    )
+    assert repository.read_messages(resident_id) == []
     for _ in range(2):
         resident_execution_engine_domain._project_resident_execution_snapshot(
             resident_id,
@@ -592,7 +587,7 @@ def test_execution_snapshot_recovers_display_messages_from_durable_transcript(
     assert [item["message_id"] for item in messages].count(
         commentary["output_id"]
     ) == 1
-    assert all(item["message_id"] != provider_final["output_id"] for item in messages)
+    assert [item["message_id"] for item in messages] == [commentary["output_id"], provider_final["output_id"]]
     appended = [
         event
         for event in repository.events_after(resident_id, before_cursor)["events"]

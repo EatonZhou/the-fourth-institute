@@ -110,7 +110,7 @@ def test_second_request_of_a_recovered_turn_records_new_messages() -> None:
         item = event.get("params", {}).get("item", {})
         if item.get("type") == "agentMessage":
             _deliver_captured_message(store, agent_id, stable_segment_id(
-                "provider-model", request.execution_id, item["id"], item["phase"],
+                "provider-model", request.execution_id, item["id"],
             ))
 
     first = {"id": "job_a:1:text:0", "type": "agentMessage", "phase": "commentary",

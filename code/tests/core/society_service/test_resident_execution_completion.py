@@ -483,9 +483,11 @@ def test_execution_projection_failure_is_quarantined_without_terminalizing_execu
     assert advanced == [17]
 
 
+@pytest.mark.parametrize("reply_kind", ["provider-items", "no-items", "antigravity-notice"])
 def test_completed_resident_turn_reuses_its_stable_final_message(
     resident_record: dict[str, object],
     monkeypatch: pytest.MonkeyPatch,
+    reply_kind: str,
 ) -> None:
     """Resident 完成轮复用稳定最终消息并按顺序发布终态"""
     repository = resident_conversation_stream.get_repository()
@@ -503,12 +505,36 @@ def test_completed_resident_turn_reuses_its_stable_final_message(
         "actor": "CASE-A",
         "queue": [],
      "submitted_at": "2026-10-14T00:00:00Z"}
-    resident_execution_work.write(resident_record, job)
     from management_portal.execution.contracts import ExecutionRequest, SessionOptions
+    provider = "antigravity" if reply_kind == "antigravity-notice" else "codex"
+    monkeypatch.setattr(resident_execution_domain.resident_backend, "execution_provider", lambda record: provider)
+    resident_execution_work.write(resident_record, job)
     request = ExecutionRequest.new(
-        actor="CASE-A", prompt="continue", provider="codex", service_type="agent_session", operation="turn",
+        actor="CASE-A", prompt="continue", provider=provider, service_type="agent_session", operation="turn",
         session=SessionOptions(mode="persistent", binding_id="resident:main"),
     )
+
+    outputs = [
+        {"output_id": "msg_" + "a" * 32, "text": "先给出结论", "phase": "final_answer", "created_at": "2026-08-16T23:57:00Z"},
+        {"output_id": "msg_" + "b" * 32, "text": "补充说明", "phase": "commentary", "created_at": "2026-08-16T23:59:00Z"},
+    ] if reply_kind == "provider-items" else []
+    monkeypatch.setattr(resident_execution_engine_domain.execution_events.ExecutionActivityProjection,
+                        "read", lambda self: {"outputs": outputs, "runtime_details": []})
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    store = get_agent_data_store()
+    store.begin_execution(execution_id=execution_id, agent_id=resident_id,
+                          actor_ref="CASE-A", provider=provider, started_at="2026-08-16T23:56:00Z")
+    for item in outputs:
+        store.put_segment(
+            segment_id="segment_" + item["output_id"][4:], segment_type="model", content=item["text"],
+            status="completed", finished_at=item["created_at"], created_by_agent_id=resident_id,
+            created_by_actor_ref=resident_id, execution_id=execution_id,
+            metadata={"kind": item["phase"], "message": {
+                "message_id": item["output_id"], "role": "agent", "author_id": resident_id,
+                "execution_id": execution_id, "created_at": item["created_at"],
+                "reply_to_message_id": user_message["message_id"], "parts": [{"type": "text"}],
+            }},
+        )
 
     def wait_for_result(*args, **kwargs):
         snapshot = {
@@ -517,13 +543,22 @@ def test_completed_resident_turn_reuses_its_stable_final_message(
             "result": {
                 "status": "completed",
                 "backend_session_id": "019f0000-0000-7000-8000-000000000799",
-                "output": {"message": "唯一最终回答", "turn_id": "turn_799"},
+                "output": {"response": {"ok": True}, **({} if reply_kind == "provider-items" else {"message": "obsolete result text"})},
             },
         }
         # Real wait callbacks and repositories run; only the remote provider is
         # substituted. Repeated terminal notifications must not end delivery.
-        kwargs["on_snapshot"](snapshot)
-        kwargs["on_snapshot"](snapshot)
+        assert kwargs["on_snapshot"]({"status": "running"})
+        if reply_kind == "provider-items":
+            assert repository.message(resident_id, outputs[0]["output_id"])
+        if reply_kind == "antigravity-notice":
+            repository.append_message(resident_id, resident_input_queue_domain.build_message(
+                "system", "工具操作已结束", message_id="msg_" + "c" * 32,
+                reply_to_message_id=user_message["message_id"], execution_id=execution_id,
+            ))
+        store.finish_execution(execution_id, status="completed", finished_at=snapshot["scheduler"]["updated_at"])
+        assert kwargs["on_snapshot"](snapshot)
+        assert kwargs["on_snapshot"](snapshot)
         assert repository.current_projection(resident_id)["state"]["work_state"] == "running"
         return snapshot
 
@@ -546,18 +581,29 @@ def test_completed_resident_turn_reuses_its_stable_final_message(
         lambda *_args: execution_id,
     )
     before_cursor = repository.current_projection(resident_id)["cursor"]
+    if reply_kind == "no-items":
+        with pytest.raises(RuntimeError, match="no model reply in the Resident trace"):
+            _deliver_session(resident_record, job)
+        assert [item["message_id"] for item in repository.read_messages(resident_id)] == [user_message["message_id"]]
+        return
+
     first_outcome = _deliver_session(
         resident_record,
         job,
     )
-    second_outcome = _deliver_session(
-        resident_record,
-        job,
-    )
+    if reply_kind == "antigravity-notice":
+        notice = first_outcome.assistant_message
+        assert notice["role"] == "system" and _message_text(notice) == "工具操作已结束"
+        assert [item["message_id"] for item in repository.read_messages(resident_id)] == [
+            user_message["message_id"], notice["message_id"],
+        ]
+        return
+    bootstrapped = resident_execution_domain.complete_bootstrap_codex_session(resident_record, job)
+    assert bootstrapped["session_state"] == "active"
     first = dict(first_outcome.assistant_message or {})
-    second = dict(second_outcome.assistant_message or {})
-
-    assert first["message_id"] == second["message_id"]
+    assert first["message_id"] == outputs[-1]["output_id"]
+    assert _message_text(first) == "补充说明"
+    assert first["created_at"] == outputs[-1]["created_at"]
     assert first["generation_source"]["execution_id"] == execution_id
     assert first["generation_source"]["provider"] == "codex"
     appended = [

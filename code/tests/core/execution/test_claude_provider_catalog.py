@@ -261,7 +261,7 @@ class NativeClaudeDaemonTest(unittest.IsolatedAsyncioTestCase):
                 text_event = completed[-1]
                 self.assertEqual(text_event["params"]["item"]["id"], "turn-a:1:text:0")
                 self.assertEqual(text_event["params"]["item"]["phase"], "final_answer" if has_result else "commentary")
-                self.assertEqual(text_event["params"]["item"]["text"], "final answer" if has_result else "working commentary")
+                self.assertEqual(text_event["params"]["item"]["text"], "working commentary")
                 self.assertEqual(text_event["params"]["turnId"], "turn-a")
                 self.assertEqual(sum(event.get("method") == "turn/completed" for event in events), int(has_result))
                 self.assertEqual(handle.active_turn_id, "")
@@ -298,9 +298,9 @@ class NativeClaudeDaemonTest(unittest.IsolatedAsyncioTestCase):
                 items = [e["params"]["item"] for e in events if e.get("method") == "item/completed"]
                 self.assertEqual([(i["phase"], i["text"]) for i in items], [
                     ("commentary", "Checking file"),
-                    ("final_answer", result_text or "Answer complete"),
+                    ("final_answer", "Answer complete"),
                 ])
-                self.assertEqual(items[-1]["text"], result["response"])
+                self.assertEqual(result["response"], result_text or "Answer complete")
                 self.assertEqual(items[-1]["id"], "turn:2:text:0")
                 self.assertEqual(events[-1]["method"], "turn/completed")
 

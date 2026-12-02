@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from .contracts import TOKEN_USAGE_KEYS, execution_timestamp, positive_int
 
+from .providers.model_items import with_model_item_id
 from .providers.catalog import AGENT_PROVIDERS
 
 import logging
@@ -578,7 +579,6 @@ class _ExecutionAttempt:
                 or self.recovery.get("turn_id")
                 or ""
             ),
-            response=str(result.output.get("message") or ""),
             usage=result.usage,
         )
         if self.context.is_cancelled():
@@ -612,6 +612,9 @@ class _ExecutionAttempt:
         return result
 
     def emit(self, event_type: str, details: dict[str, Any]) -> None:
+        if event_type == "provider_output":
+            turn_id = str(details.get("turn_id") or self.recovery.get("turn_id") or self.request.execution_id)
+            details = dict(with_model_item_id(details, turn_id))
         if event_type == "resident_mcp_observation":
             from .resident import mcp_observations
             row = mcp_observations.observation(details)
@@ -819,6 +822,7 @@ class _ExecutionAttempt:
         return BackendContext(
             emit_event=self.emit,
             execution_started_at=context.accepted_at,
+            initial_turn_id=str(self.recovery.get("turn_id") or self.request.execution_id),
             turn_start_reason=self.turn_start_reason,
             turn_start_reason_changed=self.set_turn_start_reason,
             cancellation_requested=context.is_cancelled,

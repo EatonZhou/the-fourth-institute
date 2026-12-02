@@ -43,7 +43,7 @@ def test_subscription_native_identity_survives_stateless_isolation(monkeypatch,p
             {'provider':provider,'turn_id':'native-turn','backend_session_id':'native-session',
              'backend_route_id':'selected'})
     projector.complete(execution_id=request.execution_id,backend_session_id='native-session',
-        backend_route_id='selected',turn_id='native-turn',response='done',usage={'total_tokens':10})
+        backend_route_id='selected',turn_id='native-turn',usage={'total_tokens':10})
     projector.discard(request.execution_id)
     facts=links(store,request.execution_id)
     assert len(facts)==1
@@ -61,14 +61,14 @@ def test_subscription_native_identity_survives_stateless_isolation(monkeypatch,p
 def test_non_subscription_accounts_do_not_gain_new_link_facts(monkeypatch,kind):
     store,projector,request,calls=setup(monkeypatch,kind=kind)
     projector.complete(execution_id=request.execution_id,backend_session_id='native-session',
-        backend_route_id='selected',turn_id='turn',response='done')
+        backend_route_id='selected',turn_id='turn')
     assert links(store,request.execution_id)==[]
 
 
 def test_missing_native_id_is_explicit_not_a_fake_execution_session(monkeypatch):
     store,projector,request,calls=setup(monkeypatch)
     projector.complete(execution_id=request.execution_id,backend_session_id='',
-        backend_route_id='selected',turn_id='turn',response='done')
+        backend_route_id='selected',turn_id='turn')
     fact,=links(store,request.execution_id)
     assert fact['identity_status']=='unavailable' and fact['native_session_id']==''
 
@@ -99,7 +99,7 @@ def test_write_failure_is_not_silently_cached_as_a_saved_link(monkeypatch):
 def test_non_subscription_backend_does_not_even_load_subscription_registration(monkeypatch):
     store,projector,request,calls=setup(monkeypatch,provider='dsh',kind='api_profile')
     projector.complete(execution_id=request.execution_id,backend_session_id='dsh-native',
-        backend_route_id='selected',turn_id='turn',response='done')
+        backend_route_id='selected',turn_id='turn')
     assert calls==[] and links(store,request.execution_id)==[]
 
 
@@ -140,18 +140,20 @@ def test_auxiliary_identity_conflict_preserves_first_record_without_aborting(mon
     assert links(store, request.execution_id) == [fact]
 
 
-def test_accepted_continuation_keeps_all_turns_and_survives_replay(monkeypatch):
+def test_single_accepted_turn_survives_replay_and_rejects_successor(monkeypatch):
     store, projector, request, calls = setup(monkeypatch, mode='persistent')
     details = {'provider':'codex', 'backend_session_id':'same-session', 'backend_route_id':'selected'}
-    for turn in ['first-turn', 'continued-turn', 'continued-turn']:
-        projector.observe_runtime_event(request.execution_id, 'provider_input_bound', {**details, 'turn_id':turn})
+    for _ in range(2):
+        projector.observe_runtime_event(request.execution_id, 'provider_input_bound', {**details, 'turn_id':'first-turn'})
+    with pytest.raises(ValueError, match='different Provider turn'):
+        projector.observe_runtime_event(request.execution_id, 'provider_input_bound', {**details, 'turn_id':'continued-turn'})
     projector.complete(execution_id=request.execution_id, backend_session_id='same-session',
-                       backend_route_id='selected', turn_id='continued-turn', response='done')
+                       backend_route_id='selected', turn_id='first-turn')
     projector.discard(request.execution_id)
     fact, = links(store, request.execution_id)
     assert fact['native_session_id'] == 'same-session'
     assert fact['native_turn_id'] == 'first-turn'
-    assert fact['native_turn_ids'] == ['first-turn', 'continued-turn']
+    assert fact.get('native_turn_ids', ['first-turn']) == ['first-turn']
     values = dict(execution_id=request.execution_id, provider='codex', account_id='subscription',
                   backend_route_id='selected', native_session_id='same-session', native_turn_id='continued-turn')
     store.record_subscription_native_link(**values)
@@ -176,10 +178,9 @@ def test_first_provider_mismatch_does_not_change_execution_provider(monkeypatch)
     assert row['provider'] == request.provider
 
 
-def test_continuation_acceptance_retries_a_failed_write_during_cleanup(monkeypatch):
+def test_turn_acceptance_retries_a_failed_write_during_cleanup(monkeypatch):
     store, projector, request, calls = setup(monkeypatch, mode='persistent')
     details = {'backend_session_id':'same-session', 'backend_route_id':'selected'}
-    projector.observe_runtime_event(request.execution_id, 'provider_input_bound', {**details, 'turn_id':'first-turn'})
     original = store.record_subscription_native_link
     def fail(**kwargs):
         raise RuntimeError('temporary write failure')
@@ -189,7 +190,7 @@ def test_continuation_acceptance_retries_a_failed_write_during_cleanup(monkeypat
     monkeypatch.setattr(store, 'record_subscription_native_link', original)
     projector.discard(request.execution_id)
     fact, = links(store, request.execution_id)
-    assert fact['native_turn_ids'] == ['first-turn', 'continued-turn']
+    assert fact['native_turn_id'] == 'continued-turn'
 
 
 def test_cancel_cleanup_retries_failed_native_write_with_observed_route(monkeypatch):

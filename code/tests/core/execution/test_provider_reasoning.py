@@ -16,7 +16,7 @@ from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.providers.reasoning import provider_reasoning
 from management_portal.execution.backend_contracts import BackendContext
 from management_portal.execution.providers.codex.backend import CodexBackend
-from tests.support.agent_data_projection_test_support import _invocation, _runtime_session, _turn_request
+from tests.support.agent_data_projection_test_support import _invocation, _runtime_session, _turn_request, capture_reply
 
 
 def _event(item: dict, turn_id: str = "turn-one") -> dict:
@@ -167,8 +167,8 @@ def test_reasoning_replay_fork_and_final_answer_are_independent_contracts(tmp_pa
         assert len(thoughts) == 3
         assert {segment['segment_type'] for segment in thoughts} == {'model'}
         assert store.read_chat_messages(request.agent_id) == []
-        assert projector._active[request.execution_id].final_segment_id == ''
-        final_id = projector.complete(execution_id=request.execution_id, backend_session_id='session-one', backend_route_id='zero', turn_id='turn-one', response='final answer')
+        final_id = capture_reply(projector, request, "reply-item", 'final answer')
+        assert projector.complete(execution_id=request.execution_id, backend_session_id='session-one', backend_route_id='zero', turn_id='turn-one') == ""
         assert store.segment(final_id)['content'] == 'final answer'
         before_ids = store.sequence_segment_ids(store.trace_sequence_id(request.agent_id))
         store.fork_agent(source_agent_id=request.agent_id, target_agent_id='resident_reasoning_child', actor_ref='sample_admin', segment_ids=store.sequence_segment_ids(store.trace_sequence_id(request.agent_id))[:3])
@@ -183,15 +183,15 @@ def test_reasoning_replay_fork_and_final_answer_are_independent_contracts(tmp_pa
     with subtests.test(contract='test_reasoning_identity_includes_turn_and_rejects_conflicting_replay'), isolated_portal_case() as case_path:
         tmp_path = case_path
         store = AgentDataStore()
-        request = _turn_request('resident_reasoning_turns')
         projector = AgentDataProjector(store)
-        projector.begin(request, _runtime_session(request, 'session-one'))
 
         def observe(event):
             projector.observe(provider='codex', backend_route_id='zero', backend_session_id='session-one', execution_id=request.execution_id, event=event)
         for turn in ('turn-one', 'turn-two'):
+            request = _turn_request('resident_reasoning_turns')
+            projector.begin(request, _runtime_session(request, 'session-one'))
             observe(_event({'id': 'reused-id', 'type': 'reasoning', 'content': ['text']}, turn))
-        assert len(store.sequence_segment_ids(store.trace_sequence_id(request.agent_id))) == 3
+        assert len(store.sequence_segment_ids(store.trace_sequence_id(request.agent_id))) == 4
         with pytest.raises(ValueError, match='immutable content'):
             observe(_event({'id': 'reused-id', 'type': 'reasoning', 'content': ['changed']}, 'turn-two'))
     with subtests.test(contract='test_aborted_stream_does_not_become_completed_reasoning'), isolated_portal_case() as case_path:

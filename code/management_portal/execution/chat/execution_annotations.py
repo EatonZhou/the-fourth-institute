@@ -8,16 +8,45 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.location_records import located_record
+from management_common.clock import utc_now_iso_millis
+from management_common.portal.database import portal_database
 
+from ..agent_data.operations import put_operation
 from ..usage.normalization import merge_normalized_usage, normalize_token_usage
 
 
 LOGGER = logging.getLogger(__name__)
+
+
+def record_completion_details(execution_id: str, *, provider_response: Mapping | None,
+                              input_variant: Mapping | None, requested_model: str = "") -> None:
+    """Save the completion receipt independently of any one trace occurrence."""
+    details = {}
+    if provider_response:
+        details["provider_response"] = dict(provider_response)
+    if input_variant is not None:
+        details["input_variant"] = dict(input_variant)
+    if requested_model:
+        details["requested_model"] = requested_model
+    if not details:
+        return
+
+    def write(connection):
+        execution = connection.execute(
+            "SELECT agent_id FROM executions WHERE execution_id=%s FOR UPDATE", (execution_id,),
+        ).fetchone()
+        if execution is None:
+            raise KeyError(execution_id)
+        put_operation(connection, operation_id="execution_completion:" + execution_id,
+                      kind="execution_completion", agent_id=execution["agent_id"],
+                      created_at=utc_now_iso_millis(), data=details)
+
+    portal_database(schema="agent").write(write)
 
 
 def annotate_messages(connection: Any, messages: Sequence[dict[str, Any]]) -> None:
@@ -55,10 +84,13 @@ def annotate_messages(connection: Any, messages: Sequence[dict[str, Any]]) -> No
 
 def _annotate_executions(connection: Any, by_execution: dict[str, list[dict[str, Any]]]) -> None:
     endings = connection.execute(
-        "SELECT e.execution_id,e.usage_json,e.final_message_id AS message_id,e.provider,s.backend_route_id "
+        "SELECT e.execution_id,e.usage_json,e.final_message_id AS message_id,e.provider,s.backend_route_id, "
+        "details.data_json AS completion_details "
         "FROM executions e LEFT JOIN provider_sessions s USING(provider_session_ref) "
-        f"WHERE e.execution_id=ANY(%s) AND e.status IN {TERMINAL_STATUS_SQL}",
-        (list(by_execution),),
+        "LEFT JOIN agent_operations details ON details.operation_id='execution_completion:' || e.execution_id "
+        "AND details.agent_id=e.agent_id AND details.kind='execution_completion' "
+        f"WHERE e.execution_id=ANY(%s) AND e.final_message_id=ANY(%s) AND e.status IN {TERMINAL_STATUS_SQL}",
+        (list(by_execution), [message["message_id"] for group in by_execution.values() for message in group]),
     ).fetchall()
     for ending in endings:
         related = [message for message in by_execution[str(ending["execution_id"])]
@@ -67,11 +99,14 @@ def _annotate_executions(connection: Any, by_execution: dict[str, list[dict[str,
             continue
         try:
             raw_usage = located_record(ending["usage_json"])
+            details = located_record(ending["completion_details"] or {})
             source = {
                 "execution_id": str(ending["execution_id"]), "provider": str(ending["provider"]),
                 "account_id": str(ending["backend_route_id"] or ""),
                 **({"model": raw_usage["model"], "model_evidence": "provider_reported"} if raw_usage.get("model") else {}),
             }
+            if not source.get("model") and details.get("requested_model"):
+                source.update(model=details["requested_model"], model_evidence="execution_request")
             usage = {
                 **normalize_token_usage(raw_usage.get("accounted") or raw_usage),
                 **{key: raw_usage[key] for key in ("api_id", "model")
@@ -89,11 +124,13 @@ def _annotate_executions(connection: Any, by_execution: dict[str, list[dict[str,
                 LOGGER.exception("Chat generation source invalid for %s", message["message_id"])
                 message["execution_annotations_status"] = "unavailable"
                 continue
-            # Scheduler usage owns token accounting; the canonical message owns
-            # the immutable input-selection receipt. A read projection must not
-            # discard that receipt while refreshing token counters.
             projected_usage = dict(usage)
             variant = (message.get("usage") or {}).get("input_variant")
+            if message.get("role") == "agent":
+                # Historical replies carry these fields on the displayed message.
+                variant = details.get("input_variant", variant)
+                if "provider_response" in details:
+                    message["provider_response"] = copy.deepcopy(details["provider_response"])
             if isinstance(variant, dict):
                 projected_usage["input_variant"] = copy.deepcopy(variant)
             message.update(usage=projected_usage, generation_source=combined_source)

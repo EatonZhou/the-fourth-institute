@@ -531,8 +531,21 @@ class KimiCodeClient:
         self, *, session_id: str, prompt: str, tools=None, native_tools=None,
         continue_prompt: str = "", turn_id: str = "", detach_requested=None,
         cancelled=None, event_callback=None, system_prompt_append="", prepend_system_prompt=False,
-        permission_mode="yolo", model="", disabled_tools=None, deny_all_tools=False, **options,
+        permission_mode="yolo", model="", disabled_tools=None, deny_all_tools=False,
+        checkpoint_final=None, observed_final=None, **options,
     ) -> KimiCodeTurnResult:
+        # The durable message list and live block stream name items differently.
+        # Save the terminal observation before delivery so a replacement Worker
+        # can retry the very same event, even after the stream has closed.
+        def observe(event):
+            params = event.get("params") or {}
+            item = params.get("item") or {}
+            if (checkpoint_final and event.get("method") == "item/completed"
+                    and item.get("type") == "agentMessage" and item.get("phase") == "final_answer"):
+                checkpoint_final({"kimi_final": event})
+            if event_callback:
+                event_callback(event)
+
         allowed = list(native_tools if native_tools is not None else tools or [])
         if deny_all_tools:
             if allowed or permission_mode != "manual":
@@ -545,7 +558,7 @@ class KimiCodeClient:
                 raise InterruptedError("Kimi turn cancelled before resume")
             try:
                 return self.resume_turn(session_id=session_id, prompt_id=turn_id, tools=allowed,
-                                        event_callback=event_callback, detach_requested=detach_requested)
+                                        event_callback=observe, detach_requested=detach_requested, observed_final=observed_final)
             except KimiCodeTurnFailed as exc:
                 if "without a final response" not in str(exc) or (cancelled is not None and cancelled()):
                     raise
@@ -557,7 +570,7 @@ class KimiCodeClient:
         try:
             return self._run_turn(session_id=session_id, live_stream=with_stream, prompt=prompt,
                                   tools=allowed, permission_mode=permission_mode or "yolo", model=model or DEFAULT_MODEL,
-                                  event_callback=event_callback, disabled_tools=disabled_tools,
+                                  event_callback=observe, disabled_tools=disabled_tools,
                                   deny_all_tools=deny_all_tools,
                                   detach_requested=detach_requested)
         finally:
@@ -647,6 +660,7 @@ class KimiCodeClient:
         emit: Callable[[dict[str, Any]], None],
         detach_requested: Callable[[], bool] | None = None,
         resumed: bool = False,
+        observed_final: dict | None = None,
         live_stream: KimiLiveStream,
         model: str = "",
     ) -> KimiCodeTurnResult:
@@ -750,7 +764,12 @@ class KimiCodeClient:
             time.sleep(self.poll_seconds)
         live.finish()
         response = live.response
-        if resumed:
+        prior = (observed_final or {}).get("params") or {}
+        if resumed and prior.get("threadId") == session_id and prior.get("turnId") == prompt_id:
+            if not response:
+                emit(observed_final)
+                response = str(prior["item"]["text"])
+        elif resumed:
             # A WebSocket subscription starts at attachment time. Recover the
             # accepted prompt's durable answer after it ends, as a new immutable
             # item; never replace blocks an earlier Worker already displayed.
@@ -764,10 +783,10 @@ class KimiCodeClient:
                 if not text:
                     continue
                 if text != response:
-                    identity = str(message.get("id") or hashlib.sha256(text.encode()).hexdigest())
+                    identity = str(message.get("id") or "")
                     emit({"timestamp": _now_iso(), "method": "item/completed", "params": {
                         "threadId": session_id, "turnId": prompt_id,
-                        "item": {"id": f"kimi-recovered:{session_id}:{prompt_id}:{identity}",
+                        "item": {**({"id": f"kimi-recovered:{session_id}:{prompt_id}:{identity}"} if identity else {}),
                                  "type": "agentMessage", "phase": "final_answer", "text": text},
                     }})
                 response = text
@@ -811,6 +830,7 @@ class KimiCodeClient:
         event_callback: Callable[[dict[str, Any]], None] | None = None,
         tools: list[str] | None = None,
         detach_requested: Callable[[], bool] | None = None,
+        observed_final: dict | None = None,
     ) -> KimiCodeTurnResult:
         """Follow a prompt an earlier attempt submitted, like ``run_turn`` does.
 
@@ -846,7 +866,7 @@ class KimiCodeClient:
                 session_id=safe_session_id, prompt_id=safe_prompt_id, user_message_id=user_message_id,
                 tools=list(tools or []), before_usage={},
                 before_seq=0, started_at=time.monotonic(), emit=emit, detach_requested=detach_requested,
-                resumed=True, live_stream=live_stream,
+                resumed=True, live_stream=live_stream, observed_final=observed_final,
             )
         finally:
             live_stream.close()

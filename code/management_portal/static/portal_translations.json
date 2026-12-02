@@ -1,4 +1,12 @@
 {
+  "Completed Execution has no model reply in the Resident trace": {
+    "en": "Completed Execution has no model reply in the Resident trace",
+    "zh-CN": "执行已结束，但 Resident 对话轨迹中没有本次执行的模型回复"
+  },
+  "Resident job changed before completion": {
+    "en": "Resident job changed before completion",
+    "zh-CN": "执行结束时，Resident 正在处理的任务已变更"
+  },
   "规则与实例": {
     "en": "Rules and instances",
     "zh-CN": "规则与实例"

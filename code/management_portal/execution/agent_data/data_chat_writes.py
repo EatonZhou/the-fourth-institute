@@ -5,11 +5,12 @@ import hashlib
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from management_common.async_questions import decode_question_content
 from management_common.location_records import located_record
 
 from .data_chat import chat_payload, current_member, group_source_members, message_contents
 from .data_executions import refresh_final_reply
-from .data_messages import answer_text, canonical_chat_message, chat_message_text, message_segment_type
+from .data_messages import canonical_chat_message, chat_message_text, message_segment_type
 from .data_segments import insert_segment, read_segment
 from .record_values import canonical_json, chat_segment_id, new_identifier, stable_segment_id, utc_now
 from .data_traces import append_sequence_ids, ensure_agent_trace, locked_trace, place_operation, touch_sequence, trace_id
@@ -86,31 +87,12 @@ def _append_chat_message(
     existing = current_member(connection, sequence_id, message_id)
     captured = None
     if existing is None and agent_id.startswith("resident_") and role == "agent" and canonical.get("execution_id"):
-        candidates = connection.execute(
+        captured = connection.execute(
             "SELECT segment_id,metadata_json FROM segments WHERE execution_id=%s "
             "AND segment_type='model' AND metadata_json #>> '{message,message_id}'=%s "
-            "AND NOT (metadata_json ? 'subagent') ORDER BY finished_at,segment_id",
-            (canonical["execution_id"], message_id),
-        ).fetchall()
-        if candidates:
-            contents = message_contents(connection, [row["segment_id"] for row in candidates])
-            # Several captured Provider finals can share the canonical final
-            # message ID. Deliver the selected content, never an arbitrary row.
-            selected = answer_text(agent_id, canonical)
-            trimmed_selected = selected.strip()
-            for row in candidates:
-                candidate = answer_text(agent_id, chat_payload(
-                    row["segment_id"], row["metadata_json"], contents[row["segment_id"]],
-                ))
-                if candidate == selected:
-                    captured = row
-                    break
-                # Capture trims surrounding whitespace, while the provider
-                # result used for delivery can still include it.
-                if captured is None and candidate.strip() == trimmed_selected:
-                    captured = row
-            if captured is None:
-                raise ValueError("Captured message does not match the selected content")
+            "AND created_by_agent_id=%s AND NOT (metadata_json ? 'subagent')",
+            (canonical["execution_id"], message_id, agent_id),
+        ).fetchone()
     extras_id = str(existing["segment_id"]) if existing else (
         str(captured["segment_id"]) if captured else chat_segment_id(agent_id, message_id)
     )
@@ -141,10 +123,16 @@ def _append_chat_message(
         # deliver it to this Resident's Chat. This consumer now places the
         # captured Segment in the trace, then its caller publishes it.
         segment_id = str(captured["segment_id"])
+        stored = chat_payload(
+            segment_id, captured["metadata_json"],
+            message_contents(connection, [segment_id])[segment_id],
+        )
+        # Activity text can be shortened or redacted. The captured item owns
+        # the complete message, including the question cards encoded in it.
         display = {
-            key: canonical[key]
-            for key in ("content_parts", "origin", "usage", "activated_at", "provider_response")
-            if key in canonical
+            "content_parts": decode_question_content(stored["content_parts"], agent_id, message_id),
+            "activated_at": canonical["activated_at"],
+            **({"origin": canonical["origin"]} if "origin" in canonical else {}),
         }
         put_operation(
             connection, operation_id="message_artifact:" + segment_id,
@@ -153,10 +141,6 @@ def _append_chat_message(
         )
         append_sequence_ids(
             connection, sequence=sequence, segment_ids=[segment_id], actor_ref=actor_ref,
-        )
-        stored = chat_payload(
-            segment_id, captured["metadata_json"],
-            message_contents(connection, [segment_id])[segment_id],
         )
         return {**stored, **display}, True
     segment_type = message_segment_type(role)

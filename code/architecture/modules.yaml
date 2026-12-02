@@ -7454,6 +7454,7 @@ modules:
   - management_portal/execution/providers/codex/rollout_event_projection.py
   - management_portal/execution/providers/event_projection.py
   - management_portal/execution/providers/item_projection.py
+  - management_portal/execution/providers/model_items.py
   - management_portal/execution/recovery_messages.py
   - management_portal/execution/runtime_details.py
   responsibility: 保存内容轨迹、不可变修订和运行记录，生成聊天及上下文读取投影。

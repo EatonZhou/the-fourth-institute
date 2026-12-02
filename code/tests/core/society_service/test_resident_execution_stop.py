@@ -228,10 +228,10 @@ def test_stop_after_request_construction_prevents_execution_submission(
     service.wait.assert_not_called()
 
 
-def test_stopped_job_cannot_authorize_final_projection(
+def test_stop_request_preserves_arriving_final_projection(
     resident_record: dict[str, object],
 ) -> None:
-    """已请求停止的任务不能提交最终回答投影"""
+    """停止后到达的已完成模型消息仍进入轨迹"""
     resident_id = str(resident_record["resident_id"])
     job_id = "job_stopped_final_projection"
     execution_id = "execution-" + "7" * 24
@@ -244,21 +244,10 @@ def test_stopped_job_cannot_authorize_final_projection(
         "stop_requested_at": "2026-08-28T00:00:01Z",
         "queue": [],
      "submitted_at": "2026-10-14T00:00:00Z"})
-    final = resident_input_queue_domain.build_message(
-        "agent",
-        "must not be visible",
-        message_id="msg_59595959595959595959595959595959",
-    )
-
-    assert resident_execution_domain._persist_execution_final_message(
-        resident_id,
-
-        execution_id,
-        final,
-    ) is None
-    assert resident_conversation_stream.get_repository().read_messages(
-        resident_id
-    ) == []
+    final = {"output_id": "msg_59595959595959595959595959595959", "phase": "final_answer", "text": "arrived after Stop"}
+    delivered = resident_execution_engine_domain.persist_execution_display_messages(resident_id, execution_id, [final])
+    assert [item["message_id"] for item in delivered] == [final["output_id"]]
+    assert resident_conversation_stream.get_repository().read_messages(resident_id)[-1]["message_id"] == final["output_id"]
 
 
 def test_stopped_bound_execution_waits_for_scheduler_terminal_state(

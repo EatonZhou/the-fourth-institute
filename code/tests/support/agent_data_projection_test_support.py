@@ -59,3 +59,13 @@ def _deliver_captured_message(store: AgentDataStore, agent_id: str, segment_id: 
     segment = store.segment(segment_id)
     message = project_message(segment_id, segment["metadata"]["message"], segment["content"])
     store.project_chat_message(agent_id, message)
+
+
+def capture_reply(projector, request, item_id, text):
+    """Capture a completed output before the conversation consumes its segment."""
+    from management_portal.execution.agent_data.data_store import stable_segment_id
+
+    projector.observe_runtime_event(request.execution_id, "provider_output", {
+        "id": item_id, "text": text, "final": True,
+    })
+    return stable_segment_id("provider-model", request.execution_id, item_id)

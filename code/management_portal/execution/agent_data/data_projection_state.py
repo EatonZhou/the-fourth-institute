@@ -36,7 +36,6 @@ class ExecutionProjection:
     native_route_id: str = ""
     native_link_signature: tuple[str, str, str] | None = None
     native_accepted_turn_id: str = ""
-    final_segment_id: str = ""
     compaction_segment_id: str = ""
     persisted_segments: set[str] = field(default_factory=set)
     pending_compactions: list[tuple[dict[str, Any], str, dict[str, str]]] = field(

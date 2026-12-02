@@ -1,6 +1,8 @@
 """Resident domain responsibilities: execution."""
 from __future__ import annotations
 
+from management_portal.execution.chat.execution_annotations import record_completion_details
+
 from .input_constraints import fresh_text_constraints
 from management_common.terminal_status import canonical_status_spelling
 from management_portal.execution.accounts.selection_contract import QUOTA_SETTINGS
@@ -15,7 +17,7 @@ from . import restart_handoff as resident_restart_handoff
 
 from ..errors import LineageConflictError
 
-from . import backend as resident_backend, catalog as resident_catalog, conversation_stream as resident_conversation_stream, execution_provider as resident_execution_provider, held_infos as resident_held_infos, input_scope as resident_input_scope, execution_work as resident_execution_work, lineage as resident_lineage, message_contract as resident_message_contract, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain, execution_engine_domain as resident_execution_engine_domain, lifecycle_domain as resident_lifecycle_domain, prompt_domain as resident_prompt_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain
+from . import backend as resident_backend, catalog as resident_catalog, conversation_stream as resident_conversation_stream, execution_provider as resident_execution_provider, held_infos as resident_held_infos, input_scope as resident_input_scope, execution_work as resident_execution_work, lineage as resident_lineage, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain, execution_engine_domain as resident_execution_engine_domain, lifecycle_domain as resident_lifecycle_domain, prompt_domain as resident_prompt_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain
 from ..domain_ports import execution_port, resident_domain_port, resident_terminal_port
 from .access import manage_refusal
 from .default_backend import configuration
@@ -1361,40 +1363,6 @@ def resume_pending_resident_executions() -> dict[str, int]:
     return started
 
 
-def _persist_execution_final_message(
-    resident_id: str,
-
-    execution_id: str,
-    message: dict[str, Any],
-) -> dict[str, Any] | None:
-    """Append a canonical final Message while its Execution still owns the job."""
-    from management_common.principal.principal_core import message_origin
-
-    # Display persistence re-checks this owner and actor under the Job lock.
-    job = resident_execution_engine_domain.read_resident_execution_control(resident_id)
-    if (
-        str(job.get("execution_id") or "") != str(execution_id or "")
-    ):
-        return None
-    exact_resident_id = str(job["resident_id"])
-    actor = str(job.get("actor") or "")
-
-    projected_message = copy.deepcopy(message)
-    projected_message["execution_id"] = execution_id
-    projected_message["author_id"] = exact_resident_id
-    projected_message["origin"] = message_origin(
-        exact_resident_id,
-        initiated_by=actor,
-    )
-    message_id = str(projected_message.get("message_id") or "").strip()
-    delivered = resident_execution_engine_domain.persist_execution_display_messages(
-        resident_id,  execution_id,
-        [{"output_id": message_id, "phase": "final_answer", "canonical_final": True,
-          "message": projected_message, "actor": actor}],
-    )
-    return delivered[0] if delivered else None
-
-
 def _lineage_delivery_profile(job: Mapping[str, Any]) -> dict[str, Any]:
     """How a Lineage asked this input to run (see lineage_program_resident_inputs)."""
 
@@ -1612,9 +1580,6 @@ def _send_resident_execution(
         if isinstance(result.get("output"), dict)
         else {}
     )
-    assistant_text = str(output.get("message") or "")
-    if not assistant_text:
-        raise RuntimeError("ExecutionResult did not contain Backend output")
     backend_route_id = default_execution_accounts().canonical_route(
         backend, result.get("backend_route_id")
     )
@@ -1659,52 +1624,30 @@ def _send_resident_execution(
     if backend_route_id and own_session:
         updated["backend_route_id"] = backend_route_id
     exact_resident_id = resident_domain_common.record_resident_id(record)
-    assistant_message_id = resident_message_contract.derived_message_identity(
-        "resident-execution-message",
-        execution_id,
-        "final",
-    )
-    user_message_id = str(job.get("user_message_id") or "").strip()
-    scheduler = (
-        snapshot.get("scheduler")
-        if isinstance(snapshot.get("scheduler"), dict)
-        else {}
-    )
-    completed_at = str(scheduler.get("updated_at") or "").strip()
-    if not completed_at:
-        raise RuntimeError("Completed Execution did not contain its terminal timestamp")
-    assistant_item = resident_input_queue_domain.build_message(
-        "agent",
-        assistant_text,
-        message_id=assistant_message_id,
-        reply_to_message_id=user_message_id,
-        created_at=completed_at,
-        usage=usage,
-        provider_response=(
-            output.get("response")
-            if isinstance(output.get("response"), dict)
-            else None
-        ),
-        execution_id=execution_id,
-    )
-    assistant_item["generation_source"] = {
-        "execution_id": execution_id, "provider": backend, "account_id": backend_route_id,
-        "model": str(raw_usage.get("model") or request.runtime_options.get("model") or ""),
-        "model_evidence": "provider_reported" if raw_usage.get("model") else "execution_request",
-    }
-    if isinstance(output.get('input_variant'), dict):
-        assistant_item.setdefault('usage', {})['input_variant'] = copy.deepcopy(output['input_variant'])
     conversation_repository = resident_conversation_stream.get_repository()
+    # The Agent Data terminal fact follows the last eligible occurrence in this execution's trace.
+    execution = conversation_repository.agent_data.execution(execution_id) or {}
+    final_id = execution.get("final_message_id")
+    if not final_id:
+        raise RuntimeError("Completed Execution has no model reply in the Resident trace")
+    record_completion_details(
+        execution_id,
+        requested_model=str(request.runtime_options.get("model") or "") if not raw_usage.get("model") else "",
+        provider_response=output.get("response") if isinstance(output.get("response"), dict) else None,
+        input_variant=output.get("input_variant") if isinstance(output.get("input_variant"), dict) else None,
+    )
+    assistant_item = conversation_repository.public_message(exact_resident_id, final_id)
+    if assistant_item["role"] != "agent" and not (backend == "antigravity" and assistant_item["role"] == "system"):
+        raise RuntimeError("Completed Execution has no model reply in the Resident trace")
     if persist_messages:
-        persisted = _persist_execution_final_message(
-            resident_domain_common.record_resident_id(record),
-
-            execution_id,
-            assistant_item,
-        )
-        if not persisted:
-            raise RuntimeError("Resident job ended before its final message was persisted")
-        assistant_item = persisted
+        current = resident_execution_engine_domain.read_resident_execution_control(exact_resident_id)
+        if (current.get("execution_id"), current.get("user_message_id"), current.get("actor")) != (
+            execution_id, job.get("user_message_id"), job.get("actor")
+        ):
+            raise RuntimeError("Resident job changed before completion")
+        if current.get("stop_requested_at"):
+            raise resident_domain_common.ResidentTurnCancelled("execution was cancelled", usage=usage)
+    user_message_id = str(job.get("user_message_id") or "").strip()
     if user_message_id:
         conversation_repository.set_input_state(
             exact_resident_id,

@@ -105,6 +105,7 @@ def insert_segment(
     metadata: Mapping[str, Any],
     created_by_agent_id: str,
     execution_id: str,
+    replay_model_item: bool = False,
 ) -> str:
     if segment_type not in SEGMENT_TYPES:
         raise ValueError(f"invalid Segment type: {segment_type}")
@@ -119,10 +120,18 @@ def insert_segment(
     if forbidden.intersection(metadata):
         raise ValueError("Segment metadata cannot store consumer eligibility or transport aliases")
     metadata_json = json_document(dict(metadata))
+    if replay_model_item:
+        # A second observer may see the same item while the first is committing.
+        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (clean_id,))
     existing = connection.execute(
         'SELECT * FROM segments WHERE segment_id = %s', (clean_id,)
     ).fetchone()
     if existing is not None:
+        if replay_model_item:
+            if (existing["segment_type"] != segment_type or existing["content_ref"] != payload_ref
+                    or existing["created_by_agent_id"] != created_by_agent_id or existing["execution_id"] != execution_id):
+                raise SegmentIdentityConflict(clean_id)
+            return clean_id
         content_identity = (
             str(existing["segment_type"]),
             str(existing["content_ref"]),
@@ -271,6 +280,7 @@ class SegmentRecords:
         metadata: Mapping[str, Any] | None = None,
         created_by_agent_id: str = "",
         execution_id: str = "",
+        replay_model_item: bool = False,
     ) -> str:
         resolved_id = str(segment_id or new_identifier("segment"))
         return self.database.write(
@@ -288,6 +298,7 @@ class SegmentRecords:
                 metadata=metadata or {},
                 created_by_agent_id=created_by_agent_id,
                 execution_id=execution_id,
+                replay_model_item=replay_model_item,
             )
         )
 

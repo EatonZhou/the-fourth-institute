@@ -662,7 +662,7 @@ class ExecutionRecords:
                 ("execution_submission:" + str(execution_id), row["agent_id"]),
             ).fetchone()
             facts = located_record(submission["data_json"]) if submission is not None else {}
-            return {**_execution_record(row),
+            return {**_execution_record(row), "final_message_id": str(row["final_message_id"] or ""),
                     "service_type": facts.get("service_type"), "operation": facts.get("operation"),
                     "submitted_at": iso_time(submission["created_at"]) if submission is not None else None,
                     "inputs": execution_inputs.read_in(connection, str(execution_id))}

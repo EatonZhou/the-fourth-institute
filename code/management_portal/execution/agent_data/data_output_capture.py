@@ -12,7 +12,8 @@ from management_common.text_values import stripped_text
 from management_common.terminal_status import TERMINAL_STATUSES, canonical_status_spelling
 from .data_projection_state import ExecutionProjection, input_message_id
 from .data_store import AgentDataStore, stable_segment_id, utc_now
-from ..message_projection import provider_agent_message_phase
+from ..providers.model_items import model_item_text
+from ..message_projection import model_message_id, provider_agent_message_phase
 from ..providers.catalog import AGENT_PROVIDERS
 from ..providers.reasoning import ProviderReasoning, provider_reasoning
 
@@ -91,23 +92,6 @@ def json_safe(value: object) -> Any:
     return str(value)
 
 
-def _text(value: object) -> str:
-    if isinstance(value, str):
-        return value.strip()
-    if not isinstance(value, list):
-        return ""
-    return "\n\n".join(
-        str(
-            part.get("text")
-            or part.get("input_text")
-            or part.get("output_text")
-            or ""
-        )
-        for part in value
-        if isinstance(part, Mapping)
-    ).strip()
-
-
 def _timestamp(value: object) -> str:
     try:
         if value in (None, "") or isinstance(value, bool):
@@ -149,21 +133,6 @@ def model_timing(value: object, completed_at: str) -> dict[str, str]:
         start = None
     return {"started_at": start.isoformat() if start else "",
             "finished_at": finish.isoformat() if finish else ""}
-
-
-def event_turn_id(event: Mapping[str, Any]) -> str:
-    params = event.get("params") if isinstance(event.get("params"), Mapping) else {}
-    turn = params.get("turn") if isinstance(params.get("turn"), Mapping) else {}
-    payload = event.get("payload") if isinstance(event.get("payload"), Mapping) else {}
-    return str(
-        turn.get("id")
-        or params.get("turnId")
-        or event.get("turn_id")
-        or event.get("turnId")
-        or payload.get("turn_id")
-        or payload.get("turnId")
-        or ""
-    ).strip()
 
 
 def _provider_observation_metadata(recorded, observed):
@@ -334,7 +303,7 @@ class OutputCapture:
         phase = ""
         item_id = ""
         if method == "item/completed" and str(item.get("type") or "") == "agentMessage":
-            text = str(item.get("text") or item.get("message") or "").strip()
+            text = model_item_text(item)
             from management_common.async_questions import normalize_async_questions
             questions = normalize_async_questions(item.get("questions"))
             if questions:
@@ -352,7 +321,7 @@ class OutputCapture:
             and str(payload.get("type") or "") == "message"
             and str(payload.get("role") or "") == "assistant"
         ):
-            text = _text(payload.get("content"))
+            text = model_item_text(payload)
             phase = str(payload.get("phase") or "message").strip()
             item_id = str(payload.get("id") or "").strip()
         if text:
@@ -361,7 +330,7 @@ class OutputCapture:
                 text=text,
                 phase=phase,
                 item_id=item_id,
-                native_item_id=item_id,
+                native_item_id="" if item.get("portal_assigned_id") else item_id,
                 created_at=created_at,
                 turn_id=turn_id,
                 request_timing=request_timing,
@@ -457,27 +426,14 @@ class OutputCapture:
         native_item_id: str = "",
     ) -> str:
         normalized_phase = str(phase or "message").strip().casefold()
-        segment_id = stable_segment_id(
-            "provider-model",
-            self._output_scope(projection),
-            item_id or uuid.uuid4().hex,
-            normalized_phase,
-        )
-        from ..message_projection import model_message_id
+        scope = self._output_scope(projection)
+        segment_id = stable_segment_id("provider-model", scope, item_id)
         is_final = normalized_phase in {"final", "final_answer"}
-        try:
-            recorded = self.store.segment(segment_id)
-        except KeyError:
-            recorded = None
-        if recorded is not None:
-            # Preserve the original immutable message's timestamp spelling.
-            # SQL TIMESTAMPTZ normalizes offsets/precision when read; using
-            # that projection here would change otherwise identical metadata.
-            created_at = recorded["metadata"]["message"]["created_at"]
         self._put_output_segment(
             projection,
             segment_id=segment_id,
             segment_type="model",
+            replay_model_item=True,
             content=text,
             **model_timing(request_timing, created_at),
             status="completed",
@@ -485,9 +441,9 @@ class OutputCapture:
             performed_by_actor_ref=projection.request.identity.principal.id,
             metadata={
                 "role": "assistant",
-                **_provider_observation_metadata(recorded, {"item_id": native_item_id} if native_item_id else {}),
+                **({"provider_observation": {"item_id": native_item_id}} if native_item_id else {}),
                 "message": {
-                    "message_id": model_message_id(projection.request.execution_id, item_id, normalized_phase),
+                    "message_id": model_message_id(scope, item_id),
                     "role": "agent", "author_id": projection.request.identity.principal.id,
                     "created_at": created_at, "activated_at": created_at,
                     "execution_id": projection.request.execution_id,
@@ -512,12 +468,6 @@ class OutputCapture:
         if not projection.agent_id.startswith("resident_") or projection.trace_key:
             self._append_output(projection, segment_id, projection.request.provider)
         projection.persisted_segments.add(segment_id)
-        # A provider turn must have one canonical answer.  Runtime steering or
-        # transport replay can still surface a second final_answer item before
-        # turn/completed.  Capture every item, but only the selected visible
-        # answer enters the Resident trace through the Conversation consumer.
-        if is_final and not projection.final_segment_id:
-            projection.final_segment_id = segment_id
         return segment_id
 
     def _observe_tool(

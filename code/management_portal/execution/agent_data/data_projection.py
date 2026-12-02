@@ -9,7 +9,8 @@ from management_common.provider.subagent_runs import PROGRESS_METHOD as SUBAGENT
 
 from .data_executions import execution_turn_id
 from .data_input_capture import InputCapture
-from .data_output_capture import OutputCapture, event_created_at, event_turn_id, json_safe
+from .data_output_capture import OutputCapture, event_created_at, json_safe
+from ..providers.model_items import event_turn_id
 from .data_projection_state import ExecutionProjection
 from .data_session_capture import SessionCapture
 from .data_store import AgentDataStore, get_agent_data_store, stable_segment_id, utc_now
@@ -415,7 +416,7 @@ class AgentDataProjector:
                 projection, trace_key=key,
                 subagent={"parent_tool_use_id": str(params.get("parentToolUseId") or key),
                           "subagent_id": str(params.get("agentId") or "")},
-                children={}, tools={}, persisted_segments=set(), final_segment_id="",
+                children={}, tools={}, persisted_segments=set(),
             )
             projection.children[key] = child
         self.output.observe_output(child, child_event, event_created_at(event), event_turn_id(child_event) or projection.turn_id)
@@ -427,7 +428,6 @@ class AgentDataProjector:
         backend_session_id: str,
         backend_route_id: str,
         turn_id: str,
-        response: str,
         usage: Mapping[str, Any] | None = None,
     ) -> str:
         with self._lock:
@@ -475,29 +475,12 @@ class AgentDataProjector:
             )
         if operation == "compact" and not projection.compaction_segment_id:
             raise RuntimeError("Compact execution produced no canonical Segment")
-        if operation not in {"turn", "generate"}:
-            self.store.record_execution_output(
-                execution_id,
-                usage=usage,
-                provider_turn_id=projection.turn_id,
-            )
-            return projection.compaction_segment_id
-        clean_response = str(response or "").strip()
-        if clean_response and not projection.final_segment_id:
-            projection.final_segment_id = self.output.persist_model_message(
-                projection,
-                text=clean_response,
-                phase="final",
-                item_id="final",
-                created_at=utc_now(),
-                turn_id=projection.turn_id,
-            )
         self.store.record_execution_output(
             execution_id,
             usage=usage,
             provider_turn_id=projection.turn_id,
         )
-        return projection.final_segment_id
+        return projection.compaction_segment_id if operation == "compact" else ""
 
     def discard(self, execution_id: str) -> None:
         with self._lock:
