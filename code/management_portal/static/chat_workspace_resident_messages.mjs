@@ -269,7 +269,7 @@ export default (() => {
           <span>${escapeHtml(failed ? window.PortalI18n.text`发送失败：${delivery.error}`
             : confirming ? window.PortalI18n.t("正在确认发送状态") : window.PortalI18n.t("发送中…"))}</span>
           ${failed ? window.PortalI18n.html`<button type="button" class="portalButton is-compact" data-portal-message-action="submission-retry">${window.PortalI18n.t("重试")}</button><button type="button" class="portalButton is-compact" data-portal-message-action="submission-dismiss">${window.PortalI18n.t("移除")}</button>`
-            : confirming ? window.PortalI18n.html`<button type="button" class="portalButton is-compact" data-portal-message-action="submission-check">${window.PortalI18n.t("检查发送状态")}</button>` : ""}
+            : ""}
         </div>` : "";
       const inputStatus = item.input_delivery
         ? window.PortalI18n.html`<div class="messageDeliveryStatus" data-input-delivery="${escapeHtml(item.input_delivery)}" role="status">${escapeHtml(window.PortalI18n.t(item.input_delivery === "pending" ? "等待接收" : "已接收"))}</div>` : "";

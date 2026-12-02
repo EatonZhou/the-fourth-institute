@@ -51,7 +51,7 @@ function delivery() {
   assert.ok(status('failed').classList.contains('is-failed'));
   assert.deepEqual(actions(status('failed')), ['submission-retry', 'submission-dismiss'], 'a failed send can be retried or removed');
   assert.equal(words(status('confirming').querySelector('span')), '正在确认发送状态');
-  assert.deepEqual(actions(status('confirming')), ['submission-check']);
+  assert.deepEqual(actions(status('confirming')), []);
   assert.equal(status('accepted'), null, 'an accepted message shows no delivery state');
 }
 

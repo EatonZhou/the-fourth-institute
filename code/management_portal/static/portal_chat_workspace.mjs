@@ -1680,8 +1680,6 @@ export default (function () {
           ? window.PortalResidentProtocol.retrySubmission(this.target().resident_id, key).catch(error => this.reportError(error))
           : action === "submission-dismiss"
           ? window.PortalResidentProtocol.dismissSubmission(this.target().resident_id, key)
-          : action === "submission-check"
-          ? window.PortalResidentProtocol.checkSubmissions(this.target().resident_id)
           : action === "family-reassign"
           ? this.reassignFamilyRequest(item, String(button?.dataset.familyMember || ""))
           : action === "family-request-correct"

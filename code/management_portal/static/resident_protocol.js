@@ -1999,7 +1999,6 @@
     sendInput,
     retrySubmission: (residentId, messageId) => residentStore(residentId).retrySubmission(messageId),
     dismissSubmission: (residentId, messageId) => residentStore(residentId).dismissSubmission(messageId),
-    checkSubmissions: residentId => residentStore(residentId).checkSubmissions(),
     respondUserInput: payload => window.PortalResidentService.respondUserInput(payload),
     isTransientSyncError,
     stateView,

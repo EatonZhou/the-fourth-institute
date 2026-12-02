@@ -22,7 +22,9 @@ async function submissionFixture(t) {
   f.w.PortalResidentService.sendInput = payload => {
     const request = deferred(); sends.push({payload, ...request}); return request.promise;
   };
+  const firstCheck = deferred();
   f.w.PortalResidentService.inputState = async (resident_id, message_id) => {
+    firstCheck.resolve();
     reads.push({resident_id, message_id}); throw Object.assign(new Error('not found'), {status: 404});
   };
   const sub = f.track(f.p.acquire(residentId, update => updates.push(update), {load: false}));
@@ -32,7 +34,7 @@ async function submissionFixture(t) {
   const receipt = (message_id = 'msg_canonical') => ({resident_id: residentId, message_id, cursor: 2,
     message: {message_id, role: 'user', content_parts: [{type: 'text', text: 'canonical answer'}]},
     input_state: {resident_id: residentId, message_id, state: 'completed'}});
-  return {...f, residentId, sub, sends, reads, updates, submit, receipt,
+  return {...f, residentId, sub, sends, reads, updates, submit, receipt, firstCheck: firstCheck.promise,
     async refresh(value) { snapshot = value; await sub.load({force: true}); },
     snapshot(value = {}) { return {...snapshot, ...value}; }};
 }
@@ -101,7 +103,8 @@ for (const mismatch of ['recipient', 'nested-recipient', 'identity', 'missing-id
     assert.equal(f.sub.snapshot().local_submissions[0].message_id, 'msg_local');
     assert.equal(f.sub.snapshot().local_submissions[0].local_delivery.state, 'confirming');
     assert.equal(f.sub.snapshot().messages.length, 0);
-    await f.p.checkSubmissions(f.residentId);
+    await f.firstCheck;
+    assert.ok(f.reads.length > 0);
     assert.ok(f.reads.every(read => read.message_id === 'msg_local' && read.resident_id === f.residentId));
     assert.equal(settled, false);
     assert.equal(f.sends.length, 1, 'invalid receipt cannot trigger redelivery');
@@ -113,7 +116,8 @@ test('uncertain network result keeps original identity and blocks the next submi
   let settled = false; first.then(() => { settled = true; });
   await tick();
   f.sends[0].reject(new TypeError('network disconnected')); await tick();
-  await f.p.checkSubmissions(f.residentId);
+  await f.firstCheck;
+  assert.ok(f.reads.length > 0);
   assert.equal(settled, false);
   assert.equal(f.sends.length, 1);
   assert.equal(f.sub.snapshot().local_submissions[0].local_delivery.state, 'confirming');
