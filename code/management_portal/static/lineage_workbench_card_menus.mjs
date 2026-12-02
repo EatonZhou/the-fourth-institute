@@ -9,7 +9,7 @@ export default (() => {
   // Lineage from the workbench.
   const DEPENDENCIES = Object.freeze([
     "$id", "activeChatTargetId", "beginChatWorkspaceNavigation", "clearDeletedLineageLocation",
-    "clearDeletedResidentLocation", "commitChatTarget", "currentAgentChatPanel",
+    "clearDeletedResidentLocation", "closeNavigationFlyout", "commitChatTarget", "currentAgentChatPanel",
     "currentChatTarget", "currentLineageWorkbench", "derivedResidentForSidebar",
     "dismissRecentAgentSession", "esc", "firstAvailableResidentChatTarget",
     "handleResidentCardClick", "handleResidentMemberCardAction", "isFavoriteAgent",
@@ -74,7 +74,7 @@ export default (() => {
     if (missing.length) throw new Error(`PortalLineageWorkbenchCardMenus is missing: ${missing.join(", ")}`);
     const {
       $id, activeChatTargetId, beginChatWorkspaceNavigation, clearDeletedLineageLocation,
-      clearDeletedResidentLocation, commitChatTarget, currentAgentChatPanel, currentChatTarget,
+      clearDeletedResidentLocation, closeNavigationFlyout, commitChatTarget, currentAgentChatPanel, currentChatTarget,
       currentLineageWorkbench, derivedResidentForSidebar, dismissRecentAgentSession, esc,
       firstAvailableResidentChatTarget, handleResidentCardClick, handleResidentMemberCardAction,
       isFavoriteAgent, isLineageLeaderResident, isPersonalAmaResident,
@@ -168,7 +168,9 @@ export default (() => {
     // Opens a Project's or Lineage's Leader conversation with its canvas; a
     // Lineage without a Leader opens only its canvas.
     async function openPrincipal({ residentId = "", lineageId = "" } = {}) {
-      if (!residentId && lineageId) {
+      if (!residentId && !lineageId) return;
+      closeNavigationFlyout();
+      if (!residentId) {
         try {
           if (!currentLineageWorkbench()?.isPanelVisible("hatg")) currentLineageWorkbench()?.showPanel("hatg", { zone: "right" });
           await currentLineageWorkbench().openResource({
@@ -181,7 +183,6 @@ export default (() => {
         }
         return;
       }
-      if (!residentId) return;
       if (!currentLineageWorkbench()?.isPanelVisible("hatg")) currentLineageWorkbench()?.showPanel("hatg", { zone: "right" });
       if (!currentLineageWorkbench()?.isPanelVisible("chat")) currentLineageWorkbench()?.showPanel("chat");
       selectResident(residentId, { lineageId, forceView: true, revealInGraph: true }).catch(error => window.PortalUI.toast(error.message, "error"));
@@ -331,9 +332,10 @@ export default (() => {
       return null;
     }
 
-    function openNavigationEditor(target, mode) {
+    function openNavigationEditor(target, mode, { dismissFlyout = true } = {}) {
       const intent = navigationEditorIntent(target);
       if (!intent || !currentLineageWorkbench()) return Promise.resolve(null);
+      if (dismissFlyout) closeNavigationFlyout();
       return Promise.resolve(currentLineageWorkbench().openResource({
         ...intent,
         mode,

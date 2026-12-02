@@ -211,6 +211,7 @@
   border-radius: 0;
   background: color-mix(in srgb, var(--panel-2) 72%, var(--panel));
   transform: none;
+  clip-path: none;
   opacity: 1;
   box-shadow: none;
 }
@@ -466,10 +467,11 @@
   border-top: 0;
   border-radius: 0 0 9px 9px;
   background: var(--panel);
-  transform: translate(-50%, calc(-100% + 3px));
+  transform: translateX(-50%);
+  clip-path: inset(0 0 calc(100% - 3px) 0);
   opacity: var(--portal-workbench-single-tab-opacity);
   box-shadow: var(--portal-workbench-single-tab-shadow);
-  transition: transform 150ms ease, opacity 120ms ease, box-shadow 150ms ease;
+  transition: opacity 120ms ease, box-shadow 150ms ease;
 }
 
 .portalWorkbenchStack > .portalWorkbenchTabs .portalWorkbenchTabSlot:last-child {
@@ -487,9 +489,10 @@
 .portalWorkbenchStack > .portalWorkbenchTabs .portalWorkbenchTab.is-active { color: var(--accent); }
 .portalWorkbenchStack[data-tab-count="1"] > .portalWorkbenchTabs .portalWorkbenchTab { color: var(--text); }
 
-/* A stack of several Panels shows its position marks instead of the peek. */
+/* Clip the resting handle inside its own stack. Its controls keep the same
+   pointer coordinates when revealed, including directly below site navigation. */
 .portalWorkbenchStack:not([data-tab-count="1"]) > .portalWorkbenchTabs {
-  transform: translate(-50%, -100%);
+  clip-path: inset(0 0 100% 0);
 }
 
 /* The top edge lights up with the handle, marking which stack it moves. */
@@ -515,7 +518,7 @@
 .portalWorkbenchStack.is-tab-strip-revealed > .portalWorkbenchTabs,
 .draggingWorkbenchTab .portalWorkbenchStack > .portalWorkbenchTabs,
 .portalWorkbenchStack[data-portal-workbench-drop-zone="center"] > .portalWorkbenchTabs {
-  transform: translate(-50%, 0);
+  clip-path: none;
   opacity: var(--portal-workbench-single-tab-revealed-opacity);
 }
 
@@ -668,6 +671,7 @@ html[data-portal-viewport="mobile"] .portalWorkbenchTabMarks {
   border-radius: 0;
   background: color-mix(in srgb, var(--panel-2) 72%, var(--panel));
   transform: none !important;
+  clip-path: none;
   opacity: 1 !important;
   box-shadow: none !important;
 }
@@ -1583,6 +1587,7 @@ html[data-portal-viewport="mobile"] .portalWorkbenchStack[data-auto-hide-tabs="t
   border-radius: 0;
   background: color-mix(in srgb, var(--panel-2) 72%, var(--panel));
   transform: none;
+  clip-path: none;
   opacity: 1;
   box-shadow: none;
 }

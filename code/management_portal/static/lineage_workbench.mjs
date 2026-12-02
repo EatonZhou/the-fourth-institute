@@ -472,7 +472,7 @@ export default (async () => {
         currentAgentFloatingMenuOverlay, currentLineageEditorOpenCommands,
       } = PortalLineageWorkbenchCardMenus.createCardMenus({
         $id, activeChatTargetId, beginChatWorkspaceNavigation, clearDeletedLineageLocation,
-        clearDeletedResidentLocation, commitChatTarget, currentAgentChatPanel: () => agentChatPanel,
+        clearDeletedResidentLocation, closeNavigationFlyout, commitChatTarget, currentAgentChatPanel: () => agentChatPanel,
         currentChatTarget, currentLineageWorkbench: () => lineageWorkbench, esc,
         firstAvailableResidentChatTarget, handleResidentCardClick, handleResidentMemberCardAction,
         lineageIdForResident, loadDetail, loadFolder, openLineageAttachChoiceModal, openResidentEditModal,
@@ -750,7 +750,7 @@ export default (async () => {
               : null;
             if (lineageOnlyTarget && !state.chatTarget) {
               state.chatNavigationError = "";
-              void openNavigationEditor({ type: "lineage", item: lineageOnlyTarget }, "reuse")
+              void openNavigationEditor({ type: "lineage", item: lineageOnlyTarget }, "reuse", { dismissFlyout: false })
                 .catch(error => window.PortalUI.toast(window.PortalI18n.text`打开 HATG 失败：${error.message || error}`, "error"));
             } else if ((targetResidentId || targetLineageId) && !state.chatTarget) {
               state.chatNavigationError = targetResidentId

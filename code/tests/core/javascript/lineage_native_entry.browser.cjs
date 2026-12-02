@@ -280,11 +280,97 @@ async function checkPreviewHistory(page) {
   assert.ok((await page.locator('#previewPath').textContent()).endsWith('/current.md'));
 }
 
+async function checkWorkbenchPointer(browser, origin) {
+  const projectId = 'project_333333333333';
+  const child = {...team, project_id:projectId};
+  sidebar.principal_hierarchy.projects = [{
+    project_id:projectId, lineage_id:'lineage_333333333333', title:'Pointer project',
+    accessible:true, lineages:[child],
+  }];
+  sidebar.lineages = [child];
+  const page = await browser.newPage({viewport:{width:1280, height:900}});
+  page.setDefaultTimeout(5000);
+  const observations = [];
+  async function clickCenter(control, label) {
+    const point = await control.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return {x, y, ownsHit:el.contains(hit), hit:hit?.id || hit?.localName};
+    });
+    assert.ok(point.ownsHit, label + ' ' + JSON.stringify(point));
+    await page.mouse.click(point.x, point.y);
+    observations.push({label, ...point});
+  }
+  try {
+    await page.goto(origin + '/lineage');
+    await page.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('hatg'));
+    await page.evaluate(() => {
+      const wb = PortalWorkbench.get('lineage'), layout = PortalWorkbench.model;
+      wb.setLayoutLocked(false);
+      wb.applyWorkspace({name:'Pointer', layout:layout.split('horizontal',
+        ['navigation','hatg','chat'].map(id => layout.stack([id])), [300,410,900])});
+      wb.collapsePanel('navigation');
+    });
+    await page.locator('.portalNavShell:visible').waitFor();
+    await page.locator('[data-activity-view="agents"]').hover();
+    const nav = page.locator('.portalWorkbenchStack[data-flyout-open] #agentList');
+    const project = nav.locator('[data-resident-project-toggle]');
+    await project.waitFor();
+    if (await project.getAttribute('aria-expanded') !== 'true') await project.click();
+    await nav.locator('[data-lineage-open="' + team.lineage_id + '"]').click();
+    await nav.waitFor({state:'hidden'});
+    const add = page.locator('#addNodeBtn:visible:enabled');
+    await add.waitFor();
+    await clickCenter(add, 'Add node after Agent navigation');
+    await page.locator('#nodeModal:visible #nodeTitleInput').waitFor();
+    await page.locator('#nodeModal:visible [data-close-modal="nodeModal"]').last().click();
+    for (const type of ['chat','hatg']) {
+      let tab;
+      if (type === 'hatg') {
+        await page.locator('[data-activity-view="agents"]').hover();
+        const row = nav.locator('[data-lineage-card="' + team.lineage_id + '"]');
+        await row.hover();
+        await row.locator('[data-agent-menu]').click();
+        await page.locator('[data-agent-floating-action="open-new-tab"]:visible').click();
+        await nav.waitFor({state:'hidden'});
+        tab = page.locator('[data-portal-workbench-tab^="hatg-"]');
+      } else {
+        await page.evaluate(lineageId => {
+          const wb = PortalWorkbench.get('lineage');
+          wb.focusPanel('chat');
+          return wb.openResource({type:'chat', instanceId:'pointer-chat', mode:'new-tab',
+            resource:{kind:'chat', resident_id:'resident_777777777777', lineage_id:lineageId}});
+        }, team.lineage_id);
+        tab = page.locator('[data-portal-workbench-tab="pointer-chat"]');
+      }
+      await tab.waitFor({state:'attached'});
+      const stack = page.locator('.portalWorkbenchStack').filter({has:tab});
+      const close = stack.locator('.portalWorkbenchTabSlot').filter({has:tab}).locator('.portalWorkbenchTabClose');
+      const bounds = await stack.boundingBox();
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 100);
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 2);
+      // Measure at reveal, before a moving control could cross the site header.
+      assert.ok(await stack.evaluate(el => el.classList.contains('is-tab-strip-revealed')));
+      await clickCenter(close, 'Close dynamic ' + type);
+      await tab.waitFor({state:'detached'});
+      assert.equal(await page.locator('[data-portal-workbench-tab="' + type + '"]').count(), 1);
+    }
+    console.log(JSON.stringify({observations}));
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const hiddenPanels = process.argv.includes('--hidden-panels');
   const browser = await (hiddenPanels ? webkit : chromium).launch();
   try {
+    if (process.argv.includes('--pointer')) {
+      await checkWorkbenchPointer(browser, `http://127.0.0.1:${server.address().port}`);
+      return;
+    }
     if (hiddenPanels || process.argv.includes('--terminal')) {
       await checkSharedTerminalTab(browser, `http://127.0.0.1:${server.address().port}`);
     }
