@@ -397,7 +397,8 @@ def test_signed_browser_generates_for_bound_author_and_replays_once(authoring_ca
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.on("request", lambda request: legacy.append(request.url)
                         if "/api/home-explanation/" in request.url and "/file?" not in request.url else None)
-                page.goto(f"{origin}/home-report?kind=report&id={report['report_id']}")
+                # The generate action is ready when its signed report has rendered.
+                page.goto(f"{origin}/home-report?kind=report&id={report['report_id']}", wait_until="commit")
                 generate = page.get_by_role("button", name="生成讲解视频", exact=True)
                 try:
                     generate.wait_for(timeout=15000)
