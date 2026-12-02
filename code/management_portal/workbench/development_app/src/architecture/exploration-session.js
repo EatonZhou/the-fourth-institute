@@ -48,6 +48,7 @@ export function createExplorationSession({ loader, host, resolveView, resolveEnt
   const current = token => !disposed && !hidden && token === generation;
   function failed(cause, token) {
     if (!current(token)) return;
+    selectionGeneration++;
     host.hide(); view = null; status = 'error'; error = cause?.reason || cause?.code || cause?.message || 'unavailable';
     // A revoked return frame must not survive a later navigation operation.
     if (cause?.reason === 'permission_denied' && bundle) { navigation.clearBatch(context()); frame = null; }
@@ -94,7 +95,7 @@ export function createExplorationSession({ loader, host, resolveView, resolveEnt
   }
   const load = (pin, { mode = 'current', ...options } = {}) => loadCandidate(() => loader.loadDelivery(pin, { mode }), options);
   const install = (candidate, options) => loadCandidate(async () => { await loader.revalidate(candidate); return candidate; }, options);
-  function navigate(route) { return navigateTo(route, true); }
+  function navigate(route) { return navigateTo(route, { resolveDefault: true }); }
   function navigateFromView(requested) {
     if (!bundle || disposed || hidden) return;
     const route = resolveEntry(bundle, requested), previous = frame?.route;
@@ -103,16 +104,17 @@ export function createExplorationSession({ loader, host, resolveView, resolveEnt
     const sameWorkbench = previous && ['mechanism', 'protocol'].includes(previous.kind) &&
       route.kind === previous.kind && route.objectId === previous.objectId &&
       previous.mechanismId && route.mechanismId;
-    return navigateTo(route, false, Boolean(sameWorkbench));
+    return navigateTo(route, { switchMode: Boolean(sameWorkbench) });
   }
-  async function navigateTo(route, resolveDefault, switchMode = false) {
+  async function navigateTo(route, { resolveDefault, switchMode, restoringVisibility } = {}) {
     if (!bundle || disposed || hidden) return;
     // Resolve an authored entry before it enters the reading stack. Restoring
     // an existing frame must reauthorize its exact route, never choose again.
     if (resolveDefault) route = resolveEntry(bundle, route);
     // Invalid requests cannot remove the readable current view.
     if (!routeAllowed(context(), route)) throw invalid('exploration_route_unavailable');
-    const token = ++generation; selectionGeneration++; const previous = suspend(); status = 'loading'; error = null; notify();
+    if (!restoringVisibility) selectionGeneration++;
+    const token = ++generation; const previous = suspend(); status = 'loading'; error = null; notify();
     try {
       await loader.revalidate(bundle); if (!current(token)) return;
       await display(switchMode ? navigation.switchMode(context(), route, previous)
@@ -161,11 +163,18 @@ export function createExplorationSession({ loader, host, resolveView, resolveEnt
     frame.selectionId = id; notify();
     const target = object(id);
     if (!target || bundle.mode !== 'current' || target.identity.local_only || !focusObject) return;
+    // Switching panels suspends rendering while the chosen object's fresh
+    // authorization and focus publication can still serve the destination.
+    const selectedBundle = bundle;
+    const valid = () => !disposed && selectedBundle === bundle && selectedToken === selectionGeneration;
     try {
-      await loader.revalidate(bundle);
-      if (!current(token) || selectedToken !== selectionGeneration) return;
-      await focusObject(bundle, target, () => current(token) && selectedToken === selectionGeneration);
-    } catch (cause) { failed(cause, token); throw cause; }
+      await loader.revalidate(selectedBundle);
+      if (valid()) await focusObject(selectedBundle, target, valid);
+    } catch (cause) {
+      if (!valid()) return;
+      failed(cause, token);
+      throw cause;
+    }
   }
   async function source(value) {
     if (!bundle || status !== 'ready' || disposed || hidden) return;
@@ -207,7 +216,7 @@ export function createExplorationSession({ loader, host, resolveView, resolveEnt
     // hidden -> visible still authorizes before restoring the frame below.
     if (!hidden && (status === 'ready' || status === 'loading')) return;
     hidden = false; const target = frame?.route || { kind: 'composition', objectId: 'execution' };
-    return navigateTo(target, false);
+    return navigateTo(target, { restoringVisibility: true });
   }
   function revalidate() {
     if (!bundle || disposed || hidden) return Promise.resolve();
@@ -232,7 +241,7 @@ export function createExplorationSession({ loader, host, resolveView, resolveEnt
         // Navigation does not make a denial of its shared model irrelevant.
         // An old catalog-only denial, however, cannot clear an unrelated view.
         if (!disposed && !hidden && pending.bundle === bundle && (!checkingCatalog || pending.view === view)) {
-          failed(cause, generation); generation++; selectionGeneration++;
+          failed(cause, generation); generation++;
         }
         throw cause;
       } finally { if (validation === pending) validation = null; }
@@ -246,10 +255,10 @@ export function createExplorationSession({ loader, host, resolveView, resolveEnt
     try { await loader.revalidate(bundle); if (current(token)) await display(saved, token); }
     catch (cause) { failed(cause, token); throw cause; }
   }
-  function hide() { if (disposed) return; generation++; selectionGeneration++; suspend(); hidden = true; status = 'hidden'; notify(); }
+  function hide() { if (disposed) return; generation++; suspend(); hidden = true; status = 'hidden'; notify(); }
   function destroy() { if (disposed) return; hide(); disposed = true; host.destroy(); navigation.clear(); bundle = null; frame = null; }
   return { load, install, navigate, back, select, source, requestSource, show, hide, destroy, snapshot,
-    revalidate, redraw,
+    revalidate, redraw, invalidatePendingSelection() { selectionGeneration++; },
     getBundle: () => bundle,
     getRequiredRefs: () => [...new Set([...(bundle?.requiredRefs || []), ...(view?.catalogBundle?.requiredRefs || [])])],
   };

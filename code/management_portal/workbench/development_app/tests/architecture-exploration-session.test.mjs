@@ -200,6 +200,24 @@ test('hiding during an authorization read prevents a late repaint or focus', asy
   assert.equal(r.mounts.length, 1);
 });
 
+test('a hidden object selection still requires authorization and a live session', async () => {
+  for (const action of ['deny', 'destroy']) {
+    const r = rig();
+    await r.session.load('one');
+    let release;
+    r.controls.pending = new Promise(resolve => { release = resolve; });
+    const selecting = r.session.select({ objectId: 'session' });
+    r.session.hide();
+    if (action === 'destroy') r.session.destroy();
+    else r.controls.deny = true;
+    release();
+    if (action === 'deny') await assert.rejects(selecting, /denied/);
+    else await selecting;
+    assert.deepEqual(r.focuses, []);
+    assert.equal(r.visible(), null);
+  }
+});
+
 test('a new batch never restores old simulation state; unknown identities cannot redirect', async () => {
   const r = rig(); await r.session.load('one'); r.setState({ step: 8 });
   await r.session.load('two'); assert.equal(r.mounts.at(-1).initialState, null);

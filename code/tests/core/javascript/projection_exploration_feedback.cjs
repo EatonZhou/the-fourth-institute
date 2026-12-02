@@ -40,7 +40,7 @@ async function fixture() {
   }
   const state = { error: null, gate: null, reads: 0, objects: [], facadeCalls: 0, mapText };
   const h = await createHarness({
-    context: [{ channel: 'focus', publishers: ['architecture'], subscribers: ['architecture'] }],
+    context: [{ channel: 'focus', publishers: ['architecture', 'progress'], subscribers: ['architecture', 'progress'] }],
     // postMessage creates objects in the receiving realm. Preserve undefined
     // and cycles as well; a JSON stringify bridge would conceal invalid scenes.
     transportClone(target, packet) {
@@ -165,15 +165,29 @@ for (const [name, status, code, expected] of [
 
 test('ResourceService in the repository map links progress and evolution and reaches host confirmation', async () => {
   const h = await fixture();
-  let progress;
+  let progress, release, stopVisibility;
   try {
     const text = fs.readFileSync(path.resolve(development, '../../../architecture/modules.yaml'), 'utf8');
     const fixtures = await import(pathToFileURL(path.join(development, 'tests/progress-fixtures.mjs')));
     const f = await fixtures.fixture();
     f.db[mapRef] = text;
     h.state.mapText = text;
-    await h.draft('resources');
-    const object = h.state.objects.at(-1);
+    stopVisibility = h.sdk.onVisibility(visible => visible ? h.app.show() : h.app.hide());
+    const node = h.root.querySelector('[data-object-id="resources"]');
+    assert.ok(node, 'ResourceService is in the composition graph');
+    const reads = h.state.reads;
+    h.state.gate = new Promise(resolve => { release = resolve; });
+    node.dispatchEvent(new h.child.MouseEvent('click', {bubbles: true, detail: 1}));
+    await until(() => h.app.session.snapshot().selectionId === 'resources' && h.state.reads > reads, 'selected in graph, map read pending');
+    await h.sdk.openPanel('progress');
+    await until(() => h.app.session.snapshot().hidden, 'left architecture through the host');
+    release();
+    let focus;
+    const stopFocus = h.sdk.onFocus((object, meta) => { if (object) focus = {object, revision: meta.revision}; });
+    try { await until(() => focus, 'ordinary selection reaches shared focus after the page switch'); }
+    finally { stopFocus(); }
+    assert.equal(h.state.facadeCalls, 0);
+    const { object } = focus;
     assert.equal(object.kind, 'module:resources');
     const line = Number(object.ref.split('#L')[1]);
     assert.match(text.split('\n')[line - 1], /^\s*- id: resources\s*$/);
@@ -191,10 +205,14 @@ test('ResourceService in the repository map links progress and evolution and rea
       if (ref === mapRef && format === 'yaml') res.data = {modules};
       return res;
     } };
-    progress = await h.child.Regions.mount(region, {resources, sdk: {context: async () => ({focus: {object, revision: 1}})}});
+    const progressSdk = h.window.document.querySelectorAll('iframe')[1].contentWindow.Projection;
+    progress = await h.child.Regions.mount(region, {resources, sdk: progressSdk});
     assert.equal(region.querySelector('select[aria-label="模块"]').value, 'resources');
     const evolution = h.child.Regions.moduleFocusView(object, {modules, mapMatches: true, directions: []});
     assert.match(evolution.textContent, /当前模块：ResourceService/);
+    await h.sdk.openPanel('architecture');
+    await until(() => h.app.session.snapshot().status === 'ready', 'architecture restored');
+    await h.draft('resources');
     h.submit();
     await until(() => h.window.document.querySelector('dialog[open]') || h.settled(), 'ResourceService confirmation');
     const dialog = h.window.document.querySelector('dialog[open]');
@@ -203,7 +221,26 @@ test('ResourceService in the repository map links progress and evolution and rea
     dialog.close('cancel');
     await until(h.settled, 'cancel without a business message');
     assert.equal(h.state.facadeCalls, 1);
-  } finally { progress?.destroy(); await h.close(); }
+  } finally { release?.(); stopVisibility?.(); progress?.destroy(); await h.close(); }
+});
+
+test('a newer host focus supersedes a hidden graph selection still reading its map', async () => {
+  const h = await fixture();
+  let release;
+  try {
+    const progressSdk = h.window.document.querySelectorAll('iframe')[1].contentWindow.Projection;
+    h.state.gate = new Promise(resolve => { release = resolve; });
+    const selecting = h.app.session.select({ objectId: 'interface' });
+    await until(() => h.state.reads > 0, 'first map read pending');
+    h.app.hide();
+    await h.sdk.openPanel('progress');
+    const next = { ref: mapRef + '#L3', source: mapRef, kind: 'module:router', status: 'current', observed_at: new Date().toISOString() };
+    await progressSdk.focus(next);
+    release();
+    await selecting;
+    assert.deepEqual(h.state.objects.map(object => object.kind), ['module:router']);
+    assert.equal((await progressSdk.context()).focus.object.kind, 'module:router');
+  } finally { release?.(); await h.close(); }
 });
 
 test('valid reselected object reaches native confirmation with draft intact; cancellation sends nothing', async () => {

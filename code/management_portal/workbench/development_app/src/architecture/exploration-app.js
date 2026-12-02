@@ -260,6 +260,8 @@ export async function mountExploration(root, context, { delivery, candidate = nu
   doc.addEventListener('keydown', keydown);
   function receiveFocus(object) {
     if (disposed) return;
+    // The host has committed an independent, newer focus (own echoes are filtered).
+    session.invalidatePendingSelection();
     const bundle = session.getBundle(); if (!bundle) return;
     if (object?.kind?.startsWith('direction:')) {
       const token = ++incomingGeneration;

@@ -20,13 +20,18 @@ export async function mountDiscoveredArchitecture(root, context, { mountLegacy, 
     if (!record) return; record.visible = false; record.controller.abort(); record.api?.destroy();
     for (const clean of record.cleanup) clean(); records.delete(record);
   }
+  function withdraw(record) {
+    record.api.session?.invalidatePendingSelection?.();
+    record.visible = false;
+    record.api.hide();
+  }
   async function retain(error) {
     if (!active || disposed) return;
     try {
       await candidates.revalidate(active.candidate);
       if (active.candidate.kind === 'exploration') await active.api.session.revalidate();
       notify('新事实批次未通过核验，保留先前仍可读的固定批次：' + error.message);
-    } catch { active.visible = false; active.api.hide(); notify('原批次来源也已不可读，视图已清空。'); }
+    } catch { withdraw(active); notify('原批次来源也已不可读，视图已清空。'); }
   }
   function childContext(record) {
     return { ...context, resources, signal: record.controller.signal,
@@ -64,7 +69,7 @@ export async function mountDiscoveredArchitecture(root, context, { mountLegacy, 
       const record = active;
       await record.api.acceptCandidate(candidate);
       if (token !== generation || disposed || hidden) return;
-      if (previous !== record) { previous?.api.hide(); if (previous) previous.visible = false; }
+      if (previous && previous !== record) withdraw(previous);
       record.candidate = candidate; active = record; record.visible = true;
       root.replaceChildren(record.element); await record.api.show();
       if (previous && previous !== record) destroyRecord(previous);
@@ -82,7 +87,7 @@ export async function mountDiscoveredArchitecture(root, context, { mountLegacy, 
         : await mountLegacy(element, childContext(record), { evidence: candidate.evidence });
       if (token !== generation || disposed || hidden) { destroyRecord(record); return; }
       if (record.api.session?.snapshot().status === 'error' || record.api.getReadingState?.().ready === false) throw new Error('候选视图未能装载');
-      if (previous) { previous.api.hide(); previous.visible = false; }
+      if (previous) withdraw(previous);
       active = record; record.visible = true; root.replaceChildren(element); await record.api.show();
       if (token !== generation || disposed || hidden) return;
       if (previous) destroyRecord(previous);
@@ -95,7 +100,7 @@ export async function mountDiscoveredArchitecture(root, context, { mountLegacy, 
         if (previous) {
           root.replaceChildren(previous.element);
           try { await candidates.revalidate(previous.candidate); previous.visible = !hidden; if (!hidden) await previous.api.show(); }
-          catch { previous.api.hide(); previous.visible = false; }
+          catch { withdraw(previous); }
         }
       }
       throw error;
