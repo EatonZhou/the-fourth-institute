@@ -781,3 +781,10 @@
 }
 .residentQuotaMove:enabled:hover, .residentQuotaMove:focus-visible { background: var(--line, #8883); }
 .residentQuotaMove:disabled { opacity: .3; cursor: default; }
+
+.residentOverview, .residentIdentityDetails { padding-block: 12px; }
+.residentOverview h3, .residentIdentityDetails h3 { margin: 0 0 10px; font-size: 1rem; }
+.residentOverview dl { display: grid; grid-template-columns: minmax(5em, auto) minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.residentOverview dt, .residentAutoDescription, #nodeDescriptionSource { color: var(--muted); }
+.residentOverview dd { margin: 0; overflow-wrap: anywhere; }
+#nodeIdentityPanel .residentMenuDanger[hidden] { display: none; }

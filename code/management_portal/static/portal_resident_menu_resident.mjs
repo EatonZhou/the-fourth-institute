@@ -12,7 +12,7 @@ export default (() => {
 
   const DEPENDENCIES = Object.freeze([
     "$id", "changed", "dialog", "disposeFamilySettings", "disposeNodeEditor", "disposeNodeHarness",
-    "disposeNodeMailbox", "leaveNodeEditor", "loadNodeMenuIdentity", "renderFamilySettings", "menuState",
+    "disposeNodeMailbox", "leaveNodeEditor", "refreshOverview", "loadNodeMenuIdentity", "renderFamilySettings", "menuState",
     "nodeIntakeState", "nodeResidentId", "renderNodeMenuSession", "renderNodeSettingsTab", "switchNodeSettingsTab",
     "toast", "transferBlocker",
   ]);
@@ -22,7 +22,7 @@ export default (() => {
     if (missing.length) throw new Error(`PortalResidentMenuResident is missing: ${missing.join(", ")}`);
     const {
       $id, changed, dialog, disposeFamilySettings, disposeNodeEditor, disposeNodeHarness, disposeNodeMailbox,
-      leaveNodeEditor, loadNodeMenuIdentity, renderFamilySettings, menuState, nodeIntakeState, nodeResidentId,
+      leaveNodeEditor, refreshOverview, loadNodeMenuIdentity, renderFamilySettings, menuState, nodeIntakeState, nodeResidentId,
       renderNodeMenuSession, renderNodeSettingsTab, switchNodeSettingsTab, toast, transferBlocker,
     } = dependencies;
 
@@ -85,7 +85,6 @@ export default (() => {
       $id("nodeDescriptionEdit").disabled = true;
       $id("nodeSettingsForm").hidden = true;
       $id("nodeDescriptionReadout").hidden = false;
-      $id("nodeDescriptionText").textContent = node.description || "—";
       $id("nodeMenuStatus").hidden = true;
       $id("nodeMenuPortrait").textContent = (node.title || "R").slice(0, 1);
       $id("nodeJournalRows").replaceChildren();
@@ -210,7 +209,7 @@ export default (() => {
         $id("nodeMenuName").textContent = context.node.title;
         $id("nodeSettingsName").value = context.node.title;
         $id("nodeSettingsDescription").value = context.node.description || "";
-        $id("nodeDescriptionText").textContent = context.node.description || "—";
+        refreshOverview(context);
         $id("nodeSettingsForm").hidden = true;
         $id("nodeDescriptionReadout").hidden = false;
         $id("nodeDescriptionEdit").focus();

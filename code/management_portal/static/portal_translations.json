@@ -1,4 +1,40 @@
 {
+  "名称与说明": {
+    "en": "Name and description",
+    "zh-CN": "名称与说明"
+  },
+  "危险操作": {
+    "en": "Danger zone",
+    "zh-CN": "危险操作"
+  },
+  "尚未填写说明": {
+    "en": "No description yet",
+    "zh-CN": "尚未填写说明"
+  },
+  "来自 resident.md": {
+    "en": "From resident.md",
+    "zh-CN": "来自 resident.md"
+  },
+  "来自职责": {
+    "en": "From assigned duties",
+    "zh-CN": "来自职责"
+  },
+  "上游连线": {
+    "en": "Incoming connections",
+    "zh-CN": "上游连线"
+  },
+  "下游连线": {
+    "en": "Outgoing connections",
+    "zh-CN": "下游连线"
+  },
+  "自有 Workspace": {
+    "en": "Owned workspace",
+    "zh-CN": "自有 Workspace"
+  },
+  "所属 Lineage": {
+    "en": "Lineage",
+    "zh-CN": "所属 Lineage"
+  },
   "未选择": {
     "en": "Not selected",
     "zh-CN": "未选择"

@@ -191,11 +191,15 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     await page.evaluate(async () => {
       const node = {id: 'resident_identity', title: 'Initial title', lineage_id: 'lineage_fixture'};
       window.PortalResidentProjection = {load: id => PortalResidentService.projection({residentId: id})};
-      PortalResidentService.projection = async () => ({resident: {...node, description: "Initial description"}, allows: {UpdateResident: true, ApplyLineageChanges: true, SetIntakeOpen: true}});
+      PortalResidentService.projection = async () => ({resident: {...node, description: "Initial description", backend: "fixture-backend"}, execution_account: {backend_route_id: "fixture-route"}, allows: {UpdateResident: true, ApplyLineageChanges: true, SetIntakeOpen: true}});
       const originalExecute = PortalInstructionClient.execute;
       PortalInstructionClient.execute = async (name, args) => {
         if (name === 'GetPortalAvatarSettings') return {sprites: []};
         if (name === 'GetDisplayAvatar') return {avatar: null};
+        if (name === 'ReadResource') {
+          window.identityFileAddress = args.address;
+          return {text: '# Fixture\n\n你是 Resident resident_identity。\n\n## 职责与交付\n\n维护原生菜单。'};
+        }
         if (name === 'UpdateResident') { window.identityWrite = args; return {resident: {...node, ...args}}; }
         return originalExecute(name, args);
       };
@@ -244,6 +248,16 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     assert.equal(await page.locator('#nodeDescriptionText').innerText(), 'Revised description');
     assert.equal(await page.evaluate(() => Object.hasOwn(window.identityWrite, 'title')), false);
     assert.ok(await page.locator('#removeNodeBtn').isVisible());
+    assert.match(await page.locator('#nodeOverview').innerText(), /fixture-route/);
+    assert.equal(await page.evaluate(() => window.identityFileAddress), undefined);
+    await page.locator('#nodeDescriptionEdit').click();
+    await page.locator('#nodeSettingsDescription').fill('');
+    await page.locator('#nodeIdentitySave').click();
+    await page.getByText('维护原生菜单。', {exact: true}).waitFor();
+    assert.equal(await page.locator('#nodeDescriptionSource').innerText(), '来自 resident.md');
+    assert.equal(await page.evaluate(() => window.identityFileAddress), 'resident_identity/file/resident.md');
+    assert.equal(await page.evaluate(() => window.identityWrite.description), '');
+
     await page.evaluate(() => {
       PortalResidentService.runtimeSettings = async () => ({
         runtime_settings_access: 'available', runtime_settings_resident_id: 'resident_identity', runtime_settings_revision: 'run-5',

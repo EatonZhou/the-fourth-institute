@@ -46,9 +46,11 @@ window.PortalResidentMenuFrame ??= (() => {
         <section id="nodeMailboxPanel" class="nodeMailboxPanel" role="tabpanel" aria-labelledby="nodeMailboxTab" hidden></section>
         <section id="nodeIdentityPanel" role="tabpanel" aria-labelledby="nodeIdentityTab">
           <div id="nodeMenuFamilySettings" hidden></div>
+          <section id="nodeOverview" class="residentOverview" hidden><h3>概览</h3><dl></dl></section>
+          <section class="residentIdentityDetails"><h3>名称与说明</h3>
           <section id="nodeMenuAvatar" aria-label="Resident avatar"></section>
           <div class="menuRow residentMenuDescription" id="nodeDescriptionReadout">
-            <div class="menuRowCopy"><strong>说明</strong><p id="nodeDescriptionText"></p></div>
+            <div class="menuRowCopy"><strong>说明</strong><p id="nodeDescriptionText"></p><small id="nodeDescriptionSource" hidden></small></div>
             <button class="portalButton is-compact" id="nodeDescriptionEdit" type="button" disabled>编辑</button>
           </div>
           <form id="nodeSettingsForm" class="nodeSettingsForm" hidden>
@@ -59,9 +61,9 @@ window.PortalResidentMenuFrame ??= (() => {
               <button class="portalButton" type="button" id="nodeMenuRenameCancel">取消</button>
             </div>
           </form>
-          <p class="residentMenuSaveStatus" id="nodeIdentitySaveStatus" role="status" hidden></p>
+          </section><p class="residentMenuSaveStatus" id="nodeIdentitySaveStatus" role="status" hidden></p>
           <div id="nodeTransferFields" hidden><p>转移保留 Resident 身份与会话，并迁移自有 Workspace。未保存的名称不会提交。</p><p id="nodeTransferFamily" hidden></p><label class="portalField"><span>目标 Lineage</span><select id="nodeTransferTarget" disabled><option value="">加载中…</option></select></label><p id="nodeTransferStatus" role="status"></p><button class="portalButton is-primary" id="nodeTransferConfirmBtn" type="button" disabled>确认转移</button></div>
-          <section class="menuRow residentMenuDanger"><button class="portalButton is-compact is-danger" id="removeNodeBtn" type="button">删除节点</button></section>
+          <section class="menuRow residentMenuDanger"><strong>危险操作</strong><button class="portalButton is-compact is-danger" id="removeNodeBtn" type="button">删除节点</button></section>
         </section>
         <section id="nodeDisplayPanel" role="tabpanel" aria-labelledby="nodeDisplayTab" hidden>
           <section id="nodeMenuRuntime" aria-label="运行设置"><p>正在读取运行设置…</p></section>
@@ -87,6 +89,46 @@ window.PortalResidentMenuFrame ??= (() => {
     return {modal, dialog, hooks};
   }
 
+  function fillOverview(modal, id, node, lineage, projection, summary = "") {
+    const t = window.PortalI18n.t;
+    const blocks = lineage?.function_blocks?.filter(block => block.duty?.holder_id === id);
+    const titles = blocks?.map(block => block.title).filter(Boolean).join("、");
+    const manual = node?.description?.trim();
+    const text = modal.querySelector("#nodeDescriptionText");
+    text.textContent = manual || summary || titles || t("尚未填写说明");
+    const source = modal.querySelector("#nodeDescriptionSource");
+    source.textContent = manual ? "" : summary ? t("来自 resident.md") : titles ? t("来自职责") : "";
+    source.hidden = !source.textContent;
+    text.classList.toggle("residentAutoDescription", !!source.textContent);
+    const area = modal.querySelector("#nodeOverview");
+    const list = area.querySelector("dl");
+    list.replaceChildren();
+    const family = isFamilyFacade(id, lineage, projection);
+    modal.querySelector(".residentMenuDanger").hidden = family || !node;
+    if (!family) {
+      const row = (label, value) => {
+        if (value == null || value === "") return;
+        const term = document.createElement("dt"), detail = document.createElement("dd");
+        term.textContent = t(label); detail.textContent = value;
+        list.append(term, detail);
+      };
+      row("Backend", node?.backend || projection?.backend_capabilities?.backend);
+      row("账号", projection?.execution_account?.backend_route_id || projection?.execution_account?.account_id);
+      const state = node?.work_state || node?.status;
+      const labels = {running: "工作中", idle: "空闲", queued: "排队中", blocked: "受阻", completed: "已完成", stopping: "正在停止"};
+      if (state && state !== "unknown") row("工作状态", t(labels[state] || state));
+      row("最近活动", node?.last_activity_at);
+      row("所属 Lineage", lineage?.title || projection?.lineage?.title);
+      row("自有 Workspace", node?.workspace_path || node?.owned_workspace?.path);
+      if (blocks) row("职责", titles ? blocks.length + " · " + titles : blocks.length);
+      if (Array.isArray(lineage?.edges)) {
+        row("上游连线", lineage.edges.filter(edge => edge.target === id).length);
+        row("下游连线", lineage.edges.filter(edge => edge.source === id).length);
+      }
+    }
+    area.hidden = !list.childElementCount;
+  }
+
   function fillIdentity(modal, residentId, resident, lineage) {
     const byId = id => modal.querySelector("#" + id);
     byId("nodeMenuName").textContent = resident?.title || residentId;
@@ -94,7 +136,7 @@ window.PortalResidentMenuFrame ??= (() => {
     byId("nodeResidentIdentityReadout").textContent = residentId;
     byId("nodeLineageIdentityReadout").textContent = [lineage?.title, lineage?.lineage_id || resident?.lineage_id].filter(Boolean).join(" · ");
     byId("nodeSettingsIntakeState").textContent = resident?.intake_state?.toUpperCase() || "—";
-    byId("nodeDescriptionText").textContent = resident?.description || "—";
+    fillOverview(modal, residentId, resident, lineage, window.PortalResidentProjection?.peek?.(residentId));
     const avatar = byId("nodeMenuAvatar");
     if (!avatar.childElementCount) {
       avatar.classList.add("menuRow", "avatarEditorRow");
@@ -121,6 +163,6 @@ window.PortalResidentMenuFrame ??= (() => {
     return (!projection?.resident_id || projection.resident_id === residentId)
       && Array.isArray(projection?.family_facade?.nodes);
   }
-  return {create, fillIdentity, fillFamily, isFamilyFacade};
+  return {create, fillIdentity, fillOverview, fillFamily, isFamilyFacade};
 })();
 })();

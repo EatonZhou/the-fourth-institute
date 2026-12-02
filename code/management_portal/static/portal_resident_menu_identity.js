@@ -1,4 +1,7 @@
 // Generated from the matching .mjs by build_portal_classic_scripts.py.
+(() => {
+  const PortalResidentMenuFrame = window.PortalResidentMenuFrame;
+
 window.PortalResidentMenuIdentity ??= (() => {
   "use strict";
 
@@ -17,6 +20,36 @@ window.PortalResidentMenuIdentity ??= (() => {
       $id, menuState, nodeMenuNotice, renderNodeSettingsIntake,
     } = dependencies;
 
+    function summarizeIdentity(markdown) {
+      const lines = String(markdown || "").trim().split(/\r?\n/);
+      const duties = lines.findIndex(line => /^#{1,6}\s+职责/.test(line));
+      const title = lines.findIndex(line => /^#\s/.test(line));
+      const body = lines.slice((duties >= 0 ? duties : title) + 1);
+      const end = body.findIndex(line => /^#{1,6}\s/.test(line));
+      const section = duties >= 0 && end >= 0 ? body.slice(0, end) : body;
+      const paragraphs = section.join("\n").replace(/^#{1,6}\s+.*$/gm, "\n").trim().split(/\n\s*\n/);
+      for (const text of paragraphs) {
+        const paragraph = text.replace(/^你是\s*Resident\s+resident_\w+[^。\n]*。\s*/, "").replace(/\s*\n\s*/g, " ").trim();
+        if (paragraph) return paragraph.length > 180 ? paragraph.slice(0, 180) + "…" : paragraph;
+      }
+      return "";
+    }
+
+    function refreshOverview(context) {
+      const paint = () => PortalResidentMenuFrame.fillOverview($id("nodeSettingsModal"), context.residentId,
+        context.node, menuState.lineage, context.projection, context.identitySummary);
+      paint();
+      if (context.node.description?.trim() || context.identityRead) return;
+      context.identityRead = true;
+      window.PortalInstructionClient.execute("ReadResource", {
+        address: context.residentId + "/file/resident.md", preview: true, max_bytes: 65536,
+      }).then(result => {
+        if (menuState.nodeMenuContext !== context) return;
+        context.identitySummary = summarizeIdentity(result.text);
+        paint();
+      }).catch(() => {});
+    }
+
     async function loadNodeMenuIdentity(context) {
       try {
         const projection = await window.PortalResidentProjection.load(context.residentId);
@@ -33,7 +66,8 @@ window.PortalResidentMenuIdentity ??= (() => {
         $id("nodeIdentitySave").disabled = !context.canEditIdentity;
         $id("nodeMenuRename").disabled = !context.canEditIdentity;
         $id("nodeDescriptionEdit").disabled = !context.canEditIdentity;
-        $id("nodeDescriptionText").textContent = context.node.description || "—";
+        context.projection = projection;
+        refreshOverview(context);
         $id("removeNodeBtn").disabled = projection.allows?.ApplyLineageChanges !== true;
         await mountNodeMenuAvatar(context);
       } catch (error) {
@@ -63,9 +97,10 @@ window.PortalResidentMenuIdentity ??= (() => {
     }
 
     return {
-      loadNodeMenuIdentity,
+      loadNodeMenuIdentity, refreshOverview,
     };
   }
 
   return Object.freeze({ createIdentity, dependencies: DEPENDENCIES });
+})();
 })();

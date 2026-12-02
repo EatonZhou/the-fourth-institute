@@ -117,7 +117,6 @@ window.PortalResidentMenu ??= (() => {
       PortalResidentMenuFrame.fillIdentity(modal, residentId, resident, menuState.lineage);
       renderNodeSettingsIntake(node);
       if (!resident?.intake_state) $id("nodeSettingsIntakeState").textContent = "—";
-      $id("nodeDescriptionText").textContent = resident?.description || "—";
       $id("nodeDescriptionReadout").hidden = false;
       $id("removeNodeBtn").hidden = !resident || Boolean(family);
       $id("nodeMenuFamilySettings").hidden = !family;
@@ -169,6 +168,7 @@ window.PortalResidentMenu ??= (() => {
     } = PortalResidentMenuResident.createResident({
       $id, changed, dialog, disposeFamilySettings: (...args) => disposeFamilySettings(...args), disposeNodeEditor,
       disposeNodeHarness, disposeNodeMailbox, leaveNodeEditor,
+      refreshOverview: (...args) => refreshOverview(...args),
       loadNodeMenuIdentity: (...args) => loadNodeMenuIdentity(...args),
       renderFamilySettings: (...args) => renderFamilySettings(...args), menuState, nodeIntakeState, nodeResidentId,
       renderNodeMenuSession: (...args) => renderNodeMenuSession(...args), renderNodeSettingsTab,
@@ -189,7 +189,7 @@ window.PortalResidentMenu ??= (() => {
       disposeGroupPanel, groupTab, renderGroupTabs, setGroupPanelMode, switchGroupTab,
     } = PortalResidentMenuGroup.createGroup({ $id, esc, leaveNodeMenu, menuState, modal, open });
 
-    const { loadNodeMenuIdentity } = PortalResidentMenuIdentity.createIdentity({
+    const { loadNodeMenuIdentity, refreshOverview } = PortalResidentMenuIdentity.createIdentity({
       $id, menuState, nodeMenuNotice, renderNodeSettingsIntake,
     });
 
@@ -311,6 +311,8 @@ window.PortalResidentMenu ??= (() => {
       if (!isCurrent()) return null;
       openingResidentId = "";
       const menuNode = {...node, id: residentId, backend: node.provider || node.backend,
+        work_state: runtime?.state?.work_state || node.work_state,
+        last_activity_at: runtime?.state?.last_activity_at || node.last_activity_at,
         intake_state: runtime?.state?.intake_state || node.intake_state};
       if (!await instance.open({...options, node: menuNode, lineage}, isCurrent)) return null;
     } catch (error) {
