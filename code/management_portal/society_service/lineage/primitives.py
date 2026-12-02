@@ -399,6 +399,7 @@ def normalize_event_payload(raw: object) -> dict[str, Any]:
         "route_path",
         "trigger_path_id",
         "trigger_step_id",
+        "trigger_origin_path_id",
         "trigger_origin_id",
         "author_id",
         "member_resident_id",

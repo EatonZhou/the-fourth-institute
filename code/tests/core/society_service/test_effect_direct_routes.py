@@ -105,3 +105,50 @@ def test_control_node_storage_switch_conflict_and_atomic_route_rewrite(runtime_s
     assert after["program"]["wires"][0]["source"] == decision["id"]
     assert after["nodes"][0]["id"] == rid and not after["nodes"][0].get("control_kind")
     assert after["revision"] == before["revision"] + 1 and access[-1] == ("resident", "effect", True, False)
+
+
+def test_delayed_resident_and_rule_join_once_per_manual_trigger(runtime_store, monkeypatch):
+    """同一触发的规则和普通 Resident 回复汇合，逆序完成的两轮保持隔离。"""
+    resident = "resident_aaaaaaaaaaaa"
+    start = "event_source_start"
+    group = {"all_arrived": True, "all_arrived_group": "pair"}
+    graph = support.create_lineage_with_resident_members({
+        "title": "Async reply join", "nodes": [{"id": resident}],
+        "program": {"components": [
+            {"id": start, "kind": "event_source", "config": {"event_type": "manual.triggered"}},
+            effect("effect_rule", 'output rule="${event.payload.prompt}"'),
+            effect("effect_join", 'output merged="${arguments.packets}"'),
+        ], "wires": [
+            route("invoke", start, resident),
+            route("rule", start, "effect_rule"),
+            route("rule_join", "effect_rule", "effect_join", **group),
+            route("reply_join", resident, "effect_join", "output:accepted", **group),
+        ]},
+    }, ACTOR)
+    lineage = graph["lineage_id"]
+    messages = iter(["job_both", "job_empty"])
+    monkeypatch.setattr(support, "NODE_MESSAGE_SENDER",
+                        lambda node, prompt, actor: {"message_id": next(messages)})
+    replies = {"job_both": '<packet>{"key":"accepted","message":{"text":"both"}}</packet>',
+               "job_empty": '<packet>{"key":"other","message":{"text":"empty"}}</packet>'}
+    monkeypatch.setattr(support, "RESIDENT_MESSAGE_EVIDENCE_RESOLVER",
+                        lambda node, message, actor: {"reply": replies[message]})
+    for prompt in ("both", "empty"):
+        domain.emit_program_manual_event(lineage, {"event_source_id": start, "prompt": prompt}, ACTOR)
+
+    for prompt in ("empty", "both"):
+        message = "job_" + prompt
+        completed = support.complete_resident_message(resident, ACTOR, message, lineage_id=lineage)
+        dispatch, = completed["agent_results"][0]["packet_results"]
+        delivery, = dispatch["deliveries"]
+        assert delivery["status"] == "executed", delivery
+        packets = delivery["typed_outputs"]["merged"]
+        by_key = {p["key"]: p["message"] for p in packets}
+        assert by_key["rule"]["data"]["value"] == prompt
+        assert len(packets) == (2 if prompt == "both" else 1)
+        if prompt == "both":
+            assert by_key["accepted"]["text"] == prompt
+        replay = domain.handle_resident_message_completion(resident, ACTOR, message, lineage_id=lineage)
+        assert not any(item.get("status") == "executed"
+                       for result in replay["agent_results"] for output in result["packet_results"]
+                       for item in output["deliveries"])
