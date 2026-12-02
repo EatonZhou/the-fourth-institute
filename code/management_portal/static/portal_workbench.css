@@ -624,7 +624,8 @@
   display: flex;
   gap: 3px;
   transform: translateX(-50%);
-  pointer-events: none;
+  /* Let the visible marks receive the approach even over an embedded toolbar. */
+  pointer-events: auto;
   transition: opacity 120ms ease;
 }
 
@@ -647,6 +648,7 @@ html[data-portal-viewport="mobile"] .portalWorkbenchTabMarks {
 .portalWorkbenchStack:is(.is-tab-strip-revealed, [data-portal-workbench-drop-zone="center"], :has(> .portalWorkbenchTabs:is(:hover, :has(:focus-visible)))) > .portalWorkbenchTabMarks,
 .draggingWorkbenchTab .portalWorkbenchTabMarks {
   opacity: 0;
+  pointer-events: none;
 }
 
 .portalWorkbenchPanelFrame.is-open-target {
@@ -803,6 +805,8 @@ html[data-portal-viewport="mobile"] .portalWorkbenchTabMarks {
   box-shadow: none;
   grid-template-rows: minmax(0, 1fr);
 }
+
+.portalWorkbenchStage.is-layout-locked .portalWorkbenchTabMarks { pointer-events: none; }
 
 .portalWorkbenchStage.is-layout-locked .portalWorkbenchStack > .portalWorkbenchTabs {
   display: none;
