@@ -27,7 +27,8 @@ async function waitForSeedDesigns(getJson, { timeoutMs = 60000, pause = ms => ne
 }
 
 async function exerciseDeviceCatalog(context, origin, getJson, username) {
-  const name = `TAU device ${crypto.randomBytes(8).toString('hex')}`;
+  const titleFragment = crypto.randomBytes(8).toString('hex');
+  const name = `TAU device ${titleFragment}`;
   async function call(instruction, args) {
     const response = await context.request.post(origin + '/api/instructions/execute', {data: {
       schema: 'tfi.hatg-instruction.v2', instruction, arguments: args,
@@ -61,7 +62,7 @@ async function exerciseDeviceCatalog(context, origin, getJson, username) {
     const enabled = await instruction('SetPermissionSystemEnabled', {enabled: true});
     assert.equal(enabled.settings.permission_system_enabled, true);
   }
-  const catalog = '/api/resource-index/query?limit=20&resource_type=device';
+  const catalog = '/api/resource-index/query?' + new URLSearchParams({q: titleFragment, facet: 'device', limit: '20'});
   const registered = await instruction('RegisterResource', {resource_type: 'device', fields: {name}});
   const address = registered.resource_id;
   assert.match(address, /^device_[0-9a-f]+$/);
@@ -77,7 +78,7 @@ async function exerciseDeviceCatalog(context, origin, getJson, username) {
   const resolved = await context.request.get(origin + route);
   const remaining = resolved.ok() ? await resolved.json() : null;
   assert(resolved.status() === 404 || remaining?.exists === false, 'unregistered Device must not resolve');
-  return {device: address, registered: true, searchable: true, resolved: true, unregistered: true};
+  return {device: address, titleFragment, registered: true, searchable: true, resolved: true, unregistered: true};
 }
 
 async function main() {
