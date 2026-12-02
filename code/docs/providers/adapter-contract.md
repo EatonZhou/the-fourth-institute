@@ -245,6 +245,15 @@ Provider 的流式事件先由 Adapter 翻译为 Portal 的规范事件，再经
 - **Claude Code、Kimi Code、DSH、OpenCode** 的一轮是一个阻塞调用。调用期间，`TurnInputPump`（`execution/turn_input_pump.py`）每 0.25 秒依次领取 Scheduler 的运行中输入和 Agent Harness 循环治理的提醒，交给 Adapter 的投递函数：Claude Code 是 daemon 的 `turn/steer`（decision_3948ce9b9443），DSH 是桥接插件的 `turn/steer`（decision_276105b5d67b），Kimi Code 是把输入排成新提示后并入正在运行的提示（decision_6b9e42f1c8a7）。Provider 在当前一步结束后读到这段输入，这一轮的回答包括对它的回应。
 - **投递失败时不丢输入。** 追加输入只接受文字。图片、用户提问的回答、本轮设置更新、预期轮次不匹配或 Provider 已在收尾时，报告投递失败。追加输入随后按 Resident 规则改为下一轮处理，循环治理提醒记为未发送。Worker 接回原 turn 后可以继续接收受该 Provider 支持的追加输入。
 
+### 模型消息的条目身份
+
+一个 Provider 轮次归属一次执行。适配器在每个 Agent 的轮次内为每条定稿的模型消息发出一次 `item/completed`。过程说明和收尾回复使用相同的身份规则。子 Agent 通过 `subagent/event` 的 `traceKey` 标明归属；公共记录层加入执行和子 trace 的作用域。适配层以上只比较条目 ID 是否相等。
+
+- 优先使用 Provider 的原生消息 ID。一条原生消息含多个文字块时，加上块在原消息中的序号。
+- 缺少原生身份时，可用持有轮次的进程从轮次开始维护的序号。观察者交接时必须能重放原事件或接续原位置。无法保证时，适配器留空，由公共层按轮次 ID 和定稿正文补齐。随机值、固定占位值和续跑次数都不能标识条目。
+- 实时接收、重连接管和持久记录恢复必须给同一条消息相同的 ID 和正文。若两种来源无法对应，适配器选定一个定稿来源，或在切换时继承已发事件。Worker 接回原轮次后复用已有记录。执行结束时复述已发文字不会产生新条目。
+- 流式预览沿用定稿条目的 ID。提前取得不了 ID 时，可省略该预览，或在完成事件中标明它结束的预览 ID，让活动投影替换对应行。
+
 ### 实时上下文用量
 
 声明 `context_usage_events` 的 Provider 在运行期间发送 `thread/tokenUsage/updated`。`tokenUsage.context` 是主会话当前上下文样本，`modelContextWindow` 是该模型的有效窗口；它们同时进入执行状态与 Harness 的事件观察入口。Harness 按这项能力和实测比例决定提醒，不按 Provider 名称分支。整轮累计用量仍用于结算，子 Agent 用量仍归属其自己的会话，两者都不能替代主会话上下文占用。
@@ -310,7 +319,7 @@ Adapter 只从当前轮次的 `item/completed` 事件判断有效进展：
 - **正常等待不扣预算。** Provider 明确报告压缩仍在进行，或 thread 正被另一个写入方占用时，原来的延迟重新排队继续有效；真正抛出的压缩失败或等待失败才计入故障。
 - **用户取消立即生效。** Adapter 在恢复路径中检查取消；运行中控制等待或压缩时收到中断，就把取消传回执行层，不再安排恢复。
 - **预算通过统一回调保存。** Adapter 调用 `set_provider_recovery_state` 提交状态，由 Runtime 和 Scheduler 持久保存并交给下一次调用。
-- **保存的数据很少。** `checkpoint.provider_recovery_state.recovery_budget` 只包含 `attempts`（已扣的次数）、`turn_id`（当前接收的轮次）和 `completed_item_ids`（这一轮已见的有效结果 ID），不保存提示词、模型正文或工具结果；快速续跑已用次数另存在 `provider_error_continue_count`。
+- **保存的数据很少。** `checkpoint.provider_recovery_state.recovery_budget` 只包含 `attempts`（已扣的次数）、`turn_id`（当前接收的轮次）和 `completed_item_ids`（这一轮已见的有效结果 ID），不保存提示词、模型正文或工具结果。
 - **清理临时恢复阶段时保留预算。** 健康工作期间只在内存中累计结果 ID，不为每个成功的工具结果额外保存；扣预算和清零时保存包含已见 ID 的快照。
 
 `execution/codex_recovery.py` 实现预算、进展判定和重放去重，`codex_turn_run.py` 在恢复路径中调用它。Codex 的错误续接使用公共 `provider_error_continuation` 处理等待、次数、取消和事件，再保存本次执行的恢复状态。定向测试验证重新领取后预算仍有效、真实进展清零、重放事件不清零、断线重连和取消；外部 Provider 使用测试替身。

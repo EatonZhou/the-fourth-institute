@@ -53,12 +53,13 @@ def test_kimi_handover_retries_observed_final_with_same_item_id(tmp_path):
     client.run_turn(session_id="session", prompt="go", checkpoint_final=saved.append, event_callback=events.append)
     final = saved[-1]["kimi_final"]
     assert final in events
-    client.live_frames = []
+    client.live_frames = live_answer("replayed frame")
     client.snapshots.append(_snapshot(seq=2, busy=False, reason="completed"))
     replay = []
     result = client.run_turn(session_id="session", turn_id="prompt-1", prompt="", continue_prompt="resume",
                              observed_final=final, event_callback=replay.append)
     assert [event for event in replay if event["method"] == "item/completed"] == [final]
+    assert not any(event["method"] == "item/agentMessage/delta" for event in replay)
     assert result.response == "original"
 
 

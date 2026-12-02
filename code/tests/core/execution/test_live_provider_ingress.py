@@ -156,6 +156,26 @@ def test_kimi_retried_step_keeps_distinct_event_identities():
     assert len({item['id'] for item in items}) == 2
 
 
+def test_kimi_worker_join_at_known_boundary_reuses_preview_and_completed_id():
+    outputs = [[], []]
+    owner = KimiLiveItems('s', outputs[0].append)
+    joiner = KimiLiveItems('s', outputs[1].append, joining=True)
+    owner.observe(frame('turn.started'))
+    owner.observe(frame('thinking.delta', delta='previous block'))
+    for observer in (owner, joiner):
+        observer.observe({**frame('turn.step.started', step=2), 'seq': 12})
+        observer.observe(frame('assistant.delta', delta='answer'))
+        observer.observe(frame('turn.ended', reason='completed'))
+    ids = []
+    for output in outputs:
+        preview, = [e['params']['itemId'] for e in output if e['method'] == 'item/agentMessage/delta']
+        completed, = [e['params']['item']['id'] for e in output if e['method'] == 'item/completed'
+                      and e['params']['item']['type'] == 'agentMessage']
+        assert preview == completed
+        ids.append(completed)
+    assert ids[0] == ids[1]
+
+
 def test_kimi_gap_or_join_never_finalizes_partial_text_but_keeps_tool_outcomes():
     """kimi 流出现缺口或中途加入时不把残缺文本当回复，工具结果照常保留
 

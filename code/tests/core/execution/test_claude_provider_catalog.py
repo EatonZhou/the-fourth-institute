@@ -298,10 +298,11 @@ class NativeClaudeDaemonTest(unittest.IsolatedAsyncioTestCase):
                 items = [e["params"]["item"] for e in events if e.get("method") == "item/completed"]
                 self.assertEqual([(i["phase"], i["text"]) for i in items], [
                     ("commentary", "Checking file"),
-                    ("final_answer", "Answer complete"),
+                    ("commentary", "Answer "),
+                    ("final_answer", "complete"),
                 ])
                 self.assertEqual(result["response"], result_text or "Answer complete")
-                self.assertEqual(items[-1]["id"], "turn:2:text:0")
+                self.assertEqual([i["id"] for i in items], ["turn:1:text:0", "turn:2:text:0", "turn:2:text:1"])
                 self.assertEqual(events[-1]["method"], "turn/completed")
 
     async def test_uses_account_login_with_separate_native_session_identity(self):

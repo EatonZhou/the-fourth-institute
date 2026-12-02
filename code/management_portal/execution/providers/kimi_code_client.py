@@ -670,7 +670,18 @@ class KimiCodeClient:
         has ended once the session is not busy.
         """
 
-        live = KimiLiveItems(session_id, emit, prompt_id=prompt_id, joining=resumed,
+        prior = (observed_final or {}).get("params") or {}
+        replay_final = resumed and prior.get("threadId") == session_id and prior.get("turnId") == prompt_id
+
+        def deliver(event):
+            # Once checkpointed, the final item belongs to the previous observer.
+            item = event.get("params", {}).get("item", {})
+            if replay_final and (event.get("method") == "item/agentMessage/delta"
+                                 or item.get("type") == "agentMessage"):
+                return
+            emit(event)
+
+        live = KimiLiveItems(session_id, deliver, prompt_id=prompt_id, joining=resumed,
                              request_timing=None)
         from .kimi_code_server import model_catalog
         windows = model_catalog()["context_windows"]
@@ -764,15 +775,12 @@ class KimiCodeClient:
             time.sleep(self.poll_seconds)
         live.finish()
         response = live.response
-        prior = (observed_final or {}).get("params") or {}
-        if resumed and prior.get("threadId") == session_id and prior.get("turnId") == prompt_id:
-            if not response:
-                emit(observed_final)
-                response = str(prior["item"]["text"])
-        elif resumed:
-            # A WebSocket subscription starts at attachment time. Recover the
-            # accepted prompt's durable answer after it ends, as a new immutable
-            # item; never replace blocks an earlier Worker already displayed.
+        if replay_final:
+            emit(observed_final)
+            response = str(prior["item"]["text"])
+        elif resumed and not response:
+            # Neither observer completed the final live block. Only in this case
+            # may the durable message supply it, using the original message ID.
             for message in reversed(self.list_messages(session_id)):
                 if message.get("role") != "assistant" or message.get("prompt_id") != prompt_id:
                     continue
@@ -782,13 +790,12 @@ class KimiCodeClient:
                 ).strip()
                 if not text:
                     continue
-                if text != response:
-                    identity = str(message.get("id") or "")
-                    emit({"timestamp": _now_iso(), "method": "item/completed", "params": {
-                        "threadId": session_id, "turnId": prompt_id,
-                        "item": {**({"id": f"kimi-recovered:{session_id}:{prompt_id}:{identity}"} if identity else {}),
-                                 "type": "agentMessage", "phase": "final_answer", "text": text},
-                    }})
+                identity = str(message.get("id") or "")
+                emit({"timestamp": _now_iso(), "method": "item/completed", "params": {
+                    "threadId": session_id, "turnId": prompt_id,
+                    "item": {**({"id": f"kimi-recovered:{session_id}:{prompt_id}:{identity}"} if identity else {}),
+                             "type": "agentMessage", "phase": "final_answer", "text": text},
+                }})
                 response = text
                 break
         session = last_snapshot.get("session") if isinstance(last_snapshot.get("session"), dict) else {}
@@ -835,8 +842,8 @@ class KimiCodeClient:
         """Follow a prompt an earlier attempt submitted, like ``run_turn`` does.
 
         A prompt still running is followed to its end (its approvals answered
-        by ``tools``). Its complete persisted answer is appended after the live
-        items when the handover missed part or all of that answer.
+        by ``tools``). The durable answer is used only when neither the
+        checkpoint nor the joined stream supplies a completed answer.
         """
 
         safe_session_id = str(session_id or "").strip()

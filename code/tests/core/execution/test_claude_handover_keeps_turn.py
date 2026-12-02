@@ -161,12 +161,12 @@ KEPT = {"turn_id": TURN_ID, "worker_handover": {"worker_id": "dev:old", "turn_id
 
 @pytest.mark.parametrize("checkpoint, running_turn", [
     (KEPT, TURN_ID),
-    ({**KEPT, "provider_recovery_state": {"provider_error_continue_count": 2}}, f"{TURN_ID}:continue2"),
+    ({**KEPT, "provider_recovery_state": {"provider_error_continue_count": 2}}, TURN_ID),
 ])
 def test_next_worker_attaches_to_the_running_turn(checkpoint, running_turn):
     """下一个 Worker 用同一个 turn_id 接回运行中的 turn
 
-    带有 turn 仍在运行标记的恢复检查点让 Claude Adapter 以原 turn_id（Provider 错误续接时为续接 turn）接回，不重发原消息。
+    带有 turn 仍在运行标记的恢复检查点让 Claude Adapter 以原 turn_id接回，不重发原消息。
     """
     client = mock.Mock()
     client.run_turn.return_value = SimpleNamespace(response="done", session_id="native", turn_id=running_turn, usage={})

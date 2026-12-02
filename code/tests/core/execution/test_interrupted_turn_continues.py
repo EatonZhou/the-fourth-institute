@@ -105,14 +105,14 @@ def _context():
     ({}, TURN_ID, "the original task", None),
     # A Worker that died: no handover marker, the turn had started.
     ({"turn_id": TURN_ID}, TURN_ID, "the original task", "continue"),
-    # The turn running then was a continuation after a Provider error.
+    # An obsolete retry counter does not change turn identity or input.
     ({"turn_id": TURN_ID, "provider_recovery_state": {"provider_error_continue_count": 1}},
-     f"{TURN_ID}:continue1", "continue", "continue"),
+     TURN_ID, "the original task", "continue"),
 ])
 def test_a_recovered_native_turn_is_attached_to_or_continued(provider, backend, checkpoint, turn_id, prompt, continue_prompt):
     """恢复的原生轮次接回或续接
 
-    Claude 和 DSH 恢复已开始的一轮时以同一 turn_id 接回并附带 continue_prompt；Provider 错误续接那一轮的输入也是 continue。
+    Claude 和 DSH 恢复已开始的一轮时以同一 turn_id 接回并附带 continue_prompt。
     """
     client = mock.Mock()
     client.run_turn.return_value = SimpleNamespace(response="done", session_id="native", turn_id=turn_id, usage={})

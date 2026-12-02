@@ -236,6 +236,18 @@ class RuntimeDetails:
         if update_id:
             self._updates[update_id] = len(self._rows) - 1
 
+    def replace_preview(self, preview_id: str, item_id: str) -> None:
+        if preview_id == item_id or preview_id not in self._updates:
+            return
+        index = self._updates[preview_id]
+        if (self._rows[index] or {}).get("kind") != "assistant_preview":
+            return
+        del self._updates[preview_id]
+        if item_id in self._updates:
+            self._rows[index] = None
+        else:
+            self._updates[item_id] = index
+
     def add_subagent(self, detail: dict[str, Any], update_id: str) -> None:
         # One activity per subagent run, at the end when it changes: it is the
         # newest activity, which a page showing the last details keeps.

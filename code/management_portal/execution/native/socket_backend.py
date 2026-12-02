@@ -77,36 +77,6 @@ def report_request_usage(context: BackendContext, observed: ObservedTurnUsage | 
             LOGGER.warning("Token usage of request %s could not be recorded", request.request_id, exc_info=True)
 
 
-def request_scoped_item_event(
-    event: dict[str, Any],
-    turn_id: str,
-    request_key: str,
-) -> dict[str, Any]:
-    """Make item IDs that a native Provider counts per request unique.
-
-    The Claude daemon names text and thinking items ``<turn>:<message>:...``,
-    counting from the start of each Provider request. Use the execution key
-    across Worker claims so snapshot and live events share one identity.
-    """
-
-    params = event.get("params")
-    if not isinstance(params, dict):
-        return event
-    if event.get("method") == "subagent/event" and isinstance(params.get("event"), dict):
-        return {**event, "params": {**params, "event": request_scoped_item_event(
-            params["event"], turn_id, request_key,
-        )}}
-    item = params.get("item")
-    if not isinstance(item, dict):
-        return event
-    item_id = str(item.get("id") or "")
-    prefix = f"{turn_id}:"
-    if not turn_id or not request_key or not item_id.startswith(prefix):
-        return event
-    scoped_id = f"{turn_id}:{request_key}:{item_id[len(prefix):]}"
-    return {**event, "params": {**params, "item": {**item, "id": scoped_id}}}
-
-
 def _unphased_agent_message(event: Mapping[str, Any]) -> bool:
     params = event.get("params")
     item = params.get("item") if isinstance(params, Mapping) else None
@@ -203,7 +173,7 @@ class NativeSocketBackend:
     # agent message of a completed turn is the answer, every other one is
     # commentary.
     marks_answer_phases: bool = True
-    scopes_item_ids: bool = True
+    uses_checkpoint_turn_id: bool = False
     # The directory under ``provider-state`` that holds one folder per session
     # of this Provider; empty when the Provider keeps its sessions elsewhere.
     session_state_dir: str = ""
@@ -537,7 +507,6 @@ class NativeTurnRun:
         self.session_key = session_key
         self.media_options = media_options
         self.provider = AGENT_PROVIDERS[backend.provider_id]
-        self.request_key = self.request.execution_id
         self.observed_session_id = self.session.backend_session_id
         self.observed_turn_id = ""
         # An agent message held until the next event shows whether it was the answer.
@@ -552,9 +521,8 @@ class NativeTurnRun:
         self.turn_id = (self.successor_turn_id or self.request.execution_id) if continuation else str(
             self.options.get("turn_id") or self.request.execution_id
         )
-        if not backend.scopes_item_ids and invocation.recovery_checkpoint.get("turn_id"):
+        if backend.uses_checkpoint_turn_id and invocation.recovery_checkpoint.get("turn_id"):
             self.turn_id = str(invocation.recovery_checkpoint["turn_id"])
-        self.running_turn_id = self.turn_id
         # Send now and the loop governor's reminders reach a running turn
         # only where the Provider takes input between the steps of a turn.
         self.input_pump = TurnInputPump(
@@ -590,17 +558,7 @@ class NativeTurnRun:
         # In recovery the bridge can attach or replay, but may not submit input.
         recovery_checkpoint = getattr(invocation, "recovery_checkpoint", None) or {}
         reattaching = self._reattaching(recovery_checkpoint)
-        running_prompt, running_media = invocation.user_prompt, self.media_options
         continue_prompt = INTERRUPTED_TURN_CONTINUATION if self.successor_turn_id or recovery_checkpoint.get("turn_id") else ""
-        if continue_prompt:
-            recovery_state = recovery_checkpoint.get("provider_recovery_state")
-            continued = int((recovery_state or {}).get("provider_error_continue_count") or 0) if isinstance(recovery_state, dict) else 0
-            if continued:
-                # The turn running then was a continuation after a Provider
-                # error, whose input was a continuation too.
-                if backend.scopes_item_ids:
-                    self.running_turn_id = f"{self.turn_id}:continue{continued}"
-                running_prompt, running_media = INTERRUPTED_TURN_CONTINUATION, {}
         observed_usage: ObservedTurnUsage | None = None
         detached = False
         try:
@@ -611,7 +569,7 @@ class NativeTurnRun:
                     self._attach_kept_turn()
                 try:
                     result = self._run_provider_turn(
-                        running_prompt, self.running_turn_id, session.backend_session_id, running_media, continue_prompt,
+                        invocation.user_prompt, self.turn_id, session.backend_session_id, self.media_options, continue_prompt,
                     )
                 except (NativeAgentDetached, ExecutionClaimOwnershipLost, *_EXECUTION_SERVICE_FAILURES):
                     raise
@@ -678,9 +636,9 @@ class NativeTurnRun:
 
     def _attach_kept_turn(self) -> None:
         self.turn_started = True
-        self.input_pump.turn_started(self.running_turn_id, self.turn_id, self.request.execution_id)
+        self.input_pump.turn_started(self.turn_id, self.turn_id, self.request.execution_id)
         self.context.emit("worker_handover_continuing", {
-            "provider": self.backend.provider_id, "previous_turn_id": self.running_turn_id,
+            "provider": self.backend.provider_id, "previous_turn_id": self.turn_id,
             "input_delivery": "kept_running",
         })
 
@@ -771,8 +729,6 @@ class NativeTurnRun:
     def observe_event(self, event: dict[str, Any]) -> None:
         """Take one event of the Provider's turn."""
 
-        if self.backend.scopes_item_ids:
-            event = request_scoped_item_event(event, self.turn_id, self.request_key)
         if self.backend.marks_answer_phases:
             self._deliver(event)
             return
@@ -838,7 +794,7 @@ class NativeTurnRun:
             )
             return
         if session_id:
-            context.set_interrupt_target(session_id, self.observed_turn_id or self.running_turn_id)
+            context.set_interrupt_target(session_id, self.observed_turn_id or self.turn_id)
         if method == "thread/tokenUsage/updated":
             from ..harness.capabilities import CONTEXT_USAGE_EVENTS
             if CONTEXT_USAGE_EVENTS in self.provider.harness:

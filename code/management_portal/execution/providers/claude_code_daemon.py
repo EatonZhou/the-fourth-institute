@@ -680,6 +680,7 @@ class ClaudeTurn:
         # Answer text not yet given: commentary, unless the turn's answer
         # is empty and this text becomes it.
         self.pending_text_items: list[dict[str, Any]] = []
+        self.assistant_message_uuid = ""
         self.assistant_message_index = 0
         self.subagent_message_indices: dict[str, int] = {}
         self.result: ResultMessage | None = None
@@ -852,7 +853,9 @@ class ClaudeTurn:
         text = "".join(item["text"] for item in self.pending_text_items)
         response = str(result.result or "").strip() or text.strip()
         if self.pending_text_items:
-            await self._emit_text({**self.pending_text_items[0], "phase": "final_answer", "text": text})
+            for item in self.pending_text_items[:-1]:
+                await self._emit_text({**item, "phase": "commentary"})
+            await self._emit_text({**self.pending_text_items[-1], "phase": "final_answer"})
             self.pending_text_items.clear()
         usage, model_usage, duration_ms = self._totals(result)
         await self.emit({
@@ -976,6 +979,7 @@ class ClaudeTurn:
         await self._attach_session(str(message.session_id or ""))
         await _report_context_usage(self.handle, self.turn_id, self.emit)
         await self._flush_commentary()
+        self.assistant_message_uuid = getattr(message, "uuid", None) or ""
         self.assistant_message_index += 1
         # SDK message creation is not model request dispatch.
         timing: dict[str, Any] = {}
@@ -984,9 +988,14 @@ class ClaudeTurn:
             if handler is not None:
                 await handler(block, block_index, timing)
 
+    def _assistant_block_id(self, kind: str, block_index: int) -> str:
+        if self.assistant_message_uuid:
+            return f"{self.assistant_message_uuid}:{block_index}"
+        return f"{self.turn_id}:{self.assistant_message_index}:{kind}:{block_index}"
+
     async def _on_text_block(self, block: TextBlock, block_index: int, timing: dict[str, Any]) -> None:
         self.pending_text_items.append({
-            "id": f"{self.turn_id}:{self.assistant_message_index}:text:{block_index}",
+            "id": self._assistant_block_id("text", block_index),
             "type": "agentMessage", "text": block.text,
             "_request_timing": timing,
         })
@@ -998,9 +1007,9 @@ class ClaudeTurn:
                 "threadId": self.handle.session_id,
                 "turnId": self.turn_id,
                 "item": {
-                    "id": self.pending_text_items[0]["id"],
+                    "id": self.pending_text_items[-1]["id"],
                     "type": "agentMessage",
-                    "text": "".join(item["text"] for item in self.pending_text_items),
+                    "text": block.text,
                 },
             },
         })
@@ -1012,7 +1021,7 @@ class ClaudeTurn:
                 "turnId": self.turn_id,
                 "request_timing": timing,
                 "item": {
-                    "id": f"{self.turn_id}:{self.assistant_message_index}:thinking:{block_index}",
+                    "id": self._assistant_block_id("thinking", block_index),
                     "type": "reasoning",
                     "thinking": block.thinking,
                     "signature": block.signature,

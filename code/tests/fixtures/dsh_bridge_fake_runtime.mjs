@@ -142,7 +142,15 @@ const agent = {
           child.append('assistant/message', { message: { content: [{ type: 'text', text: 'Late words.' }] }, usage: { inputTokens: 5, outputTokens: 1 } });
         }
         session.append('request/context', { contextWindow: 1000000 });
-        session.append('assistant/message', { message: { content: [{ type: 'text', text: `done:${text}:${taken}` }] }, usage: { inputTokens: 20, cacheReadTokens: 30, cacheWriteTokens: 5, outputTokens: 10 } });
+        const attemptId = `attempt-${taken}`;
+        if (text === 'stream answer') {
+          fire('agent/assistant-stream', {agent, frame: {type: 'chunk', attemptId, chunk: {type: 'text-delta', text: 'done:'}}});
+        }
+        const answer = session.append('assistant/message', { message: { content: [{ type: 'text', text: `done:${text}:${taken}` }] }, usage: { inputTokens: 20, cacheReadTokens: 30, cacheWriteTokens: 5, outputTokens: 10 } });
+        if (text === 'stream answer') {
+          fire('agent/assistant-stream', {agent, frame: {type: 'end', attemptId,
+            outcome: {kind: 'committed', eventType: answer.type, seq: answer.seq}}});
+        }
         session.append('turn/end', { reason: { kind: 'completed' } });
       } catch (error) {
         session.append('turn/end', { reason: { kind: 'aborted', error: { message: error.message } } });

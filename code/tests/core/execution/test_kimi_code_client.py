@@ -43,7 +43,7 @@ class KimiCodeClientTest(unittest.TestCase):
                                  "phase": "final_answer", "text": "complete answer"}])
 
     def test_resumed_answer_appends_without_rewriting_live_items(self):
-        """kimi 恢复答案以独立条目追加且不改写实时条目
+        """kimi 中途接入的半条流消息仅从持久记录恢复
 
         :module: platform.core"""
         client = ScriptedKimiCodeClient(
@@ -52,12 +52,12 @@ class KimiCodeClientTest(unittest.TestCase):
                                  "content": [{"type": "thinking", "thinking": "private reasoning"},
                                              {"type": "text", "text": "complete answer"}]}],
         )
-        client.live_frames = live_answer("answer suffix")
+        client.live_frames = live_answer("answer suffix")[1:]
         events = []
         result = client.resume_turn(session_id="s", prompt_id="prompt-1", event_callback=events.append)
         items = [e["params"]["item"] for e in events if e["method"] == "item/completed"]
-        self.assertEqual([item["text"] for item in items], ["answer suffix", "complete answer"])
-        self.assertNotEqual(items[0]["id"], items[1]["id"])
+        self.assertEqual([(item["id"], item["text"]) for item in items], [("kimi-recovered:s:prompt-1:answer-1", "complete answer")])
+        self.assertFalse(any(e["method"] == "item/agentMessage/delta" for e in events))
         self.assertEqual(result.response, "complete answer")
 
     def test_resumed_complete_live_answer_is_not_appended_again(self):
@@ -74,6 +74,8 @@ class KimiCodeClientTest(unittest.TestCase):
         result = client.resume_turn(session_id="s", prompt_id="prompt-1", event_callback=events.append)
         items = [e["params"]["item"] for e in events if e["method"] == "item/completed"]
         self.assertEqual([item["text"] for item in items], ["complete answer"])
+        preview, = [e for e in events if e["method"] == "item/agentMessage/delta"]
+        self.assertEqual(preview["params"]["itemId"], items[0]["id"])
         self.assertEqual(result.response, "complete answer")
 
     def test_completed_turn_without_live_response_fails_without_history_recheck(self) -> None:

@@ -17,6 +17,8 @@ import threading
 import time
 from pathlib import Path
 
+from management_portal.execution.event_projection import runtime_details_from_objects
+from management_portal.execution.providers.activity_events import _compact_provider_activity_event
 from management_portal.execution.turn_continuation import ProviderTurnEnded
 
 import pytest
@@ -329,3 +331,25 @@ console.log(JSON.stringify([
     assert running is None and other is None and none is None
     assert empty == "[Command finished with exit code 1]"
     assert 16000 < clipped < 16300
+
+
+def test_streamed_answer_replaces_attempt_preview_and_replays_by_event_id(bridge, tmp_path):
+    """DSH 流结束后由持久消息替换尝试预览，重放仍指向该条消息。"""
+    client = bridge()
+    params = _turn(tmp_path, "stream answer")
+    live, replay = [], []
+    for events in (live, replay):
+        client._request("turn/run", params, event_callback=events.append, response_timeout=15)
+    activity = [compact for event in live if (compact := _compact_provider_activity_event(event))]
+    preview = next(event for event in activity if event["method"] == "item/progress")
+    completed = next(event for event in activity if event["method"] == "item/completed"
+                     and event["params"]["item"]["type"] == "agentMessage")
+    item = completed["params"]["item"]
+    assert item["previewId"] == preview["params"]["item"]["id"] == "attempt-1"
+    assert item["id"].startswith(SESSION_ID + ":")
+    assert item["id"] == next(event["params"]["item"]["id"] for event in replay
+                              if event["method"] == "item/completed" and event["params"]["item"]["type"] == "agentMessage")
+    assert runtime_details_from_objects([(1, preview)], include_updates=True)[0]["kind"] == "assistant_preview"
+    rows = runtime_details_from_objects(list(enumerate([preview, completed, completed], 1)), include_updates=True)
+    assert [(row["provider_item_id"], row["kind"], row["content"]) for row in rows] == [
+        (item["id"], "update", "done:stream answer:1")]

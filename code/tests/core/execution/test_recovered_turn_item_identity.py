@@ -1,9 +1,4 @@
-"""A recovered Execution may ask a native Provider again under the same turn.
-
-The Claude daemon counts text and thinking item IDs per Provider request
-(``<turn>:<message>:text:<block>``).  The native adapter adds a request key so
-a second request under the same turn cannot reuse the first request's IDs for
-different content; AgentData keeps rejecting a real conflicting replay.
+"""Native item identities survive handoff and replay.
 
 :module: execution.persistence
 :importance: P1
@@ -16,7 +11,7 @@ import pytest
 from management_portal.execution.agent_data.data_projection import AgentDataProjector
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.backend_contracts import BackendInvocation
-from management_portal.execution.native.socket_backend import request_scoped_item_event
+from management_portal.execution.native.socket_backend import NativeTurnRun
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from management_portal.execution.session.manager import RuntimeSession
 
@@ -26,27 +21,17 @@ def _item_event(item: dict) -> dict:
 
 
 def test_request_key_scopes_counted_item_ids_only() -> None:
-    """恢复后的执行不因 Provider 条目 ID 重复而失败
+    """Socket delivery preserves opaque item IDs even with a turn prefix."""
+    from unittest.mock import Mock
 
-    原生 Provider 按请求计数的文字与思考条目 ID 加上本次请求的标记；Provider 自带的工具 ID 和其他事件保持不变。
-    """
-    text = _item_event({"id": "job_a:1:text:0", "type": "agentMessage", "text": "A"})
-    scoped = request_scoped_item_event(text, "job_a", "k1")
-    assert scoped["params"]["item"]["id"] == "job_a:k1:1:text:0"
-    assert scoped["params"]["item"]["text"] == "A"
-    assert text["params"]["item"]["id"] == "job_a:1:text:0"
-    child = {"method": "subagent/event", "params": {"traceKey": "spawn", "event": text}}
-    first = request_scoped_item_event(child, "job_a", "k1")
-    second = request_scoped_item_event(child, "job_a", "k2")
-    assert first["params"]["event"]["params"]["item"]["id"] == "job_a:k1:1:text:0"
-    assert second["params"]["event"]["params"]["item"]["id"] == "job_a:k2:1:text:0"
-    assert child["params"]["event"] == text
-
-    # Provider-issued tool IDs are already unique and stay unchanged.
-    tool = {"method": "item/started", "params": {"item": {"id": "toolu_01", "type": "commandExecution"}}}
-    assert request_scoped_item_event(tool, "job_a", "k1") == tool
-    turn = {"method": "turn/started", "params": {"turn": {"id": "job_a"}}}
-    assert request_scoped_item_event(turn, "job_a", "k1") == turn
+    run = object.__new__(NativeTurnRun)
+    run.backend = Mock(marks_answer_phases=True)
+    run._deliver = Mock()
+    event = _item_event({"id": "job_a:1:text:0", "type": "agentMessage", "text": "A"})
+    child = {"method": "subagent/event", "params": {"traceKey": "spawn", "event": event}}
+    for original in (event, child):
+        run.observe_event(original)
+        run._deliver.assert_called_with(original)
 
 
 def _begin(store: AgentDataStore, agent_id: str) -> tuple[AgentDataProjector, ExecutionRequest]:
@@ -89,10 +74,7 @@ def _begin(store: AgentDataStore, agent_id: str) -> tuple[AgentDataProjector, Ex
 
 
 def test_second_request_of_a_recovered_turn_records_new_messages() -> None:
-    """恢复后的执行不因 Provider 条目 ID 重复而失败
-
-    Worker 换代后同一轮再次请求 Provider 时，新请求的文字与思考各自成为新片段，执行不会因片段冲突失败；同一请求内的冲突重放仍被拒绝。
-    """
+    """Replayed items keep their identities; new items use their own IDs."""
     store = AgentDataStore()
     agent_id = "resident_recovered_turn"
     projector, request = _begin(store, agent_id)
@@ -117,14 +99,13 @@ def test_second_request_of_a_recovered_turn_records_new_messages() -> None:
              "text": "Checking the Codex compaction path first."}
     thinking = {"id": "job_a:1:thinking:0", "type": "thinking", "thinking": "Plan A.", "signature": "s1"}
     for item in (first, thinking):
-        observe(request_scoped_item_event(_item_event(item), "job_a", "request-one"))
-    # After a Worker handoff the same turn is asked again; the daemon counts
-    # items from the start, so the raw IDs repeat with different content.
+        observe(_item_event(item))
+        observe(_item_event(item))
     for item in (
-        {**first, "text": "Resuming: reading the test results."},
-        {**thinking, "thinking": "Plan after recovery.", "signature": "s2"},
+        {**first, "id": "second:0", "text": "Resuming: reading the test results."},
+        {**thinking, "id": "second:1", "thinking": "Plan after recovery.", "signature": "s2"},
     ):
-        observe(request_scoped_item_event(_item_event(item), "job_a", "request-two"))
+        observe(_item_event(item))
 
     contents = [
         store.segment(segment_id)["content"]
@@ -137,8 +118,4 @@ def test_second_request_of_a_recovered_turn_records_new_messages() -> None:
 
     # A real replay with changed content under one request is still rejected.
     with pytest.raises(ValueError, match="immutable content"):
-        observe(request_scoped_item_event(
-            _item_event({**thinking, "thinking": "changed", "signature": "s3"}),
-            "job_a",
-            "request-one",
-        ))
+        observe(_item_event({**thinking, "thinking": "changed", "signature": "s3"}))

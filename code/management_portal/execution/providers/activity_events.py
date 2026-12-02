@@ -23,6 +23,7 @@ PROVIDER_ACTIVITY_METHODS = frozenset({
     "guardianWarning",
     "item/autoApprovalReview/started",
     "item/autoApprovalReview/completed",
+    "item/progress",
     "item/started",
     "item/completed",
     "turn/plan/updated",
@@ -92,6 +93,7 @@ def _compact_activity_item(value: object) -> dict[str, Any]:
             "type",
             "status",
             "phase",
+            "previewId",
             "delivery",
             "exitCode",
             "exit_code",
@@ -186,6 +188,8 @@ def _compact_provider_activity_event_unredacted(
         if (method.startswith("item/") or method == SUBAGENT_PROGRESS_METHOD) and isinstance(params.get("item"), dict):
             item = params["item"]
             item_type = str(item.get("type") or "")
+            if method == "item/progress" and not (item_type == "agentMessage" and item.get("preview") is True):
+                return None
             if item_type == "userMessage":
                 return None
             if method == "item/started" and item_type in {"agentMessage", "reasoning"}:

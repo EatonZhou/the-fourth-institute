@@ -329,12 +329,15 @@ class KimiLiveItems:
             if agent == "main" and final:
                 self.response = pending["text"]
 
+    def _block_id(self, agent: str, state: _AgentBlocks, kind: str) -> str:
+        return f"{self.epoch}:{agent}:{state.turn}:{state.step}:{state.boundary}:{state.ordinal}:{kind}"
+
     def _finish_block(self, agent: str, state: _AgentBlocks) -> None:
         text, kind = state.text, state.kind
         state.text, state.kind = "", ""
         if not text or state.incomplete:
             return
-        identity = f"{self.epoch}:{agent}:{state.turn}:{state.step}:{state.boundary}:{state.ordinal}:{kind}"
+        identity = self._block_id(agent, state, kind)
         state.ordinal += 1
         if kind == "thinking":
             self._send(agent, state, "item/completed", {"id": identity, "type": "reasoning", "content": [text]})
@@ -367,7 +370,9 @@ class KimiLiveItems:
             state.step = int(payload.get("step") or 0)
             # A retried step may keep its number but is a different occurrence.
             # Durable boundary sequence plus local ordinal preserves that identity.
-            state.boundary = int(frame.get("seq") or state.boundary)
+            if frame.get("seq") is not None:
+                state.boundary = int(frame["seq"])
+                state.ordinal = 0
             state.incomplete = False
             if typ == "turn.started" and agent != "main" and payload.get("prompt"):
                 state.prompt = str(payload["prompt"])
@@ -423,9 +428,10 @@ class KimiLiveItems:
                 self._finish_block(agent, state)
             state.kind = kind
             state.text += str(payload.get("delta") or "")
-            if agent == "main":
+            if agent == "main" and not state.incomplete and payload.get("delta"):
                 self.emit({"method": "item/reasoning/textDelta" if kind == "thinking" else "item/agentMessage/delta",
-                           "params": {"threadId": self.session_id, "turnId": self.prompt_id or turn, "delta": str(payload.get("delta") or "")}})
+                           "params": {"threadId": self.session_id, "turnId": self.prompt_id or turn,
+                                      "itemId": self._block_id(agent, state, kind), "delta": str(payload["delta"])}})
         elif typ in {"tool.call.started", "tool.result"}:
             self._finish_block(agent, state)
             self._release(agent, state)

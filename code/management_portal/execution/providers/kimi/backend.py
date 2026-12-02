@@ -40,7 +40,7 @@ PORTAL_TOOL_REGISTRATION_WAIT_SECONDS = 36.0
 
 class KimiBackend(NativeSocketBackend):
     provider_id = "kimi"
-    scopes_item_ids = False
+    uses_checkpoint_turn_id = True
 
     @classmethod
     def session_residue(cls, session_id, config_dir=""):

@@ -65,6 +65,7 @@ export function apply(ctx, config) {
   const contextWindows = new Map();
   const requestStarts = new Map();
   const messageTimings = new Map();
+  const previewByMessage = new Map();
   const stopObservingRequests = observeModelRequests((id, startedAt) => requestStarts.set(id, startedAt));
   const connections = new Set();
   const events = () => handle.agent.session.snapshotEvents();
@@ -78,6 +79,7 @@ export function apply(ctx, config) {
     state.emit = emit;
     state.owner = socket;
     for (const event of events().filter(e => e.seq > state.sentSeq)) {
+      if (state.pendingEvents.length && event.seq >= state.pendingEvents[0].seq) break;
       const translated = translate(event, state.id);
       for (const item of translated) emit({type: 'event', event: item});
       state.sentSeq = event.seq;
@@ -124,7 +126,8 @@ export function apply(ctx, config) {
         }));
       }
       const text = textOf(data.message.content);
-      if (text) result.push(completed({...item, type: 'agentMessage', text}));
+      const previewId = !child && previewByMessage.get(event.seq);
+      if (text) result.push(completed({...item, type: 'agentMessage', text, ...(previewId ? {previewId} : {})}));
       return result;
     }
     if (child && ['system/message', 'developer/message'].includes(event.type)) return [];
@@ -257,11 +260,18 @@ export function apply(ctx, config) {
     const call = subagentCall(event);
     if (call) current.subagentCalls.push(call);
     if (event.type === 'tool/result' && event.data.message?.toolCallId) current.endedCalls.add(event.data.message.toolCallId);
-    if (!current.emit) return;
-    const translated = translate(event, current.id, session);
-    for (const item of translated) notify(item);
-    current.sentSeq = event.seq;
+    // DSH appends the session event inside commit(), then emits end with its sequence.
+    if (current.pendingEvents.length || (current.preview?.id && event.type === 'assistant/message')) {
+      current.pendingEvents.push(event);
+      return;
+    }
+    sendEvent(event);
   });
+  function sendEvent(event) {
+    if (!current.emit || event.seq <= current.sentSeq) return;
+    for (const item of translate(event, current.id)) notify(item);
+    current.sentSeq = event.seq;
+  }
   // A bash result that ended without its exit code is read again from the shell (see finishedBashOutput).
   ctx.on('tools/post-execute', async (exec, result, next) => {
     const decision = await next();
@@ -299,10 +309,40 @@ export function apply(ctx, config) {
     return pages.filter(Boolean).join('\n');
   }
   ctx.on('agent/assistant-stream', ({agent, frame}) => {
-    if (agent.session.id !== sessionId || frame.type !== 'chunk' || !current) return;
-    const chunk = frame.chunk;
-    if (chunk.type === 'text-delta') notify({method: 'item/agentMessage/delta', params: {
-      threadId: sessionId, turnId: current.id, itemId: frame.attemptId, delta: chunk.text ?? chunk.delta ?? ''}});
+    if (agent.session.id !== sessionId || !current) return;
+    if (frame.type === 'end' && current.preview && current.preview.id === frame.attemptId) {
+      const answer = current.pendingEvents.find(event => event.seq === frame.outcome.seq);
+      if (frame.outcome.kind === 'committed' && frame.outcome.eventType === 'assistant/message'
+        && !(answer?.data.interrupted) && (!answer || textOf(answer.data.message.content))) {
+        previewByMessage.set(frame.outcome.seq, frame.attemptId);
+      } else {
+        // A discarded attempt has no message to replace its transient text.
+        notify({method: 'item/progress', params: {threadId: sessionId, turnId: current.id,
+          item: {id: frame.attemptId, type: 'agentMessage', text: '', preview: true}}});
+      }
+      current.preview = null;
+      for (const event of current.pendingEvents.splice(0)) sendEvent(event);
+      return;
+    }
+    if (frame.type !== 'chunk' || frame.chunk.type !== 'text-delta' || !frame.attemptId) return;
+    const delta = frame.chunk.text ?? frame.chunk.delta ?? '';
+    if (!delta) return;
+    // The activity log drops token deltas. Keep its preview bounded and coalesce updates.
+    if (current.preview?.id !== frame.attemptId) {
+      current.preview = {id: frame.attemptId, text: '', shownAt: 0};
+    }
+    const preview = current.preview;
+    if (preview.text.length < 16000) {
+      preview.text += delta.slice(0, 16000 - preview.text.length);
+      const now = Date.now();
+      if (now - preview.shownAt >= 1000) {
+        preview.shownAt = now;
+        notify({method: 'item/progress', params: {threadId: sessionId, turnId: current.id,
+          item: {id: preview.id, type: 'agentMessage', text: preview.text, preview: true}}});
+      }
+    }
+    notify({method: 'item/agentMessage/delta', params: {
+      threadId: sessionId, turnId: current.id, itemId: frame.attemptId, delta}});
   });
   async function load(options) {
     if (handle) return handle;
@@ -437,8 +477,9 @@ export function apply(ctx, config) {
     const start = {seq: handle.agent.session.seq - 1};
     requestStarts.clear();
     messageTimings.clear();
+    previewByMessage.clear();
     const state = {id, emit: admission.emit, owner: admission.socket, sentSeq: start.seq, detachTimer: null, startSeq: start.seq,
-      steered: new Set(), closed: false, subagentCalls: [], children: new Map(), stopping: new Set(), endedCalls: new Set()};
+      preview: null, pendingEvents: [], steered: new Set(), closed: false, subagentCalls: [], children: new Map(), stopping: new Set(), endedCalls: new Set()};
     current = state;
     // The Worker may have left while the session loaded.
     if (admission.socket?.destroyed) detach(state);

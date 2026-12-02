@@ -140,6 +140,8 @@ def _agent_message(event: ItemEvent, details: RuntimeDetails) -> None:
     item = event.item
     item_id = str(item.get("id") or "").strip()
     update_id = event.context.scoped(item_id)
+    if event.completed and item.get("previewId"):
+        details.replace_preview(event.context.scoped(str(item["previewId"])), update_id)
     detail = event.context.detail(
         kind="assistant_preview" if event.phase == "progress" else "update", title="Update",
         content=_item_text(item) or details.streamed_text.get(update_id, ""),

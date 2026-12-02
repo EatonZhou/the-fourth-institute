@@ -607,7 +607,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
                         daemon_module.ThinkingBlock("private thought", "signed-block"),
                         daemon_module.TextBlock("done"),
                     ],
-                    model="deepseek-v4-pro",
+                    model="deepseek-v4-pro", uuid="assistant-message",
                     session_id=session_id,
                 )
                 yield daemon_module.ResultMessage(
@@ -653,7 +653,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(thoughts), 1)
         self.assertEqual(thoughts[0]["thinking"], "private thought")
         self.assertEqual(thoughts[0]["signature"], "signed-block")
-        self.assertEqual(thoughts[0]["id"], "turn-test:1:thinking:0")
+        self.assertEqual(thoughts[0]["id"], "assistant-message:0")
         self.assertEqual(result["response"], "done")
 
     async def test_assistant_text_is_previewed_before_the_native_result(self) -> None:
@@ -679,14 +679,15 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
                 yield _echo(self.prompt_uuid)
                 yield daemon_module.AssistantMessage(
                     content=[daemon_module.TextBlock("first "), daemon_module.TextBlock("second")],
+                    uuid="message-id",
                     model="test-model", session_id=session_id,
                 )
                 items = [
                     event["params"]["item"] for event in events
                     if event.get("method") == "item/progress"
                 ]
-                case.assertEqual([item["text"] for item in items], ["first ", "first second"])
-                case.assertEqual(len({item["id"] for item in items}), 1)
+                case.assertEqual([item["text"] for item in items], ["first ", "second"])
+                case.assertEqual([item["id"] for item in items], ["message-id:0", "message-id:1"])
                 running = project()
                 case.assertEqual(running["outputs"], [])
                 case.assertEqual(
@@ -708,7 +709,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
 
         completed = project()
         self.assertEqual([(o["phase"], o["text"]) for o in completed["outputs"]],
-                         [("final_answer", "first second")])
+                         [("commentary", "first"), ("final_answer", "second")])
         self.assertFalse(any(x["kind"] == "assistant_preview" for x in completed["runtime_details"]))
 
     async def test_a_subagents_own_steps_are_not_the_residents_reply(self) -> None:
