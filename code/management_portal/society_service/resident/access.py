@@ -84,8 +84,10 @@ def resident_allows(
     arguments = {"resident_id": resident_id, "lineage_id": str(record.get("lineage_id") or "").strip(),
                  "source_resident_id": resident_id}
     allowed = permission_system.allows_each(
-        actor, tuple(name for name in actions if name != "ApplyLineageChanges"), arguments,
+        actor, tuple(name for name in actions if name not in {"SetIntakeOpen", "ApplyLineageChanges"}), arguments,
     )
+    if "SetIntakeOpen" in actions:
+        allowed["SetIntakeOpen"] = permission_system.allows(actor, "SetIntakeOpen", {"resident_ids": [resident_id]})
     if "ApplyLineageChanges" in actions:
         allowed["ApplyLineageChanges"] = False
     if "ApplyLineageChanges" in actions and arguments["lineage_id"]:
@@ -103,7 +105,7 @@ def resident_allows(
         for instruction in actions:
             if instruction == "DeliverMessage" or not allowed[instruction]:
                 continue
-            parameter = {"ForkResident": "source_resident_id", "ApplyLineageChanges": "delete_resident.resident_id"}.get(
+            parameter = {"ForkResident": "source_resident_id", "SetIntakeOpen": "resident_ids", "ApplyLineageChanges": "delete_resident.resident_id"}.get(
                 instruction, "resident_id",
             )
             action = action_for_parameter(instruction, parameter)

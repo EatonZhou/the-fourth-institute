@@ -90,3 +90,15 @@ def test_missing_target_scope_or_invalid_identity_does_not_enable_delete(monkeyp
     monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
     monkeypatch.setattr(resident_access, "actor_can_manage_residents", lambda actor: valid_actor)
     assert not delete_allowed(record)
+
+
+
+def test_intake_switch_checks_the_selected_resident(world):
+    def enabled(resident_id):
+        return resident_access.resident_allows({"resident_id": resident_id}, "visitor",
+                                              actions=("SetIntakeOpen",))["SetIntakeOpen"]
+
+    assert not enabled(RESIDENT)
+    world.grant("visitor", RESIDENT, "@contributor")
+    assert enabled(RESIDENT)
+    assert not enabled(OTHER)
