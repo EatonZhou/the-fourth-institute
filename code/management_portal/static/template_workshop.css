@@ -7,7 +7,7 @@
 .workshopLibrary { margin-inline-end:8px; border-inline-end:0; }
 .workshopLibrarySeparator { grid-column:1; grid-row:2 / -1; justify-self:end; width:7px; }
 .workshopLibrary .templateShelfIcons { grid-template-columns:minmax(0,1fr); }
-.workshopLibrary .templateShelfIcons h4 button { max-width:100%; white-space:normal; }
+.workshopLibrary .templateShelfIcons h4 button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
 .workshopLibrary .templateShelfIcons .templateToolboxCards {
   grid-template-columns:repeat(auto-fill,minmax(min(48px,100%),1fr));
 }
@@ -50,7 +50,7 @@
 .workshopEditorContent { grid-column:2; grid-row:3; min-width:0; min-height:0; display:flex; position:relative; flex-direction:column; }
 .workshopUnavailable { margin:auto; padding:1em; color:var(--muted); text-align:center; }
 .workshopEditorContent > [data-page="body"] { min-height:0; flex:1; position:relative; overflow:auto; }
-.templateGraphNavigation { position:absolute; left:10px; top:10px; z-index:20; display:flex; align-items:center; gap:3px; max-width:calc(100% - 20px); padding:3px; border:1px solid var(--border); border-radius:var(--portal-radius-lg,10px); background:var(--panel); }
+.templateGraphNavigation { position:absolute; left:10px; top:10px; z-index:20; display:flex; flex-wrap:wrap; align-items:center; gap:3px; max-width:calc(100% - 20px); padding:3px; border:1px solid var(--border); border-radius:var(--portal-radius-lg,10px); background:var(--panel); }
 .templateGraphNavigation output { min-width:42px; text-align:center; font-size:12px; }
 .templateGraphNavigation button { flex:none; }
 .workshopInfoOverlay { position:absolute; inset:0; z-index:45; padding:12px; }

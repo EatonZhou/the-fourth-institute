@@ -576,8 +576,12 @@
         visible = true;
         const terminal = ensureController();
         requestAnimationFrame(() => {
+          if (!visible) return;
           terminal.fit();
-          terminal.start().then(() => { if (visible) terminal.terminal?.focus(); });
+          terminal.start().then(() => {
+            // Startup can finish after the user has focused a menu or another editor.
+            if (visible && document.activeElement === document.body) terminal.terminal?.focus();
+          });
         });
       },
       hide() { visible = false; controller?.pause?.(); },

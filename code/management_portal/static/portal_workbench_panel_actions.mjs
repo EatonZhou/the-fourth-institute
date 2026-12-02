@@ -221,6 +221,7 @@ export default (function (global) {
       shellState.activeOpenTargetPanelId = descriptor.openSource ? shellState.activeOpenTargetPanelId : descriptor.id;
       shellState.focusedStackId = findPanel(shellState.model, descriptor.id)?.stack?.id || shellState.focusedStackId;
       if (!descriptor.openSource) lastOpenTargetByType.set(descriptor.type, descriptor.id);
+      if (global.PortalResponsive?.isMobile?.()) shellState.mobileActivePanelId = descriptor.id;
       render("create-editor");
       return descriptor;
     }

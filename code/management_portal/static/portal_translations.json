@@ -43351,6 +43351,10 @@
     "zh-CN": "工作区未能完成初始化，请刷新后重试。",
     "en": "The workspace could not finish initializing. Refresh and try again."
   },
+  "模板信息": {
+    "zh-CN": "模板信息",
+    "en": "Template info"
+  },
   "模板商店": {
     "zh-CN": "模板商店",
     "en": "Template Store"

@@ -54,7 +54,9 @@ window.PortalWorkbenchCustomizer ??= (function (global) {
     function renderMenu() {
       const nameInput = menu.querySelector('.portalWorkbenchSaveForm input[name="name"]');
       const draftName = nameInput?.value || "";
-      const editingName = nameInput === document.activeElement;
+      const focused = document.activeElement;
+      const editingName = nameInput === focused;
+      const toggleId = menu.contains(focused) ? focused.dataset.workbenchPanelToggle : null;
       const selection = editingName ? [nameInput.selectionStart, nameInput.selectionEnd] : null;
       const editorOptionsOpen = Boolean(menu.querySelector(".portalWorkbenchEditorOptions")?.open);
       const presetRows = [...factoryPresets.values()].map(preset => window.PortalI18n.html`
@@ -177,6 +179,9 @@ window.PortalWorkbenchCustomizer ??= (function (global) {
           nextInput.focus({ preventScroll: true });
           nextInput.setSelectionRange(...selection);
         }
+      }
+      if (toggleId) {
+        menu.querySelector(`[data-workbench-panel-toggle="${CSS.escape(toggleId)}"]`)?.focus({ preventScroll: true });
       }
       global.PortalUIPrimitives?.mountIcons?.(menu);
     }

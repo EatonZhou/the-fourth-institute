@@ -436,6 +436,7 @@
   width: 100%;
   height: 100%;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 28px minmax(0, 1fr);
   overflow: hidden;
   border: var(--portal-workbench-stack-border);
@@ -2719,6 +2720,11 @@ html[data-portal-viewport="mobile"] .portalWorkbenchMobilePanel.is-active {
   border-top: 1px solid rgba(215, 255, 231, .18);
   background: rgba(255, 255, 255, .035);
   padding: 7px;
+}
+
+html[data-portal-viewport="mobile"] .portalWorkbenchTerminalBody .terminalToolbar {
+  padding-right: max(7px, var(--portal-agent-inbox-right-clearance, 0px));
+  padding-left: max(7px, var(--portal-agent-inbox-left-clearance, 0px));
 }
 
 .terminalBtn {

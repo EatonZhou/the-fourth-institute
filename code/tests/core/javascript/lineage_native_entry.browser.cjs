@@ -139,14 +139,27 @@ async function checkHiddenPanels(browser, origin, width) {
     // Wait for the real workshop to install its closed popovers before the next layout change.
     await frame('workshop').locator('[data-workshop-view-menu]').first().waitFor({state: 'attached'});
     assert(await frame('workshop').isVisible());
-    await setVisible('terminal', true);
+    await button.click();
+    const terminalToggle = menu.locator('[data-workbench-panel-toggle="terminal"]');
+    await terminalToggle.press('Space');
     await frame('terminal').locator('.xterm').first().waitFor();
+    // Rebuilding the menu and starting xterm must leave the checkbox usable.
+    await page.waitForFunction(() => document.activeElement?.dataset.workbenchPanelToggle === 'terminal');
+    await page.keyboard.press('Escape');
+    assert(await button.evaluate(el => el === document.activeElement));
+    assert.equal(await menu.count(), 0);
     await setVisible('terminal', false);
     await setVisible('workshop', false);
     await show('terminal');
     await frame('terminal').locator('.xterm').first().waitFor();
     await show('workshop');
     assert(await frame('workshop').isVisible());
+    if (width === 620) {
+      await button.click();
+      await menu.locator('summary').click();
+      await menu.locator('[data-workbench-create-editor="terminal"][data-open-mode="new-tab"]').click();
+      await page.locator('[data-portal-workbench-panel-frame^="terminal-"]:visible .xterm').waitFor();
+    }
   } finally { await page.close(); }
 }
 
