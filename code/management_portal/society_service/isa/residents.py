@@ -9,6 +9,7 @@ from management_portal.hatg.catalog.resident import SETTINGS_FIELDS
 from management_portal.hatg.kernel import Invocation
 from management_portal.society_service.resident_context.evidence import SUMMARY_FIELDS
 
+from .. import execution_client
 from .common import (
     lineage_branches,
     lineage_of_resident,
@@ -429,10 +430,9 @@ def _runtime_settings_result(result: dict[str, Any], actor: str) -> dict[str, An
         metadata = tool_settings_projection(settings)
         selected = {item["ref"] for item in settings["capability_config"]["tools"] if item["enabled"]}
         if selected:
-            from management_portal.execution.service import get_execution_service
             from management_portal.execution.transport import ExecutionResponseUnknown, ExecutionServiceUnavailable
             try:
-                rows = get_execution_service().tool_observations(result["runtime_settings_resident_id"], actor=actor)
+                rows = execution_client.service().tool_observations(result["runtime_settings_resident_id"], actor=actor)
             except (ExecutionResponseUnknown, ExecutionServiceUnavailable, PermissionError):
                 rows = []
             application["observations"] = [row for row in rows if row["ref"] in selected]

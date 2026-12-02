@@ -158,3 +158,20 @@ def test_snapshot_cli_reports_partial_observations_without_release_deviations(tm
     output = json.loads(capsys.readouterr().out)
     report_data = json.loads((tmp_path / 'out' / output['report']).read_text())
     assert report_data['source']['errors'] == [{'path': 'management_portal/web/invalid.py', 'error': 'SyntaxError'}]
+
+
+def test_dependency_cli_does_not_report_a_clean_scan_for_the_wrong_root(tmp_path, capsys):
+    package = tmp_path / 'code/management_portal'
+    package.mkdir(parents=True)
+    (package / 'app.py').write_text('from typing import Any\n')
+    output = tmp_path / 'out'
+    arguments = ['--dependencies-only', '--output-dir', str(output), '--repo-root']
+    assert check.main([*arguments, str(tmp_path)]) == 2
+    empty = json.loads(capsys.readouterr().out)
+    assert empty['source']['errors'][0]['error'] == 'no_product_sources'
+    assert empty['counts'] == {}
+    assert check.main([*arguments, str(package.parent)]) == 0
+    measured = json.loads(capsys.readouterr().out)
+    assert measured['source']['modules'] == 1
+    assert measured['source']['errors'] == []
+    assert measured['counts']['top_level_sccs'] == 0

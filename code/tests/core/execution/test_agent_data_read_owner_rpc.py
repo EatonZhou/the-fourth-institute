@@ -2,6 +2,9 @@
 
 :module: execution.service
 """
+from pathlib import Path
+import subprocess
+import sys
 from types import SimpleNamespace
 
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401
@@ -10,6 +13,17 @@ import pytest
 
 from management_portal.execution.service_rpc import agent_data_chat_read
 from management_portal.society_service import execution_client
+
+
+def test_society_creates_execution_client_without_loading_server():
+    subprocess.run(
+        [sys.executable, '-c',
+         'import sys\n'
+         'from management_portal.society_service import execution_client\n'
+         'execution_client.service()\n'
+         'assert "management_portal.execution.service" not in sys.modules'],
+        cwd=Path(__file__).resolve().parents[3], check=True,
+    )
 
 
 def test_agent_data_chat_read_routes_allowlisted_read_without_changing_page_result():

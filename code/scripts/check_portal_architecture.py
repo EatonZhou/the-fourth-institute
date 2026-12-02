@@ -1158,7 +1158,8 @@ def observe_dependencies(repo, instructions=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--repo-root', type=Path, default=ROOT)
+    parser.add_argument('--repo-root', type=Path, default=ROOT,
+                        help='Source directory containing management_portal (code/ in a Portal checkout)')
     parser.add_argument('--commit', default='')
     parser.add_argument('--resident-id', default=read_product_env('PORTAL_RESIDENT_ID', ''))
     parser.add_argument('--output-dir', type=Path)
@@ -1180,7 +1181,7 @@ def main(argv=None):
         (destination / 'architecture-dependencies.json').write_text(json.dumps(result, indent=2) + '\n')
         print(json.dumps({'report': 'architecture-dependencies.json', 'source': result['source'],
                           'counts': result['counts']}))
-        return 0
+        return 0 if result['counts'] else 2
     try:
         report = run(Repository(args.repo_root, commit), isa_client(args.resident_id))
     except Exception as exc:

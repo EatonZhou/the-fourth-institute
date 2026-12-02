@@ -610,19 +610,7 @@ def test_compact_persists_runnable_intent_before_execution_submission(
     resident_record: dict[str, object],
 ) -> None:
     """压缩操作先持久保存可运行意图再由续接提交执行"""
-    execution_id = "execution-" + "7" * 24
-    service = mock.Mock()
-    service.submit.return_value = {
-        "execution_id": execution_id,
-        "status": "queued",
-        "events": [],
-        "result": {},
-    }
-
-    with mock.patch(
-        "management_portal.execution.service.ExecutionService",
-        return_value=service,
-    ):
+    with mock.patch("management_portal.execution.service_client.ExecutionService.submit") as submit:
         resident_intake_domain._queue_resident_compaction(
             resident_record, resident_intake_domain._input_request(
                 resident_id=resident_record["resident_id"], actor="CASE-A", content="/compact",
@@ -639,7 +627,7 @@ def test_compact_persists_runnable_intent_before_execution_submission(
     assert resident_execution_work.execution_id(stored)
     assert resident_execution_work.is_compact(stored)
     assert resident_execution_work.continuation_needed(resident_record, stored)
-    service.submit.assert_not_called()
+    submit.assert_not_called()
 
 
 @pytest.mark.parametrize("terminal", [False, True])

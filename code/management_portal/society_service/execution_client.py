@@ -5,21 +5,12 @@ from typing import Any
 
 from management_common.operation.errors import OperationError
 from management_portal.execution.agent_data_contract import CHAT_READS, COMMANDS, MESSAGE_PAIR_READS, CodexHistoryBudgetExceeded
-
+from management_portal.execution.service_client import get_execution_service as service
 from management_portal.execution.session.manager import SessionManager
-
-
-def service():
-    # Resolve lazily so tests and service-process bootstraps can replace the
-    # ExecutionService transport without importing it into domain modules.
-    from management_portal.execution.service import ExecutionService
-
-    return ExecutionService()
+from management_portal.execution.transport import ExecutionServiceUnavailable
 
 
 def is_unavailable(error: BaseException) -> bool:
-    from management_portal.execution.transport import ExecutionServiceUnavailable
-
     return isinstance(error, ExecutionServiceUnavailable)
 
 

@@ -355,6 +355,13 @@ def dependency_report(repo, *, module_name, import_cycles, instructions=None):
     mode, sources = repo.layering_sources()
     sources = [p for p in sources if 'tests' not in PurePosixPath(p).parts]
     sources = set(sources)
+    if not sources:
+        return {
+            'source': {'mode': mode, 'commit': repo.commit, 'modules': 0,
+                       'errors': [{'error': 'no_product_sources',
+                                   'message': 'Point --repo-root at the source directory containing management_portal.'}]},
+            'counts': {},
+        }
     modules = {module_name(p): p for p in sources}
     index = DependencyIndex(modules)
     http = HttpInventory(instructions)

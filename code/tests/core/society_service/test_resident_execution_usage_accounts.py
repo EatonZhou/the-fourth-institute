@@ -115,14 +115,6 @@ def test_completed_codex_turn_separates_accounting_and_context_usage(
         session=SessionOptions(mode="persistent", binding_id="resident:main"),
     )
 
-    class Service:
-        def __init__(self) -> None:
-            pass
-
-    monkeypatch.setattr(
-        "management_portal.execution.service.ExecutionService",
-        Service,
-    )
     monkeypatch.setattr(
         resident_execution_domain,
         "_build_resident_execution_request",
@@ -209,10 +201,6 @@ def test_a_stopped_or_failed_turn_keeps_the_usage_its_execution_counted(
         session=SessionOptions(mode="persistent", binding_id="resident:main"),
     )
 
-    class Service:
-        pass
-
-    monkeypatch.setattr("management_portal.execution.service.ExecutionService", Service)
     monkeypatch.setattr(resident_execution_domain, "_build_resident_execution_request", lambda *_args: request)
     monkeypatch.setattr(
         resident_execution_engine_domain, "durable_resident_execution_request", lambda _record, _job, factory: factory(),

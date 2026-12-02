@@ -123,14 +123,14 @@ def test_deliver_resident_input_requires_client_message_identity_contracts(subte
     with subtests.test(contract='test_resident_execution_projection_uses_compact_status'), isolated_portal_case() as case_path:
         service = mock.Mock()
         service.status.return_value = {'execution_id': 'execution_1234567890abcdef', 'status': 'running', 'events': [], 'result': {}}
-        with mock.patch('management_portal.execution.service.ExecutionService', return_value=service):
+        with mock.patch('management_portal.society_service.execution_client.service', return_value=service):
             snapshot = resident_execution_work.execution_snapshot({'execution_id': 'execution_1234567890abcdef', 'actor': 'sample_admin', 'submitted_at': '2026-10-14T00:00:00Z'})
         assert snapshot['status'] == 'running'
         service.status.assert_called_once_with('execution_1234567890abcdef', actor='sample_admin', include_events=False, include_result=False)
     with subtests.test(contract='test_resident_execution_projection_tolerates_expired_operational_record'), isolated_portal_case() as case_path:
         service = mock.Mock()
         service.status.side_effect = KeyError('execution not found')
-        with mock.patch('management_portal.execution.service.ExecutionService', return_value=service):
+        with mock.patch('management_portal.society_service.execution_client.service', return_value=service):
             snapshot = resident_execution_work.execution_snapshot({'execution_id': 'execution_1234567890abcdef', 'actor': 'sample_admin', 'submitted_at': '2026-10-14T00:00:00Z'})
         assert snapshot == {}
 

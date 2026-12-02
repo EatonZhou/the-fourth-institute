@@ -335,19 +335,7 @@ def test_stop_job_cancels_its_execution(
         str(resident_record["resident_id"]),
         [_activity(str(resident_record["resident_id"]))],
     )
-    service = mock.Mock()
-    service.cancel.return_value = {
-        "execution_id": foreign_job["execution_id"],
-        "status": "running",
-        "scheduler": {"cancel_requested": True},
-    }
-
-    with (
-        mock.patch(
-            "management_portal.execution.service.ExecutionService",
-            return_value=service,
-        ) as service_factory,
-    ):
+    with mock.patch("management_portal.execution.service_client.ExecutionService.cancel") as cancel:
         result = resident_protocol.cancel_resident_execution(
             "resident_aaaaaaaaaaaa",
             "CASE-A",
@@ -358,8 +346,7 @@ def test_stop_job_cancels_its_execution(
     assert result["cancellation_requested"] is True
     assert result["backend_cancelled"] is False
     assert "state" not in result and "cursor" not in result
-    service_factory.assert_not_called()
-    service.cancel.assert_not_called()
+    cancel.assert_not_called()
     assert resident_execution_work.read(resident_record)["actor"] == "sample_admin"
     from management_portal.society_service.resident import delivery_work as resident_delivery_work
     resident_delivery_work.drain(str(resident_record["resident_id"]))
@@ -642,15 +629,8 @@ def test_stop_intent_is_durable_without_waiting_for_execution_service(
         },
     )
     resident_execution_work.write(resident_record, job)
-    service = mock.Mock()
-    service.cancel.side_effect = RuntimeError("control plane unavailable")
-
-    with (
-        mock.patch(
-            "management_portal.execution.service.ExecutionService",
-            return_value=service,
-        ),
-    ):
+    with mock.patch("management_portal.execution.service_client.ExecutionService.cancel",
+                    side_effect=RuntimeError("control plane unavailable")) as cancel:
         result = resident_protocol.cancel_resident_execution(
             str(resident_record["resident_id"]),
             "sample_admin",
@@ -661,7 +641,7 @@ def test_stop_intent_is_durable_without_waiting_for_execution_service(
     assert resident_execution_work.is_active(stored)
     assert stored["stop_requested_at"]
     assert result["cancellation_requested"] is True
-    service.cancel.assert_not_called()
+    cancel.assert_not_called()
     from management_portal.society_service.resident import delivery_work as resident_delivery_work
     resident_delivery_work.drain(str(resident_record["resident_id"]))
     assert repository.current_projection(
