@@ -327,7 +327,8 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
     ) -> str:
         if raw_auth is None:
             from .rpc_auth import DOMAIN_PROJECTION_METHODS
-            if self._rpc_auth_required or method in PERMISSION_RPC_METHODS or method in DOMAIN_PROJECTION_METHODS:
+            if (self._rpc_auth_required or method in PERMISSION_RPC_METHODS or method in DOMAIN_PROJECTION_METHODS
+                    or method == "resource.resume_scoped_project_deletion"):
                 raise PermissionError("authenticated RPC actor required")
             return str(params.pop("actor", "") or "").strip()
         if self._rpc_signing_key is None:
@@ -365,6 +366,8 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                     "notifications": self.publisher.health(),
                 },
             }
+        if method == "resource.catalog_search":
+            return self.service.catalog_search(actor=actor, **params)
         if method == "resource.query":
             return self.service.query(actor=actor, **params)
         if method == "resource.suggest":
@@ -445,6 +448,8 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             return self.service.capabilities(
                 self._required(params, "resource_type")
             )
+        if method == "resource.resume_scoped_project_deletion":
+            return self.service.resume_scoped_project_deletion(**params, actor=actor)
         if method == "resource.refresh":
             return self.service.refresh(**params)
         if method == "resource.projection_state":

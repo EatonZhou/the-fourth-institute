@@ -30,6 +30,7 @@ def status_for_actor(project_id, actor):
     if any(item.get('id') == project_id for item in document.get('projects', [])):
         raise KeyError(project_id)
     return {'project_id': project_id, 'registration_status': 'unregistered',
+            **({'deletion_id': entry['deletion_id']} if entry.get('deletion_id') else {}),
             'deleted_at': entry.get('deleted_at'), 'effects': deepcopy(entry.get('effects') or {})}
 
 
@@ -96,24 +97,54 @@ def run(project_id):
         entry = registry.get(COLLECTION, project_id)
         if not entry or not entry.get('effects') or entry['effects']['status'] == 'complete':
             return entry
-        effects = entry['effects']
-        effects['attempts'] += 1
-        for name, apply in _effects():
-            if name in effects['completed']:
-                continue
-            try:
-                effects['completed'][name] = apply(entry)
-                effects['errors'].pop(name, None)
-            except Exception as exc:
-                effects['errors'][name] = str(exc) or type(exc).__name__
-            # Save each cursor independently: one unavailable feature does not
-            # discard other owners' progress. A crash repeats at most one effect.
-            with registry.writer(COLLECTION) as writer:
-                writer.put(COLLECTION, project_id, entry)
-        effects['status'] = 'pending' if effects['errors'] else 'complete'
+        return _apply_pending(registry, project_id, entry)
+
+
+def resume_scoped_deletion(project_id, *, scope_id, actor, deleted_at, deletion_id=None):
+    """Resume only the committed deletion still owned by this closing lifecycle."""
+    from management_common.resource.lifecycle import LifecycleStore
+    from . import project_registry
+
+    registry = get_registry_store()
+    with exclusive(project_id):
+        lifecycle = LifecycleStore()
+        scope = lifecycle.scope(scope_id)
+        if (not scope or scope['state'] != 'closing' or scope['actor'] != actor
+                or project_id not in lifecycle.pending(scope_id)):
+            raise ValueError('Project deletion recovery requires its pending closing allocation')
+        entry = registry.get(COLLECTION, project_id)
+        if (not actor or not deleted_at or not entry or entry.get('project_id') != project_id
+                or entry.get('deleted_by') != actor or entry.get('deleted_at') != deleted_at
+                or entry.get('deletion_id') != deletion_id
+                or any(row['id'] == project_id for row in project_registry.projects_readonly())):
+            raise ValueError('Project deletion recovery receipt is no longer current')
+        status = (entry.get('effects') or {}).get('status')
+        if status == 'pending':
+            return _apply_pending(registry, project_id, entry)['effects']
+        if status == 'complete':
+            return entry['effects']
+        raise ValueError('Project deletion has no recoverable effects')
+
+
+def _apply_pending(registry, project_id, entry):
+    effects = entry['effects']
+    effects['attempts'] += 1
+    for name, apply in _effects():
+        if name in effects['completed']:
+            continue
+        try:
+            effects['completed'][name] = apply(entry)
+            effects['errors'].pop(name, None)
+        except Exception as exc:
+            effects['errors'][name] = str(exc) or type(exc).__name__
+        # Save each cursor independently: one unavailable feature does not
+        # discard other owners' progress. A crash repeats at most one effect.
         with registry.writer(COLLECTION) as writer:
             writer.put(COLLECTION, project_id, entry)
-        return entry
+    effects['status'] = 'pending' if effects['errors'] else 'complete'
+    with registry.writer(COLLECTION) as writer:
+        writer.put(COLLECTION, project_id, entry)
+    return entry
 
 
 def run_pending(*, limit=100):

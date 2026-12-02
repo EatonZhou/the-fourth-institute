@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 
 from management_portal.hatg.contracts import InstructionError
-from management_portal.runtime.shared_state import atomic_replace_json
+from management_portal.runtime.shared_state import atomic_replace_json, exclusive_file_lock
 from management_portal.features.test_framework.tau_residents import TAU_ACTOR
 from management_common.directory.paths import remove_path
 from management_common.resource.identity import get_resource_type_registry
@@ -37,12 +37,26 @@ def _release_resource(resource_id: str, key: str) -> None:
     directory = instance_runtime_root() / 'test-resource-cleanup'
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / (hashlib.sha256(key.encode()).hexdigest() + '.json')
+    if key.startswith('test-release:') and _resource_type(resource_id) == 'project':
+        # Case cleanup and Run cleanup may overlap. Once a receipt is pinned,
+        # neither caller may renew the identity deletion under a different key.
+        with exclusive_file_lock(path.with_suffix('.lock')):
+            return _journaled_release(resource_id, key, path)
+    return _journaled_release(resource_id, key, path)
+
+
+def _journaled_release(resource_id, key, path):
     if path.is_symlink():
         raise ValueError('Resource cleanup journal cannot be a symlink')
     state = json.loads(path.read_text()) if path.exists() else {}
     if state and (state.get('resource_id') != resource_id or state.get('scope_key') != key):
         raise ValueError('Resource cleanup journal identity changed')
     if state.get('completed'):
+        return
+    if state.get('project_deleted_at'):
+        _resume_project(resource_id, state)
+        state['completed'] = True
+        atomic_replace_json(path, state)
         return
     if state and not state.get('rejected'):
         # An old RPC failure may not have carried a reliable commit_state.
@@ -69,14 +83,32 @@ def _release_resource(resource_id: str, key: str) -> None:
         state.pop('rejected', None)
         atomic_replace_json(path, state)
     try:
-        _release_resource_once(resource_id, state['key'])
+        pending = _release_resource_once(resource_id, state['key'])
     except InstructionError as error:
         if error.commit_state == 'not_committed' and error.code != 'instruction.in_progress':
             state['rejected'] = error.code
             atomic_replace_json(path, state)
         raise
+    if pending is not None:
+        # Pin the committed receipt before any effect can run. Subsequent
+        # cleanup passes resume it without submitting another DeleteProject.
+        state['project_deleted_at'] = pending['deleted_at']
+        state['project_deletion_id'] = pending.get('deletion_id')
+        atomic_replace_json(path, state)
+        _resume_project(resource_id, state)
     state['completed'] = True
     atomic_replace_json(path, state)
+
+
+def _resume_project(project_id, state):
+    from management_portal.resources import get_resource_service
+
+    scope_id = _project_release_scope(project_id, state['key'])
+    effects = get_resource_service().resume_scoped_project_deletion(
+        project_id, scope_id=scope_id, actor=TAU_ACTOR, deleted_at=state['project_deleted_at'],
+        deletion_id=state.get('project_deletion_id'))
+    if effects['status'] != 'complete':
+        raise RuntimeError('Project deletion has unfinished owner effects')
 
 
 def _denied_confirmation(error, resource_id, instruction, *, result=None, failure=None):
@@ -102,17 +134,16 @@ def _denied_confirmation(error, resource_id, instruction, *, result=None, failur
     )
 
 
-def _closed_test_project_is_absent(resource_id, key):
+def _project_release_scope(resource_id, key):
+    match = re.fullmatch(r'test-release:([0-9a-f]{64}):' + re.escape(resource_id) + r':[0-9a-f]{32}', key)
+    return match[1] if match else ''
+
+
+def _closed_test_project_is_absent(resource_id, scope_id):
     """Settle an allocated test name with no live or pending owner, without deleting it."""
     from management_common.resource.lifecycle import LifecycleStore
     from management_portal.resources.project_deletion_effects import registration_release_complete
 
-    prefix, _, payload = key.partition(':')
-    scope_id, _, target = payload.partition(':')
-    expected = resource_id + ':'
-    if (prefix != 'test-release' or not re.fullmatch(r'[0-9a-f]{64}', scope_id)
-            or not target.startswith(expected) or not re.fullmatch(r'[0-9a-f]{32}', target[len(expected):])):
-        return False
     lifecycle = LifecycleStore()
     scope = lifecycle.scope(scope_id)
     if (not scope or scope['state'] != 'closing' or scope['actor'] != TAU_ACTOR
@@ -124,7 +155,7 @@ def _closed_test_project_is_absent(resource_id, key):
     return absent is not None and absent(resource_id, TAU_ACTOR)
 
 
-def _release_resource_once(resource_id: str, key: str) -> None:
+def _release_resource_once(resource_id: str, key: str) -> dict | None:
     """Use the lifecycle owner, including when the UI already removed it."""
     from management_portal.hatg import isa_client
 
@@ -142,6 +173,19 @@ def _release_resource_once(resource_id: str, key: str) -> None:
             # Project is a registered identity exception, including names
             # beginning with "project-". Reuse the same deletion request even
             # after the identity is gone: its effects may still be pending.
+            scope_id = _project_release_scope(resource_id, key)
+            if key.startswith('test-release:'):
+                from management_common.resource.lifecycle import LifecycleStore
+                lifecycle = LifecycleStore()
+                scope = lifecycle.scope(scope_id)
+                if not scope or scope['actor'] != TAU_ACTOR:
+                    raise ValueError('Project cleanup scope does not belong to the caller')
+                if resource_id not in lifecycle.pending(scope_id):
+                    if lifecycle.owns(scope_id, resource_id):
+                        return  # Already released; a same-name successor is independent.
+                    raise ValueError('Project cleanup requires an allocated Project')
+                if scope['state'] != 'closing':
+                    raise ValueError('Project cleanup requires a closing allocation')
             try:
                 result = isa_client.call(TAU_ACTOR, 'DeleteProject', {'project_id': resource_id}, key=key)
             except InstructionError as error:
@@ -154,27 +198,27 @@ def _release_resource_once(resource_id: str, key: str) -> None:
                     except InstructionError as confirmation_error:
                         if (confirmation_error.code == 'instruction.not_found'
                                 and confirmation_error.details.get('reason') != 'no_permit'
-                                and _closed_test_project_is_absent(resource_id, key)):
+                                and _closed_test_project_is_absent(resource_id, scope_id)):
                             return
                         raise _denied_confirmation(error, resource_id, 'GetProjectDeletion',
                                                    failure=confirmation_error) from error
-                    if (result.get('project_id') != resource_id
-                            or result.get('registration_status') != 'unregistered'
-                            or result.get('effects', {}).get('status') != 'complete'):
-                        raise RuntimeError('Project deletion has unfinished or unconfirmed owner effects')
+                elif error.code == 'instruction.not_found' and error.details.get('reason') != 'no_permit':
+                    release_wall_project = contribution("test.release_wall_project")
+                    if release_wall_project is None:
+                        raise RuntimeError("WALL project release is unavailable") from error
+                    release_wall_project(resource_id, TAU_ACTOR)
                     return
-                if error.code != 'instruction.not_found' or error.details.get('reason') == 'no_permit':
+                else:
                     raise
-                release_wall_project = contribution("test.release_wall_project")
-                if release_wall_project is None:
-                    raise RuntimeError("WALL project release is unavailable") from error
-                release_wall_project(resource_id, TAU_ACTOR)
-                return
             if (result.get('project_id') != resource_id
-                    or result.get('registration_status') != 'unregistered'
-                    or result.get('effects', {}).get('status') != 'complete'):
-                raise RuntimeError('Project deletion has unfinished owner effects')
-            return
+                    or result.get('registration_status') != 'unregistered'):
+                raise RuntimeError('Project deletion has unconfirmed owner effects')
+            status = result.get('effects', {}).get('status')
+            if status == 'complete':
+                return
+            if status == 'pending' and result.get('deleted_at') and scope_id:
+                return result
+            raise RuntimeError('Project deletion has unfinished owner effects')
         if resource_id.startswith('family_'):
             # Family is a domain-owned projection, not a registry mutation.
             # Unfamilize preserves members that may predate this test; the

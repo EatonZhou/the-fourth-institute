@@ -67,6 +67,11 @@ class ResourceService:
         self._mutation_provider_lock = threading.RLock()
         self._changes = ResourceChangeDispatcher(self._route_change, self._enqueue_change)
 
+    def catalog_search(self, operation: str, arguments: Mapping[str, Any], *, actor: str, replay: bool = False):
+        from .catalog_search import execute
+
+        return execute(operation, arguments, actor=actor, replay=replay)
+
     def _index(self) -> ResourceIndex:
         provider = self._index_provider
         if provider is None:
@@ -321,6 +326,12 @@ class ResourceService:
         from .providers.knowledge import update_knowledge_file_name
         return update_knowledge_file_name(self, resource_id, filename, expected_version,
                                           actor=actor, operation_id=operation_id)
+
+    def resume_scoped_project_deletion(self, project_id, *, scope_id, actor, deleted_at, deletion_id=None):
+        from .project_deletion_effects import resume_scoped_deletion
+
+        return resume_scoped_deletion(project_id, scope_id=scope_id, actor=actor, deleted_at=deleted_at,
+                                      deletion_id=deletion_id)
 
     def move_knowledge_items(self, project_id, items, *, actor, operation_id=""):
         from .providers.project import move_knowledge_items

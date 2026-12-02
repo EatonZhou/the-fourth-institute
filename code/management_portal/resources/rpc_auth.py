@@ -11,6 +11,7 @@ PERMISSION_RPC_METHODS = frozenset({"permission.prepare"})
 DOMAIN_PROJECTION_METHODS = frozenset({"resource.content_changes.committed", "resource.collaboration.sync", "resource.collaboration.sync-many"})
 RPC_ACTOR_METHODS = frozenset(
     {
+        "resource.catalog_search",
         "resource.query",
         "resource.suggest",
         "resource.get",
@@ -28,6 +29,7 @@ RPC_ACTOR_METHODS = frozenset(
         "resource.create_knowledge_file",
         "resource.update_knowledge_file_name",
         "resource.move_knowledge_items",
+        "resource.resume_scoped_project_deletion",
         "resource.check_device_ssh",
         "resource.update_device_ssh_credential",
         "resource.delete_device_ssh_credential",

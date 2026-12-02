@@ -287,6 +287,7 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
                     "project_name": project_root.name,
                     "project_path": str(project_root),
                     "deleted_at": utc_now_iso(),
+                    "deletion_id": "delete-project:" + uuid4().hex,
                     "deleted_by": actor_id,
                     "description": str(project_record.get("description") or ""),
                     "lineage_ids": lineage_ids,
@@ -301,7 +302,7 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
                                   deleted_by=actor_id, preserve_resources=False)
                 remove_deleted_folder(project_root, connection=connection, owner_id=registry_id,
                                       actor=actor_id, preserve_resources=False,
-                                      operation_id='delete-project:' + uuid4().hex)
+                                      operation_id=entry['deletion_id'])
                 from management_portal.resources.directory.registrations import unregister_identity
                 unregister_identity(registry_id, connection=connection, actor=actor_id)
                 writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, document)

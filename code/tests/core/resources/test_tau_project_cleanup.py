@@ -126,6 +126,11 @@ def test_closed_test_project_cleanup_checks_both_registries(tmp_path, monkeypatc
 
     monkeypatch.setattr(isa_client, 'call', call)
     key = f'test-release:{scope}:{pid}'
+    if owner == 'open_scope':
+        with pytest.raises(ValueError, match='closing allocation'):
+            tau_fixtures._release_resource(pid, key)
+        assert not calls
+        return
     if owner == 'absent':
         tau_fixtures._release_resource(pid, key)
         tau_fixtures._release_resource(pid, key)
@@ -285,3 +290,118 @@ def test_hidden_workspace_registration_still_blocks_fixture_removal(tmp_path, mo
     assert store.rows([wid])[wid]['deleted_at'] is None
     assert (sample / 'keep.txt').read_text() == 'private registered business content'
     assert evidence.read_text() == 'keep evidence'
+
+
+def test_closing_scope_resumes_original_project_effects_after_release_interruption(tmp_path, monkeypatch):
+    from management_portal.resources import project_deletion_effects as effects
+    from management_portal.society_service import project_domain
+    from tests.support.project_deletion_test_support import _configure_project
+
+    _configure_project(monkeypatch, tmp_path)
+    scope = allocate(tmp_path, 'Example')
+    store = LifecycleStore()
+    store.request_close(scope)
+    original = project_domain.delete_project('Example', 'test-actor')
+    assert original['effects']['attempts'] == 0
+    # The interrupted deployment left a historical receipt with no deletion_id.
+    registry = effects.get_registry_store()
+    with registry.writer(effects.COLLECTION) as writer:
+        legacy = writer.get(effects.COLLECTION, 'Example')
+        legacy.pop('deletion_id')
+        writer.put(effects.COLLECTION, 'Example', legacy)
+    calls = []
+    call = isa_client.call
+
+    def after_restart(actor, instruction, arguments, **options):
+        calls.append(instruction)
+        if instruction == 'DeleteProject':
+            raise InstructionError('instruction.forbidden', 'deleted permission facts')
+        return call(actor, instruction, arguments, **options)
+
+    monkeypatch.setattr(isa_client, 'call', after_restart)
+    completed = []
+    attempts = []
+
+    def recovering(entry):
+        attempts.append(entry['deleted_at'])
+        if len(attempts) == 1:
+            raise RuntimeError('temporarily unavailable')
+
+    monkeypatch.setattr(effects, '_effects', lambda: [('first', lambda entry: completed.append(entry['project_id'])),
+                                                       ('recovering', recovering)])
+    key = f'test-release:{scope}:Example'
+    with pytest.raises(RuntimeError, match='unfinished owner effects'):
+        tau_fixtures._release_resource('Example', key)
+    assert 'Example' in store.pending(scope)
+    tau_fixtures._release_resource('Example', key)
+    assert calls == ['DeleteProject', 'GetProjectDeletion']
+    assert completed == ['Example'] and attempts == [original['deleted_at']] * 2
+    receipt = effects.status_for_actor('Example', 'test-actor')
+    assert receipt['effects']['status'] == 'complete' and receipt['effects']['attempts'] == 2
+
+
+@pytest.mark.parametrize('control', ['open', 'released', 'other_scope', 'other_actor', 'other_deleter',
+                                     'wrong_generation', 'registered_again'])
+def test_scoped_project_effects_refuse_unmatched_receipts(tmp_path, monkeypatch, control):
+    from management_portal.resources import project_deletion_effects as effects
+    from management_portal.society_service import project_domain
+    from tests.support.project_deletion_test_support import _configure_project
+    from tests.support.registry_support import write_projects
+
+    _configure_project(monkeypatch, tmp_path)
+    scope = allocate(tmp_path, 'Example')
+    store = LifecycleStore()
+    if control == 'other_scope':
+        scope = allocate(tmp_path / 'other', 'Other')
+    if control != 'open':
+        store.request_close(scope)
+    if control == 'released':
+        store.released(scope, 'Example')
+    original = project_domain.delete_project('Example', 'someone-else' if control == 'other_deleter' else 'test-actor')
+    if control == 'registered_again':
+        write_projects({'projects': [{'id': 'Example', 'description': 'replacement'}]})
+    monkeypatch.setattr(effects, '_effects', lambda: pytest.fail('no effects may run'))
+    with pytest.raises(ValueError):
+        effects.resume_scoped_deletion('Example', scope_id=scope,
+                                       actor='someone-else' if control == 'other_actor' else 'test-actor',
+                                       deleted_at=original['deleted_at'],
+                                       deletion_id='previous' if control == 'wrong_generation' else original['deletion_id'])
+    receipt = effects.get_registry_store().get(effects.COLLECTION, 'Example')
+    assert receipt['effects'] == original['effects']
+
+
+def test_scoped_recovery_over_signed_resource_rpc_finishes_index(tmp_path, monkeypatch):
+    import threading
+    from unittest.mock import Mock
+
+    from management_portal.resources import get_resource_service
+    from management_portal.resources.server import ResourceServiceServer
+    from management_portal.resources.transport import ResourceServiceClient
+    from management_portal.society_service import project_domain
+    from tests.support.project_deletion_test_support import _configure_project
+    from tests.support.runtime_configuration_support import configure_runtime
+
+    _configure_project(monkeypatch, tmp_path)
+    scope = allocate(tmp_path, 'Example')
+    LifecycleStore().request_close(scope)
+    deleted = project_domain.delete_project('Example', 'test-actor')
+    configure_runtime(signing_key_path=tmp_path / 'rpc.key', component='resource')
+    monkeypatch.setattr(ResourceServiceServer, '_start_warmup', lambda self: None)
+    monkeypatch.setattr(ResourceServiceServer, '_start_background_maintenance', lambda self: None)
+    server = ResourceServiceServer(tmp_path / 'resource.sock', service=get_resource_service(), publisher=Mock())
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = ResourceServiceClient(server.socket_path)
+        params = {'project_id': 'Example', 'scope_id': scope, 'deleted_at': deleted['deleted_at'],
+                  'deletion_id': deleted['deletion_id']}
+        with pytest.raises(ValueError):
+            client.resume_scoped_project_deletion(**params, actor='other')
+        effects = client.resume_scoped_project_deletion(**params, actor='test-actor')
+        assert effects['status'] == 'complete', effects['errors']
+        assert effects['attempts'] == 1 and 'index' in effects['completed']
+        assert client.resume_scoped_project_deletion(**params, actor='test-actor') == effects
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()

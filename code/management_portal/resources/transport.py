@@ -66,6 +66,11 @@ class ResourceServiceClient:
         return max(self.timeout, requested + self._RPC_GRACE_SECONDS)
 
 
+    def catalog_search(self, operation: str, arguments: Mapping[str, Any], *, actor: str, replay: bool = False):
+        return self._exchange("resource.catalog_search", {
+            "operation": operation, "arguments": dict(arguments), "actor": actor, "replay": replay,
+        })
+
     def prepare_permissions(self, *, actor: str) -> dict[str, Any]:
         # Reads every User, Project, Lineage object and indexed resource once; allow it minutes.
         return self._exchange("permission.prepare", {"actor": actor}, timeout=max(self.timeout, 1800.0))
@@ -226,6 +231,12 @@ class ResourceServiceClient:
         return self._exchange("resource.update_knowledge_file_name", {
             "resource_id": resource_id, "filename": filename, "expected_version": expected_version,
             "operation_id": operation_id, "actor": actor,
+        })
+
+    def resume_scoped_project_deletion(self, project_id, *, scope_id, actor, deleted_at, deletion_id=None):
+        return self._exchange("resource.resume_scoped_project_deletion", {
+            "project_id": project_id, "scope_id": scope_id, "actor": actor, "deleted_at": deleted_at,
+            "deletion_id": deletion_id,
         })
 
     def move_knowledge_items(self, project_id, items, *, actor, operation_id=""):

@@ -64,6 +64,7 @@ DECLARATIONS = (
         R("project_id", description="已删除的 Project ID"),
         R("registration_status", description="unregistered；仅该身份当前未登记时返回"),
         P("deleted_at", description="原删除时间"),
+        P("deletion_id", description="本次 Project 删除操作的稳定标识；历史回执可能没有此字段。"),
         R("effects", "object", "原删除的后续效果：status、completed、errors与attempts；pending不代表已完成"),
     ), owner="resource"),
     _d("RenameProject", ON_PROJECT, "修改 Project 的 ID，并把项目目录移到当前实例的 Projects/<新 ID>；Portal 中的引用一起改："
