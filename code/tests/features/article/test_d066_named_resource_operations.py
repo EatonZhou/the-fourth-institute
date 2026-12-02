@@ -205,7 +205,7 @@ def test_ssh_failure_uses_public_error_contract(named_service, monkeypatch):
     assert service.check_device_ssh(DEVICE, actor=ACTOR) == {'ok': False, 'error': 'connection refused'}
 
 
-def test_real_rpc_routes_preserve_actor_and_remove_generic_action(named_service, monkeypatch, tmp_path):
+def test_real_rpc_routes_preserve_actor_and_remove_generic_action(named_service, monkeypatch, tmp_path, request):
     import threading
     from management_portal.resources.server import ResourceServiceServer
     from management_portal.resources import device_identity_backend as backend
@@ -219,6 +219,8 @@ def test_real_rpc_routes_preserve_actor_and_remove_generic_action(named_service,
     # This case owns the RPC/domain boundary; ISA assembly and maintenance are
     # integrated separately while other plan owners update their catalogs.
     from management_portal.resources import isa
+    from tests.support.isa_test_support import reset_kernels
+    request.addfinalizer(reset_kernels)
     monkeypatch.setattr(isa, 'build_kernel', lambda: Mock(owner='resource'))
     monkeypatch.setattr(ResourceServiceServer, '_start_warmup', lambda self: None)
     monkeypatch.setattr(ResourceServiceServer, '_start_background_maintenance', lambda self: None)
