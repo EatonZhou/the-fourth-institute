@@ -94,7 +94,8 @@ function check(name, actual, expected) { assert.deepEqual(actual, expected, name
     check('keyboard and repeated clicks do not dispatch twice', await page.evaluate(() => calls.length), 1);
     await page.evaluate(() => accept());
     await page.waitForFunction(() => document.querySelector('.residentQuestionSummary[data-state="answered"]'));
-    check('receipt closes controls before snapshot changes', await page.locator('[data-question-option], [data-question-confirm], [data-question-pick]').count(), 0);
+    check('receipt closes controls before snapshot changes', await page.locator('.residentQuestionStepper, [data-question-option], [data-question-confirm]').count(), 0);
+    check('the answered summary offers explicit revision', await page.locator('[data-question-pick]').allTextContents(), ['重新回答']);
     check('selected answers remain visible', await page.locator('.residentQuestionSummary strong').allTextContents(), ['定向检查', '更新']);
     check('acceptance has an explicit status', await page.locator('.residentQuestionStatus').innerText(), '回答已接收');
     await shot('answered');
@@ -108,7 +109,8 @@ function check(name, actual, expected) { assert.deepEqual(actual, expected, name
     const historyOnly = structuredClone(answeredHistory.slice(0, 1));
     historyOnly[0].content_parts[1].state = 'answered';
     await boot(historyOnly);
-    check('history page without answer body remains locked by server state', await page.locator('.residentQuestionStepper, [data-question-pick]').count(), 0);
+    check('history page without answer body keeps the answered summary closed', await page.locator('.residentQuestionStepper').count(), 0);
+    check('history revises only on explicit request', await page.locator('.residentQuestionSummary[data-state="answered"] [data-question-pick]').allTextContents(), ['重新回答']);
     historyOnly[0].content_parts[1].state = 'withdrawn';
     await boot(historyOnly);
     check('withdrawn projected answer shows its outcome after reload',
