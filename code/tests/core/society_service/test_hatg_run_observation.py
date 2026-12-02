@@ -6,6 +6,7 @@
 
 :module: lineage.hatg
 """
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 from tests.support.hatg_run_observation_test_support import AT, lineage, occurrence
 import pytest
 from management_portal.hatg.catalog import instruction_catalog
@@ -13,9 +14,9 @@ from management_portal.society_service.graph import paths as paths, path_observa
 from management_portal.society_service.lineage import failure_notifications as lineage_failure_notifications
 
 
-
-
-
+@pytest.fixture
+def execution_owner(tmp_path, monkeypatch, request):
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
 
 
 def test_empty_event_and_observation_permissions_contract():
@@ -42,6 +43,7 @@ def test_invalid_page(arguments):
         observation.observe(lineage(), arguments)
 
 
+@pytest.mark.usefixtures("execution_owner")
 def test_step_paging_and_lineage_scope():
     """触发路径步骤按 limit 和 offset 分页，且只能在所属 Lineage 中查询"""
     lid = lineage()
@@ -57,6 +59,7 @@ def test_step_paging_and_lineage_scope():
         observation.observe(lineage(), {"trigger_path_id": identity})
 
 
+@pytest.mark.usefixtures("execution_owner")
 def test_resident_filter_precedes_paging():
     """按 Resident 筛选触发路径先于分页，总数只计筛选后的结果
 
