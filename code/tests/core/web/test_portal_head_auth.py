@@ -11,7 +11,7 @@ from http.server import ThreadingHTTPServer
 
 from management_portal.web import serve_management_portal as portal
 from management_portal.identity.portal_session_auth import session_cookie_name
-from management_portal.web.http_admin import portal_network
+from management_portal import resources
 from tests.support.permission_test_support import Permissions, portal_admin
 
 
@@ -76,7 +76,12 @@ def test_head_session_identity_is_scoped_to_each_request(monkeypatch, isolated_p
     with isolated_portal_case():
         Permissions.account("alice")
         portal_admin("operator")
-        monkeypatch.setattr(portal_network, "read_settings", lambda: {"proxy": None})
+        def open_content(address, *, actor):
+            if actor != "operator":
+                raise PermissionError("Private resource")
+            return b"resource body", "text/plain", {}
+
+        monkeypatch.setattr(resources.get_resource_service(), "open_content", open_content)
         tokens = []
 
         def resolve(token: str) -> str | None:
@@ -90,7 +95,7 @@ def test_head_session_identity_is_scoped_to_each_request(monkeypatch, isolated_p
             socket = connection.sock
             for token, status in (("normal", 403), ("admin", 200), ("expired", 401), ("", 401)):
                 headers = {"Cookie": f"{session_cookie_name()}={token}"} if token else {}
-                connection.request("HEAD", "/api/admin/network", headers=headers)
+                connection.request("HEAD", "/api/resources/content?address=article_111111111111", headers=headers)
                 response = connection.getresponse()
                 assert response.status == status
                 assert response.read() == b""

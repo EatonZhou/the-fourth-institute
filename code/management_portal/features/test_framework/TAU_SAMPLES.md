@@ -32,7 +32,7 @@ python3 code/scripts/check_tau_samples.py
 | HATG 迟到目录 | 实际图和Chat已加载，用户Fit后才返回侧栏目录；迟到初始化保留用户相机，不再将100%改为125% |
 | HATG 原窗口图证据 | 原生busy宿主、精确Lineage、完整节点/边、连续几何和执行门禁；可见执行服务不可达时拒绝执行ready，健康图通过，错误集合/错误身份/单独canvas拒绝，失败样本不丢失 |
 | 原刷新窗口 | 提示中的实际刷新示例在区域重建后等待新的完整内容；旧 ElementHandle 不能替代当前 Locator 的 busy 状态 |
-| 权限直达 | 管理页面壳可登录访问；普通用户对已注册 GET /api/admin/network 得到真实 403，拒绝前不读取网络配置 |
+| 权限直达 | 管理页面壳可登录访问；普通用户在同一浏览器会话调用 GetPortalNetworkSettings，收到 HTTP 403 和 instruction.forbidden，拒绝前不读取网络配置 |
 | Workspace 精确许可 | 真实 PAR 权限引擎检查绑定无隐式写权；只借单 Workspace 的编辑/注销，验证相邻对象与管理员权限不变，撤销及回执丢失恢复 |
 | Workspace 准备 | 真实 BindWorkspace 返回当前 binding DTO，并通过正式 ID 分配器进入本轮生命周期；后台复用不再分配；目录外目标拒绝 |
 | 执行前提 | 初始化、当前 Session 与独立新上下文分别回读；SetIntakeOpen、回调 true、当前 Session credits 均不能伪造其他许可 |

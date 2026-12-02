@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 50
+  number: 51
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:29Z"
+  updated_at: "2026-12-02T11:15:41Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -154,11 +154,7 @@ MigrateBusinessOwners 已移出公共 ISA。历史迁移证据保留，清理数
 
 ## 网络设置
 
-“网络设置”仅对 Portal 管理员展示并按需加载，只读显示安装配置决定的当前值：访问范围（仅本机或允许其他设备访问）和端口、可复制的 Portal 访问地址、仍在沿用的旧版网段限制，以及 HTTP、HTTPS、统一代理 URL 和不使用代理的地址。代理为空的项显示“未设置”，并说明代理来自已保存的设置还是服务环境。
-
-页面只调用 GET `/api/admin/network`，接口与生效边界见 decision_85222f2d316b。网络设置由安装程序按目标配置写入，Portal 不提供修改入口：分栏里没有表单和保存按钮，也不会产生未保存内容。读取失败时显示原因，可点“重新读取”重试。
-
-保存网段后用于 Router 的下一次新连接。代理用于新启动的服务和 AI 进程，既有服务需重启；页面明确展示这一条件，不将保存成功称为所有运行进程已切换，也不在保存时自动重启会话或服务。
+管理员打开“网络设置”时，页面用 `GetPortalNetworkSettings` 读取监听范围、端口、访问地址、出站代理来源及版本。监听设置由安装程序维护。允许编辑出站代理的实例提供保存与恢复服务环境的操作，页面用 `UpdatePortalNetworkProxy` 提交草稿和读取时的版本。读取或保存失败时显示原因，版本过期时可重新读取。代理的生效时机见 decision_85222f2d316b。
 
 ## 一次管理操作怎样完成
 
@@ -190,12 +186,7 @@ MigrateBusinessOwners 已移出公共 ISA。历史迁移证据保留，清理数
 
 ## 接口
 
-页面通过两类入口完成操作：
-
-- **ISA 指令**（`/api/instructions/execute`，decision_898b8911a2ff）：`CreateUser`、`UpdateUser`（资料与状态）、`ResetUserPassword`、`RevokeUserSessions`、`DeleteUser`、`CreateUserInvitation`、`ListUserInvitations`、`RevokeUserInvitation`。
-- **管理接口** `/api/admin/access-control`：
-  - `GET` 返回 密码重置邮件是否已配置、未删除的用户、最近 50 条审计。
-  - 此地址只提供 GET；全部账号写入通过 ISA 提交。
+管理页通过浏览器会话调用 ISA 指令（decision_898b8911a2ff）。`GetPortalAccessControl` 返回密码重置邮件配置状态、用户列表和最近 50 条审计。账号资料与状态由 `CreateUser`、`UpdateUser`、`ResetUserPassword`、`RevokeUserSessions`、`DeleteUser` 管理。邀请由 `CreateUserInvitation`、`ListUserInvitations`、`RevokeUserInvitation` 管理。
 
 ISA 拒绝未知字段和不合法的 changes。字段非法返回 400，无权操作返回 403，目标用户不存在返回 404，用户名或邮箱冲突返回 409；其他异常返回不含内部细节的 500。
 

@@ -29,7 +29,6 @@ from management_portal.web import (
     http_user_guide,
 )
 from management_portal.web.http_account import AccountHttp
-from management_portal.web.http_admin import AdminHttp
 from management_portal.web.http_agent_workbench import AgentWorkbenchHttp
 from management_portal.web.http_knowledge import KnowledgeHttp
 from management_portal.web.http_lineage import LineageHttp
@@ -92,7 +91,6 @@ def _route_not_found(request, _parsed, _actor: str):
 
 
 _UI_STATE_HTTP = UiStateHttp()
-_ADMIN_HTTP = AdminHttp()
 _PORTAL_SESSION_HTTP = PortalSessionHttp()
 _BACKPACK_HTTP = PrincipalBackpackHttp()
 _SCRIPT_RUN_HTTP = ScriptRunHttp()
@@ -147,7 +145,6 @@ def _portal_route_definitions() -> tuple[RouteDefinition, ...]:
         *http_portal_pages.routes(),
         *_ACCOUNT_HTTP.routes(),
         *_PORTAL_SESSION_HTTP.routes(),
-        *_ADMIN_HTTP.routes(),
         *_UI_STATE_HTTP.routes(),
         *_TERMINAL_HTTP.routes(),
         *http_agent_status.routes(),

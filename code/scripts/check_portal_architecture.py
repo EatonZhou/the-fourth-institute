@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from management_common.product_environment import read_product_env
+from scripts.portal_architecture_dependencies import dependency_report
 from scripts.portal_git import registered_worktrees
 
 SCHEMA = 'tfi.portal-architecture.v1'
@@ -608,7 +609,7 @@ class Repository:
                              and not (base / name).is_symlink())
         return "source-export", self._core_python_paths(files)
 
-    def scan_paths(self):
+    def scan_paths(self, *, extra_suffixes=(), root_files=()):
         """Product files whose text is checked for content that belongs to one site."""
         if self.commit:
             files = self.files
@@ -630,8 +631,8 @@ class Repository:
                              if not (base / name).is_symlink() and (base / name).is_file())
         def wanted(path):
             parts = PurePosixPath(path).parts
-            return ((path.startswith(SITE_SCAN_PREFIXES) or (len(parts) == 1 and path.endswith('.md')))
-                    and path.endswith(SITE_SCAN_SUFFIXES) and '.min.' not in parts[-1]
+            return ((path.startswith(SITE_SCAN_PREFIXES) or path in root_files or (len(parts) == 1 and path.endswith('.md')))
+                    and path.endswith(SITE_SCAN_SUFFIXES + extra_suffixes) and '.min.' not in parts[-1]
                     and parts[-1] not in SITE_SCAN_SKIPPED_NAMES
                     and not SITE_SCAN_SKIPPED_PARTS.intersection(parts[:-1])
                     and not path.endswith('translations.json'))
@@ -1131,6 +1132,10 @@ def run(repo, call):
         report['by_code']['input.missing'] = 1
     report['working_state'] = working_state(repo)
     report['site_content'] = site_content(repo)
+    # A historical commit must use its own catalog. A current checkout can
+    # verify ordinary instructions against the live catalog read above.
+    names = None if repo.commit else {i.get('name') or i.get('instruction') for i in instructions}
+    report['dependencies'] = observe_dependencies(repo, names)
     report['sources'] = {'files': {name: hashlib.sha256(text.encode()).hexdigest() for name, text in inputs.items()},
                          'resources': versions, 'instruction_catalog_sha256': hashlib.sha256(
                              json.dumps(instructions, sort_keys=True, ensure_ascii=False).encode()).hexdigest()}
@@ -1142,12 +1147,23 @@ def run(repo, call):
     return report
 
 
+def observe_dependencies(repo, instructions=None):
+    try:
+        return dependency_report(repo, module_name=module_name, import_cycles=import_cycles,
+                                 instructions=instructions)
+    except Exception as exc:
+        # Diagnostic observations are independent of conformance and release.
+        return {'source': {'commit': repo.commit, 'errors': [{'error': type(exc).__name__}]}, 'counts': {}}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo-root', type=Path, default=ROOT)
     parser.add_argument('--commit', default='')
     parser.add_argument('--resident-id', default=read_product_env('PORTAL_RESIDENT_ID', ''))
     parser.add_argument('--output-dir', type=Path)
+    parser.add_argument('--dependencies-only', action='store_true',
+                        help='Write dependency observations using source declarations, without a live service')
     args = parser.parse_args(argv)
     input_fields = {}
     if os.environ.get('PORTAL_SCRIPT_INPUT'):
@@ -1159,6 +1175,12 @@ def main(argv=None):
         Path(artifacts) if artifacts else args.repo_root / 'test-results' / 'architecture-audit'
     )
     destination.mkdir(parents=True, exist_ok=True)
+    if args.dependencies_only:
+        result = observe_dependencies(Repository(args.repo_root, commit))
+        (destination / 'architecture-dependencies.json').write_text(json.dumps(result, indent=2) + '\n')
+        print(json.dumps({'report': 'architecture-dependencies.json', 'source': result['source'],
+                          'counts': result['counts']}))
+        return 0
     try:
         report = run(Repository(args.repo_root, commit), isa_client(args.resident_id))
     except Exception as exc:
@@ -1169,6 +1191,7 @@ def main(argv=None):
     (destination / 'architecture-audit.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     output = {'has_deviations': bool(report['counts']['deviations']), 'audit_failed': report['audit_failed'],
               'commit': commit, 'counts': report['counts'], 'by_code': report['by_code'],
+              'dependencies': report.get('dependencies', {}).get('counts', {}),
               'site_content': {kind: {'count': value['count'], 'files': len(value['files'])}
                                for kind, value in report.get('site_content', {}).get('kinds', {}).items()},
               'working_state': {key: {name: value for name, value in section.items() if not name.endswith('paths')}

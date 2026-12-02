@@ -20,6 +20,10 @@ async function main() {
     assert.equal(response.status, 200, `${endpoint}: ${JSON.stringify(body)}`);
     return body;
   };
+  const refresh = async () => {
+    const receipt = await api('/api/instructions/execute', {instruction:'RefreshAgentStatusSummary', arguments:{}});
+    assert.equal(receipt.status, 'committed');
+  };
   const control = data => api('/__isolated__/control', data);
   const observation = () => api('/__isolated__/observations');
   const until = async predicate => {
@@ -61,7 +65,7 @@ async function main() {
   const button = () => dom.window.document.querySelector('[data-agent-status-refresh]');
   try {
     await control({clock: 1100});
-    await api('/api/agent-status/refresh', {});
+    await refresh();
     await until(result => !result.refresh_in_progress);
     const skipped = await api('/api/agent-status');
     assert.equal(skipped.refresh_retry_after_seconds, 200);
@@ -70,7 +74,7 @@ async function main() {
     assert.equal(button().disabled, false);
 
     await control({clock: 1301, hold: true});
-    await api('/api/agent-status/refresh', {});
+    await refresh();
     const pending = await until(result => result.collector_entered);
     assert.equal(pending.refresh_in_progress, true);
     assert.equal(pending.rpc_calls.length, 1);
@@ -89,7 +93,7 @@ async function main() {
       same_window_notice_matches_response: true, window_reopened_notice_cleared: true,
       skipped_response_seconds: skipped.refresh_retry_after_seconds,
       response_while_collector_held: {status: beforeRelease.status, refreshing: beforeRelease.refreshing, retry_after_seconds: beforeRelease.refresh_retry_after_seconds},
-      accepted_refresh_completed_before_collector_release: pending.trace.some(event => event.event === 'http_end' && event.method === 'POST' && event.path === '/api/agent-status/refresh'),
+      accepted_refresh_completed_before_collector_release: pending.trace.some(event => event.event === 'http_end' && event.method === 'POST' && event.path === '/api/instructions/execute'),
       controlled_collector_was_running: pending.refresh_in_progress,
       rendering: 'production renderAgentStatus in Node DOM', browser_launched: false,
     }));

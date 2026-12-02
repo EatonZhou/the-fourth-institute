@@ -1,0 +1,145 @@
+"""Behavior of report-only architecture observations on small source snapshots.
+
+:module: spec.design-governance
+:design: decision_15aab18c0ab3
+:risk: no-external-side-effects
+"""
+import json
+from textwrap import dedent
+
+from scripts import check_portal_architecture as check
+
+
+def report(root, files, instructions=None):
+    for name, body in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(dedent(body))
+    result = check.observe_dependencies(check.Repository(root), instructions)
+    assert result['source']['errors'] == []
+    return result
+
+
+def test_runtime_cycles_ignore_type_only_imports_and_package_forwarders(tmp_path):
+    files = {
+        'management_portal/web/a.py': '''
+            from . import b
+            from typing import TYPE_CHECKING as checking
+            if checking and extra_types:
+                from . import c
+            else:
+                from . import d
+        ''',
+        'management_portal/web/b.py': '''
+            from .a import A
+            async def later():
+                from . import c
+        ''',
+        'management_portal/web/c.py': 'from . import a',
+        'management_portal/web/d.py': 'import typing as t\nif t.TYPE_CHECKING:\n from . import a',
+        'management_portal/web/__init__.py': 'from . import a, b, c',
+    }
+    result = report(tmp_path, files)
+    groups = result['cycles']
+    assert groups['top_level']['groups'] == [['management_portal.web.a', 'management_portal.web.b']]
+    assert groups['including_local']['groups'] == [['management_portal.web.' + x for x in 'abc']]
+    assert groups['top_level']['edges'] == 4
+    assert groups['including_local']['edges'] == 5
+
+
+def test_recognizes_dynamic_providers_deferred_names_worker_paths_scripts_and_configuration(tmp_path):
+    files = {
+        'management_portal/resources/providers/__init__.py': 'Plugin(f"{__name__}.indexed")',
+        'management_portal/society_service/wiring.py': '''
+            deferred('.resident.tool_selection_migration', 'migrate')
+            worker = root / 'resources' / 'resource_source_changes.py'
+            subprocess.Popen([sys.executable, worker])
+        ''',
+        'scripts/recover.py': 'from management_portal.features.article import restore_commit',
+        'management_portal/resources/providers/indexed.py': '',
+        'management_portal/resources/resource_source_changes.py': '',
+        'management_portal/society_service/resident/tool_selection_migration.py': '',
+        'management_portal/features/article/restore_commit.py': '',
+        'management_portal/resources/cli.py': '',
+        'pyproject.toml': '[project.scripts]\nrestore = "management_portal.resources.cli:main"',
+        'management_portal/features/paper/resource_types/paper.json': '{"provider":"management_portal.features.paper.resolver:install"}',
+        'management_portal/features/paper/resolver.py': '',
+        'management_portal/resources/tombstone_maintenance.py': '',
+        'tests/test_tombstone.py': 'from management_portal.resources import tombstone_maintenance',
+    }
+    observed = report(tmp_path, files)['unreferenced_candidates']
+    assert observed == ['management_portal.resources.tombstone_maintenance', 'management_portal.society_service.wiring']
+
+
+def test_storage_reports_aliases_injected_handles_and_same_owner_exclusion(tmp_path):
+    result = report(tmp_path, {
+        'management_portal/execution/agent_data/data_store.py': 'class AgentDataStore: pass',
+        'management_portal/society_service/resident/repository.py': '''
+            from management_portal.execution.agent_data.data_store import AgentDataStore as Store
+            class Repository:
+                def __init__(self, store: Store):
+                    self.agent_data = store
+                def apply(self):
+                    self.agent_data.read_chat()
+                    self.agent_data.update_chat_message()
+                    unrelated.update_favorite()
+        ''',
+        'management_portal/society_service/resident/reconcile.py': '''
+            def record(repository):
+                repository.agent_data.put_operation_record()
+        ''',
+        'management_portal/execution/agent_data/local.py': '''
+            from .data_store import AgentDataStore
+            AgentDataStore().update_chat_message()
+        ''',
+        'management_portal/resources/registry_store.py': 'def get_registry_store(): pass',
+        'management_portal/web/admin.py': '''
+            def cross_domain():
+                from management_portal.resources import registry_store as storage
+                db = storage.get_registry_store()
+                db.writer()
+            def independent(db):
+                db.delete()
+        ''',
+    })
+    agent, registry = result['cross_owner_storage']
+    assert (agent['caller'], agent['owner']) == ('society_service', 'execution.agent_data')
+    assert agent['write_methods'] == ['put_operation_record', 'update_chat_message']
+    assert {(s['kind'], s['name']) for s in agent['sites']} == {
+        ('import', ''), ('read', 'read_chat'), ('write', 'update_chat_message'), ('inferred_write', 'put_operation_record')}
+    assert registry['write_methods'] == ['writer']
+
+
+def test_http_duplicates_require_a_route_a_capability_and_no_page_reference(tmp_path):
+    files = {
+        'management_portal/web/http_admin.py': '''
+            RouteDefinition('POST', '/api/admin/network', set_network)
+            RouteDefinition('POST', '/api/admin/instances', set_instance)
+            RouteDefinition('GET', '/api/admin/instances', get_instances)
+            RouteDefinition('POST', '/api/agent-status/refresh', refresh)
+            RouteDefinition('GET', '/knowledge/api/item-chat/attachment-image', image)
+        ''',
+        'management_portal/static/operations.mjs': "fetch('/api/admin/network', {method:'POST'})",
+        'management_portal/templates/status.html': "<script>fetch(`/api/agent-status/${action}`)</script>",
+        'scripts/old.py': 'request("/api/admin/instances")',
+        'tests/client.js': "fetch('/api/admin/instances')",
+        'management_portal/features/wall/http.py': "RouteDefinition('POST', '/api/wall/', handler, match='prefix')",
+        'management_portal/features/wall/backend.py': "def handle_post(path):\n handlers = {'review': review, 'edit': edit}",
+        'management_portal/features/wall/tools.py': "capability('SetWallBlockReviewed', params)",
+        'management_portal/features/wall/feature.py': "FEATURE = {'contributions': {'tools.declarations': 'management_portal.features.wall.tools'}}",
+    }
+    result = report(tmp_path, files, ['SubmitPortalInstanceAction', 'UpdatePortalNetworkProxy', 'RefreshAgentStatusSummary'])
+    assert [(r['method'], r['path'], r['operation']) for r in result['duplicate_http_routes']] == [
+        ('POST', '/api/admin/instances', 'SubmitPortalInstanceAction'),
+        ('POST', '/api/wall/review', 'SetWallBlockReviewed'),
+    ]
+
+
+def test_snapshot_cli_reports_partial_observations_without_release_deviations(tmp_path, capsys):
+    path = tmp_path / 'management_portal/web/invalid.py'
+    path.parent.mkdir(parents=True)
+    path.write_text('def bad(\n')
+    assert check.main(['--repo-root', str(tmp_path), '--output-dir', str(tmp_path / 'out'), '--dependencies-only']) == 0
+    output = json.loads(capsys.readouterr().out)
+    report_data = json.loads((tmp_path / 'out' / output['report']).read_text())
+    assert report_data['source']['errors'] == [{'path': 'management_portal/web/invalid.py', 'error': 'SyntaxError'}]

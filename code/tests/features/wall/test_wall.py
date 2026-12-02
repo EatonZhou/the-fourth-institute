@@ -8,7 +8,8 @@
 :feature: workbench
 """
 from __future__ import annotations
-from tests.support.security_http_support import session_request
+from tests.support.permission_test_support import portal_admin
+from tests.support.portal_asgi_test_support import post_browser_instruction
 from tests.support.wall_test_support import wall_project
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
@@ -48,7 +49,7 @@ def test_wall_invalid_metaness_keeps_content_visible_with_diagnostic(subtests, i
 
 def test_wall_source_requires_current_index_and_authorized_root(wall_project):
     """WALL 来源读取要求当前索引记录与项目访问权限"""
-    result = wall.handle_get("/api/wall/source", {"source": ["plan.md"]}, "owner")
+    result = wall.source_document("portal", "plan.md", "owner")
     assert result["content"] == (wall_project / "plan.md").read_text()
     assert result["source_id"] == "plan.md"
     with pytest.raises(PermissionError):
@@ -576,7 +577,7 @@ def test_wall_unread_baseline_changes_receipts_and_user_isolation(wall_project, 
         wall.mark_read(payload, "outsider")
     assert wall.mark_read({**payload, "read_revision": "old"}, "viewer")["read"] is False
     # Read permission alone allows acknowledgement, but stale versions do not.
-    assert wall.handle_post("/api/wall/read", payload, "viewer")["read"]
+    assert wall.mark_read(payload, "viewer")["read"]
     changed = wall.board("portal", "viewer", known_signature=board["signature"])
     assert not changed.get("unchanged")
     assert not any(point["unread"] for point in changed["blocks"])
@@ -626,7 +627,7 @@ def test_wall_review_marks_are_personal_persistent_and_independent_of_read_state
     monkeypatch.setattr(wall.resident_handoff, "submit_invocation", lambda **_: pytest.fail("review started AI"))
     for point in before["blocks"]:
         payload = {"project": "portal", "block": point["id"], "read_revision": point["read_revision"], "reviewed": True}
-        assert wall.handle_post("/api/wall/review", payload, "viewer")["reviewed"] is True
+        assert wall.set_reviewed(payload, "viewer")["reviewed"] is True
         assert wall.block("portal", point["id"], "viewer")["block"]["reviewed"] is True
         assert wall.block("portal", point["id"], "owner")["block"]["reviewed"] is False
     after = wall.board("portal", "viewer", known_signature=before["signature"])
@@ -1660,25 +1661,16 @@ def test_wall_global_scheduling_switch_preserves_plans_and_manual_actions(wall_p
 
 
 def test_wall_scheduling_admin_endpoint_checks_identity_and_payload(monkeypatch):
-    from management_portal.web.http_admin import AdminHttp
-
-    actor = ['viewer']
-    payload = [{'enabled': False}]
-    monkeypatch.setattr(wall, 'scheduling_status', lambda: {'enabled': True})
+    portal_admin("admin")
+    monkeypatch.setattr(wall, "scheduling_status", lambda: {"enabled": True})
     changed = []
-    monkeypatch.setattr(wall, 'set_scheduling_enabled', lambda enabled: changed.append(enabled) or {'enabled': enabled})
-    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda _request, status, result: (status, result))
-    monkeypatch.setattr('management_portal.web.http_request_body._read_request_json', lambda _request: payload[0])
-    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS.user', lambda value: {"category": "portal_admin" if value == 'admin' else "member"})
-    admin = AdminHttp()
-    assert admin.wall_scheduling_get(session_request(actor[0]), None, None)[0] == 403
-    assert admin.wall_scheduling_post(session_request(actor[0]), None, None)[0] == 403
-    actor[0] = 'admin'
-    assert admin.wall_scheduling_get(session_request(actor[0]), None, None) == (200, {'enabled': True})
-    payload[0] = {'enabled': False, 'unexpected': 1}
-    assert admin.wall_scheduling_post(session_request(actor[0]), None, None)[0] == 400
-    payload[0] = {'enabled': False}
-    assert admin.wall_scheduling_post(session_request(actor[0]), None, None) == (200, {'enabled': False})
+    monkeypatch.setattr(wall, "set_scheduling_enabled", lambda enabled: changed.append(enabled) or {"enabled": enabled})
+    read, write = "GetPortalWallScheduling", "SetPortalWallScheduling"
+    assert post_browser_instruction(read, {}, username="viewer")[0] == 403
+    assert post_browser_instruction(write, {"enabled": False}, username="viewer")[0] == 403
+    assert post_browser_instruction(read, {}, username="admin") == (200, {"administration": {"enabled": True}})
+    assert post_browser_instruction(write, {"enabled": False, "unexpected": 1}, username="admin")[0] == 400
+    assert post_browser_instruction(write, {"enabled": False}, username="admin") == (200, {"administration": {"enabled": False}})
     assert changed == [False]
 
 

@@ -149,8 +149,8 @@ def test_home_cache_http_collector_window_and_browser_notice(owner_http, monkeyp
     collectors = ControlledStatusCollectors(owner_http, monkeypatch)
     assert collectors.backend.MANUAL_REFRESH_MIN_SECONDS == 300
     try:
-        status, accepted = owner_http.request("/api/agent-status/refresh", {})
-        assert status == 200
+        status, accepted = owner_http.request("/api/instructions/execute", {"instruction": "RefreshAgentStatusSummary", "arguments": {}})
+        assert status == 200 and accepted["status"] == "committed", accepted
         collectors.wait()
         assert len(collectors.calls) == 1
         first = owner_http.request("/api/agent-status")[1]
@@ -177,7 +177,7 @@ def test_home_cache_http_collector_window_and_browser_notice(owner_http, monkeyp
         assert [call["clock"] for call in collectors.calls] == [1000.0, 1301.0]
         stored = json.loads(collectors.backend.STATUS_CACHE_PATH.read_text())
         assert stored[collectors.backend._agent_status_summary_cache_key(owner_http.actor)]["last_forced_at"] == 1301.0
-        evidence.update({"initial_http_status": status, "initial_response_status": accepted.get("status"), "rpc_calls": collectors.calls, "stored_last_forced_at": 1301.0, "trace": owner_http.trace})
+        evidence.update({"initial_http_status": status, "initial_response_status": accepted["result"].get("status"), "rpc_calls": collectors.calls, "stored_last_forced_at": 1301.0, "trace": owner_http.trace})
         record_property("owner_evidence", json.dumps(evidence))
     finally:
         collectors.release.set()

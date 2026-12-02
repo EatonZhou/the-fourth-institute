@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-16'
 version:
-  number: 108
+  number: 109
   created_at: "2026-10-16T09:28:31Z"
   created_by:
     user: "weihao"
     agent: "resident_0d928ae486ba"
-  updated_at: "2026-12-02T09:15:33Z"
+  updated_at: "2026-12-02T11:15:49Z"
   updated_by:
     user: ""
-    agent: "resident_7baaf84c7ae9"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -235,7 +235,7 @@ User 与 Resident 卡片的 Package 读取 GetEffectivePermissions，以奖章�
 - WALL 项目登记与注销询问所在 Project 的 UpdateProject。
 - 按 `job_id` 读取论文评审状态已改为按论文判定。
 - Watchboard 的运行按钮询问所在 Lineage 的 TriggerEvent，每个配置的编辑询问该文件地址的 UpdateWorkspaceFile，看板管理询问 ApplyLineageChanges。Telepus 看板上维护自己的联系人是固定角色规则（登录的 User 只改本人），BindTelepusContact 与 UnbindTelepusContact 仍只给管理员。
-- `/api/admin/access-control` 读取全部用户与访问审计，不另设判定（weihao 2026-10-18）：开关关闭时所有登录主体拥有全部权限，没有管理员之分；除 Portal 管理员保底（第 3.1 节）外，代码不按 Portal 管理员之类的分类放行，一切按权限系统处理。用户列表逐行带 `allows.UpdateUser`。
+- 管理页通过 `GetPortalAccessControl` 读取用户列表和最近的访问审计。指令在登录会话内接受 Portal 管理员以及具有 `CreateUser` 权限的用户。返回的每条用户记录带 `allows.UpdateUser`，编辑操作按目标用户重新鉴权。
 
 ## 5. 权限方案：规则、实例与生命周期
 

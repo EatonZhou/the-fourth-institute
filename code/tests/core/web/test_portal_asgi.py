@@ -376,26 +376,36 @@ def test_asgi_bridge_preserves_json_response_contracts(subtests, isolated_portal
         asyncio.run(exercise())
 
 
-def test_usage_routes_use_authenticated_actor(subtests, isolated_portal_case):
-    """用量路由忽略 actor 参数只返回登录用户的数据，未登录时不查询"""
-    for method, path in [
-    ("GET", "/api/agent-status/usage?actor=other-user"),
-    ("POST", "/api/agent-status/usage/refresh?actor=other-user"),
-]:
-        for authenticated in [True, False]:
-            with subtests.test(method=method, path=path, authenticated=authenticated), isolated_portal_case() as case_path:
-                snapshot = {"snapshot_version": 7, "actor": "alice", "refreshing": False}
-                with mock.patch.object(
-                    web_read_caches.agent_status_backend, "get_token_usage_summary", return_value=snapshot,
-                ) as usage:
-                    request = _browser_request(path, method=method, username="alice" if authenticated else None)
-                    response = asyncio.run(_buffered_http(request))
-                    body = asyncio.run(_response_body(response))
+def _refresh_instruction(name, arguments, *, username="alice"):
+    request = _browser_request(
+        "/api/instructions/execute?actor=other-user", method="POST", username=username,
+        headers={"Host": "testserver", "Origin": "http://testserver", "Content-Type": "application/json"},
+        body=json.dumps({"instruction": name, "arguments": arguments}).encode(),
+    )
+    return asyncio.run(asgi.instruction_execute(request))
 
+
+def test_usage_routes_use_authenticated_actor(subtests, isolated_portal_case):
+    """用量查询和显式刷新都取登录身份，未登录时不查询。"""
+    for refresh in (False, True):
+        for authenticated in (True, False):
+            with subtests.test(refresh=refresh, authenticated=authenticated), isolated_portal_case():
+                actor = "alice" if authenticated else None
+                snapshot = {"snapshot_version": 7, "actor": "alice", "refreshing": False}
+                with mock.patch.object(web_read_caches.agent_status_backend, "get_token_usage_summary",
+                                       return_value=snapshot) as usage:
+                    if refresh:
+                        response = _refresh_instruction("GetAgentUsageSummary", {"refresh": True}, username=actor)
+                        payload = json.loads(response.body).get("result")
+                    else:
+                        request = _browser_request("/api/agent-status/usage?actor=other-user", username=actor)
+                        response = asyncio.run(_buffered_http(request))
+                        body = asyncio.run(_response_body(response))
+                        payload = json.loads(body) if response.status_code == 200 else None
                 if authenticated:
                     assert response.status_code == 200
-                    assert json.loads(body) == snapshot
-                    if method == "POST":
+                    assert payload == snapshot
+                    if refresh:
                         usage.assert_called_once_with("alice", force_refresh=True)
                     else:
                         usage.assert_called_once_with("alice")
@@ -647,12 +657,9 @@ def test_agent_status_routes_preserve_actor_refresh_and_account_errors(monkeypat
         assert asyncio.run(call("/api/agent-status/account-residents?account_id=api-1&account_scope=model_api")) == (
             200, {"account_id": "api-1", "actor": "alice", "account_scope": "model_api"}
         )
-        assert asyncio.run(call("/api/agent-status/refresh", method="POST")) == (
-            200, {"actor": "alice", "refreshed": True}
-        )
-        assert asyncio.run(call("/api/agent-status/usage/refresh", method="POST")) == (
-            200, {"actor": "alice", "refreshed": True}
-        )
+        refresh = _refresh_instruction("RefreshAgentStatusSummary", {})
+        assert refresh.status_code == 200
+        assert json.loads(refresh.body)["result"] == {"actor": "alice", "refreshed": True}
 
         # Account intake and scheduler changes are instructions (SetIntakeOpen with open,
         # UpdateProviderAccount); their old URLs are gone.

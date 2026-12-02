@@ -2,7 +2,7 @@
 
 :module: platform.core
 """
-from tests.support.security_http_support import session_request
+from tests.support.portal_asgi_test_support import post_browser_instruction
 from copy import deepcopy
 from unittest.mock import Mock
 import json
@@ -66,18 +66,11 @@ def test_workspace_loan_recheck_requires_explicit_boolean_decision(tmp_path):
 
 
 def test_negative_access_fixture_uses_existing_protected_route(permissions, monkeypatch):
-    from management_portal.web.http_admin import AdminHttp
-    from management_common.portal import network as portal_network
-    from management_portal.permission_system.categories import accounts
-    permissions.users('test-actor')
-    responses = []
-    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, body: responses.append((status, body)))
-    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS', accounts())
-    handler = AdminHttp()
-    monkeypatch.setattr(portal_network, 'read_settings', lambda: pytest.fail('private network read before denial'))
-    route = next(r for r in handler.routes() if r.method == 'GET' and r.path == '/api/admin/network')
-    route.handler(session_request('test-actor'), None, 'test-actor')
-    assert responses == [(403, {'error': 'Portal administrator account required'})]
+    from management_common.portal import network
+    permissions.users("test-actor")
+    monkeypatch.setattr(network, "read_settings", lambda: pytest.fail("private network read before denial"))
+    status, error = post_browser_instruction("GetPortalNetworkSettings", {}, username="test-actor")
+    assert status == 403 and error["code"] == "instruction.forbidden"
 
 
 def test_runtime_open_intake_runs_with_stale_quota_gate(configured):

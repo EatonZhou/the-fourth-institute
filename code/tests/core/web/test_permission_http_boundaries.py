@@ -11,6 +11,8 @@ from management_portal.features.paper import http as http_paper, registration as
 from management_portal.web import http_auth, http_overview, http_request_body, http_responses, http_static_files, web_accounts
 from management_portal.features.backup.backend import ResourceBackupBackend
 from tests.support.permission_entrypoints_test_support import checkpoint_entries
+from tests.support.permission_test_support import permissions  # noqa: F401
+from tests.support.portal_asgi_test_support import post_browser_instruction
 
 D = 'article_111111111111'
 
@@ -107,25 +109,20 @@ def test_public_static_routes_keep_asset_location_and_media_type(monkeypatch):
         assert result == (expected_root / path.rsplit("/", 1)[-1], expected_type)
 
 
-def test_admin_access_is_read_only_and_keeps_actor(monkeypatch):
-    """管理访问接口仅支持读取并传递当前身份
-
-    :design: decision_30528aff7035"""
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda request: "alice")
-    monkeypatch.setattr(http_responses, "_serve_json", lambda request, status, payload: (status, payload))
-    monkeypatch.setattr(web_accounts, "_admin_access_payload", lambda actor: {"actor": actor})
-    monkeypatch.setattr(http_request_body, "_read_request_json", lambda request: {"action": "grant"})
-    action = mock.Mock(side_effect=FileExistsError("already granted"))
+def test_admin_access_is_read_only_and_keeps_actor(permissions, monkeypatch):
+    """获委派创建用户权限的成员以自己的身份读取管理摘要。"""
+    permissions.users("alice")
+    read = mock.Mock(side_effect=lambda actor: {"actor": actor})
+    action = mock.Mock()
+    monkeypatch.setattr(web_accounts, "_admin_access_payload", read)
     monkeypatch.setattr(web_accounts, "_admin_access_action", action)
-    parsed = urlparse("/api/admin/access-control")
-    request = SimpleNamespace(path=parsed.path, headers={}, command="POST")
-    monkeypatch.setattr(http_responses, "_serve_http_error", lambda request, status, message: (status, message))
-    assert server._PORTAL_HTTP_ROUTES.dispatch(
-        "GET", parsed.path, request, parsed, "alice", phase="protected",
-    ) == (200, {"actor": "alice"})
-    assert server._PORTAL_HTTP_ROUTES.dispatch(
-        "POST", parsed.path, request, parsed, "alice", phase="protected",
-    ) == (404, "API route not found")
+    instruction = "GetPortalAccessControl"
+    assert post_browser_instruction(instruction, {}, username="alice")[0] == 403
+    read.assert_not_called()
+    permissions.grant("alice", "@shared", "CreateUser")
+    assert post_browser_instruction(instruction, {}, username="alice") == (200, {"administration": {"actor": "alice"}})
+    assert post_browser_instruction(instruction, {"action": "grant"}, username="alice")[0] == 400
+    read.assert_called_once_with("alice")
     action.assert_not_called()
 
 

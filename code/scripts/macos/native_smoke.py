@@ -120,10 +120,12 @@ class InstalledSession:
         self.model_api.chat(self.instruction, self.ama['resident_id'])
 
     def move_projects(self):
-        paths = self.request('/api/admin/paths')
+        paths = self.instruction('GetPortalDataDirectories', {})['administration']
         source = Path(next(row['path'] for row in paths['areas'] if row['name'] == 'projects'))
         target = self.root / 'data/projects-moved'
-        accepted = self.request('/api/admin/paths', {'area': 'projects', 'target': str(target)})
+        accepted = self.instruction('SubmitPortalDataAreaMove', {
+            'area': 'projects', 'target': str(target),
+        })['administration']
         identifier = accepted['operation']['id']
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:

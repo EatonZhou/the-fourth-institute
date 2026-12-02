@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 53
+  number: 54
   created_at: "2026-09-28T12:30:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-01T18:14:00Z"
+  updated_at: "2026-12-02T11:15:49Z"
   updated_by:
     user: ""
-    agent: "resident_16310eab351e"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -123,7 +123,7 @@ Project 角色和系统能力及其 ISA 已删除；资源授权见 decision_222
 **列出调用者可以看到的用户。**
 
 - 参数：`status`（可选，按账号状态过滤）、`q`（可选，按用户名或显示名称搜索）。
-- 结果：用户摘要列表（含 `category`），按用户名不区分大小写排序；永久删除的用户不出现在普通列表中。每项带 `allows.UpdateUser`，表示调用者能否修改这个用户；管理页 `/api/admin/access-control` 的 `users` 带同一字段，用户编辑器据此启用编辑和保存。
+- 结果：用户摘要列表（含 `category`），按用户名不区分大小写排序；永久删除的用户不出现在普通列表中。每项带 `allows.UpdateUser`，表示调用者能否修改这个用户；管理页 `GetPortalAccessControl` 回执中 `administration.users` 带同一字段，用户编辑器据此启用编辑和保存。
 
 ### `GetUser`
 

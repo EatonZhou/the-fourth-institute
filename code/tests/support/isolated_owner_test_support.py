@@ -96,6 +96,13 @@ class PortalOwnerHTTP:
         configure_option("PORTAL_ALLOWED_USERS", ",".join({self.actor}))
         monkeypatch.setattr(portal_ui_state, "_STORE", self.store)
         self.token = authority.issue(self.actor, max_age=3600)
+        from starlette.applications import Starlette
+        from starlette.routing import Route
+        from starlette.testclient import TestClient
+        from management_portal.web.asgi import instruction_execute
+
+        instruction_path = "/api/instructions/execute"
+        instruction_app = Starlette(routes=[Route(instruction_path, instruction_execute, methods=["POST"])])
         owner = self
 
         class Handler(serve_management_portal.Handler):
@@ -118,6 +125,13 @@ class PortalOwnerHTTP:
                     return http_responses._serve_json(self, 200, {"ok": True})
                 owner.trace.append({"event": "http_start", "method": "POST", "path": self.path})
                 try:
+                    if self.path == instruction_path:
+                        # The native ISA endpoint is ASGI-only. Pass the real cookie,
+                        # origin and payload from the loopback browser to that endpoint.
+                        with TestClient(instruction_app, base_url=owner.origin) as client:
+                            reply = client.post(self.path, headers=dict(self.headers),
+                                                content=self.rfile.read(int(self.headers["Content-Length"])))
+                        return http_responses._serve_json(self, reply.status_code, reply.json())
                     return super().do_POST()
                 finally:
                     owner.trace.append({"event": "http_end", "method": "POST", "path": self.path})

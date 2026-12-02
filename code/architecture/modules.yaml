@@ -2074,6 +2074,8 @@ modules:
   - management_common/architecture_paths.py
   - scripts/check_distribution_naming.py
   - scripts/check_portal_architecture.py
+  - scripts/portal_architecture_dependencies.py
+  - scripts/portal_architecture_http.py
   designs:
   - decision_ef80c6d3b5ee
   - decision_9c258743f91e
@@ -2996,7 +2998,6 @@ modules:
   - management_portal/society_service/shared/principal_backpack.py
   - management_portal/web/http_account.py
   - management_portal/web/views/account_avatars.py
-  - management_portal/web/http_admin.py
   - management_portal/web/http_auth.py
   - management_portal/web/http_portal_session.py
   - management_portal/web/http_principal_backpack.py
@@ -6331,6 +6332,7 @@ modules:
   - tests/core/test_personal_workspace_readiness.py
   - tests/core/test_portal_architecture_actor_environment.py
   - tests/core/test_portal_architecture_audit.py
+  - tests/core/test_portal_architecture_dependencies.py
   - tests/core/test_portal_architecture_format_writers.py
   - tests/core/test_portal_canonical_identifiers.py
   - tests/core/test_portal_cjk_font.py

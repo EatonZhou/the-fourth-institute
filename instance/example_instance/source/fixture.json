@@ -104,7 +104,7 @@
     },
     {
       "path": "knowledge/decision/20260825__decision__Portal_网络入口、TLS_与可信代理边界__decision_85222f2d316b.md",
-      "sha256": "377d787af9d6faa777579d88790de4a99280131528d0f639631b4f03143b7205"
+      "sha256": "d59ea04be5aaf2e52c2eb68568c36810304b2ca515e0900c63759c7d2e2690bb"
     },
     {
       "path": "knowledge/decision/20260827__decision__Resident消息与状态协议__decision_c524c775e0be.md",
@@ -260,7 +260,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_Management：用户账号管理__decision_30528aff7035.md",
-      "sha256": "32ea3d9ef2a7155498f8983c7b9300685cf65f2f8124a06675fccff5417016b6"
+      "sha256": "1042d67977c02ca496d94ea365865da718002f26a4d6a38a4129206982265a8e"
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_Overlay、表单与_Toolbar_通用交互__decision_b3022c27d22f.md",
@@ -520,7 +520,7 @@
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：用户指令__decision_6eac174d85bf.md",
-      "sha256": "ed6a6ad1a932d8eb86266fc7251a771a534d0cfc282eecbc9559e602357dc483"
+      "sha256": "45285ea0e3b24f595bccf1c0493a9b8ab55d8e75e541c55e658e80a09026dea1"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：组织与分工指令__decision_6591e7793116.md",
@@ -600,7 +600,7 @@
     },
     {
       "path": "knowledge/decision/20261016__decision__Portal_权限系统：PAR_引擎架构与开关__decision_b820faf42218.md",
-      "sha256": "469ac69054fb58e8aba0deaa3b92173dcef7d1cfdf936229c907a286d3248131"
+      "sha256": "dcad538ecda31b8b0b33c32980401564116d1bd1c314fdf998ebf0fb48935c94"
     },
     {
       "path": "knowledge/decision/20261016__decision__Portal_权限默认方案：P、A、R_三棵树与表规则__decision_600ae27b0538.md",

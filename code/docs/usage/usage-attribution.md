@@ -154,8 +154,8 @@ Today 的 `bucket_groups` 提供小时与完整归属的账本用量，不经过
 
 | 请求 | 作用 |
 | --- | --- |
-| `GET /api/agent-status/usage` | 返回当前用户的快照；需要时在后台启动统计 |
-| `POST /api/agent-status/usage/refresh` | 要求重新统计；距上次手动刷新不足 5 分钟时不重新统计 |
+| `GetAgentUsageSummary` | 返回当前用户的快照；需要时在后台启动统计 |
+| `GetAgentUsageSummary`（`refresh: true`） | 请求重新统计，手动刷新间隔为 5 分钟 |
 
 两个请求返回相同结构。顶层是“全部 Backend、全部账号”的统计，包含：
 

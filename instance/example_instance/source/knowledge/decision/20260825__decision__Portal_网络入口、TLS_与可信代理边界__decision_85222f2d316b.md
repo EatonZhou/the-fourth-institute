@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 26
+  number: 27
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T05:09:17Z"
+  updated_at: "2026-12-02T11:15:49Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -169,7 +169,7 @@ Router 从实例登记文件（由 `PORTAL_DEPLOYMENT_REGISTRY_PATH` 指定，�
 
 代理表单提供“使用服务环境”和“手动设置”。手动设置包括 HTTP、HTTPS、统一代理和逗号分隔的不使用代理地址。HTTP、HTTPS 留空时采用统一代理；全部代理 URL 留空表示明确直连。恢复服务环境时移除文件中的代理配置项，沿用 Provider 出口文件与服务环境。文件以 `PORTAL_NETWORK_<变量名>` 保存各项原值，并以大小写环境变量保存有效值；HTTP/HTTPS 的统一代理回退只影响有效环境，页面仍显示原值。
 
-管理 API 仅接受已登录的 Portal 管理员，以当前会话认证，不采用请求正文或外层 actor 参数自报身份。GET `/api/admin/network` 返回 `access={mode,port,urls}`、`proxy={http,https,all,no_proxy}`、`proxy_source=environment|saved` 和 `revision`。POST 同一路径接受且仅接受 `{proxy,expected_revision}`：proxy 为完整四字段字符串对象时保存手动设置，为 null 时恢复服务环境。HTTP 写请求沿用管理入口的同源校验；无管理员身份返回 403。revision 包含配置文件与当前代理来源，过期保存返回 409，提示重新读取；无效字段或 URL 返回 400，内部读写失败返回不包含路径、认证信息等细节的 500。
+管理员通过同源浏览器会话调用 `GetPortalNetworkSettings`，从回执的 `administration` 读取监听信息、出站代理、来源和 `revision`。允许编辑代理时，`UpdatePortalNetworkProxy` 接受 `proxy` 和 `expected_revision`。完整代理对象保存手动设置，`null` 恢复服务环境。权限不足返回 403，版本过期返回 409，无效字段或 URL 返回 400。内部错误对外使用固定提示，以保护路径和认证信息。
 
 前端按需读取，编辑时保留草稿，保存期间禁用编辑及重复提交；保存失败保留输入，成功后采用服务端返回的新值与 revision。重新读取或关闭未保存页面前确认丢弃修改。界面不提供修改监听范围或端口的提交字段。
 

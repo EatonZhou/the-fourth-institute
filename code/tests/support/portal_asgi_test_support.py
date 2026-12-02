@@ -1,7 +1,10 @@
 """Shared test fixtures for portal asgi."""
 
 from __future__ import annotations
+import asyncio
+import json
 from types import SimpleNamespace
+from uuid import uuid4
 from urllib.parse import urlsplit
 from management_portal.identity.portal_session_auth import session_cookie_name
 from starlette.requests import Request
@@ -61,3 +64,15 @@ def _request(
 
 async def _response_body(response) -> bytes:
     return b"".join([chunk async for chunk in response.body_iterator])
+
+
+def post_browser_instruction(instruction, arguments, *, username, key=None):
+    """Exercise the signed-in ASGI endpoint, including admission and owner routing."""
+    from management_portal.web.asgi import instruction_execute
+
+    call = {"instruction": instruction, "arguments": arguments, "idempotency_key": key or uuid4().hex}
+    request = _browser_request("/api/instructions/execute", method="POST", username=username,
+                               headers={"Content-Type": "application/json"}, body=json.dumps(call).encode())
+    response = asyncio.run(instruction_execute(request))
+    receipt = json.loads(response.body)
+    return response.status_code, receipt["result"] if receipt.get("status") == "committed" else receipt["error"]

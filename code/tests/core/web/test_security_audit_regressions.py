@@ -3,7 +3,6 @@
 """
 from __future__ import annotations
 
-import http.client
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -14,9 +13,9 @@ import pytest
 from management_portal.identity import agent_token_auth
 from management_portal.resources import device_identity_backend
 from management_portal.identity import manage_agent_tokens
-from management_portal.web import serve_management_portal as portal
-from management_portal.web import http_auth, http_sign_in, web_accounts
-from tests.support.security_http_support import server as _server
+from management_portal.web import http_sign_in, web_accounts
+from tests.support.permission_test_support import portal_admin
+from tests.support.portal_asgi_test_support import post_browser_instruction
 
 
 def test_login_challenge_only_consumes_one_concurrent_valid_factor(monkeypatch):
@@ -63,30 +62,17 @@ def test_login_challenge_checks_attempt_budget_before_verifying(monkeypatch):
     assert challenge not in http_sign_in._LOGIN_CHALLENGES
 
 
-def test_admin_unexpected_errors_do_not_expose_internal_details(monkeypatch, subtests, isolated_portal_case):
-    """访问控制管理接口出现意外错误时返回 500，不暴露内部细节"""
-    for method in ['GET']:
-        with subtests.test(method=method), isolated_portal_case() as case_path:
-            with monkeypatch.context() as monkeypatch:
-                monkeypatch.setattr(http_auth, '_check_session', lambda handler: True)
-                monkeypatch.setattr(http_auth, '_get_session_username', lambda handler: 'test-actor')
+def test_admin_unexpected_errors_do_not_expose_internal_details(monkeypatch):
+    """读取管理摘要失败时返回 500，并隐藏存储诊断细节。"""
+    portal_admin("operator")
 
-                def fail(*args):
-                    raise RuntimeError('private-storage-path-and-sensitive-diagnostic')
+    def fail(actor):
+        raise RuntimeError("private-storage-path-and-sensitive-diagnostic")
 
-                monkeypatch.setattr(web_accounts, '_admin_access_payload', fail)
-                monkeypatch.setattr(web_accounts, '_admin_access_action', fail)
-                with _server(portal.Handler) as server:
-                    connection = http.client.HTTPConnection('127.0.0.1', server.server_address[1], timeout=5)
-                    try:
-                        connection.request(method, '/api/admin/access-control', body='{}', headers={'Content-Type': 'application/json'})
-                        response = connection.getresponse()
-                        body = response.read()
-                    finally:
-                        connection.close()
-                assert response.status == 500
-                assert b'private-storage-path' not in body
-                assert json.loads(body)['error']
+    monkeypatch.setattr(web_accounts, "_admin_access_payload", fail)
+    status, error = post_browser_instruction("GetPortalAccessControl", {}, username="operator")
+    assert status == 500 and error["code"] == "instruction.failed"
+    assert "private-storage-path" not in json.dumps(error)
 
 
 def test_agent_registry_persists_through_postgres_authority():

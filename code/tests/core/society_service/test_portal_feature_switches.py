@@ -3,12 +3,11 @@
 :module: platform.core
 """
 
-from tests.support.security_http_support import session_request
+from tests.support.permission_test_support import portal_admin
+from tests.support.portal_asgi_test_support import post_browser_instruction
 import pytest
-from urllib.parse import urlsplit
 
 from management_portal.society_service.shared import portal_feature_switches as switches
-from management_portal.web.http_admin import AdminHttp
 
 
 def _site():
@@ -68,23 +67,18 @@ def test_invalid_switch_and_non_boolean_payload(monkeypatch):
 
 
 def test_admin_api_requires_admin_and_accepts_only_named_boolean_switch(monkeypatch):
-    actor = ["viewer"]
-    payload = [{"name": "pulse", "enabled": False}]
+    portal_admin("admin")
     changed = []
     monkeypatch.setattr(switches, "status", lambda name, user: {"enabled": True, "name": name, "actor": user})
     monkeypatch.setattr(switches, "set_enabled", lambda name, enabled, user:
                         changed.append((name, enabled, user)) or {"enabled": enabled})
-    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda _request, code, value: (code, value))
-    monkeypatch.setattr('management_portal.web.http_request_body._read_request_json', lambda _request: payload[0])
-    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS.user', lambda user: {"category": "portal_admin" if user == 'admin' else "member"})
-    admin = AdminHttp()
-    parsed = urlsplit("/api/admin/feature-switch?name=pulse")
-    assert admin.feature_switch_get(session_request(actor[0]), parsed, None)[0] == 403
-    assert admin.feature_switch_post(session_request(actor[0]), parsed, None)[0] == 403
-    actor[0] = "admin"
-    assert admin.feature_switch_get(session_request(actor[0]), parsed, None) == (200, {"enabled": True, "name": "pulse", "actor": "admin"})
-    payload[0] = {"name": "pulse", "enabled": False, "extra": True}
-    assert admin.feature_switch_post(session_request(actor[0]), parsed, None)[0] == 400
-    payload[0] = {"name": "pulse", "enabled": False}
-    assert admin.feature_switch_post(session_request(actor[0]), parsed, None) == (200, {"enabled": False})
+    read, write = "GetPortalFeatureSwitch", "SetPortalFeatureSwitch"
+    args = {"name": "pulse", "enabled": False}
+    assert post_browser_instruction(read, {"name": "pulse"}, username="viewer")[0] == 403
+    assert post_browser_instruction(write, args, username="viewer")[0] == 403
+    assert post_browser_instruction(read, {"name": "pulse"}, username="admin") == (
+        200, {"administration": {"enabled": True, "name": "pulse", "actor": "admin"}},
+    )
+    assert post_browser_instruction(write, {**args, "extra": True}, username="admin")[0] == 400
+    assert post_browser_instruction(write, args, username="admin") == (200, {"administration": {"enabled": False}})
     assert changed == [("pulse", False, "admin")]

@@ -46,14 +46,6 @@ def scheduled_triggered(request, parsed, actor):
     return http_responses._serve_json(request, 200, result)
 
 
-def refresh(request, _parsed, actor):
-    return http_responses._serve_json(request, 200, agent_status_backend.get_agent_status_summary(actor, force_refresh=True))
-
-
-def refresh_usage(request, _parsed, actor):
-    return http_responses._serve_json(request, 200, agent_status_backend.get_token_usage_summary(actor, force_refresh=True))
-
-
 def routes():
     return (
         RouteDefinition("GET", "/api/agent-status/account-residents", account_residents, "portal-agent-status"),
@@ -61,7 +53,5 @@ def routes():
         RouteDefinition("GET", "/api/agent-status/usage", usage, "portal-agent-status"),
         RouteDefinition("GET", "/api/agent-status/active-agents", active_agents, "portal-agent-status"),
         RouteDefinition("GET", "/api/agent-status/scheduled-triggered", scheduled_triggered, "portal-agent-status"),
-        RouteDefinition("POST", "/api/agent-status/refresh", refresh, "portal-agent-status"),
-        RouteDefinition("POST", "/api/agent-status/usage/refresh", refresh_usage, "portal-agent-status"),
     )
 

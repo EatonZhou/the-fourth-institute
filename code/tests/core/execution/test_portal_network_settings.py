@@ -2,7 +2,8 @@
 
 :module: platform.core
 """
-from tests.support.security_http_support import session_request
+from tests.support.permission_test_support import portal_admin
+from tests.support.portal_asgi_test_support import post_browser_instruction
 import importlib
 import json
 from pathlib import Path
@@ -111,19 +112,14 @@ def test_router_listener_uses_manifest_port_and_bind(network):
     assert {'0.0.0.0/0', '::/0'} <= {str(item) for item in networks}
 
 
-def test_admin_http_shows_network_settings_to_administrators_only(network, monkeypatch):
-    from management_portal.web import http_admin
-    actor = None
-    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, value: (status, value))
-    monkeypatch.setattr('management_portal.web.http_request_body._read_request_json', lambda _: {})
-    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS.user', lambda a: {"category": "portal_admin" if a == 'admin' else "member"})
-    admin = http_admin.AdminHttp()
-    assert admin.network_get(session_request(actor), None, "admin")[0] == 403
-    actor = "ordinary"
-    assert admin.network_get(session_request(actor), None, "admin")[0] == 403
-    actor = "admin"
-    assert admin.network_get(session_request(actor), None, None) == (200, network.read_settings())
-    assert any(route.path == "/api/admin/network" and route.method == "POST" for route in admin.routes())
+def test_admin_http_shows_network_settings_to_administrators_only(network):
+    portal_admin("admin")
+    read = "GetPortalNetworkSettings"
+    assert post_browser_instruction(read, {}, username=None)[0] == 401
+    assert post_browser_instruction(read, {}, username="ordinary")[0] == 403
+    assert post_browser_instruction(read, {}, username="admin") == (
+        200, {"administration": network.read_settings()},
+    )
 
 
 def test_proxy_save_direct_and_restore_preserve_listener_and_other_settings(network):
@@ -173,26 +169,19 @@ def test_proxy_stale_revision_and_failed_replace_keep_previous_values(network, m
     assert not list(network.config_path().parent.glob('.network-*'))
 
 
-def test_network_save_requires_session_admin_and_rejects_other_settings(network, monkeypatch):
-    from management_portal.web.http_admin import AdminHttp
-    actor = None
-    payload = {'proxy': dict.fromkeys(network.PROXY_FIELDS, ''), 'expected_revision': network.read_settings()['revision']}
-    monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, value: (status, value))
-    monkeypatch.setattr('management_portal.web.http_request_body._read_request_json', lambda _: payload)
-    monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS.user', lambda a: {"category": "portal_admin" if a == 'admin' else "member"})
-    admin = AdminHttp()
-    assert admin.network_post(session_request(actor), None, 'admin')[0] == 403
-    actor = 'ordinary'
-    assert admin.network_post(session_request(actor), None, 'admin')[0] == 403
-    actor = 'admin'
-    assert admin.network_post(session_request(actor), None, None)[0] == 200
-    assert admin.network_post(session_request(actor), None, None)[0] == 409
-    payload = {'access': {'mode': 'remote'}}
-    assert admin.network_post(session_request(actor), None, None)[0] == 400
-    payload = {'proxy': dict(http='http://private:password@', https='', all='', no_proxy=''),
-               'expected_revision': network.read_settings()['revision']}
-    status, error = admin.network_post(session_request(actor), None, None)
-    assert status == 400 and 'password' not in error['error']
+def test_network_save_requires_session_admin_and_rejects_other_settings(network):
+    portal_admin("admin")
+    write = "UpdatePortalNetworkProxy"
+    args = {"proxy": dict.fromkeys(network.PROXY_FIELDS, ""), "expected_revision": network.read_settings()["revision"]}
+    assert post_browser_instruction(write, args, username=None)[0] == 401
+    assert post_browser_instruction(write, args, username="ordinary")[0] == 403
+    assert post_browser_instruction(write, args, username="admin")[0] == 200
+    assert post_browser_instruction(write, args, username="admin")[0] == 409
+    assert post_browser_instruction(write, {"access": {"mode": "remote"}}, username="admin")[0] == 400
+    bad_proxy = {**args["proxy"], "http": "http://private:password@"}
+    status, error = post_browser_instruction(write, {"proxy": bad_proxy, "expected_revision": network.read_settings()["revision"]},
+                                             username="admin")
+    assert status == 400 and "password" not in str(error)
 
 
 def test_changed_port_is_used_by_runtime_registry(network, monkeypatch):
