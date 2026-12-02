@@ -210,16 +210,93 @@ def test_close_drains_idle_advisory_sessions_without_interrupting_held_locks(sco
     owner = portal_database(schema="advisory_owner")
     peer = portal_database(schema="advisory_peer")
     close = owner.close if scope == "owner" else close_all_database_pools
+    def lock_pid(key):
+        with peer.read() as c:
+            return c.execute("SELECT pid FROM pg_locks WHERE locktype='advisory' AND objid=%s AND granted", (key,)).fetchone()[0]
+
+    def connected(pid):
+        with peer.read() as c:
+            return c.execute("SELECT EXISTS (SELECT FROM pg_stat_activity WHERE pid=%s)", (pid,)).fetchone()[0]
+
+    import time
     with owner.advisory_lock(1):
+        active = lock_pid(1)
         with owner.advisory_lock(2):
-            pass
-        idle = owner._lock_connections[-1]
+            idle = lock_pid(2)
         close()
-        assert idle.closed
         with peer.advisory_lock(1, blocking=False) as acquired:
             assert not acquired
-    assert not owner._lock_connections
+        assert connected(active)
+    deadline = time.monotonic() + 3
+    while any(connected(pid) for pid in (idle, active)) and time.monotonic() < deadline:
+        time.sleep(.02)
+    assert not any(connected(pid) for pid in (idle, active))
     with owner.advisory_lock(1, blocking=False) as acquired:
         assert acquired
     owner.close()
     peer.close()
+
+
+def test_advisory_cache_caps_idle_sessions_across_owners_and_expires_without_traffic(monkeypatch):
+    import time
+    from contextlib import ExitStack
+    from management_common.postgres import advisory_sessions
+
+    advisory_sessions.clear_idle_sessions()
+    monkeypatch.setattr(advisory_sessions, '_REUSE_SECONDS', 1.0)
+    owners = [portal_database(schema=f"locks_{i}") for i in range(5)]
+    observer = owners[0]
+    def count_sessions(pids):
+        with observer.read() as c:
+            return c.execute("SELECT count(*) FROM pg_stat_activity WHERE pid=ANY(%s)", (pids,)).fetchone()[0]
+
+    try:
+        with ExitStack() as stack:
+            for i, owner in enumerate(owners):
+                assert stack.enter_context(owner.advisory_lock(1234500 + i))
+            with observer.read() as c:
+                pids = [r[0] for r in c.execute(
+                    "SELECT pid FROM pg_locks WHERE locktype='advisory' AND granted AND objid BETWEEN 1234500 AND 1234504"
+                ).fetchall()]
+            assert len(set(pids)) == 5
+        deadline = time.monotonic() + .6
+        while count_sessions(pids) > 2 and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert count_sessions(pids) == 2
+        with owners[0].advisory_lock(1234500):
+            deadline = time.monotonic() + 4
+            while count_sessions(pids) > 1 and time.monotonic() < deadline:
+                time.sleep(.03)
+            assert count_sessions(pids) == 1
+            with owners[1].advisory_lock(1234500, blocking=False) as acquired:
+                assert not acquired
+        deadline = time.monotonic() + 4
+        while count_sessions(pids) and time.monotonic() < deadline:
+            time.sleep(.03)
+        assert count_sessions(pids) == 0
+    finally:
+        for owner in owners:
+            owner.close()
+
+
+def test_ephemeral_pool_owners_release_their_reference():
+    import gc
+    from management_common.postgres.database import pool_diagnostics
+
+    owner = portal_database(schema="ephemeral")
+    def references():
+        return [p["owners"] for p in pool_diagnostics()["pools"] if p["schema"] == owner.schema]
+
+    with owner.read() as c:
+        pid = c.execute("SELECT pg_backend_pid()").fetchone()[0]
+    for _ in range(3):
+        with portal_database(schema="ephemeral").read() as c:
+            assert c.execute("SELECT pg_backend_pid()").fetchone()[0] == pid
+    gc.collect()
+    assert references() == [1]
+    owner.close()
+    assert references() == []
+    with portal_database(schema="ephemeral").read() as c:
+        assert c.execute("SELECT 1").fetchone()[0] == 1
+    gc.collect()
+    assert references() == []

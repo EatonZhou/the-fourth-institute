@@ -427,15 +427,19 @@ def test_advisory_lock_sessions_are_reused_and_release_their_lock(kernel):
     import time
     key = uuid.uuid4().int >> 65
     database = kernel.store.database
+    def lock_pid():
+        with database.read() as c:
+            return c.execute("SELECT pid FROM pg_locks WHERE locktype='advisory' AND classid=%s AND objid=%s AND granted",
+                             (key >> 32, key & 0xffffffff)).fetchone()[0]
+
     with database.advisory_lock(key, blocking=False) as first:
         assert first is True
+        first_pid = lock_pid()
         with database.advisory_lock(key, blocking=False) as second:
             assert second is False  # held by the first session
-    assert len(database._lock_connections) >= 1
-    reused = database._lock_connections[-1]
     with database.advisory_lock(key, blocking=False) as again:
         assert again is True
-        assert database._lock_connections == [] or reused not in database._lock_connections
+        assert lock_pid() == first_pid
     with pytest.raises(RuntimeError):
         with database.advisory_lock(key, blocking=False):
             raise RuntimeError("handler failed")
