@@ -31,8 +31,9 @@ module.exports=async({page,requests,errors})=>{
   await node.waitFor({state:'hidden'});
   const tab=page.locator('[data-portal-workbench-tab="navigation"]');
   assert.equal(await (await currentNativeTab(page,'Lineage navigation')).getAttribute('data-portal-workbench-tab'),'navigation');
-  const oldBox=await tab.boundingBox();
-  await page.mouse.move(oldBox.x+oldBox.width/2,oldBox.y+1);
+  // Rest the pointer in the panel body. Its top edge intentionally reveals the close control.
+  const stack=await tab.locator('xpath=ancestor::*[contains(@class,"portalWorkbenchStack")][1]').boundingBox();
+  await page.mouse.move(stack.x+stack.width/2,stack.y+stack.height/2);
   const close=page.getByRole('button',{name:'Close Lineage navigation',exact:true});
   await assert.rejects(close.click({timeout:200}),/Timeout/);
   const {revealWorkbenchTabControls}=require("../../../management_portal/features/test_framework/tau_workbench_tabs");
