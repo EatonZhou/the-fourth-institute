@@ -3198,6 +3198,7 @@ modules:
   - management_portal/features/paper/agent_materials.py
   - management_portal/features/paper/analysis_view.py
   - management_portal/features/paper/assets.py
+  - management_portal/features/paper/asset_status.py
   - management_portal/features/paper/bibtex.py
   - management_portal/features/paper/business_history.py
   - management_portal/features/paper/ccf.py
@@ -3223,10 +3224,12 @@ modules:
   - management_portal/features/paper/notes.py
   - management_portal/features/paper/pdf.py
   - management_portal/features/paper/projection.py
+  - management_portal/features/paper/roles.py
   - management_portal/features/paper/provenance.py
   - management_portal/features/paper/reader_annotations.py
   - management_portal/features/paper/reader_app/generate_translation_contract.py
   - management_portal/features/paper/reader_attachments.py
+  - management_portal/features/paper/reader_documents.py
   - management_portal/features/paper/reader_service.py
   - management_portal/features/paper/reading_jobs.py
   - management_portal/features/paper/recent.py
@@ -3234,6 +3237,7 @@ modules:
   - management_portal/features/paper/references.py
   - management_portal/features/paper/refs.py
   - management_portal/features/paper/registration.py
+  - management_portal/features/paper/registration_drafts.py
   - management_portal/features/paper/registration_metadata.py
   - management_portal/features/paper/resident.py
   - management_portal/features/paper/resource_index.py

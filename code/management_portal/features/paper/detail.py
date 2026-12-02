@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
+from .asset_status import assets_job_status
 from management_portal.features.paper import state_store as paper_state_store
 from management_portal.features.paper.figures import _figure_public, _load_figures
 from management_portal.features.paper.records import _is_url
@@ -27,8 +28,6 @@ def _paper_detail_sections(sections: object = None) -> set[str]:
 
 
 def get_paper_detail(paper_id: str, sections: object = None) -> dict:
-    from management_portal.features.paper.assets import assets_job_status
-
     paper_id = str(paper_id or "").strip()
     requested = _paper_detail_sections(sections)
     with LOCK:

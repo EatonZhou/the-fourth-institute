@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_portal.features.paper import assets as paper_assets, detail as paper_detail, resources as paper_resources, state_store as paper_state_store, store as paper_store
+from management_portal.features.paper import detail as paper_detail, resources as paper_resources, state_store as paper_state_store, store as paper_store
 
 
 @pytest.mark.parametrize("limit", [0, 20, 120_000])
@@ -48,7 +48,7 @@ def test_detail_loads_figures_only_when_requested(monkeypatch):
     paper = {"id": "paper_0123456789ab", "has_pdf": False,
              "has_analysis": False, "has_summary": False}
     monkeypatch.setattr(paper_detail, "_paper_by_id", lambda _: paper)
-    monkeypatch.setattr(paper_assets, "assets_job_status", lambda _: {})
+    monkeypatch.setattr(paper_detail, "assets_job_status", lambda _: {})
     observed = []
 
     def figures(_paper):

@@ -4,7 +4,7 @@
 """
 from types import SimpleNamespace
 import pytest
-from management_portal.features.paper import projection as projection, store as paper_store, registration as paper_registration, registration_metadata as paper_registration_metadata; from management_portal.society_service.resident import handoff as handoff; from management_portal import resources
+from management_portal.features.paper import projection as projection, store as paper_store, registration_drafts, registration_metadata as paper_registration_metadata; from management_portal.society_service.resident import handoff as handoff; from management_portal import resources
 from management_portal.society_service.workflow.lineage_workflows import WorkflowBindings
 
 class SocietyBoundaryReached(Exception):pass
@@ -15,7 +15,7 @@ def test_real_wrappers_carry_material_reference_to_society_boundary(monkeypatch,
     binding={**identity,'event_source_id':'event-source','effect_id':'effect-test'}
     monkeypatch.setattr(paper_store,'DATA_ROOT',tmp_path)
     monkeypatch.setattr(resources,'get_resource_service',lambda:SimpleNamespace(get=lambda *a,**kw:{}))
-    monkeypatch.setattr(paper_registration,'_paper_registration_draft',lambda *a,**kw:{'actor':'reader'})
+    monkeypatch.setattr(registration_drafts,'_paper_registration_draft',lambda *a,**kw:{'actor':'reader'})
     monkeypatch.setattr(projection.native,'lookup',lambda *a,**kw:identity)
     monkeypatch.setattr(projection.native,'binding',lambda *a,**kw:identity)
     monkeypatch.setattr(WorkflowBindings,'install',lambda *a,**kw:binding)

@@ -70,3 +70,21 @@ class FigureAdapter:
 def current_adapter():
     owner = ownership._owner.get()
     return owner[2] if owner and len(owner) > 2 and isinstance(owner[2], FigureAdapter) else None
+
+
+@contextmanager
+def _figure_update(paper: dict):
+    from . import figures as records
+    from .store import LOCK, _paper_job_store_lock
+    adapter = current_adapter()
+    if adapter is not None and adapter.paper_id == paper.get("id"):
+        with ownership.fenced_write(adapter.identity):
+            yield adapter.document
+        return
+    path = records._figures_json_path(paper)
+    if path is None:
+        raise ValueError("Paper figure artifact location is missing")
+    with LOCK, _paper_job_store_lock(path):
+        figures = records._load_figures(paper)
+        yield figures
+        records._write_figures(paper, figures)

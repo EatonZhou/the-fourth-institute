@@ -359,3 +359,7 @@ def admit_deep_read(record):
             f"INSERT INTO deep_read_jobs ({','.join(values)}) VALUES ({','.join(['%s'] * len(values))}) RETURNING *",
             tuple(values.values()),).fetchone()
         return decode("deep_read_jobs", row), True
+
+
+def collection_job(job_id: str) -> dict | None:
+    return get("collector_jobs", str(job_id or "").strip())

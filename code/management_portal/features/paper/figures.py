@@ -80,24 +80,6 @@ def _write_figures(paper: dict, figures: list[dict]) -> None:
     )
 
 
-@contextmanager
-def _figure_update(paper: dict):
-    from .figure_ownership import current_adapter
-    from . import job_ownership as paper_job_ownership
-    adapter = current_adapter()
-    if adapter is not None and adapter.paper_id == paper.get("id"):
-        with paper_job_ownership.fenced_write(adapter.identity):
-            yield adapter.document
-        return
-    path = _figures_json_path(paper)
-    if path is None:
-        raise ValueError("Paper figure artifact location is missing")
-    with LOCK, _paper_job_store_lock(path):
-        figures = _load_figures(paper)
-        yield figures
-        _write_figures(paper, figures)
-
-
 def _dedupe_figures_by_label(figures: list[dict]) -> list[dict]:
     labels = {str(figure.get("label") or "").strip().lower() for figure in figures}
     best_by_label: dict[str, dict] = {}

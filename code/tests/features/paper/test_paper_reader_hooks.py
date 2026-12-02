@@ -8,6 +8,7 @@ import pytest
 
 from management_portal.features.paper import http as http_paper; from management_portal.web import http_auth, http_responses, http_request_body
 from management_portal.features.paper.reader_service import production_service
+from management_portal.features.paper import store as paper_store
 from management_portal.resources.directory.registrations import is_deleted
 
 
@@ -34,7 +35,13 @@ def test_official_routes_to_owner_and_delete(tmp_path, monkeypatch):
     (bundle / 'paper.pdf').write_bytes(b'%PDF-1.4\nchanged')
     assert call('POST', '/paper/api/reader/open', {'paper_id': paper})[1]['document'] != doc
     assert call('POST', '/paper/api/reader/annotations', {**batch, 'operation_id': 'stale'})[0] == 409
-    result = store.delete_paper(paper, actor='user_fixture')
+    with monkeypatch.context() as patch:
+        # This library owns the bundle even when another library is the default.
+        other_library = paper_store.PaperStore(tmp_path / 'other-library')
+        patch.setattr(other_library, 'manifest_for_paper_id',
+                      lambda *args, **kwargs: pytest.fail('Reader used the default library during deletion'))
+        patch.setattr(paper_store, 'PAPER_STORE', other_library)
+        result = store.delete_paper(paper, actor='user_fixture')
     assert result['paper_id'] == paper and is_deleted(paper)
     assert production_service().recover_pending_deletions() == []
     assert bundle.exists()  # existing cleanup queue alone owns physical removal

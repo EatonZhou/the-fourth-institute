@@ -936,10 +936,10 @@ _REFERENCE_TITLE_RULES: tuple[_ReferenceTitleRule, ...] = (
 )
 
 
-def _match_registered_paper(title: str, raw: str, papers: list[dict]) -> dict | None:
+def _match_registered_paper(title: str, raw: str, titles: list[tuple[str, dict]]) -> dict | None:
+    query = title.casefold()
     hay = f"{title} {raw}".casefold()
-    for paper in papers:
-        ptitle = str(paper.get("title") or "").casefold()
-        if ptitle and (ptitle in hay or (title and title.casefold() in ptitle)):
+    for ptitle, paper in titles:
+        if ptitle and (ptitle in hay or (query and query in ptitle)):
             return paper
     return None

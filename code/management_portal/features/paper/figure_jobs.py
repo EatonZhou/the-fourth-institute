@@ -12,8 +12,8 @@ import secrets
 from PIL import Image
 
 from . import job_ownership as paper_job_ownership
-from .figure_ownership import FigureAdapter
-from management_portal.features.paper.figures import _figure_public, _figure_update, _figures_dir, _load_figures
+from .figure_ownership import FigureAdapter, _figure_update
+from management_portal.features.paper.figures import _figure_public, _figures_dir, _load_figures
 from management_portal.features.paper.records import _now, _slugify
 from management_portal.features.paper.store import DATA_ROOT, LOCK, WORKSPACE_ROOT, _paper_by_id, _paper_root, _paper_store_file, _read_text_preview, _safe_file_path
 from management_portal.runtime.shared_state import atomic_replace_json

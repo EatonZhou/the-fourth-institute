@@ -67,7 +67,7 @@ TASK_SCOPES = frozenset({'paper:deep-read','paper:review','paper:exp','paper:reg
 
 def _authorize_subject(actor, subject):
     if subject.startswith('draft:'):
-        from management_portal.features.paper.registration import _paper_registration_draft
+        from management_portal.features.paper.registration_drafts import _paper_registration_draft
         _paper_registration_draft(subject[6:],actor=actor)
     else:
         from management_portal.resources import get_resource_service
@@ -76,7 +76,7 @@ def _authorize_subject(actor, subject):
 
 def prepare_task_input(*,actor,scope,attempt,subject,full_prompt):
     """Business-owned immutable task snapshot; reference carries no file path."""
-    from management_portal.features.paper.projection import native
+    from management_portal.workbench import native
     from management_portal.features.paper.store import DATA_ROOT
     _authorize_subject(actor,subject)
     identity=native.lookup('paper',actor=actor,resident_scope=scope)

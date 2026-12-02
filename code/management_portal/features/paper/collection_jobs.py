@@ -9,6 +9,7 @@ import sys
 from management_common.database.time import instant
 from management_common.directory.retention import RetentionStore
 from management_portal.features.paper import state_store as paper_state_store
+from .state_store import collection_job as _paper_collection_job_by_id
 from management_portal.features.paper.records import _now
 from management_portal.features.paper.resident import _extract_json_object
 from management_portal.features.paper.store import LOCK, PAPER_STORE_ROOT, _load_json, _notify_paper_projection
@@ -89,10 +90,6 @@ def _finish_paper_collection_job(job_id: str) -> None:
             found = _set_paper_collection_job(job_id, {"process_owner": {}, "updated_at": _now()})
         RetentionStore().finish(
             job_id, at=instant(found['updated_at']), connection=connection)
-
-
-def _paper_collection_job_by_id(job_id: str) -> dict | None:
-    return paper_state_store.get("collector_jobs", str(job_id or "").strip())
 
 
 def reconcile_collection_retention() -> dict:

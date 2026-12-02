@@ -49,19 +49,19 @@ def _resolve(*, actor, target_resident_id, reference):
             or reference['type'] != 'business.history'):
         raise ValueError('Invalid business history reference')
     context = message_metadata({'business_context': reference['business_context']})['business_context']
-    from .projection import ROLES
+    from .roles import ROLES
     if context['application'].replace('.', ':', 1) not in ROLES:
         raise ValueError('Unknown Paper business application')
     subject = context['subject_ref']
     if subject.startswith('draft:'):
-        from .registration import _paper_registration_draft
+        from .registration_drafts import _paper_registration_draft
         draft = _paper_registration_draft(subject[6:], actor=actor)
         if draft.get('actor') != actor:
             raise PermissionError('Registration draft belongs to another caller')
         label = draft.get('filename') or subject
     elif subject.startswith('collector:'):
-        from .collection_jobs import _paper_collection_job_by_id
-        job = _paper_collection_job_by_id(subject[10:])
+        from .state_store import collection_job
+        job = collection_job(subject[10:])
         if not job or job.get('deleted'):
             raise KeyError('Collection history not found')
         if job.get('created_by') != actor:

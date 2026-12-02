@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-import re
 import secrets
 
-from management_common.principal.principal_core import is_user_or_resident
+from .registration_drafts import (
+    _paper_registration_draft, _paper_registration_draft_dir, _paper_registration_draft_pdf,
+    _paper_registration_draft_state_path, _set_paper_registration_draft,
+)
 from management_portal.features.paper.assets import _start_assets_task
 from management_portal.features.paper.detail import get_paper_detail
 from management_portal.features.paper.pdf import _extract_pdf_text_file, _has_pdf_header
@@ -100,26 +102,6 @@ def _validated_pdf_upload(payload: dict) -> tuple[bytes, str]:
     return pdf, filename or "paper.pdf"
 
 
-def _validated_paper_registration_upload_id(upload_id: object) -> str:
-    value = str(upload_id or "").strip()
-    if not re.fullmatch(r"paper-upload-[0-9a-f]{12}", value):
-        raise ValueError("invalid paper registration upload id")
-    return value
-
-
-def _paper_registration_draft_dir(upload_id: object) -> Path:
-    value = _validated_paper_registration_upload_id(upload_id)
-    return PAPER_STORE.root / "_incoming" / "registration-drafts" / value
-
-
-def _paper_registration_draft_pdf(upload_id: object) -> Path:
-    return _paper_registration_draft_dir(upload_id) / "paper.pdf"
-
-
-def _paper_registration_draft_state_path(upload_id: object) -> Path:
-    return _paper_registration_draft_dir(upload_id) / "draft.json"
-
-
 def _public_paper_registration_draft(draft: dict) -> dict:
     return {
         key: draft.get(key)
@@ -129,30 +111,6 @@ def _public_paper_registration_draft(draft: dict) -> dict:
         )
         if draft.get(key) not in (None, "")
     }
-
-
-def _paper_registration_draft(upload_id: object, *, actor: str) -> dict:
-    path = _paper_registration_draft_state_path(upload_id)
-    from management_common.directory.cleanup_store import get_directory_cleanup_store
-    if get_directory_cleanup_store().pending_at(path.parent):
-        raise KeyError('paper registration upload has expired')
-    draft = _load_json(path, {})
-    if not draft:
-        raise KeyError("paper registration upload not found")
-    if not is_user_or_resident(actor):
-        raise PermissionError("paper registration upload needs a User or Resident")
-    return draft
-
-
-def _set_paper_registration_draft(upload_id: object, patch: dict) -> dict:
-    path = _paper_registration_draft_state_path(upload_id)
-    with LOCK:
-        current = _load_json(path, {})
-        if not current:
-            raise KeyError("paper registration upload not found")
-        updated = {**current, **patch, "updated_at": _now()}
-        _write_json(path, updated)
-    return updated
 
 
 def create_paper_registration_draft(payload: dict, actor: str) -> dict:

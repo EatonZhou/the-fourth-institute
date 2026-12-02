@@ -3,13 +3,13 @@
 """
 import pytest
 from types import SimpleNamespace
-from management_portal.features.paper import agent_materials as m, projection as projection, store as paper_store, registration as paper_registration; from management_portal import resources
+from management_portal.features.paper import agent_materials as m, projection as projection, store as paper_store, registration_drafts; from management_portal import resources
 
 @pytest.fixture
 def owner(monkeypatch,tmp_path):
     monkeypatch.setattr(paper_store,'DATA_ROOT',tmp_path)
     monkeypatch.setattr(resources,'get_resource_service',lambda:SimpleNamespace(get=lambda *a,**kw:{}))
-    monkeypatch.setattr(paper_registration,'_paper_registration_draft',lambda id,**kw:{'actor':kw['actor']})
+    monkeypatch.setattr(registration_drafts,'_paper_registration_draft',lambda id,**kw:{'actor':kw['actor']})
     monkeypatch.setattr(projection.native,'lookup',lambda *a,**kw:{'resident_id':'role-resident'})
 
 @pytest.mark.parametrize('scope',sorted(m.TASK_SCOPES))

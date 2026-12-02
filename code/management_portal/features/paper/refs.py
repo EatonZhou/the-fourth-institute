@@ -35,7 +35,7 @@ def extract_refs(payload: dict, actor: str) -> dict:
         paper = next((item for item in papers if str(item.get("id") or "") == paper_id), None)
         if not paper:
             raise KeyError("paper not found")
-        public_papers = [_paper_public(item) for item in papers]
+        titles = [(str(item.get("title") or "").casefold(), item) for item in papers]
     text = _extract_pdf_text_raw(_local_pdf_for_paper(paper), paper_id=paper_id)
     parsed = _parse_references_from_text(text)
     refs = []
@@ -46,7 +46,7 @@ def extract_refs(payload: dict, actor: str) -> dict:
         title = _guess_ref_title(raw)
         if not title or _looks_like_bad_ref_title(title):
             continue
-        match = _match_registered_paper(title, raw, public_papers)
+        match = _match_registered_paper(title, raw, titles)
         refs.append({
             "ref_id": f"ref-{_slugify(paper_id)}-{len(refs) + 1:03d}",
             "paper_id": paper_id,

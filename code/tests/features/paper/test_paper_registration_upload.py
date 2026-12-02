@@ -75,7 +75,7 @@ def test_registration_pdf_upload_creates_owned_background_draft_contracts(tmp_pa
     with subtests.test(contract='test_registration_pdf_upload_creates_owned_background_draft'), isolated_portal_case() as case_path:
         tmp_path = case_path
         store = _draft_store(tmp_path)
-        with mock.patch.object(paper_registration, 'PAPER_STORE', store), mock.patch('management_portal.resources.business_tasks.start', return_value=True) as start:
+        with mock.patch.object(paper_store, 'PAPER_STORE', store), mock.patch('management_portal.resources.business_tasks.start', return_value=True) as start:
             draft = paper_registration.create_paper_registration_draft({'filename': 'example.pdf', 'data_bytes': b'%PDF-1.7\nregistration upload'}, 'alice')
             assert draft['status'] == 'queued'
             assert draft['upload_id'].startswith('paper-upload-')
@@ -141,7 +141,7 @@ def test_registration_draft_extracts_editable_metadata(
         "arxiv": "2607.01088",
     }
     with (
-        mock.patch.object(paper_registration, "PAPER_STORE", store),
+        mock.patch.object(paper_store, "PAPER_STORE", store),
         mock.patch.object(
             paper_registration,
             "_extract_pdf_text_file",
@@ -326,7 +326,7 @@ def test_identifier_metadata_is_preserved_while_model_enriches_classification(
         "arxiv": "2501.01234",
     }
     with (
-        mock.patch.object(paper_registration, "PAPER_STORE", store),
+        mock.patch.object(paper_store, "PAPER_STORE", store),
         mock.patch.object(
             paper_registration,
             "_extract_pdf_text_file",

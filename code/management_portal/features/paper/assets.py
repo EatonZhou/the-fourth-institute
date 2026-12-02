@@ -8,12 +8,13 @@ import secrets
 import time
 from typing import Any
 
+from .asset_status import _latest_assets_job, assets_job_status
 from management_common.file.lock import lock_stream
-from management_common.process.observation import process_identity, process_is_alive
+from management_common.process.observation import process_identity
 from management_portal.features.paper.figures import extract_figures
 from management_portal.features.paper.records import _now
 from management_portal.features.paper.refs import extract_refs
-from management_portal.features.paper.store import PAPER_STORE_ROOT, _local_pdf_for_paper, _paper_by_id, _paper_run_record_by_job_id, _update_paper_run_record, _write_paper_run_record, _iter_paper_run_records
+from management_portal.features.paper.store import PAPER_STORE_ROOT, _local_pdf_for_paper, _paper_by_id, _paper_run_record_by_job_id, _update_paper_run_record, _write_paper_run_record
 
 
 PAPER_ASSETS_WORK_ROOT = PAPER_STORE_ROOT / "_work" / "assets"
@@ -22,29 +23,6 @@ PAPER_ASSETS_WORK_ROOT = PAPER_STORE_ROOT / "_work" / "assets"
 def _admission_path(paper_id: str) -> Path:
     PAPER_ASSETS_WORK_ROOT.mkdir(parents=True, exist_ok=True)
     return PAPER_ASSETS_WORK_ROOT / (hashlib.sha256(paper_id.encode()).hexdigest() + ".lock")
-
-
-def _latest_assets_job(paper_id: str) -> dict:
-    # Finishing an older PDF's job must not make it the current PDF's job.
-    return max(_iter_paper_run_records(paper_id, kind="assets"), default={},
-               key=lambda job: (int(job.get("created_at_ns") or int(job.get("queued_at") or 0) * 10**9),
-                                str(job.get("job_id") or "")))
-
-
-def assets_job_status(paper_id: str) -> dict:
-    """Observe durable state without replaying work or using its stored author."""
-    from management_portal.resources import business_tasks
-
-    job = dict(_latest_assets_job(paper_id))
-    if job.get("status") in {"queued", "running"}:
-        owner = job.get("worker")
-        active_here = business_tasks.is_active(f"paper-assets:{job.get('job_id')}")
-        if not active_here and (not owner or not process_is_alive(owner)):
-            job.update(status="interrupted", recovery_reason=(
-                "worker exited" if owner else "legacy task has no recoverable worker"))
-    if job:
-        job["retryable"] = job.get("status") in {"interrupted", "error", "skipped"}
-    return job
 
 
 def _require_assets_write(paper_id: str, actor: str) -> None:

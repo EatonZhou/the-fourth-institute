@@ -76,9 +76,10 @@ def test_extract_refs_persists_correct_short_bibliography(tmp_path, monkeypatch)
 
     paper = {'id': 'paper_0123456789ab', 'title': 'Source', '_store_root': str(tmp_path), '_files': {'refs': 'refs/references.json'}}
     text = 'References:\n[1] S. Lloyd, “Universal quantum simulators”, Science, vol.273, pp.1073-1078, 1996, DOI: 10.1126/science.273.5278.1073.\n'
-    monkeypatch.setattr(paper_refs, '_all_papers', lambda: [paper])
+    registered = {'id': 'paper_0123456789ac', 'title': 'Universal quantum simulators'}
+    monkeypatch.setattr(paper_refs, '_all_papers', lambda: [paper, registered])
     monkeypatch.setattr(paper_refs, '_paper_by_id', lambda _: paper)
-    monkeypatch.setattr(paper_refs, '_paper_public', lambda p: p)
+    monkeypatch.setattr(paper_refs, '_paper_public', lambda p: pytest.fail('Reference matching loaded a public detail view'))
     monkeypatch.setattr(paper_refs, '_local_pdf_for_paper', lambda _: tmp_path / 'paper.pdf')
     monkeypatch.setattr(paper_refs, '_extract_pdf_text_raw', lambda *args, **kwargs: text)
     result = paper_refs.extract_refs({'paper_id': paper['id']}, 'test-actor')
@@ -86,6 +87,7 @@ def test_extract_refs_persists_correct_short_bibliography(tmp_path, monkeypatch)
     persisted = json.loads((tmp_path / 'refs/references.json').read_text())
     assert persisted == result['refs']
     assert persisted[0]['title'] == 'Universal quantum simulators'
+    assert persisted[0]['registered_paper_id'] == registered['id']
     assert persisted[0]['paper_id'] == paper['id']
 
 
