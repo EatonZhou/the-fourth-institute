@@ -10,7 +10,12 @@ def api_history(resident_id: str, message_id: str, *, turn_starts: list[int] | N
     items = []
     previous_turn = ""
     for segment in snapshot["segments"]:
-        message = (segment.get("metadata") or {}).get("message") or {}
+        metadata = segment.get("metadata") or {}
+        # The current invocation supplies Portal's system instructions. The
+        # captured copies are audit evidence, not past conversational turns.
+        if metadata.get("source") == "system_context" and metadata.get("kind") == "system_instructions":
+            continue
+        message = metadata.get("message") or {}
         if turn_starts is not None and message.get("message_id") and is_context_turn_input(segment):
             turn = segment.get("provider_turn_id") or ""
             if not turn or turn != previous_turn:

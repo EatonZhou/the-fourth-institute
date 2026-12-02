@@ -22,8 +22,13 @@ def test_preserves_compaction_and_media(monkeypatch):
     """Model API 保留压缩替代项、图像细节和开发者角色。"""
     image = {"type": "input_image", "image_url": "data:image/png;base64,YQ==", "detail": "high"}
     msg = {"type": "message", "role": "user", "content": [image]}
-    segments = [{"segment_type": "compaction", "content": {"replacement_history": [msg]}},
-                {"segment_type": "input", "content": " rules ", "metadata": {"role": "developer"}}]
+    segments = [
+        {"segment_type": "compaction", "content": {"replacement_history": [msg]}},
+        {"segment_type": "input", "content": " rules ", "metadata": {"role": "developer"}},
+        {"segment_type": "input", "content": " previously injected Portal rules ", "metadata": {
+            "role": "system", "source": "system_context", "kind": "system_instructions",
+        }},
+    ]
     monkeypatch.setattr(context.execution_port, "delivery_context_snapshot", lambda *args, **kwargs: {"segments": segments})
     history = context.api_history(RID, "current")
     from management_portal.execution.providers.model_api.api_protocols import _chat_message
