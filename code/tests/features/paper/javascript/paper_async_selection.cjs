@@ -102,6 +102,11 @@ test('late Deep Read and Exp starts cannot replace another paper status or mode'
       assert.equal(JSON.parse(options.body).paper_id, 'paper_a');
       return response.promise;
     };
+    f.api.tool = (name, args) => {
+      assert.equal(name, 'StartPaperDeepRead');
+      assert.equal(args.paper_id, 'paper_a');
+      return response.promise;
+    };
     const pending = f.reviews[action]();
     f.switchPaper();
     response.resolve({ paper_id: 'paper_a', status: 'queued' });
@@ -118,6 +123,11 @@ test('late completed status cannot refresh artifacts on another paper', async ()
     f.state.deepReadStatus = f.state.expStatus = { status: 'running' };
     const response = deferred();
     f.api.request = () => response.promise;
+    f.api.tool = (name, args) => {
+      assert.equal(name, 'GetPaperDeepReadStatus');
+      assert.equal(args.paper_id, 'paper_a');
+      return response.promise;
+    };
     const pending = f.reviews[action]();
     f.switchPaper();
     response.resolve({ paper_id: 'paper_a', status: 'done' });

@@ -33,6 +33,12 @@ function fixture() {
     calls.push(['GET', url]);
     return url.includes('sections=') ? { paper: { id: state.selectedId }, analysis: 'fresh', loaded_sections: ['analysis', 'summary'] } : { status: 'done' };
   } };
+  api.tool = async (name, args) => {
+    assert.equal(name, 'GetPaperDeepReadStatus');
+    assert.equal(args.paper_id, 'A');
+    calls.push(['status', args.paper_id]);
+    return { status: state.deepReadStatus?.status };
+  };
   Object.assign(deps, { state, paperApi: api, cancelPdfRendering: async () => true, isCollectionMode: () => true,
     alertError: error => errors.push(error), renderWorkspace: () => calls.push(['render']),
     loadLibrary: async () => calls.push(['library']) });
@@ -67,10 +73,11 @@ test('artifacts: events and snapshots reload DeepRead without a local job transi
     await f.realRefresh();
     assert.equal(f.state.detail.analysis, 'external artifact', String(status));
     assert.equal(f.calls.filter(c => c[0] === 'library').length, 1);
-    assert.equal(f.calls.filter(c => c[0] === 'GET').length, 2);
+    assert.equal(f.calls.filter(c => c[0] === 'GET').length, 1);
+    assert.equal(f.calls.filter(c => c[0] === 'status').length, 1);
   }
   const f = fixture(), reply = deferred();
-  f.api.request = () => reply.promise;
+  f.api.tool = () => reply.promise;
   const pending = f.realRefresh();
   f.state.selectedId = 'B'; f.state.detailRequestSeq++;
   f.state.selectedId = 'A'; f.state.detailRequestSeq++;
@@ -187,7 +194,10 @@ test('progress: active DeepRead progress updates controls while snapshots and ex
       const window = {};
       vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../../../management_portal/features/paper/static/paper_reviews.js'), 'utf8'), { window, document: f.document });
       const deps = Object.fromEntries(window.PortalPaperReviews.dependencies.map(k => [k, () => {}]));
-      Object.assign(deps, { state: f.state, paperApi: { request: async () => { calls.push('status'); return { status }; } },
+      Object.assign(deps, { state: f.state, paperApi: { tool: async (name, args) => {
+        assert.equal(name, 'GetPaperDeepReadStatus'); assert.equal(args.paper_id, 'A');
+        calls.push('status'); return { status };
+      } },
         loadDetailSections: async () => calls.push('sections'), loadLibrary: async () => calls.push('library'),
         renderWorkspace: () => calls.push('render'), updateDeepReadControls: () => calls.push('controls') });
       await window.PortalPaperReviews.createReviews(deps).refreshDeepReadProjection(options);
