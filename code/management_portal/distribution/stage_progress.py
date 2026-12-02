@@ -6,7 +6,7 @@ from pathlib import PurePosixPath
 import re
 
 from . import layout
-from .projection_dependencies import EVIDENCE
+from .projection_evidence import EVIDENCE, regular_file
 
 
 def workspace(source, identity):
@@ -18,7 +18,6 @@ def workspace(source, identity):
 
 def freeze(source, declaration):
     """Freeze the format contract, never the growing source report index."""
-    from .projection_dependencies import regular_file
     from .sanitize import private_path
     if not isinstance(declaration, dict) or set(declaration) != {'index', 'content', 'schema', 'new_report_directory'}:
         raise ValueError('Stage progress initialization requires exact index, content and schema addresses')
@@ -75,7 +74,6 @@ def _empty_contract(schema):
 
 
 def initialize(source, declaration):
-    from .projection_dependencies import regular_file
     row = workspace(source, declaration['workspace_id'])
     raw = regular_file(row['path'], declaration['schema'].split('/file/', 1)[1]).read_bytes()
     if len(raw) != declaration['schema_size'] or hashlib.sha256(raw).hexdigest() != declaration['schema_sha256']:

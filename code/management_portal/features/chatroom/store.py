@@ -8,6 +8,9 @@ from management_portal.society_service.conversation import receipt_store as conv
 from psycopg.types.json import Jsonb
 from management_common.database.time import instant, iso_time
 
+SCHEMA = "tfi.chatroom.v2"
+INBOX_KEY_PREFIX = "chatroom:"
+
 FIELDS=('title','created_by','created_at','updated_at','last_ordinal','last_message')
 DDL="""
 CREATE TABLE IF NOT EXISTS rooms (chatroom_id TEXT PRIMARY KEY,title TEXT,created_by TEXT,created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ,last_ordinal BIGINT,last_message JSONB);
@@ -120,12 +123,10 @@ def _viewer_states(room):
 
 
 def _inbox_key(chatroom_id):
-    from .backend import INBOX_KEY_PREFIX
     return INBOX_KEY_PREFIX + chatroom_id
 
 
 def _hydrate(c, rows, *, viewer=None, delivery_ids=None):
-    from .backend import SCHEMA
     rooms = {}
     for row in rows:
         record = dict(row)

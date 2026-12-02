@@ -179,7 +179,7 @@ def test_a_facade_request_carries_its_images_and_files_to_the_member(facade, mon
     from management_portal.society_service.resident import protocol as resident_protocol
     from management_portal.society_service.resident.record_domain import save_resident_record as _save_resident_record
 
-    monkeypatch.setattr("management_portal.resources.isa.upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     resident_id = facade["resident_id"]
     image = _upload("shot.png", "image/png", PNG)
     notes = _upload("notes.txt", "text/plain", b"steps to reproduce")

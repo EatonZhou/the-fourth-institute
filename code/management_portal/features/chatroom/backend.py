@@ -31,7 +31,7 @@ from management_common.actor_identity import canonical_actor_id, same_actor
 from management_common.message_identity import derived_message_identity
 from management_common.postgres.database import atomic_transaction
 
-from .store import ChatroomState
+from .store import INBOX_KEY_PREFIX, SCHEMA, ChatroomState
 from ...society_service.conversation.receipt_store import VersionConflict
 from ...web.views.mailbox_sources import MailboxSource
 from . import store as chatroom_store
@@ -39,7 +39,6 @@ from . import store as chatroom_store
 LOGGER = logging.getLogger(__name__)
 
 
-SCHEMA = "tfi.chatroom.v2"
 CHATROOM_ID_RE = re.compile(r"chatroom_[0-9a-f]{12}")
 # The Resident inputs a Chatroom delivers carry ``<chatroom_id>/<message_id>`` as their
 # business_ref; SocietyService reports their progress and end here (portal_features
@@ -338,9 +337,6 @@ def _publish_inbox(users: Iterable[str]) -> None:
 # -- Inbox -------------------------------------------------------------------------
 
 
-INBOX_KEY_PREFIX = "chatroom:"
-
-
 def inbox_entries(actor: object) -> list[dict[str, Any]]:
     """The viewer's Chatrooms as Inbox conversations, unread as the Chatroom counts it.
 
@@ -507,10 +503,10 @@ def _append(room: dict[str, Any], message: dict[str, Any]) -> dict[str, Any]:
     agent_data = _agent_data()
     stored = agent_data.display_chat_message(room["chatroom_id"], message)
     from management_common.upload.retention import consumed
-    from management_portal.resources.isa import _upload_dir
+    from management_portal.resources.upload_records import upload_directory
     for part in stored.get('content_parts') or []:
         if part.get('upload_id'):
-            consumed(_upload_dir(part['upload_id']), owner_id=room['chatroom_id'],
+            consumed(upload_directory(part['upload_id']), owner_id=room['chatroom_id'],
                      connection=agent_data.database._current_connection())
     ordinal = agent_data.chat_message_ordinal(room["chatroom_id"], stored["message_id"])
     if ordinal is None:
@@ -951,7 +947,7 @@ def _validated_parts(content_parts: object, chatroom_id: str, author: str) -> li
     read back through the upload, so every reader of the Chatroom can open it.
     """
 
-    from management_portal.resources.isa import read_upload
+    from management_portal.resources.upload_records import read_upload
 
     if not isinstance(content_parts, list) or not content_parts:
         raise ValueError("消息不能为空")

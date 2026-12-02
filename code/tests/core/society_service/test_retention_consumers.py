@@ -9,14 +9,13 @@ import pytest
 
 from management_common.directory.retention import RetentionStore
 from management_common.upload.retention import created
-from management_portal.resources import isa
 from tests.support.resident_conversation_deleted_contract_test_support import active_repository
 from tests.support.resident_execution_test_support import resident_record, input_delivery
 
 
 @pytest.fixture
 def upload(tmp_path, monkeypatch):
-    monkeypatch.setattr(isa, 'upload_root', lambda: tmp_path)
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path)
     identifier = 'upload_' + 'a' * 24
     directory = tmp_path / identifier
     directory.mkdir()

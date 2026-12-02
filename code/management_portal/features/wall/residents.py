@@ -1,6 +1,7 @@
 """WALL owns the lifetime of its item and project execution identities."""
 from pathlib import Path
 
+from .workflows import PROJECT_ACTIONS
 from .documents import digest, index_sources, parse_points, read_source
 from ...workbench.service import get_service
 
@@ -16,7 +17,6 @@ def release(record: dict, actor: str, state: dict, *, blocks: set[str] | None) -
              for role, rid in binding.get('residents', {}).items() if role.startswith(prefixes)}
     retain = set()
     if blocks is not None:
-        from .backend import PROJECT_ACTIONS
         fixed = {"regression", *(digest(action) for action in PROJECT_ACTIONS)}
         retain.update(rid for role, rid in roles.items() if role.split(':')[2] in fixed)
         hashes = {digest(block) for block in blocks}

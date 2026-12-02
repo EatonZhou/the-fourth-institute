@@ -2,7 +2,7 @@
 
 Address and identity checks come from file_access_policy; this owner checks
 readiness and no-follow byte access. ResourceService and HTTP use this boundary;
-upload creation keeps its existing mutable metadata protocol in isa.read_upload.
+upload creation keeps its existing mutable metadata protocol in upload_records.read_upload.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def _regular(info):
 @contextmanager
 def _target(address, *, actor, content=False):
     from management_common.directory.cleanup_store import get_directory_cleanup_store
-    from .isa import upload_root
+    from .upload_records import upload_root
 
     reference = authorize(address, actor=actor)
     handle = reference["upload_id"]
@@ -106,9 +106,9 @@ def read_content_range(address, *, actor, start, end):
 def remove_upload(upload_id: str) -> dict:
     from management_common.upload.retention import deleted
     from management_portal.hatg.contracts import InstructionError
-    from .isa import _upload_dir, read_upload
+    from .upload_records import upload_directory, read_upload
 
-    directory = _upload_dir(upload_id)
+    directory = upload_directory(upload_id)
     try:
         read_upload(upload_id)
     except InstructionError as error:

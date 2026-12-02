@@ -255,7 +255,7 @@ def test_heartbeat_failure_is_observable_without_reviving_claim(monkeypatch, iso
 
 
 def test_recovery_loop_launches_only_active_jobs_outside_get(monkeypatch, isolated_portal_case):
-    from management_portal.features.paper import reading_jobs as jobs
+    from management_portal.features.paper import job_recovery, reading_jobs as jobs
     with isolated_portal_case():
         _job("active")
         _job("finished")
@@ -266,5 +266,5 @@ def test_recovery_loop_launches_only_active_jobs_outside_get(monkeypatch, isolat
             def wait(self, seconds): self.stopped = True
         seen = []
         monkeypatch.setattr(jobs, "_launch_deep_read_business_task", lambda job: seen.append(job["job_id"]))
-        ownership.recovery_loop(Stop())
+        job_recovery.recovery_loop(Stop())
         assert seen == ["active"]

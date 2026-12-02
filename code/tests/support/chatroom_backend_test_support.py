@@ -100,7 +100,7 @@ def lineage(monkeypatch):
             RetentionStore().declare(resource_isa._upload_dir(upload_id), category='unused_upload', owner_id=upload_id)
             registered_uploads.add(upload_id)
         return metadata
-    monkeypatch.setattr(resource_isa, "read_upload", read_upload)
+    monkeypatch.setattr("management_portal.resources.upload_records.read_upload", read_upload)
     fake.published = published
     fake.progress_wakes = progress_wakes
     fake.inboxes = inboxes

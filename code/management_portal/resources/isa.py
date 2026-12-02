@@ -32,6 +32,8 @@ from management_portal.hatg.kernel import InstructionKernel, Invocation, OwnerBi
 from management_portal.hatg.maintenance import recover_projections
 
 from .society_ports import society
+from . import upload_records
+from .upload_records import read_upload, upload_directory as _upload_dir, upload_root
 
 
 UPLOAD_TTL_SECONDS = 24 * 60 * 60
@@ -434,60 +436,6 @@ def update_workbench_reverse_plan(inv: Invocation) -> dict[str, Any]:
         inv.argument("plan"), actor=inv.caller)
 
 
-# -- uploads -----------------------------------------------------------------------
-
-
-def upload_root() -> Path:
-    """One upload store for every deployment.
-
-    Dev and Release share their Conversations, and the router may send one
-    user's requests to either (a restart sends them to the other), so an
-    upload written through one must be readable through the other.  10-12 an
-    image uploaded through Release while Dev restarted was 404 on Dev.
-    """
-
-    from management_common.portal.paths import path as portal_path
-
-    return portal_path("uploads")
-
-
-def _upload_dir(upload_id: str) -> Path:
-    if not upload_id.startswith("upload_") or not upload_id[7:].isalnum():
-        raise not_found(f"上传不存在：{upload_id}")
-    return upload_root() / upload_id
-
-
-def read_upload(upload_id: str) -> dict[str, Any]:
-    directory = _upload_dir(upload_id)
-    from management_common.directory.cleanup_store import get_directory_cleanup_store
-    if get_directory_cleanup_store().pending_at(directory):
-        raise not_found(f"上传已注销：{upload_id}")
-    try:
-        with secure_paths.open_directory(directory) as descriptor:
-            with os.fdopen(secure_paths.open_child(descriptor, "meta.json", os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)), "rb") as stream:
-                info = os.fstat(stream.fileno())
-                if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
-                    raise invalid("上传元数据无效")
-                meta = json.loads(stream.read(65537))
-            parts = payload_parts(meta)
-            with payload_parent(descriptor, meta) as (parent, name):
-                try:
-                    info = secure_paths.stat_child(parent, name)
-                except FileNotFoundError:
-                    pass
-                else:
-                    if not stat.S_ISREG(info.st_mode):
-                        raise invalid("上传文件必须是普通文件")
-    except FileNotFoundError:
-        raise not_found(f"上传不存在：{upload_id}") from None
-    except (ValueError, OSError) as error:
-        raise invalid(str(error)) from error
-    # The upload belongs to this instance. Legacy absolute paths may point at
-    # a retired installation even when its complete upload store was copied.
-    path = directory.joinpath(*parts)
-    return {**meta, "path": str(path)}
-
-
 # -- downloads of content larger than one ReadResource result ---------------------------
 
 DOWNLOAD_TTL_SECONDS = 15 * 60
@@ -531,7 +479,7 @@ def _oversized_read(address: str, caller: str) -> dict[str, Any]:
     record = {"address": address, "caller": caller, "size": size, "version": digest.hexdigest(),
               "content_type": content_type, "expires_at": _iso(expires)}
     from .download_grants import write
-    write(upload_root(), token, record)
+    write(upload_records.upload_root(), token, record)
     return {"content_type": content_type, "version": record["version"], "size": size,
             "download_url": f"/api/resources/download/{token}", "expires_at": record["expires_at"]}
 
@@ -540,7 +488,7 @@ def read_download(token: str, caller: str) -> dict[str, Any]:
     """The download a token grants; only its caller may use it, and only until it expires."""
 
     from .download_grants import read
-    return read(upload_root(), token, caller, _now())
+    return read(upload_records.upload_root(), token, caller, _now())
 
 
 def _write_meta(meta: dict[str, Any]) -> None:

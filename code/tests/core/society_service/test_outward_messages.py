@@ -560,7 +560,7 @@ def test_a_familys_message_out_carries_the_members_own_uploads_and_no_one_elses(
     from management_portal.society_service.resident import execution_work as resident_execution_work
     from management_portal.society_service.resident.record_domain import find_resident as _find_resident
 
-    monkeypatch.setattr("management_portal.resources.isa.upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     member, facade = upload_source
     outsider = _register("外部协作者")["resident_id"]
     permissions.place(Fact("resident", outsider))
@@ -601,7 +601,7 @@ def test_an_upload_crosses_real_nested_family_relays(nested_upload_route, monkey
     from management_portal.society_service.resident import message_contract as resident_message_contract
     from management_portal.society_service.domain_ports import execution_port
 
-    monkeypatch.setattr("management_portal.resources.isa.upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": []}))
     uploader, sender, outer, inner, worker = nested_upload_route
     permissions.place(Fact("resident", outer))
@@ -697,7 +697,7 @@ def test_only_a_familys_message_out_has_its_facade_send_a_members_uploads(delive
     from management_common.principal.principal_core import OperationIdentity
     from management_portal.society_service.resident import protocol as resident_protocol
 
-    monkeypatch.setattr("management_portal.resources.isa.upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     member = delivery_resident["resident_id"]
     facade = _register("Family 门面")["resident_id"]
     outsider = _register("外部协作者")["resident_id"]
@@ -738,7 +738,7 @@ def test_another_familys_router_relays_the_members_uploads_its_facade_received(d
     from management_portal.society_service.family import facade as family_facade; from management_portal.society_service.resident import execution_work as resident_execution_work, protocol as resident_protocol
     from management_portal.society_service.resident.record_domain import find_resident as _find_resident, save_resident_record as _save_resident_record
 
-    monkeypatch.setattr("management_portal.resources.isa.upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     member = delivery_resident["resident_id"]
     facade = _register("Family 门面")["resident_id"]
     other = _register("另一个 Family 的门面")["resident_id"]

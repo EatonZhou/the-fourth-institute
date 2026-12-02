@@ -6,12 +6,11 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 
-from . import layout
+from . import layout, stage_progress
+from .projection_evidence import EVIDENCE, regular_file
 
 SCHEMA = 'tfi.projection-release-dependencies.v1'
 DECLARATION = 'release-dependencies.json'
-# Frozen Workspace files a projection reads live in the features area.
-EVIDENCE = 'projection_evidence'
 
 
 def json_root_files(source, roots):
@@ -63,26 +62,6 @@ def json_root_files(source, roots):
     return list(files.values())
 
 
-def regular_file(root, relative):
-    """An exact file under the registered root; every path segment is checked."""
-    path = PurePosixPath(relative)
-    from .sanitize import private_path
-    if not relative or path.is_absolute() or '..' in path.parts or '\\' in relative or path.as_posix() != relative:
-        raise ValueError('Projection dependency path must be a canonical relative file')
-    if any(private_path(part) for part in path.parts):
-        raise ValueError('Projection dependency cannot include private files')
-    candidate = layout.physical(root)
-    if candidate.is_symlink() or not candidate.is_dir():
-        raise ValueError('Projection dependency root is unavailable or linked')
-    for part in path.parts:
-        candidate = candidate / part
-        if candidate.is_symlink():
-            raise ValueError('Projection dependency cannot follow links')
-    if not candidate.is_file():
-        raise ValueError('Projection dependency file is unavailable: ' + relative)
-    return candidate
-
-
 def declarations(source, projections):
     """Read only manifests owned by the exact published application directory."""
     from .content import registered_content_path
@@ -119,8 +98,7 @@ def declarations(source, projections):
         item = {'id': row['app_id'], 'revision': row['revision'], 'code_repository': repo_id,
                 'declaration_sha256': hashlib.sha256(raw).hexdigest(), 'files': sorted(files, key=lambda v: v['address'])}
         if 'stage_progress' in value:
-            from .stage_progress import freeze
-            item['stage_progress'] = freeze(source, value['stage_progress'])
+            item['stage_progress'] = stage_progress.freeze(source, value['stage_progress'])
             owner = item['stage_progress']['workspace_id'] + '/file/'
             if any(file['address'].startswith(owner) for file in files):
                 raise ValueError('Stage progress initialization cannot export source Workspace evidence')
@@ -142,8 +120,7 @@ def resolve_files(source, dependencies):
         repositories[repo_id] = str(registered_content_path(record).resolve())
         stored_checkouts.update(value for value in (record.get('attributes', {}).get('canonical_checkout'),) if value)
         if declaration.get('stage_progress'):
-            from .stage_progress import initialize
-            row, seeds = initialize(source, declaration['stage_progress'])
+            row, seeds = stage_progress.initialize(source, declaration['stage_progress'])
             if any(key in generated and generated[key] != text for key, text in seeds.items()):
                 raise ValueError('Conflicting stage progress initializations')
             generated.update(seeds)

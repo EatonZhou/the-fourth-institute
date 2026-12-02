@@ -111,7 +111,7 @@ def cleanup_expired_input_images(record: dict[str, Any], *, dry_run: bool = Fals
 
 def _uploaded_input_media(upload_id: str, media_type: str, actor_id: str) -> dict[str, str]:
     from management_portal import permission_system
-    from management_portal.resources.isa import read_upload
+    from management_portal.resources.upload_records import read_upload
 
     meta = read_upload(upload_id)
     if permission_system.owners_only() and str(meta.get("created_by") or "") != actor_id:

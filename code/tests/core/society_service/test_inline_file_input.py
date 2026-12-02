@@ -31,8 +31,7 @@ def test_three_files_are_resolved_in_place_and_projected_once(tmp_path, monkeypa
     content, selection, *_ = input_parts(original)
     # Only upload storage and unrelated context services are isolated. Intake,
     # authorization/normalization and prompt construction use production owners.
-    from management_portal.resources import isa
-    monkeypatch.setattr(isa, "read_upload", lambda upload: {
+    monkeypatch.setattr("management_portal.resources.upload_records.read_upload", lambda upload: {
         "ready": True, "created_by": "tester", "path": str(tmp_path / upload / "payload"),
         "file_name": "稿件.txt", "media_type": "text/plain",
     })
@@ -107,7 +106,7 @@ def test_upload_admission_capture_and_reload_use_one_ordered_document(tmp_path, 
     from tests.support.agent_data_projection_test_support import _turn_request, _runtime_session
 
     permissions.users("tester", category="intern")
-    monkeypatch.setattr(isa, "upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     kernel = isa.build_kernel()
     files = []
     for name in ["稿件 version 1.tex", "稿件 version 1.tex", "meta.json"]:

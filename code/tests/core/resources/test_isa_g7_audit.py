@@ -192,7 +192,7 @@ def test_resource_type_only_lists_executable_declared_actions(monkeypatch):
 
 def test_avatar_size_is_rejected_before_upload_is_created(tmp_path, monkeypatch):
     """头像超过大小上限时 CreateUpload 在创建上传前拒绝"""
-    monkeypatch.setattr(isa, "upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     with pytest.raises(InstructionError) as error:
         isa.create_upload(invoke("CreateUpload", {"purpose": "avatar", "file_name": "avatar.png",
             "media_type": "image/png", "size": 3 * 1024 * 1024}))
@@ -202,7 +202,7 @@ def test_avatar_size_is_rejected_before_upload_is_created(tmp_path, monkeypatch)
 
 def test_avatar_rejects_gif_in_both_data_and_source_channels(tmp_path, monkeypatch):
     """头像上传和从资源地址取图两种方式都拒绝 GIF"""
-    monkeypatch.setattr(isa, "upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     buffer = io.BytesIO()
     Image.new("RGB", (16, 16)).save(buffer, format="GIF")
     data = buffer.getvalue()

@@ -18,7 +18,7 @@ FEATURE = {
         'resident.input_variants': 'management_portal.features.paper.agent_materials:resident_input_variants',
         'workflow.targets': 'management_portal.features.paper.projection:workflow_targets',
         'upload.purposes': 'management_portal.features.paper.upload_purposes:PURPOSES',
-        'web.paper_recovery': 'management_portal.features.paper.job_ownership:web_lifespan',
+        'web.paper_recovery': 'management_portal.features.paper.job_recovery:web_lifespan',
         'web.paper_workspace_context': 'management_portal.features.paper.chat_context:workspace_context',
         'web.paper_research_slot': 'management_portal.features.paper.chat_research:get_slot',
         'workbench.paper_roles': 'management_portal.features.paper.projection:ROLES',

@@ -10,7 +10,7 @@ import hashlib
 from functools import lru_cache
 
 from management_common.domain_database import DomainDatabase
-from management_portal.identity.avatar_store import normalized_image, sprite
+from .avatar_image import normalized_image, sprite
 
 DDL = """
 CREATE TABLE IF NOT EXISTS avatars (

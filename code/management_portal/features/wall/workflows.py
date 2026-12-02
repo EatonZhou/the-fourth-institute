@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+PROJECT_ACTIONS = {"analyse": "分析", "verify": "全面回归与修复", "publish-all": "全量发布"}
+
 BUILTIN = {"name": "wall", "title": "WALL", "path": "/development?view=wall", "description": "设计驱动的软件开发工作台"}
 
 

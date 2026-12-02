@@ -1739,6 +1739,7 @@ modules:
   - management_portal/resources/transport.py
   - management_portal/resources/upload_consumption.py
   - management_portal/resources/upload_files.py
+  - management_portal/resources/upload_records.py
   - management_portal/resources/workspace/creation_store.py
   designs:
   - decision_cf27d39e39cd
@@ -2069,6 +2070,7 @@ modules:
   instruction_owners: []
   code_paths:
   - management_portal/distribution/__init__.py
+  - management_portal/distribution/projection_evidence.py
   designs: []
   layer: service
   entrypoints:
@@ -2246,6 +2248,7 @@ modules:
   - management_portal/society_service/shared/resource_index_refresh.py
   - management_portal/society_service/shared/resource_index_store.py
   - management_portal/tools/semantic_search_surfaces.py
+  - management_portal/tools/search_scopes.py
   - management_portal/workbench/integration/resource_index_backend.py
   - management_portal/workbench/integration/resource_index_registries.py
   - scripts/article_restore.py
@@ -3021,6 +3024,7 @@ modules:
   - management_portal/identity/authentication_attempts.py
   - management_portal/identity/avatar_database.py
   - management_portal/identity/avatar_store.py
+  - management_portal/identity/avatar_image.py
   - management_portal/identity/manage_agent_tokens.py
   - management_portal/identity/portal_passkeys.py
   - management_portal/identity/portal_password_reset.py
@@ -3037,6 +3041,7 @@ modules:
   - management_portal/web/http_account.py
   - management_portal/web/admin_isa.py
   - management_portal/web/views/account_avatars.py
+  - management_portal/web/views/user_permissions.py
   - management_portal/web/http_auth.py
   - management_portal/web/http_portal_session.py
   - management_portal/web/http_principal_backpack.py
@@ -3210,6 +3215,7 @@ modules:
   - management_portal/features/paper/highlights.py
   - management_portal/features/paper/instructions.py
   - management_portal/features/paper/job_ownership.py
+  - management_portal/features/paper/job_recovery.py
   - management_portal/features/paper/library.py
   - management_portal/features/paper/notes.py
   - management_portal/features/paper/pdf.py

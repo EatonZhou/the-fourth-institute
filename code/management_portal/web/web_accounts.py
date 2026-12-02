@@ -7,6 +7,7 @@ against these stores.
 """
 from __future__ import annotations
 
+from .views.user_permissions import with_user_allows
 from management_common.feature_contributions import contributions
 from management_common.runtime_configuration import configuration
 
@@ -227,8 +228,6 @@ def _require_authenticated_actor(actor: str) -> None:
 
 def _admin_access_payload(actor: str) -> dict:
     _require_authenticated_actor(actor)
-
-    from management_portal.web.web_isa import with_user_allows
 
     credential_usernames = _load_users().keys()
     return {

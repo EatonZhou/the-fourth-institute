@@ -19,11 +19,11 @@ from management_portal.web import asgi
 from management_portal.hatg import catalog
 from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError
 from management_portal.hatg.kernel import Invocation
-from management_portal.resources import isa as resource_isa
+from management_portal.resources import isa as resource_isa, upload_records
+from tests.support.permission_test_support import permissions  # noqa: F401
 
 # Cases isolate uploads below; this keeps the instance's own store to check it.
-_INSTANCE_UPLOAD_ROOT = resource_isa.upload_root
-from tests.support.permission_test_support import permissions  # noqa: F401
+_INSTANCE_UPLOAD_ROOT = upload_records.upload_root
 
 
 def png_bytes() -> bytes:
@@ -36,7 +36,7 @@ def png_bytes() -> bytes:
 
 @pytest.fixture(autouse=True)
 def upload_root(tmp_path, monkeypatch):
-    monkeypatch.setattr(resource_isa, "upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr(upload_records, "upload_root", lambda: tmp_path / "uploads")
     return tmp_path / "uploads"
 
 
@@ -62,7 +62,7 @@ def test_bytes_complete_an_upload_once_and_only_by_its_creator(creator, monkeypa
     """创建者身份锁内核验，拒绝不写；中断后同身份同字节可续办，完成后冲突。"""
     data = png_bytes()
     upload_id = create("conversation_attachment", data, caller=creator)
-    meta_path = resource_isa.upload_root() / upload_id / "meta.json"
+    meta_path = upload_records.upload_root() / upload_id / "meta.json"
     original_meta = meta_path.read_bytes()
     meta = resource_isa.read_upload(upload_id)
     assert meta["created_by"] == creator
@@ -157,8 +157,8 @@ def test_original_filename_is_separate_from_upload_records(name, permissions):
     resource_isa.complete_upload(identifier, data, actor='alice')
     meta = resource_isa.read_upload(identifier)
     assert meta['file_name'] == name
-    assert Path(meta['path']) == resource_isa.upload_root() / identifier / 'files' / name
-    stored = json.loads((resource_isa.upload_root() / identifier / 'meta.json').read_text())
+    assert Path(meta['path']) == upload_records.upload_root() / identifier / 'files' / name
+    stored = json.loads((upload_records.upload_root() / identifier / 'meta.json').read_text())
     assert stored['storage_layout'] == 'named-v1' and 'path' not in stored
     body, _, resolved = upload_files.read_content({'upload_id': identifier}, actor='alice')
     assert body == data and resolved['filename'] == name
@@ -182,7 +182,7 @@ def test_fixed_payload_legacy_names_stay_readable_on_every_host(name, permission
     from management_portal.resources import upload_files
     permissions.users('alice')
     identifier = create('conversation_attachment', b'data', media_type='text/plain')
-    directory = resource_isa.upload_root() / identifier
+    directory = upload_records.upload_root() / identifier
     meta = json.loads((directory / 'meta.json').read_text())
     meta.pop('storage_layout')
     meta.update(file_name=name, storage_name='payload', ready=True)
@@ -261,7 +261,7 @@ def test_named_upload_never_follows_payload_symlinks(target, permissions, tmp_pa
     from management_portal.resources import upload_files
     permissions.users('alice')
     identifier = create('conversation_attachment', b'data', media_type='text/plain')
-    directory = resource_isa.upload_root() / identifier
+    directory = upload_records.upload_root() / identifier
     outside = tmp_path / 'outside'
     outside.mkdir()
     (outside / 'picture.png').write_bytes(b'secret')
@@ -312,7 +312,7 @@ def test_consumption_uses_the_current_payload_path_and_ignores_internal_records(
     identifier = create('conversation_attachment', b'data', media_type='text/plain')
     resource_isa.complete_upload(identifier, b'data', actor='alice')
     path = Path(resource_isa.read_upload(identifier)['path'])
-    directory = resource_isa.upload_root() / identifier
+    directory = upload_records.upload_root() / identifier
     if layout != 'named-v1':
         meta = json.loads((directory / 'meta.json').read_text())
         meta.pop('storage_layout')
@@ -325,11 +325,11 @@ def test_consumption_uses_the_current_payload_path_and_ignores_internal_records(
     retention = RetentionStore()
     with retention.database.transaction() as connection:
         consume_file(directory / 'meta.json', owner_id='paper_example', connection=connection)
-    assert retention.registered_children(resource_isa.upload_root(), categories=('unused_upload',)) == [directory]
+    assert retention.registered_children(upload_records.upload_root(), categories=('unused_upload',)) == [directory]
     with retention.database.transaction() as connection:
         consume_file(path, owner_id='paper_example', connection=connection)
-    assert retention.registered_children(resource_isa.upload_root(), categories=('unused_upload',)) == []
-    assert retention.registered_children(resource_isa.upload_root(), categories=('object_data',)) == [directory]
+    assert retention.registered_children(upload_records.upload_root(), categories=('unused_upload',)) == []
+    assert retention.registered_children(upload_records.upload_root(), categories=('object_data',)) == [directory]
 
 
 def test_concurrent_upload_completion_accepts_one_writer(monkeypatch):
@@ -573,7 +573,7 @@ def test_oversized_read_returns_a_download_address_bound_to_its_caller(monkeypat
         reads.append((actor, start, end))
         return blob[start:end + 1], "application/octet-stream", dict(metadata)
 
-    monkeypatch.setattr(resource_isa, "upload_root", lambda: tmp_path)
+    monkeypatch.setattr(upload_records, "upload_root", lambda: tmp_path)
     monkeypatch.setattr(resource_isa, "DOWNLOAD_CHUNK_BYTES", 4096)
     service = SimpleNamespace(
         parse_address=lambda address: SimpleNamespace(suffix=('file', 'big.bin')),

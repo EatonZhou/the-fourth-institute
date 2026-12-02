@@ -28,7 +28,7 @@ def files(tmp_path, monkeypatch, permissions):
     root = tmp_path / "uploads"
     directory = root / HANDLE
     directory.mkdir(parents=True)
-    monkeypatch.setattr(isa, "upload_root", lambda: root)
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: root)
     configure_option('PORTAL_PUBLIC_ORIGIN', 'https://portal.example')
     permissions.users("alice", "bob", category="intern")
     descriptors = CollaborationDescriptorStore()

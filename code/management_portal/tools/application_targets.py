@@ -16,10 +16,8 @@ from __future__ import annotations
 
 from management_common.operation.errors import OperationError
 from management_common.portal.database import portal_database
-from management_portal.tools.semantic_search_surfaces import RESOURCE_SCOPES
+from .search_scopes import SEARCH_SURFACES
 
-
-SEARCH_SURFACES = (*RESOURCE_SCOPES, "paper", "wall")
 CHAT_TYPES = ("knowledge", "skill", "repo", "article", "experiment", "device")
 CORE_APPLICATIONS = {
     "resident_discovery": {"target": "resident"},

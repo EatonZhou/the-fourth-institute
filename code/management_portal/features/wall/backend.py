@@ -23,6 +23,7 @@ from ...resources import business_tasks; from ...society_service.resident import
 from ...society_service.errors import SocietyServiceBusy, SocietyServiceUnavailable
 from ...permission_system.access.portal_access_control import get_portal_access_store
 from ...runtime.shared_state import atomic_replace_text, exclusive_file_lock
+from .workflows import PROJECT_ACTIONS
 from .store import WallState
 from .documents import KINDS, POINT_FORMAT_HINT, RESOURCE_ID, Source, apply_importance, digest, importance, index_sources, inside, parse_points, source_diagnostics, index_file, frontmatter, point_markdown, public_point, read_source, read_resource_source_with_version, replace_point, write_source, metadata_comment, source_version, document_markdown, remove_index_reference, update_frontmatter, has_point_annotations
 from management_common.knowledge.metadata import validate_metaness
@@ -34,7 +35,6 @@ PORTAL_ROOT = Path(os.getenv("WALL_PORTAL_ROOT", str(SOURCE_ROOT)))
 WALL_LOCK_ROOT = portal_path("runtime") / "locks" / "wall"
 SCAN_TTL = 60
 ACTIVE = frozenset({"queued", "routing", "preparing", "running"})
-PROJECT_ACTIONS = {"analyse": "分析", "verify": "全面回归与修复", "publish-all": "全量发布"}
 _CACHE: dict[tuple[str, str], dict[str, Any]] = {}
 _CACHE_LOCK = threading.RLock()
 _RUNTIME_LOCK = threading.Lock()

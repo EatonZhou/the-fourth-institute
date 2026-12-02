@@ -99,7 +99,7 @@ def test_instruction_permission_check_uses_society_reader_not_subject(monkeypatc
 
 def test_upload_modes_have_distinct_inputs_and_preserve_real_caller(tmp_path, monkeypatch):
     root = tmp_path / "uploads"
-    monkeypatch.setattr(isa, "upload_root", lambda: root)
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: root)
     calls = []
     monkeypatch.setattr(isa, "_service", lambda: SimpleNamespace(read_content=lambda address, **kw:
         calls.append((address, kw["actor"])) or (b"hello", "text/plain", {"filename": "source.txt"})))
@@ -121,7 +121,7 @@ def test_upload_modes_have_distinct_inputs_and_preserve_real_caller(tmp_path, mo
 def test_upload_application_purposes_are_installed_owner_contributions(tmp_path, monkeypatch):
     from management_common import feature_contributions
 
-    monkeypatch.setattr(isa, "upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     for name in ("CreateUpload", "CreateUploadFromFile"):
         assert not next(p for p in declaration(name).parameters if p.name == "purpose").enum
     monkeypatch.setattr(feature_contributions, "contributions", lambda hook: ())
@@ -137,7 +137,7 @@ def test_upload_application_purposes_are_installed_owner_contributions(tmp_path,
 
 
 def test_installed_application_upload_policy_checks_bytes_for_both_modes(tmp_path, monkeypatch):
-    monkeypatch.setattr(isa, "upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     args = {"purpose": "paper_pdf", "file_name": "a.pdf", "media_type": "application/pdf", "size": 3}
     upload = isa.create_upload(invoke("CreateUpload", args))
     with pytest.raises(InstructionError):
@@ -154,7 +154,7 @@ def test_upload_completion_rechecks_installed_purpose_before_writing(tmp_path, m
     from pathlib import Path
     from management_common import feature_contributions
 
-    monkeypatch.setattr(isa, "upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     upload = isa.create_upload(invoke("CreateUpload", {"purpose": "paper_pdf", "file_name": "a.pdf",
         "media_type": "application/pdf", "size": 5}))
     monkeypatch.setattr(feature_contributions, "contributions", lambda hook: ())
@@ -167,7 +167,7 @@ def test_upload_completion_rechecks_installed_purpose_before_writing(tmp_path, m
 def test_notice_board_upload_purpose_is_absent_without_its_application(tmp_path, monkeypatch):
     from management_common import feature_contributions
 
-    monkeypatch.setattr(isa, "upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
     monkeypatch.setattr(feature_contributions, "contributions", lambda hook: ())
     with pytest.raises(InstructionError):
         isa.create_upload(invoke("CreateUpload", {"purpose": "post_image", "file_name": "a.png",

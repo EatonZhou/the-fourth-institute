@@ -4,7 +4,8 @@ import json
 from management_common.principal.principal_core import actor_principal
 from management_portal.web import page_api_auth
 
-from .replay_views import REPLAY_VIEWS
+from .replay_views import view as replay_view
+from .tools import DECLARATIONS
 
 OWNER = "web"
 
@@ -81,6 +82,13 @@ def searches(inv):
               "DeleteWallSearch": jobs.delete_search}[inv.name]
     return action("wall", args, actor)
 
+
+def replay(inv, receipt):
+    actor, args = _inputs(inv)
+    return replay_view(inv.name, receipt, actor, args)
+
+
+REPLAY_VIEWS = {item.name: replay for item in DECLARATIONS if item.mutates}
 
 HANDLERS = {
     "ListWallProjects": projects, "GetWallBoard": board, "GetWallBlock": block, "GetWallSource": source,

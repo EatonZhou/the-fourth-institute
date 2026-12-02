@@ -27,7 +27,7 @@ def change_avatar(store, subject: str, value: Any, caller: str) -> dict[str, Any
         return store.update(subject, {"kind": "sprite", "sprite_index": value["sprite_index"]})
     from management_common.actor_identity import same_actor
     from management_portal import permission_system
-    from .isa import _upload_dir, read_upload
+    from .upload_records import upload_directory, read_upload
 
     upload = read_upload(str(value["upload_id"]))
     if upload.get("purpose") != UPLOAD_PURPOSE:
@@ -39,4 +39,4 @@ def change_avatar(store, subject: str, value: Any, caller: str) -> dict[str, Any
         raise ValueError("头像上传尚未完成")
     data = Path(str(upload["path"])).read_bytes()
     return store.update(subject, {"kind": "upload", "data_base64": base64.b64encode(data).decode("ascii")},
-                        upload_directory=_upload_dir(str(value['upload_id'])))
+                        upload_directory=upload_directory(str(value['upload_id'])))

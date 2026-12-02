@@ -48,7 +48,7 @@ def uploaded(purpose="avatar"):
 
 @pytest.fixture(autouse=True)
 def roots(tmp_path, monkeypatch):
-    monkeypatch.setattr(resource_isa, "upload_root", lambda: tmp_path / "uploads")
+    monkeypatch.setattr("management_portal.resources.upload_records.upload_root", lambda: tmp_path / "uploads")
 
 
 def test_a_change_made_by_another_process_is_read_without_restart():

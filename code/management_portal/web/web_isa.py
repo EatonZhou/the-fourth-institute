@@ -22,6 +22,8 @@ from contextvars import copy_context
 from pathlib import Path
 from typing import Any
 
+from .views.user_permissions import with_user_allows
+
 from management_common import feature_contributions
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
 from management_portal.hatg.kernel import InstructionKernel, Invocation, OwnerBinding
@@ -372,20 +374,6 @@ def _public(user: dict[str, Any]) -> dict[str, Any]:
 
     user = {**user, "avatar": user_avatar_store().get(user["username"])}
     return user
-
-
-def with_user_allows(actor: str, users: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each user row says whether its edit button may call UpdateUser for this caller."""
-    from management_portal import permission_system
-
-    editable = permission_system.permitted_ids(actor, "UpdateUser", "user_id",
-                                               [str(user.get("username") or "") for user in users])
-    from management_portal.permission_system.administrators import is_administrator
-
-    account_admin = is_administrator(actor)
-    return [{**user, "allows": {"UpdateUser": str(user.get("username") or "") in editable,
-                               "UpdateUserStatus": account_admin,
-                               "UpdateUserCategory": account_admin}} for user in users]
 
 
 def list_users(inv: Invocation) -> dict[str, Any]:

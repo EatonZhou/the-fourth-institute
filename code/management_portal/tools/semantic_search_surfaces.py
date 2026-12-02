@@ -5,9 +5,9 @@ target ``semantic_search:<surface>`` names.  Every active Portal user may invoke
 """
 from __future__ import annotations
 
-# The resource catalog's surfaces (Knowledge, Skill, Repo, Article, Experiment).
-RESOURCE_SCOPES = ("knowledge", "skill", "repo", "article", "experiment")
-SURFACES = frozenset({*RESOURCE_SCOPES, "paper", "wall"})
+from .search_scopes import RESOURCE_SCOPES, SEARCH_SURFACES
+
+SURFACES = frozenset(SEARCH_SURFACES)
 INVOKE_POLICY = "active_portal_users"
 
 
@@ -23,9 +23,10 @@ def search_binding(surface: object) -> dict[str, str]:
 
     from . import application_targets
 
-    holder = application_targets.search_resident(canonical_surface(surface))
+    surface = canonical_surface(surface)
+    holder = application_targets.search_resident(surface)
     return {
-        "surface": canonical_surface(surface),
+        "surface": surface,
         "lineage_id": holder["lineage_id"],
         "resident_id": holder["resident_id"],
         "invoke_policy": INVOKE_POLICY,
