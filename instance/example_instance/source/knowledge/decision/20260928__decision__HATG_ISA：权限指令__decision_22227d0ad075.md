@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 76
+  number: 77
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-02T08:38:25Z"
+  updated_at: "2026-12-02T09:15:32Z"
   updated_by:
     user: ""
     agent: "resident_7baaf84c7ae9"
@@ -85,7 +85,7 @@ links:
 | `CheckInstructionPermission` | 否 | 检查主体的一次指令调用，保留全部目标与管理员保底判断。 | 对 `principal_id` 有 @admin |
 | `SetPermissionSystemEnabled` | 是 | 切换权限系统；Portal 管理员保底放行，开启前按原 owner 生命周期补齐实例。 | 对“Portal”有 @admin |
 
-`RequestPermission` 省略 `message_id` 时默认使用当前正在执行的主输入（单发送方的合并 Mailbox 组自动解析到同一发送方）；给出 `message_id` 时可以是当前执行已送达的 Mailbox 成员、追加输入、正式 Family 转交副本、中间副本或原始消息 ID。Society 核验调用 Resident 已开启 `allow_request_permission` 开关（默认关闭），并逐跳校验持久化 business_ref 与 family_relays 的源消息、目标 Resident、目标消息一致，抵达原始消息后核验直接认证的 User 或 Resident 发送方，不再要求 `evidence` 原文。回执以原始消息 ID 和正文摘要去重，仍绑定接收者当前执行；换用副本 ID 重试不会重复签发，撤销或过期后不能换 ID 重签。普通转发、引用、附件自述及没有完整正式转交记录的消息不能作为发送方。
+`RequestPermission` 省略 `message_id` 时默认使用当前正在执行的主输入（单发送方的合并 Mailbox 组自动解析到同一发送方）；给出 `message_id` 时可以是当前执行已送达的 Mailbox 成员、追加输入、正式 Family 转交副本、中间副本或原始消息 ID。Society 核验调用 Resident 已开启 `allow_request_permission` 开关（默认开启），并逐跳校验持久化 business_ref 与 family_relays 的源消息、目标 Resident、目标消息一致，抵达原始消息后核验直接认证的 User 或 Resident 发送方，不再要求 `evidence` 原文。回执以原始消息 ID 和正文摘要去重，仍绑定接收者当前执行；换用副本 ID 重试不会重复签发，撤销或过期后不能换 ID 重签。普通转发、引用、附件自述及没有完整正式转交记录的消息不能作为发送方。
 
 表中“免检”是默认方案的显式分类（放在“免检”节点下，固定槽对 Portal 节点判定）；默认方案给全部 A 元素分类，没有分类的 A 元素只有 Portal 管理员能调用（见 decision_600ae27b0538）。写表项的要求按表项所在的方案区分：启用方案实例中的行按上表；其他方案实例中的行，调用者要能通过 UpdatePermissionScheme。查看主体的指令（GetEffectivePermissions、CheckPermission、CheckInstructionPermission）都要求写明 `principal_id`，查看自己也写自己的 ID，不再有“省略即自己”（weihao 2026-10-18）；它们把 `principal_id` 当作 R 树上的这个 User 或 Resident 判定，处理器不再另问其他指令：默认方案中账号本人对自己的账号有 @admin，Project 中的 Resident 对本 Project 有 @admin，个人 AMA 中的 Resident 与所有者相同，所以查看自己总能通过。默认方案把每个 User 按分类放在 P 树的 Portal 管理员、一般用户或实习用户节点下，并把“共享”上的全部动作交给 Portal 管理员节点，所以方案管理等指令默认只有 Portal 管理员满足。
 

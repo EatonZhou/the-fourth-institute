@@ -629,7 +629,7 @@ window.PortalResidentMenuRuntime ??= (() => {
             <small>打开后，该 Resident 在这条消息触发的工作期间可申请发送方持有的任意权限；关闭时走问答卡片。</small>
           </div>
           <button type="button" class="portalButton residentMenuToggle" data-menu-request-permission-switch="1"
-            role="switch" aria-label="自动申请发送方权限" aria-checked="false" disabled></button>
+            role="switch" aria-label="自动申请发送方权限" aria-checked="true" disabled></button>
         </div>
         <p class="residentMenuSaveStatus" role="status" hidden></p>`;
       const button = host.querySelector("[data-menu-request-permission-switch]");
@@ -647,7 +647,7 @@ window.PortalResidentMenuRuntime ??= (() => {
         }
       }
       function paint() {
-        const enabled = result?.settings?.allow_request_permission === true;
+        const enabled = result?.settings?.allow_request_permission !== false;
         button.setAttribute("aria-checked", String(enabled));
         button.disabled = saving || !writable || !result;
       }
@@ -677,7 +677,7 @@ window.PortalResidentMenuRuntime ??= (() => {
       }
       async function toggle() {
         if (!active() || saving || !writable || !result) return;
-        const next = result.settings?.allow_request_permission !== true;
+        const next = result.settings?.allow_request_permission === false;
         saving = true;
         paint();
         showStatus(t("保存中"));

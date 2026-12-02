@@ -55,7 +55,7 @@ def runtime_settings_updates_from_payload(
     if "allow_subagents" in data:
         updates["allow_subagents"] = boolean_setting(data["allow_subagents"], default=False)
     if "allow_request_permission" in data:
-        updates["allow_request_permission"] = boolean_setting(data["allow_request_permission"], default=False)
+        updates["allow_request_permission"] = boolean_setting(data["allow_request_permission"], default=True)
     if "prompt_injection" in data:
         from management_portal.execution.prompt import prompt_injection
         updates["prompt_injection"] = prompt_injection.normalize(data["prompt_injection"])

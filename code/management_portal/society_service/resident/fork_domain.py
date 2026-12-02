@@ -840,8 +840,6 @@ def inherit_derived_resident_runtime_from_source(
     # Every setting of the source session, not only the model: reasoning
     # effort, service tier, permission preset, sandbox and approvals, Harness
     # features, initial instructions, subagents and collaboration mode.
-    # Automatic permission-request privilege is never inherited implicitly on fork.
-    source_effective["allow_request_permission"] = False
     inherited = resident_runtime_domain.fork_runtime_settings(
         source_effective, target_settings, backend=target_backend,
         actor=actor, updated_at=now,

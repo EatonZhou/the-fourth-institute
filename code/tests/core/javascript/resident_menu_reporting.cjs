@@ -104,16 +104,16 @@ test('uncertain save retries the same idempotency key before allowing another se
  assert.equal(writes.length,2);assert.equal(writes[1].key,first.key);assert.equal(writes[1].expected,first.expected);
  assert.equal(f.reporting.quality,'high');assert.equal([...f.form.elements.quality].every(r=>r.disabled),false);f.w.close();
 });
-test('permission request switch defaults off, toggles via UpdateResidentSettings, and hides on Family facade',async()=>{
+test('permission request switch defaults on, toggles via UpdateResidentSettings, and hides on Family facade',async()=>{
  const dom=new JSDOM('<section id="permHost" hidden></section><section id="facadeHost" hidden></section>',{runScripts:'outside-only'}),w=dom.window;
  const calls=[],changedEvents=[];
- let allow=false,rev='rev-1',writable=true;
+ let allow=undefined,rev='rev-1',writable=true;
  const tag=(parts,...values)=>parts.reduce((s,p,i)=>s+p+(values[i]??''),'');
  w.PortalI18n={t:String,html:tag,text:tag};w.PortalUIPrimitives={randomUUID:()=>`k-${calls.length}`};
  w.PortalResidentRuntimeController={invalidate(id){calls.push({invalidated:id});}};
  w.PortalResidentService={
   projection:async()=>({allows:{UpdateResidentSettings:writable}}),
-  runtimeSettings:async id=>({runtime_settings_access:'available',runtime_settings_resident_id:id,runtime_settings_revision:rev,settings:{allow_request_permission:allow}}),
+  runtimeSettings:async id=>({runtime_settings_access:'available',runtime_settings_resident_id:id,runtime_settings_revision:rev,settings:allow===undefined?{}:{allow_request_permission:allow}}),
  };
  w.PortalInstructionClient={
   execute:async(instruction,args,opts)=>{
@@ -134,16 +134,16 @@ test('permission request switch defaults off, toggles via UpdateResidentSettings
  assert.equal(host.hidden,false);
  const toggle=host.querySelector('[data-menu-request-permission-switch]');
  assert.equal(toggle.getAttribute('role'),'switch');
- assert.equal(toggle.getAttribute('aria-checked'),'false');
+ assert.equal(toggle.getAttribute('aria-checked'),'true');
  assert.equal(toggle.disabled,false);
  toggle.click();await tick();
- assert.equal(toggle.getAttribute('aria-checked'),'true');
- assert.equal(calls.find(c=>c.instruction)?.args.changes.allow_request_permission,true);
+ assert.equal(toggle.getAttribute('aria-checked'),'false');
+ assert.equal(calls.find(c=>c.instruction)?.args.changes.allow_request_permission,false);
  assert.equal(host.querySelector('[role=status]').textContent,'已保存');
  assert.equal(changedEvents.length,1);
  toggle.click();await tick();
- assert.equal(toggle.getAttribute('aria-checked'),'false');
- assert.equal(calls.filter(c=>c.instruction).at(-1).args.changes.allow_request_permission,false);
+ assert.equal(toggle.getAttribute('aria-checked'),'true');
+ assert.equal(calls.filter(c=>c.instruction).at(-1).args.changes.allow_request_permission,true);
  ctl.destroy();
 
  writable=false;

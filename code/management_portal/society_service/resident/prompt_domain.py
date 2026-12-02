@@ -326,7 +326,7 @@ def preview_prompt_injection(record: dict[str, Any], actor: str, turn: str = "fi
     job = {"actor": actor, "message": "（本轮消息）", "context_refs": {}}
     job["authorization_prompt"] = resident_turn_scope.context_prompt(
         {"principal_id": resident_domain_common.record_resident_id(record), "source_principal_id": actor, "paths": paths}, job, folder,
-        allow_request_permission=bool(settings.get("allow_request_permission")),
+        allow_request_permission=settings.get("allow_request_permission", True) is True,
     )
     parts = resident_system_instructions(record, job).parts
     backend = resident_backend.execution_backend(record)

@@ -120,7 +120,7 @@ def resident_execution_runtime_options(
     job["filesystem_scope"] = scope
     job["authorization_prompt"] = resident_turn_scope.context_prompt(
         scope, job, str(resident_record_domain.resident_folder_path(record)),
-        allow_request_permission=bool(settings.get("allow_request_permission")),
+        allow_request_permission=settings.get("allow_request_permission", True) is True,
     )
     options = {
         "runtime_settings": settings,

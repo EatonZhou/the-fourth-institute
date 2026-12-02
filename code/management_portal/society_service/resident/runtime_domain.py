@@ -414,7 +414,7 @@ def read_resident_runtime_settings(record: dict) -> dict[str, Any]:
             else resident_runtime_defaults(record)
         )
     settings.setdefault("allow_subagents", False)
-    settings.setdefault("allow_request_permission", False)
+    settings.setdefault("allow_request_permission", True)
     return settings
 
 

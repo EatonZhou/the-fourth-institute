@@ -41,7 +41,7 @@ def test_fork_inherits_every_runtime_setting_of_the_source(resident_record) -> N
                     "permission_preset": "full-access",
                     "prompt_injection": {"preset": "pure"},
                     "allow_subagents": True,
-                    "allow_request_permission": True,
+                    "allow_request_permission": False,
                 },
                 actor="CASE-A",
                 updated_at="2026-09-30T10:00:00Z",

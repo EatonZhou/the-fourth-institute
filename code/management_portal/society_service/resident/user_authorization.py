@@ -226,7 +226,7 @@ def request_permission(
             (caller,),
         ).fetchone()
         settings = located_record(config["execution_settings_json"]) if config else {}
-        if settings.get("allow_request_permission") is not True:
+        if settings.get("allow_request_permission", True) is not True:
             raise PermissionError(
                 "当前 Resident 未开启「自动申请发送方权限」开关，不能直接申请发送方权限；"
                 "请使用带 credentials 的 portal-question 卡片请持有者确认"

@@ -4,7 +4,7 @@ from __future__ import annotations
 from management_portal import permission_system
 
 
-def context_prompt(scope: dict, job: dict, resident_folder: str, *, allow_request_permission: bool = False) -> str:
+def context_prompt(scope: dict, job: dict, resident_folder: str, *, allow_request_permission: bool = True) -> str:
     rows = [f"本轮执行者：{scope['principal_id']}；消息来源：{scope['source_principal_id']}。"]
     rows.append("工作目录参考：")
     rows.extend(f"- {path}" for path in dict.fromkeys(item["path"] for item in scope["paths"]))

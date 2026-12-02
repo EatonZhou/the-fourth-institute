@@ -53,9 +53,8 @@ def active(resident_record, permissions, monkeypatch, request):
     )
     permissions.grant("lender", REQUEST["resource_id"])
     assert not permissions.holds(resident, REQUEST["a"], REQUEST["resource_id"])
-    # Default setting is OFF; enable for the active fixture tests unless a test toggles it.
-    assert resident_runtime_domain.read_resident_runtime_settings(resident_record)["allow_request_permission"] is False
-    set_request_permission_switch(resident_record, True)
+    # Default setting is ON so RequestPermission works unless explicitly turned off.
+    assert resident_runtime_domain.read_resident_runtime_settings(resident_record)["allow_request_permission"] is True
     repository = resident_conversation_stream.get_repository()
     message = {
         "message_id": MESSAGE,
@@ -115,7 +114,8 @@ def loans(active):
     return permission_system.manage("GetEffectivePermissions", {"principal_id": active.resident}, actor="lender")["temporary"]
 
 
-def test_switch_defaults_off_and_controls_request_permission_immediately(active):
+def test_switch_defaults_on_and_controls_request_permission_immediately(active):
+    assert resident_runtime_domain.read_resident_runtime_settings(active.record)["allow_request_permission"] is True
     set_request_permission_switch(active.record, False)
     with pytest.raises(PermissionError, match="portal-question"):
         conversation.request_permission(active.inv)
@@ -573,7 +573,7 @@ def test_real_family_relay_resolves_original_sender_without_message_id(active, m
     assert not active.permissions.holds(router_id, REQUEST["a"], REQUEST["resource_id"])
     assert not active.permissions.holds(member_id, REQUEST["a"], REQUEST["resource_id"])
 
-    set_request_permission_switch(member_rec, True)
+    assert resident_runtime_domain.read_resident_runtime_settings(member_rec)["allow_request_permission"] is True
 
     orig_msg = resident_input_queue_domain.build_message("user", "请帮忙处理这个设计文档", sender_id)
     active.repository.accept_user_message(facade_id, orig_msg)

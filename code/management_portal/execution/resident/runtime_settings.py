@@ -137,7 +137,7 @@ def normalize_settings(raw: object, *, backend: str = "") -> dict[str, Any]:
     if "allow_subagents" in data:
         out["allow_subagents"] = boolean_setting(data["allow_subagents"], default=False)
     if "allow_request_permission" in data:
-        out["allow_request_permission"] = boolean_setting(data["allow_request_permission"], default=False)
+        out["allow_request_permission"] = boolean_setting(data["allow_request_permission"], default=True)
     out.update(quota_updates(data))
     if "account_selection" in data:
         from ..accounts.selection import mode

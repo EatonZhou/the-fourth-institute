@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-16'
 version:
-  number: 107
+  number: 108
   created_at: "2026-10-16T09:28:31Z"
   created_by:
     user: "weihao"
     agent: "resident_0d928ae486ba"
-  updated_at: "2026-12-02T08:38:27Z"
+  updated_at: "2026-12-02T09:15:33Z"
   updated_by:
     user: ""
     agent: "resident_7baaf84c7ae9"
@@ -436,7 +436,7 @@ weihao 2026-10-18 定稿。5.1 至 5.3、5.5 与 5.6 已实现，第 3 节按实
 
 ### 对话中的临时授权与个人 AMA 委托
 
-Resident 的设置菜单（权限分栏）提供「自动申请发送方权限」开关（`allow_request_permission`，默认关闭）。开关开启时，该 Resident 在处理消息触发的工作期间可直接调用 `RequestPermission` 申请当前输入直接认证发送方（User 或 Resident）此刻持有的权限，无需用户先写授权口令或点问答卡片；用户用自然语言明确授权或指定有效期时同样调用 `RequestPermission`。开关关闭或发送方不持有对应权限时，改用带精确 `credentials` 的 `portal-question` 卡片请持有者确认。
+Resident 的设置菜单（权限分栏）提供「自动申请发送方权限」开关（`allow_request_permission`，默认开启）。开关开启时，该 Resident 在处理消息触发的工作期间可直接调用 `RequestPermission` 申请当前输入直接认证发送方（User 或 Resident）此刻持有的权限，无需用户先写授权口令或点问答卡片；用户用自然语言明确授权或指定有效期时同样调用 `RequestPermission`。开关关闭或发送方不持有对应权限时，改用带精确 `credentials` 的 `portal-question` 卡片请持有者确认。
 
 公开参数为准确的 `credentials[{a,resource_id}]`、可选的 `expires_in_seconds`（明确时长为六十秒至七天，省略时随当前任务结束，两种均不超过七天）以及可选的来源消息 `message_id`（省略时默认当前执行的主输入）。不再需要 `evidence` 原文参数。调用者始终是实际 Resident；接收者固定为它，签发方（User 或 Resident）、当前执行和绑定任务由服务器查证，不允许模型自报或借用他人身份。每批至多二十项权限。
 

@@ -120,7 +120,7 @@
     },
     {
       "path": "knowledge/decision/20260901__decision__AskMeAnything个人Resident与上下文生命周期__decision_bd5217d08c09.md",
-      "sha256": "08a59f4d8b354d2cc6d0772d6894b45d0b250ec98a108898720333e3d7026240"
+      "sha256": "4a4f5de738ff3b6420c18c718a85b91db57e605e3c8c241ec1b573d12e609bb8"
     },
     {
       "path": "knowledge/decision/20260901__decision__ExecutionService_请求、生命周期与控制协议__decision_6ad0384e020d.md",
@@ -500,7 +500,7 @@
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：Resident_指令__decision_d19b9909a674.md",
-      "sha256": "29c0c9a3d6a4f04152f309717656e6383ff18fb077d1f6c1d5b8e67e1be35880"
+      "sha256": "d302308c5fea0ebd0812d987d8ac95e888b71cd53131b29b6d70c737bf2ab888"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：公共讨论指令__decision_3e063aac15b3.md",
@@ -516,7 +516,7 @@
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：权限指令__decision_22227d0ad075.md",
-      "sha256": "f258b5a00842ddc5654a0ebcf40739666189533ab291ca8d2ee3fa38ca2ac5a1"
+      "sha256": "02c8dcb8f57b580d15fdd95dc684b244c12157c1e99103a20b4a47be4d11dae9"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：用户指令__decision_6eac174d85bf.md",
@@ -540,7 +540,7 @@
     },
     {
       "path": "knowledge/decision/20260930__decision__Resident_聊天中的提问、审批与本轮修改卡片__decision_1e2eb869bc10.md",
-      "sha256": "333134da6475908dec2fb8a7057f2c299e89a9264ec6938ed76fe4c40751e8b7"
+      "sha256": "613c7fac2868c2a3d22e8d5975e160ef9bb1e9fb4407112c2634781b1d8c0e98"
     },
     {
       "path": "knowledge/decision/20260930__decision__Resident_运行设置：模型、推理强度、速度、权限与协作模式__decision_8b2fa224616b.md",
@@ -600,7 +600,7 @@
     },
     {
       "path": "knowledge/decision/20261016__decision__Portal_权限系统：PAR_引擎架构与开关__decision_b820faf42218.md",
-      "sha256": "c74871b44f5bb72e8838ba0b8f8ac4b8a63dcb98ac00a3965341e0d4556802eb"
+      "sha256": "469ac69054fb58e8aba0deaa3b92173dcef7d1cfdf936229c907a286d3248131"
     },
     {
       "path": "knowledge/decision/20261016__decision__Portal_权限默认方案：P、A、R_三棵树与表规则__decision_600ae27b0538.md",
