@@ -14,6 +14,7 @@ from management_portal.society_service.conversation import read_state as reads
 from management_portal.society_service.conversation import receipt_store as receipts
 from management_portal.society_service.family import facade as family_facade; from management_portal.society_service import outward_messages; from management_portal.society_service.resident import conversation_records as events, conversation_stream as resident_conversation_stream, record_domain as resident_record_domain
 from management_portal.society_service.state_store import get_lineage_data_store
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 from tests.support.family_test_support import set_role
 from tests.support.agent_conversation_index_backend_test_support import _register_protocol_resident
 
@@ -28,7 +29,8 @@ ALICE, BOB = 'sample_admin', 'CASE-A'
 
 
 @pytest.fixture
-def chat():
+def chat(tmp_path, monkeypatch, request):
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     for rid in (OUTER, INNER, LEAF, SIBLING, STEWARD, RESIDENT_VIEWER):
         _register_protocol_resident(rid)
     set_role(OUTER, family_id='fbi_mute_outer')
