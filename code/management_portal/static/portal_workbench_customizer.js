@@ -227,7 +227,7 @@ window.PortalWorkbenchCustomizer ??= (function (global) {
         document.addEventListener("keydown", dismissOnEscape);
       }
       if (focus) requestAnimationFrame(() => {
-        if (!menu.hidden) menu.querySelector("input, button")?.focus();
+        if (!menu.hidden && !menu.contains(document.activeElement)) menu.querySelector("input, button")?.focus();
       });
     }
 

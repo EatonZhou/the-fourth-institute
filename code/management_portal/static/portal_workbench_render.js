@@ -10,7 +10,7 @@ window.PortalWorkbenchRender ??= (function (global) {
     "canvas", "clone", "customizeButton", "customizeLabel", "descriptors", "executeCommand", "findNode", "findPanel",
     "id", "lastOpenTargetByType", "mobileSwitcher", "mountPanelElement", "options", "panelFramesIn", "persist",
     "placements", "reconcilePanelMounts", "reconcilePanelVisibility", "refreshNode", "renderHiddenRail", "renderMenu",
-    "renderNode", "restorePanelMounts", "root", "shellState", "stage", "syncLayoutLock", "toolbar", "topologyOf",
+    "renderNode", "restorePanelMounts", "root", "shellState", "stage", "syncLayoutLock", "toolbar", "topologyOf", "updateStackTab",
   ]);
 
   function createRender(dependencies) {
@@ -20,7 +20,7 @@ window.PortalWorkbenchRender ??= (function (global) {
       canvas, clone, customizeButton, customizeLabel, descriptors, executeCommand, findNode, findPanel, id,
       lastOpenTargetByType, mobileSwitcher, mountPanelElement, options, panelFramesIn, persist, placements,
       reconcilePanelMounts, reconcilePanelVisibility, refreshNode, renderHiddenRail, renderMenu, renderNode,
-      restorePanelMounts, root, shellState, stage, syncLayoutLock, toolbar, topologyOf,
+      restorePanelMounts, root, shellState, stage, syncLayoutLock, toolbar, topologyOf, updateStackTab,
     } = dependencies;
 
     let renderedModelReference = null;
@@ -84,7 +84,7 @@ window.PortalWorkbenchRender ??= (function (global) {
       });
     }
 
-    function render(reason = "render") {
+    function render(reason = "render", updatedStack = null, panelId = "") {
       if (shellState.destroyed) return false;
       shellState.pendingPanelMounts = [];
       const originalParents = new Map(
@@ -117,9 +117,10 @@ window.PortalWorkbenchRender ??= (function (global) {
       const mobilePanelId = mobileMode ? shellState.mobileActivePanelId : "";
       const refreshed = !!renderedModel
         && renderedModelReference === shellState.model
-        && renderedTopology === topology
         && renderedMobileMode === mobileMode
-        && renderedMobilePanelId === mobilePanelId
+        && ((renderedTopology === topology && renderedMobilePanelId === mobilePanelId)
+          || (updatedStack?.type === "stack" && renderedModel === shellState.model
+            && updateStackTab(canvas, updatedStack, panelId)))
         && refreshNode(canvas.firstElementChild, renderedModel);
       const previousRoots = [...canvas.children];
       const layoutRoot = refreshed ? canvas.firstElementChild : renderedModel ? renderNode(renderedModel) : renderEmptyState();
@@ -135,8 +136,16 @@ window.PortalWorkbenchRender ??= (function (global) {
       if (!mountComplete) {
         const restored = restorePanelMounts(originalParents);
         if (restored && layoutRoot && !previousRoots.includes(layoutRoot)) layoutRoot.remove();
+        // The retained tabs and resize handles still reference the model objects
+        // from the last successful render. Undo an in-place tab edit on that tree.
+        if (updatedStack && shellState.model === renderedModelReference) {
+          const previous = findNode(committedWorkbenchState?.model, updatedStack.id)?.node;
+          if (previous?.type === "stack") Object.assign(updatedStack, clone(previous));
+        }
         restoreCommittedWorkbenchState();
-        renderedModelReference = shellState.model;
+        if (JSON.stringify(renderedModelReference) === JSON.stringify(shellState.model)) {
+          shellState.model = renderedModelReference;
+        }
         root.dispatchEvent(new CustomEvent("portal:workbench-layout-error", {
           detail: Object.freeze({
             workbenchId: id,

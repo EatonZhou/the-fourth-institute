@@ -104,14 +104,23 @@ export default (function (global) {
       !active || (panelCollapsed && shellState.flyoutPanelId !== descriptor.id)
     );
 
-    function renderPanelFrame(descriptor, active, panelCollapsed = false) {
+    function renderPanelFrame(descriptor, active, panelCollapsed = false, body = null) {
       const frame = document.createElement("div");
       frame.className = `portalWorkbenchPanelFrame${descriptor.id === shellState.activeOpenTargetPanelId ? " is-open-target" : ""}`;
       frame.dataset.portalWorkbenchPanelFrame = descriptor.id;
       frame.dataset.portalWorkbenchInset = descriptor.inset;
       frame.hidden = frameHidden(descriptor, active, panelCollapsed);
-      mountPanelElement(frame, descriptor.element);
+      if (body) body.append(frame);
+      if (!mountPanelElement(frame, descriptor.element)) {
+        frame.remove();
+        return null;
+      }
       return frame;
+    }
+
+    function parkPanelFrame(frame, descriptor) {
+      if (!descriptor || mountPanelElement(parking, descriptor.element)) frame.remove();
+      else frame.hidden = true;
     }
 
     function refreshPanelFrame(frame, descriptor, active, panelCollapsed = false) {
@@ -124,7 +133,7 @@ export default (function (global) {
     }
 
     return {
-      mountPanelElement, panelFramesIn, reconcilePanelMounts, refreshPanelFrame, renderPanelFrame, restorePanelMounts,
+      mountPanelElement, panelFramesIn, parkPanelFrame, reconcilePanelMounts, refreshPanelFrame, renderPanelFrame, restorePanelMounts,
     };
   }
 

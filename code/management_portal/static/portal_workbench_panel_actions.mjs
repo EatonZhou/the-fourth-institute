@@ -70,18 +70,29 @@ export default (function (global) {
       return shellState.collapsed.has(String(panelId)) ? expandPanel(panelId) : collapsePanel(panelId);
     }
 
+    // A nonempty tab group keeps its identity, split handles and mounted siblings.
+    function removeFromLayout(panelId) {
+      const stack = findPanel(shellState.model, panelId)?.stack;
+      if (stack && stack.children.length > 1) {
+        stack.children = stack.children.filter(child => child.panelId !== panelId);
+        if (stack.activePanelId === panelId) stack.activePanelId = stack.children[0].panelId;
+        return stack;
+      }
+      shellState.model = removePanelFromNode(clone(shellState.model), panelId);
+      return null;
+    }
+
     function hidePanel(panelId) {
       if (isLayoutLocked()) return false;
       const descriptor = descriptors.get(String(panelId));
       if (!descriptor?.canHide) return false;
       const placement = panelPlacement(shellState.model, descriptor.id);
       if (placement) placements[descriptor.id] = placement;
-      shellState.model = removePanelFromNode(clone(shellState.model), descriptor.id);
+      const stack = removeFromLayout(descriptor.id);
       shellState.hidden.add(descriptor.id);
       shellState.collapsed.delete(descriptor.id);
-      normalizeCurrent();
-      render("hide-panel");
-      return true;
+      if (!stack) normalizeCurrent();
+      return render("hide-panel", stack, descriptor.id);
     }
 
     function closePanel(panelId) {
@@ -91,7 +102,7 @@ export default (function (global) {
       if (!descriptor.closable) return hidePanel(descriptor.id);
       const close = approved => {
         if (approved === false || shellState.destroyed || isLayoutLocked() || descriptors.get(descriptor.id) !== descriptor) return false;
-        shellState.model = removePanelFromNode(clone(shellState.model), descriptor.id);
+        const stack = removeFromLayout(descriptor.id);
         shellState.hidden.delete(descriptor.id);
         shellState.collapsed.delete(descriptor.id);
         delete placements[descriptor.id];
@@ -101,6 +112,14 @@ export default (function (global) {
         panelIds.delete(descriptor.id);
         if (shellState.activeOpenTargetPanelId === descriptor.id) shellState.activeOpenTargetPanelId = "";
         if (lastOpenTargetByType.get(descriptor.type) === descriptor.id) lastOpenTargetByType.delete(descriptor.type);
+        if (!stack) normalizeCurrent();
+        if (!render("close-editor", stack, descriptor.id)) {
+          descriptors.set(descriptor.id, descriptor);
+          panelIds.add(descriptor.id);
+          registerPanelCommands(descriptor);
+          if (wasVisible) shellState.activeRuntimePanelIds.add(descriptor.id);
+          return false;
+        }
         if (wasVisible) {
           callPanelLifecycle(descriptor, "hide", runtimeContext);
           descriptor.onHide?.({ workbench: shellState.controller, panel: descriptor });
@@ -109,8 +128,6 @@ export default (function (global) {
         if (descriptor.ownsRuntime) callPanelLifecycle(descriptor, "destroy", runtimeContext);
         descriptor.contextScope.dispose();
         descriptor.element.remove();
-        normalizeCurrent();
-        render("close-editor");
         return true;
       };
       const decision = descriptor.runtime?.canClose?.();
@@ -125,7 +142,10 @@ export default (function (global) {
       if (!descriptor) return false;
       shellState.hidden.delete(descriptor.id);
       shellState.collapsed.delete(descriptor.id);
-      shellState.model = removePanelFromNode(clone(shellState.model), descriptor.id);
+      if (collectPanelIds(shellState.model).includes(descriptor.id)) {
+        shellState.model = removePanelFromNode(clone(shellState.model), descriptor.id);
+      }
+      let updatedStack = null;
       const remembered = placements[descriptor.id] || {};
       const peerId = options.defaultTabPeers?.[descriptor.id];
       const peerStack = peerId && findPanel(shellState.model, peerId)?.stack;
@@ -140,10 +160,13 @@ export default (function (global) {
           rememberedSplit.children.length,
           Number.isInteger(remembered.index) ? remembered.index : rememberedSplit.children.length,
         ));
-        rememberedSplit.children.splice(insertAt, 0, stackNode([descriptor.id]));
-        rememberedSplit.weights.splice(insertAt, 0, Number(remembered.weight) || 1);
+        const restored = clone(rememberedSplit);
+        restored.children.splice(insertAt, 0, stackNode([descriptor.id]));
+        restored.weights.splice(insertAt, 0, Number(remembered.weight) || 1);
+        shellState.model = replaceNode(shellState.model, restored.id, restored);
       } else if (targetStack?.type === "stack") {
         if (zone === "center") {
+          updatedStack = targetStack;
           targetStack.children.push(panelNode(descriptor.id));
           targetStack.activePanelId = descriptor.id;
         } else {
@@ -166,6 +189,7 @@ export default (function (global) {
           receivingStack && availableWidth > 0
           && existingMinimum + sourceMinimum + SPLIT_HANDLE_SIZE > availableWidth
         ) {
+          updatedStack = receivingStack;
           receivingStack.children.push(panelNode(descriptor.id));
           receivingStack.activePanelId = descriptor.id;
           shellState.focusedStackId = receivingStack.id;
@@ -176,7 +200,7 @@ export default (function (global) {
         shellState.model = stackNode([descriptor.id]);
       }
       if (global.PortalResponsive?.isMobile?.()) shellState.mobileActivePanelId = descriptor.id;
-      return render("show-panel");
+      return render("show-panel", updatedStack, descriptor.id);
     }
 
     function addPanel(rawDescriptor = {}, placement = {}) {
@@ -222,7 +246,7 @@ export default (function (global) {
       shellState.focusedStackId = findPanel(shellState.model, descriptor.id)?.stack?.id || shellState.focusedStackId;
       if (!descriptor.openSource) lastOpenTargetByType.set(descriptor.type, descriptor.id);
       if (global.PortalResponsive?.isMobile?.()) shellState.mobileActivePanelId = descriptor.id;
-      render("create-editor");
+      render("create-editor", zone === "center" ? targetStack : null, descriptor.id);
       return descriptor;
     }
 

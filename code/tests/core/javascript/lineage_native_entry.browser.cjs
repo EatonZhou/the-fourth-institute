@@ -112,6 +112,64 @@ async function checkTerminalLayout(browser, origin) {
   } finally { await page.close(); }
 }
 
+async function checkSharedTerminalTab(browser, origin) {
+  const page = await browser.newPage({viewport: {width: 1440, height: 900}, reducedMotion: 'reduce'});
+  try {
+    await page.route('**/api/me', route => route.fulfill({json: {
+      username: 'fixture', access: {allows: {CreateTerminal: true}},
+    }}));
+    const closedSessions = [];
+    await page.route('**/local-terminal/**', route => {
+      const data = route.request().postDataJSON() || {};
+      if (data.action === 'close') closedSessions.push(data.session_id);
+      return route.fulfill({json: {session_id: 'fixture-shell', alive: true, cursor: 0}});
+    });
+    await page.goto(origin + '/lineage');
+    await page.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('terminal'));
+    await page.evaluate(() => {
+      const wb = PortalWorkbench.get('lineage');
+      wb.applyWorkspace({name: 'AMA', layout: PortalWorkbench.model.stack(['chat', 'terminal'], 'chat')});
+      Object.defineProperty(Element.prototype, 'moveBefore', {value: undefined, configurable: true});
+    });
+    const chatFrame = await page.evaluateHandle(() => PortalWorkbench.get('lineage').descriptors.get('chat').element.parentElement);
+    const chatDocument = await chatFrame.evaluateHandle(frame => {
+      const embedded = document.createElement('iframe');
+      embedded.hidden = true;
+      frame.firstElementChild.append(embedded);
+      return embedded.contentDocument;
+    });
+    const tab = page.locator('[data-portal-workbench-tab="terminal"]');
+    const closeTab = async tab => {
+      await tab.locator('xpath=ancestor::section[1]').hover({position: {x: 12, y: 3}});
+      await tab.locator('..').getByRole('button', {name: /^Close |^关闭/}).click({timeout: 5000});
+      await tab.waitFor({state: 'detached', timeout: 5000});
+    };
+    assert.equal(await tab.getAttribute('aria-selected'), 'false');
+    await closeTab(tab);
+    await page.locator('[data-workbench-restore-panel="terminal"]').click();
+    assert.equal(await tab.getAttribute('aria-selected'), 'true');
+    await closeTab(tab);
+    const menu = page.locator('.portalWorkbenchMenu:visible');
+    await page.locator('.portalWorkbenchCustomizeButton:visible').first().click();
+    const options = menu.locator('.portalWorkbenchEditorOptions');
+    if (!await options.evaluate(el => el.open)) await options.locator('summary').click();
+    await menu.locator('[data-workbench-create-editor="terminal"][data-open-mode="new-tab"]').click();
+    const added = page.locator('[data-portal-workbench-tab^="terminal-"]');
+    const id = await added.getAttribute('data-portal-workbench-tab');
+    await page.locator('.portalWorkbenchTerminalPanel:visible .xterm').waitFor();
+    await closeTab(added);
+    assert.equal(await page.evaluate(id => PortalWorkbench.get('lineage').descriptors.has(id), id), false);
+    assert.ok(closedSessions.includes('fixture-shell'));
+    assert.ok(await chatDocument.evaluate(doc => doc.defaultView?.frameElement?.contentDocument === doc));
+    assert.ok(await chatFrame.evaluate(frame => frame === PortalWorkbench.get('lineage').descriptors.get('chat').element.parentElement));
+    assert.equal(await page.locator('[data-portal-workbench-tab="chat"]').getAttribute('aria-selected'), 'true');
+    await page.reload();
+    await page.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('terminal'));
+    assert.equal(await tab.count(), 0);
+    assert.equal(await added.count(), 0);
+  } finally { await page.close(); }
+}
+
 async function checkHiddenPanels(browser, origin, width) {
   const page = await browser.newPage({viewport: {width, height: 900}});
   try {
@@ -227,6 +285,9 @@ async function checkPreviewHistory(page) {
   const hiddenPanels = process.argv.includes('--hidden-panels');
   const browser = await (hiddenPanels ? webkit : chromium).launch();
   try {
+    if (hiddenPanels || process.argv.includes('--terminal')) {
+      await checkSharedTerminalTab(browser, `http://127.0.0.1:${server.address().port}`);
+    }
     if (hiddenPanels) {
       for (const width of [1440, 620]) await checkHiddenPanels(browser, `http://127.0.0.1:${server.address().port}`, width);
       return;

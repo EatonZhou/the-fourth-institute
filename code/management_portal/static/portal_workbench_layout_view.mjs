@@ -10,7 +10,7 @@ export default (function (global) {
   const DEPENDENCIES = Object.freeze([
     "announceChange", "bindSplitter", "bindTabStripReveal", "bindStackDrop",
     "bindTabDrag", "bindTabGroupDrop", "compactExtentForNode", "descriptors", "executeCommand",
-    "expandPanel", "isLayoutLocked", "lastOpenTargetByType", "minimumForNode", "persist", "refreshPanelFrame",
+    "expandPanel", "isLayoutLocked", "lastOpenTargetByType", "minimumForNode", "parkPanelFrame", "persist", "refreshPanelFrame",
     "render", "renderPanelFrame", "shellState", "splitChildMinimumCss", "splitResizePairs",
   ]);
 
@@ -20,7 +20,7 @@ export default (function (global) {
     const {
       announceChange, bindSplitter, bindTabStripReveal, bindStackDrop, bindTabDrag,
       bindTabGroupDrop, compactExtentForNode, descriptors, executeCommand, expandPanel, isLayoutLocked,
-      lastOpenTargetByType, minimumForNode, persist, refreshPanelFrame, render, renderPanelFrame, shellState,
+      lastOpenTargetByType, minimumForNode, parkPanelFrame, persist, refreshPanelFrame, render, renderPanelFrame, shellState,
       splitChildMinimumCss, splitResizePairs,
     } = dependencies;
 
@@ -60,6 +60,38 @@ export default (function (global) {
       }));
     }
 
+    function renderTabSlot(stack, descriptor, active) {
+      const tabSlot = document.createElement("span");
+      tabSlot.className = "portalWorkbenchTabSlot";
+      const tab = document.createElement("button");
+      tab.className = `portalWorkbenchTab${active ? " is-active" : ""}`;
+      tab.type = "button";
+      tab.dataset.portalWorkbenchTab = descriptor.id;
+      tab.dataset.portalIcon = descriptor.icon;
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", String(active));
+      const tabLabel = document.createElement("span");
+      tabLabel.textContent = descriptor.title;
+      tab.append(tabLabel);
+      tab.addEventListener("click", () => activatePanel(stack, descriptor.id));
+      bindTabDrag(tab, descriptor.id);
+      tabSlot.append(tab);
+      if (descriptor.canHide) {
+        const close = document.createElement("button");
+        close.className = "portalWorkbenchTabClose";
+        close.type = "button";
+        close.dataset.portalIcon = "close";
+        close.setAttribute("aria-label", window.PortalI18n.text`关闭 ${descriptor.title}`);
+        close.title = window.PortalI18n.text`关闭 ${descriptor.title}`;
+        close.addEventListener("click", event => {
+          event.stopPropagation();
+          executeCommand(`panel.${descriptor.id}.${descriptor.closable ? "close" : "toggle-visibility"}`, event, "panel-tab");
+        });
+        tabSlot.append(close);
+      }
+      return tabSlot;
+    }
+
     function renderStack(stack, parentOrientation = "") {
       const mobileMode = global.PortalResponsive?.isMobile?.() === true;
       const mobileOwnsStack = mobileMode
@@ -97,35 +129,7 @@ export default (function (global) {
         const descriptor = descriptors.get(child.panelId);
         if (!descriptor) return;
         const active = child.panelId === displayedPanelId;
-        const tabSlot = document.createElement("span");
-        tabSlot.className = "portalWorkbenchTabSlot";
-        const tab = document.createElement("button");
-        tab.className = `portalWorkbenchTab${active ? " is-active" : ""}`;
-        tab.type = "button";
-        tab.dataset.portalWorkbenchTab = descriptor.id;
-        tab.dataset.portalIcon = descriptor.icon;
-        tab.setAttribute("role", "tab");
-        tab.setAttribute("aria-selected", String(active));
-        const tabLabel = document.createElement("span");
-        tabLabel.textContent = descriptor.title;
-        tab.append(tabLabel);
-        tab.addEventListener("click", () => activatePanel(stack, descriptor.id));
-        bindTabDrag(tab, descriptor.id);
-        tabSlot.append(tab);
-        if (descriptor.canHide) {
-          const close = document.createElement("button");
-          close.className = "portalWorkbenchTabClose";
-          close.type = "button";
-          close.dataset.portalIcon = "close";
-          close.setAttribute("aria-label", window.PortalI18n.text`关闭 ${descriptor.title}`);
-          close.title = window.PortalI18n.text`关闭 ${descriptor.title}`;
-          close.addEventListener("click", event => {
-            event.stopPropagation();
-            executeCommand(`panel.${descriptor.id}.${descriptor.closable ? "close" : "toggle-visibility"}`, event, "panel-tab");
-          });
-          tabSlot.append(close);
-        }
-        tabs.append(tabSlot);
+        tabs.append(renderTabSlot(stack, descriptor, active));
         body.append(renderPanelFrame(descriptor, active, active && activeCollapsed));
       });
       element.append(tabs, body);
@@ -134,6 +138,34 @@ export default (function (global) {
       bindTabGroupDrop(tabs, element, stack);
       bindStackDrop(element, stack);
       return element;
+    }
+
+    // Only this tab changes membership. In particular, leave a live document
+    // in a sibling panel attached to its original frame on older WebKit.
+    function updateStackTab(canvas, stack, panelId) {
+      const element = [...canvas.querySelectorAll(`[data-portal-workbench-stack="${CSS.escape(stack.id)}"]`)]
+        .find(node => node.closest(".portalWorkbenchCanvas") === canvas);
+      const tabs = element?.querySelector(":scope > .portalWorkbenchTabs");
+      const body = element?.querySelector(":scope > .portalWorkbenchStackBody");
+      if (!tabs || !body) return false;
+      const key = CSS.escape(panelId);
+      const frame = body.querySelector(`:scope > [data-portal-workbench-panel-frame="${key}"]`);
+      const tab = tabs.querySelector(`[data-portal-workbench-tab="${key}"]`);
+      const descriptor = descriptors.get(panelId);
+      if (!stack.children.some(child => child.panelId === panelId)) {
+        if (frame) parkPanelFrame(frame, descriptor);
+        tab?.parentElement.remove();
+      } else if (!tab) {
+        if (!descriptor) return false;
+        if (!frame) {
+          const previous = descriptor.element.parentElement;
+          if (!renderPanelFrame(descriptor, false, false, body)) return false;
+          if (previous?.hidden && previous.hasAttribute("data-portal-workbench-panel-frame")
+            && !previous.hasChildNodes()) previous.remove();
+        }
+        tabs.append(renderTabSlot(stack, descriptor, false));
+      }
+      return true;
     }
 
     function refreshStack(element, stack, parentOrientation = "") {
@@ -361,7 +393,7 @@ export default (function (global) {
     }
 
     return {
-      refreshNode, renderNode, topologyOf,
+      refreshNode, renderNode, topologyOf, updateStackTab,
     };
   }
 

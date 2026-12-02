@@ -1059,7 +1059,7 @@
     });
 
     const {
-      mountPanelElement, panelFramesIn, reconcilePanelMounts, refreshPanelFrame, renderPanelFrame, restorePanelMounts,
+      mountPanelElement, panelFramesIn, parkPanelFrame, reconcilePanelMounts, refreshPanelFrame, renderPanelFrame, restorePanelMounts,
     } = PortalWorkbenchPanelMounts.createPanelMounts({ descriptors, parking, root, shellState });
 
     const {
@@ -1070,11 +1070,11 @@
       render: (...args) => render(...args), replaceNode, shellState, splitNode, stackNode,
     });
 
-    const { refreshNode, renderNode, topologyOf } = PortalWorkbenchLayoutView.createLayoutView({
+    const { refreshNode, renderNode, topologyOf, updateStackTab } = PortalWorkbenchLayoutView.createLayoutView({
       announceChange: (...args) => announceChange(...args), bindSplitter,
       bindTabStripReveal, bindStackDrop, bindTabDrag, bindTabGroupDrop, clamp, compactExtentForNode, descriptors,
       executeCommand, expandPanel: (...args) => expandPanel(...args), isLayoutLocked, lastOpenTargetByType,
-      minimumForNode, persist, refreshPanelFrame, render: (...args) => render(...args), renderPanelFrame, shellState,
+      minimumForNode, parkPanelFrame, persist, refreshPanelFrame, render: (...args) => render(...args), renderPanelFrame, shellState,
       splitChildMinimumCss, splitResizePairs,
     });
 
@@ -1090,7 +1090,7 @@
       canvas, clone, customizeButton, customizeLabel, descriptors, executeCommand, findNode, findPanel, id,
       lastOpenTargetByType, mobileSwitcher, mountPanelElement, options, panelFramesIn, persist, placements,
       reconcilePanelMounts, reconcilePanelVisibility, refreshNode, renderHiddenRail, renderMenu, renderNode,
-      restorePanelMounts, root, shellState, stage, syncLayoutLock, toolbar, topologyOf,
+      restorePanelMounts, root, shellState, stage, syncLayoutLock, toolbar, topologyOf, updateStackTab,
     });
 
     const {
