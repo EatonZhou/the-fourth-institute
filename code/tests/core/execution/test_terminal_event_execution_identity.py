@@ -9,6 +9,14 @@ from management_portal.execution import execution_inputs
 from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.society_service.lineage import primitives as lineage_primitives; from management_portal.society_service.graph import paths as trigger_paths
 
+from tests.support.execution_layer_test_support import bind_test_execution_owner
+
+
+@pytest.fixture(autouse=True)
+def execution_owner(tmp_path, monkeypatch, request):
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
+
+
 RESIDENT = "resident_111111111111"
 LINEAGE = "lineage_111111111111"
 SOURCE = "event_source_111111111111"
