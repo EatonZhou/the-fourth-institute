@@ -1498,6 +1498,75 @@ html:root[data-portal-theme="liquid-glass"] .portalButton:is([role="switch"], .i
   outline-offset: 2px;
 }
 
+/* Let the controls wrap inside the viewport before sizing the media dialog. */
+html:root[data-portal-theme="liquid-glass"] .imageLightbox,
+html:root[data-portal-theme="liquid-glass"] .imageLightboxContent {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Image editing uses a dark surface even when the surrounding page is light. */
+html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar {
+  --lg-btn-glass-bg: transparent;
+  --lg-btn-glass-shadow: none;
+  --lg-btn-glass-hover: rgba(255, 255, 255, .13);
+  --lg-btn-glass-hover-shadow: none;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(27, 32, 39, .88);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px rgba(255, 255, 255, .1), 0 6px 20px rgba(0, 0, 0, .2);
+  color-scheme: dark;
+}
+
+html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar .portalButton {
+  --portal-button-color: #f1f4f8;
+  min-height: 34px;
+  border-radius: 9px;
+  font-weight: 550;
+}
+
+html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar :is([data-image-draw-mode], [data-image-draw-undo]) {
+  width: 34px;
+  padding-inline: 0;
+}
+
+html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar .portalIcon {
+  width: 17px;
+  height: 17px;
+}
+
+html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar .portalButton.is-active,
+html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar .portalButton.is-active:hover:enabled {
+  --portal-button-color: #c8e8ff;
+  background: #324d61;
+  border-color: #829eb3;
+  box-shadow: none;
+}
+
+html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar .portalButton.is-primary,
+html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar .portalButton.is-primary:hover:enabled {
+  --portal-button-color: #112638;
+  background: #c8e8ff;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar :is(button, input):focus-visible {
+  outline: 2px solid #b9deff;
+  outline-offset: 1px;
+}
+
+html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar .imageDrawSwatches {
+  margin-inline: 5px;
+}
+
+html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar .imageDrawSize {
+  margin-inline: 5px;
+  accent-color: #a7d6fa;
+}
+
 /* The news editions and Pulse ranges share concentric pill corners. */
 html:root[data-portal-theme="liquid-glass"] .pulse-tabs {
   padding: 3px;
@@ -2162,6 +2231,12 @@ html:root[data-portal-theme="liquid-glass"] .portalMailboxAlert {
 
 /* Tier 3: Accessibility & reduced transparency / high contrast fallbacks */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  html:root[data-portal-theme="liquid-glass"] .imageLightboxToolbar {
+    background: #20252c;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   html:root[data-portal-theme="liquid-glass"] .portalSearchField:where(:not([data-portal-search-density="command"], .portalBoardSearchGroup > *)),
   html:root[data-portal-theme="liquid-glass"] .portalBoardSearchGroup {
     background: var(--panel);

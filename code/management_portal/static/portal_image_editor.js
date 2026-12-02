@@ -402,7 +402,7 @@
           </span>
           <input class="imageDrawColor" type="color" value="#ff3b30" data-image-draw-color title="画笔颜色" aria-label="画笔颜色" />
           <input class="imageDrawSize" type="range" min="2" max="24" value="5" data-image-draw-size title="画笔粗细" aria-label="画笔粗细" />
-          <button class="portalButton is-compact" type="button" data-image-draw-undo title="撤销" aria-label="撤销">↶</button>
+          <button class="portalButton is-compact" type="button" data-image-draw-undo title="撤销" aria-label="撤销" data-portal-icon="undo"></button>
           <button class="portalButton is-compact" type="button" data-image-copy title="复制图片" aria-label="复制图片">复制</button>
           <button class="portalButton is-compact" type="button" data-image-draw-clear>清除</button>
           <button class="portalButton is-compact" type="button" data-image-draw-cancel>取消</button>
