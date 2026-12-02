@@ -18,7 +18,7 @@ const esbuild = require(path.resolve(__dirname, "../../../../management_portal/f
     import {TranslationPanel} from './translation_panel.jsx';
     import {translateSelection} from './translation_client.js';
     const selection = {text:'Synthetic mathematical text', document:{paper_id:'fixture',attachment_id:'fixture',attachment_version:'v1'}};
-    window.start = mode => createRoot(document.getElementById('root')).render(<TranslationPanel selection={selection} mode={mode} isCurrent={()=>true}
+    window.start = mode => createRoot(document.getElementById('root')).render(<TranslationPanel full selection={selection} mode={mode} isCurrent={()=>true}
       request={(input,mode,operationId,signal)=>translateSelection({selection:input,mode,operationId,principal:'fixture',signal})}/>);
   `,resolveDir:app,loader:'jsx'}, bundle:true,write:false,format:'iife'}).outputFiles[0].text;
   for (const engine of [chromium, firefox]) {

@@ -55,7 +55,7 @@ export function connectZotero({frame, paper, principal, operations, status, read
     // annotation text. No PDF text extraction or DOM tree walk is involved.
     frame.contentWindow.addEventListener('customEvent', selectionPopup);
     host = await mountReader(frame, {...transport.options, load: () => initial,
-      status: message => {failed = true; status(message, true);}});
+      status: message => {failed = true; status(message, 'save');}});
     // Localize only the upstream empty annotation placeholder, never annotation
     // bodies or PDF text. Leave vendored assets and the save barrier untouched.
     const localizeEmptyAnnotations=()=>{
@@ -99,7 +99,7 @@ export function connectZotero({frame, paper, principal, operations, status, read
       } else tick = requestAnimationFrame(rendered);
     };
     tick = requestAnimationFrame(rendered);
-  })().catch(error => {failed = true; status(error.message, true); throw error;});
+  })().catch(error => {failed = true; if (!disposed) status(error.message, host ? 'save' : 'load'); throw error;});
   // A close during load waits for initialization before removing the document.
   start.catch(() => {});
   function selectionPopup(event) {
@@ -170,11 +170,11 @@ export function connectZotero({frame, paper, principal, operations, status, read
     fullscreen = !!value; applyLayout();
   }, async flush() {
     try {await start; if (!host) return false; await host.close(); failed = false; return true;}
-    catch (error) {status(error.message, true); return !host;}
+    catch (error) {status(error.message, host ? 'save' : 'load'); return !host;}
   }, async retry() {
-    if (!host) {status('载入失败，请关闭后重新打开', true); return false;}
+    if (!host) return false;
     try {await host.reader.flushAnnotations(); failed = false; status(''); return true;}
-    catch (error) {status(error.message, true); return false;}
+    catch (error) {status(error.message, 'save'); return false;}
   }, captureAnchor: () => undefined,
   dispose() {disposed = true; cancelLayoutPosition(); for (const doc of navigationDocuments) for (const event of navigationEvents) doc.removeEventListener(event, cancelLayoutPosition, true); navigationDocuments.clear(); localeObserver?.disconnect(); window.removeEventListener('portal:language-changed',refreshLocale); for (const observer of popupObservers) observer.disconnect(); popupObservers.clear(); cancelAnimationFrame(tick); frame.contentWindow?.removeEventListener('customEvent', selectionPopup);},
   get failed() {return failed;}};

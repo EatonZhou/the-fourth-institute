@@ -41,7 +41,8 @@ function Reader({paper, principal, operations, anchor, close, control, readingRe
   const frame = useRef(null), bridge = useRef(null), content = useRef(null), aiWidth = useRef(0);
   useEffect(()=>{frame.current?.closest('dialog')?.setAttribute('aria-label',t('全屏论文阅读'));},[languageVersion]);
   const [status, setStatus] = useState('正在打开论文…');
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [selection, setSelection] = useState(null);
   const [mode, setMode] = useState('auto');
   const [popup, setPopup] = useState(null), [sidebarOpen, setSidebarOpen] = useState(false), [tab, setTab] = useState('ai');
@@ -58,8 +59,13 @@ function Reader({paper, principal, operations, anchor, close, control, readingRe
     if(selection){setDiscussion(selection);chat.addSelection(selection.text);}
   };
   useEffect(() => {
-    frameReady(frame.current.contentWindow);
-    const connection = connectZotero({operations, frame: frame.current, paper, principal, ready: readingReady,
+    const viewer = frame.current;
+    viewer.inert = true;
+    frameReady(viewer.contentWindow);
+    const connection = connectZotero({operations, frame: viewer, paper, principal, ready: value => {
+      viewer.inert = false;
+      readingReady(value);
+    },
       translateSelection: value => {if (isCurrent()) {
         const entering = !isFullscreen();
         enterFullscreen();
@@ -70,12 +76,21 @@ function Reader({paper, principal, operations, anchor, close, control, readingRe
       }},
       dismissTranslation: node => setPopup(current => current === node ? null : current),
       askSelection: value=>void openDiscussion(value),
-      status: (message, error = false) => { setStatus(message); setFailed(error); }});
+      status: (message, error = null) => { setStatus(message); setFailure(error); }});
     bridge.current = connection;
     control(connection);
     frame.current.src = ZOTERO_URL;
     return () => { connection.dispose(); };
-  }, [paper.id]);
+  }, [paper.id, loadAttempt]);
+  function retry() {
+    if (failure === 'load') {
+      setFailure(null);
+      setStatus('正在打开论文…');
+      setLoadAttempt(value => value + 1);
+    } else {
+      void bridge.current?.retry();
+    }
+  }
   return <div className="paperReadingApp">
     <header className="paperReadingToolbar">
       <strong title={paper.title}>{paper.title}</strong>
@@ -85,11 +100,11 @@ function Reader({paper, principal, operations, anchor, close, control, readingRe
       <button onClick={() => close()}><span className="paperLayoutEnter">{t('全屏阅读')}</span><span className="paperLayoutExit">{t('退出全屏')}</span></button>
     </header>
     <div className="paperReadingStatus" data-empty={!status} role="status">
-      {t(status)} {failed ? <button onClick={() => bridge.current?.retry()}>{t('重试保存')}</button> : status && <button aria-label={t('关闭提示')} onClick={()=>setStatus('')}>×</button>}
+      {t(status)} {failure ? <button onClick={retry}>{t(failure === 'load' ? '重新加载' : '重试保存')}</button> : status && <button aria-label={t('关闭提示')} onClick={()=>setStatus('')}>×</button>}
     </div>
     {popup?.isConnected && !sidebarOpen && createPortal(<TranslationResult selection={selection} mode={mode} model={translation}
       expand={()=>{setSidebarOpen(true);setTab('translation');setPopup(null);selection?.dismissPopup?.();}} />, popup)}
-    <div ref={content} className="paperReadingContent"><iframe ref={frame} className="paperReadingViewer" title={t('论文全屏 PDF 阅读器')} />
+    <div ref={content} className="paperReadingContent"><iframe key={loadAttempt} ref={frame} className="paperReadingViewer" title={t('论文全屏 PDF 阅读器')} />
       {sidebarOpen&&<ReaderSplit content={content} width={aiWidth} />}
       <aside className="paperReaderSidePanel" hidden={!sidebarOpen} aria-label={window.PortalI18n.t("阅读侧栏")}>
         <div className="paperReaderTab" role="region" aria-label={t('论文 AI 侧栏')} hidden={tab!=='ai'}>

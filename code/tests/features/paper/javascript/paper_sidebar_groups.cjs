@@ -12,7 +12,7 @@ const root = path.resolve(__dirname, "../../../../management_portal");
     const source = new JSDOM(html).window.document;
     await page.setContent('<meta charset="utf-8"><div class="leftBody" style="width:280px"></div>');
     for (const link of source.querySelectorAll('link[rel=stylesheet]')) {
-      if (link.getAttribute('href').startsWith('/static/')) await page.addStyleTag({path: path.join(root, link.getAttribute('href'))});
+      if (link.getAttribute('href').startsWith('/static/')) await page.addStyleTag({path: fixtureStaticPath(link.getAttribute('href'))});
     }
     await page.locator('.leftBody').evaluate((el, markup) => {el.innerHTML = markup;}, source.querySelector('.searchWrap').outerHTML);
     await page.evaluate(() => {window.PortalI18n = {t: text => text};});

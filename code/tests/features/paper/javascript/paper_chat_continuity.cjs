@@ -4,7 +4,7 @@ const {chromium,firefox}=require("../../../../management_portal/features/test_fr
 const {chatWorkspaceScripts}=require("../../../core/javascript/chat_workspace_modules.cjs");
 const {portalWorkbenchScripts}=require("../../../core/javascript/portal_workbench_scripts.cjs");
 const input=JSON.parse(fs.readFileSync(0,'utf8')),root=path.resolve(__dirname,"../../../..");
-const scripts=['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js',...portalWorkbenchScripts(),'resident_protocol.js',...chatWorkspaceScripts(),'paper_chat.js'];
+const scripts=['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js',...portalWorkbenchScripts(),'resident_protocol.js',...chatWorkspaceScripts(),'paper_research_controls.js','paper_chat.js'];
 const styles=['portal_components.css','portal_components_markdown.css','portal_components_chat_frame.css','portal_components_messages.css','portal_components_composer.css','portal_workbench.css','paper.css'];
 const html=`<!doctype html><html><head><meta charset="utf-8">${styles.map(x=>`<link rel="stylesheet" href="/static/${x}">`).join('')}<style>body{margin:0}#host{position:absolute;top:40px;right:0;width:358px;height:calc(100dvh - 40px)} </style></head><body><div class="portalWorkbenchPanelFrame" id="host"><section data-portal-workbench-panel id="chat"></section></div><script src="/route.js"></script>${scripts.map(x=>`<script src="/static/${x}"></script>`).join('')}<script>
 window.state={principalId:'fixture',username:'fixture'};
@@ -17,7 +17,7 @@ window.draw=long=>{const empty=descriptor.options.conversationView().project({re
 </script></body></html>`;
 const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('content-type','text/html');return res.end(html);}if(req.url==='/route.js'){res.setHeader('content-type','text/javascript');return res.end(input.routeScript);}
 const file=fixtureStaticPath(new URL(req.url,'http://fixture').pathname);if(!fs.existsSync(file)||!fs.statSync(file).isFile()){res.statusCode=404;return res.end();}res.setHeader('content-type',path.extname(file)==='.css'?'text/css':'text/javascript');res.end(fs.readFileSync(file));});
-(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));try{for(const [name,type] of [['chromium',chromium],['firefox',firefox]]){const browser=await type.launch({headless:true});try{const page=await browser.newPage();await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.ready);
+(async()=>{const measurements=[];await new Promise(r=>server.listen(0,'127.0.0.1',r));try{for(const [name,type] of [['chromium',chromium],['firefox',firefox]]){const browser=await type.launch({headless:true});try{const page=await browser.newPage();await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForFunction(()=>window.ready);
 const result=await page.evaluate(async()=>{
  const calls=[];let surface={};panel.openSurface=async target=>{calls.push(target);surface=target;panel.workspace.setDraftText('User draft');draw(true);return {resident_id:'resident_tmp'};};panel.surface=()=>surface;
  state.researchLegacyKey='paper:paper_111111111111';state.requestedChatWorkspaceId=state.researchLegacyKey;state.selectedId='paper_111111111111';
@@ -25,7 +25,13 @@ const result=await page.evaluate(async()=>{
  state.selectedId='paper_222222222222';state.requestedChatWorkspaceId='';await paperChat.loadChatHistory({paperId:state.selectedId});
  if(calls.length!==1||paperChat.activeChatWorkspaceId()!==state.researchLegacyKey||panel.workspace.root!==root||panel.workspace.inputText()!==draft)throw Error('legacy identity/draft changed across papers');
  state.researchSlot={slot_id:'slot_123',resident_id:'resident_tmp'};surface={workspace_key:'research:slot_123'};state.selectedId='';await paperChat.loadChatHistory();if(calls.length!==1)throw Error('research surface reopened');
+ const dimensions=[];
  const host=document.createElement('div');host.className='leftBody';document.body.append(host);
- for(const kind of ['repository','personal']){const row=document.createElement('div');row.className='paperLeaf';row.innerHTML='<button class="folderLine">LIBERO-PRO</button><button class="portalButton is-icon is-quiet paperFavorite" aria-label="Favorite">☆</button>';host.append(row);const button=row.querySelector('.paperFavorite'),b=button.getBoundingClientRect(),r=row.getBoundingClientRect();if(b.width<28||b.height<28||r.height>32||getComputedStyle(button).borderTopWidth!=='0px')throw Error('noncompact '+kind);}
- return {calls:calls.length,key:paperChat.activeChatWorkspaceId()};
-});assert.equal(result.calls,1);console.log(name+': paper switch retains legacy target/draft/root and research surface; shared Repository/Personal star 28px target and compact row');}finally{await browser.close();}}}finally{server.close();}})().catch(e=>{console.error(e);server.close();process.exitCode=1;});
+ for(const kind of ['repository','personal']){const row=document.createElement('div');row.className='paperLeaf';row.innerHTML='<button class="folderLine">LIBERO-PRO</button><button class="portalButton is-icon is-quiet paperFavorite" aria-label="Favorite">☆</button>';host.append(row);const button=row.querySelector('.paperFavorite'),b=button.getBoundingClientRect(),r=row.getBoundingClientRect();dimensions.push({kind,width:b.width,height:b.height,rowHeight:r.height,border:getComputedStyle(button).borderTopWidth});}
+ return {calls:calls.length,key:paperChat.activeChatWorkspaceId(),dimensions};
+});assert.equal(result.calls,1);console.log(name+': paper switch retains legacy target/draft/root and research surface',JSON.stringify(result));
+ measurements.push(...result.dimensions.map(sample=>({engine:name,...sample})));}finally{await browser.close();}}
+ for(const sample of measurements) {
+  assert.ok(sample.width>=28 && sample.height>=28 && sample.rowHeight<=32 && sample.border==='0px',JSON.stringify(sample));
+ }
+ }finally{server.close();}})().catch(e=>{console.error(e);server.close();process.exitCode=1;});

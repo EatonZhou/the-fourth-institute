@@ -3,28 +3,35 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const {chromium,firefox}=require("../../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const root=path.resolve(__dirname,"../../../..");
 const html=`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/static/paper.css"><div id="folderTree"></div><div id="workspaceMain"></div>
-<script src="/static/paper_personal.js"></script><script src="/static/paper_reader.js"></script>
+<script src="/static/portal_state.js"></script><script src="/static/portal_text.js"></script><script src="/static/portal_i18n.js"></script><script src="/static/portal_ui_primitives.js"></script><script src="/static/paper_library_view.js"></script><script src="/static/paper_artifact_presentation.js"></script><script src="/static/paper_personal.js"></script><script src="/static/paper_reader.js"></script>
 <script>
-window.state={principalId:'alice',username:'alice',selectedId:'paper_000000000001',mode:'reader',favoriteIds:new Set()};window.writes=[];window.embedded=[];
-window.PortalAPI={request:async()=>({highlights:[]})};
-window.PortalI18n={t:x=>x,html:(s,...v)=>s.reduce((a,x,i)=>a+x+(v[i]??''),'')};
-window.PortalPreview={mountZoom:()=>({dispose(){},setEnabled(){}})};
-window.PortalPdfPreview={render:config=>{embedded.push(config);return {root:config.root,promise:new Promise(()=>{}),cancel(){}}}};
+window.state={principalId:'alice',username:'alice',selectedId:'paper_000000000001',mode:'reader',favoriteIds:new Set()};window.writes=[];
+window.PortalToolClient={async execute(tool,operation,args){
+ if(tool!=='builtin:paper'||args.expected_principal!=='alice')throw Error('Unexpected reader principal');
+ const document={paper_id:state.selectedId,attachment_id:'fixture',attachment_version:'v1'};
+ if(operation==='OpenPaperReader')return {principal:'alice',document};
+ if(operation==='ReadPaperAnnotations')return {document,revision:'0',annotations:[]};
+ throw Error(operation);
+}};
+
+window.PortalWorkbench={layout:{bindSplitter:()=>()=>{}}};
+
 const deps=Object.fromEntries(PortalPaperReader.dependencies.map(k=>[k,()=> '']));
-Object.assign(deps,{$:id=>document.getElementById(id),state,esc:String,md:String,detailSectionsLoaded:()=>true,alertError:()=>{}});
+Object.assign(deps,{$:id=>document.getElementById(id),state,esc:String,md:String,detailSectionsLoaded:()=>true,readerChat:{width:()=>320},alertError:error=>console.error(error)});
 window.reader=PortalPaperReader.createReader(deps);
-window.prepare=(url='/fixture.pdf')=>{state.detail={paper:{id:state.selectedId,title:'Synthetic',pdf_url:url}};reader.renderReaderMode();};
-PortalPaperPersonal.mount({state,paperApi:{request:async(url,options)=>{if(url.endsWith('/open'))writes.push({actor:state.username,...options.body});return {papers:[],warnings:[]}}},loadDetail:async()=>{},setMode:()=>{}});
-prepare();
+window.prepare=async (url='/fixture.pdf')=>{await reader.cancelPdfRendering();state.detail={paper:{id:state.selectedId,title:'Synthetic',pdf_url:url}};reader.renderReaderMode();};
+PortalPaperPersonal.mount({state,paperApi:{request:async(url,options)=>{if(url.endsWith('/open'))writes.push({actor:state.username,...options.body});return {papers:[],warnings:[]}}},loadDetail:async()=>{},setMode:()=>{},renderTree(){}});
+
 </script>`;
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.pdf':'application/pdf','.ftl':'text/plain','.wasm':'application/wasm'};
-let held=[];
+let held=[], nextPdf='/fixture.pdf';
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://local');
  if(url.pathname==='/'){res.setHeader('Content-Type','text/html');return res.end(html);}
+ if(url.pathname==='/paper/api/reader/pdf')url.pathname=nextPdf;
  if(url.pathname==='/slow.pdf'){held.push(res);server.emit('held');return;}
  if(url.pathname==='/bad.pdf'){res.statusCode=404;return res.end();}
- const file=url.pathname==='/fixture.pdf'?path.resolve(__dirname, "../../../fixtures/paper-synthetic-means.pdf"):fixtureStaticPath(url.pathname);
+ const file=url.pathname.startsWith('/paper/reader-assets/')?path.join(root,'management_portal/features/paper/reader_app/zotero_prototype/upstream',url.pathname.slice('/paper/reader-assets/'.length)):url.pathname==='/fixture.pdf'?path.resolve(__dirname, "../../../fixtures/paper-synthetic-means.pdf"):fixtureStaticPath(url.pathname);
  if(!file.startsWith(root)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.statusCode=404;return res.end();}
  res.setHeader('Content-Type',types[path.extname(file)]||'application/octet-stream');res.end(fs.readFileSync(file));
 });
@@ -34,34 +41,49 @@ const server=http.createServer((req,res)=>{
   const browser=await type.launch({headless:true});
   try{
    const page=await browser.newPage();page.setDefaultTimeout(20000);
-   page.on('pageerror',error=>console.error(name,error.message));
+   const errors=[];page.on('pageerror',error=>errors.push(error.message));
    await page.goto('http://127.0.0.1:'+server.address().port);
-   async function open(){await page.locator('#paperFullscreenBtn').click();}
-   async function rendered(){const frame=page.frameLocator('iframe');try{await frame.locator('.page canvas').first().waitFor();await frame.locator('.textLayer span').first().waitFor();}catch(error){console.error(await page.locator('iframe').evaluate(f=>({url:f.src,text:f.contentDocument.body.innerText.slice(-700),app:!!f.contentWindow.PDFViewerApplication,pdf:!!f.contentWindow.PDFViewerApplication?.pdfDocument})));throw error;}}
-   async function close(){await page.getByRole('button',{name:'退出全屏',exact:true}).click();await page.locator('dialog').waitFor({state:'detached'});}
-   // Embedded document has not signalled readiness. Fullscreen must record from a real PDF render.
-   await open();await rendered();await page.waitForFunction(()=>writes.length===1);
-   assert.equal(await page.evaluate(()=>writes[0].paper_id), 'paper_000000000001');
-   await close();await open();await rendered();await page.waitForFunction(()=>writes.length===2);await close();
-   // An already-ready embedded reader and its fullscreen transition share one acknowledgement.
-   await page.evaluate(()=>{prepare();embedded.at(-1).onReady();});
-   await page.waitForFunction(()=>writes.length===3);await open();await rendered();
-   assert.equal(await page.evaluate(()=>writes.length),3);await close();
-   // Failed PDF has no successful render signal.
-   await page.evaluate(()=>prepare('/bad.pdf'));const failure=page.waitForEvent('pageerror');await open();
-   await failure;await close();
-   assert.equal(await page.evaluate(()=>writes.length),3);
-   // Old iframe is closed before a delayed response; it cannot record later.
-   await page.evaluate(()=>prepare('/slow.pdf'));let received=new Promise(r=>server.once('held',r));await open();await received;
-   await page.waitForFunction(()=>!!document.querySelector('iframe')?.contentWindow?.PDFViewerApplication);
-   await close();
-   for(const response of held.splice(0)){if(!response.destroyed){response.setHeader('Content-Type','application/pdf');response.end(fs.readFileSync(path.resolve(__dirname, "../../../fixtures/paper-synthetic-means.pdf")));}}
-   // Account change during a real delayed render is rejected by the host session guard.
-   await page.evaluate(()=>{prepare('/slow.pdf');state.username='alice';});received=new Promise(r=>server.once('held',r));await open();await received;
-   await page.evaluate(()=>{state.username='bob';state.principalId='bob';});
-   for(const response of held.splice(0)){if(!response.destroyed){response.setHeader('Content-Type','application/pdf');response.end(fs.readFileSync(path.resolve(__dirname, "../../../fixtures/paper-synthetic-means.pdf")));}}
-   await rendered();
-   assert.equal(await page.evaluate(()=>writes.length),3);await close();
+   const full = page.locator('#paperFullscreenBtn');
+   const dialog = page.locator('dialog');
+   const actualPdf = dialog.frameLocator('iframe').frameLocator('iframe');
+   async function openPdf(url) {
+     nextPdf=url;
+     await page.evaluate(address=>prepare(address),url);
+   }
+   async function rendered() {
+     await actualPdf.locator('.page canvas').first().waitFor();
+     await actualPdf.locator('.textLayer span').first().waitFor();
+   }
+   async function releasePdf() {
+     for(const response of held.splice(0)){response.setHeader('Content-Type','application/pdf');response.end(fs.readFileSync(path.resolve(__dirname,'../../../fixtures/paper-synthetic-means.pdf')));}
+   }
+   // Fullscreen opened before the embedded view receives any PDF bytes.
+   let request=new Promise(resolve=>server.once('held',resolve));
+   await openPdf('/slow.pdf');await request;await full.click();await releasePdf();await rendered();
+   await page.waitForFunction(()=>writes.length===1);
+   assert.equal(await page.evaluate(()=>writes[0].paper_id),'paper_000000000001');
+   await page.getByRole('button',{name:'退出全屏',exact:true}).click();
+   await full.click();await rendered();
+   assert.equal(await page.evaluate(()=>writes.length),1,'same Reader across layout transitions');
+   await openPdf('/fixture.pdf');await rendered();await page.waitForFunction(()=>writes.length===2);
+   await full.click();await rendered();assert.equal(await page.evaluate(()=>writes.length),2);
+   // A separate reopened document records again, exactly once.
+   await openPdf('/fixture.pdf');await full.click();await rendered();await page.waitForFunction(()=>writes.length===3);
+   await openPdf('/bad.pdf');await full.click();await page.locator('dialog [role=status]').getByRole('button',{name:'重新加载',exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>writes.length),3,'failed PDF has no ready');
+   // Close while the read is pending. The save barrier completes after the fetch.
+   request=new Promise(resolve=>server.once('held',resolve));await openPdf('/slow.pdf');await request;
+   await page.evaluate(()=>{window.closing=reader.cancelPdfRendering();});
+   await releasePdf();await page.evaluate(()=>closing);await dialog.waitFor({state:'detached'});
+   assert.equal(await page.evaluate(()=>writes.length),3,'late ready after closing');
+   request=new Promise(resolve=>server.once('held',resolve));await openPdf('/slow.pdf');await request;await full.click();
+   const transferred=page.waitForResponse(response=>new URL(response.url()).pathname==='/paper/api/reader/pdf');
+   await page.evaluate(()=>{state.username='bob';state.principalId='bob';});await releasePdf();
+   assert.equal(await (await transferred).finished(),null);
+   await dialog.waitFor({state:'hidden'});
+   await page.evaluate(()=>reader.cancelPdfRendering());await dialog.waitFor({state:'detached'});
+   assert.equal(await page.evaluate(()=>writes.length),3,'old account render cannot write');
+   assert.deepEqual(errors,[]);
    console.log(name+': real PDF fullscreen ready, dedup, reopen, failed/closed/account guards passed');
   }finally{await browser.close();}
  }}finally{for(const response of held.splice(0))response.destroy();server.close();}

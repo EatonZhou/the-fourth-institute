@@ -6,8 +6,10 @@ async function run(){
  let resolve, posts=0,gets=0, states=[];
  const state={selectedId:'p',mode:'reader'};
  const deps=Object.fromEntries(mod.dependencies.map(k=>[k,()=>{}]));
- Object.assign(deps,{state,updateDeepReadControls:()=>states.push(state.deepReadStatus?.status),paperApi:{request:async(url)=>{
-  if(url.endsWith('/start')){posts++;return new Promise((r,j)=>resolve={r,j});}
+ Object.assign(deps,{state,updateDeepReadControls:()=>states.push(state.deepReadStatus?.status),paperApi:{tool:async(operation, {paper_id})=>{
+  if (paper_id !== "p") throw new Error("Unexpected paper " + paper_id);
+  if(operation === 'StartPaperDeepRead'){posts++;return new Promise((r,j)=>resolve={r,j});}
+  if (operation !== 'GetPaperDeepReadStatus') throw new Error('Unexpected operation ' + operation);
   gets++;return {paper_id:'p',job_id:'one',status:'running',step:'extracting pdf text'};
  }}});
  const api=mod.createReviews(deps);
