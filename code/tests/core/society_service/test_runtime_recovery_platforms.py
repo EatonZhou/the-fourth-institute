@@ -14,7 +14,7 @@ import pytest
 
 from management_common.process import runtime as process_runtime
 from management_common import _process_windows as windows
-from management_portal.execution.accounts import login as login
+from management_portal.execution.accounts import login_environment
 from management_portal.society_service.script_runs import service, worker, runtime, store, events, runner
 
 
@@ -167,14 +167,14 @@ def test_tree_observation_survives_leader_exit(tmp_path):
 
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
 def test_windows_login_environment_uses_native_bootstrap_only(tmp_path, monkeypatch, provider):
-    monkeypatch.setattr(login, 'sys', SimpleNamespace(platform='win32'))
-    monkeypatch.setattr(login, 'account_home', lambda *args: tmp_path/'account')
+    monkeypatch.setattr(login_environment, 'sys', SimpleNamespace(platform='win32'))
+    monkeypatch.setattr(login_environment, 'account_home', lambda *args: tmp_path/'account')
     monkeypatch.setenv('HTTPS_PROXY', 'http://127.0.0.1:1')
     monkeypatch.setenv('SystemRoot', r'C:\Windows')
     monkeypatch.setenv('COMSPEC', r'C:\Windows\System32\cmd.exe')
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'do-not-copy')
     monkeypatch.setenv('CODEX_HOME', 'another-account')
-    env = login.login_environment(provider, 'test')
+    env = login_environment.local_login_environment(provider, 'test')
     assert env['SystemRoot'] == r'C:\Windows'
     assert env['USERPROFILE'] == str(Path.home())
     assert env['BROWSER'] == r'C:\Windows\System32\cmd.exe /d /c exit 0'

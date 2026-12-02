@@ -25,7 +25,7 @@ def repository(states, current, retained):
         return {key: retained[key] for key in requested if key in retained}
 
     value.agent_data = SimpleNamespace(
-        chat=SimpleNamespace(trace_chat_messages_many=lookup),
+        trace_chat_messages_many=lookup,
         chat_replies_many=lambda windows, limit: current,
         chat_reply_blocks_many=lambda windows, limit: current)
     return value, calls
