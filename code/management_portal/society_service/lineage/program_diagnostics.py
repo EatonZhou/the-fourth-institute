@@ -219,7 +219,9 @@ def program_diagnostics(
         source = event_sources.get(event_source_id_for_wire(wire, components)) or {}
         available = _event_output_names(source, effects)
         source_port = str(wire.get("source_port") or "output")
-        if (source_port.startswith("output:") and available is not None
+        # Direct packet routes select by key at runtime; only Event outputs
+        # are constrained by the observed Effect schema.
+        if (source and source_port.startswith("output:") and available is not None
                 and source_port[7:] not in available):
             diagnostics.append(_diagnostic(
                 "wire.invalid_output_port", str(wire.get("id") or ""),

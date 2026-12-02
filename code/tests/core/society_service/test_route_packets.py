@@ -112,6 +112,31 @@ def test_route_compiles_the_same_output_port_for_resident_and_event_source():
     ) == {"kind": "manual.triggered"}
 
 
+def test_named_packet_route_diagnostics_distinguish_direct_and_observed_outputs():
+    """普通 Resident 的包键在运行时产生，Effect 结果事件仍校验已声明的字段。"""
+    from management_portal.society_service.lineage.program_diagnostics import program_diagnostics
+
+    effect = "effect_222222222222"
+    observer = "event_source_111111111111"
+    nodes = [{"id": RESIDENT}]
+    program = {
+        "components": [
+            {"id": effect, "kind": "effect", "config": {"script": "output declared=true"}},
+            {"id": observer, "kind": "event_source", "config": {"event_type": "effect.succeeded"}},
+        ],
+        "wires": [
+            {"id": "wire_111111111111", "kind": "route", "source": RESIDENT,
+             "target": effect, "source_port": "output:approved"},
+            {"id": "wire_222222222222", "kind": "watch", "source": observer, "target": effect},
+            {"id": "wire_333333333333", "kind": "route", "source": observer,
+             "target": RESIDENT, "source_port": "output:undeclared"},
+        ],
+    }
+    invalid = [row["item_id"] for row in program_diagnostics(program, nodes)
+               if row["code"] == "wire.invalid_output_port"]
+    assert invalid == ["wire_333333333333"]
+
+
 @pytest.mark.parametrize("drop_all", [False, True])
 def test_event_route_fanout_preserves_order_and_applies_route_valves(drop_all):
     """Ordinary Route wires fan out independently; a route valve can drop each packet."""
