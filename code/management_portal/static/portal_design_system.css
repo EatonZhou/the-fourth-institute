@@ -1529,6 +1529,12 @@ dialog.portalDetailSurface::backdrop {
   text-transform: uppercase;
 }
 
+.portalDetailClose:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .portalDetailClose {
   width: var(--portal-control-height);
   min-width: var(--portal-control-height);

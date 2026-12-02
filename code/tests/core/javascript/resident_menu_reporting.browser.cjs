@@ -215,6 +215,15 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     assert.equal(await page.getByText('危险区', {exact:true}).count(), 0);
     for (const width of [1280, 390]) {
       await page.setViewportSize({width, height:960});
+      const close = page.locator('#nodeSettingsModal [data-portal-detail-close]');
+      await close.hover();
+      const offset = await close.evaluate(button => {
+        const box = button.getBoundingClientRect();
+        const ink = button.querySelector('svg path').getBoundingClientRect();
+        return [ink.x + ink.width / 2 - box.x - box.width / 2,
+          ink.y + ink.height / 2 - box.y - box.height / 2];
+      });
+      assert.ok(offset.every(delta => Math.abs(delta) <= 0.5), 'close glyph centered on both axes: ' + offset);
       const metrics = await page.locator('#nodeIdentityPanel').evaluate(panel => {
         const box = selector => panel.querySelector(selector).getBoundingClientRect();
         const center = rectangle => rectangle.top + rectangle.height / 2;
