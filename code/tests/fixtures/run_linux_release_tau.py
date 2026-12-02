@@ -21,6 +21,7 @@ def main():
     parser.add_argument('--release', type=Path, required=True)
     parser.add_argument('--revision', required=True)
     parser.add_argument('--playwright-module', type=Path, required=True)
+    parser.add_argument('--device-catalog', action='store_true')
     parser.add_argument('--node', default='/usr/bin/node')
     args = parser.parse_args()
     if platform.system() != 'Linux' or platform.machine() != 'x86_64':
@@ -54,7 +55,8 @@ def main():
 
     def browse(phase):
         code = run(base, 'browser-command-' + phase,
-                   [args.node, str(browser), str(base), phase, 'browser-' + phase, str(tool_module)],
+                   [args.node, str(browser), str(base), phase, 'browser-' + phase, str(tool_module),
+                    *(['--device-catalog'] if args.device_catalog else [])],
                    cwd=fixture.parent.parent.parent.parent)
         evidence['steps'].append({'action': 'browser-' + phase, 'exit_code': code})
         if code:
@@ -66,10 +68,11 @@ def main():
         stage('status')
         stage('first-admin')
         browse('bootstrap')
-        stage('stop')
-        verify_stopped(base, retired=False)
-        stage('start')
-        browse('restart')
+        if not args.device_catalog:
+            stage('stop')
+            verify_stopped(base, retired=False)
+            stage('start')
+            browse('restart')
         evidence['passed'] = True
     except Exception as exc:
         evidence['error'] = {'type': type(exc).__name__, 'message': str(exc)}

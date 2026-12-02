@@ -26,6 +26,60 @@ async function waitForSeedDesigns(getJson, { timeoutMs = 60000, pause = ms => ne
   assert.fail(`Example seed must contain readable Design resources after ${attempts} catalogue reads`);
 }
 
+async function exerciseDeviceCatalog(context, origin, getJson, username) {
+  const name = `TAU device ${crypto.randomBytes(8).toString('hex')}`;
+  async function call(instruction, args) {
+    const response = await context.request.post(origin + '/api/instructions/execute', {data: {
+      schema: 'tfi.hatg-instruction.v2', instruction, arguments: args,
+      idempotency_key: crypto.createHash("sha256").update(JSON.stringify([name, instruction, args])).digest("hex"),
+    }});
+    return response.json();
+  }
+  async function instruction(instruction, args) {
+    const reply = await call(instruction, args);
+    assert.equal(reply.status, 'committed', `${instruction}: ${reply.error?.code || "missing receipt"} ${reply.error?.message || ""}`);
+    return reply.result;
+  }
+  // Only the runner's newly installed loopback instance reaches this mode.
+  // Give its disposable administrator the actual Device scope before testing
+  // normal authorization. Changing the Portal account category alone doesn't grant it.
+  await instruction('SetPermissionSystemEnabled', {enabled: false});
+  try {
+    const grant = {p: username, a: '@admin', r: '@shared'};
+    const deadline = Date.now() + 20000;
+    let ready = false;
+    do {
+      const decision = await call('CheckInstructionPermission', {
+        principal_id: username, instruction: 'CreatePermissionEntry', arguments: grant,
+      });
+      ready = decision.status === 'committed' && decision.result?.allowed === true;
+      if (!ready) await new Promise(resolve => setTimeout(resolve, 300));
+    } while (!ready && Date.now() < deadline);
+    assert.ok(ready, 'disposable permission management owner must recognize fixture initialization mode');
+    await instruction('CreatePermissionEntry', grant);
+  } finally {
+    const enabled = await instruction('SetPermissionSystemEnabled', {enabled: true});
+    assert.equal(enabled.settings.permission_system_enabled, true);
+  }
+  const catalog = '/api/resource-index/query?limit=20&resource_type=device';
+  const registered = await instruction('RegisterResource', {resource_type: 'device', fields: {name}});
+  const address = registered.resource_id;
+  assert.match(address, /^device_[0-9a-f]+$/);
+  const route = '/api/resources/resolve?address=' + encodeURIComponent(address);
+  try {
+    const resolved = await getJson(route);
+    assert.equal(resolved.id || resolved.resource_id, address);
+    const index = await getJson(catalog);
+    assert(index.resources.some(item => (item.id || item.resource_id) === address), 'new Device must be visible immediately');
+  } finally {
+    await instruction('UnregisterResource', {resource_id: address});
+  }
+  const resolved = await context.request.get(origin + route);
+  const remaining = resolved.ok() ? await resolved.json() : null;
+  assert(resolved.status() === 404 || remaining?.exists === false, 'unregistered Device must not resolve');
+  return {device: address, registered: true, searchable: true, resolved: true, unregistered: true};
+}
+
 async function main() {
   const {chromium} = require(process.argv[5] || process.env.PLAYWRIGHT_MODULE || '../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
   const base = path.resolve(process.argv[2] || '');
@@ -94,6 +148,13 @@ async function main() {
     assert.equal(me.username, account.username);
     assert.equal(me.principal.kind, 'user');
     await page.screenshot({path: path.join(evidence, 'home.png')});
+    if (process.argv.includes('--device-catalog')) {
+      assert.equal(phase, 'bootstrap');
+      result.checks.push(await exerciseDeviceCatalog(context, origin, getJson, account.username));
+      assert.deepEqual(result.page_errors, [], 'Browser must have no uncaught errors');
+      result.passed = true;
+      return;
+    }
     const { items, attempts, elapsedMs } = await waitForSeedDesigns(getJson);
     result.checks.push({ design_catalog_ready: true, attempts, elapsed_ms: elapsedMs });
     const address = items[0].id || items[0].resource_id;
