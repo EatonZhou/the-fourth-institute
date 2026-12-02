@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from management_portal.execution.accounts import login as login
+from management_portal.execution.accounts import login_store as login
 
 
 STAMP = datetime(2026, 11, 1, tzinfo=timezone.utc)

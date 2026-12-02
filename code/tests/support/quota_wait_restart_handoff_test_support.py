@@ -12,6 +12,7 @@ from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions, SystemInstructions
 from management_portal.execution.providers.catalog import AgentProvider
 from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, deferred_restart as resident_deferred_restart, execution_work as resident_execution_work, record_domain as resident_record_domain, restart_domain as resident_restart_domain
+from management_portal.society_service import execution_client
 from management_portal.society_service.domain_ports import execution_port
 from management_portal.society_service.state_store import LineageDataStore
 from tests.support.execution_layer_test_support import _stack, _close
@@ -115,6 +116,7 @@ def resident(monkeypatch, execution, request):
     # receipt travel through the real ExecutionService socket and Scheduler.
     native.withdraw_unstarted = lambda *a, **kw: service.withdraw_unstarted(*a, **kw)
     monkeypatch.setattr(execution_port, 'service', lambda: native)
+    monkeypatch.setattr(execution_client, 'service', lambda: service)
     repo = resident_conversation_stream.get_repository()
     message = dict(message_id=MID, role='user', author_id='alice',
                    content_parts=[{'type': 'text', 'text': 'original input'}])

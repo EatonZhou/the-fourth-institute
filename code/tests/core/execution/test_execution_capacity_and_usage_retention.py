@@ -220,7 +220,8 @@ def test_activity_limits_utf8_bytes_without_truncating_canonical_observer(subtes
             context = BackendContext(emit_event=lambda kind, details: activities.append((kind, details)),
                                      cancellation_requested=lambda: False, set_interrupt_target=lambda *args: None,
                                      provider_event_observer=lambda provider, session, route, event: canonical.append(event))
-            event = {'method': 'item/completed', 'params': {'item': {'type': 'agentMessage', 'text': text}}}
+            event = {'method': 'item/completed', 'params': {'item': {
+                'id': 'helper08-message', 'type': 'agentMessage', 'text': text}}}
             context.observe_provider_event(event, provider='codex', backend_session_id='helper08-synthetic', backend_route_id='helper-a')
             assert canonical == [event] and canonical[0]['params']['item']['text'] == text
             observed = [details for kind, details in activities if kind == 'provider_event']

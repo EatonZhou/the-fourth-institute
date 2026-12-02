@@ -82,22 +82,28 @@ def test_resident_environment_reserves_process_settings_for_all_adapters(provide
         prepare_invocation(turn)
 
 
-def test_dsh_is_independent_and_does_not_advertise_unimplemented_operations(monkeypatch):
+def test_dsh_is_independent_and_does_not_advertise_unimplemented_operations(monkeypatch, tmp_path):
     """dsh 拒绝 create，fork 需要来源绑定，接受 compact"""
+    from management_portal.execution.providers import session_features
+
+    monkeypatch.setattr(session_features, "provider_entry", lambda entry, instance: tmp_path / entry)
+    runtime = tmp_path / "dsh_runtime_current"
+    runtime.mkdir()
     turn = invocation("dsh", {}, "deepseek")
     turn.request.validate()
     assert AGENT_PROVIDERS["dsh"].provider == "dsh"
     with pytest.raises(ValueError, match="does not support"):
         replace(turn.request, operation="create").validate()
-    from management_portal.execution.providers import catalog as provider_catalog
-    monkeypatch.setattr(provider_catalog, "session_features_enabled", lambda _: False)
+    source = replace(turn.request.session, context_source_binding_id="resident:source")
+    fork = replace(turn.request, operation="fork", session=source)
+    assert "fork" not in AGENT_PROVIDERS["dsh"].operations
     with pytest.raises(ValueError, match="does not support fork"):
-        replace(turn.request, operation="fork").validate()
-    monkeypatch.setattr(provider_catalog, "session_features_enabled", lambda _: True)
+        fork.validate()
+    (runtime / session_features.MARKER).touch()
+    assert "fork" in AGENT_PROVIDERS["dsh"].operations
     with pytest.raises(ValueError, match="requires one context source"):
         replace(turn.request, operation="fork").validate()
-    source = replace(turn.request.session, context_source_binding_id="resident:source")
-    replace(turn.request, operation="fork", session=source).validate()
+    fork.validate()
     # DSH compacts on demand (the bridge's session/compact runs DSH's own compactNow).
     replace(turn.request, operation="compact").validate()
 

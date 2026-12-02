@@ -479,6 +479,5 @@ def test_execution_runtime_recovers_completed_provider_after_handover(
         backend_route_id="one",
         backend_session_id="thread-completed",
         turn_id="turn-completed",
-        response="durable final response",
         usage={"total_tokens": 42},
     )

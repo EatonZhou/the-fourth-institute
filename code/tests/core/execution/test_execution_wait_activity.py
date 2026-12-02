@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from unittest import mock
 
-from management_portal.execution import service as execution_service
+from management_portal.execution import service_client
 from management_portal.execution.service import ExecutionService
 
 EXECUTION_ID = "execution-" + "a" * 24
@@ -28,7 +28,7 @@ def test_a_growing_activity_log_is_projected_without_a_row_change(tmp_path, monk
     """Resident 等待器在执行行与事件都未变化时也投影活动日志中的新活动（安静工具的 Command started 及时可见）"""
     log = tmp_path / f"{EXECUTION_ID}.jsonl"
     log.write_text('{"type":"runtime_activity","activity":{"title":"开始执行"}}\n')
-    monkeypatch.setattr(execution_service, "execution_activity_path", lambda execution_id: log)
+    monkeypatch.setattr(service_client, "execution_activity_path", lambda execution_id: log)
     calls = []
 
     def request(method, payload, timeout=None):
