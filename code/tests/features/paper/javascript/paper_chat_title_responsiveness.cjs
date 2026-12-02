@@ -20,6 +20,8 @@ const paper = {id:'paper_000000000001', title:'Fixture paper', year:'2026', venu
       const page = await browser.newPage({viewport:{width:1440,height:900},locale:'en-US'});
       page.setDefaultTimeout(5000);
       const errors = [];
+      let catalogBarrier;
+      const delivered = [];
       page.on('pageerror', error => errors.push(error.message));
       const resident = {resident_id:'resident_111111111111',lineage_id:'lineage_111111111111',title};
       const slot = {slot_id:'slot_111111111111',resident_id:resident.resident_id,title,state:'bound'};
@@ -40,7 +42,14 @@ const paper = {id:'paper_000000000001', title:'Fixture paper', year:'2026', venu
         }
         if (url.pathname === '/api/instructions/execute') {
           const call=route.request().postDataJSON();
+          if (call.instruction === 'DeliverMessage') {
+            const {resident_id,message}=call.arguments;
+            delivered.push(message);
+            snapshot.messages.push(message);
+            return send({status:'committed',result:{resident_id,message_id:message.message_id,message}});
+          }
           const result=call.instruction === 'GetConversation' ? snapshot
+            : call.instruction === 'GetResidentChatProjection' ? projection
             : call.instruction === 'ListResidentStates' ? {states:[{resident_id:resident.resident_id,state:{status:'idle'}}]}
             : call.instruction === 'GetResident' ? resident : {};
           return send({status:'committed',result});
@@ -56,7 +65,7 @@ const paper = {id:'paper_000000000001', title:'Fixture paper', year:'2026', venu
       await paperOperations(page, {
         SyncPaperLibrary: () => ({upserts:[paper], removed:[], cursor:{revision:1}, reset:true, more:false, favorite_ids:[]}),
         ListPaperLibrary: () => ({papers:[paper],favorite_ids:[],filters:{},summary:{paper_count:1,visible_count:1},folders:[]}),
-        ListPaperResearchChats: () => ({principal:'fixture',slots:[slot],legacy:[],selected:slot}),
+        ListPaperResearchChats: async () => (await catalogBarrier) || {principal:'fixture',slots:[slot],legacy:[],selected:slot},
         PreparePaperChatWorkspace: () => ({...projection,lineage_id:resident.lineage_id}),
         GetPaperChatWorkspace: () => ({...projection,lineage_id:resident.lineage_id}),
       });
@@ -66,6 +75,48 @@ const paper = {id:'paper_000000000001', title:'Fixture paper', year:'2026', venu
         await page.waitForSelector('.paperRow');
         await page.locator('#paperChatTrigger').hover();
         await page.waitForFunction(expected => document.querySelector('#paperResearchChatTitle')?.textContent === expected, displayed);
+        if (displayed === 'Existing research assistant') {
+          async function clickDuringCatalog(text, response) {
+            await page.locator('#paperResearchChatInput').fill(text);
+            const requested=page.waitForRequest(r=>r.url().endsWith('/api/tools/execute') &&
+              r.postDataJSON().operation==='ListPaperResearchChats');
+            let release;
+            catalogBarrier=new Promise(resolve=>{release=resolve});
+            try {
+              await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+              await requested;
+              const count=delivered.length;
+              await page.locator('#paperResearchChatSend').click();
+              await page.locator('[data-message-delivery="sending"]').waitFor();
+              assert.equal(delivered.length,count);
+            } finally {release(response);catalogBarrier=null;}
+          }
+          await clickDuringCatalog('Follow-up fixture');
+          await page.waitForFunction(()=>!document.querySelector('[data-message-delivery="sending"]'));
+          assert.equal(delivered.length,1);
+          await clickDuringCatalog('Recovery fixture',{error:'catalog offline'});
+          const failure=page.locator('[data-message-delivery="failed"]');
+          await failure.waitFor();
+          assert.match(await failure.innerText(),/catalog offline/);
+          assert.equal(delivered.length,1);
+          const id=await failure.evaluate(el=>el.closest('[data-message-key]').dataset.messageKey);
+          await page.locator('[data-research-retry]').click();
+          await page.locator('[data-research-retry]').waitFor({state:'hidden'});
+          await failure.locator('[data-portal-message-action="submission-retry"]').click();
+          await failure.waitFor({state:'detached'});
+          assert.deepEqual(delivered.map(message=>message.message_id),[delivered[0].message_id,id]);
+          assert.notEqual(delivered[0].message_id,id);
+          await page.reload({waitUntil:'domcontentloaded'});
+          await page.locator('#paperChatTrigger').hover();
+          for (const message of delivered) {
+            const row=page.locator('[data-message-key="'+message.message_id+'"]');
+            await row.waitFor();
+            assert.equal(await row.count(),1);
+          }
+          assert.equal(delivered.length,2);
+          console.log(JSON.stringify({browser:browser.version(),reopened_once_each:true,focus_send:delivered[0].message_id,
+            failure_visible:true,retry_received:id,fixture_deliveries:delivered.length}));
+        }
         const before=await page.evaluate(()=>window.__heartbeat);
         await page.locator('#paperLibraryTrigger [data-activity-view="library"]').hover();
         await page.locator('#newPaperBtn').click();

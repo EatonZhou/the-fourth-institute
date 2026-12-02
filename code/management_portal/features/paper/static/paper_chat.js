@@ -52,19 +52,21 @@
           resolveResident: target => target.workspace_key?.startsWith('research:')
             ? paperApi.request('/chat-workspace/api/prepare',{method:'POST',body:JSON.stringify({surface:'paper',workspace_key:target.workspace_key,message:'展示研究助手',read_only:true,context:{expected_principal:state.principalId}})})
             : paperApi.request(`/chat-workspace/api/session?surface=paper&workspace_key=${encodeURIComponent(target.workspace_key || "")}&paper_id=${encodeURIComponent(singlePaperId(target))}`),
-          resolveBeforeSend: (target, payload) => {
+          resolveBeforeSend: async (target, payload) => {
+            if (pendingResearchCatalog) await waitForResearchCatalog();
             if(!researchReady || researchSelecting || unavailableResearch(currentResearchKey()) || (!state.researchSlot && !state.researchLegacyKey)) throw Error(window.PortalI18n.t('请选择或新建持续研究助手'));
             return paperApi.request("/chat-workspace/api/prepare", {
             method: "POST", body: JSON.stringify({ surface: "paper", workspace_key: target.workspace_key,
               message: payload.text || payload.plainText, context: target.workspace_key?.startsWith('research:') ? researchPrepareContext() : singlePaperId(target) ? {paper_id:singlePaperId(target)} : { ...activeChatContext(), paper_id: "" } }),
           }); },
           submissionContext: async target => {
-            if(!researchReady || researchSelecting || unavailableResearch(currentResearchKey())) throw Error(window.PortalI18n.t('研究助手暂不可用，请重试'));
+            if (pendingResearchCatalog) await waitForResearchCatalog();
+            if(!researchReady || researchSelecting || !currentResearchKey() || unavailableResearch(currentResearchKey())) throw Error(window.PortalI18n.t('研究助手暂不可用，请重试'));
             // Chat submits a Resident target; Paper identity belongs to its surface.
             if(state.researchSlot){
-              const principal=state.principalId, key=activeChatWorkspaceId();
+              const principal=state.principalId, key=activeChatWorkspaceId(), paperId=state.selectedId;
               const detail=await paperApi.request('/chat-workspace/api/prepare',{method:'POST',body:JSON.stringify({surface:'paper',workspace_key:key,message:'研究材料引用',context:researchPrepareContext()})});
-              if(principal!==state.principalId || key!==activeChatWorkspaceId() || detail.resident_id!==target.resident_id) throw Error(window.PortalI18n.t('研究助手或账号已变化'));
+              if(principal!==state.principalId || key!==activeChatWorkspaceId() || paperId!==state.selectedId || detail.resident_id!==target.resident_id) throw Error(window.PortalI18n.t('研究助手或账号已变化'));
               return detail.initial_context;
             }
             const surface = paperChatPanel?.surface?.();
@@ -145,6 +147,7 @@
 
     let researchNav = null, researchTitleMenu = null, researchList = [], legacyList = [], researchSequence = 0;
     let researchReady = false, researchFailure = '', researchSelectionRevision = 0;
+    let pendingResearchCatalog = null;
     const deletedResearchKeys = new Set();
     const pendingResearchDeletes = new Map();
     let researchSelecting = false;
@@ -253,7 +256,7 @@
       renderResearchOptions();
     });
     window.addEventListener('portal:paper-research-refresh',()=>{void refreshResearchSelectors().catch(alertError);});
-    window.addEventListener('focus',()=>{if(researchNav)void refreshResearchSelectors().catch(alertError);});
+    window.addEventListener('focus',()=>{if(researchNav && !pendingResearchCatalog)void refreshResearchSelectors().catch(alertError);});
     function mountResearchSelector() {
       const root = paperChatWorkspace?.root;
       if (!root || researchNav?.isConnected) return;
@@ -310,7 +313,26 @@
       researchTitleMenu?.update({items,selected:currentResearchKey(),pending:researchSelecting});
       refreshResearchTitle();
     }
-    async function refreshResearchSelectors() {
+    async function waitForResearchCatalog() {
+      const principal = state.principalId, key = currentResearchKey(), revision = researchSelectionRevision;
+      const paperId = state.selectedId;
+      if (!key || researchSelecting || unavailableResearch(key)) throw Error(window.PortalI18n.t('请选择或新建持续研究助手'));
+      // A focus refresh can overlap a click. Validate the original destination
+      // against the newest catalog before letting the shared Chat queue deliver.
+      while (pendingResearchCatalog) {
+        await pendingResearchCatalog;
+        if (principal !== state.principalId || key !== currentResearchKey() || revision !== researchSelectionRevision ||
+            (state.researchSlot && paperId !== state.selectedId)) throw Error(window.PortalI18n.t('论文讨论已变化，请重新发送'));
+      }
+    }
+    function refreshResearchSelectors() {
+      const request = loadResearchCatalog();
+      pendingResearchCatalog = request;
+      return request.finally(() => {
+        if (pendingResearchCatalog === request) pendingResearchCatalog = null;
+      });
+    }
+    async function loadResearchCatalog() {
       const seq=++researchSequence, principal=state.principalId, selectionRevision=researchSelectionRevision;
       researchReady=false;
       try {
@@ -338,9 +360,8 @@
         researchReady=true;researchFailure='';renderResearchOptions();
         if(lost)paperChatWorkspace?.setStatus?.(window.PortalI18n.t('请选择或新建研究助手'));
       } catch(error) {
-        if(seq===researchSequence && principal===state.principalId && selectionRevision===researchSelectionRevision) {
-          researchFailure=String(error.message || error);renderResearchOptions();
-        }
+        if(seq!==researchSequence || principal!==state.principalId || selectionRevision!==researchSelectionRevision)return;
+        researchFailure=String(error.message || error);renderResearchOptions();
         throw error;
       }
     }
