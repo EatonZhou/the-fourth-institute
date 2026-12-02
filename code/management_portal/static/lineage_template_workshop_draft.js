@@ -50,15 +50,16 @@ export const LineageTemplateWorkshopDraft = (() => {
     const source = clone(incoming);
     const geometry=LineageTemplateGraph.placement(source);
     source.layout=geometry.layout;
-    const existing=Object.values(LineageTemplateGraph.placement(body).layout);
-    const incomingPoints=Object.values(geometry.layout);
-    const anchor={...position};
-    // Keep the composed topology intact while moving the entire insertion to
-    // the first free slot. A click/drop never stacks a new node on an old one.
-    for(let attempt=0;attempt<200;attempt++){
-      const occupied=incomingPoints.some(p=>existing.some(q=>Math.abs(anchor.x+p.x-geometry.anchor.x-q.x)<18 && Math.abs(anchor.y+p.y-geometry.anchor.y-q.y)<16));
-      if(!occupied)break;
-      anchor.x=position.x+(attempt%5-2)*22;anchor.y=position.y+(Math.floor(attempt/5)+1)*19;
+    const anchor = {...position};
+    if (!position.atPointer) {
+      // Automatic insertion finds space for the recipe without splitting its nodes.
+      const existing = Object.values(LineageTemplateGraph.placement(body).layout);
+      const incomingPoints = Object.values(geometry.layout);
+      for(let attempt=0;attempt<200;attempt++){
+        const occupied=incomingPoints.some(p=>existing.some(q=>Math.abs(anchor.x+p.x-geometry.anchor.x-q.x)<18 && Math.abs(anchor.y+p.y-geometry.anchor.y-q.y)<16));
+        if(!occupied)break;
+        anchor.x=position.x+(attempt%5-2)*22;anchor.y=position.y+(Math.floor(attempt/5)+1)*19;
+      }
     }
     const used = new Set(lists.flatMap(list => (body[list] || []).map(row => row.key)));
     const renamed = new Map();

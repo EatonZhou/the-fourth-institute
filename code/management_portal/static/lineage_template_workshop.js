@@ -274,7 +274,7 @@ export const LineageTemplateWorkshop = (() => {
       },
       onTemplateInfo:openTemplateInfo,
       acceptTemplate: item => !!runtime?.editorState.graph && item.kind === 'structure',
-      resolveTarget: event => ({kind:'canvas', ...runtime.editorState.graph.position(event)}),
+      resolveTarget: event => ({kind:'canvas', atPointer:true, ...runtime.editorState.graph.position(event)}),
       placementView:()=>runtime.editorState.graph.placementView(),
       applyTemplate:insertTemplate,
     });

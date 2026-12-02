@@ -603,10 +603,12 @@ export const LineageTemplateGraph = (() => {
     const stopCamera=onCameraChange(view.root,()=>{if(lastEvent&&!destroyed)onViewportChange(lastEvent);});
     function move(event) {
       lastEvent=event;
-      // The anchor is held a little ahead of the pointer so even a pointer
-      // outside a card can bind via the visible target slot.
-      const anchor=view.controller.screenToPosition(event.clientX+28,event.clientY+28);
-      let hit=document.elementFromPoint(event.clientX+28,event.clientY+28)?.closest('[data-node-id]');
+      // Live placement offsets the slot for Resident binding. The workshop
+      // uses the cursor itself for both the preview and the saved position.
+      const offset = view.pointerOffset ?? 28;
+      const clientX = event.clientX + offset, clientY = event.clientY + offset;
+      const anchor=view.controller.screenToPosition(clientX,clientY);
+      let hit=document.elementFromPoint(clientX,clientY)?.closest('[data-node-id]');
       if(!view.root.contains(hit)||!geometry.slot)hit=null;
       const candidate=hit?.dataset.nodeId;
       const resident=candidate && view.residents?.().find(row=>row.id===candidate && row.accessible!==false);
@@ -623,7 +625,7 @@ export const LineageTemplateGraph = (() => {
       root.dataset.boundResident=resident?.id || '';
       if (anchorNode) anchorNode.classList.toggle('templateDropTarget', !!resident);
       return {x:target.x,y:target.y,hit:resident ? hit : null,
-        event:{clientX:event.clientX+28,clientY:event.clientY+28,target:resident ? hit : view.root}};
+        event:{clientX,clientY,target:resident ? hit : view.root}};
     }
     return {move,destroy(){destroyed=true;stopCamera();controller.destroy();root.remove();}};
   }
@@ -989,7 +991,7 @@ export const LineageTemplateGraph = (() => {
     return Object.freeze({
       render, select, reveal:key=>controller.ensureNodeVisible(key), addComponent, insertionPosition:center,
       position: event => controller.screenToPosition(event.clientX, event.clientY),
-      placementView: () => ({root:canvas,controller}),
+      placementView: () => ({root:canvas,controller,pointerOffset:0}),
       selected: () => selected,
       fit, arrange,
       remove: key => { if (!isReadonly(key)) change(source => { removeElement(source, key); return ''; }); },

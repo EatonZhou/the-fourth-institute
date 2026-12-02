@@ -20,6 +20,16 @@ test('application target is inferred from slots before matching, and preserves m
   assert.deepEqual(plain(data.targets({kind:'structure',body:{roles:[{from:'new'}]}})),['canvas']);
   assert.deepEqual(plain(data.targets({kind:'prompt',body:{},targets:['resident','selection']})),['resident','selection']);
 });
+test('Resident drops use the pointer anchor even near another node',()=>{
+  const draft=data.empty();
+  const resident={roles:[{key:'worker',from:'new'}],components:[],wires:[]};
+  data.append(draft,resident,{x:20,y:30,atPointer:true});
+  data.append(draft,resident,{x:26,y:38,atPointer:true});
+  assert.deepEqual(plain(draft.layout.worker),{x:20,y:30});
+  assert.deepEqual(plain(draft.layout.worker_1),{x:26,y:38});
+  data.append(draft,resident,{x:26,y:38});
+  assert.notDeepEqual(plain(draft.layout.worker_2),{x:26,y:38});
+});
 test('copying structures renames tokens, forks, config references, wires and layouts without mutating recipes',()=>{
   const body={roles:[{key:'target',from:'target'}],components:[{key:'event',kind:'event_source'}],wires:[],match:[]};
   const source={roles:[{key:'target',from:'target'},{key:'worker',from:'fork',fork_of:'target'}],
