@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 14
+  number: 15
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:37Z"
+  updated_at: "2026-12-02T11:16:43Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_ef260d1635a9"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -154,7 +154,7 @@ ResourceService 提交登记，Resource Index 随后发现它
 | `GET /api/resource-index/query?resource_type=experiment&include_attributes=1&limit=<n>` | 查询实验卡片，可追加 `q`、`project` |
 | `GET /api/resource-index/resources/<experiment_id>` | 读取单个索引记录 |
 | `GET /knowledge/api/detail?kb_id=<experiment地址>` | 读取主文档或伴随文件详情 |
-| `POST /knowledge/api/detail/save` | 以 `kb_id`、`text` 保存当前可编辑文本 |
+| `SaveKnowledgeDetail` | 以 `kb_id`、`text` 保存当前可编辑文本 |
 
 Resource Catalog 语义检索使用 `/api/resource-semantic-searches` 系列接口，并把资源范围设为 `experiment`。
 

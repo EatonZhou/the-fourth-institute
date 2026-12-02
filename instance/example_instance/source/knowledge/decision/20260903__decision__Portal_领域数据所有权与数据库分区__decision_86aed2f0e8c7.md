@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 57
+  number: 59
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T05:13:15Z"
+  updated_at: "2026-12-02T12:08:32Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_83d75ad3a6c7"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -252,6 +252,25 @@ Resident 的删除状态由 `lineage.residents.deleted_at` 保存（decision_0f5
 | 浏览器刷新中断 | 单个标签页显示旧值 | 实时连接重连或刷新页面 |
 | 结构标签不同或缺失 | 描述性元数据与当前代码不同 | 不据此停止服务；按具体功能实际使用的字段处理 |
 | 具体功能的必要字段或约束不可用 | 对应读写不能完成 | 该操作返回真实错误，按负责者提供的局部升级或修复处理 |
+
+## 跨服务的读写与事务边界
+
+Society 通过 ExecutionService 的签名 agent_data.chat_read 读取消息、分页与活动，通过 agent_data.context_read 读取上下文与投递快照。消息追加及分组、消息更新、资源变更回执和上下文重置由 Execution 的命名命令写入。追加消息时，分组与可显示消息的投影在同一个 AgentData 事务内提交。Society 与 Execution 的提交靠消息 ID、操作回执和重放协调。Provider 会话绑定继续使用上文规定的 SessionManager 条件更新与补偿。
+
+Society 在事务外通过 ResourceService 签名接口查询 Workspace 路径、生命周期、创建记录与 Project 登记事实。在创建、移动、删除和改名的业务事务内，Resource 的领域库可以使用调用方当前的数据库连接，锁住相关对象并写入其负责的记录。Project 删除在同一事务移除登记、写删除回执并处理 Workspace；改名只更新存活描述中的 Project 关系。协作投影在发布与当前业务状态一致的描述前，核对并锁住相应身份和归属。权限库根据调用主体、动作与对象判定授权。
+
+Web 保留知识页面指令和幂等回执，资源目录语义检索、知识图、Article 条目、详情文件写入及删除由 ResourceService 执行。语义检索重放读取已创建的任务。个人入口标题只向 Web 服务提供属主和候选标题，再由 Web 核对当前入口；磁盘诊断只取活动 Workspace 的路径。归档通过知识归档服务的 HTTP 客户端读写；收藏展示使用权限库与资源解析接口；Google 设备状态和传输信息由设备工具提供，Web 管理终端与页面缓存。
+
+历史 Resident 删除回放记录可通过本机运维入口 `python -m scripts.maintain_resident_tombstone inspect <Resident ID> --snapshot <私有文件>` 检查。操作者审阅快照后可用 apply 指定原快照、独占的新归档路径和原因。维护事务通过 Society 提供的删除事实视图校验同一前像，在归档成功后隔离无效回放记录，回执记录数据库角色。
+
+### 使用调用方连接的领域接口
+
+| 调用处 | 必须保留的事务语义 |
+| --- | --- |
+| Society 接纳输入与预留 Execution | 持 Resident 工作行锁，将 Execution 预留、输入和重试关系、队列与工作一起提交。未提交的工作及其预留一同撤销。 |
+| Trigger Path 建立与结算 | Execution 的 transaction_facts 视图和重试关系使用当前图事务的连接，能看到本事务新写的关联。Watch 分页使用可重复读快照。单条 SQL 联查的失败通知、恢复和进度投影只享有该语句的可见性。 |
+| 准备输入与签发授权 | 准备输入在消息身份锁下查重。授权签发持任务生存期锁、工作锁及执行行共享锁，并核对已接纳输入或 Provider 确认追加的来源，直到授权写入提交。原始正文通过 AgentData RPC 读取。 |
+| 创建、Handoff 与目录移动 | Creation 持有本进程 writer 身份与数据库会话锁，文件和 Git 先写入 staging；登记与创建完成共同提交。Handoff 在复制、登记及清理时复核当前会话。移动后修复 Git 元数据与 Provider 会话路径由 move journal 记录并重试。文件操作可跨多个数据库事务。 |
 
 ## 新增数据时的归属检查
 

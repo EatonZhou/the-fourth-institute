@@ -20,7 +20,7 @@
     },
     {
       "path": "knowledge/decision/20260629__decision__知识库归档：把材料整理成项目知识__decision_4666241592d4.md",
-      "sha256": "81b2b5f2a500070ad4b5728b670df008226d0bacf95c954f43b38dc31f406ec3"
+      "sha256": "a214fb0f3926af41033ac568401f1855943b54a62db6e386e6191dcaf9ff1bc3"
     },
     {
       "path": "knowledge/decision/20260714__decision__Portal_Dev_与_Release_实例、用户路由与服务控制面__decision_850e6248d680.md",
@@ -132,7 +132,7 @@
     },
     {
       "path": "knowledge/decision/20260901__decision__Knowledge资源AI对话审计与受控修改__decision_3ece26686464.md",
-      "sha256": "36424e76413cfe144d32c9d9dd3ed6b9f9c9d312832c02427f40d1eecb52a4bf"
+      "sha256": "7ea5dd0b12bec1eb78ad01ac0e31501f6ad4f6c6784f7013ddd7caf61c6df054"
     },
     {
       "path": "knowledge/decision/20260901__decision__Lineage集合生命周期与协作图模型__decision_6fc653d55c79.md",
@@ -212,7 +212,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Experiment_Resource_与_Experiment_工作台__decision_9ef033d79173.md",
-      "sha256": "76b0097f9e2f62669f6a3c6443ed91ba97680083c937e62fddd542017cd59265"
+      "sha256": "64e8e3d866e81bd60c92b0ad85f63f69de68b4430d34886a6fb53307090a4454"
     },
     {
       "path": "knowledge/decision/20260903__decision__Home_GPU_与磁盘资源状态__decision_ed57c4ad1001.md",
@@ -360,7 +360,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_语义搜索：搜索记录、执行与页面交互__decision_eb066fbea4ed.md",
-      "sha256": "5ae12deb2311dd7f00466e80da1dae561c4e0f63f9d38efb4b4d706d54653fc9"
+      "sha256": "23e70820f1acbd0bd7e33478eb742435269fda1c7bbe68ee122810a2a18c866b"
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_身份认证与领域授权架构__decision_3fe3cca8fd95.md",
@@ -372,7 +372,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_领域数据所有权与数据库分区__decision_86aed2f0e8c7.md",
-      "sha256": "f7389a8fc3b469364489f15db3df0848d7e9719af7712d4c1391c881b76924cc"
+      "sha256": "9fc3aec7de80b6b62ab0ae868602585b52acc5ad647acb6faa35e6f26495c2b4"
     },
     {
       "path": "knowledge/decision/20260903__decision__Project_Board_页面与_Project_Page_投影__decision_46c37026e8ea.md",
@@ -404,7 +404,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Skill_资源与_Skill_工作台__decision_f48c2514bf33.md",
-      "sha256": "415ea5a69b943cd14a17d0683252cfddf15941074699faa7d8de393e22027993"
+      "sha256": "c431e7f02e91294e59e0befb7119cc8185fa866784e9f1527694271618bea928"
     },
     {
       "path": "knowledge/decision/20260903__decision__WALL语义搜索__decision_1a2730dcd3d1.md",
@@ -412,7 +412,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__资源详情中的私有_AI_对话__decision_58db6282c244.md",
-      "sha256": "05f637caf832080d791f2578dc3daf09f8bf567377629d3681a2e43052677056"
+      "sha256": "4b2e4e4b17b27034f2e253357533fd9000e0281a3492735c7bd2de5104c00bfc"
     },
     {
       "path": "knowledge/decision/20260904__decision__PortalResourceRegistrationService_的浏览器资源登记与_Git_初始化确认__decision_b0997bc3a922.md",

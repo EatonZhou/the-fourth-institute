@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 9
+  number: 10
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:32Z"
+  updated_at: "2026-12-02T11:16:42Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_ef260d1635a9"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -56,7 +56,7 @@ Chat 面板包含私有对话历史、输入框、附件、发送、停止、刷
 **用户第一次在 Chat 面板中发送消息时，Portal 为“这位用户、这个资源”创建私有对话 Resident；之后的消息都发给同一个 Resident。**
 
 - **读取**：打开面板时，页面读取对话状态（`GET /knowledge/api/item-chat?kb_id=<资源 ID>`），要求当前用户对该资源至少有 viewer 权限。还没有发过消息时，Resident 尚不存在，面板显示空对话。只打开面板不会创建 Resident。
-- **发送前准备**：每次发送前，页面调用 `POST /knowledge/api/item-chat/prepare`，要求 contributor 权限，消息内容不能为空。服务通过 ResourceService 以当前用户的身份重新读取资源，确认资源仍然存在且 ID 一致，然后找到或创建私有对话 Resident，返回对话状态和本次的初始上下文。
+- **发送前准备**：每次发送前，页面调用 `PrepareKnowledgeChat`，要求 contributor 权限，消息内容不能为空。服务通过 ResourceService 以当前用户的身份重新读取资源，确认资源仍然存在且 ID 一致，然后找到或创建私有对话 Resident，返回对话状态和本次的初始上下文。
 - **本次上下文**：包含资源 ID、标题、资源路径，以及本次选择的 Project 的当前背景。每次发送都执行 prepare，并将返回的上下文附在本条消息中，包括已存在 Resident 和已有历史的对话。Resident 需要正文时通过正式资源入口按权限读取当前内容。
 - **发送**：消息通过 Portal 统一的 Chat 发送流程投递给 Resident（`DeliverMessage`），附件、资源引用和斜杠命令都按统一规则处理。附件保存在该 Resident 的工作区中；消息中显式引用的 Skill、Resident 或资源在发送前按当前用户的权限解析，无法解析或无权访问的引用不会以其他身份读取。
 - **运行设置**：Resident 存在后，面板可以用 `UpdateResidentSettings` 修改它的模型和推理强度等设置。
@@ -100,7 +100,7 @@ prepare：确认 contributor → 以用户身份重新读取资源 → 找到或
 | 请求 | 作用 | 权限 |
 | --- | --- | --- |
 | `GET /knowledge/api/item-chat?kb_id=` | 读取私有对话状态 | viewer |
-| `POST /knowledge/api/item-chat/prepare` | 发送前准备：`kb_id`、非空 `message`、可选 `project_id`；`purpose=settings` 仅准备设置，无须消息 | contributor |
+| `PrepareKnowledgeChat` | 发送前准备：`kb_id`、非空 `message`、可选 `project_id`；`purpose=settings` 仅准备设置，无须消息 | contributor |
 | `GET /projects/api/discussions?project_id=&offset=` | 当前用户在项目中的既有资源讨论；每页 50 条 | 当前 Project、资源及 Resident 的读取权限 |
 | `GET /knowledge/api/item-chat/attachment-image?path=` | 读取对话中的图片 | 图片路径与工作区可见性检查 |
 

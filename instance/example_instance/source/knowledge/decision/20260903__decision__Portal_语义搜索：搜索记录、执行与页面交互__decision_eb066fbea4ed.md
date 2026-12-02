@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 28
+  number: 29
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:41Z"
+  updated_at: "2026-12-02T11:16:42Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_ef260d1635a9"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -169,7 +169,7 @@ Portal 的普通筛选适合已知关键词。语义搜索让用户用一句自�
 
 | 页面 | 列表 | 创建、刷新、删除 |
 | --- | --- | --- |
-| 知识库 | `GET /knowledge/api/semantic-searches` | `POST /knowledge/api/semantic-search/start`、`refresh`、`delete` |
+| 知识库（`resource_scope=knowledge`） | `ListCatalogSemanticSearches` | `StartCatalogSemanticSearch`、`RefreshCatalogSemanticSearch`、`DeleteCatalogSemanticSearch` |
 | Paper | `GET /paper/api/semantic-searches` | `POST /paper/api/semantic-search/start`、`refresh`、`delete` |
 | 资源目录（Skill、Experiment、Repo、Article） | `GET /api/resource-semantic-searches` | `POST /api/resource-semantic-search/start`、`refresh`、`delete` |
 

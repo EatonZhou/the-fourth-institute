@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 30
+  number: 31
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:30Z"
+  updated_at: "2026-12-02T11:16:41Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_ef260d1635a9"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -213,10 +213,10 @@ ResourceService 在 provider 完成写入后，用规范归属同步授权资源
 | `GET /knowledge/api/detail?kb_id=<地址>` | 返回详情、文件、预览描述，以及当前文件的 `download_url`；媒体另有不强制下载的 `raw_url` |
 | `GET /knowledge/api/graph` | 返回当前用户可见的知识关系图 |
 | `GET /knowledge/api/item-graph?kb_id=<地址>` | 返回一个资源周围的关系图 |
-| `POST /knowledge/api/detail/save` | 以 `kb_id` 和互斥的 `text`/`body` 保存页面编辑，可附 `expected_version` |
-| `POST /knowledge/api/detail/delete` | 以资源根 `kb_id` 请求删除 |
+| `SaveKnowledgeDetail` | 以 `kb_id` 和互斥的 `text`/`body` 保存页面编辑，可附 `expected_version` |
+| `DeleteKnowledgeDetail` | 以资源根 `kb_id` 请求删除 |
 
-缺少参数或非法地址返回 `400`；资源不存在返回 `404`；无权读取或修改返回 `403`；后端不可用或未处理故障返回 `500`，由相应路由呈现错误。版本前提过期返回 `409`，携带 `expected_version` 与 `current_version`，不修改文件。页面提供列表、详情、关系图、编辑和删除；登记通过资源指令进行。
+缺少参数或非法地址返回 `400`；资源不存在返回 `404`；无权读取或修改返回 `403`；后端不可用或未处理故障返回 `500`，由相应入口呈现错误。保存时版本前提过期返回 `409`，指令回执的 `error.details` 携带 `expected_version` 和 `current_version`，文件保留当前版本。页面提供列表、详情、关系图、编辑和删除；登记通过资源指令进行。
 
 ## 状态归属与恢复
 

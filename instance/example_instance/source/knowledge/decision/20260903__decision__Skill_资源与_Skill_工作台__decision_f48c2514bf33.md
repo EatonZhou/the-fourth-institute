@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 21
+  number: 22
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:42Z"
+  updated_at: "2026-12-02T11:16:42Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_ef260d1635a9"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -150,8 +150,8 @@ Skill 后端确定主说明，列出包内文件
 | `GET /api/resource-index/query?resource_type=skill&include_attributes=1&limit=<n>` | 查询 Skill 卡片，可以加 `q` 和 `project` |
 | `GET /api/resource-index/resources/<skill_id>` | 读取一个 Skill 的索引记录 |
 | `GET /knowledge/api/detail?kb_id=<Skill 地址>` | 读取主说明或内部文件 |
-| `POST /knowledge/api/detail/save` | 保存文本，参数 `kb_id` 和 `text` |
-| `POST /knowledge/api/detail/delete` | 删除 Skill，`kb_id` 必须是 Skill 本身的 ID |
+| `SaveKnowledgeDetail` | 保存文本，参数 `kb_id` 和 `text` |
+| `DeleteKnowledgeDetail` | 删除 Skill，`kb_id` 必须是 Skill 本身的 ID |
 | `/api/resource-semantic-searches`、`/api/resource-semantic-search/{start,refresh,delete}` | Skill 页的语义搜索（范围 `skill`），交互见 decision_eb066fbea4ed |
 
 后端在删除时再次检查地址是否等于 Skill 本身的 ID，不依赖页面的检查。
