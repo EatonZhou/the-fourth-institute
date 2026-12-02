@@ -1085,7 +1085,17 @@ export const LineageTemplateGraph = (() => {
       event.dataTransfer.setData(PRIMITIVE_MIME, item.template_id.slice('workshop_'.length));
       event.dataTransfer.effectAllowed = 'copy';
     },{signal:abort.signal});
-    return {setEnabled(enabled) {if(!enabled)residentMenu?.close();root.querySelectorAll('[data-template-id]').forEach(button=>{button.disabled=!enabled;button.draggable=enabled;});},destroy(){residentMenu?.destroy();abort.abort();root.replaceChildren();}};
+    return {
+      setEnabled(enabled, hint = t('请切换到图视图后插入')) {
+        if (!enabled) residentMenu?.close();
+        for (const button of root.querySelectorAll('[data-template-id]')) {
+          button.disabled = !enabled;
+          button.draggable = enabled;
+          button.title = button.dataset.portalTooltip = enabled ? button.getAttribute('aria-label') : hint;
+        }
+      },
+      destroy() { residentMenu?.destroy(); abort.abort(); root.replaceChildren(); },
+    };
   }
   return Object.freeze({ mount, project, dutyScope, bindings, residentContexts, residentDuties, placement, placementPreview, thumbnail, removeElement, renameKey, effectiveConfig, isWireKind, authoringItems, mountTools, bindChoiceMenu });
 })();

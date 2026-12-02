@@ -42,7 +42,7 @@ export const LineageTemplatesEditorPages = (() => {
         for (const button of tools.querySelectorAll('[data-template-id]')) {
           button.disabled = mode !== 'graph';
           button.draggable = mode === 'graph';
-          button.dataset.portalTooltip = mode === 'graph' ? button.getAttribute('aria-label') : t('请切换到图视图后插入');
+          button.title = button.dataset.portalTooltip = mode === 'graph' ? button.getAttribute('aria-label') : t('请切换到图视图后插入');
         }
       }
       editorState.recipeMenu?.destroy();editorState.recipeMenu=null;

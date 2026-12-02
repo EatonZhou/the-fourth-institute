@@ -146,7 +146,7 @@ export const LineageTemplateWorkshop = (() => {
     function unavailable(message) {
       removed = true; previewItem = null; documentRevision++;
       runtime?.view.close(); runtime = null;
-      tools.setEnabled(false); palette.hidden = true;
+      tools.setEnabled(false, t('请先打开或新建模板')); palette.hidden = false;
       element('workshopChatSave').disabled = true;
       element('workshopUnsaved').hidden = true;
       error(null); TemplateWorkshopSurface.unavailable(form,message); templates.render();
@@ -230,7 +230,7 @@ export const LineageTemplateWorkshop = (() => {
     };
     const authoringItems = LineageTemplateGraph.authoringItems({includeResident:true});
     const tools = LineageTemplateGraph.mountTools({root:palette,items:authoringItems,onInsert:(id,from)=>{
-      if (!runtime.editorState.graph) {error(t('请切换到图视图后插入')); return;}
+      if (!runtime?.editorState.graph) {error(t('请切换到图视图后插入')); return;}
       void insertTemplate(id,{kind:'canvas',...runtime.editorState.graph.insertionPosition()},from).catch(error);
     }});
     async function insertTemplate(id, target, from = 'new') {
