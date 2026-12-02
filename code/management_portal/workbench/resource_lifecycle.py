@@ -5,6 +5,7 @@ bindings name the root resource_id; shared function roles have no such ownership
 """
 from management_portal.society_service.resident import handoff as resident_handoff; from management_portal.hatg import isa_client
 from management_portal.hatg.contracts import InstructionError
+from management_portal.resources import projection_release_store
 
 
 class ResourceProjectionCleanup:
@@ -20,8 +21,7 @@ class ResourceProjectionCleanup:
         self.collection = PROJECTION_RELEASES
 
     def pending(self):
-        return sorted(self.store.documents(self.collection).values(),
-                      key=lambda item: (item['attempts'], item['resource_id']))
+        return projection_release_store.pending(self.store.database)
 
     def run_pending(self, *, resource_ids=None, limit=100):
         outcomes = []

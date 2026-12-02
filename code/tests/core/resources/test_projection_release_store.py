@@ -45,3 +45,35 @@ def test_two_consumers_serialize_without_holding_registry_transaction(monkeypatc
         with store.database.transaction() as c:request_projection_release('paper_other',actor='other',connection=c)
         release.set();assert one.result(3)[0]['status']=='completed';assert two.result(3)==[]
     assert calls==[(rid,'actor')]
+
+
+def test_bounded_recovery_retries_older_failures_amid_new_arrivals(monkeypatch):
+    store = get_registry_store()
+    worker = consumer.ResourceProjectionCleanup()
+    original = 'paper_z_old'
+    calls = []
+
+    def enqueue(resource_id):
+        with store.database.transaction() as connection:
+            request_projection_release(resource_id, actor='owner', connection=connection)
+
+    def intermittent(resource_id, *, actor):
+        calls.append((resource_id, actor))
+        if resource_id == original and calls.count((original, actor)) <= 2:
+            raise RuntimeError('temporarily unavailable')
+
+    monkeypatch.setattr(consumer, 'release_resource', intermittent)
+    enqueue(original)
+    enqueue('paper_a_already_waiting')
+    assert worker.run_pending(resource_ids=[original])[0]['status'] == 'retry'
+
+    # Work queued before the retry keeps its turn. Later arrivals go behind it.
+    enqueue('paper_b_new')
+    assert worker.run_pending(limit=1)[0]['resource_id'] == 'paper_a_already_waiting'
+    result, = consumer.ResourceProjectionCleanup().run_pending(limit=1)
+    assert result['resource_id'] == original
+    assert (result['status'], result['attempts']) == ('retry', 2)
+    enqueue('paper_c_newer')
+    assert worker.run_pending(limit=1)[0]['resource_id'] == 'paper_b_new'
+    assert worker.run_pending(limit=1) == [{'resource_id': original, 'status': 'completed'}]
+    assert [row['resource_id'] for row in worker.pending()] == ['paper_c_newer']

@@ -320,8 +320,9 @@ def test_projection_outbox_uses_society_owner_with_original_actor(projection, mo
     connection.execute.return_value.fetchone.return_value = (42,)
     writer = SimpleNamespace(put=lambda _, key, value: entries.__setitem__(key, value),
                              delete=lambda _, key: entries.pop(key))
+    monkeypatch.setattr(worker, 'pending', lambda: list(entries.values()))
     worker.store = SimpleNamespace(
-        documents=lambda _: entries, get=lambda _, key: copy.deepcopy(entries.get(key)),
+        get=lambda _, key: copy.deepcopy(entries.get(key)),
         writer=lambda _: nullcontext(writer), database=SimpleNamespace(
             schema='test', read=lambda: nullcontext(connection), advisory_lock=lambda _: nullcontext()),
     )
