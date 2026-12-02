@@ -3,13 +3,15 @@
 from __future__ import annotations
 import pytest
 from management_portal.society_service import state_store
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 
 
 LINEAGE_ID = "lineage_aaaaaaaaaaaa"
 
 
 @pytest.fixture()
-def lineage_id() -> str:
+def lineage_id(tmp_path, monkeypatch, request) -> str:
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     state_store.get_lineage_data_store().put_lineage_definition(
         LINEAGE_ID,
         {

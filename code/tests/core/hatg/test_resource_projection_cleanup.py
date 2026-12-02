@@ -200,14 +200,14 @@ def test_failed_release_keeps_association_and_graph_for_retry(projection):
 
 @pytest.mark.parametrize("completed", [True, False])
 def test_forbidden_projection_replay_requires_committed_deletion_proof(projection, monkeypatch, completed):
-    from management_portal import society_service
+    from management_portal.society_service import service_access
 
     resource_id = 'plan_111111111111'
     associate(projection, resource_id)
     projection.refuse_finalization = True
     projection.graph['nodes'] = [node for node in projection.graph['nodes'] if node['id'] != RID]
     completion = Mock(return_value=completed)
-    monkeypatch.setattr(society_service, 'get_society_service', lambda: SimpleNamespace(
+    monkeypatch.setattr(service_access, 'get_society_service', lambda: SimpleNamespace(
         resident=SimpleNamespace(resident_deletion_complete=completion),
     ))
     if completed:
