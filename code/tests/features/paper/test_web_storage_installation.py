@@ -35,7 +35,7 @@ OWNERS = {
     'telepus.contacts_store': 'features.telepus.contacts_store',
     'paper_reader_annotations': 'features.paper.reader_annotations',
     'paper_reader_attachments': 'features.paper.reader_attachments',
-    'paper_reader_service': 'features.paper.reader_service',
+    'paper_reader_service': 'features.paper.reader_documents',
     'paper_translation_cache': 'features.paper.translation_cache',
     'paper_translation_service': 'features.paper.translation_service',
 }
