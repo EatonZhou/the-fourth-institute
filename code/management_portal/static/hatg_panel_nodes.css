@@ -1120,12 +1120,33 @@ html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggi
   align-content: center;
   align-items: center;
   gap: 1px 6px;
-  width: 108px;
+  width: 144px;
   min-width: 0;
-  height: 46px;
+  height: var(--gate-height, 52px);
   min-height: 0;
-  padding: 4px 9px;
-  border-radius: 12px 4px;
+  padding: 4px 25px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  isolation: isolate;
+}
+.hatgGateBody {
+  position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1;
+  fill: var(--panel, Canvas); stroke: currentColor; stroke-width: 1.5;
+}
+.hatgCanvas .edgeLabelBtn[data-loop-counter] {
+  font-weight: 700; color: var(--accent); background: var(--panel); border: 1px solid currentColor;
+}
+.hatgGateBody circle { fill: currentColor; }
+.hatgGateBody text { fill: currentColor; stroke: none; font: 8px/1 sans-serif; }
+.hatgCanvas .hatgPort[data-gate-pin] {
+  width: 14px; height: 14px; min-width: 0; min-height: 0;
+  padding: 0; overflow: hidden; font-size: 0;
+  transform: translate(-50%, -50%); border-radius: 50%;
+}
+.hatgCanvas .hatgPort[data-gate-pin]::before, .hatgCanvas .hatgPort[data-gate-pin]::after {
+  content: none;
 }
 .hatgDecisionIcon { grid-row: span 2; }
 .hatgCanvas .hatgNode[data-node-kind][data-control-kind] strong {

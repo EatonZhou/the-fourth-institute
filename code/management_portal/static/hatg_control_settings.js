@@ -1,3 +1,4 @@
+import { gateGeometry } from "/static/hatg_gate_geometry.js";
 import program from "/static/lineage_program.mjs";
 import PortalDetailSurface from "/static/portal_detail_surface.mjs";
 
@@ -6,8 +7,15 @@ const esc = value => window.PortalUIPrimitives.escapeHtml(String(value));
 
 export function controlContent(node) {
   const preset = program.controlPresets[node.control_kind];
-  return `<span class="hatgDecisionIcon" data-portal-icon="${esc(preset.icon)}"></span>
-    <strong>${esc(node.title || preset.title)}</strong><small>${esc(t(node.kind === "effect" ? "程序" : "语义"))}</small>`;
+  const {width, height, left, right, inputs, outputs} = gateGeometry(node);
+  const stubs = (pins, start, end) => pins.map(y =>
+    `<path d="M ${start} ${y} H ${end}"/><circle cx="${end}" cy="${y}" r="3"/>`).join("");
+  return `<svg aria-hidden="true" class="hatgGateBody" viewBox="0 0 ${width} ${height}">
+    <polygon points="20,${left} ${width-20},${right} ${width-20},${height-right} 20,${height-left}"/>
+    ${stubs(inputs,20,4)}${stubs(outputs,width-20,width-4)}
+    ${node.control_kind === "loop" ? `<text x="${width-2}" y="${outputs.at(-1)-5}" text-anchor="end">done</text>` : ""}</svg>
+    <span class="hatgDecisionIcon" data-portal-icon="${esc(preset.icon)}"></span>
+    <strong>${esc(node.title || preset.title)}</strong><small>${node.control_kind === "reducer" ? "⋈ " : ""}${esc(t(node.kind === "effect" ? "程序" : "语义"))}</small>`;
 }
 
 export function openControlSettings(node, {apply, live = false, signal} = {}) {
@@ -26,7 +34,9 @@ export function openControlSettings(node, {apply, live = false, signal} = {}) {
     <label class="templateField">${esc(t("节点名称"))}<input name="title" maxlength="120" required value="${esc(node.title || program.controlPresets[kind].title)}"></label>
     <label class="templateField">${esc(t("执行方式"))}<select name="mode"><option value="resident">Resident · ${esc(t("语义"))}</option><option value="effect">Effect · ${esc(t("程序"))}</option></select></label>
     <label class="templateField"><span data-editor-label></span><textarea name="content" rows="6"></textarea></label>
-    ${kind === "selector" ? `<label class="templateField">${esc(t("分支出口（逗号分隔）"))}<input name="branches" required></label>` : ""}
+    ${kind !== "loop" ? `<label class="templateField">${esc(t("输入数量"))}<input name="input_count" type="number" min="1" max="16" required></label>
+    <label class="templateField">${esc(t("输出数量"))}<input name="output_count" type="number" min="1" max="16" required></label>
+    <label class="templateField">${esc(t("分支出口（逗号分隔）"))}<input name="branches" required></label>` : ""}
     ${["loop","reducer"].includes(kind) ? `<label class="templateField">${esc(t(kind === "loop" ? "次数分组" : "汇合组"))}<input name="group" maxlength="80"></label>` : ""}
     ${kind === "loop" ? `<label class="templateField">${esc(t("最大轮数"))}<input type="number" name="maximum" min="1" max="1000" required></label>` : ""}
     <p data-review></p><p data-impact></p><p role="alert"></p></main>
@@ -53,7 +63,23 @@ export function openControlSettings(node, {apply, live = false, signal} = {}) {
   fields.mode.onchange = () => {settings[draftKey()] = fields.content.value; mode = fields.mode.value; renderMode();};
   if (fields.group) fields.group.value = settings.group || node.id;
   if (fields.maximum) fields.maximum.value = settings.maximum;
-  if (fields.branches) fields.branches.value = settings.branches.join(", ");
+  if (fields.branches) {
+    fields.branches.value = settings.branches.join(", ");
+    fields.input_count.value = settings.input_count;
+    fields.output_count.value = settings.output_count;
+    const keys = () => fields.branches.value.split(/[,，]/).map(key => key.trim());
+    fields.output_count.oninput = () => {
+      if (!fields.output_count.validity.valid) return;
+      const names = keys().slice(0, fields.output_count.valueAsNumber);
+      let index = 1;
+      while (names.length < fields.output_count.valueAsNumber) {
+        const name = "out_" + index++;
+        if (!names.includes(name)) names.push(name);
+      }
+      fields.branches.value = names.join(", ");
+    };
+    fields.branches.oninput = () => {fields.output_count.value = keys().length;};
+  }
   if (!apply) for (const input of form.querySelectorAll("input, select, textarea")) input.disabled = true;
   form.onsubmit = async event => {
     event.preventDefault();
@@ -65,8 +91,10 @@ export function openControlSettings(node, {apply, live = false, signal} = {}) {
       if (fields.maximum) settings.maximum = fields.maximum.valueAsNumber;
       if (fields.branches) {
         settings.branches = fields.branches.value.split(/[,，]/).map(key => key.trim());
-        if (settings.branches.length < 2 || settings.branches.length > 16 || new Set(settings.branches).size !== settings.branches.length ||
-            settings.branches.some(key => !/^[a-z][a-z0-9_-]{0,63}$/.test(key))) throw new Error(t("请输入 2 到 16 个不同的小写出口名"));
+        settings.input_count = fields.input_count.valueAsNumber;
+        settings.output_count = fields.output_count.valueAsNumber;
+        if (settings.branches.length !== settings.output_count || settings.branches.length < 1 || settings.branches.length > 16 || new Set(settings.branches).size !== settings.branches.length ||
+            settings.branches.some(key => !/^[a-z][a-z0-9_-]{0,63}$/.test(key))) throw new Error(t("请输入 1 到 16 个不同的小写出口名"));
       }
       const title = fields.namedItem("title").value.trim();
       if (!title) throw new Error(t("请填写节点名称"));

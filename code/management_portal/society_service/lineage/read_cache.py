@@ -37,6 +37,7 @@ def definition_refresh_signature(lineage: dict[str, Any]) -> str:
 
     definition = lineage_state_domains.definition_projection(lineage)
     for field in {
+        "loop_traversals",
         "program_invoke_wire_runtime",
         "program_event_source_runtime",
         "program_effect_runtime",

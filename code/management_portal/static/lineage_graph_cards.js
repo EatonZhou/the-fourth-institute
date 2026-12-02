@@ -1,3 +1,4 @@
+import { gateGeometry } from "/static/hatg_gate_geometry.js";
 export const PortalHatgGraphCards = (() => {
   // Node cards and the chrome around them: the card itself, the Family
   // disclosure, node controls, hover actions and the open menu, and where that
@@ -75,6 +76,7 @@ export const PortalHatgGraphCards = (() => {
         .attr("aria-disabled", node => !isWorkspaceNode(node) && options.nodeDisabled?.(node) === true ? "true" : null)
         .attr("data-node-kind", primitiveNodeKind)
         .attr("data-control-kind", node => node.control_kind || null)
+        .style("--gate-height", node => node.control_kind ? gateGeometry(node).height + "px" : null)
         .attr("data-block-tone", node => (
           primitiveNodeKind(node) === "function_block"
             ? node.tone || "violet"

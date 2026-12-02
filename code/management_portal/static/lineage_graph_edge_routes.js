@@ -128,8 +128,9 @@ export const PortalHatgGraphEdgeRoutes = (() => {
         return { x1: source.x, y1: source.y,
           x2: center.x - dx / distance * trim, y2: center.y - dy / distance * trim };
       }
+      const targetId = edge.target_port || "invoke";
       const targetPort = portsForNode(targetNode).find(port => port.direction === "in"
-        && port.port_id === String(edge.target_port || "invoke"));
+        && (port.port_id === targetId || targetId === "invoke" && port.port_id === "invoke:in_1"));
       if (!targetPort) return null;
       const target = portPosition(targetPort);
       return { x1: source.x, y1: source.y, x2: target.x, y2: target.y };
@@ -352,7 +353,20 @@ export const PortalHatgGraphEdgeRoutes = (() => {
       const source = endpointById(edge?.source);
       const target = endpointById(edge?.target);
       if (!source || !target) return null;
-      const route = dependencies.routeEdge?.(edge,source,target,nodeHalfExtents(source),nodeHalfExtents(target));
+      let route;
+      if (edge.loop_counter) {
+        const ends = programWirePoints(edge);
+        if (ends) {
+          const {x1,y1,x2,y2} = ends;
+          const gutter = 22 / worldSize.width * 100;
+          const bottom = Math.max(source.y + nodeHalfExtents(source).y, target.y + nodeHalfExtents(target).y)
+            + 42 / worldSize.height * 100;
+          const label = {x:(x1+x2)/2,y:bottom};
+          route = {label, points:[{x:x1,y:y1},{x:x1+gutter,y:y1},{x:x1+gutter,y:bottom},
+            label,{x:x2-gutter,y:bottom},{x:x2-gutter,y:y2},{x:x2,y:y2}]};
+        }
+      }
+      route ??= dependencies.routeEdge?.(edge,source,target,nodeHalfExtents(source),nodeHalfExtents(target));
       if (route) {
         const {points,label} = route;
         const first = points[0], last = points.at(-1);

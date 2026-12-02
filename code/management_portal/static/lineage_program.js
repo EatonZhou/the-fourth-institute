@@ -478,10 +478,9 @@ window.PortalLineageProgram ??= (function (global) {
               )),
             ),
           ),
-          ...(type === "route"
-            ? {
-              }
-            : {}),
+          ...Object.fromEntries(["max_traversals", "traversal_group", "limit_fallback_for", "limit_fallback_max",
+            "all_arrived", "all_arrived_group", "valve", "packet_group"].filter(key => key in sourceConfig)
+            .map(key => [key, clone(sourceConfig[key])])),
         }
       : {};
     return {
@@ -577,6 +576,7 @@ window.PortalLineageProgram ??= (function (global) {
       ...components,
       ...functionBlocks,
     ];
+    const judges = new Set(nodes.filter(node => node.control_kind === "loop").map(node => node.id));
     const nodeIds = new Set(nodes.map(node => text(node?.id)).filter(Boolean));
     const programWiresById = new Map(
       [...program.wires, ...list(programValue?.edges).filter(edge => edge.type === "handoff")]
@@ -587,6 +587,10 @@ window.PortalLineageProgram ??= (function (global) {
     ]
       .map(wire => {
         const projected = projectWire(wire);
+        if (judges.has(wire.source) && wire.source_port === "output:continue" && wire.config?.max_traversals) {
+          projected.loop_counter = true;
+          projected.display_label = window.PortalI18n.text`计数器 · 最多 ${wire.config.max_traversals} 轮`;
+        }
         if (projected.type === "watch" && programWiresById.has(projected.target)) {
           const observedWire = programWiresById.get(projected.target);
           return {
@@ -658,7 +662,9 @@ window.PortalLineageProgram ??= (function (global) {
     const preset = controlPresets[node.control_kind];
     if (!preset) return null;
     const settings = object(node.control_settings);
-    return {branches: [...(settings.branches || preset.branches)], group: settings.group || "",
+    const branches = settings.branches?.length ? settings.branches : preset.branches;
+    return {branches: [...branches], input_count: settings.input_count ?? (["filter", "reducer"].includes(node.control_kind) ? 2 : 1),
+      output_count: branches.length, group: settings.group || "",
       maximum: settings.maximum ?? 5,
       semantic_prompt: settings.semantic_prompt ?? preset.prompt +
         ' 使用 <packet>{"key":"出口名","message":{"text":"正文"}}</packet> 格式回复。',
@@ -712,7 +718,10 @@ window.PortalLineageProgram ??= (function (global) {
     const outputs = settings ? settings.branches.map(key => ({
       id: "output:" + key, label: key, type: "route", direction: "out",
     })) : [];
-    return [...ports.filter(port => !settings || port.id !== "output"), ...outputs, ...bindingPorts]
+    const inputs = settings ? Array.from({length:settings.input_count}, (_, i) => ({
+      id: "invoke:in_" + (i + 1), label: "in_" + (i + 1), type:"invoke", direction:"in",
+    })) : [];
+    return [...ports.filter(port => !settings || !["output", "invoke"].includes(port.id)), ...inputs, ...outputs, ...bindingPorts]
       .map((port, index) => {
         const projected = {
           ...clone(port),
@@ -854,7 +863,7 @@ window.PortalLineageProgram ??= (function (global) {
       return { ok: false, reason: "direction_mismatch", source, target };
     }
     const invokesTarget = (
-      target.port_id === "invoke"
+      (target.port_id === "invoke" || /^invoke:[a-z][a-z0-9_-]{0,63}$/.test(target.port_id))
       && ["route"].includes(source.type)
     );
     const bindsObject = binding && target.type === "object" && !target.port_id;

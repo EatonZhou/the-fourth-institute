@@ -76,8 +76,13 @@ def _route_ports(ends: _WireEnds, source_port: str, target_port: str) -> tuple[s
     if not (ends.target_resident or ends.target_kind in _INVOKE_TARGET_KINDS):
         raise ValueError("Route 的目标必须具有输入端口")
     target_port = target_port or "invoke"
-    if target_port != "invoke":
+    if target_port != "invoke" and not re.fullmatch(r"invoke:[a-z][a-z0-9_-]{0,63}", target_port):
         raise ValueError(f"Route 的目标端口无效：{target_port}")
+    target = ends.target_component or ends.target_resident or {}
+    if target.get("control_kind") and target_port.startswith("invoke:"):
+        count = target.get("control_settings", {}).get("input_count", 2 if target["control_kind"] in {"filter", "reducer"} else 1)
+        if target_port not in {f"invoke:in_{n}" for n in range(1, count + 1)}:
+            raise ValueError(f"目标节点没有输入引脚 {target_port}")
     return source_port, target_port
 
 

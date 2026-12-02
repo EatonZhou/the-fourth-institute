@@ -155,7 +155,9 @@ export const PortalHatgGraphProjection = (() => {
           0,
           Math.trunc(Number(runtime.pending_count) || 0),
         );
-        const baseLabel = edge.label || edge.display_label
+        const baseLabel = edge.loop_counter
+          ? window.PortalI18n.text`计数 ${display?.loop_traversals?.[edge.config.traversal_group] ?? 0}/${edge.config.max_traversals}`
+          : edge.label || edge.display_label
           || PortalLineageProgram?.manifest?.wire_types?.[edge.type]?.title
           || edge.type;
         return {

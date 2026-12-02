@@ -323,6 +323,17 @@ export const PortalHatgGraphView = (() => {
       return validateWireTarget(source, target).ok;
     }
 
+    function configureGate(node) {
+      const revision = state.lineage.revision;
+      const lineageId = state.lineage.lineage_id;
+      openControlSettings(node, {live:true, apply:state.lineage.can_manage === false ? null : async (mode, settings, title) => {
+        if (lineageId !== state.lineage?.lineage_id) throw new Error(window.PortalI18n.t("已切换 Lineage，请重新打开设置"));
+        await applyProgramMutation(() => executeHatgInstruction("ConfigureFlowControl", {
+          node_id:node.id, mode, settings, title,
+        }, {expectedVersion:revision}), window.PortalI18n.t("流控设置已保存"));
+      }});
+    }
+
     function renderGraph() {
       validateWireTarget = null;
       if (renderFrontier()) return;
@@ -558,6 +569,10 @@ export const PortalHatgGraphView = (() => {
         onWorkspaceDoubleClick: node => openGraphWorkspaceMenu(node),
         onEdgeClick: (edge, event) => {
           if (edge.visual_only || edge.type === "workspace_binding") return;
+          if (edge.loop_counter) {
+            const node = displayNodeById(edge.source) || state.lineage.program?.components?.find(row => row.id === edge.source);
+            if (node?.control_kind) { configureGate(node); return; }
+          }
           if (edge._program_wire && (event?.shiftKey || event?.metaKey || event?.ctrlKey)) {
             toggleCanvasObjectSelection(edge.id);
             renderGraph();
@@ -626,14 +641,7 @@ export const PortalHatgGraphView = (() => {
           if (state.graphViewMode === "workspace") return;
           if (node.accessible === false) return;
           if (node.control_kind) {
-            const revision = state.lineage.revision;
-            const lineageId = state.lineage.lineage_id;
-            openControlSettings(node, {live:true, apply:state.lineage.can_manage === false ? null : async (mode, settings, title) => {
-              if (lineageId !== state.lineage?.lineage_id) throw new Error(window.PortalI18n.t("已切换 Lineage，请重新打开设置"));
-              await applyProgramMutation(() => executeHatgInstruction("ConfigureFlowControl", {
-                node_id:node.id, mode, settings, title,
-              }, {expectedVersion:revision}), window.PortalI18n.t("流控设置已保存"));
-            }});
+            configureGate(node);
             return;
           }
           if (isFunctionBlockInstance(node)) {

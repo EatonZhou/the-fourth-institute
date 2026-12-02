@@ -1,7 +1,9 @@
 """Authoring metadata of ordinary Resident and Effect decision nodes."""
 import re
 
-KINDS = {"filter", "selector", "reducer", "loop"}
+DEFAULT_BRANCHES = {"filter": ("pass",), "selector": ("left", "right"),
+                    "reducer": ("result",), "loop": ("continue", "done")}
+KINDS = frozenset(DEFAULT_BRANCHES)
 PORT_KEY = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 
 
@@ -13,7 +15,7 @@ def control_fields(node, kind):
     if kind not in {"resident", "effect"} or marker not in KINDS:
         raise ValueError("流控标记仅适用于 Resident 或 Effect")
     if not isinstance(settings, dict) or settings.keys() - {
-        "branches", "group", "maximum", "semantic_prompt", "program_script",
+        "input_count", "output_count", "branches", "group", "maximum", "semantic_prompt", "program_script",
     }:
         raise ValueError("流控设置无效")
     for key, limit in (("semantic_prompt", 32000), ("program_script", 65536), ("group", 80)):
@@ -25,7 +27,18 @@ def control_fields(node, kind):
             or any(not isinstance(key, str) or not PORT_KEY.fullmatch(key) for key in branches)
             or len(set(branches)) != len(branches)):
         raise ValueError("分支名需要唯一的小写 Packet key")
+    for key in ("input_count", "output_count"):
+        if key in settings and (type(settings[key]) is not int or not 1 <= settings[key] <= 16):
+            raise ValueError(f"{key} 必须是 1 到 16 的整数")
+    if "branches" in settings and "output_count" in settings and not branches:
+        raise ValueError("输出分支不能为空")
+    branches = branches or list(DEFAULT_BRANCHES[marker])
+    if "output_count" in settings and settings["output_count"] != len(branches):
+        raise ValueError("输出数量必须等于分支名数量")
     maximum = settings.get("maximum", 5)
     if type(maximum) is not int or not 1 <= maximum <= 1000:
         raise ValueError("次数上限必须在 1 到 1000 之间")
-    return {"control_kind": marker, "control_settings": dict(settings)}
+    return {"control_kind": marker, "control_settings": {
+        **settings, "branches": branches, "output_count": len(branches),
+        "input_count": settings.get("input_count", 2 if marker in {"filter", "reducer"} else 1),
+    }}

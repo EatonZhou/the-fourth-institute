@@ -39,12 +39,13 @@ def test_direct_effect_dispatches_only_selected_script_outputs(runtime_store, po
     assert [item["typed_outputs"]["seen"] for item in deliveries] == expected
 
 
-def test_direct_selector_settles_missing_input_to_reducer_once(runtime_store):
+@pytest.mark.parametrize("ports", [("invoke", "invoke"), ("invoke:in_1", "invoke:in_2"), ("invoke", "invoke:in_2")])
+def test_direct_selector_settles_missing_input_to_reducer_once(runtime_store, ports):
     result = run_graph([
         effect("effect_selector", 'output left="one"'),
         effect("effect_reducer", 'output received="${arguments.packets}"'),
     ], [route(key, "effect_selector", "effect_reducer", "output:" + key,
-              all_arrived=True, all_arrived_group="pair") for key in ("left", "right")])
+              all_arrived=True, all_arrived_group="pair") | {"target_port": pin} for key, pin in zip(("left", "right"), ports)])
     deliveries = result["packet_dispatch"]["deliveries"]
     joined = [item for item in deliveries if item["status"] == "executed"]
     assert len(joined) == 1
@@ -100,7 +101,8 @@ def test_control_node_storage_switch_conflict_and_atomic_route_rewrite(runtime_s
     result = apply(before["revision"])
     after = aggregate.read_lineage(lid, actor=ACTOR)
     decision = next(node for node in after["program"]["components"] if node["id"] == result["node_id"])
-    assert decision["control_settings"] == settings and decision["control_kind"] == "filter"
+    assert decision["control_settings"] == {**settings, "input_count": 2, "output_count": 1}
+    assert decision["control_kind"] == "filter"
     assert decision["kind"] == "effect" and decision["id"].startswith("effect_")
     assert after["program"]["wires"][0]["source"] == decision["id"]
     assert after["nodes"][0]["id"] == rid and not after["nodes"][0].get("control_kind")
@@ -152,3 +154,78 @@ def test_delayed_resident_and_rule_join_once_per_manual_trigger(runtime_store, m
         assert not any(item.get("status") == "executed"
                        for result in replay["agent_results"] for output in result["packet_results"]
                        for item in output["deliveries"])
+
+
+@pytest.mark.parametrize("key,value", [("input_count", 0), ("input_count", True), ("output_count", 17),
+                                        ("input_count", 1.5), ("output_count", 2)])
+def test_invalid_gate_dimensions(key, value):
+    from management_portal.society_service.lineage.control_nodes import control_fields
+    with pytest.raises(ValueError):
+        control_fields({"control_kind":"filter", "control_settings":{"branches":["pass"], key:value}}, "effect")
+
+
+@pytest.mark.parametrize("done, rounds", [(True, 1), (False, 6)])
+def test_loop_recipe_resident_round_trip(runtime_store, monkeypatch, done, rounds):
+    import json
+    from management_portal.society_service.templates import builtins
+    from management_portal.society_service.templates.structure import _parts
+    from management_portal.society_service.templates.registry import ApplyContext
+    from management_portal.society_service.graph.paths import latest_traversals
+
+    template = next(t for t in builtins.definitions() if t["builtin_key"] == "flow_loop")
+    target = "resident_aaaaaaaaaaaa"
+    executor = "resident_bbbbbbbbbbbb"
+    roles = {"target":{"id":target,"title":"Target"}, "executor":{"id":executor,"title":"Executor"}}
+    ctx = ApplyContext("", template, {}, {}, ACTOR)
+    components, wires, _ = _parts(ctx, roles)
+    judge, = components
+    start = "event_source_start"
+    sink = "effect_exit"
+    graph = support.create_lineage_with_resident_members({
+        "title":"Circuit", "nodes":list(roles.values()),
+        "program":{"components":[*components, effect(sink, 'output final="${packet.key}"'),
+            {"kind":"event_source", "id":start, "config":{"event_type":"manual.triggered"}}],
+            "wires":[*wires, route("start", start, target),
+                     route("exit", judge["id"], sink, "output:done", limit_fallback_for=executor, limit_fallback_max=5)]},
+    }, ACTOR)
+    lineage = graph["lineage_id"]
+    jobs = []
+    def send(node, prompt, actor):
+        message = "job_" + str(len(jobs))
+        jobs.append((node["id"], message))
+        return {"message_id":message}
+    monkeypatch.setattr(support, "NODE_MESSAGE_SENDER", send)
+    def evidence(node, message, actor):
+        key = "done" if done and node == executor else "next"
+        return {"reply":"<packet>" + json.dumps({"key":key,"message":{"text":"advance"}}) + "</packet>"}
+    monkeypatch.setattr(support, "RESIDENT_MESSAGE_EVIDENCE_RESOLVER", evidence)
+    domain.emit_program_manual_event(lineage, {"event_source_id":start,"prompt":"start"}, ACTOR)
+    receipts = []
+    for index in range(2 * rounds):
+        identity, message = jobs[index]
+        assert identity == (executor if index % 2 else target)
+        receipts.append(support.complete_resident_message(identity, ACTOR, message, lineage_id=lineage))
+    assert len(jobs) == 2 * rounds
+    assert '"final": "done"' in json.dumps(receipts[-1])
+    assert latest_traversals(lineage, {executor}).get(executor, 0) == rounds - 1
+
+
+def test_connected_gate_pin_is_protected_by_versioned_edit(runtime_store):
+    from management_portal.society_service.lineage import aggregate
+    from management_portal.society_service.lineage.control_edit import configure
+    gate = effect("effect_join", 'output result=true')
+    gate.update(control_kind="reducer", control_settings={"input_count":3})
+    graph = support.create_lineage_with_resident_members({
+        "title":"Pin edit", "nodes":[{"id":"resident_aaaaaaaaaaaa"}],
+        "program":{"components":[gate], "wires":[route("third", "resident_aaaaaaaaaaaa", gate["id"])
+                                                | {"target_port":"invoke:in_3"}]},
+    }, ACTOR)
+    lineage = graph["lineage_id"]
+    snapshot = aggregate.read_lineage(lineage, actor=ACTOR)
+    with pytest.raises(ValueError, match="输入引脚"):
+        configure(lineage, gate["id"], "effect",
+                  {"input_count":2, "semantic_prompt":"汇合", "program_script":"output result=true"},
+                  ACTOR, snapshot["revision"], authorize=lambda *args:None)
+    current = aggregate.read_lineage(lineage, actor=ACTOR)
+    assert current["revision"] == snapshot["revision"]
+    assert current["program"]["wires"][0]["target_port"] == "invoke:in_3"

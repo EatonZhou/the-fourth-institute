@@ -1,0 +1,97 @@
+{
+  "function_block": false,
+  "roles": [
+    {
+      "key": "target",
+      "from": "target",
+      "title": "目标"
+    },
+    {
+      "key": "executor",
+      "from": "new",
+      "title": "执行"
+    }
+  ],
+  "components": [
+    {
+      "key": "judge",
+      "kind": "effect",
+      "title": "判断",
+      "control_kind": "loop",
+      "control_settings": {
+        "group": "{{role.executor.id}}",
+        "maximum": 5,
+        "input_count": 1,
+        "output_count": 2,
+        "branches": [
+          "continue",
+          "done"
+        ]
+      },
+      "config": {
+        "endpoints": [],
+        "script": "if [ \"${packet.key}\" = \"done\" ]; then\n  output done=\"${packet.message.text}\"\nelif [ \"${packet.message.text}\" = \"DONE\" ]; then\n  output done=\"DONE\"\nelse\n  output continue=\"${packet.message.text}\"\nfi"
+      }
+    }
+  ],
+  "wires": [
+    {
+      "key": "advance",
+      "kind": "route",
+      "source": "target",
+      "target": "executor",
+      "config": {
+        "invoke_profiles": {
+          "agent": {
+            "arguments": {
+              "prompt": {
+                "concat": [
+                  {
+                    "value": "根据目标的反馈推进任务。完成时发出 done，否则给出本轮成果和下一步。"
+                  },
+                  {
+                    "from": "packet.message.text",
+                    "default": ""
+                  }
+                ],
+                "separator": "\n\n"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "review",
+      "kind": "route",
+      "source": "executor",
+      "target": "judge",
+      "target_port": "invoke:in_1"
+    },
+    {
+      "key": "repeat",
+      "kind": "route",
+      "source": "judge",
+      "source_port": "output:continue",
+      "target": "target",
+      "config": {
+        "max_traversals": 5,
+        "traversal_group": "{{role.executor.id}}"
+      }
+    }
+  ],
+  "layout": {
+    "target": {
+      "x": 20,
+      "y": 40
+    },
+    "executor": {
+      "x": 42,
+      "y": 40
+    },
+    "judge": {
+      "x": 64,
+      "y": 40
+    }
+  }
+}

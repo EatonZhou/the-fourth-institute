@@ -565,6 +565,11 @@ def get_lineage(
         actor,
     )
     invoke_runtime = _program_invoke_wire_runtime_view(view)
+    from ..graph.paths import latest_traversals
+    groups = {w["config"]["traversal_group"] for w in view.get("program", {}).get("wires", [])
+              if w.get("source_port") == "output:continue" and w.get("config", {}).get("traversal_group")}
+    if groups:
+        view["loop_traversals"] = latest_traversals(lineage_id, groups)
     view["program_invoke_wire_runtime"] = invoke_runtime
     event_runtime = _program_event_source_runtime_view(view)
     view["program_event_source_runtime"] = event_runtime

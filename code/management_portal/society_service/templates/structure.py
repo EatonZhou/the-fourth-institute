@@ -467,7 +467,11 @@ class StructureKind:
                                for role in body["roles"] if role.get("control_kind")}
                     for node in current["nodes"]:
                         if node["id"] in markers:
-                            node.update(markers[node["id"]])
+                            fields = markers[node["id"]]
+                            settings = fields["control_settings"]
+                            if settings.get("group"):
+                                settings["group"] = _render(settings["group"], ctx, roles)
+                            node.update(fields)
                     current.setdefault("program", {}).setdefault(
                         "components", []
                     ).extend(deepcopy(components))

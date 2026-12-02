@@ -34,7 +34,11 @@ def configure(lineage_id, node_id, mode, settings, actor, revision, *, authorize
             raise ValueError("请先确认或取消候选脚本，再转换执行方式")
         if changing and any(w["kind"] != "route" for w in wires):
             raise ValueError("节点还有与执行类型绑定的连线，请先处理这些绑定")
-        branches = settings.get("branches", [])
+        inputs = settings.get("input_count", 2 if marker in {"filter", "reducer"} else 1)
+        if any(w["target"] == node_id and w.get("target_port", "").startswith("invoke:in_")
+               and w["target_port"][10:].isdigit() and int(w["target_port"][10:]) > inputs for w in wires):
+            raise ValueError("移除输入引脚前请先迁移其连线")
+        branches = metadata["control_settings"]["branches"]
         if any(w["source"] == node_id and w.get("source_port", "").startswith("output:")
                and w["source_port"][7:] not in branches for w in wires):
             raise ValueError("移除出口前请先迁移其连线")

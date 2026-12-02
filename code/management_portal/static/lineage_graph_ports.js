@@ -1,3 +1,4 @@
+import { gateGeometry } from "/static/hatg_gate_geometry.js";
 export const PortalHatgGraphPorts = (() => {
   // Program ports: the ports of each node, where they sit on its card, the
   // wire draft a selected output port starts and which ports it may connect to.
@@ -174,6 +175,15 @@ export const PortalHatgGraphPorts = (() => {
       if (!node) return { x: 50, y: 50 };
       const position = nodePosition(node);
       const half = nodeHalfExtents(node);
+      if (node.control_kind && /^(invoke|output):/.test(port.port_id)) {
+        const gate = gateGeometry(node);
+        const input = port.direction === "in";
+        const pins = input ? gate.inputs : gate.outputs;
+        const ports = portsForNode(node).filter(p => p.direction === port.direction && /^(invoke|output):/.test(p.port_id));
+        const index = ports.findIndex(p => p.port_id === port.port_id);
+        return {x: position.x + (input ? -1 : 1) * half.x * (1 - 8 / gate.width),
+          y: position.y + half.y * (2 * pins[index] / gate.height - 1)};
+      }
       const siblings = portsForNode(node).filter(candidate => candidate.direction === port.direction);
       const index = Math.max(0, siblings.findIndex(candidate => portIdentity(candidate) === portIdentity(port)));
       // Ports are real controls, not decorative dots. Distribute their
@@ -225,6 +235,7 @@ export const PortalHatgGraphPorts = (() => {
         .attr("data-port-node-id", port => port.node_id)
         .attr("data-port-node-kind", port => port.node_kind)
         .attr("data-port-id", port => port.port_id)
+        .attr("data-gate-pin", port => state.nodeMap.get(port.node_id)?.control_kind && /^(invoke|output):/.test(port.port_id) ? "" : null)
         .attr("data-port-type", port => port.type)
         .attr("data-port-direction", port => port.direction)
         .attr("data-node-action", "program-port")

@@ -150,10 +150,11 @@ export const LineageTemplatesShelf = (() => {
         cancelPlacement();window.dispatchEvent(new Event('portal:template-drag-ended'));
       }
       const user = username();
-      const visible = visibleTemplates(templatesState.templates, user);
+      const visible = visibleTemplates(templatesState.templates, user).filter(item => !config.isComposition || item.builtin_key !== 'flow_loop');
       shelf.classList.toggle('templateShelfIcons', !!config.iconOnly);
-      shelf.innerHTML = GROUPS.map(group => {
-        const rows = visible.filter(item => (item.toolbox_group || groupFor(item)) === group.key);
+      const groups = visible.some(item => item.builtin_key === 'flow_loop') ? [...GROUPS, {key:'flow',label:'流控'}] : GROUPS;
+      shelf.innerHTML = groups.map(group => {
+        const rows = visible.filter(item => (item.builtin_key === 'flow_loop' ? 'flow' : item.toolbox_group || groupFor(item)) === group.key);
         if(group.key==='duties')rows.sort((a,b)=>Number(familyBuiltin(b))-Number(familyBuiltin(a)));
         const cards = rows.map(item => `<div class="templateTileWrap"><button type="button" class="templateTile" draggable="true"
           data-template-id="${esc(item.template_id)}" aria-label="${esc(t(item.title))}"

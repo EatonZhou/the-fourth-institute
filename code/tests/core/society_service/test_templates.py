@@ -703,3 +703,20 @@ def test_structure_templates_reject_retired_existing_resident_paths(body):
         templates.create_preview(
             {"kind": "structure", "title": "Retired path", "body": body}, ACTOR
         )
+
+
+def test_loop_shelf_application_binds_target_and_isolates_rounds(lineage):
+    from management_portal.society_service import templates
+    from management_portal.society_service.templates.registry import template_id
+    target = resident(lineage, "Target")
+    for _ in range(2):
+        applied = templates.apply(lineage, template_id("flow_loop"),
+                                  {"kind":"resident", "resident_ids":[target]}, ACTOR)
+        executor, = applied["created"]["resident_ids"]
+        judge, = applied["created"]["component_ids"]
+        program = graph(lineage)["program"]
+        wires = {w["source"]: w for w in program["wires"] if w["id"] in applied["created"]["wire_ids"]}
+        assert wires[target]["target"] == executor
+        assert wires[executor]["target"] == judge and wires[executor]["target_port"] == "invoke:in_1"
+        assert wires[judge]["target"] == target and wires[judge]["config"]["traversal_group"] == executor
+        assert next(n for n in program["components"] if n["id"] == judge)["control_settings"]["group"] == executor

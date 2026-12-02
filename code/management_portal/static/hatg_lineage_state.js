@@ -343,6 +343,7 @@ export const PortalHatgLineageState = (() => {
       // Invoke-wire backlog is a volatile delivery projection. It changes
       // without mutating the authored graph or the Resident runtime revision,
       // so the newest server response must always win independently.
+      if (Object.hasOwn(incoming, "loop_traversals")) next.loop_traversals = clone(incoming.loop_traversals);
       if (Object.hasOwn(incoming, "program_invoke_wire_runtime")) {
         next.program_invoke_wire_runtime = clone(
           incoming.program_invoke_wire_runtime || {},

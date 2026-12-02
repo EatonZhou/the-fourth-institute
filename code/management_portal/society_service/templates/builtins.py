@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from ..lineage.effect_script import deliver_message_script
 from .registry import template_id  # noqa: F401  (builtins' identities stay available here)
 
@@ -319,6 +322,10 @@ def definitions():
             "body": {"message": "{{param.prompt}}", "activation_policy": "queue"},
         },
     ]
+    recipe_path = Path(__file__).resolve().parents[2] / "static" / "hatg_loop_recipe.json"
+    templates.append({"builtin_key": "flow_loop", "kind": "structure", "category": "structure",
+                      "title": "Loop", "description": "目标、执行、判断与有次数上限的回环。",
+                      "targets": ["resident"], "parameters": [], "body": json.loads(recipe_path.read_text())})
     templates.extend({'builtin_key': 'family_role_' + key, 'kind': 'role', 'category': 'structure',
                       'title': key.title(), 'description': '所属 Family 的独立角色；共享对象通过外部绑定接入。',
                       'targets': ['resident'], 'parameters': [], 'body': role.definition(key)} for key in role.KEYS)

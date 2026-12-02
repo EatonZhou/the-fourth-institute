@@ -287,7 +287,13 @@ def _compile_program(program: object, node_list: list[dict[str, Any]]) -> dict[s
     residents = {
         str(node.get("id") or ""): node for node in node_list
     }
-    wires = normalized["wires"]
+    # Named pins identify authoring anchors. Dispatch and barriers share one
+    # invocation input per target, with each incoming wire retaining its identity.
+    wires = [
+        {**wire, "target_port": "invoke"}
+        if wire["kind"] == "route" and wire.get("target_port", "").startswith("invoke:")
+        else wire for wire in normalized["wires"]
+    ]
     components = normalized["components"]
     components_by_id = {
         str(component["id"]): component

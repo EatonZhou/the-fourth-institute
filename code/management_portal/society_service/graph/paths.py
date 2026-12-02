@@ -131,6 +131,23 @@ def trigger_context_for_resident_input(
     return result
 
 
+def latest_traversals(lineage_id, groups):
+    """For each visible group show the latest occurrence that traversed it."""
+    if not groups:
+        return {}
+    with data_store().database.read() as connection:
+        rows = connection.execute(
+            """SELECT groups.name, latest.count FROM unnest(%s::text[]) AS groups(name)
+               CROSS JOIN LATERAL (
+                 SELECT input_json #> ARRAY['payload','trigger_traversals',groups.name] AS count
+                 FROM trigger_paths WHERE lineage_id=%s
+                   AND (input_json #> '{payload,trigger_traversals}') ? groups.name
+                 ORDER BY occurred_at DESC, trigger_path_id DESC LIMIT 1
+               ) latest""", (sorted(groups), lineage_id),
+        ).fetchall()
+    return {row["name"]: row["count"] for row in rows if type(row["count"]) is int}
+
+
 def persist_trigger_context(lineage_id: str, event: Any) -> None:
     """Persist runtime-only counters on the root Event so later Resident outputs inherit them."""
     payload = dict(getattr(event, "payload", {}) or {})

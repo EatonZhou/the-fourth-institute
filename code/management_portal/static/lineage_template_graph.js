@@ -1,3 +1,4 @@
+import loopRecipe from "/static/hatg_loop_recipe.json" with {type:"json"};
 import { controlContent, openControlSettings } from "/static/hatg_control_settings.js";
 import { default as PortalJSON } from "/static/portal_json.mjs";
 import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
@@ -823,6 +824,22 @@ export const LineageTemplateGraph = (() => {
       change(source => {
         const key = nextKey(source, kind);
         keepPlaces(source);
+        if (kind === 'loop') {
+          const recipe = PortalJSON.clone(loopRecipe);
+          for (const list of ['roles', 'components', 'wires']) {
+            for (const row of recipe[list]) {
+              const old = row.key;
+              row.key = nextKey(source, old);
+              renameKey(recipe, old, row.key);
+              source[list].push(row);
+            }
+          }
+          const origin = recipe.layout[recipe.roles[0].key];
+          for (const [id, p] of Object.entries(recipe.layout)) {
+            source.layout[id] = {x:position.x+p.x-origin.x,y:position.y+p.y-origin.y};
+          }
+          return recipe.roles[0].key;
+        }
         source.components.push(controlComponent(kind, key));
         source.layout[key] = point(position);
         return key;
@@ -838,6 +855,8 @@ export const LineageTemplateGraph = (() => {
         const source = collections(body());
         const id = node.id;
         const wires = source.wires.filter(row => row.source === id || row.target === id);
+        if (wires.some(wire => wire.target === id && Number(/^invoke:in_(\d+)$/.exec(wire.target_port)?.[1]) > settings.input_count))
+          throw new Error(t('移除输入引脚前请先迁移其连线'));
         if (wires.some(wire => wire.source === id && wire.source_port?.startsWith('output:') &&
           !settings.branches.includes(wire.source_port.slice(7)))) throw new Error(t('移除出口前请先迁移其连线'));
         if ((mode === 'effect') !== (node.kind === 'effect') && wires.some(wire => wire.kind !== 'route')) {
@@ -939,7 +958,7 @@ export const LineageTemplateGraph = (() => {
         if (node.control_kind) configure(node);
         else if (node._template_menu) onOpenResident(node.id);
       },
-      onEdgeClick: edge => select(edge.id),
+      onEdgeClick: edge => edge.loop_counter ? configure(currentNodesById.get(edge.source)) : select(edge.id),
       onBackgroundClick: () => { if (selected) select(''); },
       onNodeMoveEnd: moveEnd,
       onNodesMoveEnd: moveEnd,
@@ -1012,7 +1031,7 @@ export const LineageTemplateGraph = (() => {
       add(kind,definition.title,body('components',{key:kind,kind,title:definition.default_title || definition.title,config:PortalJSON.clone(definition.default_config || {})}),definition.icon || kind);
     }
     for (const [kind, preset] of Object.entries(PortalLineageProgram.controlPresets)) {
-      add(kind, preset.title, body('components', controlComponent(kind, kind)), preset.icon);
+      add(kind, preset.title, kind === 'loop' ? PortalJSON.clone(loopRecipe) : body('components', controlComponent(kind, kind)), preset.icon);
       items.at(-1).toolbox_group = 'flow';
     }
     return items;
