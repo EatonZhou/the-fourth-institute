@@ -417,7 +417,10 @@ def immutable_message_fields(message: Mapping[str, Any]) -> dict[str, Any]:
 
     immutable = protocol_message(message)
     immutable.pop("activated_at", None)
-    # Generation evidence is a read projection of the original Execution.
+    # Usage and generation evidence are read projections of the original
+    # Execution: the Chat shows them on the message that ends it, so a replay
+    # of that message as it was written arrives without them.
+    immutable.pop("usage", None)
     immutable.pop("generation_source", None)
     immutable.pop("execution_annotations_status", None)
     return immutable

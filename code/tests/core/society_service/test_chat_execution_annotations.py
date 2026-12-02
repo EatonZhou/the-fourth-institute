@@ -128,6 +128,24 @@ def test_bad_execution_annotations_leave_other_messages_and_protocol_readable(ca
     assert "Chat execution annotations invalid for execution_bad" in caplog.text
 
 
+def test_replay_of_a_message_shown_with_execution_usage_keeps_its_identity():
+    """读取时附上的执行用量不属于消息身份，按原样重放这条消息不被判为冲突"""
+    from management_portal.society_service.resident.conversation_messages import validate_stored_message_identity
+
+    store = AgentDataStore()
+    agent = _conversation(store, "replayed")
+    stored = store.chat_message(agent, "answer_replayed")
+    assert stored["usage"]["output_tokens"] == 2
+    assert stored["generation_source"]["execution_id"] == "execution_replayed"
+    # The writer retries with the message it first wrote, before any Execution usage existed.
+    written = protocol_message({key: value for key, value in message_from_storage(stored).items()
+                                if key not in {"usage", "generation_source"}})
+    written.pop("activated_at", None)
+    public = validate_stored_message_identity(lambda *_: [], stored, written)
+    assert public["message_id"] == "answer_replayed"
+    assert immutable_message_fields(public) == immutable_message_fields(written)
+
+
 def test_required_message_content_failure_is_not_hidden(monkeypatch):
     """正文读取失败继续报错，不伪装成空会话或成功快照"""
     from management_portal.execution.agent_data import data_chat as agent_data_chat
