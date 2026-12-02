@@ -272,6 +272,42 @@ function check(name, actual, expected) {
     await page.locator('[data-question-confirm]').click();
     await page.waitForFunction(() => !document.querySelector('[data-question-custom]'));
     check('explicit successful submission sends only the confirmed answers', await page.evaluate(() => sentAnswers.map(entry => entry.answer)), ['第一题修订', '第二题未提交']);
+    const revise = () => page.getByRole('button', { name: '重新回答', exact: true });
+    await revise().click();
+    check('reopen prefills the first answer from its receipt', await input().inputValue(), '第一题修订');
+    await input().fill('取消这次修改');
+    await page.getByRole('button', { name: '取消修改' }).click();
+    await revise().click();
+    check('discard restores the submitted answer', await input().inputValue(), '第一题修订');
+    await page.locator('[data-question-option="1"]').click();
+    check('next step prefills its previous custom answer', await input().inputValue(), '第二题未提交');
+    await input().fill('第二题\n新回答');
+    await page.evaluate(() => {
+      window.revisions = [];
+      window.PortalResidentProtocol = { ...PortalResidentProtocol, sendInput: async payload => {
+        revisions.push(payload.message);
+        if (revisions.length === 1) throw new Error('修订发送失败');
+        snap.messages.push(payload.message);
+        return { input_state: { state: 'queued' } };
+      } };
+    });
+    await page.locator('[data-question-confirm]').click();
+    await page.getByText('修订发送失败', { exact: true }).waitFor();
+    check('failed revision retains multiline input', await input().inputValue(), '第二题\n新回答');
+    await page.locator('[data-question-confirm]').click();
+    await revise().waitFor();
+    const revised = await page.evaluate(() => revisions);
+    check('revision retries the same new message and quotes the question', [
+      revised.length, revised[0].message_id === revised[1].message_id, revised[1].message_id !== 'draft_batch',
+      revised[1].quote.message_id, revised[1].content_parts[1].answers.map(entry => entry.answer),
+    ], [2, true, true, 'msg_draft_batch', ['Two', '第二题\n新回答']]);
+    await reload({ messages: await page.evaluate(() => snap.messages) });
+    await revise().click();
+    check('reload retrieves the revised option from conversation history',
+      await page.locator('[data-question-option="1"]').getAttribute('aria-pressed'), 'true');
+    await page.locator('[data-question-confirm]').click();
+    check('reload retrieves revised free text from history', await input().inputValue(), '第二题\n新回答');
+    await page.getByRole('button', { name: '取消修改' }).click();
     await reload({ messages: batch });
     check('successful submission removes the saved group', await input().inputValue(), '');
     await input().fill('不再回答的草稿');
@@ -289,6 +325,39 @@ function check(name, actual, expected) {
     await page.evaluate(() => { snap.messages[0].content_parts[1].status = 'expired'; render(); });
     await reload({ messages: native });
     check('authoritative expiry clears the native draft', await input().inputValue(), '');
+    await page.evaluate(() => {
+      const msg = question('paged');
+      msg.content_parts[1].state = 'answered';
+      window.PortalResidentService = { ...PortalResidentService, message: async () => ({
+        message_id: 'paged', role: 'user', content_parts: [{ type: 'async_question_answer',
+          source_message_id: msg.message_id, answers: [{ question_index: 0, answer: '分页外的原回答' }] }],
+      }) };
+      snap = { messages: [msg], controls: { can_send: true } }; render();
+    });
+    await revise().click();
+    check('answered summary outside the answer history page loads the original text',
+      await input().inputValue(), '分页外的原回答');
+    const answeredNative = await page.evaluate(() => {
+      const msg = question('native_revision', 'native');
+      Object.assign(msg.content_parts[1], { status: 'answered', answers: { q: { answers: ['One', '包含、分隔符'] } } });
+      msg.content_parts[1].questions[0].multi_select = true;
+      return msg;
+    });
+    await reload({ messages: [answeredNative] });
+    await revise().click();
+    check('native multiple choice restores option and free text separately',
+      [await page.locator('[data-question-option="0"]').getAttribute('aria-pressed'), await input().inputValue()],
+      ['true', '包含、分隔符']);
+    await page.getByRole('button', { name: '取消修改' }).click();
+    await page.evaluate(() => { snap.controls.can_send = false; render(); });
+    check('read-only users cannot revise answers', await revise().count(), 0);
+    await page.evaluate(() => {
+      const msg = question('grant');
+      Object.assign(msg.content_parts[1].questions[0], { credentials: [{a:'@viewer',resource_id:'fixture'}] });
+      msg.content_parts[1].state = 'answered';
+      snap = { messages: [msg], controls: { can_send: true } }; render();
+    });
+    check('completed grants cannot be replayed from an answer card', await revise().count(), 0);
     }
 
     // Real pointer drags and clipboard copy with production button styles.

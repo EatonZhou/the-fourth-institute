@@ -29567,6 +29567,26 @@
     "en": "Commit to {p6}",
     "zh-CN": "提交到 {p6}"
   },
+  "重新回答": {
+    "en": "Answer again",
+    "zh-CN": "重新回答"
+  },
+  "取消修改": {
+    "en": "Discard changes",
+    "zh-CN": "取消修改"
+  },
+  "无法读取上次回答": {
+    "en": "Could not load the previous answer",
+    "zh-CN": "无法读取上次回答"
+  },
+  "提交后会引用原问题发送新回答。": {
+    "en": "Submitting sends a new answer quoting the original question.",
+    "zh-CN": "提交后会引用原问题发送新回答。"
+  },
+  "我重新回答了以下问题：\n{p0}": {
+    "en": "My revised answers:\n{p0}",
+    "zh-CN": "我重新回答了以下问题：\n{p0}"
+  },
   "提交回答": {
     "en": "Submit answers",
     "zh-CN": "提交回答"

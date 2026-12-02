@@ -93,7 +93,7 @@ export default (function () {
   const {
     ResidentQuestionCards,
   } = PortalChatWorkspaceQuestionCards.createQuestionCards({
-    escapeHtml, nativeInteractionNames, requestWorkspacePreview, residentSessionScope,
+    escapeHtml, newMessageIdentity: PortalChatWorkspaceMessages.newMessageIdentity, nativeInteractionNames, requestWorkspacePreview, residentSessionScope,
   });
 
   const {

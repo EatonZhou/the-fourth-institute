@@ -4,14 +4,14 @@ export default (() => {
   // and their answers saved per conversation, native approval and MCP cards,
   // and the plan and changes card of a turn.
   const DEPENDENCIES = Object.freeze([
-    "escapeHtml", "nativeInteractionNames", "requestWorkspacePreview", "residentSessionScope",
+    "escapeHtml", "newMessageIdentity", "nativeInteractionNames", "requestWorkspacePreview", "residentSessionScope",
   ]);
 
   function createQuestionCards(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalChatWorkspaceQuestionCards is missing: ${missing.join(", ")}`);
     const {
-      escapeHtml, nativeInteractionNames, requestWorkspacePreview, residentSessionScope,
+      escapeHtml, newMessageIdentity, nativeInteractionNames, requestWorkspacePreview, residentSessionScope,
     } = dependencies;
 
     class ResidentQuestionCards {
@@ -44,6 +44,7 @@ export default (() => {
         this.scope = "";
         for (const card of this.cards.values()) card.form.remove();
         this.cards.clear();
+        this.pendingPick = null;
         this.nativeOutcomes.clear();
         this.answerReceipts.clear();
         this.progress.clear();
@@ -80,9 +81,18 @@ export default (() => {
         const closed = new Set([...this.closed, ...(snapshot.input_states || [])
           .filter(input => input.error?.code === "question_set_closed").map(input => input.message_id)]);
         const answers = new Map();
+        const revisions = new Map();
         for (const message of messages) {
           if (message.role !== "user") continue;
           for (const part of message.content_parts || []) {
+            if (part.type === "question_answer_revision" && message.quote?.message_id === part.source_message_id
+              && Array.isArray(part.answers)) {
+              revisions.set(part.question_key, { source: part.source_message_id, messageId: message.message_id,
+                answers: Object.fromEntries(part.answers.filter(entry => entry && (typeof entry.answer === "string"
+                  || Array.isArray(entry.answer) && entry.answer.every(value => typeof value === "string")))
+                  .map(entry => [entry.question_index, entry.answer])) });
+              if (this.answerReceipts.get(part.question_key)?.messageId === message.message_id) this.answerReceipts.delete(part.question_key);
+            }
             if (part.type !== "async_question_answer") continue;
             const merged = answers.get(part.source_message_id) || {};
             for (const entry of part.answers || []) merged[entry.question_index] = entry.answer;
@@ -122,13 +132,29 @@ export default (() => {
                 kind: "native", key: part.request_id, source_message_id: message.message_id, native: part,
                 questions: (part.questions || []).map(question => ({ id: question.id, title: question.question, multiple: question.multi_select === true, allowOther: question.allow_other !== false, options: (question.options || []).map(option => option.label) })),
                 state: result.status === "pending" ? "open" : result.status,
-                answers: Object.fromEntries(Object.entries(result.answers || {}).map(([id, answer]) => [id, (answer.answers || []).join("、")])),
+                answers: Object.fromEntries(Object.entries(result.answers || {}).map(([id, answer]) => [id,
+                  part.questions?.find(q => q.id === id)?.multi_select ? answer.answers || [] : (answer.answers || []).join("、")])),
                 delivery: "",
               });
             }
           }
         }
+        for (const group of groups) {
+          const receipt = this.answerReceipts.get(group.key);
+          const revision = receipt?.messageId ? receipt : revisions.get(group.key);
+          if (revision?.source === group.source_message_id && this.canRevise(group)) {
+            group.answers = revision.answers;
+            group.revisionMessageId = revision.messageId;
+            group.delivery = states.get(revision.messageId) || revision.delivery || "";
+          }
+        }
         return groups;
+      }
+
+      canRevise(group) {
+        // A completed permission grant belongs to its original delivery.
+        return group.state === "answered" && group.questions.length > 0
+          && !group.questions.some(question => question.credentials?.length);
       }
 
       render(snapshot) {
@@ -145,23 +171,26 @@ export default (() => {
           .map(element => [element.dataset.residentQuestion, element]));
         const canSend = snapshot.controls?.can_send === true;
         const groups = this.questionGroups(snapshot);
+        const progressCount = this.progress.size;
+        for (const group of groups) {
+          // Discard the choices of a group that has closed; a group off this
+          // page keeps them until it is seen again.
+          if (group.state === "open" || group.state === "withdrawn") continue;
+          const draftId = this.progress.get(group.key)?.revisionId;
+          if (!this.canRevise(group) || !draftId || draftId === group.revisionMessageId) this.progress.delete(group.key);
+        }
+        if (this.progress.size !== progressCount) this.saveProgress();
         // One open group at a time is answered where it was asked: the one
         // picked from its summary or already being edited, else the newest;
         // the others wait in summary.
         const answerable = canSend ? groups.filter(group => hosts.has(group.key) && (group.state === "open"
-          || (group.state === "withdrawn" && this.chosen === group.key))) : [];
+          || (this.chosen === group.key && (group.state === "withdrawn"
+            || this.canRevise(group) && this.progress.get(group.key)?.revisionId)))) : [];
         const open = answerable.find(group => group.key === this.chosen) || answerable.at(-1) || null;
         for (const group of groups) {
           const host = hosts.get(group.key);
           if (host && group !== open) this.renderSummary(host, group, canSend);
         }
-        const progressCount = this.progress.size;
-        for (const group of groups) {
-          // Discard the choices of a group that has closed; a group off this
-          // page keeps them until it is seen again.
-          if (group.state !== "open" && group.state !== "withdrawn") this.progress.delete(group.key);
-        }
-        if (this.progress.size !== progressCount) this.saveProgress();
         if (open) this.renderActive(open, hosts.get(open.key), target, scope);
         else this.closeActive();
         this.renderInteractions(messages, hosts, target, scope, canSend);
@@ -182,25 +211,62 @@ export default (() => {
           })[group.delivery] || window.PortalI18n.t("回答已送达"),
         };
         const status = labels[group.state] || window.PortalI18n.t("请求已结束");
-        const pick = canSend && ["open", "withdrawn"].includes(group.state);
+        const revise = canSend && this.canRevise(group);
+        const pick = canSend && (revise || ["open", "withdrawn"].includes(group.state));
         const closing = this.sending.has(`${this.scope}:${group.key}`);
         const approvalPending = this.progress.get(group.key)?.approvalPending;
         const signature = JSON.stringify([group.state, status, group.answers, pick, closing, approvalPending]);
         if (host.dataset.questionSummary === signature) return;
         host.dataset.questionSummary = signature;
         host.innerHTML = window.PortalI18n.html`<div class="residentQuestionSummary" data-state="${escapeHtml(group.state)}">
-        <div class="residentQuestionSummaryHead"><span class="residentQuestionTitle">${escapeHtml(window.PortalI18n.text`Agent 的问题 · ${group.questions.length}`)}</span><span class="residentQuestionStatus" role="status">${escapeHtml(status)}</span>${pick ? window.PortalI18n.html`<span class="residentQuestionSummaryActions"><button type="button" class="portalButton is-compact" data-question-pick ${closing ? "disabled" : ""}>回答</button>${group.closable ? window.PortalI18n.html`<button type="button" class="portalButton is-compact is-quiet" data-question-close ${closing ? "disabled" : ""}>${escapeHtml(window.PortalI18n.t(approvalPending ? "取消审批" : "不再回答"))}</button>` : ""}</span>` : ""}</div>
+        <div class="residentQuestionSummaryHead"><span class="residentQuestionTitle">${escapeHtml(window.PortalI18n.text`Agent 的问题 · ${group.questions.length}`)}</span><span class="residentQuestionStatus" role="status">${escapeHtml(status)}</span>${pick ? window.PortalI18n.html`<span class="residentQuestionSummaryActions"><button type="button" class="portalButton is-compact" data-question-pick ${closing ? "disabled" : ""}>${escapeHtml(window.PortalI18n.t(revise ? "重新回答" : "回答"))}</button>${group.closable && !revise ? window.PortalI18n.html`<button type="button" class="portalButton is-compact is-quiet" data-question-close ${closing ? "disabled" : ""}>${escapeHtml(window.PortalI18n.t(approvalPending ? "取消审批" : "不再回答"))}</button>` : ""}</span>` : ""}</div>
         <ol>${group.questions.map(question => {
           const answer = group.answers[question.id];
-          return window.PortalI18n.html`<li><span>${escapeHtml(question.title)}</span>${answer ? window.PortalI18n.html`<strong>${escapeHtml(answer)}</strong>` : ""}</li>`;
+          return window.PortalI18n.html`<li><span>${escapeHtml(question.title)}</span>${answer ? window.PortalI18n.html`<strong>${escapeHtml(Array.isArray(answer) ? answer.join("、") : answer)}</strong>` : ""}</li>`;
         }).join("")}</ol>
       </div>`;
-        host.querySelector("[data-question-pick]")?.addEventListener("click", () => {
-          this.chosen = group.key;
-          this.render(this.panel.snapshot() || {});
-          this.active.element?.querySelector(".residentQuestionChoice, [data-question-custom]")?.focus();
+        host.querySelector("[data-question-pick]")?.addEventListener("click", event => {
+          void this.pickGroup(group, revise, event.currentTarget);
         });
         host.querySelector("[data-question-close]")?.addEventListener("click", () => void this.closeGroup(group));
+      }
+
+      async pickGroup(group, revise, button) {
+        this.pendingPick = button;
+        if (revise && !this.progress.get(group.key)?.revisionId) {
+          let answers = group.answers;
+          // History pages and Family projections can show the answered state
+          // without carrying the original answer message in the current page.
+          if (group.kind === "async" && !Object.keys(answers).length) {
+            button.disabled = true;
+            try {
+              const target = this.panel.workspace.target();
+              let message;
+              try {
+                message = await window.PortalResidentService.message(target.resident_id, group.key);
+              } catch (error) {
+                if (!group.projected || error?.code !== "instruction.not_found") throw error;
+                message = await window.PortalResidentService.message(group.recipient_id, group.key);
+              }
+              const part = message.content_parts?.find(p => p.type === "async_question_answer" && p.source_message_id === group.source_message_id);
+              if (!part) throw new Error(window.PortalI18n.t("无法读取上次回答"));
+              answers = Object.fromEntries(part.answers.map(entry => [entry.question_index, entry.answer]));
+            } catch (error) {
+              if (button.isConnected && this.pendingPick === button) window.PortalUI.toast(error.message, "error");
+              return;
+            } finally {
+              button.disabled = false;
+            }
+            if (!button.isConnected || this.pendingPick !== button) return;
+          }
+          this.progress.set(group.key, { revisionId: newMessageIdentity(), step: 0, answers: { ...answers } });
+          this.saveProgress();
+        }
+        this.chosen = group.key;
+        this.render(this.panel.snapshot() || {});
+        const editor = this.active.element;
+        const input = editor?.querySelector("[data-question-custom]");
+        (input?.value ? input : editor?.querySelector('[aria-pressed="true"]') || editor?.querySelector(".residentQuestionChoice, [data-question-custom]"))?.focus();
       }
 
       closeActive() {
@@ -263,6 +329,7 @@ export default (() => {
           <span class="residentQuestionCredentialScope">${escapeHtml(window.PortalI18n.t("只在 Resident 处理这条回答期间有效，处理完即失效。"))}</span>
         </div>` : "";
         const hint = this.active.error || (sending ? window.PortalI18n.t("正在提交…")
+          : progress.revisionId ? window.PortalI18n.t("提交后会引用原问题发送新回答。")
           : group.kind === "native" ? (group.native.is_blocking ? window.PortalI18n.t("Agent 正在等待你的回答") : window.PortalI18n.t("Agent 继续工作；请求结束后将不可回答。"))
           : window.PortalI18n.t("这组问题在回答前一直保留"));
         element.classList.toggle("has-error", Boolean(this.active.error));
@@ -271,8 +338,9 @@ export default (() => {
           <span class="residentQuestionStepProgress">${escapeHtml(window.PortalI18n.text`问题 ${step + 1}/${group.questions.length}`)}</span>
           <span class="residentQuestionStatus" role="status">${escapeHtml(hint)}</span>
           ${step > 0 && !progress.approvalPending ? window.PortalI18n.html`<button type="button" class="portalButton is-compact" data-question-back>上一题</button>` : ""}
-          ${group.kind === "native" ? window.PortalI18n.html`<button type="button" class="portalButton is-compact" data-question-cancel>取消请求</button>` : ""}
-          ${group.kind === "async" && group.closable ? window.PortalI18n.html`<button type="button" class="portalButton is-compact is-quiet" data-question-close>${escapeHtml(window.PortalI18n.t(progress.approvalPending ? "取消审批" : "不再回答"))}</button>` : ""}
+          ${progress.revisionId ? window.PortalI18n.html`<button type="button" class="portalButton is-compact is-quiet" data-question-discard>取消修改</button>` : ""}
+          ${!progress.revisionId && group.kind === "native" ? window.PortalI18n.html`<button type="button" class="portalButton is-compact" data-question-cancel>取消请求</button>` : ""}
+          ${!progress.revisionId && group.kind === "async" && group.closable ? window.PortalI18n.html`<button type="button" class="portalButton is-compact is-quiet" data-question-close>${escapeHtml(window.PortalI18n.t(progress.approvalPending ? "取消审批" : "不再回答"))}</button>` : ""}
         </div>
         <div class="residentQuestionTitle">${escapeHtml(question.title)}</div>
         ${credentials}
@@ -283,6 +351,12 @@ export default (() => {
           control.disabled = sending || Boolean(progress.approvalPending)
             && !control.matches("[data-question-retry], [data-question-close]");
         }
+        element.querySelector("[data-question-discard]")?.addEventListener("click", () => {
+          this.progress.delete(group.key);
+          this.saveProgress();
+          this.chosen = "";
+          this.render(this.panel.snapshot() || {});
+        });
         element.querySelector("[data-question-retry]")?.addEventListener("click", () => void this.sendAnswers(group));
         element.querySelectorAll("[data-question-option]").forEach(button => {
           let pointerStart = null;
@@ -381,13 +455,54 @@ export default (() => {
         if (next < 0) {
           progress.step = step;
           this.saveProgress();
-          void (group.kind === "native" ? this.sendNativeQuestions(group, "answer") : this.sendAnswers(group));
+          if (progress.revisionId) void this.sendRevision(group);
+          else if (group.kind === "native") void this.sendNativeQuestions(group, "answer");
+          else void this.sendAnswers(group);
           return;
         }
         progress.step = next;
         this.saveProgress();
         this.drawActive();
         this.active.element.querySelector(".residentQuestionChoice, [data-question-custom]")?.focus();
+      }
+
+      async sendRevision(group) {
+        const { target, scope } = this.active;
+        const progress = this.progressOf(group);
+        const messageId = progress.revisionId;
+        const key = `${scope}:${group.key}`;
+        if (!this.canRevise(group) || !messageId || this.sending.has(key)) return;
+        const answers = group.questions.map(q => ({ question_index: q.id, answer: progress.answers[q.id] }));
+        const text = group.questions.map(({ title }, index) => {
+          const value = answers[index].answer;
+          return `${title}\n${Array.isArray(value) ? value.join("、") : value}`;
+        }).join("\n\n");
+        this.sending.add(key);
+        this.render(this.panel.snapshot() || {});
+        try {
+          // The first answer slot and any completed provider request are immutable.
+          // A revision is an ordinary quoted follow-up with its own retry identity.
+          const result = await window.PortalResidentProtocol.sendInput({
+            resident_id: target.resident_id, lineage_id: target.lineage_id,
+            message: { message_id: messageId, role: "user", quote: { message_id: group.source_message_id },
+              content_parts: [
+                { type: "text", text: window.PortalI18n.text`我重新回答了以下问题：\n${text}` },
+                { type: "question_answer_revision", source_message_id: group.source_message_id, question_key: group.key, answers },
+              ] },
+          });
+          if (this.scope !== scope) return;
+          this.answerReceipts.set(group.key, { messageId, source: group.source_message_id,
+            answers: { ...progress.answers }, delivery: result.input_state?.state || "accepted" });
+          this.progress.delete(group.key);
+          this.saveProgress();
+          this.panel.options.onAcknowledgement?.(result, { messageIdentity: messageId }, this.panel);
+        } catch (error) {
+          window.PortalResidentProtocol.dismissSubmission(target.resident_id, messageId);
+          if (this.scope === scope && this.active.key === group.key) this.active.error = error?.message || window.PortalI18n.t("回答发送失败，请重试");
+        } finally {
+          this.sending.delete(key);
+          if (this.scope === scope) this.render(this.panel.snapshot() || {});
+        }
       }
 
       async sendAnswers(group) {
