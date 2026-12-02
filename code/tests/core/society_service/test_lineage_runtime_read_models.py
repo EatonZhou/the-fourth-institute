@@ -184,6 +184,7 @@ def test_control_queue_keeps_bounded_preview_but_chat_restores_full_message_body
     queued = {'user_message_id': 'queued', 'input_message': {
         'author_id': 'CASE-A', 'created_at': 'now',
         'content_parts': [
+            {'type': 'file', 'name': 'paper.pdf', 'source': '/uploads/paper.pdf', 'source_type': 'local_path'},
             {'type': 'text', 'text': 'hello ' * 100_000 + '完整末尾🙂'},
             {
                 'type': 'image',
@@ -202,11 +203,11 @@ def test_control_queue_keeps_bounded_preview_but_chat_restores_full_message_body
     projected = repository.state_store.resident_execution_control(RESIDENT)['state']['queue'][0]
     assert 'input_message' not in projected
     assert len(json.dumps(projected)) < 1500
-    assert projected['conversation_queue_preview']['media_parts'][0]['type'] == 'image'
+    assert projected['conversation_queue_preview']['media_parts'][-1]['type'] == 'image'
     public = _conversation_queue_item(repository, RESIDENT, projected)
     assert public == _conversation_queue_item(repository, RESIDENT, queued)
     assert public['content_parts'] == queued['input_message']['content_parts']
-    assert public['content_preview'] == queued['input_message']['content_parts'][0]['text']
+    assert public['content_preview'] == queued['input_message']['content_parts'][1]['text']
 
 
 def test_relay_retries_failed_publish_without_skipping_events(tmp_path):

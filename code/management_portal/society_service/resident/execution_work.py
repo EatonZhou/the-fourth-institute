@@ -339,24 +339,19 @@ def _conversation_queue_item(
         content_preview = content_preview[:500]
     else:
         content_preview = _queue_message_text(message)
-    media_parts = [
+    visible_types = {"image", "file"} if members else {"text", "image", "file"}
+    parts = [
         copy.deepcopy(dict(part))
         for part in message.get("content_parts") or []
-        if isinstance(part, Mapping)
-        and str(part.get("type") or "") in {"image", "file"}
+        if isinstance(part, Mapping) and part.get("type") in visible_types
     ]
+    if members:
+        parts.insert(0, {"type": "text", "text": content_preview})
     return {
         "message_id": str(item.get("user_message_id") or ""),
         "author_id": str(message.get("author_id") or ""),
         "content_preview": content_preview,
-        "content_parts": [
-            *(
-                [{"type": "text", "text": content_preview}]
-                if content_preview
-                else []
-            ),
-            *media_parts,
-        ],
+        "content_parts": parts,
         "enqueued_at": str(item.get("enqueued_at") or message.get("created_at") or ""),
         "held": is_mailbox_held(item),
     }

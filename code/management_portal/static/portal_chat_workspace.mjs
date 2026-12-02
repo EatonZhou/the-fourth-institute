@@ -106,8 +106,7 @@ export default (function () {
     createDraftStore,
   } = PortalChatWorkspaceInputs.createInputs({
     attachmentKind, COMPOSER_DRAFT_ATTACHMENT_RE, escapeHtml, inputCaretLineState, isComposerImeActive,
-    normalizeComposerAttachments, refsPayload, renderMarkdownWithAttachmentRefs,
-    residentProtocolMessageToWorkspace,
+    normalizeComposerAttachments, refsPayload, renderMessageContent,
   });
 
   const {

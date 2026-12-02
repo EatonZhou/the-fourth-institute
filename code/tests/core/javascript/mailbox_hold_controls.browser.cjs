@@ -51,7 +51,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         return {resident_id: args.resident_id};
       }};
     });
-    for (const name of ['portal_ui_primitives.js', 'portal_resident_service.js', 'resident_protocol.js', 'hatg_mailbox_panel.js', 'chat_workspace_inputs.js']) {
+    for (const name of ['portal_ui_primitives.js', 'portal_resident_service.js', 'resident_protocol.js', 'hatg_mailbox_panel.js', 'chat_workspace_message_content.js', 'chat_workspace_inputs.js']) {
       const content = process.env.PORTAL_MAILBOX_UI_BASELINE === '1'
         ? execFileSync('git', ['show', `HEAD:code/management_portal/static/${name}`], {cwd: root, encoding: 'utf8'})
         : fs.readFileSync(fixtureStaticPath(name), 'utf8');
@@ -156,19 +156,25 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     const chat = await page.evaluate(() => {
       const deps = Object.fromEntries(PortalChatWorkspaceInputs.dependencies.map(name => [name, () => {}]));
       deps.escapeHtml = PortalUIPrimitives.escapeHtml;
-      deps.renderMarkdownWithAttachmentRefs = (value, options) => options.renderMarkdown(value);
+      deps.renderMessageContent = PortalChatWorkspaceMessageContent.createMessageContent({
+        escapeHtml: deps.escapeHtml, resourceChips: {linkifyHtml: html => html},
+      }).renderMessageContent;
       const inputs = PortalChatWorkspaceInputs.createInputs(deps);
       const root = document.querySelector('#chat');
       root.innerHTML = inputs.workspaceQueueHtml({items:[
         {message_id:'held', held:true, content_preview:'Agent request'},
-        {message_id:'waiting', held:false, content_preview:'Human request'},
-      ], active_turn_input_supported:true}, {mailbox:true});
+        {message_id:'waiting', held:false, content_parts:[{type:'file', name:'paper.pdf', source:'/uploads/paper.pdf'},
+          {type:'text', text:'参见'}, {type:'image', source:'/uploads/plot.png'}]},
+      ], active_turn_input_supported:true}, {mailbox:true, previewUrlForPath: path => path});
       let opened = 0;
       inputs.bindWorkspaceQueue(root, {onMailbox: () => {opened++;}});
       root.querySelector('[data-workspace-queue-mailbox]').click();
-      return {opened, text:root.textContent, heldInject:!!root.querySelector('[data-workspace-queue-inject="held"]'),
+      return {attachments:[...root.querySelectorAll("[data-message-attachment-path]")].map(el => el.dataset.messageAttachmentPath),
+        image:root.querySelector("img")?.dataset.portalDeferredImage, opened, text:root.textContent, heldInject:!!root.querySelector('[data-workspace-queue-inject="held"]'),
         waitingInject:!!root.querySelector('[data-workspace-queue-inject="waiting"]')};
     });
+    assert.deepEqual(chat.attachments, ["/uploads/paper.pdf", "/uploads/plot.png"]);
+    assert.equal(chat.image, "/uploads/plot.png");
     assert.equal(chat.opened, 1, 'Chat queue visibly links to Mailbox operations');
     assert.match(chat.text, /暂存、移到队首/);
     assert.match(chat.text, /已暂存/);

@@ -6,7 +6,7 @@ export default (() => {
   const DEPENDENCIES = Object.freeze([
     "attachmentKind", "COMPOSER_DRAFT_ATTACHMENT_RE", "escapeHtml", "inputCaretLineState",
     "isComposerImeActive", "normalizeComposerAttachments", "refsPayload",
-    "renderMarkdownWithAttachmentRefs", "residentProtocolMessageToWorkspace",
+    "renderMessageContent",
   ]);
 
   function workspaceQueueActionId(item) {
@@ -87,20 +87,11 @@ export default (() => {
     const {
       attachmentKind, COMPOSER_DRAFT_ATTACHMENT_RE, escapeHtml, inputCaretLineState,
       isComposerImeActive, normalizeComposerAttachments, refsPayload,
-      renderMarkdownWithAttachmentRefs, residentProtocolMessageToWorkspace,
+      renderMessageContent,
     } = dependencies;
 
     function workspaceQueueItemContentHtml(item, options = {}) {
-      const contentParts = Array.isArray(item?.content_parts) ? item.content_parts : [];
-      const message = contentParts.length
-        ? residentProtocolMessageToWorkspace({
-            message_id: workspaceQueueActionId(item),
-            role: "user",
-            content_parts: contentParts,
-          })
-        : { content: workspaceQueueItemMessage(item) };
-      // Queue text is an inline summary, not a full Markdown message body.
-      return renderMarkdownWithAttachmentRefs(message.content, {
+      return renderMessageContent({ content_parts: item?.content_parts, content: workspaceQueueItemMessage(item) }, {
         ...options,
         renderMarkdown: value => escapeHtml(value).replace(/\s+/g, " "),
       });
