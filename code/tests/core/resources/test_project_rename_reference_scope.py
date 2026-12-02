@@ -115,6 +115,10 @@ def test_permission_owner_preserves_principals_evidence_and_unrelated_scheme(wor
 # The whole-registry snapshot must exclude unrelated asynchronous index writers.
 @pytest.mark.isolated_storage_shape
 def test_late_failure_rolls_back_registry_permission_and_directory(world, monkeypatch):
+    from management_portal.resources import get_resource_service
+
+    # Finish initial directory registrations before taking the whole-registry snapshot.
+    assert get_resource_service()._index().wait_for_refresh(), 'initial resource indexing did not finish'
     before=registry_rows()
     original=permission_system.rename_element
     def fail(*args,**kwargs):
