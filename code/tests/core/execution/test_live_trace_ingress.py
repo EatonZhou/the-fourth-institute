@@ -76,6 +76,38 @@ def test_conflicting_event_identity_is_rejected_in_the_same_running_turn(kind):
     assert store.read_sequence(store.trace_sequence_id(request.agent_id))["segments"] == before
 
 
+def test_rejected_segment_leaves_no_unreferenced_payload():
+    """被拒绝的 Segment 不留下没有引用的正文
+
+    内容冲突或 metadata 含禁用字段时，即使调用方捕获异常后提交事务，
+    payloads 里也不出现没有 Segment 引用的行。
+    """
+    from management_portal.execution.agent_data.data_segments import insert_segment
+
+    store, _, request, _ = _turn("codex")
+    common = dict(
+        segment_type="model", started_at="2026-01-01T00:00:00Z", finished_at="2026-01-01T00:00:01Z",
+        status="completed", created_by_actor_ref=request.agent_id, performed_by_actor_ref=request.agent_id,
+        content_type="text/plain; charset=utf-8", created_by_agent_id=request.agent_id, execution_id="",
+    )
+
+    def attempt(connection):
+        insert_segment(connection, segment_id="segment_kept", content="first", metadata={}, **common)
+        with pytest.raises(SegmentIdentityConflict):
+            insert_segment(connection, segment_id="segment_kept", content="second", metadata={}, **common)
+        with pytest.raises(ValueError):
+            insert_segment(connection, segment_id="segment_rejected", content="third",
+                           metadata={"native_id": "n"}, **common)
+
+    store.database.write(attempt)
+    with store.database.read() as connection:
+        unreferenced = connection.execute(
+            "SELECT count(*) AS n FROM payloads p "
+            "WHERE NOT EXISTS (SELECT 1 FROM segments s WHERE s.content_ref=p.payload_ref)"
+        ).fetchone()["n"]
+    assert unreferenced == 0
+
+
 def test_turn_snapshot_replay_keeps_the_live_tool_record():
     """接手后的快照重放保留实时工具记录
 
