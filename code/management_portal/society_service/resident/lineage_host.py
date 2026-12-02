@@ -10,14 +10,11 @@ class ResidentLineageHost:
     """Adapter exposing only the Lineage operations required by Residents."""
 
     @staticmethod
-    def resident_delete_permission_arguments(lineage_id: str, resident_id: str) -> dict[str, Any]:
-        """Derive the delete button's actual Apply request without reading or changing the graph."""
+    def graph_permission_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+        """Resolve the same permission targets as the Lineage ISA owner."""
         from ..isa.definition import lineage_changes_permission_arguments
 
-        return lineage_changes_permission_arguments({
-            "lineage_id": lineage_id,
-            "operations": [{"op": "delete", "kind": "resident", "id": resident_id}],
-        })
+        return lineage_changes_permission_arguments(arguments)
 
     @staticmethod
     def authorize_lineage_resident_access(lineage_id: str, resident_id: str) -> str:

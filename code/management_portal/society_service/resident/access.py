@@ -93,9 +93,10 @@ def resident_allows(
     if "ApplyLineageChanges" in actions and arguments["lineage_id"]:
         # The delete button submits one operation, with both the Lineage and
         # Resident checks derived by the same owner as the actual Apply call.
-        delete_arguments = resident_lineage_host_port.resident_delete_permission_arguments(
-            arguments["lineage_id"], resident_id,
-        )
+        delete_arguments = resident_lineage_host_port.graph_permission_arguments({
+            "lineage_id": arguments["lineage_id"],
+            "operations": [{"op": "delete", "kind": "resident", "id": resident_id}],
+        })
         allowed["ApplyLineageChanges"] = permission_system.allows(actor, "ApplyLineageChanges", delete_arguments)
     # Eligibility was checked once above. Only a foreign personal AMA
     # needs an additional, action-specific delegation check on this Resident.

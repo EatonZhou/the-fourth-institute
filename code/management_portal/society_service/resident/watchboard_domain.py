@@ -12,6 +12,7 @@ import shutil
 import threading
 import yaml
 
+from ..domain_ports import resident_lineage_host_port
 from . import domain_common as resident_domain_common
 
 _WATCHBOARD_YAML_CACHE_LOCK = threading.RLock()
@@ -574,15 +575,15 @@ def watchboard_capabilities(
         except (OSError, ValueError):
             # An invalid local manifest must not prevent opening the Chat.
             plan = None
-    if plan is not None:
-        operations = plan["remove" if installed else "install"]
+    if plan and plan["lineage_id"] and (operations := plan["remove" if installed else "install"]):
         # ApplyLineageChanges authorizes each concrete operation. Ask about
         # the same plan and prerequisite file writes the browser will submit.
-        can_apply = bool(operations) and permission_system.allows(actor_id, "ApplyLineageChanges", {
+        arguments = resident_lineage_host_port.graph_permission_arguments({
             "lineage_id": plan["lineage_id"],
             "near_resident_id": record["resident_id"],
             "operations": operations,
         })
+        can_apply = permission_system.allows(actor_id, "ApplyLineageChanges", arguments)
         if installed:
             can_remove = can_apply
         else:
