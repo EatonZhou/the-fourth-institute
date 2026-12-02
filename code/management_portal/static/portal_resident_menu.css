@@ -121,6 +121,9 @@
   .portalMenuSurface, .portalMenuLayout { --menu-rail-width: 96px; --menu-column-gap: 10px; }
 }
 
+.nodeSettingsBody:has(> .residentMenuNavigation) { column-gap: 0; }
+.residentMenuNavigation + .nodeSettingsPanels { padding-inline-start: var(--menu-column-gap, 16px); }
+
 .nodeSettingsPanels {
   min-width: 0;
   align-self: stretch;

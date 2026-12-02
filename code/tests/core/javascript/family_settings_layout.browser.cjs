@@ -86,6 +86,16 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
     let sawHorizontalScroll = false;
     for (const width of [1440, 840, 600, 390]) {
       await page.setViewportSize({ width, height: 900 });
+      const gutter = await page.evaluate(() => {
+        const panel = document.querySelector('.portalMenuPanels');
+        panel.scrollTop = 0;
+        panel.scrollLeft = 0;
+        const edge = document.querySelector('.residentMenuNavigation').getBoundingClientRect();
+        return { x: edge.right + 3, y: edge.top + edge.height / 2 };
+      });
+      await page.mouse.move(gutter.x, gutter.y);
+      await page.mouse.wheel(0, 180);
+      await page.waitForFunction(() => document.querySelector('.portalMenuPanels').scrollTop > 0);
       const metrics = await page.evaluate(async () => {
         const body = document.querySelector('.portalMenuPanels');
         const nav = document.querySelector('.nodeSettingsTabs');
