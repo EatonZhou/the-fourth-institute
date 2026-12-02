@@ -129,6 +129,23 @@ async function exercise(options) {
     assert.equal(receipt.result.project.resource_id, id);
     return {id, receipt: receipt.instruction_id};
   }
+  if (scenario === 'initialize-permissions') {
+    // Only the browser that just registered the first admin can enter this phase.
+    // Materialize the already selected installation policy for the new principal.
+    const catalog = await isa('ListPermissionSchemes', {});
+    const selected = catalog.result.schemes.filter(s => s.active);
+    assert.equal(selected.length, 1);
+    assert.equal(selected[0].builtin, true, 'fresh installation must use its built-in policy');
+    const schemeId = selected[0].scheme_id;
+    const applied = await isa('ActivatePermissionScheme', {scheme_id: schemeId}, schemeId);
+    assert.equal(applied.result.scheme_id, schemeId);
+    const system = await isa('GetPermissionSystem', {});
+    assert.equal(system.result.enabled, true, 'permission checks must be enabled');
+    assert.equal(system.result.scheme.scheme_id, schemeId);
+    return {active_builtin_scheme: schemeId, permission_system_enabled: true,
+      list_receipt: catalog.instruction_id, activation_receipt: applied.instruction_id,
+      status_receipt: system.instruction_id};
+  }
   if (scenario === 'native-before' || scenario === 'native-after') {
     return nativeObservation(isa, state, scenario, options.target, options.messageIds);
   }

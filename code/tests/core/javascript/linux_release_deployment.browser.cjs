@@ -154,13 +154,13 @@ async function main() {
     const scenario = process.argv[6];
     if (['session-revocation', 'message-before', 'message-baseline', 'message-after',
       'native-before', 'native-after', 'provider-inventory', 'bootstrap-only'].includes(scenario)) {
-      if (scenario !== 'bootstrap-only') {
-        const { exercise } = require('./linux_release_session_recovery.cjs');
-        result.checks.push(await exercise({
-          scenario, browser, context, page, origin, login, state, username: account.username,
-          target: process.argv[7], messageIds: process.argv.slice(8),
-        }));
+      const {exercise} = require('./linux_release_session_recovery.cjs');
+      const options = {scenario, browser, context, page, origin, login, state, username: account.username,
+        target: process.argv[7], messageIds: process.argv.slice(8)};
+      if (phase === 'bootstrap') {
+        result.checks.push(await exercise({...options, scenario: 'initialize-permissions'}));
       }
+      if (scenario !== 'bootstrap-only') result.checks.push(await exercise(options));
       result.passed = true;
       return;
     }

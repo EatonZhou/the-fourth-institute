@@ -30,7 +30,7 @@ Campaign 先声明本例独占短目录和固定发行提交，然后用该 help
 
 在上文完整执行命令后加 `--closure session` 或 `--closure replay`，每次使用新的短目录。两种模式均自动准备、登录和退役独占实例。会话模式对应 `test_9aadb8363311` 的注销分支。它在独占 Workspace 登记 Unicode 文件，两次独立登录同一本例账号，读取相同文件，正式退出后用仍持有原会话的浏览器再次读取，重新登录后比较同一地址的字节长度与 SHA-256。需要对账原 Case 的具体文件时，在该独占实例准备好原工作台和资源后，运行下方的分段入口并传入精确地址。
 
-自动准备时，账号通过 `CreateProject` 创建本实例专属的个人项目。恢复模式对应 `test_5d4edab8aa64` 的服务控制与消息保存前提。它在该项目中创建专属 Resident，关闭接单后保存每次真实投递的原 ID 和回执，经 systemd 单独停止、启动本实例的 Society 服务，并检查原消息的正文摘要、队列状态和每个 ID 的出现次数。两条同文输入具有独立 ID。`message-intent.json` 独占创建；已经提交的输入沿原 ID 续读。服务控制同时核对实例登记、单元工作目录与反向依赖，记录停止时 PID 为零及恢复后的新 InvocationID。
+首次注册和登录后，独占实例的管理员通过 `ListPermissionSchemes` 取得当前选用的内置方案，以 `ActivatePermissionScheme` 补齐同一方案的实例记录，再用 `GetPermissionSystem` 确认权限检查开启。回执保存方案 ID。账号通过 `CreateProject` 创建本实例专属的个人项目。恢复模式对应 `test_5d4edab8aa64` 的服务控制与消息保存前提。它在该项目中创建专属 Resident，关闭接单后保存每次真实投递的原 ID 和回执，经 systemd 单独停止、启动本实例的 Society 服务，并检查原消息的正文摘要、队列状态和每个 ID 的出现次数。两条同文输入具有独立 ID。`message-intent.json` 独占创建；已经提交的输入沿原 ID 续读。服务控制同时核对实例登记、单元工作目录与反向依赖，记录停止时 PID 为零及恢复后的新 InvocationID。
 
 正式 TAU 可以按上文的 `prepare/create/status/first-admin` 分段准备独占实例。以下命令从源码的 `code/` 执行。`BASE`、`PW` 分别为本次夹具目录和 Playwright 模块绝对路径。`ADDRESS` 是本例已登记的精确文件地址，`RID`、`MID1`、`MID2`、`MID3` 是本例已经受理的真实 Resident 和消息 ID。每次观测使用独立证据标签。
 
