@@ -34,7 +34,10 @@
     const years = [...new Set(values.map(String))].sort((a,b) => b.localeCompare(a));
     const selected = new Set(String(selection || "").split(",").filter(Boolean));
     const summary = container.parentElement.querySelector("summary");
-    summary.textContent = window.PortalI18n.t("Year") + (selected.size ? " · " + [...selected].join(", ") : "");
+    const value = document.createElement("span");
+    value.className = "paperYearSelection";
+    value.textContent = selected.size ? [...selected].join(", ") : window.PortalI18n.t("全部年份");
+    summary.replaceChildren(document.createTextNode(window.PortalI18n.t("年份")), value);
     const inputs = [...container.querySelectorAll("input")];
     if (years.length === inputs.length && inputs.every((el, i) => el.value === years[i])) {
       inputs.forEach(el => { el.checked = selected.has(el.value); });

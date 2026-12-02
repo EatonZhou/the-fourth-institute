@@ -461,7 +461,7 @@
         initialActiveId: state.activeSemanticSearchId,
         projectionScope: "paper",
         toggleActive: false,
-        startPayload: () => ({ project: String(state.filters.project || "") }),
+        startPayload: () => ({ project_id: String(state.filters.project || "") }),
         labels: { idle: "Paper Semantic", starting: "Starting", results: "results", searching: "searching", error: "error" },
         isDisabled: () => state.leftFace === "ccf",
         confirmRemove: () => window.PortalUI.confirmAction("delete", "这个语义搜索条目"),
