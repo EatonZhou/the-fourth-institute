@@ -156,6 +156,7 @@ def build_native_turn_request(
         system_instructions=system_instructions(record, job),
         metadata={
             "business_type": "resident",
+            "user_message_id": str(job.get("user_message_id") or ""),
             **variants,
             "resident_id": exact_resident_id,
             "lineage_id": lineage_id,

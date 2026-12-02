@@ -55,6 +55,8 @@ def test_verified_context_survives_real_normalizer_to_actual_dispatch(monkeypatc
     monkeypatch.setattr(resident_prompt_domain,'resident_system_instructions',lambda *a,**kw:None)
     req=domain._build_resident_execution_request_unrestricted({'resident_id':'role'}, {'actor':'reader','raw_message':prompt,'context_refs':refs,'execution_id':'test-'+scope,'user_message_id':'msg_'+('a'*32)})
     assert req.metadata['input_variants']==spec
+    assert req.session.mode == 'persistent'
+    assert req.session.binding_id == 'input:role:msg_' + 'a' * 32
     sent=[]
     class Adapter:
         def execute(self,call,context):
@@ -66,7 +68,7 @@ def test_verified_context_survives_real_normalizer_to_actual_dispatch(monkeypatc
     monkeypatch.setattr('management_portal.execution.resident.capability_assembly.prepare',lambda call,ctx:call)
     monkeypatch.setattr('management_portal.execution.resident.capability_assembly.observe_delivery',lambda *a,**k:None)
     ctx=BackendContext(emit_event=Mock(),cancellation_requested=lambda:False,set_interrupt_target=Mock(),input_variant_observer=lambda d:None)
-    call=BackendInvocation(req,RuntimeSession('stateless','','',True),prompt,'system',True,True)
+    call=BackendInvocation(req,RuntimeSession(req.session.mode,req.session.binding_id,'',True),prompt,'system',True,True)
     result=AgentSessionService(providers={provider:Adapter()},harness=Harness()).execute(call,ctx)
     assert sent==['TASK\n'+spec['path_prompt'].removeprefix('TASK\n')]
     assert 'FULL PAPER BODY' not in sent[0] and '/authorized/sha.txt' in sent[0]

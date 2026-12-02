@@ -146,6 +146,7 @@ def test_resident_message_avatar_is_shared_without_node_read_permission(monkeypa
     monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda handler, status, payload: (status, payload))
     service = Mock()
     service.get.side_effect = PermissionError('denied')
+    service.personal_entry_candidates.return_value = {}
     monkeypatch.setattr(resources, 'get_resource_service', lambda: service)
     monkeypatch.setattr(resident_avatar, 'get_existing_avatar', lambda identity: {'sprite_index': 4})
     address = urlparse('/api/account/avatar?principal=resident_111111111111')

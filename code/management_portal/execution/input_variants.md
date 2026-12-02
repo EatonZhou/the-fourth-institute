@@ -31,7 +31,9 @@ Execution does not generate or fetch either one. Both may contain the same
 instructions, while only `prompt` contains the full material body.
 
 Version 1 supports stateless text `agent_session/turn` and
-`chat_completion/generate` requests. It rejects persistent/fork operations,
+`chat_completion/generate` requests. A fresh native Resident turn may also use its exact per-input
+Provider binding through recovery. The binding must match the Resident and
+message and carry no inherited session context. It rejects shared-session or fork operations,
 input media, malformed/duplicate materials, non-absolute paths and invalid
 digests. Existing calls without `input_variants` are unchanged. This uses
 existing metadata/checkpoint storage; no new HATG instruction, table or

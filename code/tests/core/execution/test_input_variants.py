@@ -86,6 +86,15 @@ class InputVariantTests(unittest.TestCase):
     def test_scope_is_explicit_stateless_text_only(self):
         with self.assertRaisesRegex(ValueError, "stateless"):
             request(session=SessionOptions(mode="persistent", binding_id="other"))
+        resident = "resident_123456789abc"
+        message = "msg_" + "a" * 32
+        scoped = SessionOptions(mode="persistent", binding_id=f"input:{resident}:{message}")
+        metadata = {**request().metadata, "business_type": "resident", "resident_id": resident,
+                    "user_message_id": message}
+        for invalid in (replace(scoped, binding_id=scoped.binding_id + "b"),
+                        replace(scoped, context_source_binding_id="earlier")):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "input-scoped"):
+                request(agent_id=resident, metadata=metadata, session=invalid)
 
     def test_path_choice_preserves_injections_and_freezes_before_return(self):
         decisions = []
