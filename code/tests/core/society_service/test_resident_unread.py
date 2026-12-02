@@ -8,6 +8,7 @@ from management_portal.society_service.conversation import read_state as reads
 from management_portal.society_service.conversation import receipt_store as receipts
 from management_portal.society_service.resident import conversation_stream as stream
 from management_portal.society_service.resident import conversation_records as resident_conversation_records
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 from tests.support.agent_conversation_index_backend_test_support import _register_protocol_resident
 
 
@@ -16,7 +17,8 @@ KEY = 'resident:' + RESIDENT
 
 
 @pytest.fixture
-def chat():
+def chat(tmp_path, monkeypatch, request):
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     _register_protocol_resident(RESIDENT)
     for actor in ('sample_admin', 'CASE-A', 'resident_888888888888'):
         reads.delete_actor(actor)
