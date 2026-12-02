@@ -469,7 +469,7 @@ def test_full_reconcile_stops_between_lineages_when_the_coordinator_stops(monkey
     assert result["checked"] == len(seen) == len(lineages)
 
 
-def test_lineage_repair_pass_stops_between_invocations_and_resumes_on_the_next_pass(monkeypatch):
+def test_lineage_repair_pass_stops_between_invocations_and_resumes_on_the_next_pass(tmp_path, monkeypatch, request):
     """Lineage 修复轮在停止时于两次调用之间收手并在下一轮续上
 
     单个 Lineage 的运行修复轮在所属服务开始停止后，处理完当前 Resident 调用即结束并标记 stopped，跳过收尾清理；下一轮不在停止中时补完剩下的调用。
@@ -484,6 +484,9 @@ def test_lineage_repair_pass_stops_between_invocations_and_resumes_on_the_next_p
     from management_portal.society_service.state_store import LineageDataStore
     from tests.support.lineage_catalog_test_support import _lineage_definition, LINEAGE_ID
 
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     graph = _lineage_definition()
     LineageCatalog(LineageDataStore()).upsert(graph)
     residents = ("resident_111111111111", "resident_222222222222")

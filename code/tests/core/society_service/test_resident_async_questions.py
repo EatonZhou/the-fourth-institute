@@ -344,8 +344,16 @@ def test_native_question_with_final_wire_phase_is_an_independent_message(residen
     )
     assert len(messages) == 1
     assert [part["type"] for part in messages[0]["content_parts"]] == ["text", "async_questions"]
-    from management_portal.execution.message_projection import model_message_id
-    assert messages[0]['message_id'] != model_message_id('execution-question', 'final', 'final_answer')
+    answer = question_event("本轮的最终回复")
+    answer["sequence"] = 2
+    answer_item = answer["details"]["params"]["item"]
+    answer_item.update(id="item-final-answer", phase="final_answer")
+    del answer_item["questions"]
+    final, = resident_execution_engine_domain.persist_execution_display_messages(
+        resident_record["resident_id"], "execution-question", event_projection.execution_outputs_from_events([answer]),
+    )
+    assert final["message_id"] != messages[0]["message_id"]
+    assert final["content_parts"] == [{"type": "text", "text": "本轮的最终回复"}]
 
 
 def test_questions_follow_history_page_and_answers_are_idempotent(resident_record):
