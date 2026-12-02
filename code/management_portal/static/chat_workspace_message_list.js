@@ -127,6 +127,26 @@ window.PortalChatWorkspaceMessageList ??= (() => {
     });
   }
 
+  function placeMessageChild(parent, node, position) {
+    if (position === node) return;
+    // Re-inserting the focused subtree resets focus and cancels IME composition.
+    // Keep it attached and move its siblings to obtain the same order.
+    if (node.parentNode === parent && node.contains(parent.ownerDocument.activeElement)) {
+      if (position && (position.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+        const after = node.nextSibling;
+        while (position !== node) {
+          const next = position.nextSibling;
+          parent.insertBefore(position, after);
+          position = next;
+        }
+      } else {
+        while (node.nextSibling !== position) parent.insertBefore(node.nextSibling, node);
+      }
+      return;
+    }
+    parent.insertBefore(node, position);
+  }
+
   // Question cards own their mounted DOM, including unconfirmed input and IME
   // state. Refresh the message around those mounts without detaching them.
   // A removed host is still removed; card status/permissions remain its owner's
@@ -163,7 +183,7 @@ window.PortalChatWorkspaceMessageList ??= (() => {
     let cursor = null;
     for (const child of children) {
       const position = cursor ? cursor.nextSibling : current.firstChild;
-      if (child !== position) current.insertBefore(child, position);
+      placeMessageChild(current, child, position);
       cursor = child;
     }
   }
@@ -714,7 +734,7 @@ window.PortalChatWorkspaceMessageList ??= (() => {
           changedRoots.push(node);
         }
         const position = cursor ? cursor.nextSibling : currentRoot.firstChild;
-        if (position !== node) currentRoot.insertBefore(node, position);
+        placeMessageChild(currentRoot, node, position);
         cursor = node;
         retained.add(node);
       }

@@ -99,6 +99,15 @@ function check(name, actual, expected) {
       value: originalInput.value, selection: [originalInput.selectionStart, originalInput.selectionEnd] }));
     const stable = { focused: true, connected: true, detached: false, blurs: 0, value: '正在输入 draft', selection: [2, 4] };
     if (!process.env.QUESTION_SELECTION_ONLY) {
+    await page.addStyleTag({ path: fixtureStaticPath('portal_components_turn_cards.css') });
+    await input().evaluate(e => { e.parentElement.style.width = '240px'; });
+    const longAnswer = '这是一段回答'.repeat(20) + 'x'.repeat(120);
+    await input().fill(longAnswer);
+    check('long text wraps inside a narrow answer card', await input().evaluate(e =>
+      e.scrollHeight > e.clientHeight && e.scrollWidth <= e.clientWidth + 1), true);
+    await input().press('End');
+    await input().press('Shift+Enter');
+    check('Shift+Enter inserts a line break', await input().inputValue(), longAnswer + '\n');
     await prepare(input());
     await page.evaluate(() => { snap.messages[0].content_parts[0].text = 'Updated question context'; render(); });
     check('message context refresh keeps the mounted input and composition', await state(), stable);
@@ -109,7 +118,9 @@ function check(name, actual, expected) {
       render();
     });
     check('history prepend and new messages preserve the active question', await state(), stable);
-    await page.evaluate(() => { snap.messages.push(question('answer_b')); render(); });
+    await page.evaluate(() => { window.earlierMessage = snap.messages.shift(); render(); });
+    check('removing the preceding message keeps the active input attached', await state(), stable);
+    await page.evaluate(() => { snap.messages.unshift(earlierMessage); snap.messages.push(question('answer_b')); render(); });
     check('new question does not replace the group being answered', await state(), stable);
     check('new question remains available in summary', await page.locator('[data-resident-question="answer_b"] [data-question-pick]').count(), 1);
     await page.evaluate(() => {
@@ -134,6 +145,7 @@ function check(name, actual, expected) {
     });
     await prepare(input());
     await page.evaluate(() => { snap.messages[0].content_parts[0].text += ' refreshed'; render(); });
+    await page.evaluate(() => { snap.messages[0].family_reply.title = '更新后的成员名'; render(); });
     check('Family question refresh preserves input and composition', await state(), stable);
     await page.evaluate(() => {
       originalInput.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '输入' }));
@@ -206,7 +218,7 @@ function check(name, actual, expected) {
     const reload = async (options = {}) => { await page.reload(); await mount(options); };
     await reload();
     check('switching away and remounting restores the earlier unconfirmed draft', await input().inputValue(), '正在X draft');
-    const draft = '  <未提交 & "回答草稿">  ';
+    const draft = '\n  <未提交 & "回答草稿">\n第二行  ';
     await input().fill(draft);
     await reload();
     check('reload restores raw unconfirmed text including whitespace and HTML characters', await input().inputValue(), draft);

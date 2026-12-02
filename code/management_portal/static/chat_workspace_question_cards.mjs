@@ -235,8 +235,11 @@ export default (() => {
 
       activeSignature() {
         const { group, scope, error } = this.active;
-        return JSON.stringify([this.progressOf(group), this.sending.has(`${scope}:${group.key}`),
-          error, group.recipient_id, group.recipient_title]);
+        const progress = this.progressOf(group);
+        const question = group.questions[Math.min(progress.step, group.questions.length - 1)];
+        const recipient = question.credentials?.length ? [group.recipient_id, group.recipient_title] : null;
+        return JSON.stringify([progress, question, group.questions.length, group.closable,
+          group.native?.is_blocking, this.sending.has(`${scope}:${group.key}`), error, recipient]);
       }
 
       drawActive() {
@@ -275,8 +278,8 @@ export default (() => {
         ${credentials}
         ${progress.approvalPending ? window.PortalI18n.html`<button type="button" class="portalButton is-compact is-primary" data-question-retry>重试提交</button>` : ""}
         <div class="residentQuestionChoices">${question.options.map((option, index) => window.PortalI18n.html`<button type="button" class="portalButton residentQuestionChoice" data-question-option="${index}" aria-pressed="${String(question.multiple ? selected.includes(option) : option === chosen)}">${index < 9 ? window.PortalI18n.html`<kbd>${index + 1}</kbd>` : ""}<span>${escapeHtml(lending ? window.PortalI18n.t(option) : option)}</span></button>`).join("")}</div>
-        ${lending ? "" : window.PortalI18n.html`<div class="residentQuestionCustom"><input type="text" data-question-custom value="${escapeHtml(custom)}" placeholder="${escapeHtml(question.options.length ? window.PortalI18n.t("其他回答，按 Enter 确认") : window.PortalI18n.t("输入回答，按 Enter 确认"))}" aria-label="${escapeHtml(window.PortalI18n.text`回答：${question.title}`)}" /><button type="button" class="portalButton is-compact is-primary" data-question-confirm>${escapeHtml(step === group.questions.length - 1 ? window.PortalI18n.t("提交回答") : window.PortalI18n.t("下一题"))}</button></div>`}`;
-        for (const control of element.querySelectorAll("button, input")) {
+        ${lending ? "" : window.PortalI18n.html`<div class="residentQuestionCustom"><textarea rows="2" data-question-custom placeholder="${escapeHtml(question.options.length ? window.PortalI18n.t("其他回答，按 Enter 确认") : window.PortalI18n.t("输入回答，按 Enter 确认"))}" aria-label="${escapeHtml(window.PortalI18n.text`回答：${question.title}`)}"></textarea><button type="button" class="portalButton is-compact is-primary" data-question-confirm>${escapeHtml(step === group.questions.length - 1 ? window.PortalI18n.t("提交回答") : window.PortalI18n.t("下一题"))}</button></div>`}`;
+        for (const control of element.querySelectorAll("button, textarea")) {
           control.disabled = sending || Boolean(progress.approvalPending)
             && !control.matches("[data-question-retry], [data-question-close]");
         }
@@ -307,7 +310,10 @@ export default (() => {
           });
         });
         const input = element.querySelector("[data-question-custom]");
-        if (input && question.allowOther === false) input.hidden = true;
+        if (input) {
+          input.value = custom;
+          input.hidden = question.allowOther === false;
+        }
         input?.addEventListener("input", () => {
           // Unconfirmed text is a draft, never an answer or permission grant.
           // Save each edit so a reload does not depend on blur or confirmation.
@@ -343,10 +349,10 @@ export default (() => {
       activeKey(event) {
         // Keys typed in the card answer the question; the conversation's own shortcuts do not see them.
         event.stopPropagation();
-        if (event.isComposing) return;
+        if (event.isComposing || event.keyCode === 229) return;
         const input = event.target.closest?.("[data-question-custom]");
         if (input) {
-          if (event.key === "Enter" && input.value.trim()) {
+          if (event.key === "Enter" && !event.shiftKey && input.value.trim()) {
             event.preventDefault();
             this.active.element.querySelector("[data-question-confirm]")?.click();
           }
