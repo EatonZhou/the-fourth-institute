@@ -198,10 +198,10 @@ def test_owner_derived_permission_argument_makes_request_or_rejects(monkeypatch,
     from management_portal.permission_system.scheme.compiler import compile_scheme
     from management_portal.permission_system.scheme.repository import builtin_documents
     from management_portal.society_service import isa
-    from management_portal.society_service.isa import common
+    from management_portal.society_service.resident import membership
     from management_portal.society_service.script_runs import service
 
-    monkeypatch.setattr(common, "lineage_of_resident", lambda resident: {
+    monkeypatch.setattr(membership, "lineage_of_resident", lambda resident: {
         "resident_aaaaaaaaaaaa": "lineage_aaaaaaaaaaaa",
     }[resident])
     scheme = compile_scheme(builtin_documents()["default"])

@@ -55,15 +55,15 @@ links:
   derived_from:
   - thinking_ca8f397a47de
 version:
-  number: 138
+  number: 139
   created_at: "2026-07-31"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-02T08:38:26Z"
+  updated_at: "2026-12-02T21:05:43Z"
   updated_by:
     user: ""
-    agent: "resident_7baaf84c7ae9"
+    agent: "resident_83d75ad3a6c7"
 metaness: 2
 ---
 # HATG ISA：指令格式、调用入口与执行规则
@@ -351,6 +351,7 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 
 | 动词 | 含义 | 例子 |
 | --- | --- | --- |
+| `Configure` | 为流控节点选定执行方式，并在一次定义提交中使端口、连线及职责与该方式一致 | `ConfigureFlowControl` |
 | `Complete` | 由模型补全一次回答 | `CompleteChat` |
 | `Leave` | 调用者退出对象 | `LeaveChatroom` |
 | `Retract` | 撤回自己发出的内容 | `RetractChatroomMessage` |

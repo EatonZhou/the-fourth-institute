@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from threading import Event
 import importlib
 import uuid
@@ -229,6 +230,21 @@ def test_owner_worker_maintains_idle_store_and_stops(owner):
     assert effects == [first.instruction_id]
 
 
+def use_uncached_activity_sessions(database, monkeypatch, release):
+    """Exercise the real PostgreSQL lock and control when its session disconnects."""
+    import psycopg
+
+    @contextmanager
+    def connection(application_name):
+        session = psycopg.connect(database.dsn, autocommit=True, application_name=application_name)
+        try:
+            yield session
+        finally:
+            release(session)
+
+    monkeypatch.setattr(database._advisory_sessions, 'connection', connection)
+
+
 @pytest.fixture
 def delayed_activity_disconnect(owner, monkeypatch):
     """A real client close while PostgreSQL is still processing the session.
@@ -241,7 +257,6 @@ def delayed_activity_disconnect(owner, monkeypatch):
 
     kernel, *_ = owner
     database = kernel.store.database
-    discard = database._discard_lock_connection
     gate_key = kernel.store._activity_key('disconnect-gate')
     with psycopg.connect(database.dsn, autocommit=True) as gate:
         gate.execute('SELECT pg_advisory_lock(%s)', (gate_key,))
@@ -259,13 +274,12 @@ def delayed_activity_disconnect(owner, monkeypatch):
                     ).fetchone()[0]
             while not waiting():
                 assert time.monotonic() < deadline, 'backend never reached the teardown gate'
-            discard(connection)
+            connection.close()
             assert connection.closed
 
         # Restore normal connection disposal before the gate is released.
-        # Owner teardown also discards idle sessions from the lock pool.
         with monkeypatch.context() as active:
-            active.setattr(database, '_discard_lock_connection', close_busy_backend)
+            use_uncached_activity_sessions(database, active, close_busy_backend)
             yield
 
 
@@ -383,7 +397,7 @@ def test_activity_exception_preserves_identity_and_releases_only_its_lock(monkey
     store = ExecutionStore(portal_database(schema='instruction_lock_' + uuid.uuid4().hex[:8]))
     store.install()
     pending = []
-    monkeypatch.setattr(store.database, '_discard_lock_connection', pending.append)
+    use_uncached_activity_sessions(store.database, monkeypatch, pending.append)
     failure = failure_type('activity stopped')
     key = store._activity_key('inst_exe_lock_boundary')
 

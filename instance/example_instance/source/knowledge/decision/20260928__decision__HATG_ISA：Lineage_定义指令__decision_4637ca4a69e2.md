@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 60
+  number: 61
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-01T18:14:00Z"
+  updated_at: "2026-12-02T21:04:00Z"
   updated_by:
     user: ""
-    agent: "resident_16310eab351e"
+    agent: "resident_83d75ad3a6c7"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -97,6 +97,7 @@ Lineage 定义的合并提交、显式 `expected_version`、冲突详情和多 L
 | `RunWorkspaceHandoff` | 是 | 准备交接材料，并为目标 Resident 建立工作区绑定。 | 对 `lineage_id` 有 @contributor |
 | `GetWorkspaceHandoff` | 否 | 读取交接定义和最近一次准备结果 | 对“共享”有 @viewer |
 | `GetLineageDiagnostics` | 否 | 读取当前定义的诊断，包括 Effect 脚本的字面量参数校验 | 对 `lineage_id` 有 @viewer |
+| `ConfigureFlowControl` | 是 | 在一次定义提交中保存流控节点及受影响的连线和职责 | 对 `lineage_id` 有 @contributor；另校验实际涉及的修改权限 |
 | `ApplyLineageChanges` | 是 | 原子提交一组图和职责修改；成功时版本只推进一次。 可选 expected_version 使用 GetLineage.result.lineage.revision；仅在本次调用对各 Lineage 的首次定义提交短事务内比较，后续提交不重复比较；外部工作不在该事务内。不一致返回 instruction.conflict，error.details.current_version 为当前 revision。跨 Lineage 可传以 Lineage ID 为键的版本映射；未传时按提交时合并处理。RunWorkspaceHandoff 不使用 Lineage revision 前提；未写定义时不比较。 | 组件、连线、职责和画布操作要求对 `lineage_id` 有 @contributor；删除 Resident 时还要求对该 Resident 有 @admin |
 | `WatchLineage` | 否（流式） | 订阅 Lineage 定义的变化 | 对 `lineage_id` 有 @viewer |
 | `MoveWorkspaceHandoff` | 是 | 将已有交接副本归位到所属 Lineage 的 handoff-workspaces，保留 Workspace ID、内容、绑定和尝试历史；活跃使用者阻止搬迁。 | 对 `lineage_id` 有 `@contributor`；对 `workspace_id` 有 `@contributor` |
@@ -255,6 +256,12 @@ Lineage 不保存待确认的修改方案。需要先让人确认的团队结构
 - 检查内容包括缺少观察对象、缺少目标、参数映射错误、算子缺少输出和不允许的循环。Society 页面的“程序诊断”入口直接展示这条指令的结果。
 - Effect 脚本按调用指令的声明校验字面量参数，复用保存时的 `Param.check`，包括类型、枚举、范围和对象字段约束。脚本中 `limit="5"` 是字符串；整数应写作 `limit:=5`。含变量展开的参数在执行时解析后校验。脚本诊断的对象 ID 是 Effect ID，说明以“第 N 行”开头并写明参数名与错误原因；字面量参数错误的代码为 `effect.invalid_argument`。语法、未知指令、必填参数和引用错误沿用同一脚本分析器。
 
+### `ConfigureFlowControl`
+
+用 `lineage_id` 和 `node_id` 指定判断节点，`mode` 取 `resident` 或 `effect`。`settings` 同时携带程序和提示词草稿，以及该节点的分支、输入或循环参数。可选的 `title` 更新画布名称。调用信封的 `expected_version` 必须取自读取时的 Lineage revision。
+
+Society 根据原执行方式和实际变更核对 Resident、组件、连线及职责权限。成功时一次提交并返回当前 `node_id` 和新 `revision`，调用方以返回的 ID 继续引用该节点。
+
 ## 批量修改
 
 ### `ApplyLineageChanges`
@@ -298,6 +305,7 @@ Resident、Event Source、Filter、Reducer 的普通出端口为 output；Select
 | `RunWorkspaceHandoff` | `lineage_id`、`handoff_id` |
 | `GetWorkspaceHandoff` | `handoff_id` |
 | `GetLineageDiagnostics` | `lineage_id` |
+| `ConfigureFlowControl` | `lineage_id`、`node_id`、`mode`、`settings`、`title` |
 | `ApplyLineageChanges` | `lineage_id`、`operations`、`function_block_id`、`duty_changes`、`near_resident_id`、`placement`、`x`、`y` |
 | `WatchLineage` | `lineage_id`、`after_cursor` |
 | `MoveWorkspaceHandoff` | `lineage_id`、`handoff_id`、`item_id`、`workspace_id`、`expected_workspace_version` |

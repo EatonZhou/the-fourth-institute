@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 81
+  number: 82
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-01T14:05:11Z"
+  updated_at: "2026-12-02T21:04:00Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_83d75ad3a6c7"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -127,12 +127,12 @@ links:
 | `RegisterPaper` | 是 | 以调用者身份登记论文元数据，已有文献沿用其统一 ID。重试复用 idempotency_key。 | 免检 |
 | `ResumeExplanationReview` | 是 | 原请求者续接受阻的审核轮次。 | 免检 |
 | `SaveArchiveDraft` | 是 | 保存指定归档草稿。 | 免检；核验同源网页登录与领域权限 |
-| `SaveKnowledgeDetail` | 是 | 保存知识文件并通知目录。 | 免检；核验同源网页登录与领域权限 |
+| `SaveKnowledgeDetail` | 是 | 保存知识文件并通知目录。`text`（完整文件）和 `body`（仅正文）须恰好提供一个，均允许空字符串。 | 免检；核验同源网页登录与领域权限 |
 | `SearchArticleFiles` | 否 | 搜索 Article 可编辑源码，沿完整递归树，最多 200 条；空查询返回空结果。 | 对 `article_id` 有 @viewer |
 | `SendKnowledgeArchiveMessage` | 是 | 向归档任务发送消息。 | 免检；核验同源网页登录与领域权限 |
 | `SetPaperFavorite` | 是 | 更新指定档案的论文指针；默认收藏仅本人可操作。 | 免检 |
 | `SetResidentPaperArchiveCollaboration` | 是 | 设置全站 Resident 对用户自建 Paper 档案的协作；默认收藏及近期阅读独立。 | 对“Portal”有 @admin |
-| `StartCatalogSemanticSearch` | 是 | 在所选资源目录启动语义检索。 | 免检；核验页面主体与领域权限 |
+| `StartCatalogSemanticSearch` | 是 | 在所选资源目录启动语义检索。Paper 目录支持按 `project_id` 筛选。 | 免检；核验页面主体与领域权限 |
 | `StartExplanationMedia` | 是 | 生成视频或向已绑定作者请求分镜。 | 对 `address` 有 @contributor |
 | `StopArticleBuild` | 是 | 停止该 Article 的在途编译；需协作权限，保留原进程树停止行为。 | 对 `article_id` 有 @contributor |
 | `SubmitExplanationMediaReview` | 是 | 提交或重试已生成视频的独立审核。 | 对 `address` 有 @contributor |
@@ -474,12 +474,12 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | `RegisterPaper` | `title`、`authors`、`venue`、`year`、`abstract`、`doi`、`arxiv`、`tags`、`project_ids` |
 | `ResumeExplanationReview` | `review_id` |
 | `SaveArchiveDraft` | `archive_id`、`draft_id`、`content` |
-| `SaveKnowledgeDetail` | `kb_id`、`text`、`expected_version` |
+| `SaveKnowledgeDetail` | `kb_id`、`text`、`body`、`expected_version` |
 | `SearchArticleFiles` | `article_id`、`query` |
 | `SendKnowledgeArchiveMessage` | `archive_id`、`content`、`message_id`、`input_media` |
 | `SetPaperFavorite` | `owner`、`paper_id`、`archive`、`favorite` |
 | `SetResidentPaperArchiveCollaboration` | `enabled` |
-| `StartCatalogSemanticSearch` | `resource_scope`、`query` |
+| `StartCatalogSemanticSearch` | `resource_scope`、`query`、`project_id` |
 | `StartExplanationMedia` | `address`、`sha256`、`quality` |
 | `StopArticleBuild` | `article_id` |
 | `SubmitExplanationMediaReview` | `address`、`sha256`、`quality` |
