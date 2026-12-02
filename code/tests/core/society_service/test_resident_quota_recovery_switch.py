@@ -126,6 +126,8 @@ def test_unadmitted_legacy_failure_retries_only_after_confirmation(exhausted):
     assert recovery.reconcile_failed_work([_record(f.rid)]) == 0
     payload, = f.calls
     assert restart._requested_restart(payload) == ("switch_account", "preserve")
+    gate = {"state": "open"}
+    assert family_quota.quota_switch_state(_record(f.rid), execution_gate=gate)["state"] == "switching"
     assert payload["target_account"] == "two"
     record = _record(f.rid)
     assert recovery.latest_failed_input(record)["message_id"] == f.mid
@@ -134,7 +136,9 @@ def test_unadmitted_legacy_failure_retries_only_after_confirmation(exhausted):
     recovery.set_recovery_entry(record, f.mid, checked_at=0)
     records.save_resident_record(record, commit_configuration=True)
 
+    assert family_quota.quota_switch_state(_record(f.rid), execution_gate=gate)["state"] == "retry_pending"
     assert recovery.reconcile_failed_work([_record(f.rid)]) == 1
+    assert family_quota.quota_switch_state(_record(f.rid), execution_gate=gate)["state"] == "ready"
     entry = recovery.recovery_entry(_record(f.rid), f.mid)
     assert entry["attempts"] == 1 and entry["pending_restart"] is None
     assert recovery.reconcile_failed_work([_record(f.rid)]) == 0

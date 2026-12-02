@@ -461,11 +461,14 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
                         or not resident_domain_port.auto_migration_enabled(current)
                         or not _intake_allows_recovery(current)):
                     continue
+                gate = {"state": "open"}
+                previous = resident_domain_port.quota_switch_state(current, execution_gate=gate)
                 set_recovery_entry(current, message_id, pending_restart=payload, switch_policy=policy,
                                    switch_execution_id=failed.get("execution_id"),
                                    switch_reason="",
                                    switch_attempts=switches + 1,
                                    tried_accounts=[*tried, str(target["account_id"])])
                 resident_record_domain.save_resident_record(current)
+            resident_domain_port.publish_quota_switch(current, gate, previous)
             changed += int(_restart_quota_recovery(current, message_id, payload))
     return changed

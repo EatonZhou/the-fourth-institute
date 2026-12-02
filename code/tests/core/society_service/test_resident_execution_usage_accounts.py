@@ -55,7 +55,7 @@ def test_compact_persists_context_usage_from_app_server_contract_contracts(subte
             code="unknown",
         )
         assert runtime_error['code'] == 'provider_usage_limit'
-        assert resident_record_domain.runtime_failure_summary(runtime_error['message'], runtime_error) == '当前模型账号额度不足'
+        assert resident_record_domain.runtime_failure_summary(runtime_error['message'], runtime_error) == '本次尝试因模型账号额度不足而中断'
 
 
 def test_session_token_usage_payload_reads_only_current_scope_projection(

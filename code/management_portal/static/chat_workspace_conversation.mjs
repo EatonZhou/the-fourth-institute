@@ -69,7 +69,12 @@ export default (() => {
     } = dependencies;
 
     function residentProtocolMessageToWorkspace(message = {}) {
-      const parts = Array.isArray(message.content_parts) ? message.content_parts : [];
+      let parts = Array.isArray(message.content_parts) ? message.content_parts : [];
+      // Older system notices used present tense for an immutable failed attempt.
+      if (message.role === "system" && message.reply_to_message_id && parts.length === 1
+          && parts[0]?.type === "text" && parts[0].text === "当前模型账号额度不足") {
+        parts = [{...parts[0], text: "本次尝试因模型账号额度不足而中断"}];
+      }
       // Plain text is for navigation/copy fallbacks. The body renderer consumes
       // the original ordered nodes; never serialize files into marker syntax.
       const orderedContent = parts.map(part => part?.type === "text" ? String(part.text || "")
@@ -85,6 +90,7 @@ export default (() => {
           : ({ answered: window.PortalI18n.t("回答已送达"), cancelled: window.PortalI18n.t("提问已取消"), expired: window.PortalI18n.t("提问已失效") }[part.status] || window.PortalI18n.t("提问已结束"))).join("\n");
       return {
         ...message,
+        content_parts: parts,
         ...(message.local_delivery ? { pending: true } : {}),
         id: String(message.message_id || ""),
         role: message.role === "agent" ? "assistant" : String(message.role || "system"),

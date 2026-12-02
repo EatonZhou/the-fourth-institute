@@ -104,9 +104,10 @@ def quota_switch(record, actor):
     targets = []
     for rid, target in visible.items():
         gate = snapshots[rid]['state']['execution_gate']
-        if gate.get('state') != 'closed' or gate.get('reason') not in role_intake.QUOTA_REASONS:
-            continue
         value = role_intake.quota_switch_state(target, execution_gate=gate)
+        if (gate.get('reason') not in role_intake.QUOTA_REASONS or gate.get('state') != 'closed') and value['state'] not in {
+                'manual_required', 'switching', 'retry_pending'}:
+            continue
         role = (target.get('family') or {}).get('role') or 'member'
         targets.append({**value, "target_resident_id": rid,
                         "target_title": target.get('title') or rid, "target_role": role,

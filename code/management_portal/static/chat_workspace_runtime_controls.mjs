@@ -107,7 +107,7 @@ export default (() => {
       if (terminal) quotaSubmissionId = "";
       const values = family ? value.targets : [{...value, target_resident_id: id}];
       const visible = values.filter(item => item.target_resident_id && (!family || item.target_resident_id !== id)
-        && (manualQuota(item) || (family && item.state === "switching")));
+        && (manualQuota(item) || item.state === "switching" || item.state === "retry_pending"));
       const kept = new Set();
       for (const item of visible) {
         const key = item.target_resident_id;

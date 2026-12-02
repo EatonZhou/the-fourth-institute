@@ -438,7 +438,7 @@ def runtime_failure_summary(
         "execution_rpc_response_unknown": "本地执行服务响应丢失，执行状态待确认",
         "provider_turn_interrupted": "模型后端中断了本轮执行",
         "provider_outcome_unknown": "模型执行结果不确定，未自动重试",
-        "provider_usage_limit": "当前模型账号额度不足",
+        "provider_usage_limit": "本次尝试因模型账号额度不足而中断",
     }
     if code in summaries:
         return summaries[code]

@@ -54,6 +54,17 @@ function runtimeOccurrences() {
   assert.equal(byId(project({ messages }).messages).after.display_reply_to_message_id, 'request');
 }
 
+{
+  const oldNotice = '当前模型账号额度不足';
+  const messages = ['user', 'system'].map(role => ({
+    message_id: role, role, reply_to_message_id: 'previous', content_parts: [text(oldNotice)],
+  }));
+  const shown = byId(project({messages}).messages);
+  assert.equal(shown.system.content, '本次尝试因模型账号额度不足而中断');
+  assert.equal(shown.system.content_parts[0].text, shown.system.content);
+  assert.equal(shown.user.content, oldNotice);
+}
+
 function familyModes() {
   const members = ['a', 'b'].map(resident_id => ({resident_id}));
   const messages = [

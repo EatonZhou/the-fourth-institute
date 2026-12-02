@@ -152,12 +152,15 @@ def quota_switch_state(record: dict[str, Any], *, execution_gate: Mapping[str, A
               "auto_switch_on_quota": enabled}
     if not gate:
         return result
-    if gate.get("state") == "open":
-        return result
-    if gate.get("state") != "closed" or gate.get("reason") not in QUOTA_REASONS:
+    quota_closed = gate.get("state") == "closed" and gate.get("reason") in QUOTA_REASONS
+    if not quota_closed:
         if gate.get("state") != "open":
             result.update(state="unavailable", reason=gate.get("reason") or "quota_unknown")
-        return result
+        # A provider rejection after dispatch can start recovery with an open gate.
+        # Only a persisted failure or switch can supply a status in that case.
+        pending = any(entry.get("pending_restart") for entry in (record.get("work_recovery") or {}).values())
+        if not enabled or not (record.get("last_error") or pending):
+            return result
     if not enabled:
         return {**result, "state": "disabled", "reason": "auto_switch_disabled",
                 "message": "当前帐号额度不可用，请手动选择 AI 后端"}
@@ -180,9 +183,12 @@ def quota_switch_state(record: dict[str, Any], *, execution_gate: Mapping[str, A
             return {**result, "state": "manual_required", "reason": reason,
                     "message": NO_DEFAULT_BACKEND if reason == "default_backends_unavailable" else
                                "后端切换未完成，原消息和会话已保留，请手动选择"}
+        if recovery.get("pending_restart") and recovering and restart.get("status") == "completed":
+            return {**result, "state": "retry_pending", "reason": "quota_switch_completed",
+                    "message": "已切换账号，等待重试原消息"}
         if recovery.get("pending_restart") or (recovering and restart.get("status") == "accepted"):
             return {**result, "state": "switching", "reason": "quota_switch_in_progress",
-                    "message": "正在保留上下文并切换可用后端"}
+                    "message": "正在切换 AI 后端"}
     return result
 
 

@@ -1163,6 +1163,10 @@
     "zh-CN": "这些团队当前没有可展示的 Map 节点。可以进入团队查看或记录新的问题；部分读取失败时以顶部提示为准。",
     "en": "These teams have no map nodes to display. Open a team to explore or record a new question; check the notice above for any read failures."
   },
+  "已切换账号，等待重试原消息": {
+    "zh-CN": "已切换账号，等待重试原消息",
+    "en": "Account switched. Waiting to retry the original message."
+  },
   "正在切换 AI 后端": {
     "zh-CN": "正在切换 AI 后端",
     "en": "Switching AI backend"
