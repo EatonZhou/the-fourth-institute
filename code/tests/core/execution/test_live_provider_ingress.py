@@ -293,7 +293,7 @@ def test_live_child_items_reach_canonical_store_without_entering_parent_context(
     before=store.session_context_ids(store.latest_provider_session_ref(request.agent_id))
     def emit(event):
         projector.observe(provider="kimi",backend_route_id="",backend_session_id="s",execution_id=request.execution_id,event=event)
-    live=KimiLiveItems("s",emit)
+    live=KimiLiveItems("s",emit,prompt_id="p")
     for ev in [frame("turn.started",agent="child"),
                frame("subagent.spawned",subagentId="child",parentToolCallId="spawn",parentAgentId="main"),
                frame("tool.call.started",agent="child",toolCallId="c",name="Read",args={"path":"fixture"}),
@@ -327,7 +327,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const src=fs.readFileSync(process.argv[1],'utf8');
 const a=src.indexOf('  function translate(event, turnId, session'),b=src.indexOf("  // DSH's write tool publishes",a);
 const timing={started_at:'2026-10-14T10:00:00Z',finished_at:'2026-10-14T10:00:08Z'};
-const ctx=vm.createContext({messageTimings:new Map([['s:1',timing]]),sessionId:'s',handle:{agent:{session:{id:'s',snapshotEvents:()=>[]}}},textOf:parts=>(parts??[]).filter(p=>p.type==='text').map(p=>p.text).join('\n')});
+const ctx=vm.createContext({previewByMessage:new Map(),messageTimings:new Map([['s:1',timing]]),sessionId:'s',handle:{agent:{session:{id:'s',snapshotEvents:()=>[]}}},textOf:parts=>(parts??[]).filter(p=>p.type==='text').map(p=>p.text).join('\n')});
 vm.runInContext(src.slice(a,b),ctx);
 const out=ctx.translate({seq:1,type:'assistant/message',data:{message:{content:[{type:'reasoning',text:'thought'},{type:'text',text:'answer'}]}}},'t');
 assert.equal(out.length,2);assert.equal(out[0].params.item.content[0],'thought');

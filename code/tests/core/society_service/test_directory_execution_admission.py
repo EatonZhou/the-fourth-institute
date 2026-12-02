@@ -47,7 +47,7 @@ def admission_world(future_creation_store, monkeypatch, tmp_path, registered_exe
         calls.append('resume')
         return ExecutionService.resume(SimpleNamespace(status=status), execution_id, **kwargs)
 
-    service = SimpleNamespace(submit=submit, resume=resume, cancel=scheduler.cancel, wait=status)
+    service = SimpleNamespace(client=execution_client.service().client, submit=submit, resume=resume, cancel=scheduler.cancel, wait=status)
     monkeypatch.setattr(execution_client, 'service', lambda: service)
     launches = []
     monkeypatch.setattr(scripts, 'launch', lambda record, args: launches.append(record['script_run_id']))

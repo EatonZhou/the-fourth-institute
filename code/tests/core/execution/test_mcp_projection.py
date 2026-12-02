@@ -147,14 +147,15 @@ def test_partial_credential_rotation_preserves_last_complete_configuration(monke
 
 
 def test_settings_observations_follow_authorized_runtime_target(monkeypatch):
-    from management_portal.execution.resident import tool_settings_projection as resident_tool_settings_projection; from management_portal.execution import service
+    from management_portal.execution.resident import tool_settings_projection as resident_tool_settings_projection
+    from management_portal.society_service import execution_client
     from management_portal.society_service.isa.residents import _runtime_settings_result
     from unittest.mock import Mock
 
     other = "tool_000000000002"
     ready = {"ref": REF, "observation": "found", "reason": "mcp_startup_ready"}
     reader = Mock(return_value=[ready, {**ready, "ref": other}])
-    monkeypatch.setattr(service, "get_execution_service", lambda: SimpleNamespace(tool_observations=reader))
+    monkeypatch.setattr(execution_client, "service", lambda: SimpleNamespace(tool_observations=reader))
     monkeypatch.setattr(resident_tool_settings_projection, "tool_settings_projection", lambda settings: {})
     result = {"runtime_settings": {"capability_config": {"tools": [{"ref": REF}, {"ref": other, "enabled": False}]}},
               "runtime_settings_resident_id": ACTOR}

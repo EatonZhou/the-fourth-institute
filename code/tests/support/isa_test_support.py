@@ -48,7 +48,7 @@ def ok(instruction: str, arguments: dict[str, Any] | None = None, **options: Any
 
 
 @pytest.fixture()
-def isolated_instruction_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+def isolated_instruction_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request) -> Iterator[Path]:
     """Lineage folders, Resident staging and resource boundary under ``tmp_path``, with fresh kernels."""
 
     from management_portal.society_service.resident import project_domain as resident_project_domain, workspace_domain as resident_workspace_domain
@@ -58,6 +58,8 @@ def isolated_instruction_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", root)
     lineage_folders(monkeypatch, root / "lineages")
     install_resource_boundary(monkeypatch, synthetic_residents=False)
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     monkeypatch.setattr(
         resident_intake_domain,
         "queue_bootstrap_resident_session",

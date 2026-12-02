@@ -183,7 +183,7 @@ def test_live_effect_switch_creates_one_member_and_moves_route(lineage):
     assert result["node_id"].startswith("resident_")
     assert len(after["nodes"]) == len(before["nodes"]) + 1
     new = next(n for n in after["nodes"] if n["id"] == result["node_id"])
-    assert new["control_kind"] == "filter" and new["control_settings"] == settings
+    assert new["control_kind"] == "filter" and new["control_settings"] == {**settings, "input_count": 2, "output_count": 1}
     assert not any(n["id"] == req["node_id"] for n in after["program"]["components"])
     assert next(w for w in after["program"]["wires"] if w["id"] == created["refs"]["out"])["source"] == new["id"]
     assert after["revision"] == before["revision"] + 1

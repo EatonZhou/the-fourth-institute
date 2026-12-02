@@ -84,6 +84,12 @@ def test_primary_retries_do_not_move_old_delivered_append_to_new_execution(deliv
     assert set(store.execution_input_work_states(agent, new)) == {PRIMARY}
 
 
+def replace_historical_turn(store, execution_id, turn_id):
+    # Current writers reject rebinding. Exercise reads of pre-invariant rows.
+    store.database.write(lambda db: db.execute(
+        "UPDATE executions SET provider_turn_id=%s WHERE execution_id=%s", (turn_id, execution_id)))
+
+
 def test_same_status_snapshot_includes_new_delivery_and_then_turn_invalidation(delivered_input):
     store, agent, message, _, receipt = delivered_input
     execution_inputs.attach(store, receipt["execution_id"], [{"message_id": PRIMARY, "role": "primary"}])
@@ -92,7 +98,7 @@ def test_same_status_snapshot_includes_new_delivery_and_then_turn_invalidation(d
     first = store.execution_input_work_states(agent, receipt["execution_id"])
     assert first[PRIMARY]["state"] == "running"
     assert first[message]["state"] == "running"
-    store.record_input_acceptance(receipt["execution_id"], agent_id=agent, provider_turn_id="next-turn")
+    replace_historical_turn(store, receipt["execution_id"], "next-turn")
     second = store.execution_input_work_states(agent, receipt["execution_id"])
     assert second[PRIMARY]["state"] == "running"
     assert second[message]["state"] == "unknown"
@@ -104,7 +110,7 @@ def test_same_status_snapshot_includes_new_delivery_and_then_turn_invalidation(d
 @pytest.mark.parametrize("terminal", [False, True])
 def test_same_execution_new_provider_turn_cannot_lend_status_to_old_append(delivered_input, terminal):
     store, agent, message, receipt = appended(delivered_input)
-    store.record_input_acceptance(receipt["execution_id"], agent_id=agent, provider_turn_id="replacement-turn")
+    replace_historical_turn(store, receipt["execution_id"], "replacement-turn")
     if terminal:
         store.finish_execution(receipt["execution_id"], status="completed", finished_at=FINISHED)
     work = store.input_work_states(agent, [message])[message]
@@ -117,7 +123,7 @@ def test_same_execution_new_provider_turn_cannot_lend_status_to_old_append(deliv
 def test_late_receipt_after_turn_changed_never_fabricates_work(delivered_input):
     store, agent, message, _, receipt = delivered_input
     execution_inputs.attach(store, receipt["execution_id"], [{"message_id": PRIMARY, "role": "primary"}])
-    store.record_input_acceptance(receipt["execution_id"], agent_id=agent, provider_turn_id="new-turn")
+    replace_historical_turn(store, receipt["execution_id"], "new-turn")
     with pytest.raises(ValueError, match="does not match"):
         materialize_delivered_input(store, receipt)
     assert store.input_work_states(agent, [message]) == {message: UNKNOWN}

@@ -1,6 +1,7 @@
 """
 :module: lineage.service
 """
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 from tests.support.lineage_b3_regressions_test_support import AT, RESIDENT, complete_input
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 from management_portal.society_service import business_fact_views
@@ -139,8 +140,9 @@ def handoff(lineage_id, message_id):
 
 
 
-def test_profile_retention_and_terminal_cleanup(monkeypatch):
+def test_profile_retention_and_terminal_cleanup(monkeypatch, tmp_path, request):
     """投递配置超过一千条也全部保留，交接完成后只删除对应消息的配置"""
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     from management_portal.society_service.lineage import program_resident_inputs as lineage_program_resident_inputs, program_runtime as runtime
     from tests.support.lineage_catalog_test_support import _lineage_definition, LINEAGE_ID
     from management_portal.society_service.state_store import LineageDataStore
@@ -180,8 +182,9 @@ def test_pending_only_lineage_is_reconciled(monkeypatch):
     assert calls == [lineage["lineage_id"]]
 
 
-def test_departed_resident_terminal_input_settles_invocation(monkeypatch):
+def test_departed_resident_terminal_input_settles_invocation(monkeypatch, tmp_path, request):
     """Resident 已不在 Lineage 图中时，其输入结束后对账仍把交接结算为 completed"""
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     from contextlib import nullcontext
     from unittest.mock import Mock
     from management_portal.society_service.lineage import program_resident_inputs as lineage_program_resident_inputs
@@ -210,8 +213,9 @@ def test_departed_resident_terminal_input_settles_invocation(monkeypatch):
 
 
 @pytest.mark.usefixtures("directory_owners")
-def test_deleting_lineage_cleans_work_but_retains_trigger_paths():
+def test_deleting_lineage_cleans_work_but_retains_trigger_paths(monkeypatch, tmp_path, request):
     """删除 Lineage 清掉投递配置、事件进度和共享状态，触发路径保留并标为 cancelled"""
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     from management_portal.society_service.lineage import program_occurrences as lineage_program_occurrences, program_resident_inputs as lineage_program_resident_inputs, graph_state as lineage_graph_state
     from management_portal.society_service.state_store import LineageDataStore
     from management_portal.society_service.lineage.catalog import LineageCatalog

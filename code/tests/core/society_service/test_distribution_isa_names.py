@@ -271,7 +271,8 @@ def test_portable_structure_owner_rows_restore_in_empty_database(primitive_store
     from management_portal.society_service.lineage import aggregate, lifecycle, release_snapshot
 
     selected = lifecycle.create_lineage({
-        'title': 'Selected', 'nodes': [_worker(WORK_A)], 'edges': [],
+        'title': 'Selected', 'nodes': [{**_worker(WORK_A), 'control_kind': 'filter',
+            'control_settings': {'branches': ['pass'], 'semantic_prompt': 'Portable gate'}}], 'edges': [],
         'program': {'components': [{'id': 'effect_012345abcdef', 'kind': 'effect',
                                   'config': {'script': 'output status="ready"', 'endpoints': []}}], 'wires': []},
     }, ACTOR)['lineage_id']
@@ -326,6 +327,9 @@ def test_portable_structure_owner_rows_restore_in_empty_database(primitive_store
         assert target.execute('SELECT execution_settings_json FROM lineage.resident_execution_configuration').fetchone() == (
             {'mode': 'portable'},
         )
+        assert target.execute("SELECT node_id, control_kind, control_settings_json->>'semantic_prompt' FROM lineage.lineage_decision_nodes").fetchall() == [
+            (WORK_A, 'filter', 'Portable gate'),
+        ]
         assert target.execute('SELECT fork_mode, recent_rounds FROM lineage.resident_derivations').fetchone() == ('copy', 7)
         assert target.execute("SELECT config_json->>'script' FROM lineage.lineage_components").fetchone() == (
             'output status="ready"',

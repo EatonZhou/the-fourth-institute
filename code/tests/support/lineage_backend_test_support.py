@@ -6,15 +6,17 @@ from tests.support.society_service_test_support import install_resource_boundary
 from pathlib import Path
 import pytest
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 from tests.support.instance_test_support import lineage_folders
 
 
 @pytest.fixture()
-def lineage_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def lineage_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request) -> Path:
     root = tmp_path / "lineages"
     monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", root)
     lineage_folders(monkeypatch, root / "lineages")
     install_resource_boundary(monkeypatch)
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     monkeypatch.setattr(
         lineage_test_support,
         "RESIDENT_TARGET_RESOLVER",

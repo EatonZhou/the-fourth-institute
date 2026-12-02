@@ -129,7 +129,8 @@ def test_cancel_uses_actual_execution_owner_and_preserves_move_actor(users, monk
     def wait(execution_id, *, actor, **kwargs):
         assert scheduler.actor_of(execution_id) == actor
         return scheduler.snapshot(execution_id)
-    monkeypatch.setattr(execution_client, 'service', lambda: SimpleNamespace(cancel=scheduler.cancel, wait=wait))
+    client = execution_client.service().client
+    monkeypatch.setattr(execution_client, 'service', lambda: SimpleNamespace(client=client, cancel=scheduler.cancel, wait=wait))
     with lifecycle.directory_move_execution_scope([users.records[0]], actor='alice') as terminate:
         terminate(users.source)
     for request in requests:

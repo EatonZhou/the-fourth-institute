@@ -96,7 +96,7 @@ def test_paths_require_canonical_absolute_non_symlink_directory(tmp_path):
         with pytest.raises(ValueError):
             paths.canonical_directory(value)
     with pytest.raises(ValueError):
-        hosting.registered_home({"kind": "subscription_login", "config": {}})
+        paths.registered_home({"kind": "subscription_login", "config": {}})
 
 
 def test_unsafe_existing_directory_does_not_leave_a_registration(tmp_path, monkeypatch):

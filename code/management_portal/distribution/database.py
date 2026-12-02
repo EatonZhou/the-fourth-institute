@@ -293,7 +293,7 @@ class DatabaseSnapshot:
         active = {row["resident_id"] for row in take("residents", resident_id=resident_ids)}
         stale = resident_ids - active
         owned = {row["node_id"] for row in nodes} - stale
-        for name in ("lineage_resident_nodes", "lineage_components"):
+        for name in ("lineage_resident_nodes", "lineage_components", "lineage_decision_nodes"):
             take(name, node_id=owned)
         for name in ("resident_execution_configuration", "resident_derivations", "resident_workspace_bindings"):
             take(name, resident_id=active)

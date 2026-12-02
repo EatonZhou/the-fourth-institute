@@ -172,7 +172,8 @@ class KimiTranscriptClient(KimiCodeClient):
             kwargs["prepend_system_prompt"] = True
         return super().run_turn(system_prompt_append=system_prompt_append, **kwargs)
 
-    def resume_turn(self, *, session_id, prompt_id, event_callback=None, tools=None, detach_requested=None):
+    def resume_turn(self, *, session_id, prompt_id, event_callback=None, tools=None, detach_requested=None,
+                    observed_final=None):
         if not session_id or not prompt_id:
             raise ValueError("session_id and prompt_id are required")
         try:
@@ -182,7 +183,7 @@ class KimiTranscriptClient(KimiCodeClient):
         try:
             return self._follow_prompt(session_id=session_id, prompt_id=prompt_id, tools=tools or [],
                                        started_at=time.monotonic(), emit=event_callback or (lambda event: None),
-                                       detach_requested=detach_requested, live_stream=stream, resumed=True)
+                                       detach_requested=detach_requested, live_stream=stream, resumed=True, observed_final=observed_final)
         finally:
             stream.close()
 
@@ -311,8 +312,19 @@ class KimiTranscriptClient(KimiCodeClient):
                         del self._questions[key]
 
     def _read_prompt(self, *, session_id, prompt_id, tools, started_at, emit, detach_requested,
-                       live_stream, resumed=False, **kwargs):
-        items = TurnItems(session_id, prompt_id, emit)
+                       live_stream, resumed=False, observed_final=None, **kwargs):
+        prior = (observed_final or {}).get("params") or {}
+        replay = resumed and prior.get("threadId") == session_id and prior.get("turnId") == prompt_id
+        final_id = (prior.get("item") or {}).get("id")
+
+        def publish(event):
+            params = event["params"]
+            if replay and ((final_id and params.get("itemId") == final_id) or
+                           (params.get("item") or {}).get("phase") == "final_answer"):
+                return
+            emit(event)
+
+        items = TurnItems(session_id, prompt_id, publish)
         resolved = set()
         last_contact = time.monotonic()
         refresh = True
@@ -350,6 +362,9 @@ class KimiTranscriptClient(KimiCodeClient):
             if state in {"failed", "cancelled"}:
                 raise KimiCodeTurnFailed(turn.get("error") or f"Kimi turn {state}")
             if state == "completed":
+                if replay:
+                    emit(observed_final)
+                    answer = prior["item"]["text"]
                 if not answer:
                     raise KimiCodeTurnFailed("Completed Kimi transcript has no final assistant text")
                 samples = [s["usage"] for s in turn["steps"] if s.get("usage")]

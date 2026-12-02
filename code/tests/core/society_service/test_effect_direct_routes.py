@@ -204,7 +204,8 @@ def test_loop_recipe_resident_round_trip(runtime_store, monkeypatch, done, round
     for index in range(2 * rounds):
         identity, message = jobs[index]
         assert identity == (executor if index % 2 else target)
-        receipts.append(support.complete_resident_message(identity, ACTOR, message, lineage_id=lineage))
+        receipts.append(support.complete_resident_message(identity, ACTOR, message, lineage_id=lineage,
+            completed_at=f"2026-10-14T00:00:{index:02d}Z"))
     assert len(jobs) == 2 * rounds
     assert '"final": "done"' in json.dumps(receipts[-1])
     assert latest_traversals(lineage, {executor}).get(executor, 0) == rounds - 1

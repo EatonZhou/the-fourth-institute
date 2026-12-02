@@ -12,6 +12,7 @@ from management_portal.society_service.lineage import domain as lineage_domain
 from management_portal.society_service.lineage import program_runtime as lineage_program_runtime
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from tests.support.effect_script_support import effect_config
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 from tests.support.instance_test_support import lineage_folders
 
 
@@ -41,12 +42,13 @@ def _worker(resident_id: str, title: str = "") -> dict:
 @pytest.fixture()
 def primitive_store(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, request,
 ) -> Path:
     root = tmp_path / "lineages"
     monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", root)
     lineage_folders(monkeypatch, root / "lineages")
     install_resource_boundary(monkeypatch)
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     monkeypatch.setattr(
         lineage_test_support,
         "NODE_ACTIVE_JOB_RESOLVER",

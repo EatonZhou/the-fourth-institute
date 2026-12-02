@@ -44,7 +44,8 @@ def users(future_creation_store, monkeypatch, tmp_path, request):
         assert actor == record['created_by']
         cancelled.append(record['resident_id'])
         return {'status': 'cancelled'}
-    monkeypatch.setattr(execution_client, 'service', lambda: SimpleNamespace(
+    client = execution_client.service().client
+    monkeypatch.setattr(execution_client, 'service', lambda: SimpleNamespace(client=client,
         cancel=cancel, wait=lambda execution_id, **kw: {'status': 'cancelled'}))
     monkeypatch.setattr(scripts.runtime, 'RUN_ROOT', tmp_path / 'script-runs')
     monkeypatch.setattr(scripts, '_stop_run', lambda record, result: True)

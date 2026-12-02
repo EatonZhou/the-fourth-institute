@@ -400,6 +400,8 @@ def test_a_facade_message_waits_until_it_is_relayed_or_finished(monkeypatch):
     def selected_links(facade, message_ids):
         return {mid: {"resident_id": "resident_x"} for mid in message_ids if mid == "msg_relayed"}
 
+    from management_portal.society_service.resident import held_infos
+    monkeypatch.setattr(held_infos, "is_info", lambda record, message_id: False)
     monkeypatch.setattr(family_facade, "relay_links", selected_links)
     facade = {"resident_id": "resident_ffffffffffff"}
 

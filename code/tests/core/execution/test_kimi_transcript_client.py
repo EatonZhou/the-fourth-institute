@@ -23,6 +23,28 @@ def test_transcript_replay_after_disconnect_keeps_final_text_once():
     assert [e["params"]["item"]["text"] for e in events if e["method"] == "item/completed"] == ["答案"]
 
 
+@pytest.mark.parametrize("saved_prompt", ["p", "other"])
+def test_reattach_replays_only_its_own_final_item(tmp_path, saved_prompt):
+    client = KimiTranscriptClient("http://localhost", home=tmp_path)
+    stream = Mock()
+    client._open_event_stream = Mock(return_value=stream)
+    client.transcript = Mock(return_value={"items": [{"kind": "turn", "turnId": "t", "triggerPromptId": "p",
+        "state": "completed", "steps": [{"state": "completed", "frames": [
+            {"kind": "text", "role": "assistant", "frameId": "answer", "text": "from transcript"}]}]}]})
+    saved = {"method": "item/completed", "params": {"threadId": "s", "turnId": saved_prompt,
+        "item": {"id": "s:main:answer", "type": "agentMessage", "phase": "final_answer", "text": "checkpoint"}}}
+    events = []
+    result = client.resume_turn(session_id="s", prompt_id="p", observed_final=saved, event_callback=events.append)
+    finals = [e for e in events if e["method"] == "item/completed"]
+    assert len(finals) == 1 and finals[0]["params"]["item"]["text"] == result.response
+    if saved_prompt == "p":
+        assert finals == [saved]
+        assert all(e["method"] != "item/agentMessage/delta" for e in events)
+    else:
+        assert result.response == "from transcript"
+    stream.close.assert_called_once()
+
+
 def test_old_prompt_is_resolved_by_identity_across_transcript_pages():
     client = KimiTranscriptClient("http://localhost", home=".")
     requested = {"kind": "turn", "turnId": "old", "triggerPromptId": "p"}

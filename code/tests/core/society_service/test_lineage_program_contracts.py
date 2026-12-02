@@ -189,12 +189,14 @@ def _items_by_id(items: list[dict]) -> dict[str, dict]:
 @pytest.fixture()
 def backend_store(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, request,
 ) -> Path:
     root = tmp_path / "lineages"
     monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", root)
     lineage_folders(monkeypatch, root / "lineages")
     install_resource_boundary(monkeypatch)
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     return root
 
 
@@ -809,8 +811,8 @@ def test_normalize_program_rejects_typed_wire_endpoint_mismatches(subtests, isol
     """程序拒绝连线类型与端口角色不匹配"""
     for wire, message in [
         (
-            {'id': 'wire_bad_event', 'kind': 'route', 'source': 'effect_send_c', 'target': WORK_C},
-            "Route 的来源必须具有包输出端口",
+            {'id': 'wire_bad_event', 'kind': 'route', 'source': 'effect_send_c', 'source_port': 'watch', 'target': WORK_C},
+            "Route 出口只能是 output",
         ),
         (
             {
