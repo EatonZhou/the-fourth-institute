@@ -2,6 +2,7 @@
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from functools import lru_cache
+from hashlib import sha256
 from psycopg.types.json import Jsonb
 from management_common.domain_database import DomainDatabase
 from management_common.relational_rows import identifier, read_rows, sync_rows
@@ -76,6 +77,12 @@ def write(c,value):
 
 
 class WallState:
+    def job_worker_lease(self, job_id: str):
+        db = database().database
+        identity = f"{db.schema}:wall-job:{job_id}".encode()
+        key = int.from_bytes(sha256(identity).digest()[:8], "big", signed=True)
+        return db.advisory_lock(key, blocking=False)
+
     def transaction(self):
         return database().transaction('wall')
 

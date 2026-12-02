@@ -1021,8 +1021,17 @@ def _save_job_submission(job_id: str, handle: dict) -> dict:
 
 
 def _run_job(job_id: str) -> None:
+    # Action dispatch and maintenance can run in separate Web processes.
+    with _state_store().job_worker_lease(job_id) as acquired:
+        if acquired:
+            job = _read_state()["jobs"].get(job_id)
+            if job and job["status"] in ACTIVE:
+                _run_active_job(job)
+
+
+def _run_active_job(job: dict[str, Any]) -> None:
+    job_id = job["id"]
     try:
-        job = _read_state()["jobs"][job_id]
         record = project(job["project"], job["actor"], write=True)
         if not job.get('message_id') and job.get('request_id'):
             # Preparation was durably recorded before the original submission.

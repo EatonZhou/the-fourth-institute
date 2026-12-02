@@ -7,6 +7,7 @@ import uuid
 
 import pytest
 from tests.support.permission_test_support import Fact, permissions  # noqa: F401
+from tests.support.wall_resident_cleanup_test_support import allocation  # noqa: F401
 from tests.support.wall_test_support import wall_project  # noqa: F401
 
 from management_common.portal.database import portal_database
@@ -160,3 +161,50 @@ def test_wall_search_uses_current_par_resource_and_project_slots(permissions):
     with pytest.raises(InstructionError) as refused:
         permission_system.authorize_instruction(catalog["RefreshWallSearch"], search_args, context)
     assert refused.value.code == "instruction.forbidden"
+
+
+def test_align_design_keeps_terminal_receipt_across_maintenance_and_executor_release(
+    run, allocation, monkeypatch,
+):
+    """维护扫描与手动派发重叠，执行者释放后过期调度仍保留原完成回执。"""
+    roles, releases, _ = allocation
+    point = run("CreateWallBlock", {"project": "portal", "kind": "inconsistency",
+                                    "title": "Greeting", "content": "Update design."}).result["block"]
+    receipt = run("ApplyWallAction", {"project": "portal", "action": "align-design", "block": point["id"]})
+    assert receipt.status == "committed", receipt.error
+    job = receipt.result["job"]
+    pending = backend._state_store().read_maintenance(backend.ACTIVE, now=backend.time.time())
+    assert pending["job_ids"] == [job["id"]]
+    resident = "resident_0123456789ab"
+    role = "wall-work:portal:" + backend.digest(point["id"])
+    inputs = []
+    waits = []
+
+    def submit(**options):
+        roles[role] = resident
+        inputs.append(options["business_ref"])
+        return {"resident_id": resident, "lineage_id": "lineage_0123456789ab", "message_id": "msg_greeting"}
+
+    def wait(**options):
+        if role not in roles:
+            raise KeyError("Resident mutation locking requires a registered Resident: " + resident)
+        waits.append(options["message_id"])
+        if len(waits) == 1:
+            backend._run_job(job["id"])  # A second worker observes the running job.
+        return {"message": 'WALL_RESULT: {"status":"completed","summary":"Updated design"}'}
+
+    monkeypatch.setattr(backend.resident_handoff, "submit_invocation", submit)
+    monkeypatch.setattr(backend.resident_handoff, "resume_and_wait", wait)
+    backend._run_job(job["id"])
+    done = backend._read_state()["jobs"][job["id"]]
+    assert done["status"] == "completed" and done["summary"] == "Updated design"
+    backend._tick()
+    assert releases and not roles
+    for job_id in pending["job_ids"]:
+        backend._run_job(job_id)
+    assert backend._read_state()["jobs"][job["id"]] == done
+    assert inputs == [job["id"]] and waits == ["msg_greeting"]
+    backend._scan(backend.project("portal", "owner"), "owner")
+    board = run("GetWallBoard", {"project": "portal"}).result["board"]
+    visible = next(item for item in board["jobs"] if item["id"] == job["id"])
+    assert visible["status"] == "completed" and visible["summary"] == done["summary"]
