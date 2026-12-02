@@ -154,7 +154,7 @@ def test_what_the_daemon_sent_for_a_recovered_turn_is_recorded(delivery, prompt)
 def test_the_claude_client_never_lets_a_daemon_send_a_started_turns_input_again() -> None:
     """Claude 客户端不让旧守护进程重发输入
 
-    守护进程支持 turn_continue 时由它核对会话记录；不支持时客户端直接发送 continue。
+    客户端传入原始提示与恢复标记，守护进程据此核对轮次。
     """
     client = ClaudeCodeClient("/nonexistent.sock")
     with mock.patch.object(client, "_request", return_value={"response": "done"}) as request:
@@ -163,7 +163,7 @@ def test_the_claude_client_never_lets_a_daemon_send_a_started_turns_input_again(
             config_dir="/config", provider_profile="claude_one", model="m", is_owner=True,
             turn_id=TURN_ID, continue_prompt="continue",
         )
-    # The daemon sends the original input only if the CLI never took it; otherwise it continues.
+    # The daemon uses the recovery marker to look up delivery of the original input.
     params = request.call_args.args[1]
     assert (params["prompt"], params["continue_prompt"]) == ("the original task", "continue")
 
@@ -195,12 +195,13 @@ def test_a_fenced_worker_hands_a_new_tool_call_over_instead_of_failing_it(provid
     tool.handler.assert_not_called()
 
 
-def test_the_native_client_leaves_a_handed_over_tool_call_unanswered(tmp_path) -> None:
+def test_the_native_client_leaves_a_handed_over_tool_call_unanswered(tmp_path, monkeypatch) -> None:
     """原生客户端不回答交出的工具调用
 
     工具调用交给下一个 Worker 时客户端不回传结果直接离开，Agent 把调用留给接回的 Worker。
     """
-    path = tmp_path / "agent.sock"
+    monkeypatch.chdir(tmp_path)
+    path = Path("agent.sock")
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(str(path))
     server.listen(1)

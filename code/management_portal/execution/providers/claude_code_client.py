@@ -124,7 +124,7 @@ class ClaudeCodeClient(NativeAgentClient):
         (``NativeAgentDetached``); the next Worker's call with the same
         session key and turn id attaches to it.  ``continue_prompt`` marks a
         turn an earlier attempt started: a daemon that no longer has it
-        continues it with this prompt once the CLI had taken its input.
+        reports whether the CLI received its input.
         """
         def on_event(event):
             if event.get("method") == "resident_mcp_observation":

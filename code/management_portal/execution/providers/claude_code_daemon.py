@@ -610,9 +610,8 @@ async def _turn_delivery(
     continue_prompt = str(params.get("continue_prompt") or "")
     if not continue_prompt:
         return TurnDelivery(content, prompt_uuid)
-    # An earlier attempt started this turn, and this daemon no longer has
-    # it.  Once the CLI had taken the turn's input, the turn is continued in
-    # the session; the input is never sent twice.
+    # This daemon no longer has the turn. Report its delivery state so the
+    # execution engine can choose the input for a successor.
     config_dir = Path(str(params.get("config_dir") or "")).expanduser().resolve(strict=False)
     received = await asyncio.to_thread(_transcript_has_message, config_dir, handle.session_id, prompt_uuid)
     return {"turn_ended": {"reason": "turn_interrupted", "input_received": received}}

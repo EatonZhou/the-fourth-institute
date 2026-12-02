@@ -149,10 +149,7 @@ def test_a_leaving_worker_leaves_the_turn_and_its_tool_call_to_the_next_worker(b
 
 @pytest.mark.parametrize(("end", "continue_prompt"), [("aborted", "continue"), ("none", "continue"), ("aborted", "")])
 def test_a_turn_that_stopped_is_continued_instead_of_asked_again(bridge, tmp_path, end, continue_prompt) -> None:
-    """DSH 停下的轮次以 continue 续接
-
-    中断过或进程停在中间的一轮由 bridge 发送 continue 续接并报告 turn/recovered，不重发原输入。
-    """
+    """DSH 报告已中断轮次的输入送达事实，由执行引擎决定是否续跑。"""
     client = bridge(earlier={"turn_id": "turn-1", "end": end})
     events: list[dict] = []
 

@@ -338,8 +338,8 @@ class DshClient:
         """Run a turn, or attach to the running turn with this ``turn_id``.
 
         ``detach_requested`` lets a leaving Worker leave the turn running;
-        ``continue_prompt`` continues a turn an earlier attempt started that
-        is no longer running (the bridge never sends its input twice).
+        ``continue_prompt`` marks an earlier attempt. If its turn ended, the
+        bridge reports whether the Provider received the input.
         """
         params["model"], params["effort"] = self._settings(params)
         if not params.get("is_owner") or params.get("permission_profile") not in {"owner", "danger-full-access"}:
