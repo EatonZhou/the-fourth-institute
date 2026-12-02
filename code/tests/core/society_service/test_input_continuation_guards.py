@@ -120,7 +120,8 @@ def test_failed_release_rolls_back_links_reservation_and_reenters_same_handoff(h
     assert operations == []
 
 
-def test_provider_failure_waits_for_resident_decision_then_follows_next_turn(resident, execution):
+@pytest.mark.parametrize("stop", [False, True])
+def test_provider_failure_waits_for_resident_decision_then_follows_next_turn(resident, execution, stop):
     from management_portal.execution.agent_data.operations import put_operation
     from management_common.clock import utc_now_iso_millis as now
 
@@ -143,6 +144,11 @@ def test_provider_failure_waits_for_resident_decision_then_follows_next_turn(res
     leaf = next(s for s in trigger_paths.get(lineage, path)["steps"] if s["kind"] == "resident")
     assert leaf["status"] == "running" and not leaf["finished_at"]
     assert trigger_paths.resident_inputs(lineage, pending=True)[0]["status"] == "running"
+    if stop:
+        repo.set_input_state(RID, MID, "cancelled")
+        assert trigger_paths.settle(path)
+        assert trigger_paths.get(lineage, path)["status"] == "cancelled"
+        return
     reserve(successor)
     with agent.database.transaction() as c:
         put_operation(c, operation_id="execution_continuation:" + successor, kind="execution_continuation",

@@ -252,7 +252,7 @@ def test_isolated_input_uses_bound_codex_resident_account_and_model(resident_rec
     assert request.provider == 'codex'
     assert request.prompt.startswith('find relevant papers')
     assert 'unrelated history' not in request.prompt
-    assert request.session.mode == 'stateless' and not request.session.binding_id
+    assert request.session.binding_id == f"input:{request.agent_id}:{message_id}"
     assert request.session.backend_route_id == 'zero'
     assert request.runtime_options['session_key'] == ''
     assert request.runtime_options['runtime_settings']['model'] == 'gpt-6-luna'
