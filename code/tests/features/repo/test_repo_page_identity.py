@@ -125,7 +125,7 @@ def test_resource_address_redirect_preserves_resident(entry, monkeypatch):
 
 @pytest.mark.parametrize('actor', [RESIDENT, 'human-reader'])
 def test_repo_catalog_dependencies_preserve_principal(entry, monkeypatch, actor):
-    from management_portal.web import serve_management_portal as server; from management_portal.resources import semantic_search_jobs
+    from management_portal.web import serve_management_portal as server
     entry.actor[0] = actor
     service = Mock()
     service.query.return_value = {'resources': [{'resource_id': REPO}]}
@@ -136,12 +136,9 @@ def test_repo_catalog_dependencies_preserve_principal(entry, monkeypatch, actor)
     monkeypatch.setattr('management_portal.web.http_overview._resource_service_status_payload', lambda: {'ok': True})
     monkeypatch.setattr('management_portal.web.http_request_body._read_request_json', lambda request: {'resource_scope': 'repo', 'adapters': ['repo']})
     monkeypatch.setattr('management_portal.web.web_resources._notify_resource_index', Mock())
-    searches = Mock(return_value={'searches': []})
-    monkeypatch.setattr(semantic_search_jobs, 'list_searches', searches)
-    operations = {}
-    for name in ('start', 'refresh', 'delete'):
-        operations[name] = Mock(return_value={'search_id': 'search_0123456789ab'})
-        monkeypatch.setattr(semantic_search_jobs, name + '_search', operations[name])
+    service.catalog_search.return_value = {"search_id": "search_0123456789ab"}
+    operations = {"start": "StartCatalogSemanticSearch", "refresh": "RefreshCatalogSemanticSearch",
+                  "delete": "DeleteCatalogSemanticSearch"}
 
     def call(path, method='GET'):
         parsed = urlparse(path)
@@ -159,10 +156,10 @@ def test_repo_catalog_dependencies_preserve_principal(entry, monkeypatch, actor)
     assert service.query.call_args.kwargs['actor'] == actor
     assert service.suggest.call_args.kwargs['actor'] == actor
     service.get.assert_called_once_with(REPO, actor=actor)
-    searches.assert_called_once_with('repo', actor)
+    service.catalog_search.assert_called_once_with("ListCatalogSemanticSearches", {"resource_scope": "repo"}, actor=actor)
     for name, operation in operations.items():
         assert call('/api/resource-semantic-search/' + name, 'POST')[0] == 200
-        assert operation.call_args.args[-1] == actor
+        service.catalog_search.assert_called_with(operation, {'resource_scope': 'repo', 'adapters': ['repo']}, actor=actor)
     assert call('/api/resource-index/refresh', 'POST')[0] == 202
     service.refresh.assert_called_once_with(adapters=['repo'], path='', wait=False, timeout=180.0)
 
@@ -170,14 +167,10 @@ def test_repo_catalog_dependencies_preserve_principal(entry, monkeypatch, actor)
     assert call('/api/resource-index/resources/' + REPO)[0] == 403
     entry.actor[0] = None
     service.reset_mock()
-    searches.reset_mock()
     for path in paths:
         assert call(path)[0] == 401
     assert call('/api/resource-index/refresh', 'POST')[0] == 401
     for name, operation in operations.items():
-        operation.reset_mock()
         assert call('/api/resource-semantic-search/' + name, 'POST')[0] == 401
-        operation.assert_not_called()
     service.assert_not_called()
     assert service.method_calls == []
-    searches.assert_not_called()
