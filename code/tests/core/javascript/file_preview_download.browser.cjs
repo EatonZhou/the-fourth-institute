@@ -127,7 +127,7 @@ const server = http.createServer((req, res) => {
       for (const [index, editable] of [true, false].entries()) {
         assert.deepEqual(cases[index], { calls: [
           ['ResolveResource', { address }],
-          ['CheckInstructionPermission', { principal_id: 'isolated-download-fixture', instruction: 'UpdateWorkspaceFile', arguments: { address } }],
+          ['CheckInstructionPermission', { principal_id: 'isolated-download-fixture', instruction: 'UpdateWorkspaceFile', arguments: { address, content: '' } }],
         ], editable, download: '/file/1?download=1' });
       }
       assert.deepEqual(errors, []);

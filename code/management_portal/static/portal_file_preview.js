@@ -141,7 +141,7 @@
           if (!principal) throw new Error("当前身份尚未就绪");
           const permission = await window.PortalInstructionClient.execute("CheckInstructionPermission", {
             principal_id: principal, instruction: "UpdateWorkspaceFile",
-            arguments: { address: target.address },
+            arguments: { address: target.address, content: "" },
           }, { signal });
           allowed = permission?.allowed === true;
         } catch (error) {
