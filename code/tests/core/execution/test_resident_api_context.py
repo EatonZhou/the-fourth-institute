@@ -171,7 +171,7 @@ def test_chat_delivery_budgets_prepared_input_and_whole_interactions():
     service._execute(invocation, context, {})
     assert sent[2] == [*sent[0][:3], {"role": "user", "content": invocation.user_prompt}]
     invocation.user_prompt = "附" * 1000
-    with pytest.raises(ValueError, match="current input.*limit 700"):
+    with pytest.raises(ValueError, match="limit 700.*AI Backend settings"):
         service._execute(invocation, context, {})
     assert len(sent) == 3
 

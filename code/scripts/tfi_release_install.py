@@ -422,7 +422,9 @@ def import_database(instance, sql):
 def initialize_features(instance, manifest_path, manifest, freeze_evidence=None):
     """Prove the imported history is frozen, then apply the bundle's feature defaults."""
     if manifest.get("minimal_seed"):
+        report("正在初始化示例内容与内置配置")
         code_child(instance, "tfi_release_initialization.py", "initialize-seed", str(manifest_path))
+    report("正在核查导入数据的历史冻结状态")
     if freeze_evidence is not None:
         evidence = json.loads(Path(freeze_evidence).read_text(encoding="utf-8"))
     elif manifest.get("supervisor_resident_id"):
@@ -436,6 +438,7 @@ def initialize_features(instance, manifest_path, manifest, freeze_evidence=None)
     if (evidence.get("passed") is not True or any(evidence.get(k) != v for k, v in expected.items())
             or any(evidence.get("violations", {}).values())):
         raise ValueError("Freeze evidence does not match this bundle or found unfrozen history")
+    report("正在应用发行功能默认设置")
     result = json.loads(code_child(instance, "tfi_release_initialization.py", "initialize", str(manifest_path)))
     if result.get("work_dispatched") is not False:
         raise ValueError("Initialization must not dispatch business work")

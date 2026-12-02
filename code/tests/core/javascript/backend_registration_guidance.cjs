@@ -59,7 +59,7 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
   panel = await context.mount(window.document.querySelector('main'), {me: {access: {permission_system: 'open'}}});
   const introduction = window.document.querySelector('.backendIntroduction');
   assert.equal(introduction.querySelector('h2').textContent, '添加 AI 后端');
-  assert.deepEqual([...introduction.querySelectorAll('button')].map(b => b.textContent), ['接入订阅帐号', '新增 API Key']);
+  assert.deepEqual([...introduction.querySelectorAll('button')].map(b => b.textContent), ['接入订阅帐号', '新增模型 API']);
   assert(!introduction.querySelector('p, .backendChoice'), 'the introduction is a compact action row');
   await flush();
   assert(!window.document.querySelector('[data-backend-default-missing]'));
@@ -96,12 +96,14 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
   form.elements.provider.value = 'example';
   form.elements.base_url.value = 'https://api.example.com/v1';
   form.querySelector('[data-backend-model-id]').value = 'example-model';
+  form.elements.model_context_window_1.value = '16384';
   form.elements.secret.value = 'fixture-key';
   const submit = () => form.dispatchEvent(new window.Event('submit', {bubbles: true, cancelable: true}));
   submit(); await flush();
   assert.equal(form.elements.secret.value, '');
   assert.match(form.querySelector('[role=alert]').textContent, /接口已保存.*重试保存/);
   assert.equal(calls.filter(c => c.name === 'CreateModelApi').length, 1);
+  assert.equal(calls.find(c => c.name === 'CreateModelApi').args.models[0].context_window, 16384);
   failRoutes = false; submit(); await flush();
   assert.equal(calls.filter(c => c.name === 'CreateModelApi').length, 1, 'retry must reuse the saved API');
   assert(!calls.some(c => c.name === 'RegisterProviderAccount'), 'route retry creates no duplicate account');
@@ -114,6 +116,7 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
   assert(repairButton && !repairButton.hidden && !repairButton.disabled); repairButton.click();
   form = window.document.querySelector('dialog form');
   assert.equal(form.elements.api_id.value, 'example-api');
+  assert.equal(form.elements.model_context_window_1.value, '16384');
   assert.equal(form.elements.secret.value, '');
   form.elements.secret.value = 'replacement-fixture-key'; submit(); await flush();
   assert.equal(calls.filter(c => c.name === 'UpdateModelApi').at(-1).args.changes.secret, 'replacement-fixture-key');
@@ -199,7 +202,7 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
   assert(rowActions.includes('登录') && rowActions.includes('删除'));
   panel.destroy();
   readonly = await context.mount(window.document.querySelector('main'), {me: {access: {allows: {}}}});
-  for (const title of ['接入订阅帐号', '新增 API Key', '新增模型 API']) {
+  for (const title of ['接入订阅帐号', '新增模型 API']) {
     assert([...window.document.querySelectorAll('button')].filter(b => b.textContent === title).every(b => b.disabled));
   }
   console.log('Backend registration guidance and partial-failure retry passed');

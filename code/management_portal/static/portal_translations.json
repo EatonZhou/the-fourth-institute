@@ -2799,6 +2799,14 @@
     "en": "Add model API",
     "zh-CN": "新增模型 API"
   },
+  "上下文窗口（token）": {
+    "en": "Context window (tokens)",
+    "zh-CN": "上下文窗口（token）"
+  },
+  "填写接口实际允许的总 token 数，包括输入和输出。自托管时以服务端配置为准。": {
+    "en": "Enter the total tokens allowed for input and output. For self-hosted models, use the limit configured on the server.",
+    "zh-CN": "填写接口实际允许的总 token 数，包括输入和输出。自托管时以服务端配置为准。"
+  },
   "服务商": {
     "en": "Provider name",
     "zh-CN": "服务商"

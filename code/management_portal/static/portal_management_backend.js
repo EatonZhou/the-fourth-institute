@@ -86,6 +86,9 @@ function modelCatalog(host, api) {
     const options = node("div", undefined, {class: "backendForm"}); settings.append(options); card.append(settings);
     const enabled = field(options, "启用模型", `model_enabled_${key}`, "", {type: "checkbox"});
     enabled.checked = entry.enabled !== false;
+    const contextWindow = field(options, "上下文窗口（token）", `model_context_window_${key}`, entry.context_window || "",
+      {type: "number", min: 1, step: 1, placeholder: t("未指定")});
+    hint(contextWindow, "填写接口实际允许的总 token 数，包括输入和输出。自托管时以服务端配置为准。");
     const efforts = node("fieldset", undefined, {class: "backendModelReasoning"});
     efforts.append(node("legend", t("支持的推理强度")), node("p", t("只勾选服务商支持的值；不支持时留空。取消勾选可移除，自定义值也可点 × 删除。"), {class: "backendHint"}));
     const choices = node("div", undefined, {class: "backendModelEfforts"});
@@ -118,7 +121,7 @@ function modelCatalog(host, api) {
     const addCustom = button("添加推理强度", () => { commitEffort(); effort.focus(); });
     effort.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); commitEffort(); } });
     custom.append(addCustom); efforts.append(choices, custom); options.append(efforts);
-    const row = {entry, card, id, enabled, defaultChoice, remove, controls, commitEffort};
+    const row = {entry, card, id, enabled, contextWindow, defaultChoice, remove, controls, commitEffort};
     rows.push(row); list.append(card);
     if (entry.id === api?.default_model && enabled.checked) selected = row;
     defaultChoice.addEventListener("change", () => { if (defaultChoice.checked) selected = row; syncDefault(); });
@@ -140,6 +143,8 @@ function modelCatalog(host, api) {
       ids.add(id); row.commitEffort();
       // Preserve metadata and the order of existing efforts when editing a catalog.
       const model = {...row.entry, id};
+      if (row.contextWindow.value) model.context_window = row.contextWindow.valueAsNumber;
+      else delete model.context_window;
       const efforts = (row.entry.reasoning_efforts || []).filter(value => row.controls.get(value)?.checked);
       for (const [value, input] of row.controls) if (input.checked && !efforts.includes(value)) efforts.push(value);
       if (efforts.length || "reasoning_efforts" in row.entry) model.reasoning_efforts = efforts;
@@ -575,7 +580,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   let providersReady = false;
   const addAccount = button("新增执行账号", () => accountEditor(), true);
   const addSubscription = button("接入订阅帐号", () => accountEditor("subscription_login"), true);
-  const addApi = button("新增 API Key", () => apiEditor(), !canWrite);
+  const addApi = button("新增模型 API", () => apiEditor(), !canWrite);
   function syncAccountButton() {
     addAccount.disabled = !canRegister || busy || !providersReady || !state.providers.some(p => p.kinds.length);
     addSubscription.disabled = !canRegister || busy || !providersReady || !state.providers.some(p => p.kinds.includes("subscription_login"));

@@ -39,8 +39,9 @@ def _budget_resident_chat(messages, prefix_count, history_settings, model_entry,
     if parameters.get("response_format"):
         required += _message_cost(parameters["response_format"])
     if required > window:
-        raise ValueError(f"Model API current input, required context and output allowance "
-                         f"exceed context window (estimated {required}, limit {window})")
+        raise ValueError(f"Model API input, required context and output allowance exceed the context window "
+                         f"(estimated {required} tokens, limit {window}). Check the model's context window "
+                         f"in AI Backend settings. Use a model with a larger window, or shorten the input or output allowance.")
     # Older settings can predate the validated minimum of 256.
     remaining = min(window - required, max(256, history_settings.get("max_tokens", 8000)))
     # A captured interaction can have several input/system blocks before the
