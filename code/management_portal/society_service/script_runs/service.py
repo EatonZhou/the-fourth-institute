@@ -162,7 +162,7 @@ def owning_lineage(arguments, caller):
     """
     lineage_id = str(ACTIVATION.get().get('lineage_id') or arguments.get('lineage_id') or '')
     if not lineage_id and str(caller).startswith('resident_'):
-        from ..isa.common import lineage_of_resident
+        from ..resident.membership import lineage_of_resident
         lineage_id = lineage_of_resident(caller)
     from ...identity.resource_ids import is_valid_id
     if not is_valid_id(lineage_id, 'lineage'):

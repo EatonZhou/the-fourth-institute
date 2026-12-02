@@ -9,7 +9,7 @@ from management_common.portal.paths import path as portal_path
 
 from copy import deepcopy
 from typing import Any
-from .providers.catalog import AGENT_PROVIDERS
+from .providers.edition import active_declaration
 from .resident.runtime_settings import normalize_settings
 
 
@@ -57,7 +57,7 @@ SLASH_PATH_ROOTS = (
 def slash_command_catalog(*, backend: str, include_portal: bool = True) -> list[dict[str, str]]:
     """The commands a session of ``backend`` answers: what its Provider declares, then Portal's own."""
 
-    definition = AGENT_PROVIDERS.get(str(backend or "").strip())
+    definition = active_declaration(str(backend or "").strip())
     commands = list(definition.native_commands() if definition else ())
     if include_portal:
         commands.extend(PORTAL_PRIVATE_COMMANDS)
@@ -127,7 +127,7 @@ def model_selection_settings(current, updates, *, actor, updated_at):
 def _portal_help_content(scope_label: str, backend: str = "") -> str:
     """The help of a session of ``backend``: the commands it answers (``slash_command_catalog``) and the keys."""
 
-    definition = AGENT_PROVIDERS.get(str(backend or "").strip())
+    definition = active_declaration(str(backend or "").strip())
     sections = []
     native = [f"- `/{name}`：{SLASH_COMMAND_DESCRIPTIONS[name][1]}" for name in (definition.native_commands() if definition else ())]
     if native:

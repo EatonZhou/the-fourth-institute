@@ -11,7 +11,7 @@ from typing import Any
 from management_common.async_questions import QUESTION_SET_CLOSED, question_set
 from management_common.database.time import iso_time, instant
 
-from management_portal.execution.agent_data.data_store import AgentDataStore, utc_now
+from management_common.clock import utc_now_iso_millis as utc_now
 
 from .conversation_events import ConversationEvents
 from .conversation_messages import ConversationMessages
@@ -25,7 +25,7 @@ class ConversationInputs:
     def __init__(
         self,
         state_store: LineageDataStore,
-        agent_data: AgentDataStore,
+        agent_data,
         events: ConversationEvents,
         messages: ConversationMessages,
     ) -> None:
@@ -64,7 +64,7 @@ class ConversationInputs:
 
     def _answer_slots(self, wanted):
         """Reuse only the immutable answer ID of a still-current question occurrence."""
-        chat = self.agent_data.chat
+        chat = self.agent_data
         versions = chat.trace_message_versions(wanted)
         answers = {}
         with self._slot_lock:
@@ -108,7 +108,7 @@ class ConversationInputs:
             answers = self._answer_slots(wanted)
         else:
             answers = {key: (key[0], questions["answer_message_id"])
-                       for key, message in self.agent_data.chat.trace_chat_messages_many(wanted).items()
+                       for key, message in self.agent_data.trace_chat_messages_many(wanted).items()
                        if (questions := question_set(message_from_storage(message))) is not None}
         stored = self.messages.stored_messages_many(list(answers.values()))
         for key, answer in answers.items():
@@ -557,7 +557,7 @@ class ConversationInputs:
         # round still names its retained ending in the member's trace.
         wanted = list(dict.fromkeys((resident, identity)
                                     for resident, ids in missing.items() for identity in ids))
-        retained = self.agent_data.chat.trace_chat_messages_many(wanted) if wanted else {}
+        retained = self.agent_data.trace_chat_messages_many(wanted) if wanted else {}
         result = {}
         for key in requested:
             resident, message = key

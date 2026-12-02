@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Callable
+from functools import partial
+
+from .agent_data_contract import CHAT_READS, COMMANDS, MESSAGE_PAIR_READS, CodexHistoryBudgetExceeded
 
 from management_common.account_concurrency import MAX_ACCOUNT_CONCURRENCY, MIN_ACCOUNT_CONCURRENCY
 from management_common import society_rpc_client
@@ -108,13 +111,6 @@ def agent_data_schema_marker(server: Any, _params: dict[str, Any]) -> str:
     return server.agent_data.health()["schema"]
 
 
-_AGENT_DATA_CHAT_READS = frozenset({
-    "read_chat_messages", "chat_replies", "latest_chat_message", "chat_message",
-    "read_chat_messages_many", "read_chat_messages_through_turn",
-    "read_chat_message_page", "read_input_history",
-})
-
-
 _AGENT_DATA_CONTEXT_READS = frozenset({
     "agent_context_snapshot", "delivery_context_snapshot", "context_evidence_snapshot",
     "latest_provider_session_ref", "latest_context_compaction", "message_in_context",
@@ -134,11 +130,48 @@ def _agent_data_read(server: Any, params: dict[str, Any], allowed: frozenset[str
 
 
 def agent_data_chat_read(server: Any, params: dict[str, Any]) -> Any:
-    return _agent_data_read(server, params, _AGENT_DATA_CHAT_READS, "Chat")
+    method = required(params, "method")
+    if method in MESSAGE_PAIR_READS:
+        args = params.get("args")
+        if not isinstance(args, list) or len(args) != 1 or not isinstance(args[0], list):
+            raise ValueError("Message pair reads require an array of Resident/message pairs")
+        if any(not isinstance(key, (list, tuple)) or len(key) != 2
+               or not all(isinstance(part, str) for part in key) for key in args[0]):
+            raise ValueError("Invalid Resident/message pair")
+        positions = getattr(server.agent_data, method)([tuple(key) for key in args[0]])
+        return [[agent, message, value] for (agent, message), value in positions.items()]
+    return _agent_data_read(server, params, CHAT_READS, "Chat")
 
 
 def agent_data_context_read(server: Any, params: dict[str, Any]) -> Any:
     return _agent_data_read(server, params, _AGENT_DATA_CONTEXT_READS, "context")
+
+
+def _agent_command(method: str, server: Any, params: dict[str, Any]) -> Any:
+    args = params.get("args", [])
+    kwargs = params.get("kwargs", {})
+    if not isinstance(args, list) or not isinstance(kwargs, dict):
+        raise ValueError("AgentData command arguments must be a list and object")
+    return getattr(server.agent_data, method)(*args, **kwargs)
+
+
+def validate_codex_start_history(server, params):
+    from .providers.codex.history_delivery import validate_codex_start_history
+    try:
+        validate_codex_start_history(server.agent_data, **params)
+    except CodexHistoryBudgetExceeded as exc:
+        raise OperationError(str(exc), code=exc.error_code, http_status=400,
+                             commit_state="not_committed", details=exc.error_details) from exc
+
+
+def prepare_context_preservation(server, params):
+    from .context.preservation import prepare_context_preservation
+    return prepare_context_preservation(store=server.agent_data, **params)
+
+
+def commit_context_preservation(server, params):
+    from .context.preservation import commit_context_preservation
+    return commit_context_preservation(params["prepared"], store=server.agent_data)
 
 
 def _capabilities(params: dict[str, Any]) -> list[str]:
@@ -710,6 +743,10 @@ RPC_HANDLERS: dict[str, RpcHandler] = {
     "agent_data.initialization_session_fact": agent_data_initialization_session_fact,
     "agent_data.reset_context": agent_data_reset_context,
     "agent_data.schema_marker": agent_data_schema_marker,
+    **{"agent_data." + method: partial(_agent_command, method) for method in COMMANDS},
+    "agent_data.validate_codex_start_history": validate_codex_start_history,
+    "agent_data.prepare_context_preservation": prepare_context_preservation,
+    "agent_data.commit_context_preservation": commit_context_preservation,
     "agent_data.chat_read": agent_data_chat_read,
     "agent_data.context_read": agent_data_context_read,
     "accounts.usage": account_usage,

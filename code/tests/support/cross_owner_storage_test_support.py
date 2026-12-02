@@ -177,6 +177,24 @@ def owners(tmp_path, monkeypatch, registered_portal_tools, request):
             domain_ports.resource_port.__dict__, method_name, raising=False,
         )
     monkeypatch.setattr(domain_ports.resource_port, "_implementation", resource_client)
+    data = agent_data_store.AgentDataStore()
+    scheduler = Scheduler(quota_reserve_enabled=False)
+    publisher = SimpleNamespace(publish=lambda *args, **kwargs: None)
+    monkeypatch.setattr(execution_service, "get_notification_publisher", lambda: publisher)
+    preparation = execution_service.ExecutionPreparation(accounts=ExecutionAccounts(()))
+    server = execution_service.ExecutionServiceServer(
+        tmp_path / "fixture-execution.sock", scheduler, preparation=preparation, agent_data=data,
+    )
+    execution = execution_service.ExecutionService(client=InProcessExecutionClient(server))
+    monkeypatch.setattr(execution_client, "service", lambda: execution)
+    monkeypatch.delitem(
+        domain_ports.execution_port.__dict__, "service", raising=False,
+    )
+    monkeypatch.setattr(domain_ports.execution_port, "_implementation", execution_client)
+    monkeypatch.setattr(agent_data_store, "get_agent_data_store", lambda: data)
+    assert domain_ports.resource_port._implementation is resource_client
+    assert domain_ports.execution_port._implementation is execution_client
+    assert domain_ports.execution_port.service() is execution
     project_record = project.register_project(
         {"id": PROJECT, "description": "PROJECT_REGISTRY_ONLY_176", "project_type": "other", "initial_admin_ids": [ACTOR]},
         actor=ACTOR, access_store=access,
@@ -207,24 +225,6 @@ def owners(tmp_path, monkeypatch, registered_portal_tools, request):
     )
     index_store.publish_snapshot("project_knowledge", [knowledge_record], {})
     assert index_store.get(CONTENT_ID, actor=ACTOR)["resource_id"] == CONTENT_ID
-    data = agent_data_store.AgentDataStore()
-    scheduler = Scheduler(quota_reserve_enabled=False)
-    publisher = SimpleNamespace(publish=lambda *args, **kwargs: None)
-    monkeypatch.setattr(execution_service, "get_notification_publisher", lambda: publisher)
-    preparation = execution_service.ExecutionPreparation(accounts=ExecutionAccounts(()))
-    server = execution_service.ExecutionServiceServer(
-        tmp_path / "fixture-execution.sock", scheduler, preparation=preparation, agent_data=data,
-    )
-    execution = execution_service.ExecutionService(client=InProcessExecutionClient(server))
-    monkeypatch.setattr(execution_client, "service", lambda: execution)
-    monkeypatch.delitem(
-        domain_ports.execution_port.__dict__, "service", raising=False,
-    )
-    monkeypatch.setattr(domain_ports.execution_port, "_implementation", execution_client)
-    monkeypatch.setattr(agent_data_store, "get_agent_data_store", lambda: data)
-    assert domain_ports.resource_port._implementation is resource_client
-    assert domain_ports.execution_port._implementation is execution_client
-    assert domain_ports.execution_port.service() is execution
     context = SimpleNamespace(
         root=tmp_path, project_root=project_root / PROJECT, registry=registry,
         resource=resource, access=access, descriptors=descriptors,

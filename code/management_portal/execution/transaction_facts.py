@@ -1,0 +1,66 @@
+"""Execution-owned facts used inside another owner's PostgreSQL statement or transaction.
+
+The composable projections let the planner join filtered Agent facts to Lineage
+rows in the same snapshot. Callers cannot select message bodies or mutate these
+projections. Locking operations retain the caller's connection through commit.
+"""
+from __future__ import annotations
+
+from management_common.portal.database import _database_schema
+
+
+def execution_facts():
+    schema = _database_schema("agent")
+    return (f'(SELECT execution_id, agent_id, status, actor_ref, created_at, started_at, '
+            f'finished_at, final_message_id FROM "{schema}".executions)')
+
+
+def input_facts():
+    schema = _database_schema("agent")
+    return f'(SELECT execution_id, message_id, role FROM "{schema}".execution_inputs)'
+
+
+def handoff_facts():
+    schema = _database_schema("agent")
+    return f"""(SELECT operation_id FROM "{schema}".agent_operations WHERE kind='execution_handoff')"""
+
+
+def lock_execution_status(connection, execution_id):
+    """Fence the running execution until its scoped credential has been issued."""
+    schema = _database_schema("agent")
+    return connection.execute(
+        f'SELECT agent_id,status FROM "{schema}".executions WHERE execution_id=%s FOR SHARE',
+        (execution_id,),
+    ).fetchone()
+
+
+def has_chat_occurrence(connection, message_id):
+    from management_portal.execution.conversation_projection import CHAT_PREDICATE
+
+    schema = _database_schema("agent")
+    if connection.execute("SELECT to_regclass(%s) AS table_name", (f'"{schema}".segments',)).fetchone()["table_name"] is None:
+        return False
+    return connection.execute(f"""
+        SELECT 1 FROM "{schema}".segments WHERE {CHAT_PREDICATE}
+        AND metadata_json #>> '{{message,message_id}}'=%s LIMIT 1
+    """, (message_id,)).fetchone() is not None
+
+
+def admitted_inputs(connection, execution_id):
+    return connection.execute(
+        f"SELECT message_id,role FROM {input_facts()} i WHERE execution_id=%s", (execution_id,),
+    ).fetchall()
+
+
+def appended_input_sources(connection, caller, execution_id):
+    """Only inputs whose owner recorded confirmed Provider delivery qualify."""
+    prefix = '"' + _database_schema("agent") + '".'
+    return connection.execute(
+        f"SELECT source.segment_id,source.metadata_json FROM {prefix}segments delivered "
+        f"JOIN {prefix}segment_relations relation ON relation.target_segment_id=delivered.segment_id "
+        f"JOIN {prefix}segments source ON source.segment_id=relation.source_segment_id "
+        "WHERE delivered.execution_id=%s AND delivered.created_by_agent_id=%s "
+        "AND delivered.metadata_json->>'kind'='appended_provider_input' "
+        "AND relation.operation_type='provider_input.append' "
+        "AND source.created_by_agent_id=%s", (execution_id, caller, caller),
+    ).fetchall()

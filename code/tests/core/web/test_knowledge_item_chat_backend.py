@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from tests.support.portal_asgi_test_support import post_browser_instruction
 from tests.support.security_http_support import session_request
 from management_portal.web.views import discussion_residents
 
@@ -144,12 +145,12 @@ def test_explicit_settings_prepares_without_sending_and_reuses_discussion(backen
 
 
 def test_settings_preparation_route_forwards_intent_and_authenticated_actor(backend, monkeypatch):
-    from management_portal.web.http_knowledge import KnowledgeHttp
     chat, service = backend
     monkeypatch.setattr("management_portal.web.knowledge_item_chat_backend.knowledge_item_chat_backend", chat)
-    monkeypatch.setattr("management_portal.web.http_responses._serve_json", lambda request, status, body: (status, body))
-    status, result = KnowledgeHttp().post_chat_prepare( None,
-        {"kb_id": "article_test", "purpose": "settings", "actor": "mallory"}, "alice")
+    monkeypatch.setattr("management_portal.web.web_resources.get_resource_service", lambda: chat._resources)
+    args = {"kb_id": "article_test", "purpose": "settings"}
+    assert post_browser_instruction("PrepareKnowledgeChat", {**args, "actor": "mallory"}, username="alice")[0] == 400
+    status, result = post_browser_instruction("PrepareKnowledgeChat", args, username="alice")
     assert status == 200
     assert result["username"] == "alice"
     assert result["resident_id"] == "resident_knowledge01"

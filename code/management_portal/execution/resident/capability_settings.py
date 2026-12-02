@@ -83,7 +83,7 @@ def settings_application(settings: Mapping[str, Any], *, backend: str, revision:
     """
     from management_portal.execution.prompt import prompt_injection
     from ..harness.capabilities import PORTAL_TOOLS
-    from ..providers.catalog import AGENT_PROVIDERS
+    from ..providers.declarations import DECLARATIONS
 
     items: list[dict[str, Any]] = []
     def add(path: str, status: str, reason: str, **details: Any) -> None:
@@ -93,7 +93,7 @@ def settings_application(settings: Mapping[str, Any], *, backend: str, revision:
     if not any(config[group] for group in CAPABILITY_GROUPS):
         add("capability_config", "unknown", "inherit_platform_defaults_without_delivery_observation")
     policy = prompt_injection.resolve(settings.get("prompt_injection"))
-    provider = AGENT_PROVIDERS.get(backend)
+    provider = DECLARATIONS.get(backend)
     if provider is None:
         tool_status = "unknown"
     elif PORTAL_TOOLS not in provider.harness:

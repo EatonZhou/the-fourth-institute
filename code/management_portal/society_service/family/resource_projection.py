@@ -4,55 +4,7 @@ from __future__ import annotations
 import logging
 import threading
 from uuid import uuid4
-
-
-def install(connection):
-    if connection.execute("""SELECT to_regclass(quote_ident(current_schema()) ||
-        '.collaboration_projection_work') AS existing""").fetchone()['existing']:
-        _queue_existing_tombstones(connection)
-        return
-    connection.execute("""CREATE TABLE collaboration_projection_work (
-        resource_id text PRIMARY KEY, lease_token text NOT NULL DEFAULT '',
-        available_at timestamptz NOT NULL DEFAULT now())""")
-    connection.execute("""CREATE INDEX IF NOT EXISTS collaboration_projection_due
-        ON collaboration_projection_work(available_at)""")
-    connection.execute("""INSERT INTO collaboration_projection_work(resource_id)
-        SELECT f.resource_id FROM families f JOIN lineages l USING(lineage_id)
-        WHERE f.deleted_at IS NULL AND l.deleted_at IS NULL""")
-    _queue_existing_tombstones(connection)
-
-
-def _queue_existing_tombstones(connection):
-    migrated = connection.execute("""INSERT INTO lineage_meta(key,value)
-        VALUES ('family_tombstone_publication','ready') ON CONFLICT DO NOTHING RETURNING key""").fetchone()
-    if migrated:
-        from .storage import purge_published_tombstones
-        purge_published_tombstones(connection)
-        connection.execute("""INSERT INTO collaboration_projection_work(resource_id)
-            SELECT resource_id FROM families WHERE deleted_at IS NOT NULL ORDER BY resource_id
-            ON CONFLICT DO NOTHING""")
-
-
-def enqueue(connection, resource_id):
-    connection.execute("""INSERT INTO collaboration_projection_work(resource_id) VALUES (%s)
-        ON CONFLICT(resource_id) DO UPDATE SET lease_token='',
-        available_at=now()""", (resource_id,))
-
-
-def enqueue_family_changes(connection, previous, current):
-    """Address changed blocks only. Project and privacy changes affect every live Family."""
-    before, after = ({b["id"]: b["family"] for b in graph.get("function_blocks", []) if b.get("family")}
-                     for graph in (previous, current))
-    scope_changed = any(previous.get(k) != current.get(k)
-                        for k in ("project_id", "lineage_membership", "created_by"))
-    changed = sorted(key for key in before.keys() | after.keys()
-                     if before.get(key) != after.get(key) or scope_changed)
-    if changed:
-        connection.execute("""
-            INSERT INTO collaboration_projection_work(resource_id)
-            SELECT resource_id FROM families WHERE family_id=ANY(%s) ORDER BY resource_id
-            ON CONFLICT(resource_id) DO UPDATE SET lease_token='',available_at=now()
-        """, (changed,))
+from .storage import enqueue as enqueue, enqueue_family_changes as enqueue_family_changes, install_projection_queue as install
 
 
 class FamilyResourceProjectionWorker:

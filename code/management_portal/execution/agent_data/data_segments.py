@@ -11,7 +11,7 @@ from management_common.json_columns import json_value
 from management_common.location_records import located_record
 
 from management_common.canonical_json import canonical_json
-from .data_store import in_batches, json_document, new_identifier, utc_now
+from .record_values import in_batches, json_document, new_identifier, utc_now
 
 
 SEGMENT_TYPES = frozenset({
@@ -51,19 +51,24 @@ class SegmentIdentityConflict(ValueError):
         super().__init__(f"Segment identity refers to different immutable content: {segment_id}")
 
 
+def _payload_identity(raw: bytes) -> tuple[str, str]:
+    sha256 = hashlib.sha256(raw).hexdigest()
+    return f"payload_{sha256}", sha256
+
+
 def _insert_payload(
     connection: Any,
     raw: bytes,
     content_type: str,
     created_at: str,
-) -> tuple[str, str]:
-    sha256 = hashlib.sha256(raw).hexdigest()
-    payload_ref = f"payload_{sha256}"
+    *,
+    payload_ref: str,
+    sha256: str,
+) -> None:
     connection.execute(
         '\n            INSERT INTO payloads(\n                payload_ref, sha256, byte_length, content_type, body, created_at\n            ) VALUES (%s, %s, %s, %s, %s, %s)\n            ON CONFLICT DO NOTHING\n            ',
         (payload_ref, sha256, len(raw), content_type, raw, created_at),
     )
-    return payload_ref, sha256
 
 
 def _segment_record(row: Any, content: Any) -> dict[str, Any]:
@@ -109,9 +114,7 @@ def insert_segment(
     at = str(finished_at or started_at or utc_now())
     clean_content_type = str(content_type or "text/plain; charset=utf-8")
     raw = _content_bytes(content, clean_content_type)
-    payload_ref, sha256 = _insert_payload(
-        connection, raw, clean_content_type, at
-    )
+    payload_ref, sha256 = _payload_identity(raw)
     forbidden = {"hidden_from_chat", "show_in_chat", "send_to_ai", "native_id"}
     if forbidden.intersection(metadata):
         raise ValueError("Segment metadata cannot store consumer eligibility or transport aliases")
@@ -134,6 +137,11 @@ def insert_segment(
         ):
             raise SegmentIdentityConflict(clean_id)
         return clean_id
+    # The payload is written only once its Segment row is certain to follow,
+    # so a rejected or conflicting Segment leaves no unreferenced payload.
+    _insert_payload(
+        connection, raw, clean_content_type, at, payload_ref=payload_ref, sha256=sha256,
+    )
     connection.execute(
         '\n            INSERT INTO segments(\n                segment_id, segment_type, started_at, finished_at,\n                status, created_by_actor_ref, performed_by_actor_ref,\n                content_ref, content_sha256, content_type,\n                metadata_json, created_by_agent_id, execution_id\n            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)\n            ',
         (

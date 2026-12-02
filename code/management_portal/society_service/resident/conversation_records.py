@@ -14,7 +14,7 @@ from management_common.location_records import located_record
 from management_common.principal.principal_core import message_attribution, message_quote, message_recipients
 from management_common.site.config import read_site_config
 
-from management_portal.execution.agent_data.data_store import utc_now
+from management_common.clock import utc_now_iso_millis as utc_now
 
 
 RESIDENT_CONVERSATION_SCHEMA = "tfi.resident-messages-state.v1"

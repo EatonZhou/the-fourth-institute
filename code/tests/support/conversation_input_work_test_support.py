@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import pytest
+from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.execution import execution_inputs
 from management_portal.execution.appended_input_projection import materialize_delivered_input
 from management_portal.execution.contracts import ExecutionInputControl
@@ -19,7 +20,7 @@ def _message(identity):
 def delivered_work(team):
     rid = team.target["resident_id"]
     repo = resident_conversation_stream.get_repository()
-    store = repo.agent_data
+    store = get_agent_data_store()
     main, appended = "msg_work_head", "msg_work_append"
     eid, turn = "execution-" + "a" * 24, "provider-work-old"
     for mid in (main, appended):

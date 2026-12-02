@@ -178,7 +178,7 @@ def _select(facade, message):
 def handle(facade: Mapping[str, Any], message_id: str) -> bool:
     """Repeatable after a crash. Selection is durable before any execution changes."""
     from ..resident import record_domain as resident_record_domain
-    from ..resident.input_recovery import requeue
+    from ..domain_ports import resident_domain_port
 
     facade_id, lineage_id = resident_lineage.resident_id(facade), resident_lineage.lineage_id(facade)
     repository = resident_conversation_stream.get_repository()
@@ -223,7 +223,7 @@ def handle(facade: Mapping[str, Any], message_id: str) -> bool:
                             if not member or member.get("deleted_at"):
                                 raise ValueError("原接手成员已不可用，请先安排成员。")
                             # Authorization belongs to the facade request, not arbitrary member mailbox access.
-                            requeue(current["resident_id"], str(message["author_id"]), current["member_message_id"],
+                            resident_domain_port.requeue(current["resident_id"], str(message["author_id"]), current["member_message_id"],
                                     portal_reason="Family sender resumes the original relayed request")
                             entry.update(status="observing", resumed=True)
                         else:

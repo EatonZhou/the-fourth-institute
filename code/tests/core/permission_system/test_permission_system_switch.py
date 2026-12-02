@@ -149,17 +149,15 @@ def test_failures_go_to_the_creating_user_while_the_system_is_off(open_mode, mon
     关闭时没有权限表项可以说明谁能修复，端口回答“没有权限系统”，失败通知改取 Lineage 描述记录中的创建 User；Resident 创建的没有收件人。
     """
     from management_portal.society_service.lineage import failure_notifications as notifications
-    from management_portal.resources import collaboration_registry
+    from management_portal import resources
 
     creators = {LINEAGE: "alice", "lineage_666666666666": "resident_555555555555"}
 
-    class Descriptors:
-        def get(self, resource_id):
-            if resource_id not in creators:
-                raise KeyError(resource_id)
-            return {"attributes": {"created_by": creators[resource_id]}}
+    class Owner:
+        def lineage_creator(self, lineage_id):
+            return creators[lineage_id]
 
-    monkeypatch.setattr(collaboration_registry, "CollaborationDescriptorStore", Descriptors)
+    monkeypatch.setattr(resources, "get_resource_service", Owner)
     assert permission_system.users_permitted("UpdateLineage", "lineage_id", LINEAGE) is None
     assert notifications.creating_user(LINEAGE) == ["alice"]
     assert notifications.creating_user("lineage_666666666666") == []

@@ -11,6 +11,7 @@ SOCIETY_FACT_METHODS = {
     "resource.society.workspace_lifecycle": "workspace_lifecycle",
     "resource.society.registered_projects": "registered_projects",
     "resource.society.project_deletion_receipt": "project_deletion_receipt",
+    "resource.society.creation_workspace_dependencies": "creation_workspace_dependencies",
     "resource.society.resident_creation_status": "resident_creation_status",
     "resource.society.lineage_creator": "lineage_creator",
 }
@@ -48,16 +49,27 @@ class SocietyFacts:
         facts = get_workspace_store().lifecycle_facts(_ids(workspace_ids))
         return {wid: {**row, "deleted_at": iso_time(row["deleted_at"])} for wid, row in facts.items()}
 
-    def registered_projects(self):
-        from .project_registry import projects
+    def registered_projects(self, project_id=None):
+        from .project_registry import project, projects
 
-        return projects()
+        if project_id is None:
+            return projects()
+        record = project(project_id)
+        return [record] if record is not None else []
 
     def project_deletion_receipt(self, project_id, deleted_by):
         from .registry_store import get_registry_store
 
         entry = get_registry_store().get("project_deletions", project_id)
         return entry if entry and entry.get("deleted_by") == deleted_by else None
+
+    def creation_workspace_dependencies(self, resource_id, *, creator, operation_id, payload, workspace_ids, scope_id):
+        from .workspace.dependencies import recoverable_workspace_dependencies
+
+        return recoverable_workspace_dependencies(
+            resource_id, actor=creator, operation_id=operation_id, payload=payload,
+            workspace_ids=_ids(workspace_ids), scope_id=scope_id,
+        )
 
     def resident_creation_status(self, resource_id):
         from .creation import get_resource_creation, resource_creation_status

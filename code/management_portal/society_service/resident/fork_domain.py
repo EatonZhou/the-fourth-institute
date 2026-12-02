@@ -851,8 +851,8 @@ def inherit_derived_resident_runtime_from_source(
     ))
     binding_source = source_resident if source_resident is not None else source_record
     bindings = binding_source.get("workspace_bindings") or []
-    from management_portal.resources.workspace.store import get_workspace_store
-    rows = get_workspace_store().rows(item["workspace_id"] for item in bindings)
+    from management_portal.resources import get_resource_service
+    rows = get_resource_service().workspace_rows([item["workspace_id"] for item in bindings]) if bindings else {}
     project_id = binding_source.get("project_id")
     resident["workspace_bindings"] = [
         copy.deepcopy(item) for item in bindings

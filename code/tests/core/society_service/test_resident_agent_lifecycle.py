@@ -26,10 +26,12 @@ def assert_main_trace(resident_id):
     return agent
 
 
-def test_main_agent_check_rejects_provider_child_identity():
+def test_main_agent_check_rejects_provider_child_identity(tmp_path, monkeypatch, request):
     """主 Agent 检查拒绝子 agent trace 的身份，且不改动该子 agent
 
     :design-point:"""
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     agent_data = get_agent_data_store()
     parent_id = resident_domain_common.new_resident_id()
     child_id = resident_domain_common.new_resident_id()

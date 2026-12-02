@@ -8,7 +8,7 @@ from management_common.location_records import located_record
 
 from .data_messages import chat_role
 from .data_segments import existing_segment_ids, read_segments
-from .data_store import in_batches
+from .record_values import in_batches
 from .data_traces import PROVIDER_TURN_SQL, trace_id
 from ..conversation_projection import CHAT_PREDICATE, TYPED_BY_USER
 from ..message_projection import content_text, inline_message_text, project_message, unwrap_message, wrap_message
@@ -280,6 +280,19 @@ def _before_retraction(connection: Any, rows: Sequence[Any]) -> list[dict[str, A
             row.update(segment_id=source["segment_id"], metadata_json=source["metadata_json"])
     return rows
 
+
+_QUESTION_CANDIDATES = (
+    "WITH batch AS (SELECT sequence_id, source_kind, source_id, segment_type, message_id "
+    " FROM chat_message_positions WHERE (sequence_id, source_kind, source_id) > (%s, %s, %s) "
+    " ORDER BY sequence_id, source_kind, source_id LIMIT %s) "
+    "SELECT batch.sequence_id, batch.source_kind, batch.source_id, agent.agent_id, batch.message_id, "
+    "batch.segment_type='model' AND batch.source_kind='segment' AND batch.message_id IS NOT NULL "
+    "AND EXISTS (SELECT 1 FROM segments segment JOIN payloads payload ON payload.payload_ref=segment.content_ref "
+    " WHERE segment.segment_id=batch.source_id AND EXISTS (SELECT 1 FROM unnest(%s::bytea[]) marker "
+    " WHERE position(marker IN payload.body) > 0)) AS candidate "
+    "FROM batch LEFT JOIN agents agent ON agent.trace_sequence_id=batch.sequence_id "
+    "ORDER BY batch.sequence_id, batch.source_kind, batch.source_id"
+)
 
 class ChatReads:
     """Reads of Agent Chats, each over a current message projection."""
@@ -703,6 +716,13 @@ class ChatReads:
 
         return {message: value for (_, message), value in
                 self.trace_chat_messages_many([(agent_id, identity) for identity in message_ids]).items()}
+
+    def question_candidate_page(self, after, *, limit, markers):
+        with self.database.read() as connection:
+            rows = connection.execute(_QUESTION_CANDIDATES, (
+                *after, limit, [marker.encode() for marker in markers],
+            )).fetchall()
+        return [dict(row) for row in rows]
 
     def trace_chat_messages_many(self, requests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], dict[str, Any]]:
         """Selected trace occurrences across holders, with payload projection shared by each batch."""

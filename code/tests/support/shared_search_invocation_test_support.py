@@ -173,6 +173,7 @@ def runtime(tmp_path, monkeypatch):
             raise TimeoutError("still running")
         return resident_handoff._result_from_input_state(terminal, kwargs, actor=kwargs["actor"])
     monkeypatch.setattr(adapter, "resume_and_wait", wait)
+    monkeypatch.setattr(resident_handoff, "resume_and_wait", wait)
     return SimpleNamespace(owner=facade.service_invocation, binding=binding, registry=registry,
                            access=access, lineage=lineage, resident=resident, descriptor=descriptor,
                            resources=resources, catalogue=catalogue, executions=executions,

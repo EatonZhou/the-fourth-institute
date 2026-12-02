@@ -415,22 +415,8 @@ def maintain(*, batch_size: int = 32) -> None:
 
 
 # A message's body is its Segment's payload: the stored fences or tool parts mark the candidates.
-BACKFILL_MARKERS = [marker.encode() for marker in (
+BACKFILL_MARKERS = (
     "portal-question", "async_questions", *sorted(INTERACTIVE_TOOL_NAMES),
-)]
-# One batch of Chat positions after a key, in primary-key order, with the
-# candidates among them; the batch's last key is where the next one starts.
-BACKFILL_BATCH = (
-    "WITH batch AS (SELECT sequence_id, source_kind, source_id, segment_type, message_id "
-    " FROM chat_message_positions WHERE (sequence_id, source_kind, source_id) > (%s, %s, %s) "
-    " ORDER BY sequence_id, source_kind, source_id LIMIT %s) "
-    "SELECT batch.sequence_id, batch.source_kind, batch.source_id, agent.agent_id, batch.message_id, "
-    "batch.segment_type='model' AND batch.source_kind='segment' AND batch.message_id IS NOT NULL "
-    "AND EXISTS (SELECT 1 FROM segments segment JOIN payloads payload ON payload.payload_ref=segment.content_ref "
-    " WHERE segment.segment_id=batch.source_id AND EXISTS (SELECT 1 FROM unnest(%s::bytea[]) marker "
-    " WHERE position(marker IN payload.body) > 0)) AS candidate "
-    "FROM batch LEFT JOIN agents agent ON agent.trace_sequence_id=batch.sequence_id "
-    "ORDER BY batch.sequence_id, batch.source_kind, batch.source_id"
 )
 BACKFILL_BATCH_SIZE = 500
 
@@ -516,8 +502,9 @@ def backfill_step(*, time_budget_seconds: float = 2.0) -> bool:
 
     deadline = time.monotonic() + time_budget_seconds
     while True:
-        with repository.agent_data.database.read() as connection:
-            batch = connection.execute(BACKFILL_BATCH, (*after, BACKFILL_BATCH_SIZE, BACKFILL_MARKERS)).fetchall()
+        batch = repository.agent_data.question_candidate_page(
+            after, limit=BACKFILL_BATCH_SIZE, markers=BACKFILL_MARKERS,
+        )
         rows: list[tuple[Any, ...]] = []
         repairs: list[Pending] = []
         for position in batch:

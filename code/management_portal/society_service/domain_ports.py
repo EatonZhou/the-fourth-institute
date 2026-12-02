@@ -48,6 +48,8 @@ class _ProjectDomainPort:
 
 
 project_domain_port = _ProjectDomainPort()
+family_relay_port = _BoundPort("Family relay lookup")
+family_template_port = _BoundPort("Family template lifecycle")
 
 
 class _ResidentLineageHostPort(_BoundPort):

@@ -32,6 +32,8 @@ DECLARATIONS = (
                result=(R("source_id", description="经校验的来源标识"), R("title", description="显示标题"), R("content", description="本次操作的正文"))),
     capability("PreviewWallDocumentation", "重新校验来源并生成文档下载预览。", (PROJECT,),
                result=(R("manifest", "object", "纳入文档预览的来源清单"), R("markdown", description="可下载的 Markdown 正文"), R("filename", description="建议的下载文件名"), R("document_sha256", description="文档内容的 SHA-256 摘要"))),
+    capability("UnregisterWallProject", "注销当前 WALL 工程；活动任务须先停止，清理失败可重试。", (PROJECT,),
+               mutates=True, result=(R("removed", "boolean", "工程已注销"),)),
     capability("RegisterWallProject", "登记已有工程目录，需有目标 Project 的修改权限。",
                (R("root", description="要登记为 WALL 工程的已有目录"), R("project_id", description="所属 Project 的登记 ID"), P("title", description="显示标题")), mutates=True,
                result=(R("project", "object", "登记后的 WALL 工程记录"),), decides=(On("project_id", "project"),)),

@@ -429,8 +429,8 @@ def test_run_script_is_judged_on_the_lineage_it_runs_in(monkeypatch):
     from management_portal.hatg.contracts import InstructionCall, InstructionContext
     from management_portal.hatg.kernel import InstructionKernel
     from management_portal.society_service import isa
-    from management_portal.society_service.isa import common
-    monkeypatch.setattr(common, 'lineage_of_resident', lambda resident: {'resident_aaaaaaaaaaaa': 'lineage_aaaaaaaaaaaa'}[resident])
+    from management_portal.society_service.resident import membership
+    monkeypatch.setattr(membership, 'lineage_of_resident', lambda resident: {'resident_aaaaaaaaaaaa': 'lineage_aaaaaaaaaaaa'}[resident])
     judged = []
 
     def authorize(declaration, arguments, context):

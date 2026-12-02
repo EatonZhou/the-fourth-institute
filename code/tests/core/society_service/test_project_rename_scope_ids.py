@@ -10,6 +10,7 @@ import time
 import pytest
 
 from management_common.portal.database import portal_database
+from management_portal.society_service.resident import workspace_registration
 from management_portal.resources import project_rename
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
@@ -26,7 +27,7 @@ USER='resident_888888888888'
 UNKNOWN='resident_aaaaaaaaaaaa'
 CHILD='lineage_777777777777'
 PERSONAL='lineage_999999999999'
-WORKSPACE_PATHS=resource_client.workspace_paths_many
+WORKSPACE_PATHS=workspace_registration.registered_paths
 
 
 def rows(store):
@@ -38,7 +39,7 @@ def rows(store):
 @pytest.fixture
 def scopes(identities, monkeypatch):
     world,store,_=identities
-    monkeypatch.setattr(resource_client,'workspace_paths_many',WORKSPACE_PATHS)
+    monkeypatch.setattr(workspace_registration,'registered_paths',WORKSPACE_PATHS)
     from management_portal.resources.workspace.store import WorkspaceStore
     workspaces=WorkspaceStore()
     for rid in (MEMBER,LEADER,USER,UNKNOWN):

@@ -169,10 +169,10 @@ def recover(database, repo, item, family, states):
         return "waiting"
     if status == "queued" and rid != family["facade"]:
         from ..resident import catalog
-        from ..resident_quota_intake import recheck_quota_closed_intake
+        from ..domain_ports import resident_domain_port
 
         records = catalog.get_catalog().get_identity_records([rid])
-        if records and (records[0].get("intake_open") or recheck_quota_closed_intake(records[0])):
+        if records and (records[0].get("intake_open") or resident_domain_port.recheck_quota_closed_intake(records[0])):
             return "progressing"
     with database.read() as c:
         notice = c.execute(

@@ -1,6 +1,8 @@
 """Raise the viewer's alert on new Resident results, with the event that brings them."""
 from __future__ import annotations
 
+from ..family.relay_marks import parse_relay_mark
+from ..domain_ports import family_relay_port
 from management_common.principal.principal_core import actor_principal, message_recipients
 from management_portal.society_service.conversation import receipt_store as conversation_receipt_store
 
@@ -8,7 +10,6 @@ from . import conversation_records as resident_conversation_records
 
 
 def project_event(repository, connection, event):
-    from ..family import facade as family_facade
 
     kind, resident_id = event['event_type'], event['resident_id']
     payload = event['payload']
@@ -50,11 +51,11 @@ def project_event(repository, connection, event):
                      and item['reply_to_message_id'] == request_id]
         if not reply_ids:
             return
-    sources = [(resident_id, request_id), *family_facade.relay_sources_of(resident_id, request_id)]
+    sources = [(resident_id, request_id), *family_relay_port.relay_sources_of(resident_id, request_id)]
     for target, source_id in sources:
         request = repository.stored_message(target, source_id) or {}
         # A relay copy belongs to the facade's conversation with the sender.
-        if family_facade.parse_relay_mark(str(request.get('business_ref') or '')):
+        if parse_relay_mark(str(request.get('business_ref') or '')):
             continue
         author = str(request.get('author_id') or '')
         sender = (request.get('origin') or {}).get('sender') or {}

@@ -725,6 +725,10 @@
       "a": "@free",
       "r": "@portal"
     },
+    "UnregisterWallProject": {
+      "a": "@free",
+      "r": "@portal"
+    },
     "RegisterWallProject": {
       "a": "@admin"
     },
@@ -869,13 +873,13 @@
     "GetPaperReviewStatus": {
       "a": "@free"
     },
-    "ListPaperSemanticSearches": {
-      "a": "@free"
-    },
     "ListPaperCollectionJobs": {
       "a": "@free"
     },
     "GetPaperApiDocs": {
+      "a": "@free"
+    },
+    "ListPaperDeepReadProvenanceCandidates": {
       "a": "@free"
     },
     "GetPaperDeepReadStatus": {
@@ -941,6 +945,12 @@
     "DeletePaperCollectionJob": {
       "a": "@free"
     },
+    "RefreshPaperDeepReadProvenance": {
+      "a": "@free"
+    },
+    "RecoverPaperDeepRead": {
+      "a": "@free"
+    },
     "StartPaperDeepRead": {
       "a": "@free"
     },
@@ -954,15 +964,6 @@
       "a": "@free"
     },
     "RegisterPaperCCFEntry": {
-      "a": "@free"
-    },
-    "StartPaperSemanticSearch": {
-      "a": "@free"
-    },
-    "RefreshPaperSemanticSearch": {
-      "a": "@free"
-    },
-    "DeletePaperSemanticSearch": {
       "a": "@free"
     },
     "GetPaperChatWorkspace": {

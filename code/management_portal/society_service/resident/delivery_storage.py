@@ -6,6 +6,9 @@ drains them.
 from __future__ import annotations
 
 
+from ..domain_ports import resident_domain_port
+
+
 TABLE = "resident_delivery_work"
 COLUMNS = ("resident_id", "message_id", "revision")
 
@@ -27,8 +30,7 @@ def enqueue(connection, resident_id, message_id, revision):
     )
     # The receipt is queryable before its asynchronous chat projection. Never
     # reset an existing running or terminal input on replay or Send now.
-    from .conversation_stream import get_repository
-    get_repository().record_accepted_input(connection, resident_id, message_id)
+    resident_domain_port.record_accepted_input(connection, resident_id, message_id)
 
 
 def enqueue_state(connection, resident_id, revision):

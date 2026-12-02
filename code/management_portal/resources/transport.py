@@ -74,6 +74,16 @@ class ResourceServiceClient:
     def disk_workspace_paths(self):
         return self._exchange("resource.disk_workspace_paths", {"actor": "portal"})
 
+    def delete_knowledge_detail(self, kb_id, *, actor):
+        return self._exchange("resource.delete_knowledge_detail", {"kb_id": kb_id, "actor": actor})
+
+    def knowledge_graph(self, *, kb_id="", refresh=False, actor):
+        return self._exchange("resource.knowledge_graph", {"kb_id": kb_id, "refresh": refresh, "actor": actor},
+                              timeout=self._index_read_timeout())
+
+    def article_knowledge_item(self, kb_id, *, actor):
+        return self._exchange("resource.article_knowledge_item", {"kb_id": kb_id, "actor": actor})
+
     def update_detail_file(self, address, *, actor, text=None, body=None, expected_version=None):
         return self._exchange("resource.update_detail_file", {
             "address": address, "text": text, "body": body, "expected_version": expected_version,
@@ -411,12 +421,21 @@ class ResourceServiceClient:
     def workspace_lifecycle(self, workspace_ids):
         return self._exchange("resource.society.workspace_lifecycle", {"actor": "society-service", "workspace_ids": list(workspace_ids)})
 
-    def registered_projects(self):
-        return self._exchange("resource.society.registered_projects", {"actor": "society-service"})
+    def registered_projects(self, project_id=None):
+        return self._exchange("resource.society.registered_projects", {
+            "actor": "society-service", "project_id": project_id,
+        })
 
     def project_deletion_receipt(self, project_id, deleted_by):
         return self._exchange("resource.society.project_deletion_receipt", {
             "actor": "society-service", "project_id": project_id, "deleted_by": deleted_by,
+        })
+
+    def creation_workspace_dependencies(self, resource_id, *, creator, operation_id, payload, workspace_ids, scope_id):
+        return self._exchange("resource.society.creation_workspace_dependencies", {
+            "actor": "society-service", "resource_id": resource_id, "creator": creator,
+            "operation_id": operation_id, "payload": payload, "workspace_ids": list(workspace_ids),
+            "scope_id": scope_id,
         })
 
     def resident_creation_status(self, resource_id):

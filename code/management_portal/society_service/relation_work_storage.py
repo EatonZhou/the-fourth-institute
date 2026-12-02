@@ -54,10 +54,7 @@ def put(connection, lineage_id, before, after):
 
 
 def resident_observations(connection, lineage_id):
-    from management_common.portal.database import _database_schema
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    get_agent_data_store()
-    table = '"' + _database_schema("agent") + '".executions'
+    from management_portal.execution import transaction_facts
     rows = connection.execute(f"""
         SELECT n.node_id,e.execution_id,e.status,e.created_at,e.started_at,e.finished_at,i.message_id,
             CASE WHEN e.status='failed' AND s.state='failed' AND s.updated_at>=e.created_at
@@ -66,9 +63,9 @@ def resident_observations(connection, lineage_id):
                  THEN LEFT(s.error_json->>'code',120) ELSE '' END AS error_code
         FROM lineage_nodes n JOIN residents r ON r.resident_id=n.node_id AND r.deleted_at IS NULL
         CROSS JOIN LATERAL (
-            SELECT execution_id,status,created_at,started_at,finished_at FROM {table} e
+            SELECT execution_id,status,created_at,started_at,finished_at FROM {transaction_facts.execution_facts()} e
             WHERE e.agent_id=n.node_id ORDER BY created_at DESC,execution_id DESC LIMIT 1
-        ) e LEFT JOIN "{_database_schema("agent")}".execution_inputs i
+        ) e LEFT JOIN {transaction_facts.input_facts()} i
             ON i.execution_id=e.execution_id AND i.role='primary'
         LEFT JOIN conversation_input_states s ON s.resident_id=n.node_id AND s.message_id=i.message_id
         WHERE n.lineage_id=%s

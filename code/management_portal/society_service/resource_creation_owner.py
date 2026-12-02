@@ -3,7 +3,8 @@
 Creation owns execution admission and filesystem effects. Society owns the
 frozen allocation, its parent and registration check; no original caller replay.
 """
-from management_portal.resources.creation import get_resource_creation, cancel_resource_creation, resource_creation_status
+from management_portal.resources import get_resource_service
+from management_portal.resources.creation import cancel_resource_creation
 from .creation_intents import resident_creation_intent, record_intent_cancellation
 from .resident import record_domain as resident_record_domain
 from contextlib import contextmanager
@@ -29,10 +30,10 @@ def resource_creation(lineage_id, resource_id, actor, *, cancel=False, originati
                 record_cancellation=lambda row, conn: record_intent_cancellation(intent, actor, conn),
                 synchronous_completion=(lambda row, conn: _synchronous_completion(
                     intent, row, lineage_id, originating_instruction_id, conn)) if originating_instruction_id else None)
-        row = get_resource_creation(resource_id)
-        if row['payload'] != intent.request:
+        observation = get_resource_service().resident_creation_status(resource_id)
+        if observation['request'] != intent.request:
             raise ValueError('Creation journal does not match frozen allocation')
-        return dict(resource_creation_status(row), lineage_id=lineage_id,
+        return dict(observation["status"], lineage_id=lineage_id,
             registered=resident_record_domain.find_resident(resource_id) is not None,
             intent_completed=bool(intent.snapshot.get('completed')),
             cancellation=intent.snapshot.get('cancellation'),

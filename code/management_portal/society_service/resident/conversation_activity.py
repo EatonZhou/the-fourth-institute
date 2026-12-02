@@ -8,7 +8,8 @@ from typing import Any
 
 from management_common.database.time import iso_time, instant
 
-from management_portal.execution.agent_data.data_store import AgentDataStore, canonical_json, finish_conversation_summary
+from management_common.canonical_json import canonical_json
+from management_portal.execution.agent_data_contract import finish_conversation_summary
 from management_portal.execution.chat.position_index import RELAYED_COPY_PATTERN
 
 from .conversation_records import business_ref_excluded, instant_or_none, instants, newest_first, required_resident_id, with_outcomes
@@ -18,7 +19,7 @@ from ..state_store import LineageDataStore
 class ConversationActivity:
     """What one actor did across Resident Conversations: activity times, summaries and change signatures."""
 
-    def __init__(self, state_store: LineageDataStore, agent_data: AgentDataStore) -> None:
+    def __init__(self, state_store: LineageDataStore, agent_data) -> None:
         self.state_store = state_store
         self.agent_data = agent_data
 
@@ -133,7 +134,7 @@ class ConversationActivity:
         while True:
             rows = self.agent_data.chat_actor_activity_page(
                 actor_id, after=after, limit=size + 1,
-                exclude_agent_ids=tuple(mailbox), known_times=known,
+                exclude_agent_ids=tuple(mailbox), known_times={key: iso_time(at) for key, at in known.items()},
             ) if actor_id else []
             merged = [*((resident_id, instant(at)) for resident_id, at in rows), *(
                 (resident_id, at) for resident_id, at in engaged.items()

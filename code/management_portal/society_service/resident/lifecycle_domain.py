@@ -1,6 +1,7 @@
 """Resident domain responsibilities: lifecycle."""
 from __future__ import annotations
 
+from .membership import resident_aggregate_lineage_id
 from management_common.terminal_status import TERMINAL_STATUSES
 from . import backend as resident_backend, catalog as resident_catalog, conversation_stream as resident_conversation_stream, record_domain as resident_record_domain, execution_work as resident_execution_work; from .. import directory_execution_admission
 from typing import Any, Mapping
@@ -158,18 +159,6 @@ def terminate_lineage_scripts(lineage_id, actor):
 
 
 
-def resident_aggregate_lineage_id(resident_id: object) -> str:
-    """Resolve graph membership for operations that also change topology."""
-
-    clean_id = str(resident_id or "").strip()
-    if not clean_id:
-        raise ValueError("resident_id is required for Resident mutation locking")
-    try:
-        return resident_catalog.get_catalog().target(clean_id).lineage_id
-    except KeyError as exc:
-        raise KeyError(
-            f"Resident mutation locking requires a registered Resident: {clean_id}"
-        ) from exc
 
 
 def resident_has_pending_work(resident_id: object) -> bool:

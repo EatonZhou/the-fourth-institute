@@ -225,7 +225,9 @@ def test_execution_owner_capacity_preserves_independent_running_workers(tmp_path
     fixture_socket = accounts.get("fixture").socket_path
     from management_common.instance.manifest import load
     assert fixture_socket.is_relative_to(load().directory('runtime')) and not fixture_socket.exists()
-    with local_connections_only(unix_paths=[socket_path, fixture_socket]) as rejected:
+    # Long Unix paths use the endpoint's loopback TCP transport.
+    tcp_addresses = [server.server_address] if isinstance(server.server_address, tuple) else []
+    with local_connections_only(unix_paths=[socket_path, fixture_socket], tcp_addresses=tcp_addresses) as rejected:
         thread.start()
         assert server.started.wait(2)
         try:
@@ -237,7 +239,7 @@ def test_execution_owner_capacity_preserves_independent_running_workers(tmp_path
                 client.request("execution.submit", request.to_payload())
             for ordinal in range(4):
                 parent, child = context.Pipe()
-                worker = context.Process(target=long_task_worker, args=(str(socket_path), child, ordinal))
+                worker = context.Process(target=long_task_worker, args=(str(socket_path), child, ordinal, tcp_addresses))
                 worker.start()
                 child.close()
                 workers.append(worker)

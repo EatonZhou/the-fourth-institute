@@ -149,7 +149,7 @@ def test_native_kimi_accounts_isolate_config_sessions_and_credentials(model_serv
     import socket
     import subprocess
     import sys
-    from management_portal.execution.providers import service_units as portal_service_units
+    from management_portal.execution.providers import unit_control as portal_service_units
 
     hosts = {}
     def service(account_id, *, action):
@@ -286,7 +286,7 @@ def test_kimi_key_rotation_does_not_interrupt_busy_session_or_block_stop(gateway
     def forbidden(*args, **kwargs):
         pytest.fail("configuration rotation killed or started a process during a turn")
     monkeypatch.setattr(runtime, "terminate_process_tree", forbidden)
-    monkeypatch.setattr('management_portal.execution.providers.service_units.kimi_account_service', forbidden)
+    monkeypatch.setattr('management_portal.execution.providers.unit_control.kimi_account_service', forbidden)
     with pytest.raises(RuntimeError, match="running"):
         runtime.client_for_route(row["route_id"])
     assert runtime.client_for_route(row["route_id"], for_control=True) is client

@@ -1,6 +1,8 @@
 """How scheduler changes reach waiters: execution events, change signals and PostgreSQL notifications."""
 from __future__ import annotations
 
+from .channels import SCHEDULER_CHANGE_CHANNEL
+
 import logging
 import threading
 import time
@@ -18,7 +20,7 @@ from .rows import compact_json, metadata_object
 
 TRANSIENT_EVENTS_PER_EXECUTION = 256
 SHARED_SCHEDULER_POLL_SECONDS = 5.0
-SCHEDULER_CHANGE_CHANNEL = "tfi_execution_scheduler_changed"
+
 # pg_trigger.tgtype of a FOR EACH ROW AFTER INSERT OR UPDATE OR DELETE trigger.
 SCHEDULER_TRIGGER_TYPE = 1 | 4 | 8 | 16
 

@@ -16,8 +16,8 @@ INPUT_CONTROL_ACCEPTING_STATUSES = ("queued", *ACTIVE_STATUSES)
 
 
 def _supports_active_turn_input(request: dict[str, Any]) -> bool:
-    from ..providers.catalog import AGENT_PROVIDERS
-    adapter = AGENT_PROVIDERS.get(str(request.get("provider") or ""))
+    from ..providers.edition import active_declaration
+    adapter = active_declaration(str(request.get("provider") or ""))
     return bool(adapter and adapter.active_turn_input)
 
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from .. import resident_quota_intake
+from . import execution_work, input_recovery, mailbox
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +13,16 @@ from . import protocol as resident_protocol
 
 class ResidentDomainHost:
     """Application adapter for capabilities owned by the Resident domain."""
+
+    @staticmethod
+    def record_accepted_input(connection, resident_id, message_id):
+        from .conversation_stream import get_repository
+        return get_repository().record_accepted_input(connection, resident_id, message_id)
+
+    @staticmethod
+    def link_execution_inputs(resident_id, execution, *, connection):
+        from .execution_links import link_inputs
+        return link_inputs(resident_id, execution, connection=connection)
 
     @staticmethod
     def ensure_family_reviewers(resident_id, actor, *, kind, reviewer_id=""):
@@ -56,7 +68,11 @@ class ResidentDomainHost:
     _delegates = {
         name: module
         for module, names in (
-            (resident_protocol, ("cancel_resident_input", "_stored_resident_input_state")),
+            (execution_work, ("public_queue", "is_active", "submitted_execution_id", "completion_applied", "conversation_state")),
+            (input_recovery, ("requeue",)),
+            (resident_quota_intake, ("recheck_quota_closed_intake",)),
+            (mailbox, ("project_messages",)),
+            (resident_protocol, ("deliver_resident_input", "cancel_resident_input", "_stored_resident_input_state")),
             (role_intake, (
                 "reserve_candidate",
                 "auto_migration_enabled", "auto_migration_priority",

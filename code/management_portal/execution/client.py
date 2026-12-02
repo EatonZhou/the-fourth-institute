@@ -36,7 +36,7 @@ class ExecutionClient:
 
     def __init__(self, service: Any | None = None) -> None:
         if service is None:
-            from .service import ExecutionService
+            from .service_client import ExecutionService
 
             service = ExecutionService()
         self._service = service

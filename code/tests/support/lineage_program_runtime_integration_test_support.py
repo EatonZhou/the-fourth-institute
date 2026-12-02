@@ -33,6 +33,12 @@ def runtime_store(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Path:
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    from management_portal.society_service import execution_client
+
+    # The fixture creates real Execution records in the disposable database.
+    # Give Society that owner through its AgentData interface.
+    monkeypatch.setattr(execution_client, "agent_data", get_agent_data_store())
     root = tmp_path / "lineages"
     monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", root)
     lineage_folders(monkeypatch, root / "lineages")

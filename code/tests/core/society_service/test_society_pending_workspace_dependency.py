@@ -135,17 +135,19 @@ class TestWorkspaceDependency(unittest.TestCase):
         active.assert_not_called()
 
     def test_live_check_locks_directory_before_target_rows(self):
+        from management_portal.resources.workspace import dependencies as owner
+
         order = []
         connection = SimpleNamespace(
             in_transaction=True,
             execute=lambda *_: order.append("target") or SimpleNamespace(
-                fetchall=lambda: [{"workspace_id": OTHER}],
+                fetchall=lambda: [{"deleted_at": None}],
             ),
         )
         workspaces = SimpleNamespace(
             cleanup=SimpleNamespace(lock=lambda _: order.append("directory")), table="workspace.workspaces",
         )
-        with patch.object(deps, "get_workspace_store", return_value=workspaces):
+        with patch.object(owner, "get_workspace_store", return_value=workspaces):
             with self.assertRaisesRegex(ValueError, "no longer active"):
                 deps.require_active_workspaces([PARENT, OTHER], connection=connection)
         self.assertEqual(order, ["directory", "target"])

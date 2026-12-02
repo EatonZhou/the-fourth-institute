@@ -11,6 +11,7 @@ import time
 import psycopg
 import pytest
 
+from management_portal.society_service.resident import workspace_registration
 from management_portal.society_service.lineage import branches as lineage_branches, state as lineage_state; from management_portal.society_service import resource_client
 from management_portal.society_service.lineage.catalog import LineageCatalog
 from management_portal.society_service.resident.catalog import ResidentCatalog
@@ -78,7 +79,7 @@ def test_negative_control_full_projection_holds_fork_parent_lock(identity_store,
     """对照组：改用完整记录读取时 Workspace 投影占住 Fork 父节点锁，布局保存拿不到锁"""
     store, catalog = identity_store
     entered, started, release = Queue(), Queue(), Event()
-    paths = resource_client.workspace_paths_many
+    paths = workspace_registration.registered_paths
 
     def blocked_paths(*args, **kwargs):
         connection = kwargs["connection"]
@@ -89,7 +90,7 @@ def test_negative_control_full_projection_holds_fork_parent_lock(identity_store,
     def prepared(*_):
         raise PreparationReached
 
-    monkeypatch.setattr(resource_client, "workspace_paths_many", blocked_paths)
+    monkeypatch.setattr(workspace_registration, "registered_paths", blocked_paths)
     # Controlled regression: use the real former full-record reader, not a
     # copied implementation of Fork, identity resolution or persistence.
     monkeypatch.setattr(catalog, "get_identity_records", catalog.get_many)
@@ -114,7 +115,7 @@ def test_fork_validation_and_layout_finish_while_workspace_projection_waits(iden
     """Workspace 投影阻塞期间，Fork 校验和布局保存仍能完成"""
     store, catalog = identity_store
     entered, release, preparing, finish = Event(), Event(), Event(), Event()
-    paths = resource_client.workspace_paths_many
+    paths = workspace_registration.registered_paths
 
     def blocked_paths(*args, **kwargs):
         entered.set()
@@ -126,7 +127,7 @@ def test_fork_validation_and_layout_finish_while_workspace_projection_waits(iden
         assert finish.wait(5)
         raise PreparationReached
 
-    monkeypatch.setattr(resource_client, "workspace_paths_many", blocked_paths)
+    monkeypatch.setattr(workspace_registration, "registered_paths", blocked_paths)
     monkeypatch.setattr(lineage_branches, "_create_derived_resident", prepared)
     with ThreadPoolExecutor(max_workers=3) as pool:
         view = pool.submit(catalog.get_many, [SOURCE])
@@ -162,7 +163,7 @@ def test_concurrent_definition_merge_uses_only_canonical_identity(identity_store
     def forbidden_projection(*_, **__):
         raise AssertionError("definition commit entered Workspace projection")
 
-    monkeypatch.setattr(resource_client, "workspace_paths_many", forbidden_projection)
+    monkeypatch.setattr(workspace_registration, "registered_paths", forbidden_projection)
     assert lineage_state._resident_targets([OTHER, SOURCE, OTHER, "resident_ffffffffffff"]) == expected
     base = store.lineage_definition(LINEAGE_ID)
     theirs = copy.deepcopy(base)

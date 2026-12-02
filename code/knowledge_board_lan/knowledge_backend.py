@@ -1223,7 +1223,10 @@ def save_detail(payload, actor, *, service, notify_index):
 
     # Article and Experiment have other UpdateResource contracts. Their detail
     # files still use the text editor and need a file index hint after a save.
-    result = update_item_text(address, actor=actor, **changes)
+    try:
+        result = service.update_detail_file(address, actor=actor, **changes)
+    except ResourceVersionConflict as exc:
+        raise KnowledgeVersionConflict(exc.expected_version, exc.current_version) from exc
     notify_index(path=str(result.get("path") or ""), resource_id=root_id, kind="updated", wait=True)
     return result
 

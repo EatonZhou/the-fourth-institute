@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import pytest
 
+from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_common.async_questions import question_answer_id, question_message_parts
 from management_common.principal.principal_core import mailbox_origin, message_origin
 from management_portal import permission_system
@@ -64,13 +65,13 @@ def test_pending_batches_queries_and_rechecks_permissions_next_call(resident_rec
     sources = [_ask(repo, resident, 'CASE-A') for _ in range(50)]
     source_keys = {(resident, source['message_id']) for source in sources}
     projected = []
-    read_many = repo.agent_data.chat.trace_chat_messages_many
+    read_many = repo.agent_data.trace_chat_messages_many
 
     def project(keys):
         projected.extend(source_keys.intersection(keys))
         return read_many(keys)
 
-    monkeypatch.setattr(repo.agent_data.chat, 'trace_chat_messages_many', project)
+    monkeypatch.setattr(repo.agent_data, 'trace_chat_messages_many', project)
     queries = []
     checks = []
     execute = PostgresConnection.execute
@@ -377,7 +378,7 @@ def test_answer_native_request_with_persisted_execution(marked_round, allowed):
     """A live provider turn remains answerable when its Execution fact is in PostgreSQL."""
     facade, repo, _, _, message, service, _ = marked_round
     part = message["content_parts"][0]
-    with repo.agent_data.database.transaction() as connection:
+    with get_agent_data_store().database.transaction() as connection:
         connection.execute(
             """INSERT INTO executions
                (execution_id, agent_id, actor_ref, provider, provider_turn_id, status, usage_json, created_at)

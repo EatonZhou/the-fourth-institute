@@ -184,7 +184,7 @@ def test_malformed_staging_correlation_is_unknown(workspace):
 
 def test_workspace_unknown_copy_cannot_resume_without_declaration(workspace):
     from management_portal.resources.workspace.creation_store import WorkspaceCreationStore
-    from management_portal.society_service.workspace_dependencies import recoverable_workspace_dependencies
+    from management_portal.resources.workspace.dependencies import recoverable_workspace_dependencies
     prepare(workspace)
     store = WorkspaceCreationStore()
     arguments = dict(path=workspace.root / 'unknown-copy', actor='alice',
@@ -210,7 +210,7 @@ def test_workspace_unknown_copy_cannot_resume_without_declaration(workspace):
 
 def test_workspace_declared_copy_resumes_and_completed_retry_keeps_identity(workspace):
     from management_portal.resources.workspace.creation_store import WorkspaceCreationStore
-    from management_portal.society_service.workspace_dependencies import recoverable_workspace_dependencies
+    from management_portal.resources.workspace.dependencies import recoverable_workspace_dependencies
     prepare(workspace)
     store = WorkspaceCreationStore()
     arguments = dict(path=workspace.root / 'declared-copy', actor='alice',
@@ -238,7 +238,7 @@ def test_workspace_declared_copy_resumes_and_completed_retry_keeps_identity(work
 
 def test_completed_workspace_with_null_declaration_remains_idempotent(workspace):
     from management_portal.resources.workspace.creation_store import WorkspaceCreationStore
-    from management_portal.society_service.workspace_dependencies import recoverable_workspace_dependencies
+    from management_portal.resources.workspace.dependencies import recoverable_workspace_dependencies
     prepare(workspace)
     store = WorkspaceCreationStore()
     arguments = dict(path=workspace.root / 'completed-copy', actor='alice',

@@ -203,7 +203,7 @@ def retained(sparse_history, monkeypatch):
     monkeypatch.setattr(history.permission_system, "allows", authorize)
     monkeypatch.setattr(history.personal_ama, "reaches", lambda *args, **kwargs: True)
     monkeypatch.setattr(history, "action_for_parameter", lambda *args: history.ACTION)
-    monkeypatch.setattr(history, "get_agent_data_store", lambda: fixture.agents)
+    monkeypatch.setattr(history, "agent_data", fixture.agents)
     return SimpleNamespace(**vars(fixture), allowed=allowed, checks=checks)
 
 
@@ -293,7 +293,7 @@ def test_no_read_from_viewer_creator_or_deleted_lineage_fact(retained, monkeypat
         raise AssertionError("Unauthorized reads must not inspect tombstones or Agent facts")
 
     monkeypatch.setattr(history.resident_catalog, "get_catalog", forbidden)
-    monkeypatch.setattr(history, "get_agent_data_store", forbidden)
+    monkeypatch.setattr(history.agent_data, "retained_history_page", forbidden)
     with pytest.raises(PermissionError):
         history.read_history(RID, actor, section="messages")
 

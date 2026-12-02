@@ -22,7 +22,7 @@ MAX_DIRECTION_CHARS = 20000
 
 @contextmanager
 def authenticated_request(auth: dict):
-    """Only the HTTP boundary may supply this server-authenticated auth record."""
+    """Only the authenticated entry point may supply this server-authenticated auth record."""
     principal = authenticated_principal(auth)
     current = current_operation_identity()
     if current is not None and current.principal != principal:

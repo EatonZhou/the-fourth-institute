@@ -6,8 +6,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
-from management_portal.execution.agent_data.data_store import AgentDataStore, get_agent_data_store
-from ..execution_client import read_agent_chat
+from ..domain_ports import execution_port
 
 from .conversation_activity import ConversationActivity
 from .conversation_events import ConversationEvents
@@ -32,7 +31,7 @@ class ResidentConversationRepository:
     interface and serves every method from the component that owns it.
     """
 
-    def __init__(self, state_store: LineageDataStore, agent_data: AgentDataStore, *, read_chat=None) -> None:
+    def __init__(self, state_store: LineageDataStore, agent_data, *, read_chat=None) -> None:
         self.state_store = state_store
         self.agent_data = agent_data
         self.events = ConversationEvents(state_store, agent_data, self)
@@ -444,12 +443,11 @@ class ResidentConversationRepository:
 
 def get_repository() -> ResidentConversationRepository:
     state_store = get_lineage_data_store()
-    agent_data = get_agent_data_store()
-    key = f"{state_store.database_identity}\0{agent_data.database_identity}"
+    key = state_store.database_identity
     with _REPOSITORIES_LOCK:
         repository = _REPOSITORIES.get(key)
         if repository is None:
-            repository = ResidentConversationRepository(state_store, agent_data, read_chat=read_agent_chat)
+            repository = ResidentConversationRepository(state_store, execution_port.agent_data)
             _REPOSITORIES[key] = repository
         return repository
 

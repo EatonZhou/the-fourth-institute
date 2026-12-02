@@ -324,18 +324,16 @@ def test_collector_listing_restores_the_server_authenticated_request_context(mon
     :importance: P1
     """
     from types import SimpleNamespace
-    from management_portal.features.paper.http import PaperHttp
+    from management_portal.features.paper import page_tools
     observed = []
-    http = PaperHttp.__new__(PaperHttp)
-    http.get_auth = lambda _: {"type": "human", "id": ACTOR}
-    http.authorize = lambda *_: ACTOR
-    http.respond = lambda _, status, body: (status, body)
+    monkeypatch.setattr(page_tools.page_api_auth, "authorize", lambda auth: auth["id"])
+    inv = SimpleNamespace(caller=ACTOR, argument=lambda *_: {})
     def listing(actor):
         observed.append((actor, current_operation_identity().principal.id))
         return {"jobs": []}
     monkeypatch.setattr(paper_collection_jobs, "list_paper_collection_jobs", listing)
     with operation_identity_scope(None):
-        assert http.get_route(http.collector_jobs)(object(), SimpleNamespace(query=""), "untrusted") == (200, {"jobs": []})
+        assert page_tools.HANDLERS["ListPaperCollectionJobs"](inv) == {"value": {"jobs": []}}
         assert current_operation_identity() is None
     assert observed == [(ACTOR, ACTOR)]
 

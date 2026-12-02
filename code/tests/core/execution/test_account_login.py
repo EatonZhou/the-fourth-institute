@@ -23,7 +23,7 @@ def test_antigravity_wrapper_imports_in_filtered_login_environment(tmp_path, mon
     select_instance(monkeypatch, instance_root)
     home = tmp_path / 'account'
     home.mkdir()
-    monkeypatch.setattr(login, 'account_home', lambda *args: home)
+    monkeypatch.setattr("management_portal.execution.accounts.login_environment.account_home", lambda *args: home)
     configure_runtime(database_url='must-not-inherit')
     monkeypatch.setenv('GEMINI_API_KEY', 'must-not-inherit')
     env = login.local_login_environment('antigravity', 'antigravity_one')
@@ -133,7 +133,7 @@ def test_login_store_expiration_and_late_observations(isolated_login, monkeypatc
     """
     store = isolated_login
     stamp = login.now()
-    monkeypatch.setattr(login, "now", lambda: stamp)
+    monkeypatch.setattr("management_portal.execution.accounts.login_store.now", lambda: stamp)
     session = store.begin("login_expiry")
     store.transition(session, "awaiting_user", code="TEST-CODE", url="https://auth.openai.com/deviceauth")
     store.observe("login_expiry", "logged_in", observed_at=stamp)
@@ -377,7 +377,7 @@ def test_login_terminal_states_stop_process_and_do_not_claim_success(tmp_path, i
             manager.cancel(account_id)
         else:
             stamp = login.now() + timedelta(seconds=901)
-            monkeypatch.setattr(login, "now", lambda: stamp)
+            monkeypatch.setattr("management_portal.execution.accounts.login_store.now", lambda: stamp)
     expected = "expired" if action == "expire" else "failed"
     wait_for(lambda: store.get(account_id)["state"] == expected)
     if action == "reject_status":

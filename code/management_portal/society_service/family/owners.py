@@ -34,14 +34,14 @@ def recovery_contact(family, lineage):
 
 def recovery_recipients(record, message):
     """Resolve a human contact for one failed input, preserving the original work."""
-    from ..lineage.state import lineage_access_projection
+    from ..domain_ports import resident_lineage_host_port
     from ..resident.work_origin import human_initiator
     from management_portal.permission_system.categories import accounts
 
     contacts = recipients(record, message=message, creator_only=True)
     if contacts:
         return contacts
-    lineage = lineage_access_projection(record["lineage_id"])
+    lineage = resident_lineage_host_port.lineage_access_projection(record["lineage_id"])
     if creator := recovery_contact({}, lineage):
         return [creator]
     if message and (initiator := human_initiator(record["resident_id"], message=message)):

@@ -11,7 +11,7 @@ from .resident import record_domain as resident_record_domain, session_credits a
 from .family import low_quota
 from .domain_ports import execution_port
 from .lifecycle import wake_execution_binding
-from .resident.intake_domain import _resident_quota_account_resolver
+from .resident.quota_account_routes import _resident_quota_account_resolver
 
 
 def _observed_intake(account, now):

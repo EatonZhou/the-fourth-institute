@@ -15,7 +15,7 @@ from management_common.location_records import located_record
 from management_common.database.time import iso_time
 
 from ..agent_data.data_chat import SHOWN_POSITION
-from ..agent_data.data_store import in_batches, stable_segment_id
+from ..agent_data.record_values import in_batches, stable_segment_id
 
 
 def _unknown() -> dict[str, str]:

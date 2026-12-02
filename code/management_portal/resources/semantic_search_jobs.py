@@ -56,6 +56,11 @@ def surface(value: object) -> SearchSurface:
 def resource_scope(value: object) -> str:
     """A resource catalog scope; an empty scope is Knowledge."""
     scope = str(value or "knowledge").strip().lower()
+    if scope == "paper":
+        from management_common.feature_contributions import contribution
+
+        if contribution("semantic_search.paper_catalog") is not None:
+            return scope
     if scope not in RESOURCE_SCOPES:
         raise ValueError(f"unsupported semantic search resource scope: {scope}")
     return scope

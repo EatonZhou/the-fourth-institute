@@ -1,6 +1,7 @@
 """The ordered event log of each Resident Conversation, its cursor and its readers."""
 from __future__ import annotations
 
+from ..domain_ports import resident_domain_port
 import copy
 from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
@@ -9,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from management_common.database.time import iso_time
 from management_common.location_records import located_record
 
-from management_portal.execution.agent_data.data_store import AgentDataStore, utc_now
+from management_common.clock import utc_now_iso_millis as utc_now
 
 from .. import invariant_locks
 from .conversation_records import CONTEXT_CLEARED, INPUT_STATE_CHANGED, MESSAGE_APPENDED, MESSAGE_UPDATED, QUEUE_CHANGED, RESIDENT_CONVERSATION_SCHEMA, RUNTIME_SETTINGS_CHANGED, TERMINAL_INPUT_STATES, compact_json, final_reply, message_from_storage, required_resident_id
@@ -25,7 +26,7 @@ class ConversationEvents:
     def __init__(
         self,
         state_store: LineageDataStore,
-        agent_data: AgentDataStore,
+        agent_data,
         repository: "ResidentConversationRepository",
     ) -> None:
         self.state_store = state_store
@@ -276,7 +277,6 @@ class ConversationEvents:
         take a Snapshot instead.
         """
 
-        from . import mailbox as resident_mailbox
 
         wanted: dict[str, tuple[set[str], set[str]]] = {}
         for event in events:
@@ -294,7 +294,7 @@ class ConversationEvents:
         for resident_id, (message_ids, _inputs) in wanted.items():
             stored = self.agent_data.trace_chat_messages(resident_id, sorted(message_ids)) if message_ids else {}
             messages = {message_id: message_from_storage(message) for message_id, message in stored.items()}
-            resident_mailbox.project_messages(resident_id, list(messages.values()), repository=self.repository)
+            resident_domain_port.project_messages(resident_id, list(messages.values()), repository=self.repository)
             found[resident_id] = (messages, finals.get(resident_id, {}))
         for event in events:
             payload = event.get("payload") or {}

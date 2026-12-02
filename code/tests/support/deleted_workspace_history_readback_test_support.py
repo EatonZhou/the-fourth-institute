@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 import pytest
+from management_portal.society_service.resident import workspace_registration
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.society_service.lineage import storage as lineage_storage; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream; from management_portal.society_service import resource_client
 from management_portal.society_service.resident.conversation_stream import ResidentConversationRepository
@@ -39,7 +40,7 @@ def sparse_history(tmp_path, monkeypatch):
         return {}
     def unexpected_folder(*args, **kwargs):
         raise AssertionError("Deleted identity must not derive a Lineage folder")
-    monkeypatch.setattr(resource_client, "workspace_paths_many", paths)
+    monkeypatch.setattr(workspace_registration, "registered_paths", paths)
     monkeypatch.setattr(lineage_storage, "lineage_folder_for_project", unexpected_folder)
     return SimpleNamespace(store=store, catalog=catalog, agents=agents,
                            trace=agents.trace_sequence_id(RID), trace_length=agents.trace_length(RID))

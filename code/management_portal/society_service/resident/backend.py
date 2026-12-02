@@ -221,3 +221,11 @@ def execution_account_route(record: Mapping[str, Any], binding: Mapping[str, Any
     if execution_backend(record) == "provider_api":
         return ""
     return str(binding.get("backend_route_id") or record.get("backend_route_id") or "").strip()
+
+
+def turn_allows_subagents(record: Mapping[str, object], job: Mapping[str, object], settings: Mapping[str, object]) -> bool:
+    """The turn's subagent switch: the Resident's setting, where its Provider can start subagents."""
+
+    definition = AGENT_PROVIDERS.get(execution_backend(record))
+    value = bool(job.get("allow_subagents", settings.get("allow_subagents", False)))
+    return definition is not None and definition.allows_subagents({"allow_subagents": value})

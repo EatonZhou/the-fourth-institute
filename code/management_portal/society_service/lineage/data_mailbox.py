@@ -14,6 +14,9 @@ from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.database.time import iso_time
 from .data_columns import json_column, now_iso_millis, stored_object
 
+STORED_INPUT_MESSAGE = "input_message_in_mailbox"
+
+
 
 def _real_message(value: object) -> bool:
     return isinstance(value, Mapping) and isinstance(value.get("content_parts"), list)
@@ -39,7 +42,6 @@ def _decode_mailbox_message(raw: object, identity: str) -> dict[str, Any]:
 
 
 def _mailbox_item(row: Any) -> dict[str, Any]:
-    from ..state_store import STORED_INPUT_MESSAGE
 
     item = stored_object(row["item_json"], str(row["message_id"]))
     if item.pop(STORED_INPUT_MESSAGE, False):
@@ -105,7 +107,6 @@ def sync_mailbox_queue(connection: Any, resident_id: str, queue: object) -> None
     until it enters the trace or its input ends.
     """
 
-    from ..state_store import STORED_INPUT_MESSAGE
 
     now = now_iso_millis()
     desired: list[tuple[str, str, int, str, dict[str, Any]]] = []

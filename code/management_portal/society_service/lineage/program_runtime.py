@@ -12,6 +12,7 @@ Effect results (``lineage_program_effect_results``) and Resident inputs
 from __future__ import annotations
 
 import re
+from ..resident.input_constraints import fresh_text_constraints
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -387,7 +388,6 @@ def _normalize(raw: object) -> dict[str, Any]:
 
 
 def _delivery_profile(raw: dict[str, Any]) -> dict[str, Any]:
-    from ..resident.prepared_input_admission import fresh_text_constraints
 
     result = {"isolated": bool(raw.get("isolated"))}
     if raw.get('execution_constraints') is not None:

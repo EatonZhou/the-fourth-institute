@@ -32,7 +32,7 @@ from .runtime_details import EventContext, RuntimeDetails, activity_identity, ma
 DEFAULT_RUNTIME_DETAIL_LIMIT = 14
 MAX_ACTIVITY_TRACE_BYTES = 32 * 1024 * 1024
 ACTIVITY_TRACE_TTL_SECONDS = 30 * 24 * 60 * 60
-_EXECUTION_ID = re.compile(r"execution-[0-9a-f]{24}")
+from .activity_path import EXECUTION_ID as _EXECUTION_ID, execution_activity_path
 _RUNNING_STATUSES = frozenset({"running", "in_progress", "inprogress"})
 # The text fields of a stored activity a projection carries over.
 _STORED_TEXT_FIELDS = (
@@ -597,19 +597,6 @@ def append_execution_activity(
                 while len(_ACTIVITY_WRITES) > 128:
                     _ACTIVITY_WRITES.popitem(last=False)
     return written
-
-
-def execution_activity_path(
-    execution_id: str,
-) -> Path | None:
-    clean_execution_id = str(execution_id or "").strip()
-    if not _EXECUTION_ID.fullmatch(clean_execution_id):
-        return None
-    return (
-        execution_state_root()
-        / "activity"
-        / f"{clean_execution_id}.jsonl"
-    )
 
 
 def prune_execution_activity(

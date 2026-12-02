@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .config import society_service_mode, society_service_socket
+from .config import society_service_mode, society_service_socket  # Public configuration accessors.
 from .transport import (
     LineageConflictError,
     SocietyServiceBusy,
@@ -10,19 +10,15 @@ from .transport import (
     SocietyServiceUnavailable,
 )
 
+from .service_access import bind_local_service, get_society_service
 
-_CLIENT: SocietyServiceClient | None = None
+
+def _local_service() -> Any:
+    from .server import LocalSocietyService
+    return LocalSocietyService()
 
 
-def get_society_service() -> Any:
-    global _CLIENT
-    if society_service_mode() == "local":
-        from .server import LocalSocietyService
-
-        return LocalSocietyService()
-    if _CLIENT is None:
-        _CLIENT = SocietyServiceClient(society_service_socket())
-    return _CLIENT
+bind_local_service(_local_service)
 
 
 __all__ = [

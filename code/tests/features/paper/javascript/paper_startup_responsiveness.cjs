@@ -88,10 +88,16 @@ const server = http.createServer((req, res) => {
         search_id: "search_" + i, query:"Saved query " + i, status:"done", result_count:1,
       }));
       await paperOperations(searchPage, {
-        ListPaperSemanticSearches: () => ({searches}),
+
         SyncPaperLibrary: () => ({cursor:{page:1}, reset:true, more:false, upserts:[], removed:[], favorite_ids:[]}),
         ListPaperLibrary: ({semantic}) => ({papers:[], folders:[], filters:{}, favorite_ids:[],
           summary:{semantic_search:semantic ? searches[0] : null}}),
+      });
+      await searchPage.route('**/api/instructions/execute', async route => {
+        const body = route.request().postDataJSON();
+        if (body.instruction !== 'ListCatalogSemanticSearches') return route.fallback();
+        assert.equal(body.arguments.resource_scope, 'paper');
+        return route.fulfill({json:{status:'committed',result:{searches}}});
       });
       await searchPage.goto(`http://127.0.0.1:${server.address().port}/paper?scope=library`);
       await searchPage.locator('[data-semantic-select="search_79"]').waitFor({state:"attached"});

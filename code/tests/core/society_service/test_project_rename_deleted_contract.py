@@ -6,6 +6,7 @@ import pytest
 
 from management_common.directory.cleanup_store import DirectoryCleanupStore
 
+from management_portal.society_service.resident import workspace_registration
 from management_portal.resources import project_rename
 from management_portal.society_service import directory_relocation, resource_client
 from management_portal.society_service.project_domain import ProjectExecutionControl
@@ -75,7 +76,7 @@ def identities(world, monkeypatch):
         for suffix in ("222222222222", "333333333333"):
             workspaces.mark_deleted("workspace_" + suffix, deleted_at="2026-10-08T00:00:00Z",
                                     deleted_by="sample_admin", connection=connection)
-    original_paths = resource_client.workspace_paths_many
+    original_paths = workspace_registration.registered_paths
     calls = []
 
     def current_paths(ids, *, connection=None, include_deleted=False):
@@ -84,7 +85,7 @@ def identities(world, monkeypatch):
         calls.append(ids)
         return original_paths(ids, connection=connection, include_deleted=include_deleted)
 
-    monkeypatch.setattr(resource_client, "workspace_paths_many", current_paths)
+    monkeypatch.setattr(workspace_registration, "registered_paths", current_paths)
     return world, store, calls
 
 

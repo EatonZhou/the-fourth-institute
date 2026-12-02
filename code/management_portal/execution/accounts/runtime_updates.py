@@ -1,5 +1,7 @@
 """Roll a validated Codex or Claude runtime onto independent account services."""
 import time
+import logging
+
 
 from management_common.code_environment import account_provider_link
 from management_common.instance.manifest import load
@@ -7,10 +9,13 @@ from management_portal.execution.providers.claude_code_client import ClaudeCodeC
 from management_portal.execution.providers.codex_app_server_client import CodexAppServerClient
 from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerUnavailable
 from management_common.instance_services import unit_name
-from management_portal.execution.providers.service_units import claude_account_service, provider_runtime_services
+from management_portal.execution.providers.unit_control import claude_account_service, provider_runtime_services
 from .hosting import codex_socket_path
 from .registrations import registrations
 from ..providers.activation import activation_window, publish_activation_ready
+from ..providers.activation_state import _active_executions, _link
+
+LOGGER = logging.getLogger(__name__)
 
 
 def _codex_busy(account):
@@ -52,12 +57,11 @@ def _wait_ready(provider, instance, account, route, root):
 
 
 def switch_account(provider, runtime, root, row):
-    from ..providers import updates as updates
     instance = load()
     account, route = row["account_id"], row["route_id"]
     component = "codex-app-server@" + account if provider == "codex" else "claude-account@" + route
     with activation_window(provider + "@" + route) as reserved:
-        if not reserved or updates._active_executions(provider, route, account_id=account):
+        if not reserved or _active_executions(provider, route, account_id=account):
             return False
         configured = component in instance.document["services"]["components"]
         control = runtime.service_control()
@@ -79,7 +83,7 @@ def switch_account(provider, runtime, root, row):
         if provision:
             hold.parent.mkdir(parents=True, exist_ok=True)
             hold.touch()  # Existing routes stay on the shared socket until verified.
-        updates._link(pin, target)
+        _link(pin, target)
         try:
             if running:
                 control.restart(unit)
@@ -90,7 +94,7 @@ def switch_account(provider, runtime, root, row):
             if provision:
                 hold.unlink()
         except Exception:
-            updates._link(pin, previous)
+            _link(pin, previous)
             if running:
                 control.restart(unit)
             raise
@@ -100,7 +104,6 @@ def switch_account(provider, runtime, root, row):
 
 def roll_accounts(provider, runtime, root, completed, save, errors):
     """A busy route is skipped, including while another route is being admitted."""
-    from ..providers import updates as updates
     if not runtime.link_target(root).exists():
         raise FileNotFoundError("Validated account runtime is missing")
     pending = False
@@ -115,7 +118,7 @@ def roll_accounts(provider, runtime, root, completed, save, errors):
             else:
                 pending = True
         except Exception as exc:
-            updates.LOGGER.exception("Could not activate %s account %s", provider, key)
+            LOGGER.exception("Could not activate %s account %s", provider, key)
             errors[key] = exc
     if pending:
         return False
@@ -130,14 +133,14 @@ def roll_accounts(provider, runtime, root, completed, save, errors):
         if shared and ClaudeCodeClient().health()["active"]:
             return False
         previous = runtime.activation_link().resolve()
-        updates._link(runtime.activation_link(), runtime.link_target(root))
+        _link(runtime.activation_link(), runtime.link_target(root))
         try:
             for unit in shared:
                 runtime.service_control().restart(unit)
             if provider == "claude":
                 runtime.ensure_ready()
         except Exception:
-            updates._link(runtime.activation_link(), previous)
+            _link(runtime.activation_link(), previous)
             for unit in shared:
                 runtime.service_control().restart(unit)
             raise

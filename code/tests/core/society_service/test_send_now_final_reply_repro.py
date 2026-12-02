@@ -1,5 +1,6 @@
 ':module: platform.core'
 from tests.support.resident_delivery_test_support import published_delivery as _published_delivery
+from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 from management_portal.society_service.domain_ports import execution_port
 """Regression coverage for Send now racing with a provider's final reply.
@@ -648,7 +649,7 @@ def test_send_now_receipt_cannot_modify_replaced_job(
     _published_delivery(resident_protocol.inject_queued_input_into_active_turn(resident_id, "CASE-A", message_id))
     repository = resident_conversation_stream.get_repository()
     original_occurrence = repository.agent_data.chat_message(resident_id, message_id)
-    original_provenance = repository.agent_data.chat_message_provenance(resident_id, message_id)
+    original_provenance = get_agent_data_store().chat_message_provenance(resident_id, message_id)
 
     def replace_job(*_args, **_kwargs):
         replacement = {**original, 'execution_id': "job_replacement", "queue": []}
@@ -662,4 +663,4 @@ def test_send_now_receipt_cannot_modify_replaced_job(
     # to the replacement execution.
     assert repository.message(resident_id, message_id) is not None
     assert repository.agent_data.chat_message(resident_id, message_id) == original_occurrence
-    assert repository.agent_data.chat_message_provenance(resident_id, message_id) == original_provenance
+    assert get_agent_data_store().chat_message_provenance(resident_id, message_id) == original_provenance

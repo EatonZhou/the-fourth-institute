@@ -204,7 +204,7 @@
       const targetPaperId = String(paperId || "");
       const requestSeq = state.detailRequestSeq;
       const pollEpoch = state.paperPollEpoch;
-      const status = await paperApi.request(`/paper/api/deep-read/status?paper_id=${encodeURIComponent(targetPaperId)}`);
+      const status = await paperApi.tool("GetPaperDeepReadStatus", {paper_id: targetPaperId});
       if (String(state.selectedId || "") !== targetPaperId
         || requestSeq !== state.detailRequestSeq || pollEpoch !== state.paperPollEpoch) return status;
       state.deepReadStatus = status;
@@ -245,9 +245,7 @@
       state.deepReadStatus = {paper_id: paperId, status: "queued", step: "Submitting", progress: 0};
       updateDeepReadControls();
       try {
-        const job = await paperApi.request("/paper/api/deep-read/start", {
-          method: "POST", body: JSON.stringify({paper_id: paperId}),
-        });
+        const job = await paperApi.tool("StartPaperDeepRead", {paper_id: paperId});
         if (String(state.selectedId || "") !== paperId) return;
         state.deepReadStatus = job;
       } catch (error) {

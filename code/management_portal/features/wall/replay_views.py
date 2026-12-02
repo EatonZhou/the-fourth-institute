@@ -9,6 +9,8 @@ def view(inv, receipt):
     if inv.name == "RegisterWallProject":
         backend._require_project_change(actor, args["project_id"])
         return {"project": backend.project(receipt["project"]["id"], actor)}
+    if inv.name == "UnregisterWallProject":
+        return receipt  # The successful operation has already removed the project.
     project = args["project"]
     record = backend.project(project, actor)
     if inv.name in ("CreateWallBlock", "UpdateWallBlock"):

@@ -116,22 +116,23 @@ def test_recovery_persists_separate_job_and_provenance_in_database(recovery):
     assert len(writes) == 1
 
 
-def test_http_recovery_preserves_auth_read_and_write_checks(recovery, monkeypatch):
-    """HTTP 恢复沿现有认证及 Paper 读取边界，领域保存另验 contributor。"""
+def test_tool_recovery_preserves_auth_read_and_write_checks(recovery, monkeypatch):
+    from types import SimpleNamespace
     from unittest.mock import Mock
-    from management_portal.features.paper.http import PaperHttp
-    payload = recovery[2]
-    auth = {"actor": "current-caller"}
+    from management_portal.features.paper import page_tools
+    from management_portal.web import web_resources
+
     read = Mock()
-    http = PaperHttp(respond=lambda _r, status, body: (status, body), exception_response=None, media_file=None,
-                     get_auth=lambda _: auth, authorize=lambda *_: "current-caller", read_json=lambda _: payload,
-                     read_multipart=None, multipart_limit=None, body_too_large=None, require_resource=read,
-                     require_active_actor=None, project_ids=lambda _: [], notify_index=None)
-    route = http.post_backend(jobs, "recover_deep_read")
-    assert route(None, None, None)[0] == 200
-    read.assert_called_once_with(payload["paper_id"], "current-caller")
+    monkeypatch.setattr(web_resources, "_require_resource", read)
+    payload = recovery[2]
+    inv = SimpleNamespace(caller="current-caller", argument={"input": payload}.get)
+    execute = page_tools.HANDLERS["RecoverPaperDeepRead"]
+    assert execute(inv)["value"]
+    read.assert_called_once_with(payload["paper_id"], inv.caller)
     monkeypatch.setattr(permission_system, "permitted_ids", lambda *args: [])
-    assert route(None, None, None)[0] == 403
-    auth.clear()
-    assert route(None, None, None)[0] == 401
+    with pytest.raises(PermissionError):
+        execute(inv)
+    inv.caller = "resident_0123456789ab"
+    with pytest.raises(PermissionError):
+        execute(inv)
     assert len(recovery[6]) == 1

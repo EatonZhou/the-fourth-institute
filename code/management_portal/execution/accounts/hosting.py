@@ -1,79 +1,29 @@
-"""Host paths and lifecycle of registered execution accounts.
-
-Credentials stay in Provider-owned directories or private, atomically replaced
-secret files. These helpers never inspect or return credential contents.
-"""
-from __future__ import annotations
-
-from pathlib import Path
-import shutil
-
-from management_common.instance.manifest import instance_runtime_root, instance_secrets_root
-from management_common.file.permissions import atomic_write_private_bytes, ensure_private_directory
-from management_common.provider.account_paths import account_runtime, canonical_directory, validate_identity, registered_home
-
-
-def validate_account_id(account_id: str) -> str:
-    return validate_identity(account_id)
-
-
-def account_home(provider: str, account_id: str) -> Path:
-    from .registrations import registration
-    row = registration(validate_account_id(account_id))
-    if row is None or row["provider"] != provider:
-        raise ValueError("Account is not registered for this Provider")
-    return registered_home(row)
-
-
-
-
-def codex_socket_path(account_id: str) -> Path:
-    return instance_runtime_root() / "s" / f"codex-{validate_account_id(account_id)}.sock"
-
-
-def ensure_account_home(provider: str, account_id: str) -> Path:
-    from .registrations import registration
-    row = registration(account_id)
-    if row is None or row["provider"] != provider:
-        raise ValueError("Account is not registered for this Provider")
-    path = registered_home(row)
-    canonical_directory(path)
-    if row["kind"] == "subscription_login" and not path.is_dir():
-        raise FileNotFoundError("Registered account directory is missing: " + str(path))
-    ensure_private_directory(path)
-    return path
-
-
-def remove_account_runtime(provider: str, account_id: str) -> None:
-    path = account_runtime(provider, account_id)
-    if path.exists():
-        shutil.rmtree(path)
-
-
-def write_secret_file(id: str, secret: str) -> Path:
-    path = instance_secrets_root() / f"{validate_account_id(id)}.key"
-    if not isinstance(secret, str) or not secret.strip() or "\0" in secret:
-        raise ValueError("Secret must be non-empty text")
-    atomic_write_private_bytes(path, secret.encode("utf-8"))
-    return path
-
+"""Account hosting operations."""
+from .paths import (
+    validate_account_id as validate_account_id,
+    account_home as account_home,
+    codex_socket_path as codex_socket_path,
+    ensure_account_home as ensure_account_home,
+    remove_account_runtime as remove_account_runtime,
+    write_secret_file as write_secret_file,
+)
 
 # The service control plane owns unit installation and systemctl operations.
 def start_codex_instance(account_id: str) -> dict:
-    from management_portal.execution.providers.service_units import start_codex_instance as start
+    from management_portal.execution.providers.unit_control import start_codex_instance as start
     return start(account_id)
 
 
 def stop_codex_instance(account_id: str) -> dict:
-    from management_portal.execution.providers.service_units import stop_codex_instance as stop
+    from management_portal.execution.providers.unit_control import stop_codex_instance as stop
     return stop(account_id)
 
 
 def remove_codex_instance(account_id: str) -> None:
-    from management_portal.execution.providers.service_units import remove_codex_instance as remove
+    from management_portal.execution.providers.unit_control import remove_codex_instance as remove
     remove(account_id)
 
 
 def codex_instance_state(account_id: str) -> dict:
-    from management_portal.execution.providers.service_units import codex_instance_state as state
+    from management_portal.execution.providers.unit_control import codex_instance_state as state
     return state(account_id)

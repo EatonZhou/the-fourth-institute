@@ -1,82 +1,22 @@
 """Canonical Agent facts: the vocabulary of their records and the store that composes them."""
 from __future__ import annotations
 
-from management_common.canonical_json import canonical_json as canonical_json, canonical_json_digest
-import hashlib
-import json
-import secrets
+from management_common.canonical_json import canonical_json as canonical_json
 import threading
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from management_common.json_columns import json_text
+from .. import execution_inputs
+from ..agent_data_contract import (
+    chat_segment_id as chat_segment_id, finish_conversation_summary as finish_conversation_summary,
+    stable_segment_id as stable_segment_id,
+)
 from management_common.clock import utc_now_iso_millis as utc_now
 from management_common.portal.database import portal_database
 
 
 
-def json_document(value: object) -> str:
-    """``canonical_json`` text for a JSON column (see json_columns)."""
-    return json_text(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
-def new_identifier(prefix: str) -> str:
-    return f"{prefix}_{secrets.token_hex(12)}"
-
-
-def stable_segment_id(*parts: object) -> str:
-    digest = hashlib.sha256(
-        "\0".join(str(part or "") for part in parts).encode("utf-8")
-    ).hexdigest()[:32]
-    return f"segment_{digest}"
-
-
-def chat_segment_id(agent_id: object, message_id: object) -> str:
-    return stable_segment_id("chat", agent_id, message_id)
-
-
-def clean_string_tuple(value: object) -> tuple[str, ...]:
-    raw: object = value
-    if isinstance(value, str):
-        try:
-            raw = json.loads(value)
-        except (TypeError, json.JSONDecodeError):
-            raw = ()
-    if not isinstance(raw, (list, tuple, set, frozenset)):
-        return ()
-    return tuple(sorted({
-        str(item or "").strip()
-        for item in raw
-        if str(item or "").strip()
-    }))
-
-
-FIELD_NOT_PROVIDED = object()
-
-
-def in_batches(values: Sequence[Any], size: int = 500) -> Iterable[Sequence[Any]]:
-    for offset in range(0, len(values), size):
-        yield values[offset : offset + size]
-
-
-def finish_conversation_summary(summary: dict[str, Any]) -> dict[str, Any]:
-    """Turn a summary's ``actor_requests`` into its request ids and conversation signature."""
-
-    requests = sorted(summary.pop("actor_requests", []) or [])
-    summary["actor_request_ids"] = [message_id for _at, message_id in requests]
-    summary["actor_last_user_message_at"] = requests[-1][0] if requests else ""
-    signature_facts = [
-        summary["user_message_count"], summary["last_user_actor"],
-        summary["last_user_message_at"], summary["actor_last_user_message_at"],
-        summary["actor_request_ids"],
-    ]
-    if summary["actor_addressed_message_id"]:
-        signature_facts += [summary["actor_addressed_message_id"], summary["actor_addressed_at"]]
-    summary["conversation_signature"] = (
-        canonical_json_digest(signature_facts)
-        if any(signature_facts) else ""
-    )
-    return summary
+from .record_values import FIELD_NOT_PROVIDED, clean_string_tuple, in_batches, json_document, new_identifier
 
 
 class AgentDataStore:
@@ -262,6 +202,18 @@ class AgentDataStore:
         """Work associated with each input; transport completion is independent."""
         from ..input.work_projection import input_work_states
         return input_work_states(self, agent_id, message_ids)
+
+    def latest_input_execution(self, agent_id, message_id):
+        return execution_inputs.latest(self, agent_id, message_id)
+
+    def terminal_input_execution(self, agent_id, message_id, *, status, observed_at):
+        return execution_inputs.terminal(self, agent_id, message_id, status=status, observed_at=observed_at)
+
+    def recent_input_executions(self, agent_id, *, limit):
+        return execution_inputs.recent(self, agent_id, limit=limit)
+
+    def attach_execution_inputs(self, execution_id, inputs):
+        execution_inputs.attach(self, execution_id, inputs)
 
     def execution_input_work_states(self, agent_id: str, execution_id: str) -> dict[str, dict[str, str]]:
         """Work of inputs admitted to exactly this execution, without following retries."""
@@ -600,6 +552,21 @@ class AgentDataStore:
     def displayed_chat_message_ids(self, agent_id: str) -> list[str]:
         return self.chat.displayed_chat_message_ids(agent_id)
 
+    def trace_message_versions(self, requests):
+        return self.chat.trace_message_versions(requests)
+
+    def trace_chat_messages_many(self, requests):
+        return self.chat.trace_chat_messages_many(requests)
+
+    def group_source_messages_many(self, requests):
+        return self.chat.group_source_messages_many(requests)
+
+    def message_agent_ids_many(self, message_ids):
+        return self.chat.message_agent_ids_many(message_ids)
+
+    def question_candidate_page(self, after, *, limit, markers):
+        return self.chat.question_candidate_page(after, limit=limit, markers=markers)
+
     def read_chat_messages(
         self,
         agent_id: str,
@@ -712,6 +679,20 @@ class AgentDataStore:
         return self.replies.chat_replies_many(requests, limit=limit, _display_blocks=True)
 
     # Chat writes
+
+    def append_conversation_message(self, agent_id, message, *, members, activated_at):
+        """Project the group and its members, place it and read its receipt in one transaction."""
+        with self.database.transaction():
+            for member in members:
+                self.project_chat_message(agent_id, member, activated_at=activated_at)
+            persisted, appended = self.project_chat_message(
+                agent_id, message, activated_at=activated_at, project_body=True,
+            )
+            if members:
+                self.merge_message_group(
+                    agent_id, [member["message_id"] for member in members], persisted["segment_id"],
+                )
+            return self.appended_chat_message(agent_id, persisted, newly_appended=appended)
 
     def display_chat_message(
         self,

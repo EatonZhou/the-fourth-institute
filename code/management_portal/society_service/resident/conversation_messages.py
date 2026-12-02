@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES
-from management_portal.execution.agent_data.data_store import AgentDataStore, chat_segment_id
+from management_portal.execution.agent_data_contract import chat_segment_id
 
 from .conversation_events import ConversationEvents
 from .conversation_records import DISPLAY_FIELDS, MESSAGE_APPENDED, MESSAGE_UPDATED, immutable_message_fields, message_for_storage, message_from_storage, message_header, protocol_message, required_message_id, required_resident_id
@@ -84,7 +84,7 @@ class ConversationMessages:
     def __init__(
         self,
         state_store: LineageDataStore,
-        agent_data: AgentDataStore,
+        agent_data,
         events: ConversationEvents,
     ) -> None:
         self.state_store = state_store
@@ -299,22 +299,9 @@ class ConversationMessages:
                 public_input, private_fields={**waiting_message, **dict(message)},
             )
             members = _prepared.members if _prepared else self._group_members(stream_id, payload)
-            with self.agent_data.database.transaction():
-                for member in members:
-                    self.agent_data.project_chat_message(stream_id, member, activated_at=activated_at)
-                persisted, newly_appended = self.agent_data.project_chat_message(
-                    stream_id,
-                    payload,
-                    activated_at=activated_at,
-                    project_body=True,
-                )
-                if members:
-                    self.agent_data.merge_message_group(
-                        stream_id, [member["message_id"] for member in members], persisted["segment_id"],
-                    )
-                # Grouping determines the final shown position. Consumed group
-                # sources still have a receipt even when absent from the Chat.
-                shown = self.agent_data.appended_chat_message(stream_id, persisted, newly_appended=newly_appended)
+            shown = self.agent_data.append_conversation_message(
+                stream_id, payload, members=members, activated_at=activated_at,
+            )
             public = message_from_storage(shown)
             asked = resident_domain_port.prepare_pending_questions(stream_id, public, self)
 
@@ -375,7 +362,7 @@ class ConversationMessages:
         if parts:
             segments, executions = self.agent_data.interactive_tool_facts(
                 [part.get(key) for _, part in parts for key in ("segment_id","result_segment_id")],
-                {part["execution_id"] for _, part in parts if part.get("execution_id")},
+                sorted({part["execution_id"] for _, part in parts if part.get("execution_id")}),
             )
             for resident_id, part in parts:
                 source = segments.get(str(part.get("segment_id") or "")) or {}
@@ -409,7 +396,7 @@ class ConversationMessages:
     def stored_messages_many(self, requests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], dict[str, Any]]:
         """Selected stored messages across holders; trace, Mailbox and consumed-group precedence is preserved."""
         wanted = list(dict.fromkeys(requests))
-        found = self.agent_data.chat.trace_chat_messages_many(wanted)
+        found = self.agent_data.trace_chat_messages_many(wanted)
         missing = set(wanted).difference(found)
         if missing:
             for entry in self.state_store.mailbox_entries(list({owner for owner, _ in missing}),
@@ -420,7 +407,7 @@ class ConversationMessages:
                     found[key] = message
             missing = missing.difference(found)
             if missing:
-                found.update(self.agent_data.chat.group_source_messages_many(list(missing)))
+                found.update(self.agent_data.group_source_messages_many(list(missing)))
         return found
 
     def message_business_ref(self, resident_id: object, message_id: object) -> str:

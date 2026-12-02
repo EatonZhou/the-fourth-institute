@@ -93,7 +93,7 @@
     async function loadCollectorJobs({ render = true } = {}) {
       const hadPending = collectorHasPending();
       const hadActiveResults = activeCollectorJobHasResults();
-      const payload = await paperApi.request("/paper/api/collector/jobs");
+      const payload = await paperApi.tool("ListPaperCollectionJobs");
       state.collectorJobs = Array.isArray(payload.jobs) ? payload.jobs : [];
       if (state.activeCollectorJobId) {
         const active = state.collectorJobs.find(job => job.job_id === state.activeCollectorJobId);
@@ -126,10 +126,7 @@
       state.collectorStarting = true;
       renderCollectorJobs();
       try {
-        const job = await paperApi.request("/paper/api/collector/start", {
-          method: "POST",
-          body: JSON.stringify({ direction, max_papers: maxPapers }),
-        });
+        const job = await paperApi.tool("StartPaperCollection", { direction, max_papers: maxPapers });
         if (input) input.value = "";
         state.collectorJobs = [job, ...(state.collectorJobs || []).filter(item => item.job_id !== job.job_id)];
         renderCollectorJobs();
@@ -141,10 +138,7 @@
 
     async function deleteCollectorJob(jobId) {
       if (!jobId) return;
-      await paperApi.request("/paper/api/collector/delete", {
-        method: "POST",
-        body: JSON.stringify({ job_id: jobId }),
-      });
+      await paperApi.tool("DeletePaperCollectionJob", { job_id: jobId });
       state.collectorJobs = (state.collectorJobs || []).filter(item => item.job_id !== jobId);
       if (state.expandedCollectorJobId === jobId) state.expandedCollectorJobId = "";
       if (state.activeCollectorJobId === jobId) {

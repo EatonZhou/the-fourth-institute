@@ -30,7 +30,7 @@ def project(tmp_path, monkeypatch):
 
 
 def generate():
-    return wall.handle_post("/api/wall/documentation/preview", {"project": "fixture"}, "reader")
+    return wall.documentation_preview({"project": "fixture"}, "reader")
 
 
 def test_preview_traces_source_bytes_and_preserves_markdown_without_writes(project):

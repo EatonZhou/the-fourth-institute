@@ -9,7 +9,7 @@ import json
 from management_common.actor_identity import canonical_actor_id
 from management_portal.society_service.shared import agent_context_selection
 from management_portal.execution.providers.catalog import initial_instructions_transport_for
-from . import execution_engine_domain as resident_execution_engine_domain, store as resident_store
+from . import backend as resident_backend, store as resident_store
 from . import backend as resident_backend, domain_common as resident_domain_common, input_scope as resident_input_scope, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain
 
 MAX_RUNTIME_CONTEXT_CHARS = 120_000
@@ -239,7 +239,7 @@ def resident_system_instructions(
     additional_skills, skill_observations = selected_skills(settings, job.get("additional_skills"),
         resident_id=resident_domain_common.record_resident_id(record))
     job["_assembly_skill_observations"] = skill_observations
-    allow_subagents = resident_execution_engine_domain.turn_allows_subagents(record, job, settings)
+    allow_subagents = resident_backend.turn_allows_subagents(record, job, settings)
     # An isolated business input is sent as its caller wrote it, without the
     # Resident's identity in front.
     isolated = bool(resident_input_scope.get(resident_domain_common.record_resident_id(record), str(job.get("user_message_id") or "")))

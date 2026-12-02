@@ -133,7 +133,7 @@ def _resolve_resource(resource_id: str) -> dict[str, Any]:
 
 
 def _forward_chat_completion(provider: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any], str]:
-    from management_portal.execution.service import ExecutionService
+    from management_portal.execution.service_client import ExecutionService
     from management_portal.execution.requests import build_chat_completion_request
 
     item = _provider_registry_entry(provider)

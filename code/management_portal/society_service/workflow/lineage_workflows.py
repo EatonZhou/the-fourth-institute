@@ -9,6 +9,7 @@ is an ordinary ``TriggerEvent`` whose input is appended to the fixed prompt
 """
 from __future__ import annotations
 
+from ..resident.input_constraints import fresh_text_constraints
 from management_common.canonical_json import canonical_json_digest
 import hashlib
 import json
@@ -18,10 +19,9 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from ..resident.prepared_input_admission import fresh_text_constraints
 from ...hatg import isa_client
 from ...hatg.contracts import InstructionError
-from .. import SocietyServiceUnavailable
+from ..errors import SocietyServiceUnavailable
 from ..lineage.effect_script import deliver_message_script, deliver_script_parts
 from ...resources.errors import ResourceServiceUnavailable
 from .workflow_bindings_store import get_workflow_binding_store
@@ -146,7 +146,7 @@ class WorkflowBindings:
             except InstructionError as error:
                 if error.code not in {"instruction.forbidden", "instruction.not_found"}:
                     raise
-                from .. import get_society_service
+                from ..service_access import get_society_service
 
                 # Terminal deletion removes the target's permission facts.
                 # Only the canonical owner can confirm this exact cleanup.

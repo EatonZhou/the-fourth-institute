@@ -2,6 +2,7 @@
 :module: platform.core
 """
 from __future__ import annotations
+from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.society_service.resident import execution_work as resident_execution_work
 
 import copy
@@ -92,7 +93,7 @@ def test_native_terminal_outcome_survives_request_query(
 
     resident_id = resident_record["resident_id"]
     repository = resident_conversation_stream.get_repository()
-    store = repository.agent_data
+    store = get_agent_data_store()
     execution_id = "execution-" + "d" * 24
     client, sent, events = native_client(tmp_path)
     client.events.answer_server_request(71, method, form_params() if method == MCP_METHOD else approval_params())
@@ -278,7 +279,7 @@ def test_turn_artifact_projection_keeps_canonical_snapshot(tmp_path, resident_re
     )
     session = RuntimeSession(mode="persistent", binding_id=f"resident:{resident_id}", backend_session_id="thread-native",
                              backend_route_id="zero", is_new_backend_session=False)
-    projector = AgentDataProjector(repository.agent_data)
+    projector = AgentDataProjector(get_agent_data_store())
     projector.begin(request, session)
     collector = TurnArtifacts()
     collector.observe("turn/plan/updated", {"threadId": "thread-native", "turnId": "turn-native",

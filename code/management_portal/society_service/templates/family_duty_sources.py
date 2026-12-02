@@ -1,4 +1,5 @@
 """Organization-relative structure definitions and their binding at assembly."""
+from ..family.task_ownership import task_owner
 from copy import deepcopy
 import re
 from string import Template
@@ -65,15 +66,6 @@ def normalize_duties(entries, holder):
     return normalized
 
 
-def task_owner(key):
-    if key in {'facade_inbox', 'watch_facade', 'route_relay', 'relay'}:
-        return 'router', 'route'
-    if key in {'member_done', 'summary_check', 'check_summary'} or key.startswith('watch_member_done:'):
-        return 'organization', 'summary_registration'
-    if key == 'recovery_timer':
-        return 'steward', 'recovery'
-    from ..family.roles import owner
-    return owner(key)
 
 
 def _catalog():

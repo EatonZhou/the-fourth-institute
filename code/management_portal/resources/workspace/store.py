@@ -172,6 +172,22 @@ class WorkspaceStore:
         return {row["workspace_id"]: _located(decode_times(row, ('created_at', 'updated_at', 'deleted_at')))
                 for row in rows}
 
+    def live_owner_location(self, workspace_id, *, connection):
+        """Stored location used to match an unpublished domain allocation in the caller's snapshot."""
+        return connection.execute(
+            f"SELECT owner_id,path FROM {self.table} WHERE workspace_id=%s AND deleted_at IS NULL",
+            (workspace_id,),
+        ).fetchone()
+
+    def lock_for_retirement(self, workspace_id, *, connection):
+        """Fence location changes and new FK references until the retirement decision commits."""
+        self.cleanup.lock(connection)
+        connection.execute(
+            f"SELECT workspace_id FROM {self.table} WHERE workspace_id=%s AND deleted_at IS NULL FOR UPDATE",
+            (workspace_id,),
+        ).fetchone()
+        return self.rows([workspace_id], connection=connection)[workspace_id]
+
     def paths(self, ids, *, connection=None):
         ids = list(dict.fromkeys(ids))
         rows = self.rows(ids, connection=connection)

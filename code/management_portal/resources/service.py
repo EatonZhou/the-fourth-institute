@@ -72,7 +72,8 @@ class ResourceService(SocietyFacts):
 
     def personal_entry_candidates(self, resident_ids):
         """Private title candidates for Web to join to its current primary entry."""
-        if not isinstance(resident_ids, list) or len(resident_ids) > 100:
+        if (not isinstance(resident_ids, list) or len(resident_ids) > 100
+                or any(not isinstance(rid, str) for rid in resident_ids)):
             raise ValueError("Expected at most 100 resident IDs")
         records = self._collaboration.resident_descriptors(resident_ids)
         return {
@@ -87,12 +88,46 @@ class ResourceService(SocietyFacts):
         return [record["attributes"]["path"] for record in get_workspace_store().descriptors().values()
                 if record["status"] == "active"]
 
+    def delete_knowledge_detail(self, kb_id, *, actor):
+        from knowledge_board_lan import knowledge_backend
+
+        if not actor:
+            raise PermissionError("Authenticated knowledge editor required")
+        self.get(kb_id, actor=actor)
+        return knowledge_backend.delete_detail(kb_id, actor, service=self)
+
+    def knowledge_graph(self, *, kb_id="", refresh=False, actor):
+        from knowledge_board_lan import knowledge_backend
+        from .resource_views import filter_resource_graph
+
+        if not actor:
+            raise PermissionError("Authenticated knowledge reader required")
+        if kb_id:
+            self.get(kb_id, actor=actor)
+            graph = knowledge_backend.build_item_graph(kb_id, actor=actor)
+        else:
+            graph = knowledge_backend.build_knowledge_graph(refresh=refresh, actor=actor)
+        return filter_resource_graph(graph, actor, self)
+
+    def article_knowledge_item(self, kb_id, *, actor):
+        from knowledge_board_lan import knowledge_backend
+
+        if not actor:
+            raise PermissionError("Authenticated knowledge reader required")
+        if self.validate_id(kb_id).resource_type != "article":
+            raise ValueError("Expected Article ID")
+        self.get(kb_id, actor=actor)
+        record = knowledge_backend.resolve_item_record(kb_id, active_only=False, actor=actor)
+        return knowledge_backend.public_item_record(record)
+
     def update_detail_file(self, address, *, actor, text=None, body=None, expected_version=None):
         """Edit an Article or Experiment text file through its existing versioned editor."""
         from knowledge_board_lan import knowledge_backend
         from management_portal import permission_system
         from .errors import ResourceVersionConflict
 
+        if not isinstance(address, str) or sum(isinstance(value, str) for value in (text, body)) != 1:
+            raise ValueError("Expected a file address and either text or body")
         root = self.parse_address(address).root_id
         if self.validate_id(root).resource_type not in {"article", "experiment"}:
             raise ValueError("Expected Article or Experiment detail")

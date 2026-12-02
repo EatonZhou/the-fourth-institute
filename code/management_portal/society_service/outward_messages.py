@@ -28,6 +28,8 @@ access, as if the member had sent it, and never with the facade's.
 """
 from __future__ import annotations
 
+from .domain_ports import resident_domain_port
+from .resident.delivery_context import ResidentDeliveryContext
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -157,7 +159,7 @@ def _origin(speaker: str, sender: str) -> dict[str, object]:
 def _write(resident_id: str, message: dict[str, Any]) -> dict[str, Any]:
     """Add a message the Resident (or Family) sends to its own Conversation; a retry finds it there."""
 
-    from management_portal.execution.agent_data.data_store import utc_now
+    from management_common.clock import utc_now_iso_millis as utc_now
 
     repository = resident_conversation_stream.get_repository()
     existing = repository.message(resident_id, message["message_id"])
@@ -438,7 +440,7 @@ def deliver_to_resident(
     what the facade sent the sender is delivered as a reply to it.
     """
 
-    from .resident import input_scope as resident_input_scope, protocol as resident_protocol
+    from .resident import input_scope as resident_input_scope
 
     sender_id = canonical_actor_id(sender)
     recipient_id = str(payload.get("resident_id") or "").strip()
@@ -452,13 +454,13 @@ def deliver_to_resident(
     if reply_to or allow_implicit_reply:
         payload, received_id = _as_reply(payload, sender_id, recipient_id, str(reply_to or "").strip(), plain=plain)
     delivery_context = replace(
-        delivery_context or resident_protocol.ResidentDeliveryContext(), reply_source_message_id=received_id,
+        delivery_context or ResidentDeliveryContext(), reply_source_message_id=received_id,
     )
     speaker = sender_id
     if plain:
         speaker = speaking_identity(sender_id, {"kind": "resident", "id": recipient_id})
     if speaker == sender_id:
-        return {**resident_protocol.deliver_resident_input(dict(payload), sender, delivery_context=delivery_context),
+        return {**resident_domain_port.deliver_resident_input(dict(payload), sender, delivery_context=delivery_context),
                 "sender_id": sender_id}
     # The Family speaks, but only where the sender itself may send.
     target = _find(recipient_id)
@@ -473,7 +475,7 @@ def deliver_to_resident(
         if not resident_access.can_manage_resident(target, sender_id):
             raise resident_access.manage_refusal(target)
     with _speaking_for(speaker, sender_id):
-        result = resident_protocol.deliver_resident_input(dict(payload), speaker, delivery_context=delivery_context)
+        result = resident_domain_port.deliver_resident_input(dict(payload), speaker, delivery_context=delivery_context)
     delivered = resident_conversation_stream.get_repository().message(recipient_id, message_id) or {}
     _write(speaker, {
         "message_id": outward_record_id(speaker, message_id),

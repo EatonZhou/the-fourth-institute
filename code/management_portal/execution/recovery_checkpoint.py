@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .providers.catalog import AGENT_PROVIDERS
+from .providers.declarations import DECLARATIONS
 
 
 def checkpoint_resumable(checkpoint: dict[str, Any], request: dict[str, Any] | None = None) -> bool:
@@ -18,7 +18,7 @@ def checkpoint_resumable(checkpoint: dict[str, Any], request: dict[str, Any] | N
         return False
     if checkpoint.get("provider_completed"):
         return True
-    provider = AGENT_PROVIDERS.get(str((request or {}).get("provider") or checkpoint.get("provider") or ""))
+    provider = DECLARATIONS.get(str((request or {}).get("provider") or checkpoint.get("provider") or ""))
     if provider is None or provider.handover_keeps_turn:
         return True
     receipt = checkpoint.get("provider_recovery_state") or {}

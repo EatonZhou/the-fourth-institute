@@ -61,7 +61,7 @@ def notify_execution_binding(resident_id: object) -> None:
         from .config import society_service_mode
 
         if society_service_mode() == "client":
-            from . import get_society_service
+            from .service_access import get_society_service
 
             try:
                 get_society_service().wake_resident_execution(clean_resident_id)

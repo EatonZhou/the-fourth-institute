@@ -149,7 +149,6 @@ def _validate_recovery_infos(
 ) -> list[dict[str, Any]]:
     """Validate all carried infos before reopening anything, under the retry locks/transaction."""
     from management_common.database.time import instant
-    from management_portal.execution.execution_inputs import latest
 
     infos = entry.get("infos") or []
     if not isinstance(infos, list) or any(not isinstance(info, dict) for info in infos):
@@ -162,7 +161,7 @@ def _validate_recovery_infos(
         # Accepted inputs may not have reached reservation. An existing round
         # cannot use a lost checkpoint reference to bypass its info-set check.
         if not infos:
-            previous = latest(repository.agent_data, resident_id, root_id)
+            previous = repository.agent_data.latest_input_execution(resident_id, root_id)
             if previous is None:
                 return []
             # A previously approved retry may have lost only its preparation
@@ -206,7 +205,7 @@ def _validate_recovery_infos(
         }
         located = any(value.get("user_message_id") == message_id
                       for value in resident_execution_work.input_items(owned))
-        original = latest(repository.agent_data, resident_id, message_id) or {}
+        original = repository.agent_data.latest_input_execution(resident_id, message_id) or {}
         waiting = store.mailbox_entry(resident_id, message_id)
         if (located or original.get("execution_id") != execution_id
                 or (waiting and (waiting["place"] != "info" or waiting["group_id"]))):

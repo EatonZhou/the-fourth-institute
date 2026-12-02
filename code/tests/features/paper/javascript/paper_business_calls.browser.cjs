@@ -47,10 +47,14 @@ const who = {username: 'alice', principal: {id: 'alice',kind: 'user'}, access: {
           ListPaperLibrary:{papers:[paper],total:1,offset:0,limit:100},
           SyncPaperLibrary:{papers:[paper],total:1},
           ListPaperResearchChats:{slots:[],legacy:[]},
-          ListPaperCollectionJobs:{jobs:[]},ListPaperSemanticSearches:{searches:[]},
+          ListPaperCollectionJobs:{jobs:[]},
           GetPaperApiDocs:{endpoints:[{method:'GET',path:'/paper',purpose:'Paper contract'}]},
         };
         return route.fulfill({json:{status:'committed', result:{value:data[body.operation] || {}}}});
+      }
+      if (p === '/api/instructions/execute' && route.request().postDataJSON().instruction === 'ListCatalogSemanticSearches') {
+        assert.equal(route.request().postDataJSON().arguments.resource_scope, 'paper');
+        return route.fulfill({json:{status:'committed', result:{searches:[]}}});
       }
       if(p==='/api/me') return route.fulfill({json:who});
       if(p.includes('/events')) return route.fulfill({contentType:'text/event-stream',body:''});
@@ -58,7 +62,7 @@ const who = {username: 'alice', principal: {id: 'alice',kind: 'user'}, access: {
     });
     await page.goto('http://localhost/paper');
     await page.waitForFunction(() => !!document.querySelector('[data-personal-tabs]'));
-    await page.getByRole('button',{name:'个人',exact:true}).first().click();
+    await page.locator('#paperLibraryTrigger [data-activity-view="recent"]').click();
     await page.waitForFunction(()=>document.querySelector('.paperPersonal [data-rows]')?.textContent.includes('Catalog sample'));
     assert.ok(wires.some(w=>w.operation==='ListRecentPaperReading'));
     assert.ok(wires.some(w=>w.operation==='ListPaperLibrary' || w.operation==='SyncPaperLibrary'));

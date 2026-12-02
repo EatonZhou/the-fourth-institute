@@ -12,7 +12,6 @@ from management_common.terminal_status import TERMINAL_STATUSES
 from management_portal.execution import event_projection as execution_events
 from management_portal.execution.contracts import ExecutionRequest
 from management_portal.execution.harness.settings import normalize_agent_harness_settings
-from management_portal.execution.providers.catalog import AGENT_PROVIDERS
 from management_portal.society_service.resident.execution_work import bind_execution, execution_status
 from . import backend as resident_backend, catalog as resident_catalog, conversation_stream as resident_conversation_stream, domain_common as resident_domain_common, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, lifecycle_domain as resident_lifecycle_domain, record_domain as resident_record_domain, restart_handoff as resident_restart_handoff, runtime_domain as resident_runtime_domain
 from ..domain_ports import execution_port
@@ -97,14 +96,6 @@ def resident_execution_request_backend(record: dict[str, Any], job: Mapping[str,
     return resident_backend.execution_provider(record)
 
 
-def turn_allows_subagents(record: Mapping[str, object], job: Mapping[str, object], settings: Mapping[str, object]) -> bool:
-    """The turn's subagent switch: the Resident's setting, where its Provider can start subagents."""
-
-    definition = AGENT_PROVIDERS.get(resident_backend.execution_backend(record))
-    value = bool(job.get("allow_subagents", settings.get("allow_subagents", False)))
-    return definition is not None and definition.allows_subagents({"allow_subagents": value})
-
-
 def resident_execution_runtime_options(
     record: dict[str, Any],
     job: dict[str, Any],
@@ -133,7 +124,7 @@ def resident_execution_runtime_options(
         "add_dirs": resident_domain_common.dedupe_strings([str(resident_record_domain.resident_workspace_path(record)), *resident_record_domain.workspace_paths(record)]),
         "execution_id": str(job.get("execution_id") or ""),
         "resident_environment": resident_runtime_domain.resident_cli_environment(record),
-        "allow_subagents": turn_allows_subagents(record, job, settings),
+        "allow_subagents": resident_backend.turn_allows_subagents(record, job, settings),
         "client_user_message_id": str(job.get("user_message_id") or ""),
     }
     if "agent_harness" in settings:

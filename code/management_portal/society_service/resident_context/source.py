@@ -20,7 +20,7 @@ class LineageResidentSource:
     @property
     def service(self) -> Any:
         if self._service is None:
-            from management_portal.society_service import get_society_service
+            from ..service_access import get_society_service
 
             self._service = get_society_service()
         return self._service

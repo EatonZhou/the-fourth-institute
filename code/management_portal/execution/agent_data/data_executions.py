@@ -12,7 +12,7 @@ from management_common.database.time import instant, iso_time
 from management_common.json_columns import json_value
 from management_common.location_records import located_record
 
-from .data_store import json_document, utc_now
+from .record_values import json_document, utc_now
 from .operations import put_operation
 from ..conversation_projection import CHAT_PREDICATE, CHAT_SEGMENT, REPLY_SEGMENT
 from .. import execution_inputs

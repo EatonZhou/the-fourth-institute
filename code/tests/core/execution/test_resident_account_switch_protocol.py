@@ -159,7 +159,7 @@ def test_switch_options_report_context_limits_without_reducing_context(monkeypat
 
 
 
-def test_codex_empty_create_imports_and_records_effective_context(tmp_path, isolated_portal_case):
+def test_codex_empty_create_imports_and_records_effective_context(tmp_path, isolated_portal_case, monkeypatch, request):
     from dataclasses import replace
     from unittest import mock
     from management_portal.execution.backend_contracts import BackendContext
@@ -167,6 +167,8 @@ def test_codex_empty_create_imports_and_records_effective_context(tmp_path, isol
     from tests.support.agent_data_projection_test_support import _turn_request, _runtime_session, _invocation
 
     with isolated_portal_case():
+        from tests.support.execution_layer_test_support import bind_test_execution_owner
+        bind_test_execution_owner(tmp_path, monkeypatch, request)
         agent_id = 'resident_preserving'
         store, expected = _effective_history(agent_id)
         prepared = execution_port.prepare_context_preservation(agent_id, actor='alice',

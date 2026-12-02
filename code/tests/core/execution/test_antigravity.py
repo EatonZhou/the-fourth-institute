@@ -710,7 +710,7 @@ def test_callback_relay_accepts_only_its_google_loopback_and_state():
 @pytest.mark.parametrize("platform", ["linux", "darwin"])
 def test_account_environment_and_login_parser_are_isolated(monkeypatch, tmp_path, platform):
     from management_portal.execution.accounts import login as login
-    monkeypatch.setattr(login, "account_home", lambda p, a: tmp_path / a)
+    monkeypatch.setattr("management_portal.execution.accounts.login_environment.account_home", lambda p, a: tmp_path / a)
     monkeypatch.setattr(login.sys, "platform", platform)
     monkeypatch.setenv("GEMINI_API_KEY", "must-not-leak")
     monkeypatch.setenv("AGY_ACP_FORCE_FILE_STORAGE", "0")
@@ -936,7 +936,7 @@ def test_usage_observer_loads_registered_login_environment(monkeypatch, tmp_path
     from management_portal.execution.providers import antigravity_accounts
     from management_portal.execution.accounts import login as account_login
 
-    monkeypatch.setattr(account_login, "account_home", lambda provider, account_id: tmp_path / account_id)
+    monkeypatch.setattr("management_portal.execution.accounts.login_environment.account_home", lambda provider, account_id: tmp_path / account_id)
     env = antigravity_accounts.environment("antigravity_one")
     assert env["GEMINI_HOME"] == str(tmp_path / "antigravity_one")
     assert env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] == "1"

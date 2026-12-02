@@ -2,7 +2,7 @@
 import json
 
 from management_portal.execution.providers.ai_provider_registry import AIProviderRegistry, shared_ai_provider_registry
-from management_portal.execution.accounts.accounts import AccountLoginRequired
+from management_portal.execution.accounts.types import AccountLoginRequired
 
 
 def profile(account):

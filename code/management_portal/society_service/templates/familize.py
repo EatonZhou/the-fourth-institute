@@ -18,6 +18,7 @@ from .family_reconcile import (  # noqa: F401  (reconcile_in_body and _values st
     validate_resident_settings as _validate_resident_settings, values as _values,
 )
 from .registry import ApplyContext, TemplateError, result
+from ..lineage.automation_identity import runtime_actor
 from ..lineage import aggregate as lineage_aggregate
 from ..graph import block_authoring as function_block_authoring
 
@@ -28,11 +29,6 @@ ROLE_STOP_WAIT_SECONDS = 90.0
 
 class FamilyBusy(RuntimeError):
     """A Family role has not stopped; its graph remains unchanged."""
-
-
-def _domain():
-    from ..lineage import domain as lineage_domain
-    return lineage_domain
 
 
 def _lineage_state():
@@ -188,11 +184,10 @@ def sync_generated_structure(lineage_id: str) -> dict:
     (its current Leader), so it reaches personal
     assistants too. A Lineage already in step commits nothing.
     """
-    domain = _domain()
     state = lineage_aggregate.read_lineage_state(lineage_id)
     if state.get("deleted_at") or not any(block.get("family") for block in state.get("function_blocks") or []):
         return {"lineage_id": lineage_id, "status": "none"}
-    actor = domain._lineage_runtime_actor(state)
+    actor = runtime_actor(state)
 
     def edit(body):
         before = copy.deepcopy(body)

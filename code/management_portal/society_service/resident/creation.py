@@ -15,7 +15,7 @@ from management_common.operation.errors import OperationError
 
 def create(*, actor, lineage_id, arguments, load, save, service=None):
     if service is None:
-        from .. import get_society_service
+        from ..service_access import get_society_service
 
         service = get_society_service()
     state = deepcopy(load() or {})

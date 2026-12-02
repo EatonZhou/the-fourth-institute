@@ -1,7 +1,8 @@
 """Registration cancellation and recovery from its durable compensation outbox."""
 import hashlib
 
-from management_portal.resources.creation import get_resource_creation, cancel_resource_creation
+from management_portal.resources import get_resource_service
+from management_portal.resources.creation import cancel_resource_creation
 from ..creation_intents import resident_creation_intent, record_intent_cancellation
 from . import record_domain as resident_record_domain
 from .lifecycle import LifecycleStepPending
@@ -33,7 +34,7 @@ def cancel_failed_registration(intent, actor, failure):
 
 def _cancel(intent, actor, resource_id):
     try:
-        get_resource_creation(resource_id)
+        get_resource_service().resident_creation_status(resource_id)
     except KeyError:
         # No journal means preparation allocated no files or reservations.
         intent.db.write(lambda conn: record_intent_cancellation(intent, actor, conn))

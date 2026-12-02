@@ -3,6 +3,7 @@
 """
 import pytest
 
+from management_portal.society_service.resident import workspace_registration
 from management_portal.society_service.state_store import LineageDataStore
 from tests.support.lineage_catalog_test_support import LINEAGE_ID, _lineage_definition, _record
 
@@ -27,7 +28,7 @@ def test_activity_identity_read_preserves_order_without_workspace_reads(monkeypa
     def unrelated_view(*args, **kwargs):
         raise AssertionError('activity identity read assembled an unrelated view')
 
-    monkeypatch.setattr(resource_client, 'workspace_paths_many', unrelated_view)
+    monkeypatch.setattr(workspace_registration, 'registered_paths', unrelated_view)
     records = store.resident_identity_records([SECOND, FIRST, SECOND, 'resident_ffffffffffff'])
     assert [item['resident_id'] for item in records] == [SECOND, FIRST]
     for item in records:

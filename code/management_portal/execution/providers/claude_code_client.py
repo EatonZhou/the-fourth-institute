@@ -32,7 +32,7 @@ class ClaudeCodeTurnResult:
 
 
 from management_portal.execution.native.transport import NativeAgentClient
-from management_portal.execution.native.options import ClaudeOptions
+from .claude.permissions import DEFAULT_PRESET, MODES
 from management_portal.execution.resident.shell_environment import LEGACY_WORKSPACE_FIELD, RESIDENT_IDENTITY_FIELDS, resident_session_environment
 
 
@@ -147,7 +147,7 @@ class ClaudeCodeClient(NativeAgentClient):
                 "effort": str(effort or ""),
                 "is_owner": bool(is_owner),
                 "permission_profile": str(permission_profile or ""),
-                "permission_mode": str(permission_mode or ClaudeOptions().native_permission_mode({})),
+                "permission_mode": str(permission_mode or MODES[DEFAULT_PRESET]),
                 "system_prompt_append": str(system_prompt_append or ""),
                 "add_dirs": add_dirs or [],
                 "turn_id": turn_id,
@@ -228,7 +228,7 @@ class ClaudeCodeClient(NativeAgentClient):
             "effort": str(effort or ""),
             "is_owner": bool(is_owner),
             "permission_profile": str(permission_profile or ""),
-            "permission_mode": str(permission_mode or ClaudeOptions().native_permission_mode({})),
+            "permission_mode": str(permission_mode or MODES[DEFAULT_PRESET]),
             "add_dirs": add_dirs or [],
             "resident_environment": self._resident_environment(resident_environment),
             "inherit_portal_database": inherit_portal_database,

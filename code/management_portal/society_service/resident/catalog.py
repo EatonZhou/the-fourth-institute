@@ -272,11 +272,11 @@ def get_catalog() -> ResidentCatalog:
 
 def ensure_resident_agent(record: Mapping[str, Any], *, actor: str = "") -> dict[str, Any]:
     """Establish the independent main Agent before registration or execution succeeds."""
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    from ..execution_client import agent_data
 
     resident_id = str(record.get("resident_id") or "").strip()
     identity_contract.validate_id(resident_id, "resident")
-    return get_agent_data_store().ensure_agent(
+    return agent_data.ensure_agent(
         resident_id,
         actor_ref=str(actor or record.get("created_by") or ""),
         sequence_kind="agent_trace",

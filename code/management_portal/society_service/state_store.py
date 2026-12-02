@@ -10,7 +10,7 @@ from typing import Any
 
 from management_common.portal.database import portal_database
 from .family import relay_storage
-from .graph import path_storage as trigger_path_storage; from .family import storage as family_storage; from .resident import storage as resident_storage, execution_storage as resident_execution_storage; from . import program_work_storage, domain_work_storage, relation_work_storage
+from .graph import path_storage as trigger_path_storage; from .family import chat_storage, storage as family_storage; from .resident import storage as resident_storage, execution_storage as resident_execution_storage; from . import program_work_storage, domain_work_storage, relation_work_storage
 from .resident import delivery_storage as resident_delivery_storage, prepared_input_storage as resident_prepared_input_storage
 from . import blackboard_storage, workspace_dependencies
 from .graph import graph_storage, duty_storage; from . import definition_collections; from .lineage import metadata_storage as lineage_metadata_storage
@@ -258,7 +258,7 @@ MAILBOX_DDL = (
 
 # A queue item's input_message equal to the message the Mailbox keeps is
 # stored once, in message_json; the item says so.
-STORED_INPUT_MESSAGE = "input_message_in_mailbox"
+STORED_INPUT_MESSAGE = lineage_data_mailbox.STORED_INPUT_MESSAGE
 
 
 def _create_resident_lifecycle_schema(connection: Any) -> None:
@@ -389,10 +389,9 @@ class LineageDataStore:
             )
         if has_any_table:
             relay_storage.install(connection)
-        from .family import chat_storage, resource_projection, storage as family_storage
         chat_storage.migrate_mute_columns(connection)
         family_storage.install_membership_versions(connection)
-        resource_projection.install(connection)
+        family_storage.install_projection_queue(connection)
         workspace_dependencies.install_workspace_binding_fence(connection)
         workspace_dependencies.install_workspace_move_fence(connection)
         user_pending_question_storage.create_schema(connection)

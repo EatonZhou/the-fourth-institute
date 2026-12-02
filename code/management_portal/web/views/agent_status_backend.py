@@ -804,9 +804,9 @@ def _disk_triage_large_files(resource: dict[str, Any], roots: list[str]) -> tupl
     threshold_bytes = max(1, DISK_TRIAGE_LARGE_DIR_BYTES)
     limit = max(1, min(50, DISK_TRIAGE_MAX_LARGE_DIRS))
     from management_common.disk_accounting import workspace_usage
-    from management_portal.resources.workspace.store import get_workspace_store
-    workspaces = [Path(item['attributes']['path']) for item in get_workspace_store().descriptors().values()
-                  if item['status'] == 'active']
+    from management_portal.resources import get_resource_service
+
+    workspaces = list(map(Path, get_resource_service().disk_workspace_paths()))
     areas = list(map(Path, roots))
     candidates = [workspace for workspace in workspaces
                   if not any(workspace.is_relative_to(area) for area in areas)]

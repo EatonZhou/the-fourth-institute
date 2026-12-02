@@ -1,5 +1,6 @@
 """:module: resident.session"""
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
+from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_common.runtime_configuration import configuration
 from pathlib import Path
 from copy import deepcopy
@@ -492,7 +493,7 @@ def test_api_history_uses_trace_order_and_input_fence(resident_record):
     resident_input_scope.register(resident_id=rid, message_id='scoped', actor='CASE-A', profile={})
     repository.agent_data.display_chat_message(rid, _chat('now', 'user', 'Which color?', author_id='CASE-A'))
     messages = resident_api_context.api_history(rid, 'now')
-    expected = repository.agent_data.delivery_context_snapshot(rid, message_id='now')["segments"]
+    expected = get_agent_data_store().delivery_context_snapshot(rid, message_id='now')["segments"]
     assert [msg['content'][0]['text'] for msg in messages] == [segment['content'] for segment in expected]
     assert messages and 'Which color?' not in str(messages)
 

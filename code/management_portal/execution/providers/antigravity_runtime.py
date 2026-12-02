@@ -76,7 +76,7 @@ class AntigravityRuntime(updates.ProviderRuntime):
 
     @property
     def services(self):
-        from management_portal.execution.providers.service_units import provider_account_services
+        from management_portal.execution.providers.unit_control import provider_account_services
         return provider_account_services("antigravity")
 
     def available(self):

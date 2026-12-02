@@ -8,7 +8,6 @@ FEATURE = {
         'semantic_search.wall_project': 'management_portal.features.wall.backend:project',
         'tools.declarations': 'management_portal.features.wall.tools',
         'tools.handlers': 'management_portal.features.wall.tool_handlers',
-        'web.routes': 'management_portal.features.wall.http:routes',
         'web.lifespan': 'management_portal.features.wall.backend:web_lifespan',
         'web.native_view': 'management_portal.features.wall.http:NATIVE_VIEW',
         'workbench.builtin': 'management_portal.features.wall.workflows:BUILTIN',

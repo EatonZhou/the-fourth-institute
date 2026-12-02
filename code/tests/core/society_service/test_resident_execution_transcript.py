@@ -5,6 +5,7 @@ and conversation replay.
 :importance: P2
 """
 from __future__ import annotations
+from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.execution import event_projection as execution_events
 from management_portal.society_service.resident import backend as resident_backend
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
@@ -81,10 +82,10 @@ def test_conversation_message_is_persisted_with_its_durable_event(
     repository = resident_conversation_stream.get_repository()
     resident_id = str(resident_record["resident_id"])
     before_cursor = repository.current_projection(resident_id)["cursor"]
-    project = repository.agent_data.project_chat_message
+    project = repository.agent_data.append_conversation_message
     with mock.patch.object(
             repository.agent_data,
-            "project_chat_message",
+            "append_conversation_message",
             side_effect=lambda target_id, item, **kwargs: (
                 observed.append(("persist", item))
                 or project(target_id, item, **kwargs)
@@ -171,7 +172,7 @@ def test_captured_outputs_enter_trace_and_publish_in_one_queue_order(resident_re
          "execution_id": execution_id, "actor": "CASE-A", "status": "running",
      "submitted_at": "2026-10-14T00:00:00Z"})
     repository = resident_conversation_stream.get_repository()
-    store = repository.agent_data
+    store = get_agent_data_store()
     store.begin_execution(
         execution_id=execution_id, agent_id=resident_id,
         actor_ref="CASE-A", provider="codex", started_at="2026-10-12T00:00:00Z",
@@ -820,7 +821,7 @@ def test_conversation_replay_does_not_acquire_writer_locks(
 
     monkeypatch.setattr(repository.events, "protocol_scope", forbidden_write)
     monkeypatch.setattr(repository.state_store.database, "write", forbidden_write)
-    monkeypatch.setattr(repository.agent_data.database, "write", forbidden_write)
+    monkeypatch.setattr(get_agent_data_store().database, "write", forbidden_write)
     assert repository.append_message(resident_id, message) == {
         **persisted, "conversation_position": {"resident_id": resident_id, "ordinal": 1}}
     with pytest.raises(ValueError, match="immutable"):
@@ -926,7 +927,7 @@ def test_conversation_replay_repairs_missing_event(
     repository = resident_conversation_stream.get_repository()
     resident_id = str(resident_record["resident_id"])
     message = resident_input_queue_domain.build_message("agent", "committed before event failure")
-    repository.agent_data.project_chat_message(resident_id, message)
+    get_agent_data_store().project_chat_message(resident_id, message)
     before = repository.current_projection(resident_id)["cursor"]
     repository.append_message(resident_id, message)
     repository.append_message(resident_id, message)

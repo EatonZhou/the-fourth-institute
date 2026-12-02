@@ -23,9 +23,10 @@ def question_round(facade, monkeypatch):
     native = {'request_id': '3' * 32, 'thread_id': 'thread-native', 'turn_id': 'turn-native',
               'item_id': 'item-native', 'is_blocking': True, 'status': 'pending', 'questions': request_params()['questions']}
     execution_id = 'execution-' + '2' * 24
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
     def save_native(kind='userInputRequest', **extra):
         part = content_part({'type': kind, 'user_input': {**native, **extra}}, execution_id)
-        repo.agent_data.put_segment(segment_id=part['segment_id'], segment_type='tool', content=part,
+        get_agent_data_store().put_segment(segment_id=part['segment_id'], segment_type='tool', content=part,
             content_type='application/json', created_by_agent_id=MEMBER, created_by_actor_ref=MEMBER,
             performed_by_actor_ref=MEMBER, execution_id=execution_id)
         return part
@@ -34,10 +35,7 @@ def question_round(facade, monkeypatch):
     message['reply_to_message_id'] = inner['message_id']
     repo.append_message(MEMBER, message)
     service = Mock()
-    def read_chat(command, payload):
-        assert command == "agent_data.chat_read"
-        return getattr(repo.agent_data, payload["method"])(*payload["args"], **payload["kwargs"])
-    service.client.request.side_effect = read_chat
+    service.client = execution_client.service().client
     service.append_input.return_value = {'status': 'delivered'}
     monkeypatch.setattr(execution_client, 'service', lambda: service)
     monkeypatch.setattr(resident_access, 'can_manage_resident', lambda record, actor, **kw:

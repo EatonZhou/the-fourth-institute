@@ -114,18 +114,22 @@ def test_refresh_rejects_stale_or_unauthorized_provenance(saved, monkeypatch, fa
     assert (root / "analysis.md").read_text() == before
 
 
-def test_http_provenance_preserves_auth_and_paper_read_checks(saved, monkeypatch):
-    from management_portal.features.paper.http import PaperHttp
+def test_tool_provenance_preserves_auth_read_and_write_checks(saved, monkeypatch):
+    from types import SimpleNamespace
     from unittest.mock import Mock
-    auth, read = {"actor": "current-caller"}, Mock()
-    http = PaperHttp(respond=lambda r, status, body: (status, body), exception_response=None, media_file=None,
-        get_auth=lambda _: auth, authorize=lambda *_: "current-caller", read_json=lambda _: saved[5],
-        read_multipart=None, multipart_limit=None, body_too_large=None, require_resource=read,
-        require_active_actor=None, project_ids=lambda _: [], notify_index=None)
-    route = http.post_backend(jobs, "refresh_deep_read_provenance")
-    assert route(None, None, None)[0] == 200
-    read.assert_called_once_with(saved[5]["paper_id"], "current-caller")
-    monkeypatch.setattr(permission_system, "permitted_ids", lambda *a: [])
-    assert route(None, None, None)[0] == 403
-    auth.clear()
-    assert route(None, None, None)[0] == 401
+    from management_portal.features.paper import page_tools
+    from management_portal.web import web_resources
+
+    read = Mock()
+    monkeypatch.setattr(web_resources, "_require_resource", read)
+    payload = saved[5]
+    inv = SimpleNamespace(caller="current-caller", argument={"input": payload}.get)
+    execute = page_tools.HANDLERS["RefreshPaperDeepReadProvenance"]
+    assert execute(inv)["value"]
+    read.assert_called_once_with(payload["paper_id"], inv.caller)
+    monkeypatch.setattr(permission_system, "permitted_ids", lambda *args: [])
+    with pytest.raises(PermissionError):
+        execute(inv)
+    inv.caller = "resident_0123456789ab"
+    with pytest.raises(PermissionError):
+        execute(inv)

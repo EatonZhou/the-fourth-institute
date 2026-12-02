@@ -110,6 +110,21 @@ def test_storage_reports_aliases_injected_handles_and_same_owner_exclusion(tmp_p
     assert registry['write_methods'] == ['writer']
 
 
+def test_transaction_interface_does_not_exempt_other_storage_calls(tmp_path):
+    result = report(tmp_path, {
+        'management_portal/execution/transaction_facts.py': 'def input_facts(): pass',
+        'management_portal/society_service/lineage/history.py': """
+            from management_portal.execution import transaction_facts as facts
+            facts.input_facts()
+            facts.write()
+        """,
+    })
+    sites = result['cross_owner_storage'][0]['sites']
+    assert {site['name']: site['access'] for site in sites} == {
+        '': 'owner_interface_import', 'input_facts': 'owner_transaction_interface', 'write': 'review',
+    }
+
+
 def test_http_duplicates_require_a_route_a_capability_and_no_page_reference(tmp_path):
     files = {
         'management_portal/web/http_admin.py': '''

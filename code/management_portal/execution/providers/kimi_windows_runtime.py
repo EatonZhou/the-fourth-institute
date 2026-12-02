@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 
+from management_common.code_environment import provider_directory as _root
 from management_common.file.lock import lock_stream
 from management_common.process.runtime import run_process
 
@@ -16,11 +17,6 @@ ARTIFACTS = {
     "amd64": ("64-bit", "b1f3e52216e2ed6882d1bebfd4d3fdf319bec40d2edbbf9fd26ec4fd3fce7ed1"),
     "arm64": ("arm64", "044110f9d951858452ddb5e4b5415ea0f2b5b2598e794d6fec77fe28b9aa8cc0"),
 }
-
-
-def _root():
-    from .updates import RUNTIMES
-    return RUNTIMES
 
 
 def _artifact():

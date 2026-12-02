@@ -50,7 +50,7 @@ def prepare(provider, env):
         if not any(directory.iterdir()):
             raise FileNotFoundError("No native login")
     elif provider == "codex":
-        from .codex.api_accounts import managed_config, render_toml
+        from .codex.api_config import managed_config, render_toml
         from management_portal.execution.providers.ai_provider_registry import shared_ai_provider_registry
         auth = json.loads((source / "auth.json").read_text())
         if account["kind"] == "subscription_login":
@@ -93,7 +93,7 @@ def prepare(provider, env):
         if account["kind"] == "subscription_login":
             # Keep native OAuth locking/refresh on the original credential store.
             # Session, server, tools and history live only under the disposable home.
-            from .codex.api_accounts import render_toml
+            from .codex.api_config import render_toml
             native = tomllib.loads((source / "config.toml").read_text())
             provider_id = "managed:kimi-code"
             model = model or native["default_model"]

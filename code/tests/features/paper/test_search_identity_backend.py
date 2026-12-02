@@ -386,3 +386,39 @@ def test_scoped_resource_semantic_result_and_search_resolution(tmp_path: Path) -
     )
     assert resolved["record"]["resource_scope"] == "repo"
     assert resolved["portal_url"] == "/resource/repo?semantic=search_0123456789ab"
+
+
+def test_catalog_paper_search_keeps_project_and_uses_paper_store(monkeypatch, permission_system_off):
+    from types import SimpleNamespace
+    from management_common import feature_contributions
+    from management_portal.hatg.catalog import declaration
+    from management_portal.resources import semantic_search_jobs as jobs
+    from management_portal.web import native_knowledge_isa as owner
+
+    def execute(name, **fields):
+        args = {"resource_scope": "paper", **fields}
+        declaration(name).validate_arguments(args)
+        return owner.HANDLERS[name](SimpleNamespace(name=name, arguments=args, argument=args.get, caller="alice"))
+
+    from management_portal.resources.service import ResourceService
+    from management_portal.resources import semantic_search_runtime
+    cancelled = []
+    service = ResourceService()
+    monkeypatch.setattr(owner, "get_resource_service", lambda: service)
+    monkeypatch.setattr(semantic_search_runtime, "runtime", lambda: SimpleNamespace(
+        cancel_run=lambda job, *, deleted: cancelled.append((job["search_id"], deleted))))
+    monkeypatch.setattr(jobs, "start_task", lambda job: job)
+    monkeypatch.setattr(owner.web_resources, "_notify_resource_index", lambda **_: None)
+    created = execute("StartCatalogSemanticSearch", query="networks", project="project-fixture")
+    search_id = created["search_id"]
+    stored = jobs.search_by_id("paper", search_id)
+    assert stored["project"] == "project-fixture"
+    assert stored["created_by"] == "alice"
+    assert not jobs.search_by_id("knowledge", search_id)
+    assert execute("RefreshCatalogSemanticSearch", search_id=search_id)["search_id"] == search_id
+    assert execute("DeleteCatalogSemanticSearch", search_id=search_id)["ok"]
+    assert jobs.search_by_id("paper", search_id)["deleted"]
+    assert cancelled == [(search_id, True)]
+    monkeypatch.setattr(feature_contributions, "contribution", lambda _: None)
+    with pytest.raises(ValueError, match="unsupported"):
+        execute("ListCatalogSemanticSearches")

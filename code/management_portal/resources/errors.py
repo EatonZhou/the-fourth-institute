@@ -4,6 +4,15 @@ from typing import Any
 from management_common.operation.errors import OperationError, failure_payload
 
 
+RESELECT_WORKSPACE = "workspace_retired: reselect_workspace (Workspace is no longer active)"
+
+
+class WorkspaceRetired(OperationError, ValueError):
+    def __init__(self):
+        super().__init__(RESELECT_WORKSPACE, code="workspace_retired", http_status=409,
+                         commit_state="not_committed", details={"action": "reselect_workspace"})
+
+
 class ResourceOperationError(OperationError, ValueError):
     """A domain-owned rejection with explicit public failure semantics."""
 
@@ -72,6 +81,7 @@ _ERROR_CONTRACTS = (
     (FileExistsError, "file_exists", 409),
     (PermissionError, "permission_denied", 403),
     (KeyError, "resource_not_found", 404),
+    (WorkspaceRetired, "workspace_retired", 409),
     (ValueError, "invalid_argument", 400),
     (RuntimeError, "internal_error", 500),
 )
@@ -136,6 +146,8 @@ def resource_error_from_payload(raw: object) -> Exception:
          if code == payload.get("code")),
         RuntimeError,
     )
+    if error_type is WorkspaceRetired:
+        return WorkspaceRetired()
     if error_type is ResourceOperationError:
         try:
             if not isinstance(details["details"], dict):

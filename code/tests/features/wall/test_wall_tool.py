@@ -43,13 +43,46 @@ def test_wall_tool_discovery_and_read_boundary(run, wall_project):
     assert names == {name for name, d in installed.items() if d.tool == "wall"}
     assert names.isdisjoint(instruction_catalog())
     args = {"project": "portal", "source": "plan.md"}
-    raw = backend.handle_get("/api/wall/source", {k: [v] for k, v in args.items()}, "owner")
+    raw = backend.source_document(args["project"], args["source"], "owner")
     assert run("GetWallSource", args).result == raw
     assert run("GetWallSource", args, actor="denied").error["code"] == "instruction.forbidden"
     assert run("GetWallSource", args, actor="outsider").error["code"] == "instruction.forbidden"
     assert run("GetWallSource", args, actor="resident_123456789abc").error["code"] == "instruction.forbidden"
     assert run("GetWallSource", {**args, "actor": "owner"}).error["code"] == "instruction.invalid_arguments"
     assert run("GetWallSource", {**args, "source": "unlisted.md"}).error["code"] == "instruction.not_found"
+
+
+def test_wall_pending_unregister_preserves_recovery_receipt(run, monkeypatch):
+    from management_common.operation.errors import OperationError
+
+    def pending(args, actor):
+        raise OperationError("pending", code="wall.unregister_pending", http_status=503,
+                             retryable=True, commit_state="unknown", details={"cleanup": "pending"})
+
+    monkeypatch.setattr(backend, "unregister", pending)
+    error = run("UnregisterWallProject", {"project": "fixture"}, key="unregister").error
+    assert error["code"] == "instruction.owner_unavailable"
+    assert error["details"]["reason"] == "wall.unregister_pending"
+    assert error["retryable"]
+    assert error["details"]["cleanup"] == "pending"
+    assert error["commit_state"] == "unknown"
+
+
+def test_wall_discussion_preserves_committed_projection_error(run, monkeypatch):
+    from management_common.operation.errors import OperationError
+
+    details = {"domain_committed": True, "recovery": "projection_only",
+               "resident_creation": {"request_id": "invocation-create:fixture", "lineage_id": "lineage_111111111111"}}
+
+    def pending(args, actor):
+        raise OperationError("projection pending", code="projection.pending", http_status=503,
+                             commit_state="committed", details=details)
+
+    monkeypatch.setattr(backend, "action", pending)
+    error = run("ApplyWallAction", {"project": "portal", "action": "discuss"}, key="discuss").error
+    assert error["code"] == "instruction.projection_pending"
+    assert error["commit_state"] == "committed" and not error["retryable"]
+    assert error["details"] == {**details, "reason": "projection.pending"}
 
 
 def test_wall_tool_review_and_action_replay(run, wall_project, monkeypatch):
@@ -102,6 +135,17 @@ def test_wall_page_tool_route(request, registered_portal_tools, permission_syste
         assert second.json()["replayed"] is True
         assert starts == [second.json()["result"]["job"]["id"]]
         assert second.json()["result"]["job"] == backend._read_state()["jobs"][starts[0]]
+        # The authenticated retry still has a receipt after its project disappears.
+        record = backend.project("portal", "owner")
+        backend._change(lambda data: data["projects"].update({"removable": {**record, "id": "removable"}}))
+        unregister = {"tool": "builtin:wall", "operation": "UnregisterWallProject",
+                      "arguments": {"project": "removable"}, "idempotency_key": "remove-once"}
+        removed = client.post(path, json=unregister)
+        assert removed.status_code == 200, removed.text
+        assert removed.json()["result"] == {"removed": True}
+        repeated = client.post(path, json=unregister)
+        assert repeated.json()["replayed"] and repeated.json()["result"] == {"removed": True}
+        assert (wall_project / "SPEC.md").exists()
         from types import SimpleNamespace
         monkeypatch.setattr(backend, "get_portal_access_store", lambda: SimpleNamespace(is_active=lambda _: False))
         assert client.post(path, json=write).status_code == 403

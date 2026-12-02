@@ -2,14 +2,13 @@
 
 :module: workflow.knowledge
 """
-from tests.support.security_http_support import session_request
-from types import SimpleNamespace
+from tests.support.portal_asgi_test_support import post_browser_instruction
 from unittest import mock
 
 import pytest
 
 from knowledge_board_lan import knowledge_backend, knowledge_source, knowledge_versions
-from management_portal.web.http_knowledge import KnowledgeHttp
+from management_portal.web import native_knowledge_isa, web_resources
 from management_portal.resources.service import ResourceService
 from tests.support.permission_test_support import Fact, permissions
 from management_portal.resources.errors import ResourceVersionConflict
@@ -105,32 +104,33 @@ def test_body_replacement_preserves_frontmatter_format(prefix):
 
 def test_http_body_and_conflict_use_same_save_owner(item, permissions, monkeypatch):
     path, _, history = item
-    api = KnowledgeHttp()
-    actor = "resident_0123456789ab"
-    payload = {"kb_id": KNOWLEDGE_ID, "body": "HTTP body", "expected_version": 3}
-    notify = mock.Mock()
-    monkeypatch.setattr("management_portal.web.web_resources._require_resource", mock.Mock())
-    monkeypatch.setattr("management_portal.web.http_responses._serve_json", lambda request, status, result: (status, result))
-    monkeypatch.setattr("management_portal.web.web_resources._notify_resource_index", notify)
-    monkeypatch.setattr("management_portal.web.http_request_body._read_request_json", lambda request: payload)
-    permissions.place(Fact("resident", actor), Fact("thinking", KNOWLEDGE_ID))
+    actor = "alice"
+    payload = {"kb_id": KNOWLEDGE_ID, "body": "updated body", "expected_version": 3}
+    permissions.account(actor)
+    permissions.place(Fact("thinking", KNOWLEDGE_ID))
     permissions.grant(actor, KNOWLEDGE_ID)
     index = mock.Mock()
+    index.get_resource.return_value = {"resource_id": KNOWLEDGE_ID, "resource_type": "thinking"}
     service = ResourceService(index_provider=index)
     knowledge.install_mutation_provider(service)
-    monkeypatch.setattr("management_portal.resources.get_resource_service", lambda: service)
-    route = api.post_route(api.post_detail_save, file_address=True)
-    assert route(session_request(actor), None, None)[0] == 200
-    assert path.read_text().endswith("HTTP body")
-    assert route(session_request(actor), None, None)[0] == 409
-    assert history.call_count == 1
-    payload["body"] = None
-    assert route(session_request(actor), None, None)[0] == 400
+    monkeypatch.setattr(native_knowledge_isa, "get_resource_service", lambda: service)
+    monkeypatch.setattr(web_resources, "get_resource_service", lambda: service)
+    notify = mock.Mock()
+    monkeypatch.setattr(web_resources, "_notify_resource_index", notify)
+
+    def save(**changes):
+        return post_browser_instruction("SaveKnowledgeDetail", {**payload, **changes}, username=actor)
+
+    status, result = save()
+    assert status == 200, result
+    assert path.read_text().endswith("updated body")
+    assert save()[0] == 409
+    assert save(body=None)[0] == 400
+    assert save(text="both")[0] == 400
     index.project_updated.assert_called_once()
     notify.assert_not_called()
-    payload["body"] = "denied"
     permissions.deny(actor, KNOWLEDGE_ID, "@contributor")
-    assert route(session_request(actor), None, None)[0] == 403
+    assert save(body="denied")[0] == 403
     assert history.call_count == index.project_updated.call_count == 1
 
 
@@ -144,7 +144,8 @@ def test_detail_text_file_keeps_projected_editor_and_wait(item, permissions, kin
     note = path.with_suffix(".txt")
     note.write_text("before")
     record.update(type=kind, kb_id=root, address=root + "/file/note.txt", selected_path=str(note))
-    service, notify = mock.Mock(), mock.Mock()
+    service, notify = ResourceService(index_provider=mock.Mock()), mock.Mock()
+    service.update = mock.Mock()
     result = knowledge_backend.save_detail({"kb_id": record["address"], "text": "after"},
                                           actor, service=service, notify_index=notify)
     assert result["kb_id"] == root and note.read_text() == "after"

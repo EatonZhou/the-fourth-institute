@@ -14,10 +14,11 @@ from management_common.principal.principal_core import actor_principal
 from management_portal.execution.providers.catalog import provider_name
 
 from ...hatg.contracts import InstructionError
-from .. import get_society_service, SocietyServiceUnavailable
+from ..errors import SocietyServiceUnavailable
+from ..service_access import get_society_service
 from ..errors import WorkspaceBindingPending
 from ...resources.errors import ResourceServiceUnavailable
-from .protocol import CONTEXT_TEXT_FIELD, INSTRUCTION_SKILLS_FIELD, WORKING_DIRECTORY_FIELD
+from .delivery_context import CONTEXT_TEXT_FIELD, INSTRUCTION_SKILLS_FIELD, WORKING_DIRECTORY_FIELD
 from ...notifications import ensure_notification_listener, get_notification_hub
 from ...permission_system.access.portal_access_control import get_portal_access_store
 from management_common.portal_runtime_ports import invocation_associations
@@ -1089,9 +1090,10 @@ def run_shared_search_turn(
     cancellation_requested: Callable[[], bool] | None = None,
     on_assigned: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    from ..runtime.shared_search_invocation import run_shared_search_turn as run_isolated
+    from ..runtime.search_batch_execution import run_shared_search_turn as run_isolated
 
     return run_isolated(
+        get_society_service().service_invocation, resume_and_wait,
         job=job, surface=surface, prompt=prompt, timeout_seconds=timeout_seconds,
         cancellation_requested=cancellation_requested,
         on_assigned=on_assigned,

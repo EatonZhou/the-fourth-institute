@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
+from management_common.operation.errors import OperationError
+from management_portal.execution.agent_data_contract import CHAT_READS, COMMANDS, MESSAGE_PAIR_READS, CodexHistoryBudgetExceeded
+
 from management_portal.execution.session.manager import SessionManager
-
-
 
 
 def service():
@@ -68,9 +70,30 @@ def fork_inheritance(agent_id: str, *, include_compaction: bool = False) -> dict
 
 def read_agent_chat(method: str, *args: Any, **kwargs: Any) -> Any:
     """Read Chat through the signed Execution service. The owner validates the method."""
-    return service().client.request("agent_data.chat_read", {
+    result = service().client.request("agent_data.chat_read", {
         "method": method, "args": list(args), "kwargs": kwargs,
     })
+    if method in MESSAGE_PAIR_READS:
+        return {(agent, message): value for agent, message, value in result}
+    return result
+
+
+def _agent_command(method: str, *args, **kwargs):
+    return service().client.request("agent_data." + method, {"args": list(args), "kwargs": kwargs})
+
+
+class AgentDataClient:
+    """Conversation and lifecycle operations published by ExecutionService."""
+
+    def __getattr__(self, method: str):
+        if method in CHAT_READS:
+            return partial(read_agent_chat, method)
+        if method in COMMANDS:
+            return partial(_agent_command, method)
+        raise AttributeError(method)
+
+
+agent_data = AgentDataClient()
 
 
 def _read_agent_context(method: str, *args: Any, **kwargs: Any) -> Any:
@@ -88,51 +111,23 @@ def delivery_context_snapshot(agent_id: str, *, message_id: str, binding_id: str
 
 
 def validate_codex_start_history(agent_id, *, binding_id, thread_id, route_id, settings, prompt):
-    """Check a Resident's first input before queueing, using its current binding and admission window."""
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    from management_portal.execution.harness.history import approximate_value_tokens
-    from management_portal.execution.providers.codex.backend import CodexBackend
-    from management_portal.execution.providers.codex.history import response_items_from_segments
-    from management_portal.execution.providers.codex.history_delivery import CodexHistoryDelivery
-    from management_portal.execution.providers.codex.runtime_settings import codex_cli_overrides
-
-    store = get_agent_data_store()
-    if store.binding_has_accepted_input(binding_id, agent_id=agent_id):
-        return
-    if not store.agent(agent_id):
-        return  # A new identity has no inherited history.
-    snapshot = store.delivery_context_snapshot(agent_id, message_id="", binding_id=binding_id)
-    segments = snapshot["segments"]
-    if segments:
-        options = {} if settings.get("inherit_session_runtime") else codex_cli_overrides(settings)
-        window = CodexBackend().context_window_for_session(options, route_id, thread_id)
-        if thread_id:
-            refs = [{"segment_id": item["segment_id"], "provider_turn_id": item.get("provider_turn_id", "")}
-                    for item in segments]
-            CodexHistoryDelivery(
-                references=refs, route_id=route_id, agent_id=agent_id, actor="", execution_id="",
-                store=store, send=None, context_window_tokens=window.tokens, automatic=True,
-                input_tokens=approximate_value_tokens(prompt),
-            ).initialize(thread_id, validate_only=True)
-        else:
-            from management_portal.execution.providers.codex.history_delivery import fit_import
-            fit_import(response_items_from_segments(segments), window.tokens, automatic=True,
-                       input_tokens=approximate_value_tokens(prompt))
+    try:
+        return service().client.request("agent_data.validate_codex_start_history", {
+            "agent_id": agent_id, "binding_id": binding_id, "thread_id": thread_id,
+            "route_id": route_id, "settings": settings, "prompt": prompt,
+        })
+    except OperationError as exc:
+        if exc.code != "history_import_budget":
+            raise
+        raise CodexHistoryBudgetExceeded(exc.details["estimated_tokens"], exc.details["available_tokens"]) from exc
 
 
 def prepare_context_preservation(agent_id: str, **kwargs: Any) -> dict[str, Any]:
-    """In-process Execution owner port, like the other AgentData operations.
-
-    The Resident domain has authorized and drained the source. Execution owns
-    validation of the ordered database window and its retry receipt.
-    """
-    from management_portal.execution.context.preservation import prepare_context_preservation
-    return prepare_context_preservation(agent_id, **kwargs)
+    return service().client.request("agent_data.prepare_context_preservation", {"agent_id": agent_id, **kwargs})
 
 
 def commit_context_preservation(prepared: dict[str, Any]) -> dict[str, Any]:
-    from management_portal.execution.context.preservation import commit_context_preservation
-    return commit_context_preservation(prepared)
+    return service().client.request("agent_data.commit_context_preservation", {"prepared": prepared})
 
 
 def context_preservation_capabilities() -> dict[str, Any]:
@@ -145,14 +140,12 @@ def context_evidence_snapshot(agent_id: str) -> dict[str, Any]:
 
 
 def input_source_segment_id(agent_id: str, message_id: str) -> str:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    store = get_agent_data_store()
-    message = store.chat_message(agent_id, message_id)
+    message = agent_data.chat_message(agent_id, message_id)
     if not message:
         from .resident.conversation_stream import get_repository
         accepted = get_repository().message(agent_id, message_id)
         if accepted:
-            message = store.display_chat_message(agent_id, accepted)
+            message = agent_data.display_chat_message(agent_id, accepted)
     return str((message or {}).get("segment_id") or "")
 
 

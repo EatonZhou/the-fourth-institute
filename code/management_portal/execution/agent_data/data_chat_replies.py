@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .data_chat import POSITION_METADATA, SHOWN_POSITION, ChatReads, chat_floors
-from .data_store import in_batches
+from .record_values import in_batches
 from ..conversation_projection import CHAT_PREDICATE
 
 

@@ -1,6 +1,7 @@
 """Each Resident's current work state, activities and queue, and the snapshots that show them with recent messages."""
 from __future__ import annotations
 
+from ..domain_ports import resident_domain_port
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -8,7 +9,6 @@ from management_common.async_questions import visible_message_input_ids
 from management_common.database.time import iso_time
 from management_common.location_records import located_record
 
-from management_portal.execution.agent_data.data_store import AgentDataStore
 
 from .conversation_events import ConversationEvents
 from .conversation_inputs import ConversationInputs
@@ -26,7 +26,7 @@ class ConversationProjection:
     def __init__(
         self,
         state_store: LineageDataStore,
-        agent_data: AgentDataStore,
+        agent_data,
         events: ConversationEvents,
         messages: ConversationMessages,
         inputs: ConversationInputs,
@@ -57,7 +57,7 @@ class ConversationProjection:
 
         def event_value(row):
             if closed_state and row is not None and row["intake_open"] is False:
-                from .execution_gate import close_reason
+                from .intake_reason import close_reason
                 return {**value, "execution_gate": {
                     "state": "closed", "reason": close_reason(row["intake_transition_id"]),
                 }}
@@ -137,12 +137,11 @@ class ConversationProjection:
         a Job head that is held.
         """
 
-        from .execution_work import public_queue
 
         selected = list(dict.fromkeys(required_resident_id(item) for item in resident_ids))
         jobs = self.state_store.resident_execution_records(selected)
         return {
-            resident_id: protocol_queue(resident_id, public_queue(self.repository, resident_id, jobs.get(resident_id) or {}))
+            resident_id: protocol_queue(resident_id, resident_domain_port.public_queue(self.repository, resident_id, jobs.get(resident_id) or {}))
             for resident_id in selected
         }
 
@@ -276,7 +275,7 @@ class ConversationProjection:
 
     def states(self, resident_ids):
         """Derive work from the active turn/queue and intake from the Resident."""
-        from . import execution_work as resident_execution_work, execution_storage as resident_execution_storage
+        from . import execution_storage as resident_execution_storage
         from ..domain_ports import execution_port
         selected = list(dict.fromkeys(required_resident_id(item) for item in resident_ids))
         if not selected:
@@ -289,7 +288,7 @@ class ConversationProjection:
                 "SELECT resident_id,message_id FROM resident_mailbox WHERE resident_id=ANY(%s) AND place='queue' ORDER BY resident_id,position", (selected,),
             ).fetchall():
                 queued.setdefault(row['resident_id'], []).append({'user_message_id': row['message_id']})
-        requested = {job['execution_id']: job['actor'] for _revision,job in turns.values() if resident_execution_work.submitted_execution_id(job) and job.get('actor') and resident_execution_work.is_active(job) and not resident_execution_work.completion_applied(job) and not job.get('stop_requested_at')}
+        requested = {job['execution_id']: job['actor'] for _revision,job in turns.values() if resident_domain_port.submitted_execution_id(job) and job.get('actor') and resident_domain_port.is_active(job) and not resident_domain_port.completion_applied(job) and not job.get('stop_requested_at')}
         snapshots = {}
         entries = list(requested.items())
         for offset in range(0,len(entries),500):
@@ -301,7 +300,7 @@ class ConversationProjection:
             job['queue'] = queued.get(resident_id,[])
             intake = 'closed' if row['intake_open'] is False else 'open'
             job['intake_state'] = intake
-            result[resident_id] = resident_execution_work.conversation_state(job,intake_state=intake,snapshot=snapshots.get(job.get('execution_id'),{}))
+            result[resident_id] = resident_domain_port.conversation_state(job,intake_state=intake,snapshot=snapshots.get(job.get('execution_id'),{}))
         return result
 
     def state_snapshots(

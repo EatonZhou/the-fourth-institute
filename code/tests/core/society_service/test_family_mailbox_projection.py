@@ -214,8 +214,8 @@ def test_multiple_relay_requests_batch_group_and_reply_reads(grouped_family, mon
     inputs_type = type(case.repository.inputs)
     original_rounds = repository_type.reply_blocks
     original_states = inputs_type.input_states_by_id
-    data_type = type(case.repository.agent_data)
-    original_groups = data_type.message_groups
+    data = case.repository.agent_data
+    original_groups = data.message_groups
 
     def rounds(self, requests, **kwargs):
         requests = list(requests)
@@ -227,14 +227,14 @@ def test_multiple_relay_requests_batch_group_and_reply_reads(grouped_family, mon
         calls["states"].append(requests)
         return original_states(self, requests)
 
-    def groups(self, resident_id, message_ids):
+    def groups(resident_id, message_ids):
         message_ids = list(message_ids)
         calls["groups"].append((resident_id, message_ids))
-        return original_groups(self, resident_id, message_ids)
+        return original_groups(resident_id, message_ids)
 
     monkeypatch.setattr(repository_type, "reply_blocks", rounds)
     monkeypatch.setattr(inputs_type, "input_states_by_id", states)
-    monkeypatch.setattr(data_type, "message_groups", groups)
+    monkeypatch.setattr(data, "message_groups", groups)
     projected = _messages(case)
     assert all(item["relay"]["state"] == "running" for item in projected if item["role"] == "user")
     expected = {(case.member_id, message_id) for message_id in (*case.originals, case.group_id)}

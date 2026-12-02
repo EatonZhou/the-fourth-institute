@@ -11,10 +11,10 @@ from management_common.location_records import located_record
 from .data_chat import ChatReads, chat_member
 from .data_executions import ExecutionRecords
 from .data_segments import SegmentRecords, read_segment_members, read_segments
-from .data_store import in_batches, stable_segment_id, utc_now
+from .record_values import in_batches, stable_segment_id, utc_now
 from .data_traces import PROVIDER_TURN_SQL, agent_trace, locked_trace, place_operation, trace_id, trace_rows
 from .operations import put_operation
-from ..context.seed import context_turn_starts, is_context_turn_input
+from ..context.turns import context_turn_starts, is_context_turn_input
 
 
 # The trace mark of what a Provider session's context began with.
@@ -259,8 +259,8 @@ def read_agent_context(
         ).fetchone()
         if binding:
             rows = _undelivered_rows(connection, sequence_id, agent_id, binding["provider_session_ref"], rows)
-            from ..providers.catalog import AGENT_PROVIDERS
-            provider = AGENT_PROVIDERS.declaration(binding["provider"])
+            from ..providers.declarations import DECLARATIONS
+            provider = DECLARATIONS.get(binding["provider"])
             display_only = provider.display_only_segment_predicate() if provider else None
             if display_only:
                 segments = [s for s in _snapshot(connection, rows)["segments"] if not display_only(s)]

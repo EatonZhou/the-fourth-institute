@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from ..resident.input_constraints import fresh_text_constraints
 from management_common.service.shutdown import wait_for_shutdown
 from typing import Any, Iterator
 
@@ -70,7 +71,6 @@ def deliver(
     )
     constraints = inv.argument('execution_constraints')
     if constraints is not None:
-        from ..resident.prepared_input_admission import fresh_text_constraints
 
         if not fresh_text_constraints(constraints) or inv.argument('context_policy') != 'fresh':
             raise invalid('execution_constraints requires the text_only fresh contract')

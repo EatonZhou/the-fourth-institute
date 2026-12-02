@@ -25,6 +25,12 @@ def attach(store: Any, execution_id: str, inputs: Iterable[Mapping[str, str]]) -
     store.database.write(lambda connection: attach_in(connection, execution_id, values))
 
 
+def attach_reserved_inputs(connection, execution_id, values):
+    """Attach inputs before the caller's execution reservation becomes visible."""
+    from management_common.portal.database import _database_schema
+    attach_in(connection, execution_id, values, prefix='"' + _database_schema("agent") + '".')
+
+
 def attach_in(connection: Any, execution_id: str, values: Iterable[Mapping[str, str]], *, prefix: str = "") -> None:
     execution = connection.execute(f"SELECT status,created_at FROM {prefix}executions WHERE execution_id=%s FOR UPDATE",
                                    (execution_id,)).fetchone()

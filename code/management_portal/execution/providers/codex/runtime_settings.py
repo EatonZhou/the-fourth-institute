@@ -11,7 +11,7 @@ import time
 from copy import deepcopy
 from typing import Any
 from management_common.text_values import stripped_text
-from ..catalog import NATIVE_COMMANDS
+from ..declarations import NATIVE_COMMANDS
 from ...resident.runtime_settings import PERMISSION_PRESETS, _clean_effort, _clean_model, _clean_service_tier, _permission_preset, _permission_preset_id, mark_portal_manual_authority, merge_settings, normalize_settings, with_permission_preset
 from ...slash_commands import _result, _split_command, _token_usage_content, parse_goal_command
 

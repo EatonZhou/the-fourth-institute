@@ -197,7 +197,7 @@ def test_changed_port_is_used_by_runtime_registry(network, monkeypatch):
 
 def test_native_and_login_use_explicit_proxy_or_direct_without_leaking_credentials(network, monkeypatch, tmp_path):
     from management_portal.execution.accounts import login as account_login
-    monkeypatch.setattr(account_login, "account_home", lambda *a: tmp_path / "account")
+    monkeypatch.setattr("management_portal.execution.accounts.login_environment.account_home", lambda *a: tmp_path / "account")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "do-not-inherit")
     monkeypatch.setenv("HTTPS_PROXY", "http://untrusted.invalid")
     for fields in (None, {"all": "http://new.invalid:8080"}, {}):

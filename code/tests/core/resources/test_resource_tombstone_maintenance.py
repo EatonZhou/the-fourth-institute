@@ -295,3 +295,20 @@ def test_owner_view_preserves_the_typed_preimage_and_row_lock(records):
     with read_snapshot() as archive:
         assert ('lineage', 'resident_deletion_facts') not in archive.tables
         assert ('lineage', 'residents') in archive.tables
+
+
+def test_operator_entry_requires_reviewed_snapshot_and_persists_receipt(records, monkeypatch, capsys):
+    from scripts import maintain_resident_tombstone as command
+
+    store, _, _, archive, _ = records
+    monkeypatch.setattr(command, "get_registry_store", lambda: store)
+    snapshot = archive.with_name("preflight.json")
+    command.main(["inspect", RID, "--snapshot", str(snapshot)])
+    assert json.loads(snapshot.read_bytes()) == api().inspect_resident_memo(store, RID)
+    args = ["apply", RID, "--snapshot", str(snapshot), "--archive", str(archive),
+            "--reason", "inspected invalid replay fingerprint"]
+    command.main(args)
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["changed"] and receipt["actor"].startswith("db:")
+    command.main(args)
+    assert json.loads(capsys.readouterr().out) == {**receipt, "changed": False}

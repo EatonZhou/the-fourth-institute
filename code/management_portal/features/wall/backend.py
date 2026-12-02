@@ -1336,52 +1336,11 @@ def source_document(key: str, address: str, actor: str) -> dict[str, Any]:
     return {"source_id": address, "title": source.title, "content": read_source(root, address, actor)}
 
 
-def handle_get(path: str, query: dict[str, list[str]], actor: str) -> dict[str, Any]:
-    key = str((query.get("project") or ["portal"])[0])
-    if path == "/api/wall/test-binding":
-        return test_binding(query, actor)
-    if path == "/api/wall/semantic-searches":
-        from management_portal.resources import semantic_search_jobs
-
-        return semantic_search_jobs.list_searches("wall", actor, project=key)
-    if path == "/api/wall/projects":
-        return projects(actor)
-    if path == "/api/wall/board":
-        return board(key, actor, (query.get("refresh") or [""])[0] == "1", str((query.get("signature") or [""])[0]))
-    if path == "/api/wall/block":
-        return block(key, str((query.get("block") or [""])[0]), actor)
-    if path == "/api/wall/source":
-        return source_document(key, str((query.get("source") or [""])[0]), actor)
-    raise KeyError("WALL API 不存在")
-
-
 def documentation_preview(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     from .release_documents import preview
 
     record = project(str(payload.get("project") or "portal"), actor)
     return preview(record, actor)
-
-
-def handle_post(path: str, payload: dict[str, Any], actor: str) -> dict[str, Any]:
-    if path == "/api/wall/documentation/preview":
-        return documentation_preview(payload, actor)
-    if path.startswith("/api/wall/semantic-search/"):
-        from management_portal.resources import semantic_search_jobs
-
-        actions = {
-            "start": semantic_search_jobs.start_search,
-            "refresh": semantic_search_jobs.refresh_search,
-            "delete": semantic_search_jobs.delete_search,
-        }
-        search_action = actions.get(path.removeprefix("/api/wall/semantic-search/"))
-        if not search_action:
-            raise KeyError("WALL API 不存在")
-        return search_action("wall", payload, actor)
-    handlers = {"register": register, "unregister": unregister, "create": create, "edit": edit, "action": action, "automation": automation, "read": mark_read, "review": set_reviewed}
-    name = path.removeprefix("/api/wall/")
-    if name not in handlers:
-        raise KeyError("WALL API 不存在")
-    return handlers[name](payload, actor)
 
 
 def test_project_absent(resource_id: str, actor: str) -> bool:

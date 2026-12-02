@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from .delivery_context import CONTEXT_TEXT_FIELD, INSTRUCTION_SKILLS_FIELD, WORKING_DIRECTORY_FIELD
+from .delivery_context import ResidentDeliveryContext
 import copy
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import cache
 from itertools import islice
@@ -37,21 +38,9 @@ _DELIVER_RESIDENT_INPUT_FIELDS = frozenset({
     "message",
     "activation_policy",
 })
-CONTEXT_TEXT_FIELD = "context_text"
-INSTRUCTION_SKILLS_FIELD = "instruction_skills"
-WORKING_DIRECTORY_FIELD = "working_directory"
 
 
-@dataclass(frozen=True)
-class ResidentDeliveryContext:
-    """Trusted delivery provenance, separate from the caller's message fields."""
 
-    lineage_id: str = ""
-    business_ref: str = ""
-    # A Family reply's source in the actual sender's Conversation, not the facade's.
-    reply_source_message_id: str = ""
-    channel: str = ""
-    workflow_context: Any = None
 
 
 def _target(resident_id: str, actor: str) -> resident_domain_common.ResidentRuntimeTarget:
@@ -1732,8 +1721,7 @@ def _end_lost_input(resident_id: str, message_id: str) -> dict[str, Any] | None:
     input state (after the state lock is released), so in that moment the input
     looks held by nothing.
     """
-    from management_portal.execution import execution_inputs
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    from ..execution_client import agent_data
     from . import domain_common as resident_domain_common, record_domain as resident_record_domain
     from ..state_store import get_lineage_data_store
 
@@ -1751,7 +1739,7 @@ def _end_lost_input(resident_id: str, message_id: str) -> dict[str, Any] | None:
         entry = get_lineage_data_store().mailbox_entry(resident_id, message_id)
         if entry is not None and entry["place"] != "pending":
             return None
-        if execution_inputs.latest(get_agent_data_store(), resident_id, message_id) is not None:
+        if agent_data.latest_input_execution(resident_id, message_id) is not None:
             return None
         repository.set_input_state(
             resident_id, message_id, "cancelled", updated_at=resident_domain_common.now_iso(),

@@ -4,6 +4,8 @@
 """
 from types import SimpleNamespace
 
+from tests.support.resident_execution_test_support import resident_record  # noqa: F401
+
 import pytest
 
 from management_portal.execution.service_rpc import agent_data_chat_read
@@ -99,3 +101,86 @@ def test_context_reads_preserve_absent_and_typed_results_over_the_socket(isolate
             service.client.request("agent_data.context_read", {"method": "reset_context"})
     finally:
         _close(server, thread)
+
+def test_society_append_group_rolls_back_and_replays_over_socket(resident_record, monkeypatch):
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    from management_portal.society_service.resident import conversation_stream
+
+    rid = resident_record["resident_id"]
+    repo = conversation_stream.get_repository()
+    store = get_agent_data_store()
+    at = "2026-11-30T00:00:00Z"
+    member = {"message_id": "member", "role": "user", "author_id": "alice", "created_at": at,
+              "content_parts": [{"type": "text", "text": "hello"}]}
+    group = {**member, "message_id": "group", "content_parts": [
+        {"type": "mailbox", "members": [{"message_id": "member"}]},
+    ]}
+    repo.accept_user_message(rid, member)
+
+    def failed_merge(*args):
+        raise ValueError("group placement failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "merge_message_group", failed_merge)
+        with pytest.raises(ValueError, match="group placement failed"):
+            repo.append_message(rid, group)
+    assert store.displayed_chat_message_ids(rid) == []
+    assert repo.state_store.mailbox_entry(rid, "member")
+    repo.append_message(rid, group)
+    repo.append_message(rid, group)
+    assert store.displayed_chat_message_ids(rid) == ["group"]
+    assert not repo.state_store.mailbox_entry(rid, "member")
+    assert repo.messages.stored_messages_many([(rid, "member")])[(rid, "member")]["message_id"] == "member"
+    parts = [*group["content_parts"], {"type": "text", "text": "reviewed"}]
+    repo.update_message(rid, "group", message={**group, "content_parts": parts})
+    assert repo.message(rid, "group")["content_parts"] == parts
+
+
+def test_society_resource_change_receipt_and_context_archive_over_socket(resident_record, monkeypatch):
+    from management_portal.society_service.resident import conversation_stream, lifecycle_steps_domain, resource_changes
+
+    repo = conversation_stream.get_repository()
+    rid = resident_record["resident_id"]
+    execution = "execution-0123456789abcdef01234567"
+    at = "2026-12-01T00:00:00Z"
+    before = {"version": "1", "text": "old", "sha256": "old"}
+    change = {"execution_id": execution, "actor": rid, "change_id": "change", "resource_id": "resource",
+              "address": "resource/file/sample", "path": "sample", "created_at": at,
+              "before": before, "after": {"version": "2", "text": "new", "sha256": "new"}}
+    calls = []
+    def changes(execution_id, *, actor):
+        calls.append((execution_id, actor))
+        return [change]
+    monkeypatch.setattr(resource_changes, "get_resource_service", lambda: SimpleNamespace(execution_content_changes=changes))
+    output = resource_changes.display_outputs(repo, rid, execution)
+    assert output[0]["content_parts"][0]["changes"][0]["after_version"] == "2"
+    assert resource_changes.display_outputs(repo, rid, execution) == output
+    assert calls == [(execution, rid)]
+    repo.append_message(rid, {"message_id": "m", "role": "user", "author_id": "alice", "created_at": at,
+                              "content_parts": [{"type": "text", "text": "archived"}]})
+    step = {"kind": "context_archive", "resident_id": rid, "trace_position": repo.agent_data.trace_length(rid),
+            "message_ids": ["m"], "reset_at": at, "archived_at": at}
+    lifecycle_steps_domain.apply_resident_lifecycle_step("clear", step)
+    repo.append_message(rid, {"message_id": "next", "role": "user", "author_id": "alice", "created_at": at,
+                              "content_parts": [{"type": "text", "text": "after"}]})
+    lifecycle_steps_domain.apply_resident_lifecycle_step("clear", step)
+    assert repo.context_reset_boundary(rid) == ["next"]
+
+def test_start_history_budget_survives_signed_admission_check(resident_record, monkeypatch):
+    from management_portal.execution.agent_data_contract import CodexHistoryBudgetExceeded
+    from management_portal.execution.providers.codex import history_delivery
+
+    rid = resident_record["resident_id"]
+
+    def over_budget(store, agent_id, **params):
+        assert agent_id == rid and params["prompt"] == "new input"
+        raise CodexHistoryBudgetExceeded(128, 64)
+
+    monkeypatch.setattr(history_delivery, "validate_codex_start_history", over_budget)
+    with pytest.raises(CodexHistoryBudgetExceeded) as error:
+        execution_client.validate_codex_start_history(
+            rid, binding_id="resident:" + rid, thread_id="", route_id="zero", settings={}, prompt="new input",
+        )
+    assert error.value.error_details == {
+        "provider": "codex", "estimated_tokens": 128, "available_tokens": 64, "retryable": False,
+    }

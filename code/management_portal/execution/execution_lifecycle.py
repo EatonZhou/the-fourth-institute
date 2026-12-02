@@ -65,6 +65,17 @@ def reserve(connection: Any, *, execution_id: str, agent_id: str, actor: str, pr
         raise ValueError("Execution identity refers to different immutable provenance")
 
 
+def finish_unsubmitted(connection, execution_id, *, status, finished_at):
+    """Settle an unsubmitted reservation in the transaction releasing its Resident job."""
+    if status not in TERMINAL_STATUSES:
+        raise ValueError("Unsubmitted execution requires a terminal status")
+    table = '"' + _database_schema("agent") + '".executions'
+    connection.execute(
+        f"UPDATE {table} SET status=%s,finished_at=%s WHERE execution_id=%s AND status IN ('preparing','queued')",
+        (status, finished_at, execution_id),
+    )
+
+
 def unstarted_handoff(connection: Any, execution_id: str, *, actor: str) -> dict:
     """Read a handoff even after scheduler retention, with original actor scope."""
     prefix = '"' + _database_schema("agent") + '".'

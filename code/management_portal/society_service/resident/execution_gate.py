@@ -1,4 +1,5 @@
 """Project the recorded Resident intake and current account identity."""
+from .intake_reason import close_reason
 from management_portal.execution.accounts.accounts import shared_account_configuration
 
 from ..family import facade as family_facade; from . import backend as resident_backend, catalog as resident_catalog
@@ -30,8 +31,6 @@ def project_state_sequence(resident_id, states, *, resident_record):
     return projected
 
 
-def close_reason(transition_id):
-    return 'quota_threshold' if str(transition_id or '').startswith('quota:') else 'manual'
 
 
 def project_states(snapshots, *, resident_records=None):

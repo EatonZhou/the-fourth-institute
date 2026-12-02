@@ -9,7 +9,7 @@ from management_common.json_columns import json_text
 from management_common.location_records import located_record
 from management_common.operation.errors import OperationError
 
-from ..providers.catalog import AGENT_PROVIDERS
+from ..providers.declarations import DECLARATIONS
 
 
 ACTIVE_STATUSES = ("claimed", "running")
@@ -60,7 +60,7 @@ def json_object(value: object) -> dict[str, Any]:
 
 def turn_kept_running(checkpoint: dict[str, Any]) -> bool:
     """Whether an unfinished Provider turn may outlive its Worker."""
-    provider = AGENT_PROVIDERS.get(str(checkpoint.get("provider") or ""))
+    provider = DECLARATIONS.get(str(checkpoint.get("provider") or ""))
     return bool(provider and provider.handover_keeps_turn and checkpoint.get("turn_id")
                 and not checkpoint.get("provider_completed")
                 and not isinstance(checkpoint.get("abandoned"), dict))
@@ -124,7 +124,7 @@ def handover_checkpoint(
             "turn_id": str(payload["turn_id"]),
             "backend_session_id": str(payload.get("backend_session_id") or ""),
         }
-        provider = AGENT_PROVIDERS.get(str(payload.get("provider") or ""))
+        provider = DECLARATIONS.get(str(payload.get("provider") or ""))
         if provider is not None and provider.handover_keeps_turn and payload.get("operation") == "turn":
             # The turn goes on in the Provider's daemon; the next Worker
             # attaches to it instead of asking it again.

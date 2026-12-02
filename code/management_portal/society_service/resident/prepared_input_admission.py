@@ -15,6 +15,7 @@ from management_common.principal.principal_core import Principal, actor_principa
 from management_portal.permission_system import inline
 
 from .. import invariant_locks; from . import message_contract as resident_message_contract
+from .input_constraints import fresh_text_constraints
 from .message_contract import MessageIdentityConflict
 from .prepared_input_storage import Approval, read_row, stored_approval
 
@@ -82,15 +83,6 @@ def approval_for(resident_id: str, message: Mapping[str, Any] | None, *, validat
 def releasing_approval(message_id: str) -> Approval | None:
     intent = _RELEASE.get()
     return intent.approval if intent is not None and intent.message_id == message_id else None
-
-
-def fresh_text_constraints(value: object) -> bool:
-    return (
-        isinstance(value, Mapping)
-        and value.keys() - {"version"} == {"text_only", "context"}
-        and value["text_only"] is True
-        and value["context"] == "fresh"
-    )
 
 
 def build_intent(

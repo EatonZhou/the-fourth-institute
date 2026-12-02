@@ -3,6 +3,7 @@
 A role has one Resident. Family-bound triggers keep using the platform's
 existing delivery protocol; neither a recipe nor its snapshot grants rights.
 """
+from .role_duties import duties
 from copy import deepcopy
 
 from .persistence import get_persisted
@@ -38,19 +39,6 @@ def definition(key):
             'duties': list(definitions(key))}
 
 
-def duties(body):
-    from .values import parameters
-
-    result = []
-    for entry in body['duties']:
-        structure = entry['body']
-        result.append({'key': entry['key'], 'title': structure['duty']['description'],
-                       'short_title':entry['title'],
-                       'guide': structure['duty'].get('memory', {}).get('prompt', ''),
-                       'prompt': structure['organization']['prompt'], 'structure':deepcopy(structure),
-                       'parameter_specs':entry['parameters'],
-                       'arguments':parameters(entry['parameters'],None)})
-    return result
 
 
 def resolve(refs, orders=None, lookup=None):

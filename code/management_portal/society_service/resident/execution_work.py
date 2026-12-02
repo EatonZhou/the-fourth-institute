@@ -939,10 +939,9 @@ def retain_input_checkpoint(record: Mapping[str, Any], job: Mapping[str, Any], c
         ],
         "item": resident_input_checkpoints.queue_item(source),
     }
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    from management_portal.execution.execution_inputs import attach
+    from ..execution_client import agent_data
     if carried:
-        attach(get_agent_data_store(), expected_execution_id, [
+        agent_data.attach_execution_inputs(expected_execution_id, [
             {"message_id":item["message_id"],"role":"info","accepted_at":item.get("held_at") or entry["started_at"]}
             for item in carried if item.get("message_id")
         ])

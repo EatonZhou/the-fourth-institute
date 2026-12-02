@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import Any
 
 from management_common.async_questions import answered_set
-from management_common.portal.database import _database_schema
+from management_portal.execution import transaction_facts
 from management_portal.permission_system import inline
 
 from . import intake_domain as resident_intake_domain, message_contract as resident_message_contract
@@ -27,15 +27,7 @@ def _has_occurrence(connection: Any, message_id: str) -> bool:
         UNION ALL SELECT 1 FROM conversation_input_states WHERE message_id=%s LIMIT 1
     """, (message_id, message_id)).fetchone() is not None:
         return True
-    from management_portal.execution.conversation_projection import CHAT_PREDICATE
-
-    schema = _database_schema("agent")
-    if connection.execute("SELECT to_regclass(%s) AS table_name", (f'"{schema}".segments',)).fetchone()["table_name"] is None:
-        return False
-    return connection.execute(f"""
-        SELECT 1 FROM "{schema}".segments WHERE {CHAT_PREDICATE}
-        AND metadata_json #>> '{{message,message_id}}'=%s LIMIT 1
-    """, (message_id,)).fetchone() is not None
+    return transaction_facts.has_chat_occurrence(connection, message_id)
 
 
 def _receipt(resident_id: str, message_id: str, status: str, approval: Approval | None = None) -> dict[str, str]:

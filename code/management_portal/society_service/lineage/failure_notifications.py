@@ -20,6 +20,7 @@ import logging
 from management_common.database.time import instant, iso_time
 from management_common.location_records import located_record
 from management_common.message_identity import derived_message_identity
+from management_portal.execution import transaction_facts
 from management_portal import permission_system
 
 from . import human_notifications as lineage_human_notifications; from ..graph import path_storage as trigger_path_storage, paths as trigger_paths
@@ -31,11 +32,10 @@ LOGGER = logging.getLogger(__name__)
 def creating_user(lineage_id: str) -> list[str]:
     """The User who created the Lineage, from its registered descriptor ([] when a Resident or nobody did)."""
     from management_common.principal.principal_core import actor_principal
-    from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
+    from management_portal.resources import get_resource_service
 
     try:
-        record = CollaborationDescriptorStore().get(lineage_id)
-        principal = actor_principal(str((record.get("attributes") or {}).get("created_by") or "").strip())
+        principal = actor_principal(get_resource_service().lineage_creator(lineage_id))
     except (KeyError, ValueError):
         return []
     return [principal.id] if principal.kind == "user" else []
@@ -217,7 +217,7 @@ def notify_failed_path(identity: str) -> None:
             return
         steps = [dict(row) for row in connection.execute(
             "SELECT s.*, (SELECT max(e.finished_at) "
-            f"FROM trigger_path_execution_links l JOIN {trigger_paths.agent_executions_table()} e USING(execution_id) "
+            f"FROM trigger_path_execution_links l JOIN {transaction_facts.execution_facts()} e USING(execution_id) "
             "WHERE l.step_id=s.step_id AND e.status='failed') AS execution_failed_at "
             "FROM trigger_path_steps s WHERE s.trigger_path_id=%s", (identity,),
         ).fetchall()]

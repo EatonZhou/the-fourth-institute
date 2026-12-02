@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 from tests.support.codex_user_input_test_support import native_client, request_params
+from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.society_service.resident import execution_work as resident_execution_work
 
 import copy
@@ -153,7 +154,7 @@ def test_native_chat_projects_canonical_segments_from_redacted_activity(
     """Chat 从规范 Segment 恢复脱敏活动中的原生提问"""
     resident_id = resident_record["resident_id"]
     repository = resident_conversation_stream.get_repository()
-    store = repository.agent_data
+    store = get_agent_data_store()
     request = ExecutionRequest.new(
         actor="sample_admin", prompt="check", service_type="agent_session", provider="codex", operation="turn",
         agent_id=resident_id, session=SessionOptions(mode="persistent", binding_id=f"resident:{resident_id}"),
@@ -238,7 +239,7 @@ def test_native_canonical_projection_rejects_mismatched_identity(resident_record
     native = {"request_id": "6" * 32, "thread_id": "thread-native", "turn_id": "turn-native", "item_id": "item-native",
               "is_blocking": True, "status": "pending", "questions": request_params()["questions"]}
     canonical = content_part({"type": "userInputRequest", "user_input": native}, execution_id)
-    repository.agent_data.put_segment(
+    get_agent_data_store().put_segment(
         segment_id=canonical["segment_id"], segment_type="tool", content=canonical,
         content_type="application/json", created_by_agent_id=resident_id,
         created_by_actor_ref=resident_id, performed_by_actor_ref=resident_id, execution_id=execution_id,
@@ -265,7 +266,7 @@ def test_native_response_permission_source_binding_and_bounded_status(resident_r
     """原生回答检查管理权限与来源绑定且状态读取有界"""
     resident_id = resident_record["resident_id"]
     repository = resident_conversation_stream.get_repository()
-    store = repository.agent_data
+    store = get_agent_data_store()
     execution_id = "execution-" + "2" * 24
     native = {"request_id": "3" * 32, "thread_id": "thread-native", "turn_id": "turn-native", "item_id": "item-native",
               "is_blocking": True, "status": "pending", "questions": request_params()["questions"]}
@@ -275,6 +276,7 @@ def test_native_response_permission_source_binding_and_bounded_status(resident_r
     message = {"message_id": "msg_native_permission", "role": "agent", "created_at": "2026-09-13T01:00:00Z", "content_parts": [part]}
     repository.append_message(resident_id, message)
     service = Mock()
+    service.client = execution_client.service().client
     service.append_input.return_value = {"status": "queued", "control_id": "control-" + "3" * 24}
     monkeypatch.setattr(execution_client, "service", lambda: service)
     monkeypatch.setattr(resident_access, "can_manage_resident", lambda _record, actor, **_kwargs: actor == "CASE-A")

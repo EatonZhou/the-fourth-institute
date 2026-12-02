@@ -28,7 +28,7 @@ EXECUTION_INPUT_CONTROL_ID_RE = re.compile(r"^control-[0-9a-f]{24}$")
 MAX_EXECUTION_INPUT_CONTROL_ITEMS = 16
 MAX_EXECUTION_INPUT_CONTROL_TEXT_CHARS = 200_000
 EXECUTION_SERVICE_TYPES = frozenset({"agent_session", "chat_completion"})
-from .providers.catalog import AGENT_PROVIDERS
+from .providers.edition import active_declaration
 AGENT_SESSION_OPERATIONS = frozenset({"create", "turn", "fork", "compact", "release"})
 GENERATION_OPERATIONS = frozenset({"generate"})
 # When Portal-added input reaches a Provider session: on the session's first
@@ -400,12 +400,12 @@ class ExecutionRequest:
         if not isinstance(self.metadata, dict):
             raise ValueError("execution metadata must be an object")
         if "input_variants" in self.metadata:
-            from .input.variants import validate_input_variants
+            from .input.variant_contract import validate_input_variants
             validate_input_variants(self)
         self.session.validate()
         self.system_instructions.validate()
         if self.service_type == "agent_session":
-            definition = AGENT_PROVIDERS.get(self.provider)
+            definition = active_declaration(self.provider)
             if definition is None:
                 raise ValueError("invalid Agent Backend Provider")
             if self.operation not in AGENT_SESSION_OPERATIONS:
@@ -414,7 +414,7 @@ class ExecutionRequest:
                 raise ValueError(
                     f"{self.provider} does not support {self.operation}"
                 )
-            if self.session.backend_route_id and not AGENT_PROVIDERS[self.provider].accepts_routes:
+            if self.session.backend_route_id and not definition.accepts_routes:
                 raise ValueError(
                     "backend route selection is not supported by this adapter"
                 )

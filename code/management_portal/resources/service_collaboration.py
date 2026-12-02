@@ -150,3 +150,33 @@ def sync_collaboration_resources(
         "schema": "tfi.collaboration-sync-result.v1",
         "resources": results,
     }
+
+
+def rewrite_project_links(connection, old_id, *, apply, changed_scope, canonical_links):
+    """Enlist only live Project associations in the caller's rename transaction."""
+    from contextlib import nullcontext
+    from .registry_store import RegistryWriter, get_registry_store
+
+    kinds = ('resident', 'lineage', 'family')
+    registry = get_registry_store()
+    context = (registry.writer(*kinds, connection=connection) if apply else
+               nullcontext(RegistryWriter(connection, kinds, registry.database.schema)))
+    changed = {}
+    with context as writer:
+        candidates = [value for kind in kinds for value in writer.documents(kind).values()
+                      if value.get('status') != 'deleted' and
+                      (old_id in value.get('project_ids', []) or changed_scope(value))]
+        with (society().projection_transaction(candidates, registry) if apply else nullcontext(connection)):
+            for before, project_ids, scope_ids in canonical_links(candidates):
+                after = {**before, 'project_ids': project_ids}
+                if scope_ids is not None:
+                    attrs = before['attributes']
+                    after['attributes'] = {**attrs, 'principal_hierarchy': {
+                        **attrs['principal_hierarchy'], 'scope_ids': scope_ids}}
+                if after != before:
+                    rid = before['resource_id']
+                    kind = rid.split('_', 1)[0]
+                    if apply:
+                        writer.put(kind, rid, after)
+                    changed.setdefault(kind, set()).add(rid)
+    return changed

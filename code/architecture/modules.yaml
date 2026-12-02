@@ -1688,6 +1688,9 @@ modules:
   instruction_owners:
   - resource
   code_paths:
+  - management_portal/resources/society_facts.py
+  - scripts/maintain_resident_tombstone.py
+  - management_portal/resources/catalog_search.py
   - management_portal/resources/__init__.py
   - management_portal/resources/address.py
   - management_portal/resources/avatar_uploads.py
@@ -1753,6 +1756,14 @@ modules:
   instruction_owners:
   - lineage
   code_paths:
+  - management_portal/society_service/resident/workspace_registration.py
+  - management_portal/society_service/resident/creation.py
+  - management_portal/society_service/local_dispatch.py
+  - management_portal/society_service/service_access.py
+  - management_portal/society_service/resident/recovery_status.py
+  - management_portal/society_service/resident/quota_account_routes.py
+  - management_portal/society_service/resident/membership.py
+  - management_portal/society_service/resident/intake_reason.py
   - management_common/memory_observation.py
   - management_portal/identity/resource_ids.py
   - management_portal/permission_system/personal_ama.py
@@ -1910,6 +1921,11 @@ modules:
   instruction_owners:
   - execution
   code_paths:
+  - management_portal/execution/subscription_profile.py
+  - management_portal/execution/recovery_checkpoint.py
+  - management_portal/execution/local_file_read.py
+  - management_portal/execution/__init__.py
+  - management_portal/execution/service_client.py
   - management_portal/execution/client.py
   - management_portal/execution/isa.py
   - management_portal/execution/service.py
@@ -2429,6 +2445,7 @@ modules:
   responsibility: 校验和保存团队、Resident、Function Block、模板与应用接收目标；版本比较后提交变更。
   instruction_owners: []
   code_paths:
+  - management_portal/society_service/templates/role_duties.py
   - management_portal/society_service/application_target_configuration.py
   - management_portal/society_service/graph/block_authoring.py
   - management_portal/society_service/graph/block_domain.py
@@ -2520,6 +2537,8 @@ modules:
   responsibility: 保存消息、Mailbox 与输入状态，组装上下文并衔接执行结果，处理恢复和实际发送记录。
   instruction_owners: []
   code_paths:
+  - management_portal/society_service/resident/input_constraints.py
+  - management_portal/society_service/resident/delivery_context.py
   - management_common/async_questions.py
   - management_portal/execution/prompt/agent_prompt_context.py
   - management_portal/execution/prompt/prompt_injection.py
@@ -2646,6 +2665,7 @@ modules:
   responsibility: 将事件和 Packet 沿显式连线求值；记录激活身份、Effect、脚本与恢复游标。
   instruction_owners: []
   code_paths:
+  - management_portal/society_service/runtime/search_batch_execution.py
   - management_portal/runtime/service_invocation_contract.py
   - management_portal/society_service/graph/artifacts.py
   - management_portal/society_service/graph/disposition.py
@@ -2752,6 +2772,15 @@ modules:
   responsibility: 维护请求、调度租约与并发配额，拥有执行账号登记与 Backend 角色映射，归集账号容量和用量观察，向 Worker 提供可恢复领取。
   instruction_owners: []
   code_paths:
+  - management_portal/execution/usage/normalization.py
+  - management_portal/execution/scheduler/channels.py
+  - management_portal/execution/accounts/types.py
+  - management_portal/execution/accounts/subscription_tier.py
+  - management_portal/execution/accounts/registration_store.py
+  - management_portal/execution/accounts/paths.py
+  - management_portal/execution/accounts/login_store.py
+  - management_portal/execution/accounts/login_environment.py
+  - management_portal/execution/accounts/busy.py
   - management_common/antigravity_platform.py
   - management_common/provider/account_paths.py
   - management_portal/execution/accounts/accounts.py
@@ -2818,6 +2847,15 @@ modules:
   responsibility: 按能力声明准备会话、上下文和原生调用，归一事件与中断结果；适配器由通用 Worker 调用。
   instruction_owners: []
   code_paths:
+  - management_portal/execution/providers/unit_control.py
+  - management_portal/execution/providers/opencode_account_lease.py
+  - management_portal/execution/providers/edition.py
+  - management_portal/execution/providers/declarations.py
+  - management_portal/execution/providers/codex/route_media.py
+  - management_portal/execution/providers/codex/api_config.py
+  - management_portal/execution/providers/claude/permissions.py
+  - management_portal/execution/providers/activation_state.py
+  - management_portal/execution/providers/account_declarations.py
   - core_skills/create-skill/SKILL.md
   - core_skills/create-skill/portal-role-skill.md
   - core_skills/create-skill/project-local-skill.md
@@ -2997,6 +3035,7 @@ modules:
   - management_portal/society_service/shared/portal_feature_switches.py
   - management_portal/society_service/shared/principal_backpack.py
   - management_portal/web/http_account.py
+  - management_portal/web/admin_isa.py
   - management_portal/web/views/account_avatars.py
   - management_portal/web/http_auth.py
   - management_portal/web/http_portal_session.py
@@ -4178,6 +4217,13 @@ modules:
   responsibility: 管理测试目录、计划、接收冻结和测试执行记录，按应用配置把新任务送入目标 Lineage。
   instruction_owners: []
   code_paths:
+  - tests/features/wall/test_wall_tool.py
+  - tests/features/paper/test_page_tool_parity.py
+  - tests/features/paper/javascript/paper_business_calls.browser.cjs
+  - tests/core/society_service/test_project_rename_scope_ids.py
+  - tests/core/execution/test_execution_component_loading.py
+  - tests/core/resources/test_society_resource_facts.py
+  - tests/core/resources/test_catalog_search_owner.py
   - tests/core/permission_system/test_paper_catalog_permissions.py
   - tests/support/frontend_fixture_paths.cjs
   - management_portal/features/test_framework/feature.py
@@ -6920,7 +6966,6 @@ modules:
   - tests/features/wall/test_wall_index_errors.py
   - tests/features/wall/test_wall_maintenance_scope.py
   - tests/features/wall/test_wall_projection_preparation.py
-  - tests/features/wall/test_wall_publication_auth.py
   - tests/features/wall/test_wall_release_documents.py
   - tests/features/wall/test_wall_resident_cleanup.py
   - tests/features/wall/test_wall_runtime_start_failure.py
@@ -7304,6 +7349,9 @@ modules:
   title: 通用门面转交与 Family 组合
   layer: service
   code_paths:
+  - management_portal/society_service/family/reply_lookup.py
+  - management_portal/society_service/family/availability.py
+  - management_portal/society_service/family/task_ownership.py
   - management_portal/society_service/facade_members.py
   - management_portal/society_service/family/activity.py
   - management_portal/society_service/family/chat_preferences.py
@@ -7350,6 +7398,13 @@ modules:
   title: AgentData 与对话投影
   layer: service
   code_paths:
+  - management_portal/execution/input/variants.py
+  - management_portal/execution/transaction_facts.py
+  - management_portal/execution/input/variant_contract.py
+  - management_portal/execution/context/turns.py
+  - management_portal/execution/agent_data_contract.py
+  - management_portal/execution/agent_data/record_values.py
+  - management_portal/execution/activity_path.py
   - management_common/agent_data_schema.py
   - management_common/provider/subagent_runs.py
   - management_common/provider/turn_artifacts.py
@@ -7411,6 +7466,7 @@ modules:
   title: Agent Harness
   layer: service
   code_paths:
+  - management_portal/execution/harness/capability_names.py
   - management_portal/execution/harness/artifact_recall.py
   - management_portal/execution/harness/artifact_search.py
   - management_portal/execution/harness/auto_policy.py
@@ -7607,6 +7663,7 @@ modules:
   title: 共享正文与工作文件访问
   layer: storage
   code_paths:
+  - management_portal/resources/workspace/dependencies.py
   - management_portal/resources/locking.py
   - management_portal/resources/workspace/store.py
   - management_portal/resources/workspace_seed.py
@@ -7885,7 +7942,7 @@ protocols:
   example: Resident 输入被领取 → Lineage 提交执行请求 → Scheduler 持久化并分配 Worker → Worker 上报终态
     → Lineage 将回复归入原轮次。
 - id: society-execution-chat-read
-  title: Society 读取 AgentData 对话页
+  title: Society 通过 Execution 访问 AgentData
   modules:
   - lineage
   - execution
@@ -7893,7 +7950,7 @@ protocols:
   related_designs:
   - decision_b1ab45c4b3ec
   - decision_6ad0384e020d
-  description: Society 保留页面令牌验证、授权范围和 Lineage 输入状态组合；只读 Chat 历史、回复、批量历史及输入历史经签名 RPC 交给 AgentData 属主查询。Execution 仅开放固定的只读方法名，不接受 SQL、写方法或任意属性调用。
+  description: Society 验证页面令牌与读取范围，并组合 Lineage 输入状态。Execution 分别通过 agent_data.chat_read 和 agent_data.context_read 处理指定的对话与上下文查询，通过独立登记的命令处理消息、操作记录与上下文变更。涉及同一事务的执行状态锁和只读连接投影由 execution.transaction_facts 提供。
   example: ConversationHistory 校验 Resident 身份及分页边界 → 请求 agent_data.chat_read → Execution 在 AgentData 上执行原分页查询并返回原记录 → Society 继续组合其自有输入状态与消息视图。
 - id: router-execution-schema-marker
   title: 网关读取 Execution 的 AgentData 状态

@@ -1,6 +1,7 @@
 """Helpers shared by SocietyService instruction handlers."""
 from __future__ import annotations
 
+from ..resident.membership import lineage_of_resident
 from functools import wraps
 import logging
 from typing import Any, Callable
@@ -94,16 +95,6 @@ def store():
     return get_lineage_data_store()
 
 
-def lineage_of_resident(resident_id: str) -> str:
-    from management_portal.society_service.resident import lifecycle_domain as resident_lifecycle_domain
-
-    clean = str(resident_id or "").strip().lower()
-    if not clean.startswith("resident_"):
-        raise invalid(f"不是 Resident ID：{resident_id}")
-    try:
-        return resident_lifecycle_domain.resident_aggregate_lineage_id(clean)
-    except KeyError:
-        raise not_found(f"Resident 不存在：{clean}") from None
 
 
 def lineage_revision(lineage_id: str) -> int:

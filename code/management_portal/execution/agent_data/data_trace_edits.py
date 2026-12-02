@@ -7,7 +7,7 @@ from typing import Any
 from management_common.terminal_status import TERMINAL_STATUS_SQL
 from .data_executions import refresh_final_reply
 from .data_segments import insert_segment, read_segment
-from .data_store import stable_segment_id, utc_now
+from .record_values import stable_segment_id, utc_now
 from .data_traces import agent_trace, append_segments, ensure_agent_row, insert_trace_member, locked_trace, place_operation, remove_trace_member, touch_sequence
 from .operations import next_position, put_operation
 from ..chat import position_index as chat_position_index

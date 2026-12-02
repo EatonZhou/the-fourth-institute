@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from management_common.instance.locations import current_instance
-from management_portal.resources import project_registry
+from management_portal.resources import get_resource_service
 
 
 def project_root_from_registry(project_id: str) -> Path | None:
@@ -24,7 +24,7 @@ def project_root_for_id(project_id: str) -> Path:
 
 def project_record_for_id(project_id: str) -> tuple[dict[str, Any], Path]:
     """Resolve only registered identity/path pairs through the Project registry."""
-    return project_record_from_document(project_registry.load(), project_id)
+    return project_record_from_document({"projects": get_resource_service().registered_projects(project_id)}, project_id)
 
 
 def project_record_from_document(

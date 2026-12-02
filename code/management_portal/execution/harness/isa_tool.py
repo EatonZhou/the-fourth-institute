@@ -192,8 +192,8 @@ class ResidentIsaTool:
             return invocation
         execution_id = str(getattr(request, "execution_id", "") or "")
         tools = (self.tool(caller, execution_id),)
-        from ..providers.catalog import AGENT_PROVIDERS
-        provider = AGENT_PROVIDERS.get(request.provider)
+        from ..providers.declarations import DECLARATIONS
+        provider = DECLARATIONS.get(request.provider)
         if provider and provider.session_environment_via_tool:
             from management_portal.execution.resident.shell_environment import resident_session_environment
             environment = resident_session_environment(request.runtime_options.get("resident_environment"))

@@ -175,6 +175,8 @@ def test_entry_is_named_after_its_owner_once_and_the_name_is_public(personal, mo
         record = resident_catalog.get_catalog().get(rid)
         return {"title": record["title"], "attributes": {"personal_owner_id": record.get("personal_owner_id", "")}}
     monkeypatch.setattr(CollaborationDescriptorStore, "get", descriptor)
+    monkeypatch.setattr(CollaborationDescriptorStore, "resident_descriptors",
+                        lambda store, ids: {rid: descriptor(store, rid) for rid in ids})
     monkeypatch.setattr(ama_permissions, "_OWNERS", {})
     ama, assistant = personal
     graph = lineage_reads.get_lineage(assistant["lineage_id"], "newcomer")

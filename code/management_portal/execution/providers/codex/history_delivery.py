@@ -9,23 +9,10 @@ from management_common.canonical_json import canonical_json_digest
 import hashlib
 from typing import Any, Callable, Mapping, Sequence
 
+from ...agent_data_contract import CodexHistoryBudgetExceeded
 from ...agent_data.data_store import AgentDataStore, get_agent_data_store
 from .history import response_items_from_segments
 from ...harness.history import approximate_value_tokens
-
-
-class CodexHistoryBudgetExceeded(ValueError):
-    error_code = "history_import_budget"
-
-    def __init__(self, estimated_tokens: int, available_tokens: int) -> None:
-        self.error_details = {
-            "provider": "codex", "estimated_tokens": estimated_tokens,
-            "available_tokens": available_tokens, "retryable": False,
-        }
-        super().__init__(
-            f"Codex history exceeds the import budget ({estimated_tokens:,} estimated tokens; "
-            f"{available_tokens:,} available). Select a shorter history or start with a fresh context."
-        )
 
 
 def fit_import(items, window, *, automatic=False, previous_tokens=0, input_tokens=0):
@@ -142,3 +129,30 @@ class CodexHistoryDelivery:
         record(intent_id, "requested")
         self.send(thread_id, items)
         record(receipt_id, "acknowledged")
+
+
+def validate_codex_start_history(store, agent_id, *, binding_id, thread_id, route_id, settings, prompt):
+    """Check a Resident's first input before queueing, using its current binding and admission window."""
+    from .backend import CodexBackend
+    from .runtime_settings import codex_cli_overrides
+
+    if store.binding_has_accepted_input(binding_id, agent_id=agent_id):
+        return
+    if not store.agent(agent_id):
+        return  # A new identity has no inherited history.
+    snapshot = store.delivery_context_snapshot(agent_id, message_id="", binding_id=binding_id)
+    segments = snapshot["segments"]
+    if segments:
+        options = {} if settings.get("inherit_session_runtime") else codex_cli_overrides(settings)
+        window = CodexBackend().context_window_for_session(options, route_id, thread_id)
+        if thread_id:
+            refs = [{"segment_id": item["segment_id"], "provider_turn_id": item.get("provider_turn_id", "")}
+                    for item in segments]
+            CodexHistoryDelivery(
+                references=refs, route_id=route_id, agent_id=agent_id, actor="", execution_id="",
+                store=store, send=None, context_window_tokens=window.tokens, automatic=True,
+                input_tokens=approximate_value_tokens(prompt),
+            ).initialize(thread_id, validate_only=True)
+        else:
+            fit_import(response_items_from_segments(segments), window.tokens, automatic=True,
+                       input_tokens=approximate_value_tokens(prompt))

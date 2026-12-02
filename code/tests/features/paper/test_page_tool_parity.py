@@ -21,10 +21,7 @@ CASES = (
     ('GET', '/paper/api/recent-reading', 'ListRecentPaperReading', 'management_portal.features.paper.recent.list_recent'),
     ('GET', '/paper/api/research/chats', 'ListPaperResearchChats', 'management_portal.features.paper.chat_research.catalog'),
     ('GET', '/paper/api/reviews/status', 'GetPaperReviewStatus', 'management_portal.features.paper.reviews.get_review_status'),
-    ('GET', '/paper/api/semantic-searches', 'ListPaperSemanticSearches', 'management_portal.resources.semantic_search_jobs.list_searches'),
-    ('GET', '/paper/api/collector/jobs', 'ListPaperCollectionJobs', 'management_portal.features.paper.collection_jobs.list_paper_collection_jobs'),
     ('GET', '/paper/api/docs', 'GetPaperApiDocs', 'management_portal.features.paper.library.api_docs'),
-    ('GET', '/paper/api/deep-read/status', 'GetPaperDeepReadStatus', 'management_portal.features.paper.reading_jobs.get_deep_read_status'),
     ('GET', '/paper/api/exp/status', 'GetPaperExperimentStatus', 'management_portal.features.paper.reading_jobs.get_exp_status'),
     ('GET', '/paper/api/ccf/venues', 'ListPaperCCFVenues', 'management_portal.features.paper.ccf.ccf_venues'),
     ('GET', '/paper/api/ccf/years', 'ListPaperCCFYears', 'management_portal.features.paper.ccf.ccf_years'),
@@ -43,16 +40,10 @@ CASES = (
     ('POST', '/paper/api/figures/explain', 'ExplainPaperFigure', 'management_portal.features.paper.figure_jobs.start_figure_explanation'),
     ('POST', '/paper/api/figures/generate', 'GeneratePaperFigure', 'management_portal.features.paper.figure_jobs.start_figure_draft'),
     ('POST', '/paper/api/figures/generated/delete', 'DeleteGeneratedPaperFigure', 'management_portal.features.paper.figure_jobs.delete_generated_figure'),
-    ('POST', '/paper/api/collector/start', 'StartPaperCollection', 'management_portal.features.paper.collection_jobs.start_paper_collection'),
-    ('POST', '/paper/api/collector/delete', 'DeletePaperCollectionJob', 'management_portal.features.paper.collection_jobs.delete_paper_collection_job'),
-    ('POST', '/paper/api/deep-read/start', 'StartPaperDeepRead', 'management_portal.features.paper.reading_jobs.start_deep_read'),
     ('POST', '/paper/api/library/sync', 'SyncPaperLibrary', 'management_portal.features.paper.library.sync_catalog'),
     ('POST', '/paper/api/recent-reading/open', 'RecordPaperReaderOpen', 'management_portal.features.paper.recent.record_open'),
     ('POST', '/paper/api/papers/register', 'RegisterPaperFromPage', 'management_portal.features.paper.registration.register_paper'),
     ('POST', '/paper/api/ccf/register', 'RegisterPaperCCFEntry', 'management_portal.features.paper.ccf.register_ccf_dblp_paper'),
-    ('POST', '/paper/api/semantic-search/start', 'StartPaperSemanticSearch', 'management_portal.resources.semantic_search_jobs.start_search'),
-    ('POST', '/paper/api/semantic-search/refresh', 'RefreshPaperSemanticSearch', 'management_portal.resources.semantic_search_jobs.refresh_search'),
-    ('POST', '/paper/api/semantic-search/delete', 'DeletePaperSemanticSearch', 'management_portal.resources.semantic_search_jobs.delete_search'),
     ('GET', '/chat-workspace/api/session', 'GetPaperChatWorkspace', 'management_portal.web.views.resident_workspace_adapter.get_workspace'),
     ('POST', '/chat-workspace/api/prepare', 'PreparePaperChatWorkspace', 'management_portal.web.views.resident_workspace_adapter.prepare_workspace'),
 )
@@ -78,12 +69,6 @@ def test_page_adapters_pass_the_same_actor_inputs_and_index_events(client, monke
             data = {"surface": "paper", "workspace_key": "single", "paper_id": result["id"]}
         with monkeypatch.context() as patch:
             patch.setattr(owner, fn, boundary)
-            if path.startswith("/paper/api/semantic-search/"):
-                # The three HTTP write routes bind their domain function at route assembly.
-                from management_portal.features.paper import http as paper_http
-                from management_portal.web import serve_management_portal
-                from management_portal.web.http_routes import RouteDispatcher
-                patch.setattr(serve_management_portal, "_PORTAL_HTTP_ROUTES", RouteDispatcher(paper_http.routes(None)))
             headers = session_headers()
             if op == "RegisterPaperFromPage":
                 headers["Idempotency-Key"] = "registration-retry"
@@ -102,3 +87,25 @@ def test_page_adapters_pass_the_same_actor_inputs_and_index_events(client, monke
             assert boundary.call_count == 1 and boundary.call_args == received, (op, received, boundary.call_args)
             assert events == before, (op, before, events)
             print(op, "HTTP/Tool match")
+
+
+@pytest.mark.parametrize("op,fn", [
+    ("RecoverPaperDeepRead", "recover_deep_read"),
+    ("RefreshPaperDeepReadProvenance", "refresh_deep_read_provenance"),
+    ("ListPaperDeepReadProvenanceCandidates", "provenance_candidates"),
+    ("StartPaperDeepRead", "start_deep_read"),
+    ("GetPaperDeepReadStatus", "get_deep_read_status"),
+])
+def test_deep_read_tool_uses_authenticated_caller(client, monkeypatch, op, fn):
+    from management_portal.features.paper import reading_jobs
+    domain = create_autospec(getattr(reading_jobs, fn), return_value={"status": "queued"})
+    monkeypatch.setattr(reading_jobs, fn, domain)
+    response = call(client, op, {"input": {}})
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["value"] == {"status": "queued"}
+    if fn == "provenance_candidates":
+        domain.assert_called_once_with("alice")
+    elif fn == "get_deep_read_status":
+        domain.assert_called_once_with(actor="alice", job_id="", paper_id="")
+    else:
+        domain.assert_called_once_with({}, "alice")

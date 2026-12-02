@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from tests.support.portal_asgi_test_support import post_browser_instruction
 from tests.support.security_http_support import session_handler, session_urlopen
 from management_portal.resources import knowledge_archive_backend
 from management_portal.web import knowledge_item_chat_backend
@@ -11,7 +12,6 @@ from management_portal.resources import resource_views
 from management_portal import resources as resources_api
 import json
 import threading
-import urllib.request
 import urllib.error
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -23,7 +23,7 @@ import pytest
 from knowledge_board_lan import knowledge_backend, knowledge_details, knowledge_source
 from tests.support.permission_test_support import permissions
 from management_portal.web import serve_management_portal
-from management_portal.web import http_auth, http_request_body, web_resources
+from management_portal.web import native_knowledge_isa, web_resources
 
 
 def test_knowledge_projection_preserves_search_resource_type():
@@ -204,71 +204,18 @@ def test_knowledge_attachment_image_uses_authenticated_actor(tmp_path):
 
 def test_knowledge_archive_unavailable_keeps_service_error_response(tmp_path, monkeypatch):
     """知识归档服务不可用时，创建归档请求返回 503 并带出服务名"""
+    from management_common.instance_services import unit_name
     from tests.support.instance_test_support import select_instance
     instance = select_instance(monkeypatch, tmp_path / 'instance')
     document = instance.document
     document['services']['components'].append('knowledge-archive-agent')
     (instance.root / 'instance.json').write_text(json.dumps(document))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, "reader"))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        request = urllib.request.Request(
-            f"http://127.0.0.1:{server.server_address[1]}/knowledge/api/archive/create",
-            data=b"{}",
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        unavailable = knowledge_archive_backend.KnowledgeArchiveServiceUnavailable
-        with (
-
-
-            mock.patch.object(
-                knowledge_archive_backend.knowledge_archive_backend,
-                "create_job", side_effect=unavailable("archive unavailable"),
-            ),
-            pytest.raises(urllib.error.HTTPError) as caught,
-        ):
-            session_urlopen(request)
-        assert caught.value.code == 503
-        response = json.loads(caught.value.read())
-        assert response["service"] == instance.service_name('knowledge-archive-agent') + '.service'
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
-
-
-def test_knowledge_post_rejects_oversized_json_before_business_call():
-    """知识库 POST 请求体超过上限时返回 413，不调用业务接口"""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, "reader"))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        request = urllib.request.Request(
-            f"http://127.0.0.1:{server.server_address[1]}/knowledge/api/archive/create",
-            data=b"{}",
-            headers={
-                "Content-Type": "application/json",
-                "Content-Length": str(http_request_body._JSON_REQUEST_MAX_BYTES + 1),
-            },
-            method="POST",
-        )
-        with (
-
-            mock.patch.object(
-                knowledge_archive_backend.knowledge_archive_backend,
-                "create_job",
-            ) as create_job,
-            pytest.raises(urllib.error.HTTPError) as caught,
-        ):
-            session_urlopen(request)
-        assert caught.value.code == 413
-        create_job.assert_not_called()
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
+    unavailable = knowledge_archive_backend.KnowledgeArchiveServiceUnavailable
+    with mock.patch.object(knowledge_archive_backend.knowledge_archive_backend, "create_job",
+                           side_effect=unavailable("archive unavailable")):
+        status, error = post_browser_instruction("CreateKnowledgeArchive", {}, username="reader")
+    assert status == 503 and error["code"] == "instruction.owner_unavailable"
+    assert error["details"]["service"] == unit_name(instance, "knowledge-archive-agent")
 
 
 @pytest.mark.parametrize("kind,filename", [("text", "notes.txt"), ("image", "figure.png")])
@@ -569,23 +516,15 @@ def test_archive_apply_preserves_partial_receipt_and_waits_for_index(monkeypatch
         return {"accepted": True}
 
     def post(identifier):
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{web.server_port}/knowledge/api/archive/apply",
-            data=json.dumps({"archive_id": identifier, "draft_ids": ["one", "two"], "actor": "other"}).encode(),
-            headers={"Content-Type": "application/json"})
-        try:
-            with session_urlopen(req, timeout=10) as response:
-                return response.status, json.load(response)
-        except urllib.error.HTTPError as exc:
-            return exc.code, json.load(exc)
+        return post_browser_instruction("ApplyArchiveDrafts", {"archive_id": identifier, "draft_ids": ["one", "two"]},
+                                        username="reader")
 
     monkeypatch.setattr(web_resources, "get_resource_service", lambda: SimpleNamespace(notify_source_changed=notify))
     client = knowledge_archive_backend.knowledge_archive_backend
-    with ThreadingHTTPServer(("127.0.0.1", 0), Archive) as archive, ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, "reader")) as web:
+    with ThreadingHTTPServer(("127.0.0.1", 0), Archive) as archive:
         monkeypatch.setattr(client, "_base_url", f"http://127.0.0.1:{archive.server_port}")
-        threads = [threading.Thread(target=s.serve_forever, daemon=True) for s in (archive, web)]
-        for thread in threads:
-            thread.start()
+        thread = threading.Thread(target=archive.serve_forever, daemon=True)
+        thread.start()
         try:
             with ThreadPoolExecutor(max_workers=1) as pool:
                 pending = pool.submit(post, "partial")
@@ -607,10 +546,8 @@ def test_archive_apply_preserves_partial_receipt_and_waits_for_index(monkeypatch
                                 "draft_ids": ["one", "two"]}) for name in ("partial", "empty", "denied")]
         finally:
             release.set()
-            web.shutdown()
             archive.shutdown()
-            for thread in threads:
-                thread.join()
+            thread.join()
 
 
 def test_knowledge_detail_mutation_routes_use_root_and_session(monkeypatch, permissions):
@@ -629,47 +566,94 @@ def test_knowledge_detail_mutation_routes_use_root_and_session(monkeypatch, perm
     service = mock.Mock()
     service.update.return_value = {"resource_id": root, "address": address, "text": "saved", "version": {"number": 4}}
     service.unregister.return_value = {"resource_id": skill, "deleted": True}
-    monkeypatch.setattr(resources_api, "get_resource_service", lambda: service)
+    from management_portal.resources.service import ResourceService
+    service.delete_knowledge_detail.side_effect = lambda kb_id, *, actor: ResourceService.delete_knowledge_detail(
+        service, kb_id, actor=actor)
+    monkeypatch.setattr(native_knowledge_isa, "get_resource_service", lambda: service)
     monkeypatch.setattr(web_resources, "get_resource_service", lambda: service)
     monkeypatch.setattr(knowledge_backend, "resolve_item_record",
                         lambda rid, **kw: {"resource_type": "skill", "kb_id": skill} if rid == skill else {"type": "thinking"})
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), session_handler(_QuietHandler, actor)) as server:
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
+    def save(payload):
+        return post_browser_instruction("SaveKnowledgeDetail", payload, username=actor)
 
-        def post(action, payload):
-            req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/knowledge/api/detail/{action}",
-                data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
-            try:
-                with session_urlopen(req, timeout=10) as response:
-                    return response.status, json.load(response)
-            except urllib.error.HTTPError as exc:
-                return exc.code, json.load(exc)
+    def delete(kb_id):
+        return post_browser_instruction("DeleteKnowledgeDetail", {"kb_id": kb_id}, username=actor)
 
-        try:
-            payload = {"kb_id": address, "text": "saved", "expected_version": 3, "actor": "other"}
-            status, result = post("save", payload)
-            assert status == 200 and result == {"kb_id": root, "address": address, "text": "saved", "version": {"number": 4}}
-            service.get.assert_called_once_with(root, actor=actor)
-            service.update.assert_called_once_with(root, {"address": address, "text": "saved", "expected_version": 3}, actor=actor)
-            service.update.side_effect = ResourceVersionConflict(expected_version=3, current_version=4)
-            status, result = post("save", payload)
-            assert status == 409 and (result["expected_version"], result["current_version"]) == (3, 4)
-            details = {"domain_committed": True, "stage": "index_projection", "resource_id": root}
-            service.update.side_effect = ResourceOperationError(
-                "resource.mutation_post_commit_failed", "index unavailable", 500, details=details)
-            status, result = post("save", payload)
-            assert status == 500 and result["details"] == details
-            assert result["code"] == "resource.mutation_post_commit_failed"
-            permissions.deny(actor, root, "@admin")
-            assert post("delete", {"kb_id": root})[0] == 403
-            assert post("delete", {"kb_id": experiment})[0] == 403
-            service.unregister.assert_not_called()
-            status, result = post("delete", {"kb_id": skill})
-            assert status == 200 and result == {"resource_id": skill, "kb_id": skill, "deleted": True}
-            service.unregister.assert_called_once_with(skill, actor=actor)
-            service.notify_source_changed.assert_not_called()
-        finally:
-            server.shutdown()
-            thread.join()
+    payload = {"kb_id": address, "text": "saved", "expected_version": 3}
+    assert save({**payload, "actor": "other"})[0] == 400
+    status, result = save(payload)
+    assert status == 200 and result == {"kb_id": root, "address": address, "text": "saved", "version": {"number": 4}}
+    service.get.assert_called_once_with(root, actor=actor)
+    service.update.assert_called_once_with(root, {"address": address, "text": "saved", "expected_version": 3}, actor=actor)
+    service.update.side_effect = ResourceVersionConflict(expected_version=3, current_version=4)
+    status, error = save(payload)
+    assert status == 409 and error["details"] == {"expected_version": 3, "current_version": 4}
+    details = {"domain_committed": True, "stage": "index_projection", "resource_id": root}
+    service.update.side_effect = ResourceOperationError(
+        "resource.mutation_post_commit_failed", "index unavailable", 500, details=details)
+    status, error = save(payload)
+    assert status == 500 and error["details"] == {**details, "reason": "resource.mutation_post_commit_failed"}
+    permissions.deny(actor, root, "@admin")
+    assert delete(root)[0] == 403
+    assert delete(experiment)[0] == 403
+    service.unregister.assert_not_called()
+    status, result = delete(skill)
+    assert status == 200 and result == {"resource_id": skill, "kb_id": skill, "deleted": True}
+    service.unregister.assert_called_once_with(skill, actor=actor)
+    service.notify_source_changed.assert_not_called()
+
+
+def test_catalog_search_instructions_reuse_saved_knowledge_search(monkeypatch):
+    from management_portal.resources import semantic_search_jobs as jobs, semantic_search_runtime
+
+    started = []
+    def complete(job):
+        started.append(job["run_generation"])
+        return jobs.set_search("knowledge", job["search_id"], {"status": "completed"})
+
+    monkeypatch.setattr(jobs, "start_task", complete)
+    cancel = mock.Mock()
+    monkeypatch.setattr(semantic_search_runtime, "runtime", lambda: SimpleNamespace(
+        resume_pending_observation=lambda job, start: job,
+        start_refreshed_run=lambda old, job, start: start(job),
+        cancel_run=cancel,
+    ))
+    notify = mock.Mock()
+    monkeypatch.setattr(web_resources, "_notify_resource_index", notify)
+
+    def run(name, arguments, key=None):
+        status, result = post_browser_instruction(name, arguments, username="reader", key=key)
+        assert status == 200, result
+        return result
+
+    args = {"query": "fixture knowledge search"}
+    hit = run("StartCatalogSemanticSearch", args, key="create")
+    assert hit["created_by"] == "reader" and hit["resource_scope"] == "knowledge"
+    assert run("StartCatalogSemanticSearch", args, key="create") == hit
+    assert hit in run("ListCatalogSemanticSearches", {"resource_scope": "knowledge"})["searches"]
+    target = {"search_id": hit["search_id"]}
+    assert run("RefreshCatalogSemanticSearch", target)["search_id"] == hit["search_id"]
+    assert run("DeleteCatalogSemanticSearch", target)["ok"]
+    assert all(entry["search_id"] != hit["search_id"] for entry in run("ListCatalogSemanticSearches", {})["searches"])
+    assert started == [1, 2]
+    cancel.assert_called_once()
+    assert notify.call_args_list == [mock.call(resource_id=hit["search_id"], resource_type="search", kind=kind)
+                                     for kind in ("created", "updated", "deleted")]
+
+
+def test_knowledge_archive_create_replay_reads_job_without_resubmitting(monkeypatch):
+    client = knowledge_archive_backend.knowledge_archive_backend
+    job = {"job": {"archive_id": "archive_0123456789ab", "status": "queued"}}
+    calls = []
+    def request(method, path, payload=None):
+        calls.append((method, path, payload))
+        return job
+
+    monkeypatch.setattr(client, "_request", request)
+    args = {"source_text": "fixture", "source_items": [], "project_hint": "example", "archive_policy": "strict"}
+    assert post_browser_instruction("CreateKnowledgeArchive", args, username="reader", key="create-job") == (200, job)
+    job["job"]["status"] = "review"
+    assert post_browser_instruction("CreateKnowledgeArchive", args, username="reader", key="create-job") == (200, job)
+    assert calls == [("POST", "/api/archive/create", {**args, "actor": "reader"}),
+                     ("GET", "/api/archive/job?actor=reader&id=archive_0123456789ab", None)]

@@ -94,13 +94,13 @@ def same_model_candidates(accounts: list[dict], source: Mapping[str, Any], *, mo
 
 
 def observations() -> list[dict]:
-    from ..service import get_execution_service
+    from ..service_client import get_execution_service
     return list(get_execution_service().accounts().get("accounts") or [])
 
 
 def select(provider: str, *, anchor: str = "", model: str = "", effort: str = "", accounts=None, registered_accounts=None) -> dict:
     from .registrations import registrations
-    from .accounts import DefaultAccountUnavailable
+    from .types import DefaultAccountUnavailable
     rows = registrations(provider) if registered_accounts is None else [
         row for row in registered_accounts if row.get("provider") == provider]
     source = next((row for row in rows if row["account_id"] == anchor or row["route_id"] == anchor), None) if anchor else None
@@ -121,12 +121,12 @@ def select(provider: str, *, anchor: str = "", model: str = "", effort: str = ""
 def priority_candidates(accounts: list[dict], priority: list[str], *, source=None, model="", effort="", excluded=()) -> list[dict]:
     """Order explicitly allowed kinds; each target must advertise a usable model."""
     from .migration_types import migration_type
-    from ..providers.catalog import AGENT_PROVIDERS
+    from ..providers.declarations import DECLARATIONS
     ordered = []
     for kind in priority:
         group = []
         for account in accounts:
-            if account.get("provider") not in AGENT_PROVIDERS or migration_type(account)["id"] != kind:
+            if account.get("provider") not in DECLARATIONS or migration_type(account)["id"] != kind:
                 continue
             same = source is not None and compatible(account, source)
             catalog = account.get("selection_catalog") or {}

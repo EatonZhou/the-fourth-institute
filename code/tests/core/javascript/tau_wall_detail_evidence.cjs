@@ -18,7 +18,7 @@ const {observeWallDetail, checkWallDetailReady} = require(process.env.TAU_WALL_D
   let mode = 'bound', release, browser, observer, capture, bodyReads = 0;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://fixture.invalid');
-    if (url.pathname !== '/api/wall/block') {
+    if (url.pathname !== '/api/tools/execute') {
       res.setHeader('Content-Type', 'text/html');
       res.end(`<button id="open">Open detail</button><section role="dialog" id="detail" hidden>
         <textarea id="body">complete fixture body</textarea><span id="identity" data-workspace-resident-id=""></span>
@@ -26,7 +26,7 @@ const {observeWallDetail, checkWallDetailReady} = require(process.env.TAU_WALL_D
         open = document.getElementById('open');
         open.onclick = async () => {
           const detail = document.getElementById('detail'); detail.hidden = false;
-          const payload = await fetch('/api/wall/block?project=project-fixture&block=' + encodeURIComponent('.wall/dev.md#fixture')).then(r => r.json());
+          const payload = await fetch('/api/tools/execute', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tool:'builtin:wall',operation:'GetWallBlock',arguments:{project:'project-fixture',block:'.wall/dev.md#fixture'}})}).then(r => r.json()).then(r => r.result);
           // The initial board-derived empty composer precedes authoritative identity.
           setTimeout(() => {
             document.getElementById('body').value = payload.block.content;
@@ -45,7 +45,7 @@ const {observeWallDetail, checkWallDetailReady} = require(process.env.TAU_WALL_D
       if (mode === 'wrong-block') block.id = 'private-other-block';
       if (mode === 'missing-discussion') delete block.discussion;
       res.writeHead(mode === 'error' ? 503 : 200, {'Content-Type': 'application/json'});
-      res.end(JSON.stringify({block, unused: 'private-extra-payload'}));
+      res.end(JSON.stringify({result:{block}, unused: 'private-extra-payload'}));
     };
     if (mode === 'held') release = send; else send();
   });
@@ -118,7 +118,7 @@ const {observeWallDetail, checkWallDetailReady} = require(process.env.TAU_WALL_D
 
     mode = 'bound'; await page.goto(origin); start();
     const beforeOther = bodyReads;
-    await page.evaluate(() => fetch('/api/wall/block?project=other&block=private-unselected-block'));
+    await page.evaluate(() => fetch('/api/tools/execute',{method:'POST',body:JSON.stringify({tool:'builtin:wall',operation:'GetWallBlock',arguments:{project:'other',block:'private-unselected-block'}})}));
     assert.equal(capture.snapshot().matching_requests, 0); assert.equal(bodyReads, beforeOther);
     await page.click('#open'); await capture.waitForReceipt();
     await page.click('#open'); await assert.rejects(capture.waitForReceipt(), /Ambiguous/);

@@ -172,10 +172,7 @@
       "GET /paper/api/recent-reading": "ListRecentPaperReading",
       "GET /paper/api/research/chats": "ListPaperResearchChats",
       "GET /paper/api/reviews/status": "GetPaperReviewStatus",
-      "GET /paper/api/semantic-searches": "ListPaperSemanticSearches",
-      "GET /paper/api/collector/jobs": "ListPaperCollectionJobs",
       "GET /paper/api/docs": "GetPaperApiDocs",
-      "GET /paper/api/deep-read/status": "GetPaperDeepReadStatus",
       "GET /paper/api/exp/status": "GetPaperExperimentStatus",
       "GET /paper/api/ccf/venues": "ListPaperCCFVenues",
       "GET /paper/api/ccf/years": "ListPaperCCFYears",
@@ -194,16 +191,10 @@
       "POST /paper/api/figures/explain": "ExplainPaperFigure",
       "POST /paper/api/figures/generate": "GeneratePaperFigure",
       "POST /paper/api/figures/generated/delete": "DeleteGeneratedPaperFigure",
-      "POST /paper/api/collector/start": "StartPaperCollection",
-      "POST /paper/api/collector/delete": "DeletePaperCollectionJob",
-      "POST /paper/api/deep-read/start": "StartPaperDeepRead",
       "POST /paper/api/library/sync": "SyncPaperLibrary",
       "POST /paper/api/recent-reading/open": "RecordPaperReaderOpen",
       "POST /paper/api/papers/register": "RegisterPaperFromPage",
       "POST /paper/api/ccf/register": "RegisterPaperCCFEntry",
-      "POST /paper/api/semantic-search/start": "StartPaperSemanticSearch",
-      "POST /paper/api/semantic-search/refresh": "RefreshPaperSemanticSearch",
-      "POST /paper/api/semantic-search/delete": "DeletePaperSemanticSearch",
       "GET /chat-workspace/api/session": "GetPaperChatWorkspace",
       "POST /chat-workspace/api/prepare": "PreparePaperChatWorkspace"
     };
@@ -226,7 +217,11 @@
       });
       return result.value;
     }
-    return {...http, request, get: (path, options) => request(path, {...options, method: "GET"})};
+    async function tool(name, input = {}) {
+      const result = await window.PortalToolClient.execute("builtin:paper", name, {input});
+      return result.value;
+    }
+    return {...http, tool, request, get: (path, options) => request(path, {...options, method: "GET"})};
   }
 
   const paperApi = createPaperClient(window.PortalAPI.createClient({

@@ -10,6 +10,7 @@ from tests.support.resident_execution_test_support import resident_record  # noq
 from tests.support.family_facade_test_support import MEMBER, _register_test_member, _upload, facade
 from pathlib import Path
 
+from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.society_service.resident import mailbox as resident_mailbox
 from management_portal.society_service.family import chat_projection, relay_ledger, steward_notifications
 import pytest
@@ -780,7 +781,7 @@ def test_cancelled_family_request_hides_only_undelivered_content(facade, monkeyp
         assert repository.message(facade_id, original_id)["content_parts"][0]["text"] == "登录页 500 了"
 
     check_projection()
-    repository.agent_data.clear_chat(MEMBER, actor_ref="CASE-A")
+    get_agent_data_store().clear_chat(MEMBER, actor_ref="CASE-A")
     check_projection()
 
 
@@ -1472,7 +1473,7 @@ def test_a_member_turn_shows_its_outputs_so_far_under_the_facade_request(facade)
     assert (found["author_id"], found["family_reply"]["request_message_id"]) == (facade_id, "msg_00000000000000f1")
     assert family_facade.projected_reply(facade, "msg_00000000000000b1") is None
     # Clearing the member's Chat does not remove the Family's completed answer.
-    repository.agent_data.clear_chat(MEMBER, actor_ref="CASE-A")
+    get_agent_data_store().clear_chat(MEMBER, actor_ref="CASE-A")
     assert repository.message(MEMBER, "msg_00000000000000a2") is None
     relay, texts = shown()
     assert relay["state"] == "completed" and texts == ["已修复：会话表缺索引"]

@@ -7,15 +7,15 @@ quota-exhausted steward so supervision does not depend on its own model.
 """
 from __future__ import annotations
 
+from .recovery_status import MAX_RECOVERY_ATTEMPTS, latest_failed_input, recovery_entry
 import time
 from typing import Any, Mapping
 
 from management_portal.execution.providers.failures import failure_code, is_egress_block_failure, is_network_failure, is_usage_limit_failure
-from . import backend as resident_backend, conversation_stream as resident_conversation_stream, execution_work as resident_execution_work, input_checkpoints as resident_input_checkpoints, input_recovery as resident_input_recovery
+from . import backend as resident_backend, conversation_stream as resident_conversation_stream, execution_work as resident_execution_work, input_checkpoints as resident_input_checkpoints
 from ..domain_ports import execution_port, resident_domain_port
 from .account_policy import fallback_account, migration_target_options, resident_account
 
-MAX_RECOVERY_ATTEMPTS = 2
 RECHECK_SECONDS = 600
 
 
@@ -70,7 +70,7 @@ def _resume_updated_input(snapshot, failed, update):
             return 0
 
         def resume():
-            resident_input_recovery.requeue(
+            resident_domain_port.requeue(
                 resident_id, resident_id, message_id, portal_reason="provider_runtime_update",
             )
             current = resident_record_domain.find_resident(resident_id)
@@ -118,23 +118,8 @@ def _reconcile_updated_inputs(record):
     return recovered
 
 
-def latest_failed_input(record: Mapping[str, Any]) -> dict[str, Any]:
-    """Only the latest round is eligible for automatic restart recovery."""
-    entries = resident_input_checkpoints.checkpoints(record)
-    if not entries:
-        return {}
-    entry = entries[-1]
-    try:
-        state = resident_conversation_stream.get_repository().input_state(
-            str(record["resident_id"]), str(entry["message_id"]),
-        )
-    except KeyError:
-        return {}
-    return {**entry, "input_state": state} if state.get("state") == "failed" else {}
 
 
-def recovery_entry(record: Mapping[str, Any], message_id: str) -> dict[str, Any]:
-    return dict((record.get("work_recovery") or {}).get(message_id) or {})
 
 
 def set_recovery_entry(record: dict[str, Any], message_id: str, **values: Any) -> None:
@@ -158,7 +143,7 @@ def resume_after_restart(record: dict[str, Any], restart: dict[str, Any]) -> Non
         if state.get("state") != "failed":
             restart["resume_error"] = "原输入已停止、已恢复或已完成，未自动放回"
             return
-        resident_input_recovery.requeue(
+        resident_domain_port.requeue(
             str(record["resident_id"]), str(record["resident_id"]), message_id,
             portal_reason="session_restart_recovery",
             automatic=bool(restart.get("reason")),
@@ -308,7 +293,7 @@ def _restart_quota_recovery(record, message_id, payload):
             return False
 
         def resume():
-            resident_input_recovery.requeue(rid, rid, message_id, portal_reason="steward_quota_recovery",
+            resident_domain_port.requeue(rid, rid, message_id, portal_reason="steward_quota_recovery",
                                            automatic=True)
             updated = resident_record_domain.find_resident(rid)
             set_recovery_entry(updated, message_id, pending_restart=None, switch_reason="")
@@ -400,7 +385,7 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
                 if (not current or latest_failed_input(current).get("message_id") != message_id
                         or not _intake_allows_recovery(current) or resident_execution_work.is_active(resident_execution_work.read(current))):
                     continue
-                resident_catalog.get_catalog().state_store.transaction(lambda: resident_input_recovery.requeue(
+                resident_catalog.get_catalog().state_store.transaction(lambda: resident_domain_port.requeue(
                     resident_id, resident_id, message_id, portal_reason="environment_recovery",
                     automatic=True,
                 ))

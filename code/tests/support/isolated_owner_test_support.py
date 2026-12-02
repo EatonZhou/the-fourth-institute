@@ -236,12 +236,12 @@ class ControlledStatusCollectors:
         wait_until(lambda: not self.snapshot()["refresh_in_progress"])
 
 
-def long_task_worker(socket_path, channel, ordinal):
+def long_task_worker(socket_path, channel, ordinal, tcp_addresses):
     from management_portal.execution.transport import ExecutionServiceClient
 
     worker_id = "round6:worker-pool"
     capabilities = ["agent_session:codex"]
-    with local_connections_only(unix_paths=[socket_path]):
+    with local_connections_only(unix_paths=[socket_path], tcp_addresses=tcp_addresses):
         client = ExecutionServiceClient(socket_path, timeout=3)
         while True:
             claim = client.request("scheduler.claim.wait", {"worker_id": worker_id, "capabilities": capabilities, "timeout_seconds": 0.1})

@@ -11,6 +11,7 @@ from management_portal.web.views import resident_workspace_adapter
 from management_portal.resources import resource_views
 from management_portal import resources as resources_api
 from tests.support.resource_portal_routes_test_support import _server
+from tests.support.portal_asgi_test_support import post_browser_instruction
 from tests.support.security_http_support import session_urlopen
 import json
 import re
@@ -84,15 +85,18 @@ def _authenticated_resource_api(resource_id: str):
                                         ("thinking","skill")])
 def test_knowledge_delete_preserves_article_read_only_boundary(kind, label, monkeypatch):
     from knowledge_board_lan import knowledge_backend
-    from management_portal.web.http_knowledge import KnowledgeHttp
-    route = KnowledgeHttp()
+    from management_portal.web import native_knowledge_isa
     resource = mock.Mock()
     resource.unregister.return_value = {"deleted": True}
-    monkeypatch.setattr(resources_api, 'get_resource_service', lambda: resource)
+    from management_portal.resources.service import ResourceService
+    resource.delete_knowledge_detail.side_effect = lambda kb_id, *, actor: ResourceService.delete_knowledge_detail(
+        resource, kb_id, actor=actor)
+    monkeypatch.setattr(native_knowledge_isa, 'get_resource_service', lambda: resource)
+    monkeypatch.setattr(web_resources, 'get_resource_service', lambda: resource)
     identifier = f'{kind}_0123456789ab'
     with mock.patch.object(knowledge_backend, 'resolve_item_record', return_value={'type': label}) as resolve:
-        with pytest.raises(PermissionError, match='cannot be deleted'):
-            route.post_detail_delete(None, {'kb_id': identifier}, 'CASE-A')
+        status, error = post_browser_instruction('DeleteKnowledgeDetail', {'kb_id': identifier}, username='CASE-A')
+        assert status == 403 and 'cannot be deleted' in error['message']
     resolve.assert_called_once_with(identifier, active_only=False, actor='CASE-A')
     resource.unregister.assert_not_called()
 
@@ -427,22 +431,23 @@ def test_resident_reference_reports_society_service_unavailable_contracts(subtes
             server.server_close()
             thread.join(timeout=2)
     with subtests.test(contract='test_skill_detail_delete_route_refreshes_the_skill_resource'), isolated_portal_case() as case_path:
-        server, thread, base = _server("CASE-A")
+        from management_portal.web import native_knowledge_isa
         skill_id = 'skill_0123456789ab'
         deleted = {'deleted': True, 'resource_type': 'skill', 'skill_id': skill_id, 'kb_id': skill_id, 'path': str(case_path / 'skills/example'), 'cleanup_ids': ['cleanup_test']}
-        try:
-            with _authenticated_resource_api(skill_id) as resource, mock.patch('management_portal.permission_system.allows', return_value=True), mock.patch.object(knowledge_backend, 'resolve_item_record', return_value={'type': 'skill'}) as resolve, mock.patch.object(knowledge_backend, 'delete_item', side_effect=AssertionError('HTTP must use synchronous resource unregistration')), mock.patch.object(web_resources, '_notify_resource_index') as notify:
-                resource.unregister.return_value = deleted
-                status, payload = _post_json(f'{base}/knowledge/api/detail/delete', {'kb_id': skill_id}, open_url=session_urlopen)
-            assert status == 200
-            assert payload == deleted
-            resolve.assert_called_once_with(skill_id, active_only=False, actor='CASE-A')
-            resource.unregister.assert_called_once_with(skill_id, actor='CASE-A')
-            notify.assert_not_called()
-        finally:
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=2)
+        with (_authenticated_resource_api(skill_id) as resource,
+              mock.patch.object(native_knowledge_isa, 'get_resource_service', return_value=resource),
+              mock.patch('management_portal.permission_system.allows', return_value=True),
+              mock.patch.object(knowledge_backend, 'resolve_item_record', return_value={'type': 'skill'}) as resolve,
+              mock.patch.object(web_resources, '_notify_resource_index') as notify):
+            resource.unregister.return_value = deleted
+            from management_portal.resources.service import ResourceService
+            resource.delete_knowledge_detail.side_effect = lambda kb_id, *, actor: ResourceService.delete_knowledge_detail(
+                resource, kb_id, actor=actor)
+            status, payload = post_browser_instruction('DeleteKnowledgeDetail', {'kb_id': skill_id}, username='CASE-A')
+        assert status == 200 and payload == deleted
+        resolve.assert_called_once_with(skill_id, active_only=False, actor='CASE-A')
+        resource.unregister.assert_called_once_with(skill_id, actor='CASE-A')
+        notify.assert_not_called()
     with subtests.test(contract='test_resource_backup_routes_preserve_conflict_status'), isolated_portal_case() as case_path:
         server, thread, base = _server('sample_admin')
         try:

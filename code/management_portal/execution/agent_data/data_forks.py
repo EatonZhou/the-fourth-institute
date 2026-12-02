@@ -13,7 +13,7 @@ from .data_contexts import AgentContexts
 from .data_executions import ExecutionRecords
 from .data_segments import existing_segment_ids, read_segments
 from .data_sessions import ProviderSessions
-from .data_store import stable_segment_id, utc_now
+from .record_values import stable_segment_id, utc_now
 from .data_trace_edits import TraceEdits
 from .data_traces import agent_trace, append_sequence_ids, locked_trace, sequence_ids, trace_id
 from .operations import put_operation

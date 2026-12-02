@@ -4,6 +4,7 @@ together with their Residents.
 
 from __future__ import annotations
 
+from ..family.storage import enqueue
 from collections.abc import Callable, Iterable
 from contextlib import ExitStack
 from typing import Any
@@ -447,7 +448,6 @@ def _finalize_deleted_resident_projection(lineage_id: str) -> None:
     """Publish projections after the enclosing delete transaction commits."""
 
     lineage = lineage_aggregate.read_lineage_state(lineage_id)
-    from ..family.resource_projection import enqueue
     store = lineage_aggregate.lineage_catalog_store().state_store
     store.database.write(lambda connection: enqueue(connection, lineage_id))
     resident_domain.sync_lineage_member_credentials(

@@ -158,9 +158,10 @@ def test_exact_identity_is_candidate_not_a_relay_entitlement(facade):
     answer = build_message("agent", "not a Family answer", MEMBER)
     answer["reply_to_message_id"] = request["message_id"]
     repo.append_message(MEMBER, answer)
-    assert repo.agent_data.chat.message_agent_ids(answer["message_id"]) == [MEMBER]
+    assert repo.agent_data.message_agent_ids_many([answer["message_id"]])[answer["message_id"]] == [MEMBER]
     assert family_facade.relayed_reply(facade, answer["message_id"]) is None
-    repo.agent_data.clear_chat(MEMBER, actor_ref="CASE-A")
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    get_agent_data_store().clear_chat(MEMBER, actor_ref="CASE-A")
     assert family_facade.relayed_reply(facade, answer["message_id"]) is None
 
 

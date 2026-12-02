@@ -453,28 +453,15 @@
 
     function initSemanticSearch() {
       if (state.semanticSearch) return state.semanticSearch;
-      const client = {
-        get: path => paperApi.request(path, { cache: "no-store" }),
-        post: (path, body) => paperApi.request(path, {
-          method: "POST",
-          body: JSON.stringify(body || {}),
-        }),
-      };
       state.semanticSearch = window.PortalSemanticSearch.create({
         input: "searchInput",
         button: "semanticSearchBtn",
         panel: "semanticSearchList",
-        client,
+        operations: window.PortalSemanticSearch.catalogOperations("paper"),
         initialActiveId: state.activeSemanticSearchId,
         projectionScope: "paper",
         toggleActive: false,
         startPayload: () => ({ project: String(state.filters.project || "") }),
-        urls: {
-          list: "/paper/api/semantic-searches",
-          start: "/paper/api/semantic-search/start",
-          refresh: "/paper/api/semantic-search/refresh",
-          delete: "/paper/api/semantic-search/delete",
-        },
         labels: { idle: "Paper Semantic", starting: "Starting", results: "results", searching: "searching", error: "error" },
         isDisabled: () => state.leftFace === "ccf",
         confirmRemove: () => window.PortalUI.confirmAction("delete", "这个语义搜索条目"),

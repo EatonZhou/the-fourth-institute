@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
-from .backend_contracts import BackendInvocation
+if TYPE_CHECKING:
+    from .backend_contracts import BackendInvocation
 
 
 @dataclass(frozen=True)

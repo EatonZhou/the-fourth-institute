@@ -157,19 +157,12 @@ def path_resource(path: str, *, shared_roots=()) -> tuple[str, str, str] | None:
     """
     from pathlib import Path
 
-    from management_common.instance.locations import located_path, stored_lookup_forms
-    from management_portal.resources.workspace.store import get_workspace_store
-
-    from ..state_store import get_lineage_data_store
+    from management_portal.resources import get_resource_service
 
     target = Path(str(path)).resolve(strict=False)
-    ancestors = stored_lookup_forms([target, *target.parents])
-    with get_lineage_data_store().database.read() as connection:
-        rows = connection.execute(
-            f"SELECT workspace_id, path FROM {get_workspace_store().table} WHERE path = ANY(%s) AND deleted_at IS NULL",
-            (ancestors,)).fetchall()
+    rows = get_resource_service().workspace_ancestors(str(target))
     area = personal_area(str(target), personal_folders())
-    located = [(located_path(row["path"]), row["workspace_id"]) for row in rows]
+    located = [(row["path"], row["workspace_id"]) for row in rows]
     found = [(len(root), root, workspace_id) for root, workspace_id in located]
     if area is not None:
         found.append((len(area[0]), area[0], area[1]))

@@ -6,7 +6,6 @@
 
 :feature: workbench
 """
-import json
 
 import pytest
 import psycopg
@@ -164,38 +163,3 @@ def test_wall_pending_preparation_preserves_receipt_without_delivery(wall_projec
     assert bool(actual.get("resident_id")) == known_identity
     assert not actual.get("message_id")
     assert (wall_project / "plan.md").exists()
-
-
-def test_wall_http_preserves_remote_committed_projection_receipt(monkeypatch):
-    """WALL 创建未确认回执与安全呈现
-
-    :module: workflow.wall
-    :design: decision_06defc47e960
-    :design-point:
-    """
-    import urllib.request
-    import urllib.error
-    from management_common.operation.errors import OperationError
-    from management_portal.features.wall import http as http_wall, backend as wall_backend; from management_portal.web import serve_management_portal as portal
-    from management_portal.web import http_auth
-    from tests.support.resource_portal_routes_test_support import _server
-
-    error = OperationError("projection pending", code="projection.pending", http_status=503, commit_state="committed", details={"domain_committed": True, "recovery": "projection_only", "resident_creation": {"lineage_id": "lineage_111111111111", "request_id": "invocation-create:fixture"}})
-    monkeypatch.setattr(http_auth, "_check_session", lambda _: True)
-    monkeypatch.setattr(http_wall, "api_actor", lambda request, *, write: "alice" if write else pytest.fail("write authentication required"))
-    monkeypatch.setattr(wall_backend, "handle_post", lambda *args: (_ for _ in ()).throw(error))
-    server, thread, base = _server()
-    try:
-        request = urllib.request.Request(base + "/api/wall/action", data=b'{"action":"discuss"}', headers={"Content-Type": "application/json"}, method="POST")
-        with pytest.raises(urllib.error.HTTPError) as caught:
-            urllib.request.urlopen(request)
-        assert caught.value.code == 503
-        response = json.load(caught.value)
-        assert response["commit_state"] == "committed"
-        assert response["retryable"] is False
-        assert response["details"] == error.details
-        assert "resident_id" not in response["details"]["resident_creation"]
-    finally:
-        server.shutdown()
-        thread.join(timeout=5)
-        server.server_close()

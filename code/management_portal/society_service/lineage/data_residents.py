@@ -1,6 +1,8 @@
 """Resident records: identity, configuration and membership, and their row projection."""
 from __future__ import annotations
 
+from ..resident import workspace_registration
+
 from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
@@ -64,7 +66,6 @@ class _ResidentRows:
 
     @classmethod
     def read(cls, connection, rows):
-        from .. import resource_client
         from ..resident import workspace_storage
 
         rows = list(rows)
@@ -73,7 +74,7 @@ class _ResidentRows:
         ids = [row['resident_id'] for row in rows]
         active = [row for row in rows if not row['deleted_at']]
         bindings = workspace_storage.bindings_for_residents(connection, ids)
-        paths = resource_client.workspace_paths_many(
+        paths = workspace_registration.registered_paths(
             [row['owned_workspace_id'] for row in active] +
             [binding['workspace_id'] for row in active for binding in bindings[row['resident_id']]],
             connection=connection, include_deleted=True,
@@ -230,7 +231,7 @@ class ResidentRecords:
     def put_resident_record(
         self, resident_id: str, value: Mapping[str, Any], *, commit_configuration: bool = False, commit_intake: bool = False,
     ) -> str:
-        from ..resident import workspace_storage as resident_workspace_storage; from .. import resource_client
+        from ..resident import workspace_storage as resident_workspace_storage
         from ..resident.settings_contract import split_runtime_settings
         record = deepcopy(dict(value))
         resident_storage.validate_record_fields(record)
@@ -311,7 +312,7 @@ class ResidentRecords:
                 from management_common.directory.dependencies import prepare_write
                 prepare_write(connection)
             lock_workspace_selection(record, prior=prior, connection=connection)
-            resource_client.ensure_workspaces(record, connection=connection)
+            workspace_registration.ensure_workspaces(record, connection=connection)
             if prior is None:
                 connection.execute("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES (%s,%s,'resident') "
                                    "ON CONFLICT(node_id) DO NOTHING", (resident_id, record['lineage_id']))

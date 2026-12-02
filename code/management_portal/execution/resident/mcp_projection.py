@@ -13,7 +13,7 @@ from management_portal.resources import get_resource_service, tool_store
 from management_portal.resources.errors import ResourceServiceUnavailable
 from management_portal.tools.tool_mounts import validate_mcp_connection
 from ..harness.capabilities import NATIVE_MCP
-from ..providers.catalog import AGENT_PROVIDERS
+from ..providers.declarations import DECLARATIONS
 
 # Entries are scoped to the actor, Tool revision and credential address. A
 # confirmed denial or removal discards the value even if the store later goes offline.
@@ -122,13 +122,13 @@ def projected_mcp(resident_id, provider, runtime_options, *, records=None):
         return result
     if not resident_id or not resident_id.startswith("resident_"):
         raise ValueError("native MCP needs the executing Resident")
-    adapter = AGENT_PROVIDERS.declaration(provider)
+    adapter = DECLARATIONS.get(provider)
     refs = sorted(set(refs))
     cache = _turn_projection.get()
     key = (resident_id, provider, tuple((ref, bool(selected.get(ref, {}).get("required"))) for ref in refs))
     if cache is not None and key in cache:
         return deepcopy(cache[key])
-    if adapter is None or NATIVE_MCP not in adapter.harness_capabilities():
+    if adapter is None or NATIVE_MCP not in adapter.harness:
         result["observations"] = [
             {"ref": ref, "observation": "unknown", "reason": "provider_mcp_unsupported"} for ref in refs
         ]

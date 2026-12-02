@@ -1,0 +1,74 @@
+from __future__ import annotations
+from typing import Any, Callable, Iterable, Mapping
+from ..domain_ports import execution_port
+from . import backend as resident_backend
+
+
+def _execution_account_routes(
+    accounts: Iterable[Mapping[str, Any]],
+) -> dict[tuple[str, str], str]:
+    routes: dict[tuple[str, str], str] = {}
+    for account in accounts:
+        account_id = str(account.get("account_id") or "").strip()
+        provider = str(account.get("provider") or "").strip()
+        route_id = str(account.get("backend_route_id") or "").strip()
+        if not account_id or not provider:
+            raise ValueError("Execution account catalog entry is incomplete")
+        key = (provider, route_id)
+        previous = routes.get(key)
+        if previous and previous != account_id:
+            raise ValueError("Execution account routes must be unique per provider")
+        routes[key] = account_id
+        routes.setdefault((account_id, ""), account_id)
+    return routes
+
+
+def _resident_quota_account_resolver(
+    accounts: Iterable[Mapping[str, Any]],
+) -> Callable[[Mapping[str, Any], Mapping[str, Any]], str]:
+    """Resolve account ownership once per distinct unbound Resident route."""
+
+    account_routes = _execution_account_routes(accounts)
+    resolved_defaults: dict[tuple[str, str], str] = {}
+
+    def resolve(
+        record: Mapping[str, Any],
+        binding: Mapping[str, Any],
+    ) -> str:
+        provider = resident_backend.execution_provider(record)
+        # A fresh release deliberately has no source Model API route. Such a
+        # Resident is unassigned, not an error in every account's read-only view.
+        if not provider:
+            return ""
+        route_id = resident_backend.execution_account_route(record, binding)
+        if route_id or (provider, route_id) in account_routes:
+            return str(account_routes.get((provider, route_id)) or "")
+
+        configuration = record.get("backend_binding") or {}
+        provider_profile = str(
+            record.get("provider_profile")
+            or configuration.get("provider_profile")
+            or ""
+        ).strip()
+        selector = (provider, provider_profile)
+        if selector not in resolved_defaults:
+            account = execution_port.service().resolve_account(
+                provider,
+                runtime_options={
+                    "provider_profile": provider_profile,
+                },
+                allow_unassigned=True,
+            )
+            account_id = str(account.get("account_id") or "").strip()
+            resolved_route = str(account.get("backend_route_id") or "").strip()
+            if (
+                account_id
+                and account_routes.get((provider, resolved_route)) != account_id
+            ):
+                raise ValueError(
+                    "Resolved Execution account is absent from the account catalog"
+                )
+            resolved_defaults[selector] = account_id
+        return resolved_defaults[selector]
+
+    return resolve

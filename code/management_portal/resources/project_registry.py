@@ -106,6 +106,26 @@ def projects() -> list[dict[str, Any]]:
     return [item for item in load()["projects"] if isinstance(item, dict)]
 
 
+@contextmanager
+def deleting_project(project_id, *, connection):
+    """Lock the registration and commit its removal with the domain deletion receipt."""
+    store = get_registry_store()
+    with store.writer(COLLECTION, "project_deletions", connection=connection) as writer:
+        document = writer.get(COLLECTION, DOCUMENT_ID)
+        projects = document["projects"] if document else []
+        record = next((p for p in projects if p.get("id") == project_id), None)
+        if record is None:
+            raise KeyError("project not found in registry")
+
+        def retire(receipt):
+            writer.put(COLLECTION, DOCUMENT_ID, {
+                **document, "projects": [p for p in projects if p.get("id") != project_id],
+            })
+            writer.put("project_deletions", project_id, receipt)
+
+        yield record, retire
+
+
 def projects_readonly() -> list[dict[str, Any]]:
     """Persisted Project facts without cache refresh or owner migrations.
 

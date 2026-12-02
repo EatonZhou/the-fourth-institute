@@ -5,7 +5,7 @@
 import json
 import subprocess
 import pytest
-from management_portal.execution.providers import service_units as units
+from management_portal.execution.providers import unit_control as units
 from management_common import tfi_release_platform_linux as linux
 from tests.support.instance_test_support import write_instance
 

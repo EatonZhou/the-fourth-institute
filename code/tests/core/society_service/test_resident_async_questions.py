@@ -2,6 +2,7 @@
 :module: resident.identity
 """
 from __future__ import annotations
+from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 
 import json
@@ -387,7 +388,7 @@ def test_questions_follow_history_page_and_answers_are_idempotent(resident_recor
     assert source["message_id"] in [message["message_id"] for message in older["messages"]]
     assert answer["message_id"] not in [message["message_id"] for message in older["messages"]]
     assert any(item["message_id"] == answer["message_id"] and item["state"] == "completed" for item in older["input_states"])
-    repository.agent_data.clear_chat(resident_id, actor_ref="CASE-A")
+    get_agent_data_store().clear_chat(resident_id, actor_ref="CASE-A")
     assert source["message_id"] not in [message["message_id"] for message in repository.snapshot(resident_id)["messages"]]
     with pytest.raises(ValueError):
         prepare_question_answer(resident_id, reply(resident_id, source), repository)

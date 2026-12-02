@@ -4,6 +4,7 @@
 """
 import threading
 
+from management_portal.society_service.resident import workspace_registration
 from management_portal.society_service.resident import catalog as resident_catalog, domain as resident_domain
 from management_portal.society_service.resident import workspace_storage as resident_workspace_storage; from management_portal.society_service import resource_client
 from management_portal.resources.workspace.store import get_workspace_store
@@ -18,7 +19,7 @@ def test_list_hydrates_bindings_and_descriptor_paths_in_one_batch(future_creatio
     catalog = resident_catalog.get_catalog()
     binding_calls, path_calls = [], []
     read_bindings = resident_workspace_storage.bindings_for_residents
-    read_paths = resource_client.workspace_paths_many
+    read_paths = workspace_registration.registered_paths
 
     def bindings(connection, resident_ids):
         ids = list(resident_ids)
@@ -32,7 +33,7 @@ def test_list_hydrates_bindings_and_descriptor_paths_in_one_batch(future_creatio
         return read_paths(ids, connection=connection, include_deleted=include_deleted)
 
     monkeypatch.setattr(resident_workspace_storage, "bindings_for_residents", bindings)
-    monkeypatch.setattr(resource_client, "workspace_paths_many", paths)
+    monkeypatch.setattr(workspace_registration, "registered_paths", paths)
     requested = [record["resident_id"] for record in records]
     loaded = catalog.get_many(requested)
     assert [record["resident_id"] for record in loaded] == requested
@@ -65,7 +66,7 @@ def test_list_keeps_resident_and_workspace_paths_in_one_snapshot(future_creation
                         if binding["path"] == str(old_code))
     catalog = resident_catalog.get_catalog()
     workspaces = get_workspace_store()
-    original_read_paths = resource_client.workspace_paths_many
+    original_read_paths = workspace_registration.registered_paths
     updated = []
 
     def commit_new_facts():
@@ -89,7 +90,7 @@ def test_list_keeps_resident_and_workspace_paths_in_one_snapshot(future_creation
         assert connection is not None and include_deleted is True
         return original_read_paths(workspace_ids, connection=connection, include_deleted=include_deleted)
 
-    monkeypatch.setattr(resource_client, "workspace_paths_many", paths_after_concurrent_commit)
+    monkeypatch.setattr(workspace_registration, "registered_paths", paths_after_concurrent_commit)
     loaded = catalog.get_many([resident_id])[0]
     assert loaded["title"] == "Workspace snapshot before"
     assert str(old_code) in loaded["workspace_paths"]
@@ -117,7 +118,7 @@ def test_waiting_workspace_projection_returns_snapshot_session_to_pool(future_cr
     store = LineageDataStore(db)
     entered, release = threading.Event(), threading.Event()
     pids = []
-    read_paths = resource_client.workspace_paths_many
+    read_paths = workspace_registration.registered_paths
     project = resident_workspace_storage.project_records
 
     def capture_pid(*args, connection, **kwargs):
@@ -135,7 +136,7 @@ def test_waiting_workspace_projection_returns_snapshot_session_to_pool(future_cr
                 'SELECT pg_backend_pid(), title FROM residents WHERE resident_id=%s', (rid,),
             ).fetchone())
 
-    monkeypatch.setattr(resource_client, 'workspace_paths_many', capture_pid)
+    monkeypatch.setattr(workspace_registration, 'registered_paths', capture_pid)
     monkeypatch.setattr(resident_workspace_storage, 'project_records', paused)
     try:
         with ThreadPoolExecutor(max_workers=2) as workers:

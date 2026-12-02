@@ -10,7 +10,7 @@ from uuid import uuid4
 from management_common.instance.locations import located_path
 from management_common.directory.paths import validate_removal
 from management_common.clock import utc_now_iso
-from management_portal.resources import project_registry, project_rename
+from management_portal.resources import get_resource_service, project_registry, project_rename
 
 from . import project_folders
 from .lineage import aggregate as lineage_aggregate
@@ -100,24 +100,6 @@ def validate_existing_project_selection(payload: dict[str, Any]) -> None:
 
 
 
-
-def _registry_without_project(
-    document: dict[str, Any], registry_id: str
-) -> dict[str, Any]:
-    projects = document["projects"]
-    remaining = [
-        item
-        for item in projects
-        if not (
-            isinstance(item, dict)
-            and str(item.get("id") or "").strip() == registry_id
-        )
-    ]
-    if len(remaining) == len(projects):
-        raise KeyError("project not found in registry")
-    updated = dict(document)
-    updated["projects"] = remaining
-    return updated
 
 def _project_lineage_ids(identities: set[str]) -> tuple[list[str], list[str]]:
     """Lineages of a project: (ordinary, project-level principal)."""
@@ -222,9 +204,8 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
     actor_id = _actor_id(actor)
     if not actor_id:
         raise ValueError("需要登录后删除 project")
-    document = project_registry.load()
     try:
-        project_record, project_root = project_folders.project_record_from_document(document, project_id)
+        project_record, project_root = project_folders.project_record_for_id(project_id)
     except KeyError:
         finished = _finish_deleted_project(project_id, actor_id)
         if finished is None:
@@ -242,8 +223,6 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
     lineage_ids: list[str] = []
     resident_ids: list[str] = []
     try:
-        from management_portal.resources.registry_store import get_registry_store
-        registry = get_registry_store()
         from management_common.feature_contributions import contributions
         project_deletion_owners = [prepare() for _feature, prepare in contributions("project.deletion_transaction")]
         with ExitStack() as preparation:
@@ -259,11 +238,7 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
             connection = preparation.enter_context(store.database.transaction())
             from management_common.directory.cleanup_store import get_directory_cleanup_store
             get_directory_cleanup_store().lock(connection)
-            with registry.writer(
-                project_registry.COLLECTION, 'project_deletions', connection=connection,
-            ) as writer:
-                document = writer.get(project_registry.COLLECTION, project_registry.DOCUMENT_ID)
-                project_record, project_root = project_folders.project_record_from_document(document, project_id)
+            with project_registry.deleting_project(registry_id, connection=connection) as (project_record, retire):
                 project_root = _registered_deletable_root(project_record)
                 if _project_lineage_ids(identities) != (ordinary, principals):
                     raise ValueError('Project membership changed during deletion; retry')
@@ -296,7 +271,6 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
                     "workbench_ids": workbench_ids,
                     "effects": {"status": "pending", "completed": {}, "errors": {}, "attempts": 0},
                 }
-                document["projects"] = _registry_without_project(document, registry_id)["projects"]
                 from .resident.workspace_deletion import delete_workspaces
                 delete_workspaces(connection, owner_ids=[registry_id], deleted_at=entry['deleted_at'],
                                   deleted_by=actor_id, preserve_resources=False)
@@ -305,8 +279,7 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
                                       operation_id=entry['deletion_id'])
                 from management_portal.resources.directory.registrations import unregister_identity
                 unregister_identity(registry_id, connection=connection, actor=actor_id)
-                writer.put(project_registry.COLLECTION, project_registry.DOCUMENT_ID, document)
-                writer.put('project_deletions', registry_id, entry)
+                retire(entry)
     except Exception as exc:
         from management_portal.hatg.contracts import InstructionError
         committed = _finish_deleted_project(registry_id, actor_id)
@@ -329,10 +302,9 @@ def _finish_deleted_project(project_id: str, actor_id: str) -> dict[str, Any] | 
     delete once the registry entry is gone.
     """
 
-    from management_portal.resources.registry_store import get_registry_store
     target = str(project_id or "").strip()
-    entry = get_registry_store().get('project_deletions', target)
-    if entry is None or str(entry.get("deleted_by") or "") != actor_id:
+    entry = get_resource_service().project_deletion_receipt(target, actor_id)
+    if entry is None:
         return None
     registry_id = str(entry.get("project_id") or target)
     from management_common.directory.cleanup_store import get_directory_cleanup_store

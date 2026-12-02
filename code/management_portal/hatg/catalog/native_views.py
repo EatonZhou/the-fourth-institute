@@ -96,7 +96,7 @@ def knowledge(name, description, parameters, result, write=False, *, target=""):
 
 KB = R("kb_id", description="知识条目的统一标识")
 ARCHIVE = R("archive_id", description="当前用户的知识归档任务 ID")
-SCOPE = P("resource_scope", description="资源目录类别 knowledge、skill、repo、article 或 experiment，省略时读取 knowledge")
+SCOPE = P("resource_scope", description="资源目录类别 knowledge、skill、repo、article、experiment 或已启用的 paper，省略时读取 knowledge")
 SEARCH = R("search_id", description="语义检索任务的稳定 ID")
 DECLARATIONS += (
     knowledge("GetKnowledgeIndex", "读取可见知识的索引页。",
@@ -104,7 +104,11 @@ DECLARATIONS += (
     knowledge("GetKnowledgeItem", "按 ID 读取知识条目。", (KB,), (R("kb_id", description="知识条目的统一标识"),)),
     knowledge("GetKnowledgeGraph", "读取整个可见知识图或条目邻接图。", (P("kb_id", description="知识条目的统一标识"), P("refresh", "boolean", "是否请求重新加载当前数据")), (R("nodes", "array", "知识图中可见的节点"), R("edges", "array", "连接可见节点的知识引用关系"))),
     knowledge("GetKnowledgeDetail", "读取知识文件详情。", (KB,), (P("text", description="条目正文文本"),)),
-    knowledge("SaveKnowledgeDetail", "保存知识文件并通知目录。", (KB, R("text", description="条目正文文本", allow_empty=True), P("expected_version", "any", "打开正文时的知识版本；保存时由知识服务比较")), (P("text", description="条目正文文本"),), True, target="kb_id"),
+    knowledge("SaveKnowledgeDetail", "保存知识文件并通知目录。text 和 body 必须且只能提供一个，均允许空字符串。",
+              (KB, P("text", description="包含元数据的完整文本", allow_empty=True),
+               P("body", description="仅替换知识主文件正文，保留元数据", allow_empty=True),
+               P("expected_version", "any", "打开正文时的知识版本；保存时由知识服务比较")),
+              (P("text", description="条目正文文本"),), True, target="kb_id"),
     knowledge("DeleteKnowledgeDetail", "移除知识条目及其所属文件。", (KB,), (R("deleted", "boolean", "是否已删除目标对象", replay=True), P("kb_id", description="知识条目的统一标识", replay=True)), True, target="kb_id"),
     knowledge("GetKnowledgeChat", "读取知识条目绑定的聊天。", (KB, P("project_id", description="所属 Project 的登记 ID")), (P("resident_id", description="Resident 的稳定 ID"),)),
     knowledge("PrepareKnowledgeChat", "准备条目聊天的发送或设置操作。", (KB, P("message", description="准备发送给条目聊天的消息"), P("purpose", description="准备发送消息或设置会话", enum=("send", "settings")), P("project_id", description="所属 Project 的登记 ID")), (P("resident_id", description="Resident 的稳定 ID"),), True, target="kb_id"),
@@ -120,7 +124,7 @@ DECLARATIONS += (
     knowledge("ApplyArchiveDrafts", "正式应用所选归档草稿并更新索引。", (ARCHIVE, R("draft_ids", "array", "本次应用的归档草稿标识列表")), (P("job", "object", "后台任务及其当前状态"),), True, target="archive_id"),
     knowledge("DeleteKnowledgeArchive", "删除当前用户的指定归档任务。", (ARCHIVE,), (P("deleted", "boolean", "是否已删除目标对象"),), True, target="archive_id"),
     view("ListCatalogSemanticSearches", "列出当前调用者可见的目录语义检索。", (SCOPE,), (R("searches", "array", "当前主体在该目录内可见的检索任务"),), category="resource"),
-    view("StartCatalogSemanticSearch", "在所选资源目录启动语义检索。", (SCOPE, R("query", description="用于匹配候选项的查询文本")), (SEARCH,), category="resource", write=True),
+    view("StartCatalogSemanticSearch", "在所选资源目录启动语义检索。", (SCOPE, R("query", description="用于匹配候选项的查询文本"), P("project", description="Paper 检索可选的工程筛选")), (SEARCH,), category="resource", write=True),
     view("RefreshCatalogSemanticSearch", "刷新已有目录语义检索。", (SCOPE, SEARCH), (SEARCH,), category="resource", write=True, target="search_id"),
     view("DeleteCatalogSemanticSearch", "取消并删除一个目录语义检索。", (SCOPE, SEARCH), (SEARCH,), category="resource", write=True, target="search_id"),
 )

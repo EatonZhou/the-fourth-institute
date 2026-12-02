@@ -11,10 +11,15 @@ from management_common.rpc_auth import load_rpc_signing_key, sign_rpc_auth
 PERMISSION_RPC_METHODS = frozenset({"permission.prepare"})
 DOMAIN_PROJECTION_METHODS = frozenset({"resource.content_changes.committed", "resource.collaboration.sync", "resource.collaboration.sync-many"})
 WEB_PROJECTION_METHODS = frozenset({"resource.personal_entry_candidates", "resource.disk_workspace_paths"})
+KNOWLEDGE_RPC_METHODS = frozenset({
+    "resource.delete_knowledge_detail",
+    "resource.knowledge_graph",
+    "resource.article_knowledge_item",
+    "resource.catalog_search",
+    "resource.update_detail_file",
+})
 RPC_ACTOR_METHODS = frozenset(
     {
-        "resource.catalog_search",
-        "resource.update_detail_file",
         "resource.query",
         "resource.suggest",
         "resource.get",
@@ -43,7 +48,7 @@ RPC_ACTOR_METHODS = frozenset(
         "resource.collaboration.workspace_id_for_path",
         "instruction.execute",
     }
-) | PERMISSION_RPC_METHODS | DOMAIN_PROJECTION_METHODS | SOCIETY_FACT_METHODS.keys() | WEB_PROJECTION_METHODS
+) | PERMISSION_RPC_METHODS | DOMAIN_PROJECTION_METHODS | frozenset(SOCIETY_FACT_METHODS) | WEB_PROJECTION_METHODS | KNOWLEDGE_RPC_METHODS
 
 
 def rpc_auth_required() -> bool:

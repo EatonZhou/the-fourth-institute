@@ -29,6 +29,7 @@ from .rpc_auth import (
     SOCIETY_FACT_METHODS,
     PERMISSION_RPC_METHODS,
     WEB_PROJECTION_METHODS,
+    KNOWLEDGE_RPC_METHODS,
     RPC_ACTOR_METHODS,
     load_rpc_signing_key,
     rpc_auth_required,
@@ -328,7 +329,7 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         raw_auth: object,
     ) -> str:
         if raw_auth is None:
-            if method in WEB_PROJECTION_METHODS or method in {"resource.catalog_search", "resource.update_detail_file"}:
+            if method in WEB_PROJECTION_METHODS or method in KNOWLEDGE_RPC_METHODS:
                 raise PermissionError("authenticated RPC actor required")
             from .rpc_auth import DOMAIN_PROJECTION_METHODS
             if (self._rpc_auth_required or method in PERMISSION_RPC_METHODS or method in DOMAIN_PROJECTION_METHODS or method in SOCIETY_FACT_METHODS
@@ -382,6 +383,12 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                     raise ValueError("Disk workspace path projection takes no parameters")
                 return self.service.disk_workspace_paths()
             return self.service.personal_entry_candidates(**params)
+        if method == "resource.delete_knowledge_detail":
+            return self.service.delete_knowledge_detail(actor=actor, **params)
+        if method == "resource.knowledge_graph":
+            return self.service.knowledge_graph(actor=actor, **params)
+        if method == "resource.article_knowledge_item":
+            return self.service.article_knowledge_item(actor=actor, **params)
         if method == "resource.update_detail_file":
             return self.service.update_detail_file(actor=actor, **params)
         if method == "resource.catalog_search":

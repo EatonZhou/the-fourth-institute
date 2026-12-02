@@ -299,7 +299,8 @@ def test_committed_execution_work_wakes_coordinator_across_client_boundary(
         staticmethod(lambda target: resumed.set() if target == resident_id else None),
     )
     configure_service_mode('society', 'client')
-    monkeypatch.setattr(society_service, "_CLIENT", client)
+    from management_portal.society_service import service_access
+    monkeypatch.setattr(service_access, "_CLIENT", client)
     # The Portal Web process has no in-process coordinator callback.
     monkeypatch.setattr(lifecycle, "_WAKE", None)
 

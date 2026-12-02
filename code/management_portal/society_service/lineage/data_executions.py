@@ -7,9 +7,11 @@ from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUSES, TERMINAL_STATUS_SQL
 from management_common.database.time import iso_time
+from management_portal.execution import execution_lifecycle, transaction_facts
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
 from . import data_mailbox as lineage_data_mailbox; from ..resident import delivery_storage as resident_delivery_storage, execution_storage as resident_execution_storage
+from ..domain_ports import resident_domain_port
 from .data_columns import now_iso_millis
 
 
@@ -153,12 +155,11 @@ class ResidentExecutions:
             if resident is None:
                 raise KeyError(resident_id)
             if payload.get("execution_id"):
-                from management_portal.execution import execution_lifecycle
-                from ..resident import backend as resident_backend, execution_links as resident_execution_links
+                from ..resident import backend as resident_backend
                 execution_lifecycle.reserve(connection, execution_id=payload["execution_id"], agent_id=resident_id,
                     actor=str(payload.get("actor") or ""), provider=resident_backend.execution_provider(dict(resident)),
                     created_at=str(payload.get("enqueued_at") or payload.get("started_at") or now_iso_millis()))
-                resident_execution_links.link_inputs(resident_id, payload, connection=connection)
+                resident_domain_port.link_execution_inputs(resident_id, payload, connection=connection)
             revision,previous = resident_execution_storage.read(connection,[resident_id]).get(resident_id,(0,{}))
             same_execution = previous.get('execution_id') and previous.get('execution_id') == payload.get('execution_id')
             same_input = previous.get('user_message_id') and previous.get('user_message_id') == payload.get('user_message_id')
@@ -208,27 +209,23 @@ class ResidentExecutions:
                         (identity,resident_id,str(value['actor'])),
                     )
             else:
-                from management_common.portal.database import _database_schema
-                table = '"' + _database_schema('agent') + '".executions'
                 status = value.get("outcome") if value.get("outcome") in resident_execution_storage.TERMINAL else "cancelled"
-                connection.execute(f"UPDATE {table} SET status=%s,finished_at=%s "
-                                   "WHERE execution_id=%s AND status IN ('preparing','queued')",
-                                   (status,str(value.get("finished_at") or now_iso_millis()),identity))
+                execution_lifecycle.finish_unsubmitted(
+                    connection, identity, status=status, finished_at=str(value.get("finished_at") or now_iso_millis()),
+                )
         self.database.write(write)
 
     def terminal_input_receipts(self, inputs: Iterable[tuple[str,str]]) -> dict[tuple[str,str],dict[str,Any]]:
         pairs = list(dict.fromkeys(inputs))
         if not pairs:
             return {}
-        from management_common.portal.database import _database_schema
-        agent = '"' + _database_schema('agent') + '"'
         with self.database.read() as connection:
             rows = connection.execute(
                 "WITH requested AS (SELECT * FROM unnest(%s::text[],%s::text[]) AS p(resident_id,message_id)) "
                 "SELECT input.resident_id,input.message_id,e.execution_id,e.status,e.finished_at,e.actor_ref "
                 "FROM requested JOIN conversation_input_states input USING(resident_id,message_id) "
-                f"JOIN LATERAL (SELECT e.* FROM {agent}.execution_inputs i "
-                f"JOIN {agent}.executions e USING(execution_id) "
+                f"JOIN LATERAL (SELECT e.* FROM {transaction_facts.input_facts()} i "
+                f"JOIN {transaction_facts.execution_facts()} e USING(execution_id) "
                 "WHERE i.message_id=input.message_id AND e.agent_id=input.resident_id "
                 "ORDER BY e.created_at DESC,e.execution_id DESC LIMIT 1) e ON TRUE "
                 f"WHERE input.state IN ('queued','running') AND e.status IN {TERMINAL_STATUS_SQL} "

@@ -10,9 +10,9 @@ MARKER = "PORTAL_SESSION_CONTROLS"
 def session_features_enabled(provider):
     if not os.environ.get("PORTAL_INSTANCE_ROOT"):
         return False
-    from .catalog import AGENT_PROVIDERS
+    from .declarations import DECLARATIONS
 
-    definition = AGENT_PROVIDERS.declaration(provider)
+    definition = DECLARATIONS.get(provider)
     if definition is None or not definition.session_controls_entry:
         return False
     entry = provider_entry(definition.session_controls_entry, current_instance())

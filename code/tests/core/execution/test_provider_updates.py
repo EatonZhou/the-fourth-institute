@@ -93,7 +93,7 @@ def test_codex_runtime_services_follow_registered_running_instances(monkeypatch)
 
 def test_antigravity_switch_reloads_only_running_account_hosts(monkeypatch, tmp_path):
     from management_portal.execution.providers.antigravity_runtime import AntigravityRuntime
-    from management_common import instance_services; from management_portal.execution.providers import service_units as portal_service_units
+    from management_common import instance_services; from management_portal.execution.providers import unit_control as portal_service_units
 
     components = ["antigravity-account@one", "antigravity-account@two", "claude-account@one"]
     instance = SimpleNamespace(document={"services": {"components": components}})
@@ -846,8 +846,8 @@ def test_claude_account_migration_waits_and_routes_only_after_health(monkeypatch
     from management_portal.execution.providers import service_units as portal_service_units
     _isolated(monkeypatch, tmp_path)
     key, route = "claude-account@claude_one", "claude_one"
-    components = []
-    instance = SimpleNamespace(document={"services": {"components": components}}, directory=lambda _: tmp_path)
+    instance = instance_manifest.load()
+    components = instance.document["services"]["components"]
     monkeypatch.setattr(instance_manifest, "load", lambda: instance)
     monkeypatch.setattr(updates, "_claude_route", lambda account: account)
     monkeypatch.setattr(updates, "activation_window", lambda *a, **kw: nullcontext(True))
@@ -870,7 +870,7 @@ def test_claude_account_migration_waits_and_routes_only_after_health(monkeypatch
     monkeypatch.setattr(clients.ClaudeCodeClient, "health", health)
     updates.register_migrations({}, [route])
     assert updates.activate_pending_provider(key, route, None)["status"] == "pending"
-    assert not components
+    assert key not in components
     busy[0] = False
     assert updates.activate_pending_provider(key, route, None)["status"] == "failed"
     assert clients.shared_client(route).socket_path != dedicated

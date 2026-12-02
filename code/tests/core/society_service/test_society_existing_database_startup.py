@@ -6,6 +6,7 @@ import pytest
 from types import SimpleNamespace
 from psycopg.errors import UndefinedColumn, UndefinedTable
 
+from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.execution.service_rpc import agent_data_schema_marker
 from management_portal.runtime import runtime_status
 from management_portal.society_service.resident import catalog as resident_catalog, reporting as resident_reporting; from management_portal.society_service import state_store
@@ -84,7 +85,7 @@ def test_missing_core_table_fails_only_when_accessed(team):
 
 
 def test_runtime_ready_without_descriptive_agent_metadata(team, monkeypatch):
-    store = resident_conversation_stream.get_repository().agent_data
+    store = get_agent_data_store()
     monkeypatch.setattr(runtime_status, "exchange",
                         lambda *_args, **_kwargs: agent_data_schema_marker(SimpleNamespace(agent_data=store), {}))
     db = store.database
@@ -100,7 +101,7 @@ def test_runtime_ready_without_descriptive_agent_metadata(team, monkeypatch):
 
 def test_health_keeps_actual_metadata_read_errors_visible(team, monkeypatch):
     catalog = resident_catalog.get_catalog()
-    store = resident_conversation_stream.get_repository().agent_data
+    store = get_agent_data_store()
     monkeypatch.setattr(runtime_status, "exchange",
                         lambda *_args, **_kwargs: agent_data_schema_marker(SimpleNamespace(agent_data=store), {}))
     agent = store.database

@@ -499,13 +499,13 @@ def workspace_paths(record: dict) -> list[str]:
 
 
 def resident_workspace_roots(record: dict) -> list[dict[str, Any]]:
-    from management_portal.resources.workspace.store import get_workspace_store
+    from management_portal.resources import get_resource_service
 
     bindings = [record["owned_workspace"], *record.get("workspace_bindings", [])]
     # Names belong to WorkspaceStore, never to the Resident's saved bindings.
     # One current batch also works when the caller retained an older Resident
     # record; no cross-request cache needs invalidation after a rename.
-    rows = get_workspace_store().rows(binding["workspace_id"] for binding in bindings)
+    rows = get_resource_service().workspace_rows([binding["workspace_id"] for binding in bindings]) if bindings else {}
     roots = []
     for binding in bindings:
         workspace_id = binding["workspace_id"]

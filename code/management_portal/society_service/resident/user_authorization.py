@@ -12,7 +12,7 @@ import json
 from collections.abc import Mapping
 
 from management_common.location_records import located_record
-from management_common.portal.database import _database_schema
+from management_portal.execution import transaction_facts
 from management_common.principal.principal_core import MAILBOX_SENDER, actor_principal, validate_message_origin
 from management_portal import permission_system
 from management_portal.permission_system import inline
@@ -74,7 +74,7 @@ def _source_proof(message: Mapping, message_id: str, *, actor: str = "") -> tupl
 def _original(repository, resident_id: str, message_id: str) -> Mapping:
     """Read the first accepted segment, never an inherited/harness display copy."""
     from management_portal.execution.agent_data.data_chat import chat_payload
-    from management_portal.execution.agent_data.data_store import chat_segment_id
+    from management_portal.execution.agent_data_contract import chat_segment_id
 
     try:
         segment = repository.agent_data.segment(chat_segment_id(resident_id, message_id))
@@ -87,12 +87,8 @@ def _original(repository, resident_id: str, message_id: str) -> Mapping:
 
 def _delivered_inputs(connection, repository, caller: str, execution_id: str, job: Mapping):
     """Original messages actually admitted to this execution, not queued controls."""
-    prefix = '"' + _database_schema("agent") + '".'
     bound = job["user_message_id"]
-    rows = connection.execute(
-        f"SELECT message_id,role FROM {prefix}execution_inputs WHERE execution_id=%s",
-        (execution_id,),
-    ).fetchall()
+    rows = transaction_facts.admitted_inputs(connection, execution_id)
     for row in rows:
         mid = row["message_id"]
         item = _source(job, mid)
@@ -108,15 +104,7 @@ def _delivered_inputs(connection, repository, caller: str, execution_id: str, jo
                 yield mid, _original(repository, caller, mid), ""
     # The execution owner persists provider_input.append relations only after
     # confirmed Provider delivery. Pending controls have no such relation.
-    rows = connection.execute(
-        f"SELECT source.segment_id,source.metadata_json FROM {prefix}segments delivered "
-        f"JOIN {prefix}segment_relations relation ON relation.target_segment_id=delivered.segment_id "
-        f"JOIN {prefix}segments source ON source.segment_id=relation.source_segment_id "
-        "WHERE delivered.execution_id=%s AND delivered.created_by_agent_id=%s "
-        "AND delivered.metadata_json->>'kind'='appended_provider_input' "
-        "AND relation.operation_type='provider_input.append' "
-        "AND source.created_by_agent_id=%s", (execution_id, caller, caller),
-    ).fetchall()
+    rows = transaction_facts.appended_input_sources(connection, caller, execution_id)
     for row in rows:
         mid = (located_record(row["metadata_json"]).get("message") or {}).get("message_id")
         if mid:
@@ -259,11 +247,7 @@ def request_permission(
             or job.get("execution_terminal_status")
         ):
             _refuse("the actively executing input, not queued, stopped or historical work")
-        prefix = '"' + _database_schema("agent") + '".'
-        execution = connection.execute(
-            f"SELECT agent_id,status FROM {prefix}executions WHERE execution_id=%s FOR SHARE",
-            (execution_id,),
-        ).fetchone()
+        execution = transaction_facts.lock_execution_status(connection, execution_id)
         if not execution or execution["agent_id"] != caller or execution["status"] != "running":
             _refuse("this Resident's running execution")
         source_resident, source_id, issuer, source_digest = _resolve_sender(

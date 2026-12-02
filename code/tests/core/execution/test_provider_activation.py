@@ -76,7 +76,8 @@ def test_recovery_capture_handles_empty_legacy_checkpoints_and_retained_terminal
             ('queued','{"provider":"codex"}','{}'),
             ('running','{"provider":"codex"}','{}'),
             ('completed','{}','{}')""")
-    monkeypatch.setattr(updates, "portal_database", lambda **kw: database)
+    from management_portal.execution.providers import activation_state
+    monkeypatch.setattr(activation_state, "portal_database", lambda **kw: database)
     assert updates._active_executions("codex") == 1
 
 

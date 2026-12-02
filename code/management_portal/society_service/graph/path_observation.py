@@ -1,6 +1,8 @@
 """Paged graph observations join execution and effect owners without copying facts."""
 from __future__ import annotations
 
+from management_portal.execution import transaction_facts
+
 from management_common.database.time import decode_times
 from management_common.location_records import located_record
 from typing import Any
@@ -33,7 +35,7 @@ def observe(lineage_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             raise KeyError(identity)
         path = decode_times(row, {"occurred_at", "finished_at"})
         path["input"] = located_record(path.pop("input_json"))
-        agent = trigger_paths.agent_executions_table()
+        agent = transaction_facts.execution_facts()
         linked = (f"SELECT DISTINCT e.execution_id,e.agent_id,e.status,e.created_at,e.started_at,e.finished_at,e.final_message_id "
                   f"FROM {agent} e JOIN trigger_path_execution_links l USING(execution_id) "
                   "JOIN trigger_path_steps s USING(step_id) WHERE s.trigger_path_id=%s")

@@ -11,7 +11,7 @@ from .data_chat import chat_payload, current_member, group_source_members, messa
 from .data_executions import refresh_final_reply
 from .data_messages import answer_text, canonical_chat_message, chat_message_text, message_segment_type
 from .data_segments import insert_segment, read_segment
-from .data_store import canonical_json, chat_segment_id, new_identifier, stable_segment_id, utc_now
+from .record_values import canonical_json, chat_segment_id, new_identifier, stable_segment_id, utc_now
 from .data_traces import append_sequence_ids, ensure_agent_trace, locked_trace, place_operation, touch_sequence, trace_id
 from .operations import next_position, put_operation
 from ..message_projection import message_facts, wrap_message

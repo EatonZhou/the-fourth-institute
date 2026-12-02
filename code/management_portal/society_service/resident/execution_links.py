@@ -18,10 +18,8 @@ def link_inputs(resident_id: str, execution: Mapping[str, Any], *, connection: A
         if message and message != main_message:
             messages[message] = "member"
     at = str(execution.get("enqueued_at") or execution.get("started_at") or "")
-    from management_common.portal.database import _database_schema
-    execution_inputs.attach_in(connection, identity, [{"message_id":message,"role":role,"accepted_at":at}
-                                                     for message,role in messages.items()],
-                               prefix='"' + _database_schema("agent") + '".')
+    execution_inputs.attach_reserved_inputs(connection, identity, [{"message_id":message,"role":role,"accepted_at":at}
+                                                     for message,role in messages.items()])
     from management_portal.execution.agent_data import data_input_retries as input_retries
     retry = str(execution.get("retry_of_execution_id") or "")
     whole_retry = bool(retry and input_retries.is_whole_retry(connection, retry, main_message))

@@ -7,9 +7,8 @@ from management_portal.features.paper.http_reader import production_routes as re
 from management_portal.features.paper.http_translation import production_routes as translation_routes
 from urllib.parse import parse_qs
 
-from management_portal.web import http_auth, http_documents, http_files, http_request_body, http_responses, page_api_auth, web_accounts, web_resources; from management_portal.features.paper import assets as paper_assets, ccf as paper_ccf, ccf_enrichment as paper_ccf_enrichment, collection_jobs as paper_collection_jobs, detail as paper_detail, favorites as paper_favorites, figure_jobs as paper_figure_jobs, figures as paper_figures, highlights as paper_highlights, library as paper_library, notes as paper_notes, reading_jobs as paper_reading_jobs, refs as paper_refs, registration as paper_registration, exp_adoption as paper_exp_adoption, resources as paper_resources, reviews as paper_reviews, summaries as paper_summaries; from management_portal.resources import semantic_search_jobs
+from management_portal.web import http_auth, http_documents, http_files, http_request_body, http_responses, page_api_auth, web_accounts, web_resources; from management_portal.features.paper import assets as paper_assets, ccf as paper_ccf, ccf_enrichment as paper_ccf_enrichment, detail as paper_detail, favorites as paper_favorites, figure_jobs as paper_figure_jobs, figures as paper_figures, highlights as paper_highlights, library as paper_library, notes as paper_notes, reading_jobs as paper_reading_jobs, refs as paper_refs, registration as paper_registration, exp_adoption as paper_exp_adoption, resources as paper_resources, reviews as paper_reviews, summaries as paper_summaries
 from management_portal.web.http_routes import ROUTE_NOT_FOUND, RouteDefinition
-from management_portal.features.paper.collector import authenticated_request
 
 ROOT = Path(__file__).resolve().parent
 
@@ -186,27 +185,8 @@ class PaperHttp:
         self.require_resource(paper_id, actor)
         return self.respond(request, 200, paper_reviews.list_reviews(paper_id))
 
-    def semantic_searches(self, request, qs, actor):
-        return self.respond(request, 200, semantic_search_jobs.list_searches("paper", actor))
-
-    def semantic_search(self, request, qs, actor):
-        search_id = self._param(qs, "id")
-        if not search_id:
-            return self.respond(request, 400, {"error": "semantic search id required"})
-        return self.respond(request, 200, semantic_search_jobs.get_search("paper", search_id, actor))
-
-    def collector_jobs(self, request, qs, actor):
-        with authenticated_request(self.get_auth(request)):
-            result = paper_collection_jobs.list_paper_collection_jobs(actor)
-        return self.respond(request, 200, result)
-
     def docs(self, request, qs, actor):
         return self.respond(request, 200, paper_library.api_docs())
-
-    def deep_read_status(self, request, qs, actor):
-        return self.respond(request, 200, paper_reading_jobs.get_deep_read_status(
-            actor=actor, job_id=self._param(qs, "job_id"), paper_id=self._param(qs, "paper_id"),
-        ))
 
     def exp_status(self, request, qs, actor):
         return self.respond(request, 200, paper_reading_jobs.get_exp_status(
@@ -263,22 +243,6 @@ class PaperHttp:
             resource_id=str(result.get("id") or payload.get("paper_id") or ""),
             resource_type="paper", kind="updated",
         )
-        return self.respond(request, 200, result)
-
-    def semantic_search_post(self, search_operation, kind):
-        """A Paper Saved Search operation of ``semantic_search_jobs`` (start, refresh or delete)."""
-        def operation(request, payload, auth, actor):
-            result = search_operation("paper", payload, actor)
-            self.notify_index(
-                resource_id=str(result.get("search_id") or ""),
-                resource_type="search", kind=kind,
-            )
-            return self.respond(request, 200, result)
-        return self.post_route(operation)
-
-    def collector_start(self, request, payload, auth, actor):
-        with authenticated_request(auth):
-            result = paper_collection_jobs.start_paper_collection(payload, actor)
         return self.respond(request, 200, result)
 
 
@@ -366,12 +330,7 @@ def routes(portal):
         ("GET", "papers/registration-draft", get(http.registration_draft)),
         ("GET", "reviews/status", get(http.review_status)),
         ("GET", "reviews", get(http.reviews)),
-        ("GET", "semantic-searches", get(http.semantic_searches)),
-        ("GET", "semantic-search", get(http.semantic_search)),
-        ("GET", "collector/jobs", get(http.collector_jobs)),
         ("GET", "docs", get(http.docs)),
-        ("GET", "deep-read/status", get(http.deep_read_status)),
-        ("GET", "deep-read/provenance-candidates", get(lambda request, qs, actor: http.respond(request, 200, paper_reading_jobs.provenance_candidates(actor)))),
         ("GET", "papers/provenance-candidates", get(lambda request, qs, actor: http.respond(request, 200, paper_provenance.inventory(actor, qs.get("paper_id"))))),
         ("POST", "papers/provenance", backend(paper_provenance, "refresh")),
         ("GET", "exp/status", get(http.exp_status)),
@@ -400,14 +359,6 @@ def routes(portal):
         ("POST", "figures/generate", backend(paper_figure_jobs, "start_figure_draft")),
         ("POST", "figures/input-image", backend(paper_figure_jobs, "upload_figure_input_image", upload_limit=figure_image_limit)),
         ("POST", "figures/generated/delete", backend(paper_figure_jobs, "delete_generated_figure")),
-        ("POST", "semantic-search/start", http.semantic_search_post(semantic_search_jobs.start_search, "created")),
-        ("POST", "semantic-search/refresh", http.semantic_search_post(semantic_search_jobs.refresh_search, "updated")),
-        ("POST", "semantic-search/delete", http.semantic_search_post(semantic_search_jobs.delete_search, "deleted")),
-        ("POST", "collector/start", post(http.collector_start)),
-        ("POST", "collector/delete", backend(paper_collection_jobs, "delete_paper_collection_job")),
-        ("POST", "deep-read/start", backend(paper_reading_jobs, "start_deep_read")),
-        ("POST", "deep-read/recover", backend(paper_reading_jobs, "recover_deep_read")),
-        ("POST", "deep-read/provenance", backend(paper_reading_jobs, "refresh_deep_read_provenance")),
     )
     return (
         *reader_routes(portal),

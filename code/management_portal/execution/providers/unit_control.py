@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Provider service units: Codex app-server instances and the Claude backend.
+
+Provider daemons and account hosts are components registered in the selected
+instance's manifest. Their definitions are created, verified and removed only
+through management_common.instance_services, which checks that a definition selects this
+same instance; nothing here operates a service outside that inventory.
+"""
+from __future__ import annotations
+
+import subprocess
+import sys
+import os
+from pathlib import Path
+from typing import Any
+
+SOURCE_ROOT = Path(__file__).resolve().parents[3]
+from management_common.file.lock import lock_stream
+
+DAEMONS = {"portal-claude-code.service": "claude-code", "portal-kimi-code.service": "kimi-code"}
+
+
+def _instance():
+    """The selected instance, which must run this code."""
+    from management_common.instance.manifest import load
+    instance = load()
+    if SOURCE_ROOT.resolve() not in {Path(row['code_root']) for row in instance.deployments.values()}:
+        raise ValueError('Provider service code is not registered in this instance')
+    return instance
+
+
+def _daemon_component(unit: str) -> str:
+    try:
+        return DAEMONS[unit]
+    except KeyError:
+        raise ValueError("Unknown Provider daemon") from None
+
+
+def _definition_path(instance, component: str) -> Path:
+    from management_common import instance_services
+    return instance_services.adapter().unit_path(instance_services.definition_directory(instance),
+                                                 instance_services.unit_name(instance, component))
+
+
+def installation_service_name(unit: str) -> str:
+    """Resolve a logical service through the selected instance's inventory."""
+    from management_common.instance.manifest import load
+    from management_common.instance_services import unit_name
+    return unit_name(load(), unit.removeprefix('portal-').removesuffix('.service'))
+
+
+def provider_runtime_services(unit: str) -> tuple[str, ...]:
+    """A daemon's running service in this instance; () when not defined."""
+    from management_common import instance_services
+    component = _daemon_component(unit)
+    instance = _instance()
+    if component not in instance.document['services']['components']:
+        return ()
+    instance_services.verify_definitions(instance, exact=False, selected_components=(component,),
+                                         provider_network_dropins=True)
+    if not _definition_path(instance, component).exists():
+        return ()
+    name = instance_services.unit_name(instance, component)
+    return (name,) if instance_services.controller(instance).status(name)["active"] == "active" else ()
+
+
+def provider_account_services(provider: str) -> tuple[str, ...]:
+    from management_common import instance_services
+    instance = _instance()
+    components = [name for name in instance.document['services']['components']
+                  if name.startswith(f'{provider}-account@')]
+    if components:
+        instance_services.verify_definitions(instance, exact=False, selected_components=components, provider_network_dropins=True)
+    control = instance_services.controller(instance)
+    names = [instance_services.unit_name(instance, component) for component in components]
+    return tuple(name for name in names if control.status(name)['active'] == 'active')
+
+
+def _run(*args: str, check: bool = True, capture: bool = True) -> subprocess.CompletedProcess[str]:
+    env = None
+    if args[:2] == ("systemctl", "--user"):
+        from management_common.instance_services import owned_units
+        units = owned_units(_instance())
+        for argument in args[2:]:
+            if argument.endswith((".service", ".target")) and argument not in units:
+                raise ValueError("Refusing unregistered instance service control")
+        env = dict(os.environ)
+        runtime = f"/run/user/{os.getuid()}"
+        env.update(XDG_RUNTIME_DIR=runtime, DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus")
+    return subprocess.run(
+        list(args),
+        env=env,
+        check=check,
+        text=True,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.STDOUT if capture else None,
+    )
+
+
+def _define(component: str) -> list[str]:
+    """Register the component, then create or refresh its owned definition."""
+    from management_common.instance_services import register_component
+    options = {'listener_bind': '127.0.0.1'} if component in {'kimi', 'kimi-code'} else {}
+    _, units = register_component(_instance().root, component, **options)
+    return units
+
+
+def _undefine(component: str) -> None:
+    """Withdraw a definition created by a failed first start, and its registration."""
+    from management_common.host_instances import remove_service_component
+    from management_common.instance_services import remove_definitions
+    instance = _instance()
+    remove_definitions(instance, (component,))
+    remove_service_component(instance.root, component)
+
+
+def claude_account_service(account_id: str, *, action: str) -> dict[str, Any]:
+    return _account_service('claude-account', account_id, action=action)
+
+
+def kimi_account_service(account_id: str, *, action: str) -> dict[str, Any]:
+    return _account_service('kimi-account', account_id, action=action)
+
+
+def antigravity_account_service(account_id: str, *, action: str) -> dict[str, Any]:
+    return _account_service('antigravity-account', account_id, action=action)
+
+
+def _account_service(kind: str, account_id: str, *, action: str) -> dict[str, Any]:
+    """Control only an account host registered in this instance's inventory."""
+    from management_common.provider.account_paths import validate_identity
+    from management_common import instance_services
+    component = kind + '@' + validate_identity(account_id)
+    if action not in {'start', 'stop', 'remove'}:
+        raise ValueError('Unknown account service action')
+    instance = _instance()
+    if action == 'start':
+        options = {'listener_bind': '127.0.0.1'} if kind == 'kimi-account' else {}
+        instance, _ = instance_services.register_component(instance.root, component, **options)
+    elif component not in instance.document['services']['components']:
+        return {'active': 'inactive', 'pid': 0}
+    instance_services.verify_definitions(instance, exact=False, selected_components=(component,),
+                                         provider_network_dropins=True)
+    name = instance_services.unit_name(instance, component)
+    control = instance_services.controller(instance)
+    if action == 'start':
+        if sys.platform == 'linux':
+            _run('systemctl', '--user', 'enable', '--now', name)
+        elif control.status(name)['active'] != 'active':
+            control.start(name)
+    else:
+        control.stop(name)
+        if action == 'remove':
+            _undefine(component)
+    state = control.status(name)
+    if kind == 'kimi-account':
+        state = {**state, 'port': instance.listener(component)['port']}
+    return state
+
+
+def _codex_component(account_id: str) -> str:
+    from management_portal.execution.accounts.paths import validate_account_id
+    return 'codex-app-server@' + validate_account_id(account_id)
+
+
+def _codex_unit(account_id: str) -> str:
+    from management_common.instance.manifest import load
+    from management_common.instance_services import unit_name
+    return unit_name(load(), _codex_component(account_id))
+
+
+def _native_codex_controller():
+    from management_common.instance_services import controller
+    return controller(_instance())
+
+
+def _native_codex_state(account_id: str) -> dict[str, Any]:
+    unit = _codex_unit(account_id)
+    state = _native_codex_controller().status(unit)
+    return {"unit": unit, "load": state["load"], "active": state["active"],
+            "sub": state["sub"], "pid": state["pid"], "enabled": state["load"] == "loaded"}
+
+
+def verify_native_codex_services(names):
+    """Each running account host must be a registered, owned, current definition."""
+    from management_common.instance_services import unit_name, verify_definitions
+    instance = _instance()
+    accounts = {unit_name(instance, component): component for component in instance.document['services']['components']
+                if component.startswith('codex-app-server@')}
+    if set(names) - set(accounts):
+        raise ValueError('Provider service is not a registered account host of this instance')
+    verify_definitions(instance, selected_components=tuple(accounts[name] for name in names))
+
+
+def start_codex_instance(account_id: str) -> dict[str, Any]:
+    from management_portal.execution.accounts.paths import ensure_account_home, codex_socket_path
+    from management_common.instance_services import verify_definitions
+    ensure_account_home("codex", account_id)
+    component = _codex_component(account_id)
+    codex_socket_path(account_id).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock_root = _instance().directory("runtime") / "service-locks"
+    lock_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (lock_root / f"{component}.lock").open("a+b") as stream, lock_stream(stream):
+        created = _define(component)
+        instance = _instance()
+        verify_definitions(instance, selected_components=(component,))
+        name = _codex_unit(account_id)
+        if sys.platform in {"win32", "darwin"}:
+            try:
+                _native_codex_controller().start(name)
+            except Exception:
+                if created:
+                    try:
+                        _native_codex_controller().stop(name)
+                    finally:
+                        _undefine(component)
+                raise
+            return _native_codex_state(account_id)
+        _run('systemctl', '--user', 'enable', '--now', name)
+    return codex_instance_state(account_id)
+
+
+def stop_codex_instance(account_id: str) -> dict[str, Any]:
+    from management_common.instance_services import verify_definitions
+    instance = _instance()
+    component = _codex_component(account_id)
+    # A newly registered API account can receive its first configuration before
+    # its app-server has ever been defined. There is no owned service to stop yet.
+    if component not in instance.document['services']['components']:
+        return codex_instance_state(account_id)
+    verify_definitions(instance, exact=False, selected_components=(component,))
+    if sys.platform in {"win32", "darwin"}:
+        _native_codex_controller().stop(_codex_unit(account_id))
+        return _native_codex_state(account_id)
+    _run("systemctl", "--user", "stop", _codex_unit(account_id))
+    return codex_instance_state(account_id)
+
+
+def remove_codex_instance(account_id: str) -> None:
+    from management_portal.execution.accounts.paths import codex_socket_path
+    from management_common.instance_services import controller, verify_definitions
+    instance = _instance()
+    component = _codex_component(account_id)
+    if component not in instance.document['services']['components']:
+        return
+    verify_definitions(instance, exact=False, selected_components=(component,))
+    controller(instance).stop(_codex_unit(account_id))
+    _undefine(component)
+    codex_socket_path(account_id).unlink(missing_ok=True)
+
+
+def codex_instance_state(account_id: str) -> dict[str, Any]:
+    from management_common.instance.manifest import load
+    from management_common.provider.account_paths import validate_identity
+    instance = load()
+    component = 'codex-app-server@' + validate_identity(account_id)
+    if component not in instance.document['services']['components']:
+        return {'unit': instance.service_prefix + '-' + component + ('' if sys.platform == 'win32' else '.service'),
+                'load': 'not-found', 'active': 'inactive', 'sub': 'dead', 'pid': 0, 'enabled': False}
+    if sys.platform in {"win32", "darwin"}:
+        return _native_codex_state(account_id)
+    unit = _codex_unit(account_id)
+    result = _run("systemctl", "--user", "show", unit,
+                  "--property=LoadState,ActiveState,SubState,MainPID,UnitFileState", check=False)
+    values = dict(line.split("=", 1) for line in (result.stdout or "").splitlines() if "=" in line)
+    return {"unit": unit, "load": values.get("LoadState", "not-found"),
+            "active": values.get("ActiveState", "inactive"), "sub": values.get("SubState", "dead"),
+            "pid": int(values.get("MainPID") or 0), "enabled": values.get("UnitFileState") == "enabled"}
+
+

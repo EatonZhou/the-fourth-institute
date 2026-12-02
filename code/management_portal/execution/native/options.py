@@ -163,6 +163,9 @@ def claude_route_config_dir(route: str) -> Path | None:
     return catalog.config_directory(profile) if catalog.is_native(profile) else None
 
 
+from ..providers.claude import permissions as claude_permissions
+
+
 class ClaudeOptions(NativeOptions):
     def bound_session_command(self, command, argument, params, settings):
         from ..providers.claude_code_client import shared_client
@@ -173,8 +176,8 @@ class ClaudeOptions(NativeOptions):
         return json.dumps(result, ensure_ascii=False, indent=2)
 
     permission_labels = {"restricted": "Restricted", "full-access": "Full Access"}
-    native_permission_modes = {"restricted": "dontAsk", "full-access": "bypassPermissions"}
-    default_permission_preset = "full-access"
+    native_permission_modes = claude_permissions.MODES
+    default_permission_preset = claude_permissions.DEFAULT_PRESET
 
     def native_options(self, options, settings):
         config_dir = claude_route_config_dir(options["provider_profile"])

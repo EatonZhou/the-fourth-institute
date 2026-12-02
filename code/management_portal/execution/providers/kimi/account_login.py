@@ -6,8 +6,8 @@ from urllib.parse import urlsplit
 from management_common.file.lock import try_lock_descriptor
 from management_portal.hatg.contracts import InstructionError
 from management_portal.execution.providers.kimi_account_runtime import client_for_route
-from ...accounts.login import ACTIVE, _session_paths, login_store, now
-from ..catalog import KIMI_LOGIN_SCHEMA
+from ...accounts.login_store import ACTIVE, _session_paths, login_store, now
+from ..declarations import KIMI_LOGIN_SCHEMA
 
 
 def logged_in(account_id):

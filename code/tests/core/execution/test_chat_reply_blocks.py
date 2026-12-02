@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.society_service.family import facade as family_facade
 from tests.support.conversation_input_work_test_support import delivered_work, team, owners  # noqa: F401
 
@@ -188,7 +189,7 @@ def test_runtime_exchange_keeps_trace_position_without_owning_work(delivered_wor
         'origin': {'schema': 'tfi.message-origin.v1', 'sender': {'kind': 'resident', 'id': rid},
                    'producer': {'kind': 'service', 'id': 'portal'}},
         'content_parts': [{'type': 'text', 'text': 'task'}]})
-    store = repo.agent_data
+    store = get_agent_data_store()
     eid = 'execution-' + 'b' * 24
     store.begin_execution(execution_id=eid, agent_id=rid, actor_ref='CASE-A', provider='codex', started_at='2026-10-01T00:01:00Z')
     execution_inputs.attach(store, eid, [{'message_id': primary, 'role': 'primary'}])

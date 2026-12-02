@@ -357,24 +357,18 @@ def test_paper_machine_write_needs_a_resident_active_in_its_lineage(monkeypatch,
     """论文机器写入要求提供所属 Lineage 并保持 Resident 身份"""
     from management_portal import society_service
     resident = "resident_123456789abc"
-    monkeypatch.setattr(http_auth, "_get_session_username", lambda handler: None)
-    monkeypatch.setattr(http_auth.agent_token_auth, "authenticate_bearer_token", lambda token, *, scope="": {"agent_id": resident})
     lineage = SimpleNamespace(lineage=SimpleNamespace(authorize_lineage_resident_principal=lambda lineage_id, actor: actor))
     monkeypatch.setattr(society_service, "get_society_service", lambda: lineage)
     observed = []
     monkeypatch.setattr(paper_collection_jobs, "delete_paper_collection_job", lambda payload, actor: observed.append(actor) or {"deleted": True})
-    headers = {"Authorization": "Bearer synthetic-fixture", "Content-Type": "application/json"}
-    if lineage_header:
-        headers["X-Portal-Lineage-ID"] = lineage_header
-    with _server(portal.Handler) as server:
-        connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
-        try:
-            connection.request("POST", "/paper/api/collector/delete", body=b"{}", headers=headers)
-            response = connection.getresponse()
-            response.read()
-        finally:
-            connection.close()
-    assert response.status == expected_status
+    from management_portal.features.paper import page_tools
+    args = {"input": {}, "lineage_id": lineage_header}
+    inv = SimpleNamespace(caller=resident, argument=args.get)
+    if expected_status == 403:
+        with pytest.raises(PermissionError):
+            page_tools.HANDLERS["DeletePaperCollectionJob"](inv)
+    else:
+        assert page_tools.HANDLERS["DeletePaperCollectionJob"](inv)["value"]["deleted"]
     assert observed == ([resident] if expected_status == 200 else [])
 
 

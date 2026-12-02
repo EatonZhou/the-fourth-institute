@@ -16,6 +16,30 @@ RESOURCE_INTERNALS = {
     'semantic_search_jobs', 'google_cloud_devices', 'principal_favorites', 'knowledge_archive_backend',
     'creation', 'project_registry', 'collaboration_registry', 'workspace_seed',
 }
+# Owner APIs that intentionally participate in the caller's database snapshot.
+# An unlisted method on the same module still needs review.
+TRANSACTION_INTERFACES = {
+    'management_portal.execution.transaction_facts': {
+        'execution_facts', 'input_facts', 'handoff_facts', 'lock_execution_status',
+        'has_chat_occurrence', 'admitted_inputs', 'appended_input_sources',
+    },
+    'management_portal.resources.workspace.dependencies': {
+        'require_active_workspaces', 'recoverable_workspace_dependencies',
+    },
+}
+
+
+def storage_site(source, target, line, kind, name):
+    contract = TRANSACTION_INTERFACES.get(target)
+    access = 'review'
+    if owner(source) == 'society_service' and contract:
+        if kind == 'import':
+            access = 'owner_interface_import'
+        elif name in contract:
+            access = 'owner_transaction_interface'
+    return dict(module=source, line=line, kind=kind, name=name, access=access)
+
+
 WRITE_VERBS = set('add adopt append apply archive begin cancel claim clear commit create delete drop enqueue '
                   'ensure finish grant insert install mark merge migrate move patch persist project prune publish '
                   'put record register release remove rename replace reset revoke save set submit sync touch '
@@ -38,7 +62,7 @@ def owner(module):
 
 def storage_module(module):
     leaf = module.rsplit('.', 1)[-1]
-    return (leaf in {'store', 'storage', 'database'} or leaf.endswith(('_store', '_storage', '_database'))
+    return (module in TRANSACTION_INTERFACES or leaf in {'store', 'storage', 'database'} or leaf.endswith(('_store', '_storage', '_database'))
             or (module.startswith('management_portal.resources.') and leaf in RESOURCE_INTERNALS))
 
 
@@ -312,7 +336,7 @@ class DependencyIndex:
              'sources': sorted({src for src, _, _, _ in sites}),
              'read_methods': sorted({name for _, _, kind, name in sites if kind in {'read', 'inferred_read'}}),
              'write_methods': sorted({name for _, _, kind, name in sites if kind in {'write', 'inferred_write'}}),
-             'sites': [dict(module=src, line=line, kind=kind, name=name) for src, line, kind, name in sorted(sites)]}
+             'sites': [storage_site(src, module, line, kind, name) for src, line, kind, name in sorted(sites)]}
             for (caller, target, module), sites in sorted(self.sites.items())
         ]
 

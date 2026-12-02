@@ -120,7 +120,7 @@ def publish_registered_lineage_members(
     from management_portal.identity import resource_ids as identity_contract
     from management_portal.society_service.lineage.locations import lineage_folder
     from management_portal.society_service.principal_hierarchy import classify_existing
-    from management_portal.society_service.resident.catalog import ensure_resident_agent
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
 
     store = resident_catalog.get_catalog().state_store
     nodes = [node for node in lineage.get("nodes") or []
@@ -162,7 +162,7 @@ def publish_registered_lineage_members(
         record["principal_hierarchy"] = classify_existing(
             record, lineage, evidence={"scope_ids": [lineage_id]},
         )
-        ensure_resident_agent(record, actor=actor)
+        get_agent_data_store().ensure_agent(resident_id, actor_ref=actor)
         store.put_resident_record(resident_id, record)
         resource_client.sync_resident(record, updated_by=actor)
         existing.add(resident_id)

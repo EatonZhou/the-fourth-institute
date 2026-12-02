@@ -17,7 +17,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping
 
-from management_common.portal.database import _database_schema
+from management_portal.execution import transaction_facts
 from . import path_storage as storage
 from ..domain_ports import failure_notification_port
 from management_portal.execution.input import continuations as input_continuations
@@ -31,16 +31,13 @@ _TRIGGER_RUNTIME_PAYLOAD_FIELDS = (
 
 
 def data_store():
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
     from ..state_store import get_lineage_data_store
-    get_agent_data_store()
     return get_lineage_data_store()
 
 
 def execution_cause(resident_id: str, message_id: str) -> dict[str, str]:
-    from management_portal.execution import execution_inputs
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    execution = execution_inputs.latest(get_agent_data_store(), resident_id, message_id)
+    from ..execution_client import agent_data
+    execution = agent_data.latest_input_execution(resident_id, message_id)
     if not execution or execution["status"] not in TERMINAL:
         raise ValueError("Resident completion requires its terminal Agent Execution")
     return {"kind": "execution", "id": execution["execution_id"]}
@@ -51,9 +48,9 @@ def begin_resident_output(lineage_id: str, resident_id: str, message_id: str, *,
     from ..lineage import primitives as lineage_primitives
     cause = execution_cause(resident_id, message_id)
     from management_common.principal.principal_core import OperationIdentity
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    from ..execution_client import agent_data
     from ..resident.conversation_stream import get_repository
-    execution = get_agent_data_store().execution(cause["id"])
+    execution = agent_data.execution(cause["id"])
     business_ref = get_repository().message_business_ref(resident_id, message_id)
     inherited = trigger_context_for_resident_input(lineage_id, resident_id, message_id)
     event_payload = {"message_id": message_id, "execution_id": cause["id"], "cause": cause,
@@ -85,16 +82,15 @@ def resident_terminal_event(lineage_id: str, event, resident_id: str, message_id
     completed again; newer executions cannot replace its cause or payload.
     """
     from ..lineage import primitives as lineage_primitives
-    from management_portal.execution import execution_inputs
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    from ..execution_client import agent_data
 
     accepted = accepted_input(lineage_id, event.id)
     if accepted:
         return lineage_primitives.normalize_event(accepted)
     status = {"resident.work_finished": "completed", "resident.work_failed": "failed",
               "resident.work_cancelled": "cancelled"}[event.type]
-    execution = execution_inputs.terminal(
-        get_agent_data_store(), resident_id, message_id, status=status, observed_at=event.occurred_at,
+    execution = agent_data.terminal_input_execution(
+        resident_id, message_id, status=status, observed_at=event.occurred_at,
     )
     if not execution:
         raise ValueError("Resident completion requires its terminal Agent Execution")
@@ -295,10 +291,6 @@ def record_port_barrier(
         }
 
 
-def agent_executions_table() -> str:
-    return '"' + _database_schema("agent") + '".executions'
-
-
 def begin_event(lineage_id: str, source_id: str, event: Mapping[str, Any], *, cause_kind: str, cause_id: str) -> str:
     event = deepcopy(dict(event))
     event.setdefault("payload", {})
@@ -379,14 +371,14 @@ def _settle(connection: Any, identity: str) -> str:
     if path["status"] != "active":
         return path["status"]
     executions = connection.execute(
-        f"SELECT e.execution_id,e.status,e.finished_at FROM {agent_executions_table()} e "
+        f"SELECT e.execution_id,e.status,e.finished_at FROM {transaction_facts.execution_facts()} e "
         "JOIN trigger_path_execution_links l USING(execution_id) JOIN trigger_path_steps s USING(step_id) "
         "WHERE s.trigger_path_id=%s", (identity,),
     ).fetchall()
     missing = connection.execute(
         "SELECT DISTINCT s.step_id,s.node_id,s.input_message_id FROM trigger_path_steps s "
         "JOIN trigger_path_execution_links l USING(step_id) "
-        f"LEFT JOIN {agent_executions_table()} e USING(execution_id) "
+        f"LEFT JOIN {transaction_facts.execution_facts()} e USING(execution_id) "
         "WHERE s.trigger_path_id=%s AND e.execution_id IS NULL", (identity,),
     ).fetchall()
     outcomes = input_continuations.outcomes(connection, executions)
@@ -463,7 +455,7 @@ def get(lineage_id: str, identity: str) -> dict[str, Any] | None:
         result = storage.read(connection, identity)
         result["executions"] = [decode_times(row, {"created_at", "started_at", "finished_at"}) for row in connection.execute(
             f"SELECT DISTINCT e.execution_id,e.agent_id,e.status,e.created_at,e.started_at,e.finished_at,e.final_message_id "
-            f"FROM {agent_executions_table()} e JOIN trigger_path_execution_links l USING(execution_id) "
+            f"FROM {transaction_facts.execution_facts()} e JOIN trigger_path_execution_links l USING(execution_id) "
             "JOIN trigger_path_steps s USING(step_id) WHERE s.trigger_path_id=%s", (identity,),
         ).fetchall()]
         return result
@@ -489,7 +481,7 @@ def find_event_paths(lineage_id: str, payload: Mapping[str, str], *, limit: int 
             ).fetchall()
             links = connection.execute(
                 f"SELECT l.step_id,e.execution_id,e.status,e.finished_at FROM trigger_path_execution_links l "
-                f"JOIN {agent_executions_table()} e USING(execution_id) JOIN trigger_path_steps s USING(step_id) "
+                f"JOIN {transaction_facts.execution_facts()} e USING(execution_id) JOIN trigger_path_steps s USING(step_id) "
                 "WHERE s.trigger_path_id=%s", (item["trigger_path_id"],),
             ).fetchall()
             outcomes = input_continuations.outcomes(connection, links)
@@ -519,7 +511,7 @@ def latest_family_attempts(lineage_id, facade_id, message_ids):
                 FROM trigger_path_steps WHERE trigger_path_id=ANY(%s) ORDER BY finished_at DESC""",
                 (list(failed_paths),)).fetchall()
             links = connection.execute(f"""SELECT l.step_id,e.execution_id,e.status,e.finished_at
-                FROM trigger_path_execution_links l JOIN {agent_executions_table()} e USING(execution_id)
+                FROM trigger_path_execution_links l JOIN {transaction_facts.execution_facts()} e USING(execution_id)
                 JOIN trigger_path_steps s USING(step_id) WHERE s.trigger_path_id=ANY(%s)""",
                 (list(failed_paths),)).fetchall()
             outcomes = input_continuations.outcomes(connection, links)
@@ -584,9 +576,8 @@ def admit_resident(lineage_id: str, *, resident_id: str, message_id: str, trigge
                            activation_key=message_id, input_message_id=message_id, created_at=queued_at or now(),
                            checkpoint={"event": dict(event), "source_wire_id": source_wire_id},
                            predecessors=[(parent, source_wire_id)])
-    from management_portal.execution import execution_inputs
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    execution = execution_inputs.latest(get_agent_data_store(), resident_id, message_id)
+    from ..execution_client import agent_data
+    execution = agent_data.latest_input_execution(resident_id, message_id)
     if execution:
         link_input(lineage_id, resident_id, message_id, execution["execution_id"])
     return resident_input(lineage_id, resident_id, message_id)
@@ -599,7 +590,7 @@ def link_input(lineage_id: str, resident_id: str, message_id: str, execution_id:
                                   "JOIN trigger_paths p USING(trigger_path_id) "
                                   "WHERE p.lineage_id=%s AND s.node_id=%s AND s.input_message_id=%s",
                                   (lineage_id, resident_id, message_id)).fetchall()
-        execution = connection.execute(f"SELECT agent_id,COALESCE(started_at,created_at) AS accepted_at FROM {agent_executions_table()} WHERE execution_id=%s", (execution_id,)).fetchone()
+        execution = connection.execute(f"SELECT agent_id,COALESCE(started_at,created_at) AS accepted_at FROM {transaction_facts.execution_facts()} e WHERE execution_id=%s", (execution_id,)).fetchone()
         if rows and (execution is None or execution["agent_id"] != resident_id):
             raise ValueError("Resident handoff must reference its own durable Execution")
         for row in rows:
@@ -615,7 +606,7 @@ def link_input(lineage_id: str, resident_id: str, message_id: str, execution_id:
                     # input. Requeue/regroup does not reopen that old path.
                     storage.link_execution(connection, row["step_id"], original)
                     accepted = connection.execute(
-                        f"SELECT COALESCE(started_at,created_at) AS accepted_at FROM {agent_executions_table()} "
+                        f"SELECT COALESCE(started_at,created_at) AS accepted_at FROM {transaction_facts.execution_facts()} e "
                         "WHERE execution_id=%s", (original,),
                     ).fetchone()
                     storage.transition_step(connection, row["step_id"], status="completed", at=iso_time(accepted["accepted_at"]))
@@ -645,10 +636,10 @@ def resident_inputs(lineage_id: str, *, paths: Iterable[str] = (), resident_id: 
         # can be pending; the status rule below decides among these few.
         clauses.append("s.step_id IN (SELECT step_id FROM trigger_path_steps WHERE status IN ('pending','running','waiting') "
                        "AND NOT checkpoint_json ? 'recovery_blocked' UNION SELECT l.step_id "
-                       f"FROM {agent_executions_table()} e JOIN trigger_path_execution_links l USING(execution_id) "
+                       f"FROM {transaction_facts.execution_facts()} e JOIN trigger_path_execution_links l USING(execution_id) "
                        "WHERE e.status IN ('preparing','queued','running') UNION SELECT l.step_id "
                        "FROM trigger_path_execution_links l JOIN trigger_path_steps leaf USING(step_id) "
-                       f"JOIN \"{_database_schema('agent')}\".agent_operations o "
+                       f"JOIN {transaction_facts.handoff_facts()} o "
                        "ON o.operation_id='execution_handoff:' || l.execution_id "
                        "JOIN trigger_paths run USING(trigger_path_id) WHERE run.lineage_id=%s AND run.status='active')")
         params.append(lineage_id)
@@ -660,7 +651,7 @@ def resident_inputs(lineage_id: str, *, paths: Iterable[str] = (), resident_id: 
                        "AND status<>'active' AND finished_at>=%s UNION SELECT run.trigger_path_id FROM trigger_paths run "
                        "WHERE run.lineage_id=%s AND run.status='cancelled' AND EXISTS (SELECT 1 FROM trigger_path_steps linked "
                        "JOIN trigger_path_execution_links l USING(step_id) "
-                       f"JOIN {agent_executions_table()} e USING(execution_id) "
+                       f"JOIN {transaction_facts.execution_facts()} e USING(execution_id) "
                        "WHERE linked.trigger_path_id=run.trigger_path_id AND e.finished_at>=%s))")
         params.extend((lineage_id, lineage_id, finished_since, lineage_id, finished_since))
     wanted = tuple(paths)
@@ -680,7 +671,7 @@ def resident_inputs(lineage_id: str, *, paths: Iterable[str] = (), resident_id: 
         edges = connection.execute("SELECT target_step_id,wire_id FROM trigger_path_step_edges WHERE target_step_id=ANY(%s)",
                                    ([r["step_id"] for r in rows],)).fetchall()
         links = connection.execute(f"SELECT l.step_id,e.execution_id,e.status,e.started_at,e.finished_at,e.final_message_id "
-                                   f"FROM trigger_path_execution_links l JOIN {agent_executions_table()} e USING(execution_id) "
+                                   f"FROM trigger_path_execution_links l JOIN {transaction_facts.execution_facts()} e USING(execution_id) "
                                    "WHERE l.step_id=ANY(%s)", ([r["step_id"] for r in rows],)).fetchall()
         outcomes = input_continuations.outcomes(connection, links)
     grouped: dict[str, list[dict[str, Any]]] = {}
@@ -777,9 +768,8 @@ def operator_input_owner(lineage_id: str, resident_id: str, message_id: str) -> 
 def settle_input(lineage_id: str, resident_id: str, message_id: str, *, status: str, at: str,
                  execution_id: str = "") -> list[dict[str, Any]]:
     if not execution_id:
-        from management_portal.execution import execution_inputs
-        from management_portal.execution.agent_data.data_store import get_agent_data_store
-        execution = execution_inputs.latest(get_agent_data_store(), resident_id, message_id)
+        from ..execution_client import agent_data
+        execution = agent_data.latest_input_execution(resident_id, message_id)
         execution_id = str((execution or {}).get("execution_id") or "")
     if execution_id:
         link_input(lineage_id, resident_id, message_id, execution_id)

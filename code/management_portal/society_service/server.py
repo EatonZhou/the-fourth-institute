@@ -4,7 +4,7 @@ from management_common.runtime_configuration import configuration, configure_pro
 from importlib import import_module
 
 from management_common.clock import utc_now_offset_seconds as _now_iso
-from management_common.operation.errors import failure_payload
+from . import local_dispatch
 from management_common.service_rpc import json_value
 
 import argparse
@@ -320,46 +320,23 @@ def _sync_template_structure() -> dict[str, Any]:
 
 
 def _domain_handler(domain: str, method: str) -> Any:
-    operation = operation_contract(domain, method)
-    return getattr(import_module(operation.implementation), method)
+    return local_dispatch._domain_handler(domain, method, importer=import_module)
 
 
-def _bind_domain_call(
-    domain: str, method: str, args: object, kwargs: object,
-) -> tuple[Any, inspect.BoundArguments]:
-    if domain not in DOMAIN_METHODS or method not in DOMAIN_METHODS[domain]:
-        raise ValueError(f"unsupported SocietyService call: {domain}.{method}")
-    if not isinstance(args, list) or not isinstance(kwargs, dict):
-        raise ValueError("domain call args/kwargs are invalid")
-    handler = _domain_handler(domain, method)
-    signature = inspect.signature(handler)
-    try:
-        bound = signature.bind(*args, **kwargs)
-    except TypeError as exc:
-        raise ValueError(f"invalid arguments for {domain}.{method}: {exc}") from exc
-    bound.apply_defaults()
-    return handler, bound
+def _bind_domain_call(domain: str, method: str, args: object, kwargs: object):
+    return local_dispatch._bind_domain_call(domain, method, args, kwargs, handler_lookup=_domain_handler)
 
 
 def _operation_lineage_id(operation: Operation, bound: inspect.BoundArguments) -> str:
-    target = operation.target_id(bound.arguments)
-    if operation.scope == "resident":
-        return _domain_module("resident").resident_aggregate_lineage_id(target) if target else ""
-    if operation.scope == "lineage":
-        return target
-    return ""
+    return local_dispatch._operation_lineage_id(
+        operation, bound, membership=lambda target: _domain_module("resident").resident_aggregate_lineage_id(target),
+    )
 
 
-def _invoke_domain(operation: Operation, handler: Any, bound: inspect.BoundArguments) -> Any:
-    result = handler(*bound.args, **bound.kwargs)
-    if operation.result:
-        from .result_contracts import validate_result
-        validate_result(operation.result, result)
-    return result
+_invoke_domain = local_dispatch._invoke_domain
 
 
-def _error_payload(exc: Exception) -> dict[str, Any]:
-    return json_value(failure_payload(exc))
+_error_payload = local_dispatch._error_payload
 
 
 def _validate_domain_handlers() -> None:
@@ -390,55 +367,20 @@ def _validate_domain_handlers() -> None:
         )
 
 
-class _LocalDomain:
+class _LocalDomain(local_dispatch.LocalDomain):
     def __init__(self, domain: str) -> None:
-        self._domain = domain
-
-    def __getattr__(self, method: str):
-        if method not in DOMAIN_METHODS[self._domain]:
-            raise AttributeError(f"unsupported {self._domain} method: {method}")
-        def invoke(*args: Any, **kwargs: Any) -> Any:
-            target, bound = _bind_domain_call(self._domain, method, list(args), kwargs)
-            operation = operation_contract(self._domain, method)
-            try:
-                lineage_id = _operation_lineage_id(operation, bound)
-                state_scope = (
-                    _domain_module("lineage").lineage_state_scope(
-                        lineage_id, f"{self._domain}.{method}",
-                    ) if lineage_id else nullcontext()
-                )
-                with state_scope:
-                    return _invoke_domain(operation, target, bound)
-            except Exception as exc:
-                from management_portal.resources.errors import ResourceServiceUnavailable
-                if not isinstance(exc, ResourceServiceUnavailable):
-                    raise
-                from .transport import SocietyServiceClient
-
-                SocietyServiceClient._raise_remote_error(_error_payload(exc))
-
-        return invoke
+        super().__init__(
+            domain, bind_call=_bind_domain_call, resolve_scope=_operation_lineage_id,
+            diagnostics=lambda *args: _domain_module("lineage").lineage_state_scope(*args),
+        )
 
 
-class LocalSocietyService:
-    """In-process facade reserved for the SocietyService process and tests."""
+class LocalSocietyService(local_dispatch.LocalDomainClient):
+    """Compose the domain hosts before serving in-process calls."""
 
     def __init__(self) -> None:
         configure_default_domain_ports()
-        self.resident = _LocalDomain("resident")
-        self.workspace = _LocalDomain("workspace")
-        self.project = _LocalDomain("project")
-        self.lineage = _LocalDomain("lineage")
-        self.projection = _LocalDomain("projection")
-        self.service_invocation = _LocalDomain("service_invocation")
-
-    @staticmethod
-    def health() -> dict[str, Any]:
-        return {
-            "ok": True,
-            "schema": SOCIETY_SERVICE_SCHEMA,
-            "mode": "in_process",
-        }
+        super().__init__(_LocalDomain)
 
 
 def _start_resident_context_worker() -> None:

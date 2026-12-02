@@ -21,7 +21,9 @@ TODAY = "2026-10-15T00:00:00Z"
 
 
 @pytest.fixture
-def recovery(monkeypatch):
+def recovery(tmp_path, monkeypatch, request):
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     canonical_projection(RESIDENT, lineage_id=LINEAGE)
     monkeypatch.setattr(trigger_paths, "now", lambda: AT)
     event = {"id": "event-one", "type": "time.reached", "occurred_at": AT, "payload": {}}

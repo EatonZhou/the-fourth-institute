@@ -61,7 +61,7 @@ def observe(client):
     status = (auth.get("managed_provider") or {}).get("status")
     state = ("logged_in" if status == "authenticated" else
              "login_expired" if status in {"expired", "revoked"} else "logged_out")
-    from ...accounts.login import now
+    from management_common.clock import utc_now as now
     sample = {"login_observation": state, "login_observed_at": now().isoformat()}
     if state != "logged_in":
         return {**sample, "status": "unavailable", "quota": {"status": "unknown"},

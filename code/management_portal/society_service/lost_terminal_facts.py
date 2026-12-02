@@ -16,7 +16,7 @@ from datetime import timedelta
 from typing import Any
 
 from management_common.database.time import instant, iso_time
-from management_common.portal.database import _database_schema
+from management_portal.execution import transaction_facts
 
 # A dropped fact is seconds older than the stop that dropped it; the margin
 # also covers a consumption retry that was still waiting when it stopped.
@@ -24,14 +24,13 @@ from management_common.portal.database import _database_schema
 LOOKBACK = timedelta(minutes=30)
 
 
-def _candidates_sql(agent_schema: str) -> str:
+def _candidates_sql() -> str:
     from .family.task_receipts import RECEIPTS
 
-    agent = '"' + agent_schema + '"'
     return f"""
 SELECT e.agent_id, e.execution_id, e.actor_ref, x.message_id
-  FROM {agent}.executions e
-  JOIN {agent}.execution_inputs x ON x.execution_id = e.execution_id AND x.role = 'primary'
+  FROM {transaction_facts.execution_facts()} e
+  JOIN {transaction_facts.input_facts()} x ON x.execution_id = e.execution_id AND x.role = 'primary'
  WHERE e.status = 'completed' AND COALESCE(e.final_message_id, '') <> ''
    AND e.finished_at < %s
    AND (e.finished_at >= %s OR EXISTS (
@@ -58,8 +57,8 @@ SELECT e.agent_id, e.execution_id, e.actor_ref, x.message_id
                             AND (s.kind <> 'event' OR s.node_id <> p.root_node_id OR s.status <> 'pending'))))
    -- A requeued input belongs to its newer attempt, including a failed or
    -- still-running attempt. Do not route a previous answer in its place.
-   AND NOT EXISTS (SELECT 1 FROM {agent}.executions newer
-                    JOIN {agent}.execution_inputs nx USING(execution_id)
+   AND NOT EXISTS (SELECT 1 FROM {transaction_facts.execution_facts()} newer
+                    JOIN {transaction_facts.input_facts()} nx USING(execution_id)
                     WHERE newer.agent_id=e.agent_id AND nx.message_id=x.message_id
                       AND (newer.created_at,newer.execution_id)>(e.created_at,e.execution_id))
    -- An open Program handoff is settled by handoff recovery instead.
@@ -83,7 +82,7 @@ def find(started_at: str, *, lookback: timedelta = LOOKBACK) -> list[dict[str, A
     if cutoff is None:
         return []
     with get_lineage_data_store().database.read() as connection:
-        rows = connection.execute(_candidates_sql(_database_schema("agent")), (cutoff, cutoff - lookback)).fetchall()
+        rows = connection.execute(_candidates_sql(), (cutoff, cutoff - lookback)).fetchall()
     repository = _repository()
     facts: list[dict[str, Any]] = []
     for row in rows:

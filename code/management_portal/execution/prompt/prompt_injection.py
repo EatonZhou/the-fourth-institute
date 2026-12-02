@@ -144,16 +144,16 @@ _MODEL_API_SYSTEM_PLACE = "到期时作为第一条 system 消息"
 
 
 def resident_md_transport(provider: str) -> str:
-    from management_portal.execution.providers.catalog import initial_instructions_transport_for
+    from management_portal.execution.providers.declarations import initial_instructions_transport_for
 
     return initial_instructions_transport_for(provider)
 
 
 def placements(provider: str) -> dict[str, str]:
     """Where each category goes for a Provider; Portal decides, not the user."""
-    from management_portal.execution.providers.catalog import AGENT_PROVIDERS
+    from management_portal.execution.providers.declarations import DECLARATIONS
 
-    definition = AGENT_PROVIDERS.get(str(provider or ""))
+    definition = DECLARATIONS.get(str(provider or ""))
     system = definition.system_instructions_place if definition else _MODEL_API_SYSTEM_PLACE
     return {
         "core_rules": system,

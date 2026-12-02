@@ -343,8 +343,8 @@ def _attach_lineage_branch(
         lineage = lineage_state._normalize_lineage_payload(candidate, current, actor_id)
         lineage_state._persist_lineage_state(current, lineage, "创建轨迹分支")
         if payload.get("family_id"):
-            from ..templates import familize
-            familize.join_new_resident(previous["lineage_id"], created_resident_id, actor_id, payload["family_id"])
+            from ..domain_ports import family_template_port
+            family_template_port.join_new_resident(previous["lineage_id"], created_resident_id, actor_id, payload["family_id"])
             lineage = lineage_aggregate.read_lineage_state(previous["lineage_id"])
         return lineage
 

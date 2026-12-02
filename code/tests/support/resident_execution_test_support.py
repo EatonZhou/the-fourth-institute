@@ -150,6 +150,7 @@ def resident_record(
         "backend": "codex",
         "session_state": "active",
     }
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     resource_client.sync_lineage({
         "lineage_id": record["lineage_id"],
     })
@@ -176,7 +177,6 @@ def resident_record(
          "leader_resident_id": record["resident_id"]},
         "CASE-A",
     )
-    bind_test_execution_owner(tmp_path, monkeypatch, request)
     return record
 
 

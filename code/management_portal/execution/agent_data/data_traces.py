@@ -7,7 +7,7 @@ from typing import Any
 from management_common.database.time import decode_times, iso_time
 
 from .data_segments import existing_segment_ids, read_segments
-from .data_store import in_batches, new_identifier, utc_now
+from .record_values import in_batches, new_identifier, utc_now
 from .operations import next_position
 from ..chat import position_index as chat_position_index
 

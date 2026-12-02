@@ -1319,7 +1319,7 @@ export function mountNativeView(host, { elements }) {
     try {
       const approved = await window.PortalUI.confirm({ title: window.PortalI18n.t("取消工程登记？"), message: state.board.project.title || project, description: window.PortalI18n.t("保留工程源码。"), confirmLabel: window.PortalI18n.t("取消登记"), tone: "danger" });
       if (!approved) return;
-      const result = await window.PortalAPI.post("/api/wall/unregister", { project });
+      const result = await changeWall("UnregisterWallProject", { project });
       if (result.removed !== true) throw new Error("服务端未确认取消登记");
       window.PortalUI.toast(window.PortalI18n.t("已取消登记"), "success");
       await loadProjects(state.project === project ? "portal" : state.project);

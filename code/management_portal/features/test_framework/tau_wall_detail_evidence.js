@@ -6,7 +6,7 @@ const {createHash, randomUUID} = require('node:crypto');
 const hash = text => createHash('sha256').update(text).digest('hex');
 const resident = value => typeof value === 'string' && (value === '' || /^resident_[a-f0-9]{12}$/.test(value));
 
-// Observe the original click's exact GET; never open a card, issue a request,
+// Observe the original click's exact Tool call; never open a card, issue a request,
 // inspect application state, or fill in an earlier missing response.
 function observeWallDetail({page, origin, projectId, blockId, evidenceDir, requestId} = {}) {
   const base = new URL(origin);
@@ -26,9 +26,11 @@ function observeWallDetail({page, origin, projectId, blockId, evidenceDir, reque
   const started = request => {
     let url;
     try { url = new URL(request.url()); } catch { return; }
-    if (url.origin !== base.origin || url.pathname !== '/api/wall/block' || request.method() !== 'GET'
-        || url.searchParams.getAll('project').length !== 1 || url.searchParams.get('project') !== projectId
-        || url.searchParams.getAll('block').length !== 1 || url.searchParams.get('block') !== blockId) return;
+    if (url.origin !== base.origin || url.pathname !== '/api/tools/execute' || request.method() !== 'POST') return;
+    let call;
+    try { call = request.postDataJSON(); } catch { return; }
+    if (call?.tool !== 'builtin:wall' || call.operation !== 'GetWallBlock'
+        || call.arguments?.project !== projectId || call.arguments?.block !== blockId) return;
     const record = {request_id: requestId(request) || null, http_status: null, completed: false,
       authoritative: false, block: null, error: null};
     requests.set(request, record); records.push(record); write('detail_request', record); notify();
@@ -45,7 +47,7 @@ function observeWallDetail({page, origin, projectId, blockId, evidenceDir, reque
         }
         const text = await response.text();
         if (Buffer.byteLength(text) > 2097152) { record.error = 'body_exceeds_bound'; return; }
-        const block = JSON.parse(text)?.block;
+        const block = JSON.parse(text)?.result?.block;
         // A missing discussion field is unknown, not an empty discussion. The
         // top-level resident_id can belong to work and cannot substitute for it.
         if (block?.id !== blockId || typeof block.content !== 'string' || !block.content.trim()

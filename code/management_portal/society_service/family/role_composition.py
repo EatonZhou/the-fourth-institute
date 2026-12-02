@@ -10,7 +10,7 @@ import secrets
 
 from ..graph import block_authoring as blocks
 from .roles import duties, elements, role_blocks, organization_duties
-from ..templates.family_duty_sources import task_owner as owner
+from .task_ownership import task_owner as owner
 
 
 def _block(body, actor, title, elements=(), **fields):
@@ -41,7 +41,7 @@ def install(body, parent, key, source, actor):
     metadata = instance['role']
     existing = {b['id'] for b in body['function_blocks']}
     count = 0
-    from ..templates.role_recipes import duties as recipe_duties
+    from ..templates.role_duties import duties as recipe_duties
     for item, section in [(m, 'memories') for m in source['body']['memories']] + [(d, 'duties') for d in recipe_duties(source['body'])]:
         name = item['key']
         if metadata[section].get(name) in existing:

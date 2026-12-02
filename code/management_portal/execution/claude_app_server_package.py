@@ -53,6 +53,7 @@ MODULES = {
         "paths",
     ),
     "management_common/postgres": (
+        "advisory_sessions",
         "database",
     ),
     "management_common/process": (
@@ -70,6 +71,8 @@ MODULES = {
     ),
     "management_portal/execution/accounts": (
         "hosting",
+        "paths",
+        "registration_store",
         "registrations",
     ),
     "management_portal/execution/providers": (

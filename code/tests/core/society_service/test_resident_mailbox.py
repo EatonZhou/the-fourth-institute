@@ -139,7 +139,7 @@ def test_batch_group_members_keep_waiting_and_consumed_sources_isolated(team, de
     stored = repo.messages.stored_messages_many([(resident_id, a), (missing[0], a)])
     assert (resident_id, a) in stored and (missing[0], a) not in stored
     if delivered:
-        consumed = repo.agent_data.chat.group_source_messages_many([(resident_id, a), (missing[0], a)])
+        consumed = repo.agent_data.group_source_messages_many([(resident_id, a), (missing[0], a)])
         assert (resident_id, a) in consumed and (missing[0], a) not in consumed
     else:
         instruction(team, 'SplitMailboxItem', {'resident_id': resident_id, 'message_id': group}).raise_for_error()

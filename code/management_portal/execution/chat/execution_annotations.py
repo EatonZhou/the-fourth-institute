@@ -14,7 +14,7 @@ from typing import Any
 from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.location_records import located_record
 
-from ..scheduler.usage import normalize_token_usage
+from ..usage.normalization import normalize_token_usage
 
 
 LOGGER = logging.getLogger(__name__)

@@ -37,6 +37,7 @@ from pathlib import Path
 # This entry point is intentionally launched with -I. Add only this checkout,
 # never the caller's working directory or PYTHONPATH.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from management_portal.execution.providers.opencode_account_lease import lease
 from management_portal.tools.tool_names import valid_function_name
 from management_common.local_ipc import LocalListener
 from management_common.process.runtime import spawn_process, terminate_process_tree
@@ -209,7 +210,6 @@ class AccountSession(OpenCodeServer):
     """Directory-scoped HTTP connection to the shared account server."""
 
     def __init__(self, config):
-        from management_portal.execution.providers.opencode_account import lease
         self.session_mcp_host = bool(config.get("session_mcp_host"))
         self.connection, address = lease(config)
         self.host, self.port, self.auth = address["host"], address["port"], address["auth"]

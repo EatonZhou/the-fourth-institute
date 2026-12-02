@@ -1,6 +1,7 @@
 """Resident domain responsibilities: execution."""
 from __future__ import annotations
 
+from .input_constraints import fresh_text_constraints
 from management_common.terminal_status import canonical_status_spelling
 from management_portal.execution.accounts.selection_contract import QUOTA_SETTINGS
 
@@ -18,7 +19,6 @@ from . import backend as resident_backend, catalog as resident_catalog, conversa
 from ..domain_ports import execution_port, resident_domain_port, resident_terminal_port
 from .access import manage_refusal
 from .default_backend import configuration
-from .prepared_input_admission import fresh_text_constraints
 from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
 from .fork_context import initial_context_compaction_completed as _initial_context_compaction_completed, requires_initial_context_compaction as _requires_initial_context_compaction
 from .runtime_payload import runtime_settings_updates_from_payload as _runtime_settings_updates_from_payload

@@ -86,6 +86,7 @@ HANDLERS = {
     "ListWallProjects": projects, "GetWallBoard": board, "GetWallBlock": block, "GetWallSource": source,
     "GetWallTestBinding": case_binding,
     "PreviewWallDocumentation": owner_operation("documentation_preview"),
+    "UnregisterWallProject": owner_operation("unregister"),
     "RegisterWallProject": owner_operation("register"), "CreateWallBlock": owner_operation("create"),
     "UpdateWallBlock": owner_operation("edit"), "ApplyWallAction": owner_operation("action"),
     "UpdateWallAutomation": owner_operation("automation"), "MarkWallBlockRead": owner_operation("mark_read"),

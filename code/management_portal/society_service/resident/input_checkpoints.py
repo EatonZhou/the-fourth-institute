@@ -41,9 +41,9 @@ def queue_item(job: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def recent_executions(resident_id: str) -> list[dict[str, Any]]:
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    from management_portal.execution.execution_inputs import recent
-    return list(reversed(recent(get_agent_data_store(),resident_id,limit=MAX_CHECKPOINTS)))
+    from ..execution_client import agent_data
+    return list(reversed(agent_data.recent_input_executions(resident_id, limit=MAX_CHECKPOINTS)))
+
 
 
 def forget(record: Mapping[str, Any], message_id: str) -> None:

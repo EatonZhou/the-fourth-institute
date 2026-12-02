@@ -24,7 +24,7 @@ class _ReplyLookup:
 
     def __init__(self, repository, identities):
         self.repository = repository
-        self.owners = repository.agent_data.chat.message_agent_ids_many(identities)
+        self.owners = repository.agent_data.message_agent_ids_many(identities)
         self.messages = {}
         self.groups = {}
         self.sources = {}

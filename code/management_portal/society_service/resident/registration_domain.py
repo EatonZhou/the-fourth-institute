@@ -538,8 +538,8 @@ def _commit_registration(
         apply_binding_projection(record)
         resident_record_domain.save_resident_record(record)
         if lineage_node and lineage_node.get("family_id"):
-            from ..templates import familize
-            familize.join_new_resident(lineage_id, resident_id, actor_id, lineage_node["family_id"], initial_completion={})
+            from ..domain_ports import family_template_port
+            family_template_port.join_new_resident(lineage_id, resident_id, actor_id, lineage_node["family_id"], initial_completion={})
             from ..lineage import aggregate as lineage_aggregate
             registered_lineage = lineage_aggregate.read_lineage(lineage_id, actor=actor_id)
         if creation_key:

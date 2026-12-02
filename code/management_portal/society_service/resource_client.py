@@ -8,6 +8,7 @@ from management_portal.resources import get_resource_service
 from management_common.instance.locations import current_instance
 from management_common.text_values import stripped_text, unique_texts
 
+from .resident.workspace_registration import ensure_workspaces, paths_from_rows, registered_paths
 from ..identity import resource_ids as identity_contract
 
 
@@ -220,39 +221,13 @@ def workspace_id_for_path(path: str | Path, *, preferred_id: str = "", registran
 
 def workspace_paths_many(workspace_ids: Iterable[object], *, connection: Any = None,
                          include_deleted: bool = False) -> dict[str, str]:
-    from management_portal.resources.workspace.store import get_workspace_store
-    if include_deleted:
-        ids = unique_texts(workspace_ids)
-        rows = get_workspace_store().rows(ids, connection=connection, include_deleted=True)
-        if set(ids) - rows.keys():
-            raise KeyError('Workspace registration does not exist')
-        return {wid: '' if row['deleted_at'] else row['path'] for wid, row in rows.items()}
-    return get_workspace_store().paths(unique_texts(workspace_ids), connection=connection)
-
-
-def ensure_workspaces(record: Mapping[str, Any], *, connection: Any) -> None:
-    """Commit Workspace rows with their owning Resident and usage relationships."""
-    from management_portal.resources.workspace.store import get_workspace_store, canonical_path
-    from .resident.workspace_storage import normalize_bindings
-    from .creation_intents import current_directory_creation
-    store = get_workspace_store()
-    own_id = record['owned_workspace_id']
-    own = record['owned_workspace']
-    if own['workspace_id'] != own_id:
-        raise ValueError('Resident owned Workspace identity mismatch')
-    if own.get('status') == 'deleted':
-        row = store.rows([own_id], connection=connection, include_deleted=True).get(own_id)
-        if row is None or not row['deleted_at'] or own.get('path'):
-            raise ValueError('Resident deleted Workspace projection differs from its registration')
-    else:
-        store.ensure(own_id, canonical_path(own['path']), connection=connection, move=True,
-                     owner_id=record['resident_id'],
-                     operation_id=current_directory_creation() or None)
-    normalize_bindings(record['workspace_bindings'])
-    for binding in sorted(record['workspace_bindings'], key=lambda item: item['workspace_id']):
-        if binding['workspace_id'] == own_id:
-            raise ValueError('Owned Workspace cannot also be a usage binding')
-        store.ensure(binding['workspace_id'], binding['path'], connection=connection)
+    if connection is not None:
+        return registered_paths(workspace_ids, connection=connection, include_deleted=include_deleted)
+    ids = unique_texts(workspace_ids)
+    if not ids:
+        return {}
+    rows = get_resource_service().workspace_rows(ids, include_deleted=include_deleted)
+    return paths_from_rows(ids, rows, include_deleted=include_deleted)
 
 
 def _sync_many(

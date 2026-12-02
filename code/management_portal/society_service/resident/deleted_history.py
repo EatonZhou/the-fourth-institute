@@ -13,7 +13,7 @@ from typing import Any
 
 from management_common.actor_identity import canonical_actor_id
 from management_portal import permission_system
-from management_portal.execution.agent_data.data_store import get_agent_data_store
+from ..execution_client import agent_data
 from management_portal.permission_system import personal_ama
 
 from . import catalog as resident_catalog
@@ -85,12 +85,12 @@ def read_history(
     # Execution owns this bounded read projection. No live state, session or
     # filesystem/provider access is needed to discover retained facts.
     if section == "tool_evidence":
-        page = get_agent_data_store().retained_tool_evidence(
+        page = agent_data.retained_tool_evidence(
             resident_id, ordinal=ordinal, tool_index=tool_index, expected_hash=expected_hash,
             tool_item_id=tool_item_id, after=position, limit=limit,
         )
     else:
-        page = get_agent_data_store().retained_history_page(
+        page = agent_data.retained_history_page(
             resident_id, section=section, after=position, limit=limit,
         )
     result["items"] = page["items"]

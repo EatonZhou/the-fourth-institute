@@ -6,7 +6,7 @@ No preparation, allocation, message dispatch or schema migration occurs here.
 """
 from pathlib import Path
 
-from management_portal.resources.workspace.store import get_workspace_store
+from management_portal.resources import get_resource_service
 from .lineage import aggregate as lineage_aggregate, state as lineage_state
 from .lineage.handoffs import _handoff_edge, _handoff_lease
 from .state_store import get_lineage_data_store
@@ -22,8 +22,8 @@ def relocate_registered_copy(lineage_id, handoff_id, item_id, actor, *, workspac
     pending result rather than reporting that no mutation occurred.
     """
     from management_common.directory.move_store import DirectoryMoveStore
-    store = get_workspace_store()
-    row = store.rows([workspace_id])[workspace_id]
+    service = get_resource_service()
+    row = service.workspace_rows([workspace_id])[workspace_id]
     try:
         result = relocate_copy(lineage_id, handoff_id, item_id, actor,
             workspace_id=workspace_id, expected_version=expected_version,
@@ -37,7 +37,7 @@ def relocate_registered_copy(lineage_id, handoff_id, item_id, actor, *, workspac
                 or move['owner_id'] not in {lineage_id, workspace_id} or move['actor'] != actor):
             raise
         return {'operation_id': operation_id, 'status': 'pending',
-                'workspace': store.rows([workspace_id])[workspace_id], 'error': str(error)}
+                'workspace': service.workspace_rows([workspace_id])[workspace_id], 'error': str(error)}
     return {**result, 'status': 'completed'}
 
 
@@ -77,6 +77,7 @@ def relocate_copy(lineage_id, handoff_id, item_id, actor, *, workspace_id,
             if not part or part in {'.', '..'} or Path(part).name != part or '\\' in part:
                 raise ValueError('Invalid Handoff location component')
         target = lineage_state._lineage_dir(lineage_id) / 'handoff-workspaces' / handoff_id / item_id
+        from management_portal.resources.workspace.store import get_workspace_store
         store = get_workspace_store()
         snapshot = dict(expected_version=expected_version, expected_owner=expected_owner,
                         expected_path=expected_path)

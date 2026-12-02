@@ -8,6 +8,7 @@ transaction every Lineage write commits through.
 from __future__ import annotations
 
 import re
+from ..family.storage import enqueue, enqueue_family_changes
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -477,7 +478,7 @@ def _normalize_lineage_shape(
         for block in blocks if block.get("family") is not None
         for rid in block["family"].get("members") or []
     ):
-        from ..templates.familize import reconcile_in_body
+        from ..domain_ports import family_template_port
 
         payload = _clone_json(payload)
         payload["function_blocks"] = _clone_json(blocks)
@@ -495,7 +496,7 @@ def _normalize_lineage_shape(
             kept = [rid for rid in family.get("members") or [] if rid in member_ids]
             if kept != family.get("members"):
                 family["members"] = kept
-                reconcile_in_body(body, block, actor)
+                family_template_port.reconcile_in_body(body, block, actor)
     if isinstance(payload.get('program'), dict):
         review = _effect_under_review.get()
         reconcile(
@@ -836,7 +837,6 @@ def _write_definition_state(
         committed = store.database.write(lambda connection: store._lineage_definition_from_connection(connection, lineage_id))
         lineage.update(committed)
     if domain == lineage_state_domains.GRAPH and synchronize_resource_identities:
-        from ..family.resource_projection import enqueue, enqueue_family_changes
         store = lineage_aggregate.lineage_catalog_store().state_store
         def queue_changes(connection):
             enqueue_family_changes(connection, previous or {}, persisted)

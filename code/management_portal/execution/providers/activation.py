@@ -110,7 +110,7 @@ def publish_activation_ready(provider, candidate):
 def wait_for_execution_idle(provider, is_busy, deadline):
     """Subscribe before sampling. Re-read after release, reconnect, or the deadline."""
     import psycopg
-    from ..scheduler.changes import SCHEDULER_CHANGE_CHANNEL
+    from ..scheduler.channels import SCHEDULER_CHANGE_CHANNEL
 
     database = portal_database(schema="execution_runtime")
 

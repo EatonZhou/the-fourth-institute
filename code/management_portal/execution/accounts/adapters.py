@@ -12,9 +12,10 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from .accounts import ExecutionAccount
-from ..providers.catalog import AGENT_PROVIDERS
-from ..subscription_profile import tier_sample
+from .types import ExecutionAccount
+from ..providers.codex.route_media import api_registration as codex_api_registration
+from ..providers.declarations import DECLARATIONS
+from .subscription_tier import tier_sample
 
 ACCOUNT_WIDE_CLAUDE_WINDOWS = frozenset({"five_hour", "seven_day"})
 
@@ -147,13 +148,7 @@ class CodexAccounts:
         route = self.registry.get(route_id) if route_id else self.registry.default_for_new_session(options=options)
         return self._account(route)
 
-    @staticmethod
-    def api_registration(route):
-        """The api_profile registration behind a Codex route, ``None`` for a subscription."""
-        from .registrations import registrations
-        key = str(route or "").strip().lower()
-        return next((row for row in registrations("codex") if row["kind"] == "api_profile"
-                     and key in (row["route_id"], row["account_id"])), None) if key else None
+    api_registration = staticmethod(codex_api_registration)
 
     @classmethod
     def route_upstream(cls, route):
@@ -293,7 +288,7 @@ class ClaudeAccounts:
                                       if row["kind"] == "subscription_login" else ()) for row in self.entries.values())
 
     def resolve(self, route_id, options, *, bound=False):
-        profile = str(options.get("provider_profile") or route_id or AGENT_PROVIDERS[self.provider].unqualified_route())
+        profile = str(options.get("provider_profile") or route_id or DECLARATIONS[self.provider].unqualified_route())
         if route_id and route_id != profile:
             raise ValueError("Account changes require a session migration")
         try:
@@ -535,7 +530,8 @@ class AntigravityAccounts(ConfiguredAccounts):
     """Native authentication and the read-only ACP quota command."""
 
     def catalog(self, account):
-        return {"models": [], "expires_at": 0, **super().catalog(account)}
+        from ..providers.antigravity_accounts import catalog
+        return {"models": [], "expires_at": 0, **catalog(account.route_id), "account_id": account.account_id}
 
     @staticmethod
     def read_subscription_profile(account, accounts):
@@ -543,7 +539,7 @@ class AntigravityAccounts(ConfiguredAccounts):
         return read_subscription(account.route_id)
 
     def __init__(self, **kwargs):
-        super().__init__(AGENT_PROVIDERS["antigravity"])
+        super().__init__(DECLARATIONS["antigravity"])
 
     def observe(self, account, *, force=False):
         from management_portal.execution.providers.antigravity_accounts import observe_account

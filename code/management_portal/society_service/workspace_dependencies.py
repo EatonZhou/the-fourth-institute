@@ -1,7 +1,9 @@
 """Workspace identity dependencies of unpublished Society operations."""
 from pathlib import Path
 
-from management_common.operation.errors import OperationError
+from management_portal.resources import get_resource_service
+from management_portal.resources.errors import RESELECT_WORKSPACE, WorkspaceRetired
+from management_portal.resources.workspace.dependencies import matches_creation, require_active_workspaces
 from management_common.portal.database import _database_schema
 from management_common.resource.lifecycle import current_lifecycle
 from management_portal.resources.workspace.store import get_workspace_store
@@ -19,15 +21,6 @@ _RESOURCE_UNKNOWN_REASONS = frozenset({
 # can retain connections across an upgrade and publish raw v1 writes.
 _BINDING_FENCE = "workspace_binding_active_v2"
 _BINDING_TABLES = ("residents", "resident_workspace_bindings")
-_RESELECT = "workspace_retired: reselect_workspace (Workspace is no longer active)"
-
-
-class WorkspaceRetired(OperationError, ValueError):
-    def __init__(self):
-        super().__init__(_RESELECT, code="workspace_retired", http_status=409,
-                         commit_state="not_committed", details={"action": "reselect_workspace"})
-
-
 def _binding_fence_installed(connection, schema):
     return connection.execute(
         "SELECT count(*)=2 AS installed FROM pg_catalog.pg_trigger t "
@@ -89,11 +82,11 @@ def install_workspace_binding_fence(connection):
             END IF;
             PERFORM 1 FROM {workspace} WHERE workspace_id=target AND deleted_at IS NULL FOR SHARE;
             IF NOT FOUND THEN
-                RAISE EXCEPTION '{_RESELECT}' USING ERRCODE='23514';
+                RAISE EXCEPTION '{RESELECT_WORKSPACE}' USING ERRCODE='23514';
             END IF;
             IF to_regclass('{registry}') IS NOT NULL THEN
                 IF EXISTS (SELECT 1 FROM {registry} WHERE resource_id=target) THEN
-                    RAISE EXCEPTION '{_RESELECT}' USING ERRCODE='23514';
+                    RAISE EXCEPTION '{RESELECT_WORKSPACE}' USING ERRCODE='23514';
                 END IF;
             END IF;
             RETURN NULL;
@@ -282,11 +275,7 @@ def lock_workspace_selection(record, *, prior, connection):
     owned = record["owned_workspace_id"]
     if not (prior and prior["owned_workspace_id"] == owned and record["owned_workspace"].get("status") == "deleted"):
         ids.add(owned)
-    store = get_workspace_store()
-    rows = connection.execute(f"SELECT deleted_at FROM {store.table} WHERE workspace_id=ANY(%s) "
-                              "ORDER BY workspace_id FOR SHARE", (sorted(ids),))
-    if any(row["deleted_at"] is not None for row in rows):
-        raise WorkspaceRetired()
+    require_active_workspaces(ids, connection=connection, allow_unregistered=True)
 
 
 def pending_workspace_dependency(workspace_id, *, connection, diagnostics=None):
@@ -330,12 +319,6 @@ def pending_workspace_dependency(workspace_id, *, connection, diagnostics=None):
     return "unknown"
 
 
-def _matches_creation(row, *, key, resource_id, actor, scope_id, payload):
-    return row and (
-        row["operation_id"], row["resource_id"], row["actor"], row["scope_id"], row["payload"]
-    ) == (key, resource_id, actor, scope_id, payload)
-
-
 def _pending_resident_dependency(workspace_id, *, connection, unknown_reasons):
     from management_portal.resources.creation import (
         CreationDependencyUnknown, creation_dependency_record, creation_operation_key,
@@ -354,7 +337,7 @@ def _pending_resident_dependency(workspace_id, *, connection, unknown_reasons):
         try:
             creation = creation_dependency_record(key, connection=connection)
             if creation:
-                if not _matches_creation(creation, key=key, resource_id=resource_id, actor=actor,
+                if not matches_creation(creation, key=key, resource_id=resource_id, actor=actor,
                                          scope_id=row["scope_id"], payload=row["request"]):
                     unknown_reasons.add("creation_association_mismatch")
                 # The Resource reader owns declarations once a creation exists,
@@ -383,11 +366,7 @@ def _possible_default_workspace(workspace_id, record, *, connection):
     from management_common.directory.paths import cleanup_path
     from management_portal.resources.workspace.store import canonical_path, stored_location
 
-    table = f'"{_database_schema("workspace")}".workspaces'
-    row = connection.execute(
-        f"SELECT owner_id,path FROM {table} WHERE workspace_id=%s AND deleted_at IS NULL",
-        (workspace_id,),
-    ).fetchone()
+    row = get_workspace_store().live_owner_location(workspace_id, connection=connection)
     if not row or row["owner_id"] == workspace_id:
         return False
     if (row["owner_id"] == record.get("lineage_id") and record.get("workspace_path")
@@ -430,29 +409,12 @@ def _pending_handoff_dependency(workspace_id, *, connection, unknown_reasons):
 
 
 def recoverable_workspace_dependencies(resource_id, *, actor, operation_id, payload, workspace_ids):
-    """A uniquely matched unfinished old allocation may finish under its original NULL."""
-    from management_portal.resources.creation import (
-        CreationDependencyUnknown, creation_dependency_record, creation_operation_key,
+    """Read the matching journal before Creation takes the actual registration lease."""
+    result = get_resource_service().creation_workspace_dependencies(
+        resource_id, creator=actor, operation_id=operation_id, payload=payload,
+        workspace_ids=list(workspace_ids), scope_id=current_lifecycle(),
     )
-
-    ids = tuple(sorted(set(workspace_ids)))
-    key = creation_operation_key(actor, operation_id)
-    workspaces = get_workspace_store()
-    with workspaces.database.transaction() as connection:
-        workspaces.cleanup.lock(connection)
-        require_active_workspaces(ids, connection=connection)
-        try:
-            row = creation_dependency_record(key, connection=connection)
-        except CreationDependencyUnknown:
-            # The typed prepare path owns schema creation and rejects any old
-            # NULL or conflicting row. Never choose legacy from missing proof.
-            return ids
-        if (row and not row["completed"] and not row["aborted"]
-                and row["workspace_dependencies"] is None
-                and _matches_creation(row, key=key, resource_id=resource_id, actor=actor,
-                                      scope_id=current_lifecycle(), payload=payload)):
-            return None
-    return ids
+    return None if result is None else tuple(result)
 
 
 def resident_creation(resource_id, *, actor, intent, bindings):
@@ -474,25 +436,6 @@ def binding_workspace_ids(bindings):
     return {binding["workspace_id"] for binding in bindings}
 
 
-def require_active_workspaces(workspace_ids, *, connection):
-    """Take the retirement lock before checking the rows a binding can publish."""
-    identities = sorted(set(workspace_ids))
-    if not identities:
-        return
-    if not connection.in_transaction:
-        raise RuntimeError("Workspace dependency validation requires the owner transaction")
-    workspaces = get_workspace_store()
-    workspaces.cleanup.lock(connection)
-    rows = connection.execute(
-        f"SELECT workspace_id FROM {workspaces.table} "
-        "WHERE workspace_id=ANY(%s) AND deleted_at IS NULL "
-        "ORDER BY workspace_id FOR SHARE",
-        (identities,),
-    ).fetchall()
-    if len(rows) != len(identities):
-        raise WorkspaceRetired()
-
-
 def validate_creation_bindings(creation, bindings, *, connection, legacy=False):
     actual = binding_workspace_ids(bindings)
     if legacy:
@@ -500,7 +443,7 @@ def validate_creation_bindings(creation, bindings, *, connection, legacy=False):
 
         get_workspace_store().cleanup.lock(connection)
         row = creation_dependency_record(creation.key, connection=connection)
-        if (not _matches_creation(row, key=creation.key, resource_id=creation.resource_id,
+        if (not matches_creation(row, key=creation.key, resource_id=creation.resource_id,
                                   actor=creation.actor, scope_id=current_lifecycle(), payload=creation.payload)
                 or row["completed"] or row["aborted"] or row["workspace_dependencies"] is not None):
             raise CreationDependencyUnknown("Legacy Workspace dependency proof changed before commit")

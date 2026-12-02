@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 import copy
 from management_portal.execution.resident import runtime_settings as resident_runtime_settings
-from management_portal.resources import project_registry
+from management_portal.resources import get_resource_service
 
 from . import domain_common as resident_domain_common
 
@@ -960,7 +960,7 @@ def _get_lineage_node_metadata(
 
 
 def load_projects_registry() -> list[dict[str, Any]]:
-    return project_registry.projects()
+    return get_resource_service().registered_projects()
 
 
 def resident_lineage_resident(record: dict[str, Any]) -> dict[str, Any]:

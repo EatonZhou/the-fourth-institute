@@ -14,7 +14,7 @@ from management_common.database.time import instant, iso_time
 
 from .data_chat import POSITION_METADATA, SHOWN_POSITION, ChatReads, chat_floors, chat_payload
 from management_common.canonical_json import canonical_json, canonical_json_digest
-from .data_store import finish_conversation_summary, in_batches
+from .record_values import finish_conversation_summary, in_batches
 from .data_traces import trace_ids
 
 

@@ -21,13 +21,7 @@ def delete_workspaces(connection, *, workspace_ids=(), paths=(), owner_ids=(), d
 
 def unregister_workspace(workspace_id, *, connection, actor, authorize, preserve_files=False):
     store = get_workspace_store()
-    store.cleanup.lock(connection)
-    connection.execute(f'SELECT workspace_id FROM {store.table} '
-                       'WHERE workspace_id=%s AND deleted_at IS NULL FOR UPDATE',
-                       (workspace_id,)).fetchone()
-    row = store.rows([workspace_id], connection=connection).get(workspace_id)
-    if row is None:
-        raise KeyError(workspace_id)
+    row = store.lock_for_retirement(workspace_id, connection=connection)
     authorize(store.descriptor(row))
     retirement = None
     if preserve_files:

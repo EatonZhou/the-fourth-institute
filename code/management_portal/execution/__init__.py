@@ -28,7 +28,7 @@ def __getattr__(name: str):
             "ExecutionSubmission": ExecutionSubmission,
         }[name]
     if name in {"ExecutionService", "get_execution_service"}:
-        from .service import ExecutionService, get_execution_service
+        from .service_client import ExecutionService, get_execution_service
 
         return {
             "ExecutionService": ExecutionService,

@@ -74,12 +74,6 @@ def get_paper_review_status(data, actor):
     return reviews.get_review_status(actor=actor, job_id=job, paper_id=paper)
 
 
-def list_paper_semantic_searches(data, actor):
-    from management_portal.resources import semantic_search_jobs
-
-    return semantic_search_jobs.list_searches("paper", actor)
-
-
 def list_paper_collection_jobs(data, actor):
     from . import collection_jobs
 
@@ -234,6 +228,26 @@ def delete_paper_collection_job(data, actor):
     return collection_jobs.delete_paper_collection_job(data, actor)
 
 
+def provenance_candidates(data, actor):
+    from . import reading_jobs
+
+    return reading_jobs.provenance_candidates(actor)
+
+
+def refresh_deep_read_provenance(data, actor):
+    from . import reading_jobs
+
+    check_write(data, actor)
+    return reading_jobs.refresh_deep_read_provenance(data, actor)
+
+
+def recover_deep_read(data, actor):
+    from . import reading_jobs
+
+    check_write(data, actor)
+    return reading_jobs.recover_deep_read(data, actor)
+
+
 def start_paper_deep_read(data, actor):
     from . import reading_jobs
 
@@ -282,39 +296,6 @@ def register_paper_ccf_entry(data, actor):
     return value
 
 
-def start_paper_semantic_search(data, actor):
-    from management_portal.web import web_resources
-    from management_portal.resources import semantic_search_jobs
-
-    check_write(data, actor)
-    value = semantic_search_jobs.start_search("paper", data, actor)
-    web_resources._notify_resource_index(resource_id=str(value.get("search_id") or ""),
-                                         resource_type="search", kind="created")
-    return value
-
-
-def refresh_paper_semantic_search(data, actor):
-    from management_portal.web import web_resources
-    from management_portal.resources import semantic_search_jobs
-
-    check_write(data, actor)
-    value = semantic_search_jobs.refresh_search("paper", data, actor)
-    web_resources._notify_resource_index(resource_id=str(value.get("search_id") or ""),
-                                         resource_type="search", kind="updated")
-    return value
-
-
-def delete_paper_semantic_search(data, actor):
-    from management_portal.web import web_resources
-    from management_portal.resources import semantic_search_jobs
-
-    check_write(data, actor)
-    value = semantic_search_jobs.delete_search("paper", data, actor)
-    web_resources._notify_resource_index(resource_id=str(value.get("search_id") or ""),
-                                         resource_type="search", kind="deleted")
-    return value
-
-
 def get_paper_chat_workspace(data, actor):
     from management_portal.web.views import resident_workspace_adapter
 
@@ -335,9 +316,15 @@ def prepare_paper_chat_workspace(data, actor):
         raise ValueError(str(exc)) from exc
 
 
-def page_operation(operation):
+def page_operation(operation, *, collector=False):
     def execute(inv):
-        actor = page_api_auth.authorize(caller_auth(inv))
+        auth = caller_auth(inv)
+        actor = page_api_auth.authorize(auth)
+        if collector:
+            from .collector import authenticated_request
+
+            with authenticated_request(auth):
+                return {"value": operation(inv.argument("input"), actor)}
         return {"value": operation(inv.argument("input"), actor)}
     return execute
 
@@ -349,9 +336,9 @@ HANDLERS = {
     "ListRecentPaperReading": page_operation(list_recent_paper_reading),
     "ListPaperResearchChats": page_operation(list_paper_research_chats),
     "GetPaperReviewStatus": page_operation(get_paper_review_status),
-    "ListPaperSemanticSearches": page_operation(list_paper_semantic_searches),
-    "ListPaperCollectionJobs": page_operation(list_paper_collection_jobs),
+    "ListPaperCollectionJobs": page_operation(list_paper_collection_jobs, collector=True),
     "GetPaperApiDocs": page_operation(get_paper_api_docs),
+    "ListPaperDeepReadProvenanceCandidates": page_operation(provenance_candidates),
     "GetPaperDeepReadStatus": page_operation(get_paper_deep_read_status),
     "GetPaperExperimentStatus": page_operation(get_paper_experiment_status),
     "ListPaperCCFVenues": page_operation(list_paper_ccf_venues),
@@ -371,16 +358,15 @@ HANDLERS = {
     "ExplainPaperFigure": page_operation(explain_paper_figure),
     "GeneratePaperFigure": page_operation(generate_paper_figure),
     "DeleteGeneratedPaperFigure": page_operation(delete_generated_paper_figure),
-    "StartPaperCollection": page_operation(start_paper_collection),
-    "DeletePaperCollectionJob": page_operation(delete_paper_collection_job),
+    "StartPaperCollection": page_operation(start_paper_collection, collector=True),
+    "DeletePaperCollectionJob": page_operation(delete_paper_collection_job, collector=True),
+    "RefreshPaperDeepReadProvenance": page_operation(refresh_deep_read_provenance),
+    "RecoverPaperDeepRead": page_operation(recover_deep_read),
     "StartPaperDeepRead": page_operation(start_paper_deep_read),
     "SyncPaperLibrary": page_operation(sync_paper_library),
     "RecordPaperReaderOpen": page_operation(record_paper_reader_open),
     "RegisterPaperFromPage": page_operation(register_paper_from_page),
     "RegisterPaperCCFEntry": page_operation(register_paper_ccf_entry),
-    "StartPaperSemanticSearch": page_operation(start_paper_semantic_search),
-    "RefreshPaperSemanticSearch": page_operation(refresh_paper_semantic_search),
-    "DeletePaperSemanticSearch": page_operation(delete_paper_semantic_search),
     "GetPaperChatWorkspace": page_operation(get_paper_chat_workspace),
     "PreparePaperChatWorkspace": page_operation(prepare_paper_chat_workspace),
 }

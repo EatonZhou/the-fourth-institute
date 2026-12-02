@@ -8,7 +8,7 @@ from typing import Any
 from management_common.database.time import instant, iso_time
 
 from .data_contexts import mark_context_received, read_session_context_ids
-from .data_store import FIELD_NOT_PROVIDED, clean_string_tuple, in_batches, json_document, utc_now
+from .record_values import FIELD_NOT_PROVIDED, clean_string_tuple, in_batches, json_document, utc_now
 
 
 def _binding_record(row: Any) -> dict[str, Any]:

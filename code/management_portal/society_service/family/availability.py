@@ -1,7 +1,7 @@
 """Read Family intake and lifecycle facts for relay admission and role display."""
 from __future__ import annotations
 
-from ..resident import backend, record_domain, work_recovery
+from ..resident import backend, record_domain, recovery_status
 from ..resident.default_backend import awaits_account_choice, has_session_binding
 
 
@@ -16,10 +16,10 @@ def availability_reason(record, *, operating_role, execution_gate=None):
         if awaits_account_choice(record) and not (execution_gate or {}).get("account_id"):
             if not has_session_binding(backend.session_record(record)):
                 return "account_unconfigured", "尚未配置执行账号，原任务已保留", intake
-        failed = work_recovery.latest_failed_input(record)
+        failed = recovery_status.latest_failed_input(record)
         if failed:
-            recovery = work_recovery.recovery_entry(record, failed["message_id"])
-            if not recovery.get("disabled") and (recovery.get("owner_notified") or recovery.get("attempts", 0) >= work_recovery.MAX_RECOVERY_ATTEMPTS):
+            recovery = recovery_status.recovery_entry(record, failed["message_id"])
+            if not recovery.get("disabled") and (recovery.get("owner_notified") or recovery.get("attempts", 0) >= recovery_status.MAX_RECOVERY_ATTEMPTS):
                 detail = "已通知 Family 创建人" if recovery.get("owner_notified") else "等待恢复"
                 return "recovery_failed", "自动恢复未成功，" + detail, intake
     return "", "", intake
