@@ -61,7 +61,7 @@ async def _wait_written(cli: _Cli, count: int) -> None:
         await asyncio.wait_for(cli.wrote.wait(), 5)
 
 
-async def _run(cli: _Cli, steer_text: str = "The fruit is BANANA."):
+async def _run(cli: _Cli, steer_text: str = "The fruit is BANANA.", *, adopt_successor=False):
     daemon = daemon_module.ClaudeCodeDaemon()
     handle = daemon_module.SessionHandle(key="resident:test", signature=(), client=cli, session_id="native")
     daemon._sessions["resident:test"] = handle
@@ -82,6 +82,13 @@ async def _run(cli: _Cli, steer_text: str = "The fruit is BANANA."):
             "session_key": "resident:test", "turn_id": "turn-1", "text": steer_text, "control_id": "control-1",
         })
         result = await asyncio.wait_for(turn, 5)
+        if adopt_successor:
+            boundary = result["turn_ended"]
+            assert boundary["reason"] == "provider_successor"
+            assert boundary["input_received"] is True
+            successor = {**params, "turn_id": boundary["successor_turn_id"], "continue_prompt": "continue"}
+            result = await asyncio.wait_for(daemon.run_turn(successor, emit), 5)
+            assert len(cli.written) == 2
     after = await daemon.steer({"session_key": "resident:test", "turn_id": "turn-1", "text": "late"})
     return daemon, handle, steered, again, result, after, events
 
@@ -108,10 +115,10 @@ def test_input_taken_after_the_current_step_is_part_of_the_turn() -> None:
     assert not handle.pending_steers and not handle.steering_open
 
 
-def test_input_the_cli_answers_after_the_turn_is_still_this_turn() -> None:
-    """CLI 在本轮结束后才回答的插话仍属本轮
+def test_steered_input_answered_after_completion_belongs_to_successor() -> None:
+    """CLI 在原轮结束后才回答的插话由后继轮承接
 
-    插话发出时回答已在路上，插话等待该回答并仍归入本轮。
+    接续原生后继轮，保留回答与用量，并验证插话没有重复发送。
     """
     async def first(cli):
         yield _echo(cli.written[0])
@@ -124,14 +131,20 @@ def test_input_the_cli_answers_after_the_turn_is_still_this_turn() -> None:
         yield _result("Now: FRUIT=BANANA", input_tokens=10, output_tokens=3)
 
     cli = _Cli(first, second)
-    _daemon, _handle, steered, _again, result, _after, events = asyncio.run(_run(cli))
+    _daemon, _handle, steered, _again, result, _after, events = asyncio.run(_run(cli, adopt_successor=True))
 
     assert steered["steered"] is True
     assert result["response"] == "Now: FRUIT=BANANA"
-    assert result["usage"] == {"input_tokens": 15, "output_tokens": 5}
-    texts = [(e["params"]["item"].get("phase"), e["params"]["item"]["text"])
-             for e in events if e.get("method") == "item/completed" and e["params"]["item"].get("type") == "agentMessage"]
-    assert texts == [("commentary", "FRUIT=NONE"), ("final_answer", "Now: FRUIT=BANANA")]
+    completions = [event["params"] for event in events if event["method"] == "turn/completed"]
+    assert [entry["usage"] for entry in completions] == [
+        {"input_tokens": 5, "output_tokens": 2}, {"input_tokens": 10, "output_tokens": 3},
+    ]
+    assert result["usage"] == completions[1]["usage"]
+    original, successor = [entry["turn"]["id"] for entry in completions]
+    assert original == "turn-1" and successor != original
+    answers = [(e["params"]["turnId"], e["params"]["message"]["result"]) for e in events
+               if e["method"] == "claude/message" and e["params"]["messageType"] == "ResultMessage"]
+    assert answers == [(original, "FRUIT=NONE"), (successor, "Now: FRUIT=BANANA")]
 
 
 def test_steering_closes_when_the_answer_arrives() -> None:

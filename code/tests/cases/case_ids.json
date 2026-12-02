@@ -1250,7 +1250,7 @@
     "tests/core/execution/test_claude_tool_bridge.py::test_portal_tools_are_always_in_the_prompt": "test_d72fecf94fc4",
     "tests/core/test_claude_turn_steer.py::test_a_cli_that_never_starts_on_the_steering_does_not_hold_the_turn": "test_74a7722ae776",
     "tests/core/test_claude_turn_steer.py::test_input_taken_after_the_current_step_is_part_of_the_turn": "test_a3bcf69ccc0e",
-    "tests/core/test_claude_turn_steer.py::test_input_the_cli_answers_after_the_turn_is_still_this_turn": "test_a14aa328f75f",
+    "tests/core/test_claude_turn_steer.py::test_steered_input_answered_after_completion_belongs_to_successor": "test_a14aa328f75f",
     "tests/core/test_claude_turn_steer.py::test_steering_closes_when_the_answer_arrives": "test_641f78f1de66",
     "tests/core/test_claude_turn_steer.py::test_the_daemon_advertises_steering": "test_c3268105d49d",
     "tests/core/management_common/test_code_environment.py::CodeEnvironmentTests::test_dependency_change_selects_a_new_environment": "test_7a777d52edb2",
