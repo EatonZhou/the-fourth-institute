@@ -256,6 +256,32 @@ def test_create_reallocates_ports_claimed_during_dependency_preparation(creation
     assert host_instances.ports(installed).isdisjoint(host_instances.ports(competitor))
 
 
+def test_standalone_install_keeps_bundle_unchanged_after_runtime_preparation(creation, monkeypatch):
+    bundle = creation.engineering.parent
+    monkeypatch.setattr(installer, "SOURCE_ROOT", bundle / "code")
+
+    def prepare_runtime(code, **kwargs):
+        dependencies = code.parent / "dependencies"
+        dependencies.mkdir()
+        (dependencies / "installed-runtime").write_text("generated")
+
+    def initialize(instance, manifest_path, manifest, evidence=None):
+        installer.validate_engineering(manifest_path)
+        assert instance.code_root() != bundle / "code"
+        return {"work_dispatched": False}
+
+    monkeypatch.setattr(installer, "prepare_code", prepare_runtime)
+    monkeypatch.setattr(installer, "initialize_features", initialize)
+    installer.create(creation.engineering, name="portable_bundle", postgres=creation.postgres)
+
+    instance = host_instances.find("portable_bundle")
+    running_code = instance.code_root()
+    assert not running_code.is_relative_to(bundle)
+    assert (running_code.parent / "dependencies/installed-runtime").is_file()
+    assert (instance.area("projects") / "Demo/knowledge_base/plan/a.md").read_text() == f"plan in {running_code}\n"
+    installer.validate_engineering(creation.engineering)
+
+
 def test_create_without_start_stops_initialization_services(creation):
     result = installer.create(creation.engineering, name="accept_tmp", postgres=creation.postgres,
                               skip_file_verification=True, start=False)

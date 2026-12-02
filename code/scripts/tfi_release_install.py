@@ -250,14 +250,16 @@ def binary_architectures(path):
 
 # ------------------------------------------------------------ manifest choice
 
-def instance_root(name, root=None):
+def instance_root(name, root=None, *, code=None):
     """A canonical location outside every code directory, empty or absent."""
     path = Path(root).absolute() if root else host_instances.default_root(name)
     if path.resolve() != path:
         raise ValueError("Instance root must be canonical, without symbolic links")
     if len(path.parts) < 3:
         raise ValueError("Instance root is too broad")
-    if path.is_relative_to(SOURCE_ROOT.parent) or SOURCE_ROOT.parent.is_relative_to(path):
+    code = code or SOURCE_ROOT
+    if any(path.is_relative_to(parent) or parent.is_relative_to(path)
+           for parent in {SOURCE_ROOT.parent, code.parent}):
         raise ValueError("Instance root cannot be inside or contain the code directory")
     if path.exists() and (not path.is_dir() or any(path.iterdir())):
         raise ValueError("Instance root must be a new or empty directory")
@@ -403,13 +405,13 @@ def initialize_database(instance):
                 instance=instance, env=postgres_environment(instance))
 
 
-def materialize_database_sql(bundle, manifest, target):
+def materialize_database_sql(bundle, manifest, target, *, code=None):
     """Materialize an already verified seed without modifying archive bytes."""
     from management_portal.distribution.archive_sql import portable_restore_sql
 
     source = engineering_path(bundle, manifest["database"]["path"]).read_text(encoding="utf-8")
     target.write_text(map_directories(portable_restore_sql(source),
-                                      directory_replacements(manifest, SOURCE_ROOT)), encoding="utf-8")
+                                      directory_replacements(manifest, code or SOURCE_ROOT)), encoding="utf-8")
 
 
 def import_database(instance, sql):
@@ -567,6 +569,37 @@ def validate_runtime_paths(instance):
             raise ValueError("Instance root is too long for the PostgreSQL socket; choose a shorter location")
 
 
+def installation_code(bundle, manifest):
+    if engineering_path(bundle, manifest["code"]["path"]) != SOURCE_ROOT:
+        return SOURCE_ROOT
+    # Runtime dependencies and generated caches live beside active code. Use
+    # a separate sibling so the verified distribution stays reusable.
+    identity = manifest["code"]["sha256"][:12]
+    if not re.fullmatch(r"[0-9a-f]{12}", identity):
+        raise ValueError("Invalid engineering code identity")
+    return bundle.with_name(f"{bundle.name}-runtime-{identity}") / "code"
+
+
+def materialize_installation_code(source, target):
+    expected = source_inventory(source)
+    if target.parent.resolve() != target.parent or target.is_symlink():
+        raise ValueError("Installation code location must not use symbolic links")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        with tempfile.TemporaryDirectory(prefix=".code-", dir=target.parent) as staging:
+            prepared = Path(staging) / "code"
+            shutil.copytree(source, prepared)
+            if source_inventory(prepared) != expected:
+                raise ValueError("Installation code differs from the verified engineering")
+            try:
+                prepared.rename(target)
+            except OSError:
+                if not target.is_dir():
+                    raise
+    if not target.is_dir() or target.is_symlink() or source_inventory(target) != expected:
+        raise ValueError("Existing installation code differs from the verified engineering")
+
+
 def plan(engineering, *, name, root=None, bind="127.0.0.1", ports=None, postgres=None,
          skip_file_verification=False):
     """Validate a creation and return its manifest, without changing the host."""
@@ -578,10 +611,17 @@ def plan(engineering, *, name, root=None, bind="127.0.0.1", ports=None, postgres
         raise ValueError("The engineering bundle was assembled from different code")
     if bind not in {"127.0.0.1", "0.0.0.0", "::1", "::"}:
         raise ValueError("bind must be a loopback or wildcard address")
-    root = instance_root(name, root)
-    directory = Path(postgres) if postgres else Path(native.catalog_entry(SOURCE_ROOT, "postgres")["directory"])
+    code = installation_code(bundle, manifest)
+    root = instance_root(name, root, code=code)
+    if code != SOURCE_ROOT and (root.is_relative_to(bundle) or bundle.is_relative_to(root)):
+        raise ValueError("Instance root cannot be inside or contain the engineering bundle")
+    if postgres:
+        directory = Path(postgres)
+    else:
+        declared = Path(native.catalog_entry(SOURCE_ROOT, "postgres")["directory"])
+        directory = code.parent / declared.relative_to(SOURCE_ROOT.parent)
     dependency = {key: str(directory / key) for key in ("bin", "lib", "share")}
-    document = manifest_document(name=name, code=SOURCE_ROOT, bind=bind,
+    document = manifest_document(name=name, code=code, bind=bind,
                                  ports=allocate_ports(ports or {}, bind), postgres=dependency,
                                  seed_version=manifest["run_id"])
     instance = validate(root, document)
@@ -596,10 +636,14 @@ def create(engineering, *, name, root=None, bind="127.0.0.1", ports=None, postgr
     planned = plan(engineering, name=name, root=root, bind=bind, ports=ports, postgres=postgres,
                    skip_file_verification=skip_file_verification)
     instance, manifest, bundle = planned["instance"], planned["manifest"], planned["bundle"]
+    code = instance.code_root()
+    if code != SOURCE_ROOT:
+        report("正在为发行包准备独立运行代码")
+        materialize_installation_code(SOURCE_ROOT, code)
     from scripts.repo_guard import ensure_instance
     ensure_instance(instance)
     report("正在准备运行环境")
-    prepare_code(SOURCE_ROOT, base_python=base_python, offline=offline, postgres=postgres is None)
+    prepare_code(code, base_python=base_python, offline=offline, postgres=postgres is None)
     from scripts.tfi_release_native_dependencies import postgres_dependency
     postgres_dependency(Path(instance.document["dependencies"]["postgres"]["bin"]).parent)
     from management_common.distribution.targets import identify_host
@@ -613,7 +657,7 @@ def create(engineering, *, name, root=None, bind="127.0.0.1", ports=None, postgr
     def allocate(registry):
         # Dependency preparation can take minutes. Discard the speculative
         # ports and select again while competing registrations are locked out.
-        instance_root(name, root)
+        instance_root(name, root, code=code)
         chosen = allocate_ports(ports or {}, bind, registry=registry)
         document = {
             **instance.document,
@@ -643,7 +687,7 @@ def create(engineering, *, name, root=None, bind="127.0.0.1", ports=None, postgr
         atomic_json(record, {**json.loads(record.read_text(encoding='utf-8')), "phase": phase})
         for area in AREAS:
             instance.area(area).mkdir(parents=True, exist_ok=True, mode=0o700)
-        copy_area_content(manifest, bundle, instance, directory_replacements(manifest, SOURCE_ROOT))
+        copy_area_content(manifest, bundle, instance, directory_replacements(manifest, code))
         write_secret(instance.directory("secrets") / "postgres.env",
                      "PORTAL_DATABASE_URL=" + database_url(instance) + "\n")
         phase = "database"
@@ -654,7 +698,7 @@ def create(engineering, *, name, root=None, bind="127.0.0.1", ports=None, postgr
         instance_services.controller(instance).start(instance_services.unit_name(instance, "postgres"))
         instance_services.wait_database(instance)
         sql = instance.directory("runtime") / "distribution.sql"
-        materialize_database_sql(bundle, manifest, sql)
+        materialize_database_sql(bundle, manifest, sql, code=code)
         report("正在导入示例实例数据")
         import_database(instance, sql)
         sql.unlink()

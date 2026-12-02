@@ -10,7 +10,7 @@ python3 code/scripts/tfi_release_install.py create \
 python3 code/scripts/tfi_release_install.py first-admin --instance my_portal --username yourname
 ```
 
-安装成功后打开首管命令给出的邀请链接文件，用其中的链接设置密码并登录。默认监听本机回环地址。
+安装器会在解压目录旁准备运行代码和依赖，原发行包内容可继续用于校验和安装。安装成功后打开首管命令给出的邀请链接文件，用其中的链接设置密码并登录。默认监听本机回环地址。
 
 在 Linux 上从源码仓库构建并安装时，在仓库根目录执行：
 
