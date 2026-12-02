@@ -15,11 +15,17 @@ from management_portal.web.views import conversation_index_projection as lineage
 from management_portal.web.views.conversation_completion import READ_SIGNATURE_PREFIX, completion_signature, marker_order
 from management_portal.society_service.lineage import human_notifications as lineage_human_notifications; from management_portal.society_service.resident import domain as resident_domain; from management_portal.society_service import resource_client
 from tests.support.society_service_test_support import install_resource_boundary
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 
 
 from management_portal.society_service.resident import conversation_projection_domain as resident_conversation_projection_domain, directory_domain as resident_directory_domain
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from tests.support.instance_test_support import lineage_folders
+
+@pytest.fixture
+def chat_execution(tmp_path, monkeypatch, request):
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
+
 
 def _marker(completion_id: str, completed_at: str) -> str:
     return completion_signature(
@@ -111,6 +117,7 @@ def test_resident_mailbox_context_uses_current_authorized_lineage_names(monkeypa
         assert renamed[ids[0]]["url"] == rows[ids[0]]["url"]
 
 
+@pytest.mark.usefixtures("chat_execution")
 def test_session_index_exposes_metadata_without_transcript_content_contracts(monkeypatch, subtests, isolated_portal_case):
     """会话索引只暴露元数据，条目保留用户消息时间与最新输入结局，Family 预览不重复列出"""
     with subtests.test(contract='test_session_index_exposes_metadata_without_transcript_content'), isolated_portal_case() as case_path:
@@ -833,6 +840,7 @@ def test_human_notifications_are_visible_in_the_conversation_index_only_to_reque
             assert lineage_projection.lineage_human_notification_entries("CASE-A")[0]["title"] == "仅 CASE-A 可见"
 
 
+@pytest.mark.usefixtures("chat_execution")
 def test_conversation_summary_exposes_actor_specific_chat_engagement_contracts(tmp_path, subtests, isolated_portal_case):
     """会话摘要按用户记录最后发言时间，规则回复和无回复的失败输入都计为该用户的完成"""
     with subtests.test(contract='test_conversation_summary_exposes_actor_specific_chat_engagement'), isolated_portal_case() as case_path:
@@ -937,6 +945,7 @@ def test_conversation_summary_exposes_actor_specific_chat_engagement_contracts(t
         assert signature["input_message_id"] == "failed_request"
 
 
+@pytest.mark.usefixtures("chat_execution")
 def test_unread_signature_waits_for_latest_actor_turn_final_reply(tmp_path) -> None:
     """未读签名等用户最新一轮输入完成且有最终回复后才更新，新一轮运行时保留上次完成"""
     resident_id = "resident_111111111111"
@@ -1044,6 +1053,7 @@ def test_unread_signature_waits_for_latest_actor_turn_final_reply(tmp_path) -> N
     assert previous_completion["input_message_id"] == "user_current"
 
 
+@pytest.mark.usefixtures("chat_execution")
 def test_latest_notification_does_not_resolve_older_reply_histories(monkeypatch):
     """查找最新可通知输入时只解析最后一条请求的回复，不回溯更早的回复历史"""
     resident_id = "resident_111111111111"
@@ -1072,6 +1082,7 @@ def test_latest_notification_does_not_resolve_older_reply_histories(monkeypatch)
     assert examined == ["request_11"]
 
 
+@pytest.mark.usefixtures("chat_execution")
 def test_latest_notification_bounds_round_trips_across_control_receipts(monkeypatch):
     """连续控制回执使用有界批量查询寻找最新有效通知
 
@@ -1112,6 +1123,7 @@ def test_latest_notification_bounds_round_trips_across_control_receipts(monkeypa
     assert max(map(len, batches)) <= 64
 
 
+@pytest.mark.usefixtures("chat_execution")
 def test_latest_notification_reads_all_input_states_in_one_statement(monkeypatch):
     """查找最新可通知输入时，所有 Resident 的请求状态用一条语句读取，语句数不随请求数量增长"""
     residents = [f"resident_{number:012d}" for number in range(3)]
@@ -1141,6 +1153,7 @@ def test_latest_notification_reads_all_input_states_in_one_statement(monkeypatch
 
 
 @pytest.mark.parametrize("outcome", ["completed", "failed", "cancelled"])
+@pytest.mark.usefixtures("chat_execution")
 def test_control_receipts_preserve_unread_version_until_a_real_outcome(outcome):
     """控制回执不产生未读，真实结果按用户推进未读状态
 
