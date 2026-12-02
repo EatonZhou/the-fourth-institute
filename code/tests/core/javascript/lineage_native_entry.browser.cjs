@@ -38,7 +38,7 @@ const server = http.createServer(async (request, response) => {
   if (pathname.startsWith('/static/')) {
     const file = staticPath(pathname);
     if (isStaticPath(file) && fs.existsSync(file) && fs.statSync(file).isFile()) {
-      const type = file.endsWith('.css') ? 'text/css' : file.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript';
+      const type = file.endsWith('.json') ? 'application/json' : file.endsWith('.css') ? 'text/css' : file.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript';
       response.setHeader('Content-Type', type);
       return response.end(fs.readFileSync(file));
     }
