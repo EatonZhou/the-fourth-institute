@@ -280,15 +280,13 @@ def apply_configuration(assignment: dict[str, Any]) -> dict[str, Any]:
             idempotency_key += f":tools:{source['generation']}"
         from management_portal.hatg import isa_client
 
-        isa_client.call(TAU_ACTOR, "RestartSession", {
-            "resident_id": resident_id,
-            "provider": "codex",
-            "account_id": assignment["backend_route_id"],
-            # A native fork keeps the old thread's tools, so a session without
-            # a required tool is replaced by a compact handoff.
-            "context_strategy": "compact" if tools_stale else "preserve",
-            "active_execution_policy": "wait",
-        }, key=idempotency_key, version={resident_id: source["generation"]})
+        arguments = {"resident_id": resident_id}
+        if account_changed:
+            arguments.update(provider="codex", account_id=assignment["backend_route_id"])
+        # An explicit account selects the switch operation. For stale tools on
+        # the current account, request a restart of that session instead.
+        isa_client.call(TAU_ACTOR, "RestartSession", arguments,
+                        key=idempotency_key, version={resident_id: source["generation"]})
     return resident_status(assignment)
 
 

@@ -31,7 +31,11 @@ def configured(tmp_path, monkeypatch):
                         lambda provider, route: {'account_id': 'registered_' + route, 'backend_route_id': route})
 
     def restart(_actor, arguments, _key, _version):
-        state.options["restart"] = {"status": "accepted", "target": {"account_id": arguments["account_id"]}}
+        from management_portal.hatg.catalog import declaration
+
+        declaration("RestartSession").validate_arguments(arguments)
+        account = arguments.get("account_id", state.options["source"]["account_id"])
+        state.options["restart"] = {"status": "accepted", "target": {"account_id": account}}
         return state.options["restart"]
 
     # Instructions go through the ISA; each mock records (actor, arguments, key, version).

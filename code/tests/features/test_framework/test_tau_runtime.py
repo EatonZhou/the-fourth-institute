@@ -281,7 +281,6 @@ def test_tau_configuration_migrates_with_generation_and_stable_request(configure
     resident_id = configured.assignment["resident_id"]
     assert call.args == (TAU_ACTOR, {
         "resident_id": resident_id, "provider": "codex", "account_id": "five",
-        "context_strategy": "preserve", "active_execution_policy": "wait",
     }, f"tau-config:{configured.assignment['configuration_id']}:{resident_id}:source:source-generation", {resident_id: "source-generation"})
     assert configured.state.runtime["service_tier"] == "priority"
     tau_runtime.apply_configuration(configured.assignment)
@@ -959,9 +958,7 @@ def test_tau_replaces_a_session_that_never_offered_the_isa_tool(configured, monk
         return
     call = configured.restart.call_args
     assert call.args == (TAU_ACTOR, {
-        # A native fork would keep the old tools.
-        "resident_id": resident_id, "provider": "codex", "account_id": "five",
-        "context_strategy": "compact", "active_execution_policy": "wait",
+        "resident_id": resident_id,
     }, f"tau-config:{configured.assignment['configuration_id']}:{resident_id}:tools:source-generation",
         {resident_id: "source-generation"})
     # While the replacement runs the old session is not judged again.
