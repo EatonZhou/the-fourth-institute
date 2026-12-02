@@ -303,7 +303,7 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
       const migration = row => sessionRestartActive(row.restart) ? row.restart : null;
       const label = row => migration(row)?.phase === "waiting_current_execution" ? window.PortalI18n.t("等待本轮后迁移")
         : migration(row) ? window.PortalI18n.t("迁移中") : failed(row) && !working(row) ? window.PortalI18n.t("失败")
-        : ({ running: window.PortalI18n.t("工作中"), queued: window.PortalI18n.t("等待执行"), stopping: window.PortalI18n.t("停止中"), idle: window.PortalI18n.t("空闲") }[row.snapshot?.state ? rowState(row).display_work_state : ""] || (row.error ? window.PortalI18n.t("状态读取失败") : window.PortalI18n.t("加载中")));
+        : ((row.snapshot?.state && { running: window.PortalI18n.t("工作中"), queued: window.PortalI18n.t("等待执行"), stopping: window.PortalI18n.t("停止中"), idle: window.PortalI18n.t("空闲") }[rowState(row).display_work_state]) || (row.error ? window.PortalI18n.t("状态读取失败") : window.PortalI18n.t("加载中")));
       const runtimeKey = row => JSON.stringify([row.detail?.resident?.backend, row.detail?.execution_account?.account_id,
         row.detail?.provider_session?.provider, row.detail?.provider_session?.account_id]);
       const canEditRuntime = row => row.runtime?.state().canEdit === true;
@@ -350,6 +350,7 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
           cursor = nextSibling;
         }
       };
+      let lastMarkup;
       const render = () => {
         if (disposed) return;
         const chatPolicy = mix.state.policy, mixBusy = mix.state.busy;
@@ -366,7 +367,7 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
           const accountLabel = account.label || d.execution_account?.label || d.execution_account?.account_id || window.PortalI18n.t("自动");
           const queue = Number(snap.state?.queued_count || 0), closed = snap.state?.intake_state === "closed";
           const knownIntake = ["open", "closed"].includes(snap.state?.intake_state);
-          const gate = window.PortalResidentProtocol.executionGateView(snap.state);
+          const gate = row.expanded && window.PortalResidentProtocol.executionGateView(snap.state);
           const settings = d.runtime_settings || {}, error = row.error || snap.input_states?.find(input => input.state === "failed")?.error?.message || row.restart?.error || "";
           const task = (snap.messages || []).find(m => m.message_id === snap.state?.active_message_id) || (snap.messages || []).find(m => m.role === "user");
           const taskText = (task?.content_parts || []).filter(p => p.type === "text").map(p => p.text).join("\n");
@@ -385,14 +386,14 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
         const focusKey = active?.closest("[data-family-status-row]")?.dataset.familyStatusRow;
         const mixAction = active?.dataset.familyMix;
         const action = active?.dataset.familyStatusDetail ? "detail" : active?.dataset.familyStatusSettings ? "settings" : active?.dataset.familyStatusIntake ? "intake" : "";
-        const scrollTop = root.querySelector(".familyStatusBody")?.scrollTop || 0;
-        const scrollLeft = root.querySelector(".familyStatusBody")?.scrollLeft || 0;
         root.setAttribute("aria-label", window.PortalI18n.text`${family.title || "Family"} · 成员状态`);
+        const markup = window.PortalI18n.html`<div class="familyStatusBody">${familyError ? `<p role="alert">${escapeHtml(familyError)}</p>` : ""}${soloNotice}${quotaError ? window.PortalI18n.html`<p class="paneNote">额度暂不可用：${escapeHtml(quotaError)}</p>` : ""}${table(all)}${!loading && !familyError && !rows.size ? window.PortalI18n.html`<p>暂无成员状态</p>` : ""}</div>${rows.size ? window.PortalI18n.html`<p class="familyStatusIntakeNote">关闭接单只暂停后续任务，当前工作继续</p>` : ""}`;
+        if (markup === lastMarkup) return;
         const template = document.createElement('template');
-        template.innerHTML = window.PortalI18n.html`<div class="familyStatusBody">${familyError ? `<p role="alert">${escapeHtml(familyError)}</p>` : ""}${soloNotice}${quotaError ? window.PortalI18n.html`<p class="paneNote">额度暂不可用：${escapeHtml(quotaError)}</p>` : ""}${table(all)}${!loading && !familyError && !rows.size ? window.PortalI18n.html`<p>暂无成员状态</p>` : ""}</div>${rows.size ? window.PortalI18n.html`<p class="familyStatusIntakeNote">关闭接单只暂停后续任务，当前工作继续</p>` : ""}`;
+        template.innerHTML = markup;
+        // The patch retains the scrolling element and its native scroll position.
         patchContent(root, template.content);
-        root.querySelector(".familyStatusBody").scrollTop = scrollTop;
-        root.querySelector(".familyStatusBody").scrollLeft = scrollLeft;
+        lastMarkup = markup;
         if (focusKey && mixAction) root.querySelector(`[data-family-status-row="${CSS.escape(focusKey)}"] [data-family-mix="${CSS.escape(mixAction)}"]`)?.focus({ preventScroll: true });
         if (focusKey && action) root.querySelector(`[data-family-status-${action}="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
       };
@@ -421,12 +422,13 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
         requestAnimationFrame(() => { paintPending = false; render(); });
       };
       const load = async (refresh = false) => {
-        familyError = ""; loading = true; render();
+        familyError = ""; loading = true;
         void loadQuota();
         try {
           void mix.state.refresh();
           const cache = window.PortalResidentProjection;
           const knownFamily = getFamily?.() || (!refresh && cache?.peek?.(residentId)?.family_facade);
+          if (!knownFamily) render();
           family = knownFamily || (await (cache?.load
             ? cache.load(residentId, {force: refresh})
             : window.PortalResidentService.projection({residentId}))).family_facade || {};
@@ -440,31 +442,38 @@ window.PortalChatWorkspaceFamilyStatus ??= (() => {
             let row = rows.get(node.resident_id);
             if (!row) {
               row = { ...node, detail: cache?.peek?.(node.resident_id), stops: [] }; rows.set(node.resident_id, row);
-              row.runtime = window.PortalResidentRuntimeController.bind(node.resident_id, {
-                readProjection: cache?.load ? id => cache.load(id) : undefined,
-                onState: view => {
-                  if (disposed || rows.get(node.resident_id) !== row) return;
-                  if (view.detail) {
-                    row.detail = { ...view.detail, runtime_settings: view.settings };
-                    row.snapshot = { ...row.snapshot, runtime_settings: view.settings };
-                    row.catalog = view.catalog; row.catalogKey = runtimeKey(row);
-                  }
-                  row.settingsLoading = view.loading || view.busy;
-                  row.restart = view.restart; scheduleRender();
-                },
-                onOpen: () => { popoverOptions.closeOnOutside = false; },
-                onClose: () => {
-                  popoverOptions.closeOnOutside = true;
-                  if (!disposed) root.querySelector(`[data-family-status-settings="${CSS.escape(node.resident_id)}"]`)?.focus();
-                },
-              });
-              row.stops.push(() => row.runtime.destroy());
             } else Object.assign(row, node);
           }
           render();
+          if (knownFamily && container) {
+            // Give the cached roster a rendering opportunity before subscribing to every member.
+            await new Promise(resolve => setTimeout(resolve, 0));
+            if (disposed || !isOpen()) return;
+          }
           await Promise.all(nodes.map(async node => {
             const row = rows.get(node.resident_id);
             try {
+              if (!row.runtime) {
+                row.runtime = window.PortalResidentRuntimeController.bind(node.resident_id, {
+                  readProjection: cache?.load ? id => cache.load(id) : undefined,
+                  onState: view => {
+                    if (disposed || rows.get(node.resident_id) !== row) return;
+                    if (view.detail) {
+                      row.detail = { ...view.detail, runtime_settings: view.settings };
+                      row.snapshot = { ...row.snapshot, runtime_settings: view.settings };
+                      row.catalog = view.catalog; row.catalogKey = runtimeKey(row);
+                    }
+                    row.settingsLoading = view.loading || view.busy;
+                    row.restart = view.restart; scheduleRender();
+                  },
+                  onOpen: () => { popoverOptions.closeOnOutside = false; },
+                  onClose: () => {
+                    popoverOptions.closeOnOutside = true;
+                    if (!disposed) root.querySelector(`[data-family-status-settings="${CSS.escape(node.resident_id)}"]`)?.focus();
+                  },
+                });
+                row.stops.push(() => row.runtime.destroy());
+              }
               row.error = "";
               if (!row.subscription) {
                 const subscription = window.PortalResidentProtocol.acquire(node.resident_id, update => {

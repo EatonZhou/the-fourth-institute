@@ -130,6 +130,8 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
       window.firstRail = modal.querySelector(".residentMenuNavigation");
       window.firstTable = modal.querySelector("[data-family-members] table");
       window.firstPosition = firstRail.getBoundingClientRect().toJSON();
+      if (firstTable.rows.length !== 81 || !firstTable.getBoundingClientRect().height || !firstPosition.width)
+        throw new Error("Expected the visible, complete 80-member roster");
       return performance.now() - start;
     });
     assert.ok(duration < 100, `warm dialog took ${duration}ms`);

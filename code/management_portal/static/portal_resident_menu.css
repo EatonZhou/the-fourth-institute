@@ -57,6 +57,8 @@
 #nodeDisplayPanel, #nodeMenuFamilySettings { min-width: 0; }
 #nodeMenuFamilySettings .familyStatusPanel.is-inline { box-sizing: border-box; min-width: 34rem; overflow: visible; }
 #nodeMenuFamilySettings table { min-width: 0; }
+/* Preserve the full roster while deferring layout of offscreen cell contents. */
+#nodeMenuFamilySettings tr[data-family-status-row] > td { content-visibility: auto; contain-intrinsic-block-size: auto 3rem; }
 #nodeMenuFamilySettings th { top: 0; }
 #nodeMenuFamilySettings th:nth-child(2) { width: 28%; }
 #nodeMenuFamilySettings th:nth-child(3) { width: 13%; }
