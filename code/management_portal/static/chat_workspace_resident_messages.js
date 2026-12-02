@@ -274,12 +274,14 @@ window.PortalChatWorkspaceResidentMessages ??= (() => {
     function residentMessageFooter(item, index, items) {
       const delivery = item.local_delivery;
       const failed = delivery?.state === "failed";
+      const unconfirmed = delivery?.state === "unconfirmed";
       const confirming = delivery?.state === "confirming";
       const localStatus = delivery && delivery.state !== "accepted"
         ? window.PortalI18n.html`<div class="messageDeliveryStatus${failed ? " is-failed" : ""}" data-message-delivery="${delivery.state}" role="status">
           <span>${escapeHtml(failed ? window.PortalI18n.text`发送失败：${delivery.error}`
+            : unconfirmed ? window.PortalI18n.t("发送结果未确认，可重试原消息")
             : confirming ? window.PortalI18n.t("正在确认发送状态") : window.PortalI18n.t("发送中…"))}</span>
-          ${failed ? window.PortalI18n.html`<button type="button" class="portalButton is-compact" data-portal-message-action="submission-retry">${window.PortalI18n.t("重试")}</button><button type="button" class="portalButton is-compact" data-portal-message-action="submission-dismiss">${window.PortalI18n.t("移除")}</button>`
+          ${failed || unconfirmed ? window.PortalI18n.html`<button type="button" class="portalButton is-compact" data-portal-message-action="submission-retry">${window.PortalI18n.t("重试")}</button><button type="button" class="portalButton is-compact" data-portal-message-action="submission-dismiss">${window.PortalI18n.t("移除")}</button>`
             : ""}
         </div>` : "";
       const inputStatus = item.input_delivery

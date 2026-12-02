@@ -128,6 +128,41 @@ test('uncertain network result keeps original identity and blocks the next submi
   f.sends[1].resolve(f.receipt('msg_next')); await second;
 });
 
+test('lost response reconciles the canonical ID from the original DeliverMessage receipt', async t => {
+  const f = await submissionFixture(t), pending = f.submit();
+  f.w.PortalResidentService.deliveryExecution = async key => {
+    assert.equal(key, f.sends[0].payload.idempotency_key);
+    return {instruction: 'DeliverMessage', status: 'committed',
+      references: {resident_id: f.residentId, message_id: 'msg_canonical'}};
+  };
+  await tick();
+  f.sends[0].reject(new TypeError('connection lost'));
+  assert.equal((await pending).message_id, 'msg_canonical');
+  assert.equal(f.sends.length, 1);
+  assert.equal(f.sub.snapshot().local_submissions[0].local_delivery.state, 'accepted');
+});
+
+test('unanswered confirmation releases the queue and offers a same-key retry', async t => {
+  const f = await submissionFixture(t);
+  const timeout = f.w.setTimeout.bind(f.w);
+  let expire;
+  f.w.setTimeout = (fn, ms, ...args) => {
+    if (ms === 30000) { expire = fn; return 0; }
+    return timeout(fn, ms, ...args);
+  };
+  const first = f.submit(), second = f.submit('msg_next');
+  const rejected = assert.rejects(first, /未确认/);
+  await tick();
+  f.sends[0].reject(new TypeError('offline')); await tick();
+  expire(); await rejected; await tick();
+  assert.equal(f.sub.snapshot().local_submissions[0].local_delivery.state, 'unconfirmed');
+  assert.equal(f.sends[1].payload.message.message_id, 'msg_next');
+  f.sends[1].resolve(f.receipt('msg_next')); await second;
+  const retry = f.p.retrySubmission(f.residentId, 'msg_local'); await tick();
+  assert.deepEqual(f.sends[2].payload, f.sends[0].payload);
+  f.sends[2].resolve(f.receipt()); await retry;
+});
+
 test('a receipt received while Chat is detached reconciles when the same Resident is reopened', async t => {
   const f = await submissionFixture(t), pending = f.submit();
   await tick(); f.sub.destroy();

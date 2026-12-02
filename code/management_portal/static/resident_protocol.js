@@ -100,42 +100,6 @@
     }
   }
 
-  async function deliverInput(payload) {
-    const requestActorRevision = actorRevision;
-    try {
-      return await currentActorResponse(window.PortalResidentService.sendInput(payload));
-    } catch (error) {
-      if (requestActorRevision !== actorRevision) throw error;
-      const residentId = String(payload?.resident_id || "").trim();
-      const messageId = String(payload?.message?.message_id || "").trim();
-      const status = Number(error?.status || 0);
-      if (!residentId || !messageId || (status >= 400 && status < 500 && status !== 408)) throw error;
-      let snapshot = stores.get(residentId)?.snapshot;
-      let inputState = snapshot?.input_states?.find(item => item.message_id === messageId);
-      let message = snapshot?.messages?.find(item => item.message_id === messageId);
-      if (!inputState && !message) {
-        try {
-          inputState = await window.PortalResidentService.inputState(residentId, messageId);
-        } catch {
-          throw error;
-        }
-        if (requestActorRevision !== actorRevision) throw error;
-        if (inputState?.message_id !== messageId) throw error;
-        snapshot = stores.get(residentId)?.snapshot;
-        message = snapshot?.messages?.find(item => item.message_id === messageId);
-      }
-      const acknowledgement = clone({
-        resident_id: residentId,
-        ...(inputState ? { input_state: inputState } : {}),
-        ...(message ? { message } : {}),
-        ...(snapshot?.state ? { state: snapshot.state } : {}),
-        ...(snapshot?.controls ? { controls: snapshot.controls } : {}),
-        ...(snapshot?.queue ? { queue: snapshot.queue } : {}),
-      });
-      return acknowledgement;
-    }
-  }
-
   function submissionReceiptId(acknowledgement, residentId) {
     const parts = [acknowledgement, acknowledgement?.message, acknowledgement?.input_state];
     const ids = parts.map(part => String(part?.message_id || "").trim()).filter(Boolean);
@@ -496,6 +460,7 @@
 
     settleSubmission(entry, acknowledgement, error = null) {
       if (entry.settled) return;
+      window.clearTimeout(entry.confirmationDeadline);
       entry.settled = true;
       if (error) {
         error.localSubmission = true;
@@ -534,7 +499,7 @@
         entry.prepared = true;
         if (revision !== actorRevision) return;
         entry.dispatched = true;
-        return deliverInput(entry.payload);
+        return currentActorResponse(window.PortalResidentService.sendInput(entry.payload));
       }).then(result => {
         if (revision !== actorRevision || !result) return;
         // Only this request's verified receipt can associate a local ID with
@@ -552,7 +517,15 @@
         const uncertain = entry.dispatched && (!status || status === 408 || status >= 500);
         entry.state = uncertain ? "confirming" : "failed";
         entry.error = String(error.message || error);
-        if (uncertain) this.scheduleSubmissionCheck();
+        if (uncertain) {
+          entry.confirmationDeadline = window.setTimeout(() => {
+            if (entry.settled || revision !== actorRevision) return;
+            entry.state = "unconfirmed";
+            this.settleSubmission(entry, null, new Error(window.PortalI18n.t("发送结果未确认，可重试原消息")));
+            this.emit({ type: "submission", snapshot: this.snapshot });
+          }, 30000);
+          this.scheduleSubmissionCheck();
+        }
         else this.settleSubmission(entry, null, error);
         this.emit({ type: "submission", snapshot: this.snapshot });
       });
@@ -573,15 +546,31 @@
         entry.checking = true;
         try {
           const input = await window.PortalResidentService.inputState(this.residentId, id);
-          if (revision !== actorRevision) return;
-          if (input?.message_id !== id) continue;
+          if (revision !== actorRevision || this.submissions.get(id) !== entry) return;
+          if (input?.message_id !== id) throw new Error("Input identity mismatch");
           this.acceptAcknowledgement({ resident_id: this.residentId, input_state: input });
           // The input lookup proves receipt; obtain its authoritative queue and
           // conversation projection rather than inventing either locally.
           this.load({ force: true }).catch(() => {});
         } catch (_) {
-          // Even not-found can race an in-flight admission. Keep the original
-          // identity and never automatically redeliver an uncertain request.
+          // The server can commit a different message ID. Resolve that identity
+          // from this actor's original mutation receipt, without sending again.
+          if (revision !== actorRevision || this.submissions.get(id) !== entry) return;
+          try {
+            const receipt = await window.PortalResidentService.deliveryExecution(entry.payload.idempotency_key);
+            if (revision !== actorRevision || this.submissions.get(id) !== entry) return;
+            if (receipt.instruction !== "DeliverMessage" || receipt.status !== "committed") continue;
+            const refs = receipt.references;
+            entry.receiptMessageId = submissionReceiptId(refs, this.residentId);
+            entry.preview.message_id = entry.receiptMessageId;
+            entry.state = "accepted";
+            this.settleSubmission(entry, refs);
+            this.emit({ type: "submission", snapshot: this.snapshot });
+            this.load({ force: true }).catch(() => {});
+          } catch {
+            // An unavailable receipt is inconclusive. The deadline enables an
+            // explicit retry with the original payload and idempotency key.
+          }
         } finally { entry.checking = false; }
       }
       if ([...this.submissions.values()].some(entry => entry.state === "confirming")) this.scheduleSubmissionCheck();
@@ -589,13 +578,13 @@
 
     retrySubmission(id) {
       const entry = this.submissions.get(id);
-      if (!entry || entry.state !== "failed") return Promise.resolve();
+      if (!entry || !["failed", "unconfirmed"].includes(entry.state)) return Promise.resolve();
       this.submissions.delete(id);
       return this.submit(entry.payload, { preview: entry.preview, prepare: entry.prepared ? null : entry.prepare });
     }
 
     dismissSubmission(id) {
-      if (this.submissions.get(id)?.state !== "failed") return;
+      if (!["failed", "unconfirmed"].includes(this.submissions.get(id)?.state)) return;
       this.submissions.delete(id);
       this.emit({ type: "submission", snapshot: this.snapshot });
     }

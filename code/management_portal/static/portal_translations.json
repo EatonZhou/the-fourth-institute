@@ -32495,6 +32495,10 @@
     "en": "Building the preview…",
     "zh-CN": "正在生成预览…"
   },
+  "发送结果未确认，可重试原消息": {
+    "en": "Delivery unconfirmed. You can retry the original message.",
+    "zh-CN": "发送结果未确认，可重试原消息"
+  },
   "正在确认发送状态": {
     "en": "Checking delivery status",
     "zh-CN": "正在确认发送状态"

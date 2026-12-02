@@ -684,6 +684,9 @@ export default (function () {
           });
         });
       },
+      deliveryExecution(idempotencyKey) {
+        return execute("GetInstructionExecution", {instruction: "DeliverMessage", idempotency_key: idempotencyKey});
+      },
       inputState(residentId, messageId) {
         return execute("GetInputState", {
           resident_id: required(residentId, "resident_id"),
