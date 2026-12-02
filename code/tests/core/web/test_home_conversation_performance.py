@@ -19,14 +19,16 @@ from management_portal.society_service.lineage import aggregate as lineage_aggre
 from tests.support.society_service_test_support import _install_isolated_portal_access, publish_registered_lineage_members
 from tests.support.agent_conversation_index_backend_test_support import _lineage_definition
 from tests.support.agent_data_store_test_support import _chat
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 
 
 @pytest.mark.parametrize("count", [4, 50])
-def test_page_residents_are_not_hydrated_again_for_overlapping_pins(monkeypatch, count):
+def test_page_residents_are_not_hydrated_again_for_overlapping_pins(monkeypatch, tmp_path, request, count):
     """置顶的 Resident 已在当前页时 Home 对话列表不再重复加载它们
 
     :importance: P2"""
     actor = "home-perf-isolated-viewer"
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     _install_isolated_portal_access(monkeypatch)
     ids = [f"resident_{i + 1:012x}" for i in range(count)]
     definition = _lineage_definition("lineage_123456789abc", [])
