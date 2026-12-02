@@ -69,10 +69,9 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   assert.equal(await menu.locator('[data-template-duty]').count(),0,'organization references cannot edit a copied role body');
   await menu.locator('[data-portal-detail-close]').click();
   const title=await page.locator('[data-meta="title"]').inputValue();await page.locator('[data-meta="title"]').fill(title+' unsaved');
-  await page.evaluate(()=>{window.confirmations=0;window.confirmOriginal=PortalUI.confirm;PortalUI.confirm=async()=>{confirmations++;return false;};});
   await page.locator('[data-template-resident-menu="router_resident"]').click();await menu.locator('[data-template-menu-source]').click();
-  assert.equal(await page.evaluate(()=>confirmations),1);assert.equal(await page.evaluate(()=>workshop.template().kind),'familize');assert.equal(await page.evaluate(()=>workshop.dirty()),true);
-  await page.locator('[data-meta="title"]').fill(title);await page.evaluate(()=>PortalUI.confirm=confirmOriginal);
+  await page.getByRole('button',{name:'继续编辑',exact:true}).click();assert.equal(await page.evaluate(()=>workshop.template().kind),'familize');assert.equal(await page.evaluate(()=>workshop.dirty()),true);
+  await page.locator('[data-meta="title"]').fill(title);
   await page.locator('[data-template-resident-menu="router_resident"]').click();await menu.locator('[data-template-menu-source]').click();
   await page.waitForFunction(()=>workshop.template().template_id===router.template_id);
   assert.equal(await page.evaluate(()=>workshop.dirty()),false);

@@ -18,7 +18,8 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   await open('agent_loop');const baseline=await page.evaluate(()=>JSON.stringify(LineageTemplateWorkshopDraft.payload(workshop.template())));
   for(const mode of ['list','json','graph']){await root.locator('[data-workshop-view]').click();await root.locator(`[data-workshop-view-menu] [data-choice="${mode}"]`).click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);}
   assert.equal(await page.evaluate(()=>JSON.stringify(LineageTemplateWorkshopDraft.payload(workshop.template()))),baseline);
-  assert.equal(await root.locator('[data-toolbox-group="organizations"] .templateTile').count(),2);
+  const familyId=await page.evaluate(()=>catalog.find(t=>t.builtin_key==='family').template_id);
+  assert.deepEqual(await root.locator('[data-toolbox-group="organizations"] .templateTile').evaluateAll(tiles=>tiles.map(tile=>tile.dataset.templateId)),[familyId]);
   await root.locator('[data-graph-arrange]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),true);await root.locator('[data-workshop-history="undo"]').click();assert.equal(await page.evaluate(()=>workshop.dirty()),false);
   const route = root.locator('path.hatgEdge[data-edge-id="ask_reviewer"]');
   const point = await route.evaluate(path => {
@@ -45,7 +46,11 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   assert.match(await root.locator('.templateResidentOverlay').innerText(),/摘要.*登记|登记工作摘要/);
   assert.match(await root.locator('.templateResidentOverlay').innerText(),/成员做完一轮而没有登记工作摘要时，提醒该成员补登记/);await root.locator('.templateResidentOverlay [data-portal-detail-close]').click();
   await page.evaluate(async()=>workshop.openTemplate((await execute('ListTemplates')).templates.find(r=>r.kind==='prompt').template_id));
-  assert.equal(await root.locator('.workshopTools').isVisible(),false);await root.locator('[data-body-field="message"]').waitFor();
+  const promptCard=root.getByRole('dialog',{name:'交办'});
+  assert.equal(await promptCard.isVisible(),true);
+  await promptCard.locator('[data-body-field="message"]').waitFor();
+  assert.equal(await promptCard.locator('.workshopTools').count(),0);
+  await promptCard.locator('[data-card-close]').click();
   await open('family_role_router');
   await root.locator('[data-graph-arrange]').click();
   for(const theme of ['auto','liquid-glass','dark'])for(const width of [1440,600]){

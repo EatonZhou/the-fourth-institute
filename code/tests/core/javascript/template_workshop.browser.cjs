@@ -56,7 +56,7 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     assert.ok(layout.canvas>900 && layout.chat===0 && layout.height>600 && layout.tools<65,JSON.stringify(layout));
     const library = page.locator('[data-workshop-library]');
     assert.equal(await library.isVisible(),true);
-    const expectedLibrary = await page.evaluate(() => execute('ListTemplates').then(result => LineageTemplatesShelf.visibleTemplates(result.templates,'sample_admin').map(t=>t.template_id).sort()));
+    const expectedLibrary = await page.evaluate(() => execute('ListTemplates').then(result => LineageTemplatesShelf.visibleTemplates(result.templates,'sample_admin').filter(t=>t.builtin_key!=='flow_loop').map(t=>t.template_id).sort()));
     assert.deepEqual((await library.locator('[data-template-id]').evaluateAll(nodes=>nodes.map(n=>n.dataset.templateId))).sort(),expectedLibrary);
     assert.equal(await page.evaluate(()=>workshop.template().body.roles.length),0);
     assert.equal(await page.locator('.hatgNode').count(),0);
@@ -163,7 +163,8 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
       await workshop.load();
       await workshop.acceptDraft({...prompt,title:'Prompt draft',body:{message:'From assistant'}});
     });
-    assert.equal(await page.locator('#workshopTools').isVisible(),false);
+    assert.equal(await page.locator('.workshopPromptCard').isVisible(),true);
+    assert.equal(await page.locator('.workshopPromptCard .workshopTools').count(),0);
     assert.equal(await page.locator('[data-body-field="message"]').inputValue(),'From assistant');
     assert.equal(await page.evaluate(()=>workshop.dirty()),true);
     for(const kind of ['prompt','familize','review']) {
@@ -183,8 +184,9 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
         }
         await workshop.acceptDraft(draft);
       },kind);
-      assert.equal(await page.locator('#workshopTools').isVisible(),kind==='review');
-      assert.equal(await page.locator('[data-meta="title"]').inputValue(),'Assistant '+kind);
+      assert.equal(await page.locator('#workshopTools').isVisible(),true);
+      const title=kind==='prompt' ? page.locator('.workshopPromptCard [data-meta="title"]') : page.locator('[data-meta="title"]');
+      assert.equal(await title.inputValue(),'Assistant '+kind);
       if(kind==='familize') {
         assert.equal(await page.locator('.hatgNode[data-node-id="router_resident"]').count(),1);
         await page.locator('[data-workshop-info]').click();

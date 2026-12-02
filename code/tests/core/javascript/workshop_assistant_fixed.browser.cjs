@@ -46,7 +46,11 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   await icon.hover();await panel.waitFor({state:'visible'});await icon.press('Escape');await panel.waitFor({state:'hidden'});
   await icon.click();await panel.waitFor({state:'visible'});assert.equal(await icon.getAttribute('aria-expanded'),'true');
   await icon.press('Escape');await panel.waitFor({state:'hidden'});
-  await icon.press('ArrowDown');await icon.press('ArrowRight');await anchor();const before=await icon.boundingBox();await page.mouse.move(before.x+18,before.y+18);await page.mouse.down();await page.mouse.move(900,50,{steps:6});await page.mouse.up();await anchor();
+  await icon.press('ArrowDown');await icon.press('ArrowRight');await anchor();const before=await icon.boundingBox();await page.mouse.move(before.x+18,before.y+18);await page.mouse.down();await page.mouse.move(before.x+218,before.y-182,{steps:6});await page.mouse.up();
+  const moved=await icon.boundingBox();
+  assert.ok(moved.x>before.x+100 && moved.y<before.y-100);
+  await icon.press("Escape");await page.mouse.move(moved.x+18,moved.y+18);await page.mouse.down();
+  await page.mouse.move(before.x+18,before.y+18,{steps:6});await page.mouse.up();await anchor();
   await icon.press('Escape');
   // Camera and scrolling change content only; the entry belongs to the frame.
   await root.locator('[data-graph-zoom-in]').click();await root.locator('[data-graph-fit]').click();await anchor();

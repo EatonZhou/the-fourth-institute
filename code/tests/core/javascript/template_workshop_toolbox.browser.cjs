@@ -13,7 +13,7 @@ module.exports = async function sharedWorkshopToolbox(page) {
     window.shelfSnapshot=selector=>[...document.querySelector(selector).querySelectorAll('[data-template-id]')].map(node=>({
       id:node.dataset.templateId,group:node.closest('[data-toolbox-group]').dataset.toolboxGroup,icon:node.querySelector('svg').outerHTML}));
   });
-  const sameCatalog = async () => assert.equal(await page.evaluate(()=>JSON.stringify(shelfSnapshot('#peerShelf'))===JSON.stringify(shelfSnapshot('#workshopShelf'))),true);
+  const sameCatalog = async () => assert.equal(await page.evaluate(()=>JSON.stringify(shelfSnapshot('#peerShelf').filter(item=>item.group!=='flow'))===JSON.stringify(shelfSnapshot('#workshopShelf'))),true);
   await sameCatalog();
   const temporary = await page.evaluate(async () => {
     const {template}=await execute('CreateTemplate',{template:{kind:'prompt',title:'Shared catalog mutation',body:{message:'Only catalog visibility'}}});

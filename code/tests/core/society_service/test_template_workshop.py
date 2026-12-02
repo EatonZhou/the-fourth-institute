@@ -3,6 +3,7 @@
 :module: platform.core
 """
 import json
+import mimetypes
 import os
 from pathlib import Path
 import subprocess
@@ -122,7 +123,7 @@ def test_workshop_browser_with_real_instructions(lineage, script):
                     self.send_error(404)
                     return
                 content = file.read_bytes()
-                media = 'text/css' if file.suffix == '.css' else 'text/javascript'
+                media = mimetypes.guess_type(file.name)[0] or 'application/octet-stream'
             else:
                 content, media = b'{}', 'application/json'
             self.send_response(200)

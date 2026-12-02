@@ -60,7 +60,8 @@ fs.mkdirSync(folder,{recursive:true});
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     assert.equal(await view.innerText(),'视图');
-    assert.equal(await toolbar.isVisible(),false);
+    assert.equal(await toolbar.isVisible(),true);
+    assert.equal(await resident.isDisabled(),true);
     assert.equal(await dirty(),false);
     await view.press('ArrowDown');
     await page.keyboard.press('End');
@@ -79,8 +80,11 @@ fs.mkdirSync(folder,{recursive:true});
       const list=(await execute('ListTemplates')).templates;
       await workshop.openTemplate(list.find(row=>row.kind==='prompt').template_id);
     });
-    assert.equal(await view.count(),0);
-    assert.equal(await toolbar.isVisible(),false);
+    const promptCard=root.getByRole('dialog',{name:'交办'});
+    assert.equal(await promptCard.isVisible(),true);
+    assert.equal(await promptCard.locator('.workshopTools').count(),0);
+    await promptCard.locator('[data-card-close]').click();
+    assert.equal(await resident.isEnabled(),true);
 
     await page.evaluate(async()=>{
       const {template}=await execute('CreateTemplate',{template:{kind:'structure',title:'已有角色与元素',body:{
@@ -93,6 +97,7 @@ fs.mkdirSync(folder,{recursive:true});
     for(const [id,source] of [['target','target'],['worker','new']]){
       await root.locator(`.hatgNode[data-node-id="${id}"]`).click();
       const from=inspector.locator('[data-row-field="from"]');
+      await page.waitForFunction(value=>document.querySelector('[data-graph-inspector] [data-row-field="from"]')?.value===value,source);
       assert.equal(await from.inputValue(),source);
       assert.equal(await from.isEnabled(),true);
     }
@@ -103,7 +108,7 @@ fs.mkdirSync(folder,{recursive:true});
 
     assert.equal(await toolbar.getByRole('group',{name:'原语',exact:true}).count(),1);
     assert.equal(await toolbar.getByRole('group',{name:'绑定空位',exact:true}).count(),0);
-    const kinds=['event_source','effect','seed','blackboard'];
+    const kinds=await page.evaluate(()=>[...PortalLineageProgram.componentKinds,...Object.keys(PortalLineageProgram.controlPresets)]);
     assert.deepEqual(await toolbar.locator('button[data-template-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.templateId)),
       ['workshop_resident',...kinds.map(kind=>'workshop_'+kind)]);
     const iconSize=await resident.boundingBox();
