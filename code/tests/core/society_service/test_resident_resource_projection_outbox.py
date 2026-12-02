@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 from pathlib import Path
 
@@ -50,9 +51,10 @@ def test_outbox_write_rolls_back_with_owning_transaction_contracts(tmp_path, sub
 
 
 def test_projection_worker_retries_failure_and_completes_success(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch, request,
 ) -> None:
     """资源投影 worker 发布失败时保留待发记录并记下错误，之后重试成功"""
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     store = LineageDataStore()
     store.enqueue_resident_resource_projection(
         "resident_111111111111",
@@ -225,7 +227,7 @@ def test_deleted_resident_bundle_only_projects_resident_tombstone(monkeypatch) -
 @pytest.mark.usefixtures("directory_owners")
 @pytest.mark.parametrize("failure", ["none", "token_store", "unlink"])
 def test_committed_tombstones_recover_credentials_without_after_commit(
-    tmp_path, monkeypatch, failure,
+    tmp_path, monkeypatch, request, failure,
 ):
     """提交后丢失回调仍可恢复；单项撤销失败保留持久重试且不阻断其他 claim。"""
     import time
@@ -236,6 +238,7 @@ def test_committed_tombstones_recover_credentials_without_after_commit(
     from tests.support.canonical_domain_fixture import canonical_projection
     from tests.support.resident_hatg_credentials_test_support import _deleted_record, LINEAGE_ID
 
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     monkeypatch.setattr(resident_hatg_credentials, "TOKEN_ROOT", tmp_path / "tokens")
     ids = ["resident_111111111111", "resident_444444444444", "resident_555555555555"]
     live_id = "resident_666666666666"

@@ -110,9 +110,12 @@ def test_component_edit_finishes_while_recovery_waits_for_resident_evidence(runt
 
 
 @pytest.mark.parametrize("change", ["edit", "delete", "replace", "execution", "settle", "membership"])
-def test_recovery_revalidates_handoff_under_admission_lock(tmp_path, monkeypatch, change):
+def test_recovery_revalidates_handoff_under_admission_lock(tmp_path, monkeypatch, request, change):
     """恢复在准入锁下复核 handoff，读证据期间被删除、替换、结算或移出成员时不再结算"""
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+
     support._install_isolated_portal_access(monkeypatch)
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     lid, rid = "lineage_111111111111", "resident_111111111111"
     saved_identity = OperationIdentity.for_actor("sample_admin")
     handoff = {

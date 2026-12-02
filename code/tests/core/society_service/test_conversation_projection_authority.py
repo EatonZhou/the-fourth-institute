@@ -3,7 +3,7 @@
 """
 from __future__ import annotations
 
-from tests.support.conversation_projection_authority_test_support import RESIDENT, _create_resident, _message, _repository
+from tests.support.conversation_projection_authority_test_support import RESIDENT, _create_resident, _message, _repository, conversation_repository
 import threading
 from pathlib import Path
 from typing import Any
@@ -21,18 +21,6 @@ from management_portal.society_service.state_store import (
     LineageDataStore,
 )
 from management_portal.society_service.resident import conversation_records as resident_conversation_records
-
-
-@pytest.fixture
-def conversation_repository(monkeypatch):
-    from management_portal.society_service.resident import conversation_stream
-
-    def create(path):
-        repository = _repository(path)
-        monkeypatch.setattr(conversation_stream, "get_repository", lambda: repository)
-        return repository
-
-    return create
 
 
 def test_append_is_ordered_and_idempotent_contracts(tmp_path, subtests, isolated_portal_case):

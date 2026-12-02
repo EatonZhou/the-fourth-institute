@@ -15,11 +15,11 @@ from management_portal.execution.service import ExecutionService
 from management_portal.society_service.resident.conversation_event_relay import ResidentConversationEventRelay
 from management_portal.society_service.state_store import LINEAGE_DATA_SCHEMA, LineageDataStore
 from tests.support.database_test_support import guard_queries
-from tests.support.conversation_projection_authority_test_support import RESIDENT, _message, _repository
+from tests.support.conversation_projection_authority_test_support import RESIDENT, _message, _repository, conversation_repository
 
 
 @pytest.mark.parametrize('outcome', ['failed', 'cancelled', 'completed'])
-def test_terminal_round_replaces_an_orphaned_running_input_without_overriding_requeue(tmp_path, monkeypatch, outcome):
+def test_terminal_round_replaces_an_orphaned_running_input_without_overriding_requeue(conversation_repository, tmp_path, monkeypatch, outcome):
     """终态轮次恢复输入状态并保护重新入队
 
     准备阶段失败、取消和完成均从归档轮次恢复；状态筛选、通知和迟到投影一致，同一时钟刻度的重试不被旧终态覆盖。
@@ -27,7 +27,7 @@ def test_terminal_round_replaces_an_orphaned_running_input_without_overriding_re
     :module: execution.persistence
     :aspects: functional
     """
-    repository = _repository(tmp_path)
+    repository = conversation_repository(tmp_path)
     store = repository.state_store
     message_id = 'message-preparation-failed'
     repository.set_input_state(RESIDENT, message_id, 'running', updated_at='2026-10-10T00:00:00Z')
@@ -121,10 +121,10 @@ def test_lineage_data_health_reports_its_schema_without_reading_table_sizes(monk
     assert statements[1] == "select value from lineage_meta where key='schema'"
 
 
-def test_retired_arrival_leaves_history_and_later_routing_retries_intact(tmp_path):
+def test_retired_arrival_leaves_history_and_later_routing_retries_intact(conversation_repository, tmp_path):
     from management_portal.society_service.resident.conversation_records import INPUT_STATE_CHANGED
 
-    repository = _repository(tmp_path)
+    repository = conversation_repository(tmp_path)
     message_id = "old-input"
 
     def record(state, **extra):
@@ -147,12 +147,12 @@ def test_retired_arrival_leaves_history_and_later_routing_retries_intact(tmp_pat
     assert cursors(routing=False) == [first, cancelled, retry]
 
 
-def test_relay_uses_committed_sequence_and_never_reuses_deleted_tail(tmp_path):
+def test_relay_uses_committed_sequence_and_never_reuses_deleted_tail(conversation_repository, tmp_path):
     """事件中继保持已提交序号且不复用删除尾部
 
     投递序号保持单调，删除历史尾部不复用序号，回滚事件不对外可见。
     """
-    repository = _repository(tmp_path)
+    repository = conversation_repository(tmp_path)
     relay = ResidentConversationEventRelay(repository.state_store, SimpleNamespace(publish=lambda *args: None), batch_size=1)
     assert relay._latest_sequence() == 0
     repository.append_message(RESIDENT, _message('message-one', 'one', '2026-09-14T00:00:00Z'))
@@ -210,14 +210,14 @@ def test_control_queue_keeps_bounded_preview_but_chat_restores_full_message_body
     assert public['content_preview'] == queued['input_message']['content_parts'][1]['text']
 
 
-def test_relay_retries_failed_publish_without_skipping_events(tmp_path):
+def test_relay_retries_failed_publish_without_skipping_events(conversation_repository, tmp_path):
     """事件中继发布失败重试且不跳过事件
 
     发布失败后重试同一事件，成功计数只记录实际成功投递。
     """
     import threading
 
-    repository = _repository(tmp_path)
+    repository = conversation_repository(tmp_path)
     succeeded = threading.Event()
     attempts = []
 

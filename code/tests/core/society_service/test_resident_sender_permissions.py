@@ -64,7 +64,7 @@ def test_antigravity_session_tools_follow_preset_for_every_sender(resident_recor
     monkeypatch.setattr(resident_access, 'has_resident_workspace_authority', lambda *_a, **_k: False)
     observations = []
     from management_portal.execution.providers.antigravity.backend import AntigravityOptions
-    def observe(adapter, read_binding, route, settings):
+    def observe(adapter, read_binding, route, settings, *, cwd=None):
         observations.append(adapter.native_options({}, settings)['native_tools_enabled'])
         return {}
     monkeypatch.setattr(AntigravityOptions, 'prepare_session_reset', observe)

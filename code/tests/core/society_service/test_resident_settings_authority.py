@@ -23,6 +23,7 @@ def settings(model="current-model"):
     return runtime_settings_from_parts({
         "model": model, "permission_preset": "ask",
         "prompt_injection": {"preset": "minimal"}, "allow_subagents": False,
+        "allow_request_permission": True,
     }, {"mode": "manual", "features": {}})
 
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 from pathlib import Path
+
+import pytest
 from typing import Any
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.society_service.resident.conversation_stream import ResidentConversationRepository
@@ -46,3 +48,15 @@ def _message(message_id: str, content: str, at: str, role: str = "user") -> dict
         **({"author_id": "sample_admin"} if role == "user" else {}),
         "created_at": at,
     }
+
+
+@pytest.fixture
+def conversation_repository(monkeypatch):
+    from management_portal.society_service.resident import conversation_stream
+
+    def create(path):
+        repository = _repository(path)
+        monkeypatch.setattr(conversation_stream, "get_repository", lambda: repository)
+        return repository
+
+    return create
