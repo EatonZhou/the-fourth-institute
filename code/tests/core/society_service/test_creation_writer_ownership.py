@@ -141,29 +141,23 @@ def test_live_creation_process_blocks_cleanup_and_takeover_until_death(tmp_path,
         child.communicate(timeout=10)
 
 
-def test_handoff_actual_process_death_recovers_same_attempt(lineage_store, tmp_path, monkeypatch):
+def test_handoff_actual_process_death_recovers_same_attempt(lineage_store, tmp_path):
     import multiprocessing
+    import os
+    from management_common.host_instances import user_home
+    from management_common.runtime_configuration import configuration
     from management_portal.society_service.errors import LineageConflictError
-    if 'fork' not in multiprocessing.get_all_start_methods():
-        pytest.skip('fixture inheritance requires fork')
+    from tests.support.creation_writer_ownership_test_support import run_handoff_writer
+
+    if os.name != 'posix':
+        pytest.skip('requires POSIX writer process death')
     lid, handoff, target, source = draft(lineage_store, tmp_path)
-    context = multiprocessing.get_context('fork')
+    context = multiprocessing.get_context('spawn')
     parent, pipe = context.Pipe()
-    original = lineage_handoff_preparation.prepare_items
-    def pause(*args):
-        original(*args)
-        prepared = args[-1]
-        path = Path(prepared[0][1]['target_path'])
-        pipe.send(str(path))
-        pipe.recv()
-        (path/'live-writer').write_text('after PG disconnect')
-        pipe.send('STILL_WRITING')
-        pipe.recv()
-    def execute():
-        lineage_handoff_preparation.prepare_items = pause
-        lineage_handoffs.execute_handoff(lid, handoff['id'], 'sample_admin')
-    child = context.Process(target=execute)
+    child = context.Process(target=run_handoff_writer,
+                            args=(configuration(), user_home(), lineage_store, lid, handoff['id'], pipe))
     child.start()
+    pipe.close()
     try:
         assert parent.poll(20)
         path = Path(parent.recv())
@@ -188,7 +182,7 @@ def test_handoff_actual_process_death_recovers_same_attempt(lineage_store, tmp_p
     finally:
         if child.is_alive():
             child.kill(); child.join(10)
-        parent.close(); pipe.close()
+        parent.close()
 
 
 def test_creation_registration_rolls_back_when_session_lost(tmp_path, monkeypatch):
