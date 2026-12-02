@@ -202,9 +202,13 @@ def test_native_kimi_accounts_isolate_config_sessions_and_credentials(model_serv
                 assert any("Say hello." in json.dumps(body.get("messages")) for body in model_server.bodies[-1:])
         assert all(call["model"] == model_server.model for call in model_server.calls)
         assert (runtime.home(accounts[0]) / "config.toml").read_bytes() != (runtime.home(accounts[1]) / "config.toml").read_bytes()
-    finally:
         for account in accounts:
             runtime.remove_account(account)
+    finally:
+        # A host can own a PID before it accepts HTTP. After a setup failure
+        # reap the fixture's children directly so the readiness error survives.
+        for account_id in list(hosts):
+            service(account_id, action="stop")
 
 
 @pytest.mark.parametrize("auth", ["bearer", "x-api-key"])
