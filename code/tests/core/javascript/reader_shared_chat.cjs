@@ -17,7 +17,7 @@ async function installReaderChat(page){
  await page.evaluate(()=>{
   const home=document.createElement('section');home.id='ordinaryChat';home.className='portalWorkbenchPanelFrame';
   // The ordinary chat occupies its own panel beside the reader workspace.
-  const workspace = document.getElementById('paperWorkspacePane');
+  const workspace = document.getElementById('paperWorkspacePane') ?? document.getElementById('readerSlot');
   const panels = document.createElement('div');
   panels.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr) 320px';
   workspace.before(panels);
