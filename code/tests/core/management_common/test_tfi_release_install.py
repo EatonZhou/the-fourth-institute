@@ -238,6 +238,24 @@ def test_create_writes_manifest_site_secrets_and_areas_then_registers(creation):
     assert instance_services.start_blocker(instance) == ""
 
 
+def test_create_reallocates_ports_claimed_during_dependency_preparation(creation, monkeypatch):
+    options = {"postgres": creation.postgres, "skip_file_verification": True}
+    provisional = installer.plan(creation.engineering, name="first_install", **options)["instance"]
+    original_prepare = installer.prepare_code
+
+    def concurrent_creation(code, **kwargs):
+        monkeypatch.setattr(installer, "prepare_code", original_prepare)
+        installer.create(creation.engineering, name="competing_install", **options)
+
+    monkeypatch.setattr(installer, "prepare_code", concurrent_creation)
+    installer.create(creation.engineering, name="first_install", **options)
+
+    competitor = host_instances.find("competing_install")
+    installed = host_instances.find("first_install")
+    assert host_instances.ports(competitor) == host_instances.ports(provisional)
+    assert host_instances.ports(installed).isdisjoint(host_instances.ports(competitor))
+
+
 def test_create_without_start_stops_initialization_services(creation):
     result = installer.create(creation.engineering, name="accept_tmp", postgres=creation.postgres,
                               skip_file_verification=True, start=False)

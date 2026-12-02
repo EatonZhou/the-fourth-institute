@@ -281,10 +281,11 @@ def port_free(port, bind):
     return True
 
 
-def allocate_ports(requested, bind):
+def allocate_ports(requested, bind, *, registry=None):
     """Explicit ports are kept; others are the next free ones on this host."""
     reserved = set()
-    for root in host_instances.read_registry().values():
+    registry = host_instances.read_registry() if registry is None else registry
+    for root in registry.values():
         reserved |= host_instances.ports(load(root))
     result = {}
     for key, first in PORT_BASES.items():
@@ -606,17 +607,36 @@ def create(engineering, *, name, root=None, bind="127.0.0.1", ports=None, postgr
             Path(instance.document["dependencies"]["postgres"]["bin"]) / native_tool("postgres")):
         raise ValueError("PostgreSQL does not match this host's architecture")
     root = instance.root
-    root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    for name_ in FIXED_DIRECTORIES:
-        (root / name_).mkdir(mode=0o700, exist_ok=True)
-    for name_ in ("s", "tmp"):
-        (root / "runtime" / name_).mkdir(mode=0o700, exist_ok=True)
     record = root / instance_services.CREATION_RECORD
-    atomic_json(record, {"phase": "configuration", "engineering_sha256": digest(planned["manifest_path"]),
-                         "started_at": time.time()})
-    atomic_json(root / "instance.json", instance.document)
-    atomic_json(root / "site.json", site_settings(instance))
-    host_instances.register(instance)
+    engineering_sha = digest(planned["manifest_path"])
+
+    def allocate(registry):
+        # Dependency preparation can take minutes. Discard the speculative
+        # ports and select again while competing registrations are locked out.
+        instance_root(name, root)
+        chosen = allocate_ports(ports or {}, bind, registry=registry)
+        document = {
+            **instance.document,
+            "network": {**instance.document["network"], "entry_port": chosen["web"],
+                        "postgres_port": chosen["postgres"], "nats_port": chosen["nats"]},
+            "deployments": {"release": {**instance.deployments["release"], "web_port": chosen["web"]}},
+        }
+        selected = validate(root, document)
+        validate_runtime_paths(selected)
+        return selected
+
+    def materialize(selected):
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        for name_ in FIXED_DIRECTORIES:
+            (root / name_).mkdir(mode=0o700, exist_ok=True)
+        for name_ in ("s", "tmp"):
+            (root / "runtime" / name_).mkdir(mode=0o700, exist_ok=True)
+        atomic_json(record, {"phase": "configuration", "engineering_sha256": engineering_sha,
+                             "started_at": time.time()})
+        atomic_json(root / "instance.json", selected.document)
+        atomic_json(root / "site.json", site_settings(selected))
+
+    instance = host_instances.register_allocated(allocate, materialize=materialize)
     phase = "configuration"
     try:
         phase = "areas"

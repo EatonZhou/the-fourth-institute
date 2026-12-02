@@ -1,6 +1,7 @@
 """The OS user's instance registry and cross-instance allocation checks."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager
 import json
 import os
@@ -159,13 +160,25 @@ def _write(source: Path, registry: dict[str, str]) -> None:
 
 
 def register(instance: InstanceManifest) -> None:
+    register_allocated(lambda _: instance)
+
+
+def register_allocated(
+    allocate: Callable[[dict[str, str]], InstanceManifest], *,
+    materialize: Callable[[InstanceManifest], None] | None = None,
+) -> InstanceManifest:
+    """Select and register an instance against one locked host allocation."""
     from .instance.manifest import validate
-    instance = validate(instance.root, instance.document)
     with _locked_registry() as source:
         registry = read_registry()
+        instance = allocate(registry)
+        instance = validate(instance.root, instance.document)
         validate_allocation(instance, registry)
+        if materialize is not None:
+            materialize(instance)
         registry[instance.name] = str(instance.root)
         _write(source, registry)
+        return instance
 
 
 def unregister(instance: InstanceManifest) -> None:
