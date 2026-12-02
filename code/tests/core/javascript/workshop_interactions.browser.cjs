@@ -36,7 +36,14 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   await root.locator('[data-meta="title"]').fill('Unsaved blank draft');
   const routerId=await page.evaluate(()=>router.template_id),stewardId=await page.evaluate(()=>steward.template_id),familyId=await page.evaluate(()=>family.template_id);
   const tile=id=>root.locator(`[data-workshop-library] [data-template-id="${id}"]`);
-  await tile(routerId).dblclick();await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>confirmations),1);assert.equal(await info.isVisible(),false);assert.equal(await page.evaluate(()=>workshop.template().kind),'structure');
+  await tile(routerId).dblclick();
+  // Selection reads the template before asking whether to discard this draft.
+  await page.waitForFunction(() => confirmations > 0);
+  assert.equal(await page.evaluate(() => confirmations), 1);
+  assert.equal(await info.isVisible(), false);
+  assert.equal(await page.evaluate(() => workshop.template().kind), 'structure');
+  assert.equal(await root.locator('[data-meta="title"]').inputValue(), 'Unsaved blank draft');
+  assert.equal(await page.evaluate(() => workshop.dirty()), true);
   await page.evaluate(()=>PortalUI.confirm=confirmOriginal);await root.locator('[data-workshop-history="undo"]').click();
   await page.evaluate(id=>{window.holdSummaryPreview=id;},routerId);
   const routerReads=()=>page.evaluate(()=>calls.filter(c=>c.instruction==='GetTemplate'&&c.args.template_id===router.template_id).length);
