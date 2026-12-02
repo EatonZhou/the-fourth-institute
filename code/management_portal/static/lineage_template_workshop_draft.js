@@ -38,8 +38,10 @@ export const LineageTemplateWorkshopDraft = (() => {
     const result = Object.fromEntries(['kind', 'title', 'description', 'parameters', 'body'].map(key => [key, clone(template[key] ?? (key === 'parameters' ? [] : ''))]));
     result.category = template.kind === 'structure' ? 'structure' : template.category || 'apply';
     result.targets = targets(template);
-    if (result.kind === 'structure' && Array.isArray(result.body.match) && !result.body.match.length) {
-      delete result.body.match;
+    const structures = result.kind === 'structure' ? [result.body]
+      : (result.body.duties || []).map(entry => entry.body);
+    for (const body of structures) {
+      if (Array.isArray(body?.match) && !body.match.length) delete body.match;
     }
     return result;
   }

@@ -1,3 +1,4 @@
+import { controlContent, openControlSettings } from "/static/hatg_control_settings.js";
 import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
 import { default as PortalDetailSurface } from "/static/portal_detail_surface.mjs";
 import { PortalHatgGraph } from "/static/lineage_graph.js";
@@ -9,7 +10,7 @@ export const PortalHatgGraphView = (() => {
   // revealing and focusing objects, the context and Workspace views, the relation
   // filter and the hint of the current interaction mode.
   const DEPENDENCIES = Object.freeze([
-    "$id", "absorbNodeIntoTarget", "addCanvasObjectsToSelection", "cancelHandoffMode",
+    "applyProgramMutation", "executeHatgInstruction", "$id", "absorbNodeIntoTarget", "addCanvasObjectsToSelection", "cancelHandoffMode",
     "cancelProgramWireDraft", "canvasNodeCanBeSelected", "clearCanvasSelection",
     "clearGraphNodeSearch", "closeRelationInspector",
     "createProgramComponentFromDrop", "createQuickFork", "currentHatgComponentOptions",
@@ -42,7 +43,7 @@ export const PortalHatgGraphView = (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalHatgGraphView is missing: ${missing.join(", ")}`);
     const {
-      $id, absorbNodeIntoTarget, addCanvasObjectsToSelection, cancelHandoffMode,
+      applyProgramMutation, executeHatgInstruction, $id, absorbNodeIntoTarget, addCanvasObjectsToSelection, cancelHandoffMode,
       cancelProgramWireDraft, canvasNodeCanBeSelected, clearCanvasSelection,
       clearGraphNodeSearch, closeRelationInspector, createProgramComponentFromDrop,
       createQuickFork, currentHatgComponentOptions, currentProgram, currentTemplateController,
@@ -91,6 +92,11 @@ export const PortalHatgGraphView = (() => {
         ${failures.length ? window.PortalI18n.html`<button type="button" class="functionBlockAlert" data-function-block-alert data-function-block-issues="${esc(node.id)}" aria-label="${esc(window.PortalI18n.text`${failures.length} 个未查看问题，查看具体来源`)}" title="${esc(failures.map(issue => `${issue.title || issue.id}：${issue.error}`).join("\n"))}">${failures.length}</button>` : ""}
       </span>`;
       }
+    if (node.control_kind) return controlContent(node);
+    if (node.kind === 'blackboard') {
+      return window.PortalI18n.html`<strong class="boardHeading" data-node-drag-handle>${esc(node.title || window.PortalI18n.t('黑板'))}</strong>
+        <small class="boardCapacity">${window.PortalI18n.text`最多 ${node.config?.retention?.max_entries ?? 200} 条`}</small>`;
+    }
       if (isProgramComponent(node)) {
         const event = node.kind === "event_source";
         const effect = node.kind === "effect";
@@ -619,6 +625,17 @@ export const PortalHatgGraphView = (() => {
         onNodeDoubleClick: node => {
           if (state.graphViewMode === "workspace") return;
           if (node.accessible === false) return;
+          if (node.control_kind) {
+            const revision = state.lineage.revision;
+            const lineageId = state.lineage.lineage_id;
+            openControlSettings(node, {live:true, apply:state.lineage.can_manage === false ? null : async (mode, settings, title) => {
+              if (lineageId !== state.lineage?.lineage_id) throw new Error(window.PortalI18n.t("已切换 Lineage，请重新打开设置"));
+              await applyProgramMutation(() => executeHatgInstruction("ConfigureFlowControl", {
+                node_id:node.id, mode, settings, title,
+              }, {expectedVersion:revision}), window.PortalI18n.t("流控设置已保存"));
+            }});
+            return;
+          }
           if (isFunctionBlockInstance(node)) {
             openFunctionBlockMenu(node.id);
             return;

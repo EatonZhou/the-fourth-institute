@@ -21,6 +21,7 @@ WIRE_TYPES = ("route", "target", "watch")
 RELATION_TYPES = ("inheritance", "absorption", "handoff", "candidate_fork")
 COMPONENT_FIELDS = {"title": "text", "client_key": "text", "config": "object", "created_by_principal_id": "text"}
 RESIDENT_FIELDS = {"origin_seed_id": "text"}
+CONTROL_FIELDS = {"control_kind":"text", "control_settings":"object"}
 EDGE_FIELDS = {
     "label": "text", "client_key": "text", "config": "object",
     "revision_request_id": "text", "explanation": "text", "operation_contract": "object", "note": "text",
@@ -30,6 +31,7 @@ BLOCK_FIELDS = {"title": "text", "template_id": "text", "created_at": "instant",
 
 COLUMNS = {
     **edge_storage.COLUMNS,
+    "lineage_decision_nodes": ("node_id", "control_kind", "control_settings_json"),
     "lineage_nodes": ("node_id", "lineage_id", "node_type", "deleted_at"),
     "lineage_node_references": ("lineage_id", "node_id"),
     "lineage_components": ("node_id", *[column(k, v) for k, v in COMPONENT_FIELDS.items()]),
@@ -53,6 +55,14 @@ def observation_lineage_ids(connection: Any, event_types: set[str]) -> set[str]:
             AND c.config_json->>'event_type'=ANY(%s)
             AND COALESCE(p.checkpoint_json->>'paused','false')<>'true'
     """, (sorted(event_types),)).fetchall()}
+
+
+def install_decision_nodes(connection):
+    """Install optional authoring metadata before the owner starts taking requests."""
+    connection.execute("""CREATE TABLE IF NOT EXISTS lineage_decision_nodes (
+        node_id TEXT PRIMARY KEY REFERENCES lineage_nodes(node_id) ON DELETE CASCADE,
+        control_kind TEXT NOT NULL CHECK(control_kind IN ('filter','selector','reducer','loop')),
+        control_settings_json JSONB NOT NULL)""")
 
 
 def create_schema(connection: Any) -> None:
@@ -167,25 +177,34 @@ def put(connection: Any, lineage_id: str, value: Mapping[str, Any]) -> None:
                                "ON CONFLICT(node_id) DO NOTHING", [(rid, lineage_id) for rid in missing])
         homes.update(resident_homes(missing))
     resident_rows = []
+    controls = []
     for item in value.get("nodes") or []:
         rid = item["id"]
         if homes[rid] != lineage_id:
             continue
-        validate_fields(item, {"id", *RESIDENT_FIELDS, "title", "resident_title", "backend", "created_at", "updated_at", "x", "y", "role", "workspace", "status", "last_execution"}, "Resident graph projection")
+        validate_fields(item, {"id", *RESIDENT_FIELDS, *CONTROL_FIELDS, "title", "resident_title", "backend", "created_at", "updated_at", "x", "y", "role", "workspace", "status", "last_execution"}, "Resident graph projection")
+        if item.get("control_kind"):
+            controls.append({"node_id":rid, **typed_values(item, CONTROL_FIELDS)})
         resident_rows.append({"node_id": rid, **typed_values(item, RESIDENT_FIELDS)})
     upsert_many(connection, "lineage_resident_nodes", ("node_id",), resident_rows)
     _reconcile(connection, "lineage_node_references", "lineage_id", lineage_id, ("node_id",), [{"node_id": rid} for rid in resident_ids if homes[rid] != lineage_id])
     component_nodes = []
     component_rows = []
     for item in components:
-        validate_fields(item, {"id", "kind", "x", "y", *COMPONENT_FIELDS}, "component")
+        validate_fields(item, {"id", "kind", "x", "y", *COMPONENT_FIELDS, *CONTROL_FIELDS}, "component")
         if blackboard_storage.is_board(item):
             # Blackboards are stored beside the graph tables (blackboard_storage).
             continue
+        if item.get("control_kind"):
+            controls.append({"node_id":item["id"], **typed_values(item, CONTROL_FIELDS)})
         component_nodes.append({"node_id": item["id"], "lineage_id": lineage_id, "node_type": item["kind"]})
         component_rows.append({"node_id": item["id"], **typed_values(item, COMPONENT_FIELDS)})
     _put_nodes(connection, component_nodes)
     upsert_many(connection, "lineage_components", ("node_id",), component_rows)
+    connection.execute("""DELETE FROM lineage_decision_nodes d USING lineage_nodes n
+        WHERE d.node_id=n.node_id AND n.lineage_id=%s AND NOT (d.node_id=ANY(%s))""",
+        (lineage_id, [row["node_id"] for row in controls]))
+    upsert_many(connection, "lineage_decision_nodes", ("node_id",), controls)
     desired_owners = {e["id"]: b["id"] for b in blocks for e in b.get("elements") or []}
     removed_members = [(row['function_block_id'], row['element_id']) for row in connection.execute(
         "SELECT e.function_block_id,e.element_id FROM function_block_elements e JOIN function_blocks b USING(function_block_id) WHERE b.lineage_id=%s", (lineage_id,)).fetchall()
@@ -246,12 +265,14 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, An
     node_ids = [n["node_id"] for n in nodes]
     resident_ids = {n["node_id"] for n in nodes if n["node_type"] == "resident"}
     residents = {r["resident_id"]: decode_times(r, ("created_at", "updated_at")) for r in connection.execute("SELECT resident_id,title,backend,created_at,updated_at FROM residents WHERE resident_id=ANY(%s)", (list(resident_ids),)).fetchall()} if resident_ids else {}
+    controls = {row["node_id"]:decode(row, CONTROL_FIELDS) for row in connection.execute(
+        "SELECT * FROM lineage_decision_nodes WHERE node_id=ANY(%s)", (node_ids,)).fetchall()}
     resident_facts = {r["node_id"]: decode(r, RESIDENT_FIELDS) for r in connection.execute("SELECT * FROM lineage_resident_nodes WHERE node_id=ANY(%s)", (list(resident_ids),)).fetchall()} if resident_ids else {}
     for lid, rid in [(n["lineage_id"], n["node_id"]) for n in nodes if n["node_type"] == "resident"]:
         # Registration publishes the node before the Resident in one transaction.
         # A deferred FK checks the completed pair at commit.
         row = residents.get(rid, {})
-        result[lid]["nodes"].append({"id": rid, **{k: v for k, v in row.items() if k != "resident_id" and v is not None}, **resident_facts.get(rid, {})})
+        result[lid]["nodes"].append({"id": rid, **{k: v for k, v in row.items() if k != "resident_id" and v is not None}, **resident_facts.get(rid, {}), **controls.get(rid, {})})
     components = {r["node_id"]: decode(r, COMPONENT_FIELDS) for r in connection.execute("SELECT * FROM lineage_components WHERE node_id=ANY(%s)", (node_ids,)).fetchall()} if node_ids else {}
     blocks = {r["function_block_id"]: {"id": r["function_block_id"], **decode(r, BLOCK_FIELDS), "x": r["x"], "y": r["y"], "elements": []} for r in connection.execute("SELECT b.* FROM function_blocks b JOIN lineage_nodes n ON n.node_id=b.function_block_id WHERE b.lineage_id=ANY(%s) AND n.deleted_at IS NULL", (lineage_ids,)).fetchall()}
     if blocks:
@@ -261,7 +282,7 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, An
         nid = n["node_id"]
         program = result[n["lineage_id"]]["program"]
         if nid in components:
-            item = {"id": nid, "kind": n["node_type"], **components[nid]}
+            item = {"id": nid, "kind": n["node_type"], **components[nid], **controls.get(nid, {})}
             program["components"].append(item)
         elif nid in blocks:
             result[n["lineage_id"]]["function_blocks"].append(blocks[nid])

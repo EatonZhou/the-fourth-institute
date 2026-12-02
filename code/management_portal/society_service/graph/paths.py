@@ -859,7 +859,7 @@ def effect_settled(lineage_id: str, activation_key: str, record: Mapping[str, An
                                  "WHERE p.lineage_id=%s AND s.kind='effect' AND s.activation_key=%s", (lineage_id, activation_key)).fetchone()
         if row is None:
             raise ValueError("Effect completion requires its admitted activation")
-        result = {key: deepcopy(record[key]) for key in ("outputs", "failure", "disposition", "calls") if key in record}
+        result = {key: deepcopy(record[key]) for key in ("outputs", "explicit_output", "failure", "disposition", "calls") if key in record}
         if record["status"] == "timed_out":
             result["termination_reason"] = "timed_out"
         storage.transition_step(connection, row["step_id"], status={"succeeded": "completed", "timed_out": "failed"}.get(record["status"], record["status"]),

@@ -57,12 +57,12 @@ class _WireEnds(NamedTuple):
 
 
 def _route_ports(ends: _WireEnds, source_port: str, target_port: str) -> tuple[str, str]:
-    if ends.source_resident:
+    if ends.source_resident or ends.source_kind == "effect":
         source_port = source_port or "output"
         if source_port != "output" and not source_port.startswith("output:"):
-            raise ValueError("Resident Route 出口只能是 output 或 output:<Packet key>")
+            raise ValueError("Route 出口只能是 output 或 output:<Packet key>")
         if source_port.startswith("output:") and not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", source_port[7:]):
-            raise ValueError("Resident Route 的 Packet key 无效")
+            raise ValueError("Route 的 Packet key 无效")
     elif ends.source_kind == "event_source":
         source_port = source_port or "output"
         if source_port != "output":

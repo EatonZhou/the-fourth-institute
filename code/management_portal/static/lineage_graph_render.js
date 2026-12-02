@@ -45,7 +45,7 @@ export const PortalHatgGraphRender = (() => {
       renderFunctionBlockBoundaries();
       invalidateEdgeGeometry();
       resolveEdgeLabelCollisions(validEdges());
-      layers.edges.selectAll("path.hatgEdge")
+      layers.edges.selectAll("path.hatgEdge, path.hatgEdgeHit")
         .attr("data-routing", edge => edgeGeometry(edge)?.routing || "direct")
         .attr("data-route-axis", edge => edgeGeometry(edge)?.routeAxis || null)
         .attr("d", edge => edgeGeometry(edge)?.d || "");

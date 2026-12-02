@@ -163,3 +163,56 @@ def test_review_effect_draft_inside_role(lineage):
     )["template"]
     assert nested_effect(confirmed)["config"]["script"] == 'output result="reviewed"'
     assert "script_draft" not in nested_effect(confirmed)["config"]
+
+
+def test_live_effect_switch_creates_one_member_and_moves_route(lineage):
+    from tests.support.lineage_lifecycle_test_support import graph, resident
+
+    sink = resident(lineage, "Receiver")
+    settings = {"branches":["pass"], "semantic_prompt":"Keep matching packets", "program_script":'output pass="ok"'}
+    created = ok("ApplyLineageChanges", {"lineage_id":lineage, "operations":[
+        {"op":"create", "kind":"component", "ref":"flow", "value":{"kind":"effect", "title":"Filter",
+         "control_kind":"filter", "control_settings":settings, "config":{"script":settings["program_script"]}}},
+        {"op":"create", "kind":"wire", "ref":"out", "value":{"kind":"route", "source":"$ref:flow",
+         "source_port":"output:pass", "target":sink}},
+    ]})
+    before = graph(lineage)
+    req = {"lineage_id":lineage, "node_id":created["refs"]["flow"], "mode":"resident", "settings":settings}
+    result = ok("ConfigureFlowControl", req, version=before["revision"], key="convert-once")
+    after = graph(lineage)
+    assert result["node_id"].startswith("resident_")
+    assert len(after["nodes"]) == len(before["nodes"]) + 1
+    new = next(n for n in after["nodes"] if n["id"] == result["node_id"])
+    assert new["control_kind"] == "filter" and new["control_settings"] == settings
+    assert not any(n["id"] == req["node_id"] for n in after["program"]["components"])
+    assert next(w for w in after["program"]["wires"] if w["id"] == created["refs"]["out"])["source"] == new["id"]
+    assert after["revision"] == before["revision"] + 1
+    assert ok("ConfigureFlowControl", req, version=before["revision"], key="convert-once") == result
+
+
+def test_custom_embedded_duty_with_real_control_member(lineage, charters):
+    from tests.support.lineage_lifecycle_test_support import graph, resident
+    catalog = {item["builtin_key"]:item for item in ok("ListTemplates")["templates"] if item["builtin_key"]}
+    family = deepcopy(catalog["family"]["body"])
+    entry = deepcopy(family["duties"][0])
+    entry["key"] = "duty_0123456789ab"
+    entry["title"] = "Custom gate"
+    draft = entry["body"]
+    draft["organization"].update(task=entry["key"], bindings=[], handoffs=[])
+    draft["roles"] = [{"key":"ref__facade", "from":"target"},
+                      {"key":"part_gate", "title":"Gate", "from":"new", "control_kind":"filter",
+                       "control_settings":{"branches":["pass"], "semantic_prompt":"Gate"}}]
+    draft["components"] = [{"key":"part_sink","kind":"effect", "config":{"script":"output result=true"}}]
+    draft["wires"] = [{"key":"part_link","kind":"route","source":"part_gate","source_port":"output:pass","target":"part_sink"}]
+    family["duties"].append(entry)
+    saved = ok("CreateTemplate", {"template":{"kind":"familize","title":"With Gate","body":family}})["template"]
+    member = resident(lineage, "Team member")
+    ok("ApplyTemplate", {"template_id":saved["template_id"], "lineage_id":lineage,
+                         "target":{"kind":"resident","resident_ids":[member]}})
+    definition = graph(lineage)
+    block = next(b for b in definition["function_blocks"] if b.get("duty",{}).get("parameters",{}).get("family_task") == entry["key"])
+    refs = {e["key"]:e["id"] for e in block["elements"]}
+    gate = next(n for n in definition["nodes"] if n["id"] == refs["part_gate"])
+    assert gate["id"].startswith("resident_") and gate["control_kind"] == "filter"
+    wire = next(w for w in definition["program"]["wires"] if w["id"] == refs["part_link"])
+    assert (wire["source"], wire["source_port"],wire["target"]) == (gate["id"], "output:pass", refs["part_sink"])

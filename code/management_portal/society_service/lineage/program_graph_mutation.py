@@ -18,6 +18,7 @@ from .values import _clone_json, _text
 GRAPH_MUTATION_OPERATIONS = {"set", "add", "clone", "remove"}
 GRAPH_MUTATION_KINDS = {"component", "wire"}
 GRAPH_MUTATION_COMPONENT_FIELDS = {
+    "control_kind", "control_settings",
     "client_key",
     "title",
     "x",

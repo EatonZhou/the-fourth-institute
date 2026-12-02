@@ -378,8 +378,11 @@ class _PacketDispatch:
     ) -> dict[str, Any]:
         from . import program_effect_execution as lineage_program_effect_execution
 
+        event = self.event
+        if batch.config.get("max_traversals") and event.payload.get("route_path"):
+            event = replace(event, payload={**event.payload, "route_path": ""})
         invocation = _make_program_effect_invocation(
-            self.event,
+            event,
             source_kind="packet",
             source_id=self.source_node_id,
             source_wire_id=batch.wire_id,
@@ -611,7 +614,8 @@ def dispatch_program_packets(
     joined_packets: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     joined_batches: dict[tuple[str, str, str], lineage_program_packet_routing.PacketWireBatch] = {}
     joined_wire_ids: dict[tuple[str, str, str], list[str]] = {}
-    capped_groups: set[str] = set()
+    wires_by_id = {wire["id"]: wire for wire in packet_wires}
+    capped_packets: dict[str, dict[str, dict]] = {}
     advanced_groups: set[str] = set()
 
     def persist_join(batch, packet_items, *, active_dispatch=None):
@@ -667,7 +671,7 @@ def dispatch_program_packets(
         resident_id, event, seen=None, *, settled_empty_input=False,
     ):
         """Propagate empty input only after its full incoming group is settled."""
-        if not str(resident_id).startswith("resident_") or not event.payload.get("trigger_path_id"):
+        if not str(resident_id).startswith(("resident_", "effect_")) or not event.payload.get("trigger_path_id"):
             return
         visited = set(seen or ())
         if resident_id in visited:
@@ -714,8 +718,26 @@ def dispatch_program_packets(
             joined_batches[join_key] = batch
             joined_wire_ids.setdefault(join_key, []).append(batch.wire_id)
         fallback_group = str(batch.config.get("limit_fallback_for") or "")
-        if fallback_group and fallback_group not in capped_groups:
-            continue
+        if fallback_group:
+            port = wires_by_id[batch.wire_id].get("source_port", "output")
+            capped = capped_packets.get(fallback_group, {})
+            if port.startswith("output:"):
+                # An explicitly selected done port is also a natural exit.
+                # At the limit it receives the main branch's selected packets.
+                if capped and not batch.packets:
+                    redirected = [dict(packet, key=port[7:]) for packet in capped.values()]
+                    wire = wires_by_id[batch.wire_id]
+                    envelopes = lineage_program_packet_routing.packet_envelopes(
+                        wire, dispatch.event, source_node_id,
+                        [{key: value for key, value in packet.items()
+                          if key not in {"source_wire_id", "id"}}
+                         for packet in redirected],
+                    )
+                    batch = replace(batch, packets=lineage_program_packet_routing.packets_through_valve(
+                        envelopes, batch.config.get("valve"),
+                    ))
+            elif not capped:
+                continue
         traversal_group = str(batch.config.get("traversal_group") or "")
         if fallback_group:
             route_event = dispatch.event
@@ -730,7 +752,9 @@ def dispatch_program_packets(
             )
         if route_event is None:
             if traversal_group:
-                capped_groups.add(traversal_group)
+                selected = capped_packets.setdefault(traversal_group, {})
+                for packet in batch.packets:
+                    selected[packet["id"]] = packet
             dropped = {
                 "wire_id": batch.wire_id,
                 "status": "dropped",
@@ -760,7 +784,7 @@ def dispatch_program_packets(
         if route_event is not dispatch.event:
             dispatch = replace(dispatch, event=route_event)
             trigger_paths.persist_trigger_context(dispatch.lineage_id, route_event)
-        if traversal_group:
+        if traversal_group and batch.packets:
             advanced_groups.add(traversal_group)
         if join_key is not None:
             if (joined_result := persist_join(batch, batch.packets)):
@@ -867,6 +891,8 @@ def _deliver_packet_to_agent(
         lineage_primitives.normalize_invocation_prompt(invocation.get("prompt")),
         trigger_prompt(lineage, str(invocation.get("source_wire_id") or ""), target_id),
     )))
+    if target.get("control_kind"):
+        task = "\n\n".join(filter(None, (task, (target.get("control_settings") or {}).get("semantic_prompt"))))
     prompt = lineage_program_packet_routing.packet_invoke_prompt(
         event,
         source_node_id=source_node_id,

@@ -26,6 +26,9 @@
 .legendLine.handoff { border-color: #d18a2f; border-top-style: dashed; }
 .legendLine.revision { border-color: #d45562; border-top-style: dotted; }
 .legendLine.role { border-color: #c45b84; border-top-style: dashed; }
+.legendMark { width:17px; text-align:center; font-style:normal; }
+.legendLine.program-watch { border-top-style:dotted; }
+.legendLine.program-attach { border-color:#64857d; }
 .legendLine.program-route { border-color: var(--hatg-program-route-color); }
 .legendLine.program-target { border-color: var(--hatg-program-target-color); border-top-style: dashed; }
 .legendSeed { width: 10px; height: 10px; border: 1.5px solid #2b9d72; border-radius: 50%; background: color-mix(in srgb, #2b9d72 12%, var(--panel)); }

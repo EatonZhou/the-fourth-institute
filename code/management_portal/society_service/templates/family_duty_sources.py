@@ -102,7 +102,7 @@ def _catalog():
 
 
 def _body(holder, task, description, guide, prompt):
-    rows = deepcopy(_catalog()[task])
+    rows = deepcopy(_catalog().get(task, []))
     resident = 'facade' if holder == 'organization' else holder
     keys = {row['key'] for row in rows}
     endpoints = {row[end] for row in rows for end in ('source','target') if end in row}
@@ -190,10 +190,10 @@ def validate(body):
     if not isinstance(relative, dict) or set(relative) - {'holder','task','bindings','prompt','handoffs'} or not {'holder','task','bindings','prompt'} <= set(relative):
         raise TemplateError('组织职责须声明持有者、场景、相对绑定和触发提示词')
     holder, task = relative['holder'], relative['task']
-    if holder not in ORDER or task not in ORDER[holder]:
+    if holder not in ORDER or not isinstance(task, str) or (task not in ORDER[holder] and not re.fullmatch(r'duty_[0-9a-f]{12}', task)):
         raise TemplateError('职责场景与组织持有者不符')
     resident = 'facade' if holder == 'organization' else holder
-    if [(row['key'],row['from']) for row in body['roles']] != [('ref__'+resident,'target')]:
+    if not any(row['key'] == 'ref__'+resident and row['from'] == 'target' for row in body['roles']):
         raise TemplateError('组织职责须使用一个持有者空位及组织相对绑定')
     bindings = relative['bindings']
     default = _body(holder,task,'','','')['organization']
@@ -210,7 +210,7 @@ def validate(body):
             raise ValueError('facts')
     except (TypeError, ValueError, KeyError) as exc:
         raise TemplateError('触发提示词必须显式使用 facts；支持 guide_path 和 guide_version') from exc
-    canonical = {row['key']:row for row in _catalog()[task]}
+    canonical = {row['key']:row for row in _catalog().get(task, [])}
     for row in body['components']+body['wires']:
         baseline=canonical.get(row['key'],{})
         for field in ('order','requires_members','occurrence'):
@@ -248,6 +248,32 @@ def validate_dependencies(sources, selected=None):
                 raise TemplateError(f"职责 {relative['task']} 缺少交接 Effect {link['effect']}")
             if (link['holder'],link['duty']) not in sources:
                 raise TemplateError(f"职责 {relative['task']} 缺少接收职责 {link['holder']}/{link['duty']}")
+
+
+def bind_local_members(body, parent, members):
+    """Bind each local role once, when its duty is installed; reconciliation only reads the binding."""
+    from ..family.roles import role_blocks, duties, organization_duties
+
+    children = [d for role in role_blocks(body, parent) for d in duties(body, role)]
+    children.extend(organization_duties(body, parent))
+    for child in children:
+        parameters = child["duty"]["parameters"]
+        snapshot = parameters.get("family_structure", {})
+        for spec in snapshot.get("roles", []):
+            key = spec["key"]
+            if key.startswith("ref__"):
+                continue
+            bindings = parameters.setdefault("local_roles", {})
+            if key in bindings:
+                continue
+            if spec["from"] == "target":
+                bindings[key] = child["duty"]["holder_id"]
+                continue
+            position = snapshot.get("layout", {}).get(key, {})
+            placed = {**spec, **{axis:position[axis] for axis in ("x", "y") if axis in position}}
+            rid = members.add(body, parameters["family_task"] + "/" + key, placed)
+            bindings[key] = rid
+            child["elements"].append({"kind":"resident", "id":rid, "key":key})
 
 
 def standalone(ctx, *, dry_run):
@@ -288,11 +314,14 @@ def standalone(ctx, *, dry_run):
             if not role:
                 raise TemplateError('请先安装对应角色')
             block=family_role_composition.install_source_duty(body,parent,role,source,ctx.actor,ctx.parameters)
+        bind_local_members(body, parent, members)
         reconcile_in_body(body,parent,ctx.actor,installing=True)
         return block['id']
 
-    _,bid=lineage_graph_edits.commit_lineage_edit(ctx.lineage_id,ctx.actor,edit,
-        reason='施加组织相对职责',dry_run=dry_run)
+    from ..lineage.member_staging import MemberStaging
+    with MemberStaging(ctx.actor, preview=dry_run) as members:
+        _,bid=lineage_graph_edits.commit_lineage_edit(ctx.lineage_id,ctx.actor,edit,
+            reason='施加组织相对职责',dry_run=dry_run,members=members)
     return result('预览施加职责' if dry_run else '已施加职责',function_block_ids=[] if dry_run else [bid],
                   preview=[{'title':source['title'],'summary':task}] if dry_run else [])
 
@@ -314,8 +343,10 @@ def emit(body, block, put):
         if snapshot:
             task = parameters['family_task']
             if task in {'recovery','review','summary','queue','role_intake_assurance','summary_registration'}:
-                snapshot.update(components=[],wires=[])
-                snapshot['organization']['bindings'] = []
+                # Retired native implementations are never reinstalled. User-authored
+                # extensions use fresh local keys independent of the retired rows.
+                recipes[task] = [row for row in snapshot['components'] + snapshot['wires']
+                                 if row['key'].startswith('part_')]
             else:
                 recipes[task] = snapshot['components'] + snapshot['wires']
             definitions[task] = (child, snapshot['organization']['holder'], parameters.get('family_arguments',{}),
@@ -325,7 +356,7 @@ def emit(body, block, put):
     independent = has_independent_review(block['family'])
     pending = []
     for task, row in sorted(rows, key=lambda pair:pair[1].get('order', 1000)):
-        if independent and task=='review':
+        if independent and task=='review' and not row['key'].startswith('part_'):
             continue
         if row.get('requires_members') and not bound['members'] and not (independent and task=='summary_registration'):
             continue
@@ -340,6 +371,7 @@ def emit(body, block, put):
                 child, role, arguments, _ = definition
                 role = 'facade' if role=='organization' else role
                 roles = {'ref__'+role:{'id':child['duty']['holder_id'],'title':role.title()}}
+                roles.update({key:{"id":rid, "title":key} for key,rid in child['duty']['parameters'].get('local_roles', {}).items()})
                 fields = render(fields,arguments,roles=roles,lineage_id=bound['lineage_id'],title=child['title'])
             endpoints = {}
             for field in ('source','target'):
@@ -348,6 +380,8 @@ def emit(body, block, put):
                     fields[field]=identity
                 elif local and local.startswith('ref__') and local[5:] in RESIDENTS:
                     fields[field]=bound[local[5:]]
+                elif definition and local in roles:
+                    fields[field]=roles[local]['id']
                 elif local:
                     endpoints[field]=local
             key=row['key'].partition('__')[0]+':'+identity if identity else row['key']

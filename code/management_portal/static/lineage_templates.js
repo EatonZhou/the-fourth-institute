@@ -134,13 +134,17 @@ export const LineageTemplates = (() => {
       renderResidentSettings, request, residentRoles, t, targetLabels, templatesState, toast, unsupported,
       promptText, onPromptDraft: config.onPromptDraft,
     });
-    const { newTemplate, openWorkshop, openEditor, edit, saveSelection } = LineageTemplatesEditing.createEditing({
+    const editingOptions = {
       behaviorHtml, button, categories, clone, dialog, esc, field, getContext, load, optionsHtml, readField,
       renderResidentSettings, request, residentRoles, t, targetLabels, templatePayload, templatesState,
       toast, editorHost: config.editorHost, onOpenWorkshop: config.onOpenWorkshop,
-    });
+    };
+    const { newTemplate, openWorkshop, openEditor, edit, saveSelection } = LineageTemplatesEditing.createEditing(editingOptions);
+    function secondaryEditor(editorHost) {
+      return LineageTemplatesEditing.createEditing({...editingOptions, editorHost, templatesState:{...templatesState, editor:null}}).edit;
+    }
 
-    return Object.freeze({ load, render, find, openEditor, edit, newTemplate, openWorkshop, apply, applyFamily, saveSelection,
+    return Object.freeze({ load, render, find, openEditor, secondaryEditor, edit, newTemplate, openWorkshop, apply, applyFamily, saveSelection,
       destroy() { templatesState.disposed = true; abort.abort(); [...dialogs].forEach(dialog => dialog.close()); dropHint.remove(); },
     });
   }

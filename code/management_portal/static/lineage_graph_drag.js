@@ -52,6 +52,7 @@ export const PortalHatgGraphDrag = (() => {
           if (geometry?.routeAxis) edgePath.setAttribute("data-route-axis", geometry.routeAxis);
           else edgePath.removeAttribute("data-route-axis");
           edgePath.setAttribute("d", geometry?.d || "");
+          edgePath.previousElementSibling?.setAttribute("d", geometry?.d || "");
         }
         const label = edgeLabelElement(edgeId);
         if (label) {

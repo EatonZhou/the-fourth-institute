@@ -59,7 +59,7 @@ _PACKET_FILTER_PATH_RE = re.compile(
     r"(?:\.(?:[a-z][a-z0-9_]{0,79}|[0-9]+))*$"
 )
 PACKET_SOURCE_NODE_ID_RE = re.compile(
-    r"^(?:resident_[0-9a-f]{12}|(?:filter|selector|reducer|event_source|loop)_"
+    r"^(?:resident_[0-9a-f]{12}|(?:filter|selector|reducer|event_source|loop|effect)_"
     r"[a-z0-9][a-z0-9_-]{2,95})$"
 )
 

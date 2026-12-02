@@ -380,6 +380,6 @@ export const LineageTemplatesShelf = (() => {
     });
     return {abort, dropHint, find, load, render, unsupported};
   }
-  const visibleTemplates = (items, user) => items.filter(item => !item.toolbox_group && item.builtin_key !== 'workshop_assistant' && (item.builtin_key || (user && item.created_by === user)));
+  const visibleTemplates = (items, user) => items.filter(item => !item.toolbox_group && !['workshop_assistant','agent_loop'].includes(item.builtin_key) && (item.builtin_key || (user && item.created_by === user)));
   return Object.freeze({createShelf, visibleTemplates, groupFor, storeGroupFor, thumbnail, dependencies: DEPENDENCIES});
 })();

@@ -89,6 +89,31 @@ def update_lineage(inv: Invocation) -> dict[str, Any]:
     return {"lineage": metadata}
 
 
+def configure_flow_control(inv: Invocation):
+    from management_portal import permission_system
+    from ..lineage.control_edit import configure
+
+    lid = inv.argument("lineage_id")
+    def authorize(previous, mode, wires, owned):
+        checks = [("ApplyLineageChanges:lineage_id", lid)]
+        if previous != mode:
+            component_op = "delete" if previous == "effect" else "create"
+            checks.append((f"ApplyLineageChanges:{component_op}_component", lid))
+        elif mode == "effect":
+            checks.append(("ApplyLineageChanges:update_component", lid))
+        if previous == "resident" and not permission_system.allows(inv.caller, "UpdateResident", {
+                "lineage_id":lid, "resident_id":inv.argument("node_id")}):
+            raise InstructionError("instruction.forbidden", "缺少修改 Resident 的权限")
+        if wires:
+            checks.append(("ApplyLineageChanges:update_wire", lid))
+        if owned:
+            checks.append(("ApplyLineageChanges:update_duty", lid))
+        if not permission_system.allows_elements(inv.caller, checks):
+            raise InstructionError("instruction.forbidden", "缺少流控节点、连线或职责的修改权限")
+    return configure(lid, inv.argument("node_id"), inv.argument("mode"), inv.argument("settings"),
+                     inv.caller, inv.expected_version_for(lid), authorize=authorize, title=inv.argument("title", None))
+
+
 def update_lineage_layout(inv: Invocation) -> dict[str, Any]:
     result = lineage_lifecycle().update_lineage_layout(inv.argument("lineage_id"), {"positions": inv.argument("positions")}, inv.caller)
     return {key: result[key] for key in ("applied", "missing_object_ids", "layout_revision", "layout_updated_at")}
@@ -461,6 +486,7 @@ HANDLERS = {
     "GetWorkspaceHandoff": get_workspace_handoff,
     "MoveWorkspaceHandoff": relocate_workspace_handoff,
     "GetLineageDiagnostics": get_lineage_diagnostics,
+    "ConfigureFlowControl": configure_flow_control,
     "ApplyLineageChanges": apply_lineage_changes,
     "GetLineageChangesPreview": lambda inv: apply_lineage_changes(inv, preview=True),
 }

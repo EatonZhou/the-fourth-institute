@@ -449,6 +449,8 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
         if role_sources or organization:
             from ..family import role_composition as family_role_composition
             family_role_composition.assemble(body, block, role_sources, actor, organization, template)
+            from .family_duty_sources import bind_local_members
+            bind_local_members(body, block, staged)
         reconcile_in_body(body, block, actor, installing=True)
         family_graph.apply_tasks(body, block, tasks)
         if authored_layout:
@@ -459,7 +461,9 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
             body["leader_resident_id"] = roles["facade"]
         return {"family_id": block["id"], "rewired_wire_ids": _rewire(body, set(members), roles["facade"], block)}
 
-    view, outcome = _lineage_graph_edits().commit_lineage_edit(lineage_id, actor, edit, reason="Familize：创建 Family")
+    from ..lineage.member_staging import MemberStaging
+    with MemberStaging(actor) as staged:
+        view, outcome = _lineage_graph_edits().commit_lineage_edit(lineage_id, actor, edit, reason="Familize：创建 Family", members=staged)
     block = facts.family_block(view, outcome["family_id"])
     if 'organization' in family_tasks.configured(view, block):
         from ..resident import conversation_stream as resident_conversation_stream, message_contract as resident_message_contract

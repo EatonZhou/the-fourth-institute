@@ -223,6 +223,8 @@ class StructureKind:
                 ):
                     raise TemplateError("结构元素需要唯一的局部 key")
                 keys.add(item["key"])
+                from ..lineage.control_nodes import control_fields
+                control_fields(item, "resident" if collection == "roles" else item.get("kind"))
                 if collection == "roles":
                     if item.get("from") not in {"target", "new"}:
                         raise TemplateError("未知角色来源")
@@ -460,6 +462,12 @@ class StructureKind:
                     ]}, ctx.actor)
 
                 def edit(current, components=components, wires=wires):
+                    from ..lineage.control_nodes import control_fields
+                    markers = {roles[role["key"]]["id"]: control_fields(role, "resident")
+                               for role in body["roles"] if role.get("control_kind")}
+                    for node in current["nodes"]:
+                        if node["id"] in markers:
+                            node.update(markers[node["id"]])
                     current.setdefault("program", {}).setdefault(
                         "components", []
                     ).extend(deepcopy(components))

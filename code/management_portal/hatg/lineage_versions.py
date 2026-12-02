@@ -1,7 +1,7 @@
 """Lineage definition preconditions shared by declarations and their owner."""
 
 DEFINITION_MUTATIONS = frozenset({
-    "UpdateLineage", "DeleteLineage", "ApplyLineageChanges",
+    "ConfigureFlowControl", "UpdateLineage", "DeleteLineage", "ApplyLineageChanges",
     "GenerateSeedCandidates", "CreateCandidateFork", "DeleteCandidateFork", "CreateWorkspaceHandoff", "UpdateWorkspaceHandoff",
     "DeleteWorkspaceHandoff", "CreateResident", "UpdateResident",
     "ForkResident", "PromoteSeed", "MoveLineageObjects",

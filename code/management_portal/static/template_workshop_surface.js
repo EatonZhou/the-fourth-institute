@@ -61,22 +61,56 @@ export const TemplateWorkshopSurface = (() => {
     const dock = root.querySelector('[data-workshop-dock]'), icon = root.querySelector('[data-workshop-assistant]');
     const panel = dock.querySelector('.workshopChatColumn'), abort = new AbortController();
     let region = null, disposed = false;
+    const legendButton = document.createElement('button'), legendPanel = document.createElement('div');
+    legendButton.type='button'; legendButton.className='portalButton is-icon hatgLegendToggle workshopLegendToggle';
+    legendButton.dataset.portalIcon='list'; legendButton.setAttribute('aria-label',window.PortalI18n.t('图例'));
+    legendPanel.className='hatgLegendPopover portalHatgOverlayComponent'; legendPanel.hidden=true;
+    const entries=document.createElement('div'); entries.className='graphLegend programGraphLegend';
+    legendPanel.append(entries); root.append(legendButton,legendPanel);
+    const legend=PortalHatgPanelBindings.bindLegend(legendButton,legendPanel,entries);
     const interactions = new Set();
     const listen = (node,type,handler,options = {}) => node.addEventListener(type,handler,{...options,signal:abort.signal});
     const within = node => node instanceof Node && dock.contains(node);
+    let offset = {x:0, y:0}, drag = null;
+    const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
     function place() {
       const bounds = root.getBoundingClientRect(), area = region?.getBoundingClientRect();
       dock.hidden = !area || area.width < 36 || area.height < 36;
+      legendButton.hidden=dock.hidden || area.width < 88;
       if (dock.hidden) return;
       const gap = Math.min(12,(area.width-36)/2,(area.height-36)/2);
       const x = area.left-bounds.left+gap, y = area.bottom-bounds.top-36-gap;
-      dock.style.left = `${x}px`; dock.style.top = `${y}px`;
+      legendButton.style.left=(x+42)+"px"; legendButton.style.top=y+"px";
+      const right = area.right - bounds.left - 36 - gap;
+      const top = area.top - bounds.top + gap;
+      let left = clamp(x + offset.x, x, right);
+      const dockTop = clamp(y + offset.y, top, y);
+      if (!legendButton.hidden && dockTop > y - 38 && left > x + 4 && left < x + 80) {
+        left = left > x + 42 && right >= x + 80 ? x + 80 : x;
+      }
+      dock.style.left = left + 'px'; dock.style.top = dockTop + 'px';
       const width = Math.max(0,Math.min(380,area.width-2*gap));
       const height = Math.max(0,Math.min(620,area.height-36-3*gap));
       panel.style.width = `${width}px`; panel.style.height = `${height}px`;
-      panel.style.left = '0px'; panel.style.top = `${-height-gap}px`;
+      panel.style.left = (clamp(left, x, right + 36 - width) - left) + 'px';
+      panel.style.top = (clamp(dockTop - height - gap, top, y + 36 - height) - dockTop) + 'px';
     }
-    function show() {panel.hidden = false;icon.setAttribute('aria-expanded','true');place();}
+    listen(icon, 'pointerdown', event => {
+      if (event.button || !event.isPrimary) return;
+      drag = {id:event.pointerId, x:event.clientX, y:event.clientY, start:{...offset}, moved:false};
+      icon.setPointerCapture(event.pointerId);
+    });
+    listen(icon, 'pointermove', event => {
+      if (drag?.id !== event.pointerId) return;
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      drag.moved = true; hide();
+      offset = {x:drag.start.x + dx, y:drag.start.y + dy};
+      place();
+    });
+    listen(icon, 'lostpointercapture', () => { drag = null; });
+    listen(icon, 'pointercancel', () => { if (drag) offset = drag.start; drag = null; place(); });
+    function show() {if(drag?.moved)return;panel.hidden = false;icon.setAttribute('aria-expanded','true');place();}
     function hide() {panel.hidden = true;icon.setAttribute('aria-expanded','false');}
     const hover = PortalHatgPanelBindings.bindHoverPanel({trigger:icon,panel,open:show,close:()=>{if(!interactions.size)hide();},isOpen:()=>!panel.hidden,
       keepOpen:()=>panel.contains(document.activeElement) || interactions.size > 0});
@@ -100,7 +134,7 @@ export const TemplateWorkshopSurface = (() => {
     }
     const content = new MutationObserver(syncRegion);
     content.observe(root,{childList:true,subtree:true});syncRegion();
-    return {show,hide,destroy(){disposed=true;hover.destroy();content.disconnect();observer.disconnect();abort.abort();}};
+    return {show,hide,destroy(){disposed=true;legend.destroy();legendButton.remove();legendPanel.remove();hover.destroy();content.disconnect();observer.disconnect();abort.abort();}};
   }
   function unavailable(form, message) {
     const t = window.PortalI18n.t;

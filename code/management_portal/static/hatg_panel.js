@@ -418,6 +418,7 @@ export const PortalHatgPanel = (() => {
     changeGraphRelationFilter, setWorkspaceViewLoading, setGraphViewMode,
     cancelGraphInteractionMode, renderGraphModeHint,
   } = PortalHatgGraphView.createGraphView({
+    applyProgramMutation, executeHatgInstruction,
     $id, absorbNodeIntoTarget, addCanvasObjectsToSelection, cancelHandoffMode,
     cancelProgramWireDraft, canvasNodeCanBeSelected, clearCanvasSelection, clearGraphNodeSearch,
     closeRelationInspector, createProgramComponentFromDrop, createQuickFork,

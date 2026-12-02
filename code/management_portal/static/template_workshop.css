@@ -11,7 +11,7 @@
 .workshopLibrary .templateShelfIcons .templateToolboxCards {
   grid-template-columns:repeat(auto-fill,minmax(min(48px,100%),1fr));
 }
-.workshopTools { grid-column:2; grid-row:2; min-width:0; display:flex; overflow-x:auto; overscroll-behavior-inline:contain; gap:12px; padding:6px 10px; border-bottom:1px solid var(--border); background:var(--panel); }
+.workshopTools { grid-column:2; grid-row:2; min-width:0; display:flex; flex-wrap:wrap; overflow-x:auto; overscroll-behavior-inline:contain; gap:4px 12px; padding:6px 10px; border-bottom:1px solid var(--border); background:var(--panel); }
 .workshopToolGroup { display:flex; flex:none; align-items:center; gap:4px; }
 .workshopToolGroup small { color:var(--muted); font-size:12px; white-space:nowrap; }
 .workshopToolGroup + .workshopToolGroup { border-left:1px solid var(--border); padding-left:12px; }
@@ -126,3 +126,16 @@
 .workshopInfoBody [data-composition] p {margin:4px 0;}
 .workshopInfoBody [data-composition] button {margin:2px;}
 .workshopInfoBody h3 {margin:0 0 6px;}
+
+.workshopLegendToggle { position:absolute; z-index:34; width:34px; height:34px; border-radius:50%; }
+
+.portalDetailOverlay.workshopPromptOverlay {
+  position:absolute; grid-column:2 / 3; grid-row:3 / 4; inset:0;
+  place-items:center; padding:10px;
+}
+.workshopPromptOverlay > .workshopPromptCard { width:min(510px, 100%); height:auto; max-height:100%; }
+.workshopPromptCard > main { overflow: auto; min-height: 0; }
+.workshopPromptCard [data-meta="title"] { min-width: 0; flex: 1; }
+.workshopPromptCard .portalDetailFooter { flex-wrap: wrap; }
+
+[data-workshop-assistant] { touch-action: none; }

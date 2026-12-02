@@ -1,3 +1,4 @@
+import { controlContent, openControlSettings } from "/static/hatg_control_settings.js";
 import { default as PortalJSON } from "/static/portal_json.mjs";
 import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
 import { bindDutySummaryPopover } from "/static/template_duty_summary.js";
@@ -56,6 +57,7 @@ export const LineageTemplateGraph = (() => {
   }
 
   function nextKey(body, prefix) {
+    if (body.organization) return 'part_' + window.PortalUIPrimitives.randomUUID().replaceAll('-', '').slice(0, 12);
     const used = new Set(LISTS.flatMap(list => (body[list] || []).map(item => item.key)));
     let index = 1;
     while (used.has(`${prefix}_${index}`)) index += 1;
@@ -269,6 +271,7 @@ export const LineageTemplateGraph = (() => {
   }
 
   function nodeContent(node) {
+    if (node.control_kind) return controlContent(node);
     const item = node._template;
     if (node._template_binding) {
       const binding = node._template_binding;
@@ -280,6 +283,10 @@ export const LineageTemplateGraph = (() => {
       return `<span class="nodeTopline templateRoleTopline" data-node-drag-handle><span class="nodeIdentity">${esc(item.key)}</span>${state}</span>
         <strong title="${esc(item.title || source)}">${esc(item.title || source)}</strong>
         <span class="nodeFooter"><span class="nodeTypePill" data-role-source="${esc(item.from || 'found')}">${esc(node._template_menu ? t('模板 Resident') : source)}${item.from === 'fork' ? ` · ${esc(item.fork_of || '')}` : ''}</span></span>`;
+    }
+    if (node.kind === 'blackboard') {
+      return window.PortalI18n.html`<strong class="boardHeading" data-node-drag-handle>${esc(node.title || item.key || window.PortalI18n.t('黑板'))}</strong>
+        <small class="boardCapacity">${window.PortalI18n.text`最多 ${item.config?.retention?.max_entries ?? 200} 条`}</small>`;
     }
     const definition = PortalLineageProgram.manifest.component_kinds[item.kind] || {};
     const kind = item.kind === 'event_source' ? 'EVENT' : String(item.kind || '').toUpperCase();
@@ -359,7 +366,7 @@ export const LineageTemplateGraph = (() => {
     const place = key => (saved[key] ? { ...saved[key] } : { ...automatic[key] });
     const found = new Set(source.match.map(item => item.key));
     const roles = [...source.roles, ...foundNodes(source).filter(item => item.kind === 'resident')]
-      .map(role => ({ id: role.key, kind: 'agent', title: role.title || role.key, ...place(role.key), _template: role, _template_role: true }));
+      .map(role => ({ id: role.key, control_kind:role.control_kind, control_settings:role.control_settings, kind: 'agent', title: role.title || role.key, ...place(role.key), _template: role, _template_role: true }));
     roles.forEach(node=>{node.title=readableText(node.title);node._template.title=readableText(node._template.title);});
     const components = [...source.components, ...foundNodes(source).filter(item => item.kind !== 'resident')]
       .map(component => ({ ...component, ...(found.has(component.key) ? { config: effectiveConfig(component) } : {}), id: component.key, ...place(component.key) }));
@@ -810,6 +817,50 @@ export const LineageTemplateGraph = (() => {
 
     // Delete marks a found element for deletion and a second Delete keeps it again;
     // anything the template creates is removed from the template.
+    function addControl(kind, position = center()) {
+      change(source => {
+        const key = nextKey(source, kind);
+        keepPlaces(source);
+        source.components.push(controlComponent(kind, key));
+        source.layout[key] = point(position);
+        return key;
+      });
+    }
+    function insertPrimitive(kind, position) {
+      if (Object.hasOwn(program.controlPresets, kind)) return addControl(kind, position);
+      if (kind === 'resident') return addRole('new', position);
+      return addComponent(kind, position);
+    }
+    function configure(node) {
+      openControlSettings(node, {signal:abort.signal, apply:readOnly ? null : (mode, settings, title) => {
+        const source = collections(body());
+        const id = node.id;
+        const wires = source.wires.filter(row => row.source === id || row.target === id);
+        if (wires.some(wire => wire.source === id && wire.source_port?.startsWith('output:') &&
+          !settings.branches.includes(wire.source_port.slice(7)))) throw new Error(t('移除出口前请先迁移其连线'));
+        if ((mode === 'effect') !== (node.kind === 'effect') && wires.some(wire => wire.kind !== 'route')) {
+          throw new Error(t('请先移除依赖当前执行类型的绑定线'));
+        }
+        change(source => {
+          const oldList = node.kind === 'effect' ? source.components : source.roles;
+          const index = oldList.findIndex(row => row.key === id);
+          if (index < 0) throw new Error(t('节点已移除'));
+          const old = oldList[index];
+          if (old.config?.script_draft && mode !== 'effect') throw new Error(t('请先确认或取消候选脚本，再转换执行方式'));
+          const list = mode === 'effect' ? source.components : source.roles;
+          const record = list === oldList ? old : {key:id, title:old.title};
+          if (list !== oldList) {oldList.splice(index, 1); list.push(record);}
+          Object.assign(record, {title, control_kind:node.control_kind, control_settings:settings});
+          if (mode === 'effect') {
+            record.kind = 'effect';
+            record.config = {...record.config, script:settings.program_script, endpoints:record.config?.endpoints || []};
+          } else {record.from ||= 'new'; record.settings ||= {};}
+          for (const wire of wires) Object.assign(wire.config ||= {}, program.controlWireSettings(wire,
+            wire.source === id ? record : null, wire.target === id ? record : null));
+          return id;
+        });
+      }});
+    }
     function deleteSelected() {
       const key = selected;
       if (isReadonly(key)) { hint(t('外部对象只读，请编辑引用它的连线')); return; }
@@ -843,16 +894,19 @@ export const LineageTemplateGraph = (() => {
       hint('');
       change(source => {
         const key = nextKey(source, 'wire');
-        source.wires.push({ key, kind: validation.type, source: validation.source.node_id, source_port: validation.source.port_id,
+        const wire = { key, kind: validation.type, source: validation.source.node_id, source_port: validation.source.port_id,
           target: validation.target.node_id,
           ...(validation.target.port_id ? { target_port: validation.target.port_id } : {}), config: {},
-          });
+          };
+        wire.config = program.controlWireSettings(wire, currentNodesById.get(wire.source), currentNodesById.get(wire.target));
+        source.wires.push(wire);
         return key;
       });
     }
 
     const controller = factory({
       root: canvas,
+      nodeDoubleClickDelay: 240,
       routeEdge: routeHandoff,
       world: canvas.querySelector('.hatgWorld'),
       edgeLayer: canvas.querySelector('[data-layer="edges"]'),
@@ -877,9 +931,12 @@ export const LineageTemplateGraph = (() => {
       isPortCompatible: (source, target) => validateWireTarget(source, target).ok,
       onPortClick: port => connect(port),
       onWireDraftCancel: () => { wireDraft = null; hint(''); render(); },
-      onPrimitiveDrop: (kind, position) => kind === 'resident' ? addRole('new', position) : addComponent(kind, position),
+      onPrimitiveDrop: insertPrimitive,
       onNodeClick: node => select(node.id),
-      onNodeDoubleClick: node => {select(node.id);if(node._template_menu)onOpenResident(node.id);},
+      onNodeDoubleClick: node => {
+        if (node.control_kind) configure(node);
+        else if (node._template_menu) onOpenResident(node.id);
+      },
       onEdgeClick: edge => select(edge.id),
       onBackgroundClick: () => { if (selected) select(''); },
       onNodeMoveEnd: moveEnd,
@@ -908,7 +965,7 @@ export const LineageTemplateGraph = (() => {
       root: root.querySelector('.templateGraphPalette'),
       items: authoringItems({includeResident:true}),
       primitiveDrag: true,
-      onInsert: (id, from) => id === 'workshop_resident' ? addRole(from) : addComponent(id.slice('workshop_'.length)),
+      onInsert: (id, from) => id === 'workshop_resident' ? addRole(from) : insertPrimitive(id.slice('workshop_'.length)),
     });
     canvas.addEventListener('keydown', event => {
       const node=event.target.closest('[data-node-id]');
@@ -940,6 +997,10 @@ export const LineageTemplateGraph = (() => {
     });
   }
 
+  function controlComponent(kind, key) {
+    const preset = PortalLineageProgram.controlPresets[kind];
+    return {key, kind:'effect', title:preset.title, control_kind:kind, config:{script:preset.script, endpoints:[]}};
+  }
   function authoringItems({includeResident=false} = {}) {
     const items = [], body = (list,row) => ({roles:[],components:[],wires:[],match:[],[list]:[row]});
     const add = (key,title,content,icon) => items.push({template_id:`workshop_${key}`,kind:'structure',title,targets:['canvas'],toolbox_group:'primitives',body:content,icon});
@@ -947,6 +1008,10 @@ export const LineageTemplateGraph = (() => {
     for (const kind of PortalLineageProgram.componentKinds) {
       const definition = PortalLineageProgram.manifest.component_kinds[kind];
       add(kind,definition.title,body('components',{key:kind,kind,title:definition.default_title || definition.title,config:PortalJSON.clone(definition.default_config || {})}),definition.icon || kind);
+    }
+    for (const [kind, preset] of Object.entries(PortalLineageProgram.controlPresets)) {
+      add(kind, preset.title, body('components', controlComponent(kind, kind)), preset.icon);
+      items.at(-1).toolbox_group = 'flow';
     }
     return items;
   }
@@ -992,11 +1057,14 @@ export const LineageTemplateGraph = (() => {
   }
 
   function mountTools({root,items = authoringItems(),onInsert,primitiveDrag = false}) {
-    const markup = items.map(item => {
+    const buttonMarkup = item => {
       const resident=item.template_id==='workshop_resident';
       return `<button type="button" class="portalButton is-icon" data-template-id="${esc(item.template_id)}" draggable="true" aria-label="${esc(t(item.title))}" data-portal-tooltip="${esc(t(item.title))}" title="${esc(t(item.title))}" ${resident?'data-insert-resident aria-haspopup="menu" aria-expanded="false"':''}><span data-portal-icon="${esc(item.icon)}" aria-hidden="true"></span></button>`;
-    });
-    root.innerHTML = markup.length ? `<div class="workshopToolGroup" role="group" aria-label="${esc(t('原语'))}"><small>${esc(t('原语'))}</small>${markup.join('')}</div>` : '';
+    };
+    root.innerHTML = [['primitives','原语'], ['flow','流控']].map(([group,label]) => {
+      const buttons = items.filter(item => item.toolbox_group === group).map(buttonMarkup);
+      return buttons.length ? `<div class="workshopToolGroup" role="group" aria-label="${esc(t(label))}"><small>${esc(t(label))}</small>${buttons.join('')}</div>` : '';
+    }).join('');
     const abort = new AbortController();
     const resident = root.querySelector('[data-insert-resident]');
     let residentMenu;
@@ -1014,7 +1082,7 @@ export const LineageTemplateGraph = (() => {
     if (primitiveDrag) root.addEventListener('dragstart',event => {
       const item = items.find(item=>item.template_id === event.target.closest('[data-template-id]')?.dataset.templateId);
       if (!item) return;
-      event.dataTransfer.setData(PRIMITIVE_MIME, item.template_id === 'workshop_resident' ? 'resident' : item.body.components[0].kind);
+      event.dataTransfer.setData(PRIMITIVE_MIME, item.template_id.slice('workshop_'.length));
       event.dataTransfer.effectAllowed = 'copy';
     },{signal:abort.signal});
     return {setEnabled(enabled) {if(!enabled)residentMenu?.close();root.querySelectorAll('[data-template-id]').forEach(button=>{button.disabled=!enabled;button.draggable=enabled;});},destroy(){residentMenu?.destroy();abort.abort();root.replaceChildren();}};

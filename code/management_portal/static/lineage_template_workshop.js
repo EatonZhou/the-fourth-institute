@@ -1,3 +1,4 @@
+import { promptCard } from "/static/workshop_prompt_card.js";
 import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
 import { default as PortalJSON } from "/static/portal_json.mjs";
 import { default as PortalTemplateStore } from "/static/template_store.mjs";
@@ -25,6 +26,7 @@ export const LineageTemplateWorkshop = (() => {
     let documentRevision = 0;
     let navigation = 0, editVersion = 0;
     let selection = null;
+    let card = null;
     let restoring = false, initialization = 'reset';
     const history = LineageTemplateWorkshopDraft.history(state => {
       root.querySelectorAll('[data-workshop-history]').forEach(button => {button.disabled = !state[button.dataset.workshopHistory] || !!runtime?.view.working;});
@@ -38,13 +40,23 @@ export const LineageTemplateWorkshop = (() => {
     async function openTemplateInfo(id) {
       const attempt=selection;
       const opened=attempt?.id===id ? await attempt.promise : id===runtime?.draft.template_id;
+      if(opened && selection===attempt && card?.current()?.template_id===id){card.info();return;}
       if(opened && selection===attempt && runtime?.draft.template_id===id && !abort.signal.aborted)runtime.view.openInfo();
+    }
+    function showPrompt(template, item=null) {
+      if(!runtime) templates.newTemplate();
+      card ||= promptCard({canvas, templates, execute, onSaved, onClose:()=>{card=null;documentRevision++;}});
+      card.open(template,item);
+      documentRevision++;
     }
     async function selectTemplate(id) {
       if (runtime?.view.working) return;
       const serial = ++navigation;
-      if (id && id === runtime?.draft.template_id && !previewItem) return true;
-      if (dirty() && !await window.PortalUI.confirm({title:t('切换模板？'), message:t('当前模板有未保存的修改，切换后将放弃这些修改。'), confirmLabel:t('放弃修改并切换'), cancelLabel:t('继续编辑')})) return;
+      if (id && id === runtime?.draft.template_id && !previewItem) {
+        if (card && (!await card.canClose() || serial !== navigation)) return;
+        card?.close();
+        return true;
+      }
       if (serial !== navigation || abort.signal.aborted) return;
       const previousVersion = editVersion;
       let template;
@@ -61,6 +73,11 @@ export const LineageTemplateWorkshop = (() => {
       }
       if (serial !== navigation || abort.signal.aborted) return;
       if (editVersion !== previousVersion || runtime?.view.working) return;
+      if(card && !await card.canClose() || serial !== navigation || abort.signal.aborted) return;
+      if(template?.kind === 'prompt'){showPrompt(template);return true;}
+      if (dirty() && !await window.PortalUI.confirm({title:t('切换模板？'), message:t('当前模板有未保存的修改，切换后将放弃这些修改。'), confirmLabel:t('放弃修改并切换'), cancelLabel:t('继续编辑')})) return;
+      if(serial!==navigation || abort.signal.aborted || previousVersion!==editVersion)return;
+      card?.close();
       templateId = template?.template_id || ''; storeId = ''; previewItem = null; removed = false;
       documentRevision += 1; error(null);
       if(template)templates.edit(template);
@@ -180,8 +197,8 @@ export const LineageTemplateWorkshop = (() => {
         runtime = value;
         templates.render();
         root.dataset.templateKind = runtime.draft.kind;
-        tools.setEnabled(runtime.draft.kind === 'structure');
-        palette.hidden = runtime.draft.kind !== 'structure';
+        tools.setEnabled(!!runtime.editorState.graph);
+        palette.hidden = false;
         base = JSON.stringify(runtime.readDraft());
         const snapshot = runtime.snapshot();
         if (initialization === 'saved') history.saved(snapshot);
@@ -217,7 +234,9 @@ export const LineageTemplateWorkshop = (() => {
       void insertTemplate(id,{kind:'canvas',...runtime.editorState.graph.insertionPosition()},from).catch(error);
     }});
     async function insertTemplate(id, target, from = 'new') {
-      if (runtime.draft.kind !== 'structure') throw new Error(t('当前编辑器不支持自由添加结构'));
+      if (!runtime?.editorState.graph) throw new Error(t('请切换到图视图后插入'));
+      if (previewItem || runtime.draft.template_id && (runtime.draft.builtin_key || runtime.draft.created_by !== window.PortalIdentity.username()))
+        throw new Error(t('请用 Save As 保存为自己的模板'));
       runtime.readDraft();
       const source = clone(templates.find(id));
       if (source.kind !== 'structure') throw new Error(t('此模板不支持拖入组合，请单击打开'));
@@ -225,7 +244,23 @@ export const LineageTemplateWorkshop = (() => {
         if (!['new','target'].includes(from)) return;
         source.body.roles[0] = {key:from,from,...(from==='new'?{settings:{}}:{})};
       }
-      const key = LineageTemplateWorkshopDraft.appendTemplate(runtime.draft, source, target);
+      let key;
+      if (runtime.draft.kind === 'structure') {
+        key = LineageTemplateWorkshopDraft.appendTemplate(runtime.draft, source, target);
+      } else {
+        const context=runtime.editorState.embeddedTarget?.();
+        if(!context) throw new Error(t('当前视图不支持编辑职责'));
+        const entry=context.entry || context.create(source.title);
+        for(const list of ['roles','components','wires']){
+          for(const row of source.body[list] || []){
+            const before=row.key;
+            row.key='part_'+window.PortalUIPrimitives.randomUUID().replaceAll('-','').slice(0,12);
+            LineageTemplateGraph.renameKey(source.body,before,row.key);
+          }
+        }
+        key=LineageTemplateWorkshopDraft.appendTemplate(entry,source,target);
+        context.focus(entry);
+      }
       runtime.renderParameters(); runtime.editorState.graph.select(key); runtime.schedulePreview();
     }
     templates = LineageTemplates.mount({
@@ -238,7 +273,7 @@ export const LineageTemplateWorkshop = (() => {
         if(await openTemplate(id))runtime.editorState.openDutyByKey?.(key);
       },
       onTemplateInfo:openTemplateInfo,
-      acceptTemplate: item => runtime?.draft.kind === 'structure' && item.kind === 'structure',
+      acceptTemplate: item => !!runtime?.editorState.graph && item.kind === 'structure',
       resolveTarget: event => ({kind:'canvas', ...runtime.editorState.graph.position(event)}),
       placementView:()=>runtime.editorState.graph.placementView(),
       applyTemplate:insertTemplate,
@@ -255,7 +290,7 @@ export const LineageTemplateWorkshop = (() => {
         if (value) {restoring = true; try {runtime.restore(value);} finally {restoring = false;} changed();}
       }
     });
-    listen(window, 'beforeunload', event => { if (dirty()) { event.preventDefault(); event.returnValue = ''; } });
+    listen(window, 'beforeunload', event => { if (card?.dirty() || dirty()) { event.preventDefault(); event.returnValue = ''; } });
     listen(window, 'portal:templates-changed', event => {
       if (event.detail?.sourceSession === sessionId) return;
       const deleted = event.detail?.deletedTemplateId;
@@ -272,12 +307,13 @@ export const LineageTemplateWorkshop = (() => {
       if (saved?.template_id === templateId && runtime && !dirty() && !runtime.view.working) runtime.edit(saved);
     });
     const controller = {
-      sessionId, lineageId, dirty, openTemplate, openDuty:key=>runtime?.editorState.openDutyByKey?.(key),
-      documentKey: () => `${sessionId}:${documentRevision}`,
+      sessionId, lineageId, dirty:()=>!!(card?.dirty() || dirty()), openTemplate, openDuty:key=>runtime?.editorState.openDutyByKey?.(key),
+      documentKey: () => `${sessionId}:${documentRevision}:${card?.revision() || 0}`,
       fit: () => runtime?.editorState.graph?.fit(),
       viewState: () => clone(graphViews),
-      save: async () => runtime?.view.busy(() => save(runtime.readDraft())), template: () => runtime?.draft,
+      save: async () => card ? card.save() : runtime?.view.busy(() => save(runtime.readDraft())), template: () => card?.current() || runtime?.draft,
       async acceptDraft(value) {
+        if(card)return card.accept(value);
         if (!runtime) return false;
         const payload = LineageTemplateWorkshopDraft.payload({...runtime.draft,...value});
         await execute('GetTemplateCreatePreview', {template:payload});
@@ -299,11 +335,12 @@ export const LineageTemplateWorkshop = (() => {
           catch { item = null; }
           if (abort.signal.aborted || navigation !== serial) return controller;
           if (!item) unavailable('该商店快照已下架或无法读取');
+          else if (item.kind === 'prompt') showPrompt({...item,builtin_key:'store_preview'},item);
           else { previewItem = item; templates.edit({...item,builtin_key:'store_preview'}); }
         } else await openTemplate(templateId);
         return controller;
       },
-      destroy() { surface.destroy(); tools.destroy(); abort.abort(); runtime?.view.close(); templates.destroy(); },
+      destroy() { card?.close(); surface.destroy(); tools.destroy(); abort.abort(); runtime?.view.close(); templates.destroy(); },
     };
     return controller;
   }

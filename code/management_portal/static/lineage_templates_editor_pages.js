@@ -37,7 +37,14 @@ export const LineageTemplatesEditorPages = (() => {
       editorState.structureMode = mode;
       const tools=bodyPage.closest('.templateWorkshop')?.querySelector('.workshopTools');
       if(mode!=='graph')tools?.querySelector('[data-resident-menu]:popover-open')?.hidePopover();
-      tools?.toggleAttribute('hidden', mode !== 'graph');
+      if (tools) {
+        tools.hidden = false;
+        for (const button of tools.querySelectorAll('[data-template-id]')) {
+          button.disabled = mode !== 'graph';
+          button.draggable = mode === 'graph';
+          button.dataset.portalTooltip = mode === 'graph' ? button.getAttribute('aria-label') : t('请切换到图视图后插入');
+        }
+      }
       editorState.recipeMenu?.destroy();editorState.recipeMenu=null;
       disposeCode(); editorState.graph?.destroy(); editorState.graph = null;
       const viewPicker=bodyPage.closest('form').querySelector('[data-workshop-view]');
@@ -162,7 +169,10 @@ export const LineageTemplatesEditorPages = (() => {
       const metadata=owner=>owner==='@organization' ? projection.body.presentation?.organization
         : projection.body.presentation?.residents?.[owner];
       const dutyRows=owner=>metadata(owner)?.duties || [];
-      const activeDuty=()=>selectedDuty && dutyRows(selectedDuty.owner).find(duty=>duty.key===selectedDuty.key);
+      const ownedEntry=()=>selectedDuty && (draft.kind==='role' || selectedDuty.owner==='@organization')
+        && draft.body.duties?.find(row=>row.key===selectedDuty.key);
+      const activeDuty=()=>selectedDuty && (dutyRows(selectedDuty.owner).find(duty=>duty.key===selectedDuty.key) ||
+        (ownedEntry() && {key:selectedDuty.key,short_title:ownedEntry().title}));
       const back=bodyPage.querySelector('[data-recipe-back]');
       const previous=bodyPage.querySelector('[data-duty-previous]');
       const next=bodyPage.querySelector('[data-duty-next]');
@@ -188,10 +198,41 @@ export const LineageTemplatesEditorPages = (() => {
         const byDuty=viewState.duties ||= {};
         const camera=duty?(byDuty[JSON.stringify([owner,duty.key])] ||= {}):viewState;
         const local=duty?LineageTemplateGraph.dutyScope(owner,duty):null;
+        const entry=ownedEntry();
+        const writable=entry && !draft.builtin_key && (!draft.template_id || draft.created_by===window.PortalIdentity.username());
+        if(writable){
+          editorState.graph=LineageTemplateGraph.mount({root:bodyPage.querySelector('[data-template-graph]'),
+            workshop:true,viewState:camera,body:()=>entry.body,onBeforeChange:readDraft,onChange:schedulePreview});
+          return;
+        }
         editorState.graph=LineageTemplateGraph.mount({root:bodyPage.querySelector('[data-template-graph]'),body:()=>projection.body,
           workshop:true,readOnly:true,viewState:camera,scope:()=>local,onSelect:inspect,onOpenResident:openMenu,
           onOpenDuty:openDuty,residentInfo:metadata});
       }
+      editorState.embeddedTarget=()=> {
+        if(selectedDuty && draft.kind==='familize' && selectedDuty.owner!=='@organization') {
+          throw new Error(t('请打开对应角色副本编辑其职责'));
+        }
+        const holder=draft.kind==='role' ? draft.body.role_key : 'organization';
+        const owner=holder==='organization'?'@organization':holder+'_resident';
+        const key=selectedDuty?.key;
+        const entries=draft.body.duties ||= [];
+        let entry=entries.find(row=>row.key===key);
+        if(key && !entry) throw new Error(t('此职责不属于当前模板'));
+        return {entry, owner, create(title){
+          const key='duty_'+window.PortalUIPrimitives.randomUUID().replaceAll('-','').slice(0,12);
+          const holderKey='ref__'+(holder==='organization'?'facade':holder);
+          entry={key,title,parameters:[],body:{roles:[{key:holderKey,from:'target'}],components:[],wires:[],
+            function_block:true,duty:{description:title,category:'common'},
+            organization:{holder,task:key,bindings:[],prompt:holder==='organization'?'':'${facts}'}}};
+          entries.push(entry);
+          return entry;
+        }, focus(entry){
+          selectedDuty={owner,key:entry.key};
+          viewState.selectedDuty=selectedDuty;
+          mountGraph();
+        }};
+      };
       editorState.openDuty=openDuty;
       editorState.openDutyByKey=key=>{
         const owner=Object.keys(projection.body.presentation?.residents || {}).find(id=>dutyRows(id).some(duty=>duty.key===key));

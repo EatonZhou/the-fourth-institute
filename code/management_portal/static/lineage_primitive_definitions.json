@@ -1105,6 +1105,11 @@
       ],
       "ports": [
         {
+          "id": "output",
+          "direction": "out",
+          "kind": "route"
+        },
+        {
           "id": "invoke",
           "direction": "in",
           "kind": "route"

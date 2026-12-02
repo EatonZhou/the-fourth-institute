@@ -209,6 +209,7 @@ def finish(
     *,
     status: str,
     outputs: dict[str, Any],
+    explicit_output: bool = False,
     failure: dict[str, Any] | None = None,
     disposition: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
@@ -230,6 +231,8 @@ def finish(
         terminal["calls"] = {item["position"]: item for item in summary}
         terminal["status"] = status
         terminal["outputs"] = deepcopy(outputs)
+        if explicit_output:
+            terminal["explicit_output"] = True
         if disposition is not None:
             terminal["disposition"] = deepcopy(disposition)
         if failure:

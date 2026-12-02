@@ -148,6 +148,12 @@ DECLARATIONS = (
     _d("GetLineageDiagnostics", "检查当前 Lineage 定义，列出会阻止运行的错误和需要注意的警告；Effect 脚本按指令声明校验字面量参数，说明中带脚本行号。", (R("lineage_id", description="要检查的 Lineage"),), (
         R("diagnostics", "array", "代码、对象 ID、级别和说明"), R("runnable", "boolean", "没有 error 级诊断、可以运行时为 true"),
     )),
+    _d("ConfigureFlowControl", "修改判断节点的执行方式、端口与程序或提示词，以一次 revision 提交节点及关联连线。", (
+        R("lineage_id", description="当前 Lineage"), R("node_id", description="当前判断节点的 Resident 或 Effect ID"),
+        R("mode", description="执行方式", enum=("resident", "effect")),
+        R("settings", "object", "branches、group、maximum、semantic_prompt 与 program_script 的编辑草稿"),
+        P("title", "string", "画布节点的显示名称"),
+    ), (R("node_id", description="提交后的节点 ID"), R("revision", "integer", "提交后的定义版本")), mutates=True),
     _d("ApplyLineageChanges", "原子提交一组图和职责修改；成功时版本只推进一次。",
        LINEAGE_CHANGES_ARGS, LINEAGE_CHANGES_RESULT, mutates=True),
     _d("GetLineageChangesPreview", "预览一组图和职责修改；使用与提交相同的逐项权限和版本前提，不写入。",

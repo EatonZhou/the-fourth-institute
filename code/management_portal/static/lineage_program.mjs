@@ -71,6 +71,7 @@ export default (function (global) {
         },
         // Endpoint ports ("target" wires) come from config.endpoints.
         ports: [
+          { id: "output", type: "route", direction: "out", label: "Output" },
           { id: "invoke", type: "invoke", direction: "in", label: "Invoke" },
         ],
       },
@@ -130,7 +131,7 @@ export default (function (global) {
         title: "Route",
         description: window.PortalI18n.t("沿连线传递路由包；包可以包含消息、事件或两者。"),
         tone: "violet",
-        source_kinds: ["agent", "event_source"],
+        source_kinds: ["agent", "event_source", "effect"],
         target_kinds: ["agent", "effect", "seed"],
         delivery_config: ["invoke_profiles", "include_envelope", "unavailable_policy", "queue_limit", "expires_after_seconds", "max_messages", "context_policy", "parallel"],
       },
@@ -634,6 +635,51 @@ export default (function (global) {
     return direction === "out" ? text(outputHelp[type]) : "";
   }
 
+  // Decision nodes are ordinary producers. Their branch keys name Packet
+  // outputs and their limits and joins are authored on actual route wires.
+  const controlPresets = deepFreeze({
+    filter: {title:"Filter", icon:"filter", branches:["pass"],
+      prompt:"检查输入，只让符合任务条件的内容通过。通过时用 pass 端口回复，否则不选择输出。",
+      script:'if [ -n "${packet.message.text}" ]; then\n  output pass="${packet.message.text}"\nfi'},
+    selector: {title:"Selector", icon:"branch", branches:["left", "right"],
+      prompt:"根据任务内容选择一个命名出口，回复选择的 Packet。",
+      script:'if [ "${packet.key}" = "right" ]; then\n  output right="${packet.message.text}"\nelse\n  output left="${packet.message.text}"\nfi'},
+    reducer: {title:"Reducer", icon:"inbox", branches:["result"],
+      prompt:"合并这一组已经到齐的输入，沿 result 端口给出一次结果。",
+      script:'output result:=${arguments.packets}'},
+    loop: {title:"Loop", icon:"refresh", branches:["continue", "done"],
+      prompt:"判断任务是否完成，完成时选择 done，否则选择 continue 并说明下一轮工作。",
+      script:'if [ "${packet.key}" = "done" ]; then\n  output done="${packet.message.text}"\nelse\n  output continue="${packet.message.text}"\nfi'},
+  });
+
+  function controlSettings(node) {
+    const preset = controlPresets[node.control_kind];
+    if (!preset) return null;
+    const settings = object(node.control_settings);
+    return {branches: [...(settings.branches || preset.branches)], group: settings.group || "",
+      maximum: settings.maximum ?? 5,
+      semantic_prompt: settings.semantic_prompt ?? preset.prompt +
+        ' 使用 <packet>{"key":"出口名","message":{"text":"正文"}}</packet> 格式回复。',
+      program_script: node.kind === "effect" ? node.config?.script ?? settings.program_script ?? preset.script :
+        settings.program_script ?? preset.script};
+  }
+
+  function controlWireSettings(wire, source, target) {
+    if (wire.kind !== "route") return {};
+    const config = {};
+    if (source?.control_kind === "loop") {
+      const settings = controlSettings(source);
+      const group = settings.group || source.key || source.id;
+      if (wire.source_port === "output:continue") Object.assign(config, {max_traversals: settings.maximum, traversal_group: group});
+      if (wire.source_port === "output:done") Object.assign(config, {limit_fallback_for: group, limit_fallback_max: settings.maximum});
+    }
+    if (target?.control_kind === "reducer") {
+      config.all_arrived = true;
+      config.all_arrived_group = controlSettings(target).group || target.key || target.id;
+    }
+    return config;
+  }
+
   function portsForNode(node) {
     const nodeId = text(node?.id);
     if (!nodeId) return [];
@@ -660,7 +706,11 @@ export default (function (global) {
       output: "输出",
       event: "触发",
     };
-    return [...ports, ...bindingPorts]
+    const settings = controlSettings(node);
+    const outputs = settings ? settings.branches.map(key => ({
+      id: "output:" + key, label: key, type: "route", direction: "out",
+    })) : [];
+    return [...ports.filter(port => !settings || port.id !== "output"), ...outputs, ...bindingPorts]
       .map((port, index) => {
         const projected = {
           ...clone(port),
@@ -888,7 +938,7 @@ export default (function (global) {
       error.validation = validation;
       throw error;
     }
-    return {
+    const wire = {
       ...lineageIdentity(lineage),
       kind: validation.type,
       source: validation.source.node_id,
@@ -900,6 +950,10 @@ export default (function (global) {
         : {}),
       label: text(options.label),
     };
+    const nodes = options.nodes || [];
+    const preset = controlWireSettings(wire, nodes.find(node => node.id === wire.source), nodes.find(node => node.id === wire.target));
+    if (Object.keys(preset).length) wire.config = {...wire.config, ...preset};
+    return wire;
   }
 
   return Object.freeze({
@@ -916,7 +970,7 @@ export default (function (global) {
     authoredProgram,
     primitiveKind,
     projectGraph,
-    portsForNode,
+    portsForNode, controlPresets, controlSettings, controlWireSettings,
     connectionTargets,
     portKey,
     normalizePort,

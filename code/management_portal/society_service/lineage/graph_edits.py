@@ -147,6 +147,7 @@ def commit_lineage_edit(
     full_view: bool = True,
     dry_run: bool = False,
     expected_revision: Any = None,
+    members=None,
     initial_completions: dict[str, dict] | None = None,
 ) -> tuple[dict[str, Any], Any]:
     """Apply ``edit(body)`` to a copy of the definition and commit it once.
@@ -163,12 +164,12 @@ def commit_lineage_edit(
         raise ValueError("resident_ids must contain unique IDs")
     for resident_id in deleted:
         identity_contract.validate_id(resident_id, "resident")
-    references = {}
+    references = members.records if members is not None else {}
     completion_baselines: list[dict[str, Any]] = []
     with lineage_aggregate.lineage_scope(lineage_id):
         previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
         lineage_aggregate.ensure_manager(previous, actor_id)
-        if dry_run and expected_revision is not None and str(previous.get("revision")) != str(expected_revision):
+        if expected_revision is not None and str(previous.get("revision")) != str(expected_revision):
             from management_portal.hatg.contracts import InstructionError
             raise InstructionError("instruction.conflict", "Lineage 定义已变化，请重新读取 GetLineage",
                                    details={"current_version": previous.get("revision")})
@@ -207,7 +208,13 @@ def commit_lineage_edit(
             invariant_locks.resident_deletion_locks(deleted, operation="lineage.edit"),
         ):
             store = lineage_aggregate.lineage_catalog_store().state_store
-            store.transaction(commit)
+            if members is not None and members.publishers:
+                def publish(connection):
+                    members.publish(connection)
+                    commit()
+                store.database.write(publish)
+            else:
+                store.transaction(commit)
             completion_baselines = lineage_state._execute_program_contract_cleanup(
                 lineage_id,
                 impact,

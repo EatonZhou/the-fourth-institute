@@ -8,7 +8,7 @@ from .registry import TemplateError, result
 from .role_recipes import KEYS, definition, references, resolve  # noqa: F401  (the recipes are part of this kind's surface)
 
 
-def install(body, resident_id, template, actor):
+def install(body, resident_id, template, actor, *, members=None):
     """Bind the role's Resident of a Family and install the recipe's memories and duties."""
     from ..family import role_composition as family_role_composition
     from .family_reconcile import reconcile_in_body
@@ -20,6 +20,9 @@ def install(body, resident_id, template, actor):
         'version': template.get('version', 1), 'body': template['body']}, actor)
     if not count:
         raise ValueError('此角色的职责与记忆已安装；请编辑现有职责或撤下后显式重装')
+    if members is not None:
+        from .family_duty_sources import bind_local_members
+        bind_local_members(body, parent, members)
     reconcile_in_body(body, parent, actor, installing=True)
     return instance
 
@@ -33,6 +36,10 @@ def project(template):
     body, parent, roles = family_graph.generate({})
     source = {'template_id': template.get('template_id', ''), 'version': template.get('version', 1), 'body': template['body']}
     family_role_composition.assemble(body, parent, {key: source}, 'template-preview')
+    from .family_duty_sources import bind_local_members
+    from ..lineage.member_staging import MemberStaging
+    with MemberStaging('template-preview', preview=True) as members:
+        bind_local_members(body, parent, members)
     reconcile_in_body(body, parent, 'template-preview', installing=True)
     instance = next(iter(family_roles.role_blocks(body, parent)))
     return family_graph.project_body(body, parent, roles, [instance, *family_roles.duties(body, instance)], role_key=key, source=template)
@@ -78,13 +85,15 @@ class RoleKind:
         if len(ctx.target['resident_ids']) != 1:
             raise TemplateError('请选择所属 Family 的对应角色 Resident')
         def edit(body):
-            return install(body, ctx.target['resident_ids'][0], ctx.template, ctx.actor)['id']
+            return install(body, ctx.target['resident_ids'][0], ctx.template, ctx.actor, members=members)['id']
         # Node backend choices are a distinct lifecycle operation: binding an
         # existing Resident never silently overwrites its account/model.
         if ctx.template['body']['resident']:
             raise TemplateError('已有 Resident 的后端配置请通过节点设置显式修改；角色配置用于新 Family 起始节点')
-        _, bid = lineage_graph_edits.commit_lineage_edit(ctx.lineage_id, ctx.actor, edit,
-            reason='安装 Family 角色', dry_run=dry_run)
+        from ..lineage.member_staging import MemberStaging
+        with MemberStaging(ctx.actor, preview=dry_run) as members:
+            _, bid = lineage_graph_edits.commit_lineage_edit(ctx.lineage_id, ctx.actor, edit,
+                reason='安装 Family 角色', dry_run=dry_run, members=members)
         return result('预览安装角色' if dry_run else '已安装角色',
             function_block_ids=[] if dry_run else [bid],
             preview=[{'title': ctx.template['title'], 'summary': '复用对应 Resident，添加角色记忆与职责；不覆盖其他职责或记忆'}] if dry_run else [])

@@ -331,7 +331,9 @@ def _normalize_node(
     status = _text(item.get("status"), 24).lower() or "idle"
     if status not in NODE_STATES:
         status = "idle"
+    from .control_nodes import control_fields
     result = {
+        **control_fields(item, "resident"),
         "id": resident_id,
         "title": _text(item.get("title"), 120) or resident_id,
         "status": status,

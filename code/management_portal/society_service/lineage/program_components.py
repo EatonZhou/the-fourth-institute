@@ -20,8 +20,10 @@ from .values import _integer, _text
 
 
 
+from .control_nodes import control_fields
+
 _COMPONENT_ENVELOPE_FIELDS = frozenset({
-    "id", "kind", "client_key", "created_by_principal_id", "title", "x", "y", "config",
+    "id", "kind", "client_key", "created_by_principal_id", "title", "x", "y", "config", "control_kind", "control_settings",
 })
 
 
@@ -41,7 +43,7 @@ def _component_identity(item: dict[str, Any]) -> tuple[str, str]:
 def _component_envelope(item: dict[str, Any]) -> dict[str, Any]:
     """Client key, creator, title and canvas position of one component."""
 
-    result: dict[str, Any] = _client_key(item)
+    result = {**_client_key(item), **control_fields(item, item["kind"])}
     created_by_principal_id = _text(item.get("created_by_principal_id"), 110).lower()
     if created_by_principal_id:
         if not _RESIDENT_ID_RE.fullmatch(created_by_principal_id):

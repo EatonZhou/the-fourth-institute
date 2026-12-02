@@ -12,6 +12,9 @@ with the script's outputs; failure emits ``effect.failed``
 """
 from __future__ import annotations
 
+from collections import deque
+from contextvars import ContextVar
+
 import hashlib
 import json
 from dataclasses import dataclass, replace
@@ -29,6 +32,7 @@ MAX_OUTPUT_BYTES = lineage_primitives.MAX_INVOCATION_ARGUMENT_BYTES
 class ProgramEffectAuthority(Protocol):
     """Callbacks the Effect runtime needs from the Lineage aggregate."""
 
+    def program_execution_ports(self): ...
     def register_program_agent_invocation(self, lineage_id: str, target_id: str, message_id: str, event: lineage_primitives.LineageEvent, source_wire_id: str, actor: str) -> dict[str, Any]: ...
     def dispatch_lineage_program_event(self, lineage_id: str, event_source_id: str, event: lineage_primitives.LineageEvent, actor: str, *, cursor: str, expected_event_source_contract: str) -> dict[str, Any]: ...
 
@@ -483,7 +487,7 @@ class _EffectRun:
             str(journal["status"]),
             dict(journal.get("outputs") or {}),
             lineage_effect_script_journal.call_summary(journal),
-            replayed=True,
+            replayed=True, explicit_output=bool(journal.get("explicit_output")),
         )
 
     @staticmethod
@@ -657,14 +661,14 @@ class _EffectRun:
         else:
             outputs = {}
         summary = lineage_effect_script_journal.finish(
-            self.lineage_id, self.activation_key, status="succeeded", outputs=outputs,
+            self.lineage_id, self.activation_key, status="succeeded", outputs=outputs, explicit_output=outcome.outputs is not None,
         )
-        return self._result("succeeded", outputs, summary)
+        return self._result("succeeded", outputs, summary, explicit_output=outcome.outputs is not None)
 
-    def _result(self, status: str, outputs: dict[str, Any], summary: list[dict[str, Any]], *, replayed: bool = False) -> dict[str, Any]:
+    def _result(self, status: str, outputs: dict[str, Any], summary: list[dict[str, Any]], *, replayed: bool = False, explicit_output: bool = False) -> dict[str, Any]:
         return _effect_result(
-            self.lineage_id, self.plan, self.effect_id, self.invocation, self.actor, host=self.host,
-            status=status, outputs=outputs, summary=summary, registrations=self.registrations, replayed=replayed,
+            self.lineage, self.plan, self.effect_id, self.invocation, self.actor, host=self.host,
+            status=status, outputs=outputs, summary=summary, registrations=self.registrations, replayed=replayed, explicit_output=explicit_output,
         )
 
 
@@ -681,7 +685,7 @@ def _execute_claimed_effect_component(
 
 
 def _effect_result(
-    lineage_id: str,
+    lineage: dict[str, Any],
     plan: dict[str, Any],
     effect_id: str,
     invocation: lineage_primitives.EffectInvocation,
@@ -692,10 +696,12 @@ def _effect_result(
     outputs: dict[str, Any],
     summary: list[dict[str, Any]],
     registrations: list[dict[str, Any]],
+    explicit_output: bool,
     replayed: bool = False,
 ) -> dict[str, Any]:
     """Build the projection, emit the outcome Event and build the dispatch result."""
 
+    lineage_id = lineage["lineage_id"]
     last = summary[-1] if summary else {}
     instruction = str(last.get("instruction") or "")
     instruction_id = str(last.get("instruction_id") or "")
@@ -728,6 +734,23 @@ def _effect_result(
         "effect_runtime": projection,
     }
     dispatches = _dispatch_effect_watchers(lineage_id, plan, effect_id, event, actor, host=host)
+    from .program_queries import _plan_packet_wires
+    wires = _plan_packet_wires(plan, effect_id)
+    if wires and (not failed or not outputs.get("retryable")):
+        from .program_packet_routing import effect_output_packet
+        activation = invocation.activation
+        context = {key: activation.payload[key] for key in (
+            "trigger_path_id", "trigger_step_id", "trigger_origin_path_id", "trigger_origin_id", "trigger_traversals",
+        ) if key in activation.payload}
+        direct = lineage_primitives.make_event(
+            event.type, occurred_at=activation.occurred_at,
+            payload={**event.payload, **context}, identity=event.identity,
+            correlation=invocation.id + ":" + effect_id,
+        )
+        packets = [packet for key in outputs for packet in effect_output_packet(direct, key)] if explicit_output else []
+        response["packet_dispatch"] = _route_effect_output(
+            lineage, plan, effect_id, direct, packets, actor, wires, host.program_execution_ports(),
+        )
     if failed:
         response.update({
             "error": str(outputs.get("diagnostic") or ""),
@@ -741,3 +764,30 @@ def _effect_result(
             "outcome_watcher_dispatches": dispatches,
         })
     return response
+
+# Drain direct deliveries on the outermost call. A bounded loop may have up
+# to 1000 traversals and must release each child activation guard in turn.
+_direct_deliveries = ContextVar("effect_direct_deliveries", default=None)
+
+
+def _route_effect_output(lineage, plan, effect_id, event, packets, actor, wires, ports):
+    from .program_execution import dispatch_program_packets
+
+    pending = _direct_deliveries.get()
+    job = ((lineage, plan, effect_id, event, packets, actor), wires, ports)
+    if pending is not None:
+        pending.append(job)
+        return {"queued": True}
+    pending = deque([job])
+    receipts = []
+    token = _direct_deliveries.set(pending)
+    try:
+        while pending:
+            args, routes, authority = pending.popleft()
+            receipts.append(dispatch_program_packets(*args, packet_wires=routes, ports=authority))
+    finally:
+        _direct_deliveries.reset(token)
+    first, *followups = receipts
+    if followups:
+        first["followups"] = followups
+    return first

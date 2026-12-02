@@ -59,11 +59,20 @@ export const PortalHatgGraphEdges = (() => {
 
     function renderEdges(edges, _options = {}) {
       const selectedIds = new Set(state.model.selectedNodeIds);
-      layers.edges.selectAll("path.hatgEdge")
-        .interrupt()
-        .style("opacity", 1)
-        .data(edges, edge => edge.id)
-        .join("path")
+      const groups = layers.edges.selectAll("g.hatgEdgeGroup").data(edges, edge => edge.id)
+        .join(enter => {
+          const group = enter.append("g").attr("class","hatgEdgeGroup");
+          group.append("path").attr("class","hatgEdgeHit").attr("fill","none")
+            .attr("stroke","transparent").attr("stroke-width",14)
+            .attr("vector-effect","non-scaling-stroke").attr("pointer-events","stroke");
+          group.append("path").attr("class","hatgEdge");
+          return group;
+        })
+        .on("pointerenter.label", (_event, edge) => hoverEdge(edge, true))
+        .on("pointerleave.label", (_event, edge) => hoverEdge(edge, false))
+        .on("click.hatg", openEdge);
+      groups.select("path.hatgEdgeHit").attr("d",edge => edgeGeometry(edge)?.d || "");
+      groups.select("path.hatgEdge").interrupt().style("opacity",1)
         .attr("data-edge-id", edge => edge.id)
         .attr("data-source-id", edge => edge.source || null)
         .attr("data-target-id", edge => edge.target || null)
@@ -91,10 +100,7 @@ export const PortalHatgGraphEdges = (() => {
         .attr("data-draft-preview", edge => edge.draft_preview ? "true" : null)
         .attr("data-routing", edge => edgeGeometry(edge)?.routing || "direct")
         .attr("data-route-axis", edge => edgeGeometry(edge)?.routeAxis || null)
-        .attr("d", edge => edgeGeometry(edge)?.d || "")
-        .on("pointerenter.label", (_event, edge) => hoverEdge(edge, true))
-        .on("pointerleave.label", (_event, edge) => hoverEdge(edge, false))
-        .on("click.hatg", openEdge);
+        .attr("d", edge => edgeGeometry(edge)?.d || "");
     }
 
     let labelLeaderById = new Map();

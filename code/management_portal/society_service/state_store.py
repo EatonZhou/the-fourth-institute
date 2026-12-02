@@ -400,6 +400,7 @@ class LineageDataStore:
         from .family import maintenance_store
         maintenance_store.install(connection)
         blackboard_storage.ensure_schema(connection)
+        graph_storage.install_decision_nodes(connection)
         resident_prepared_input_storage.ensure_schema(connection)
         # Existing data is used by its owners. A metadata tag or an unrelated
         # table/column difference must not disable every Resident. Operations

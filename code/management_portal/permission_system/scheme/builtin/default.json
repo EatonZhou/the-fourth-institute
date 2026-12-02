@@ -1279,6 +1279,9 @@
     "ApplyLineageChanges:update_component": {
       "a": "@contributor"
     },
+    "ConfigureFlowControl": {
+      "a": "@contributor"
+    },
     "ConfirmComponentScript": {
       "a": "@contributor"
     },

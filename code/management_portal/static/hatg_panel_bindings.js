@@ -38,6 +38,22 @@ export const PortalHatgPanelBindings = (() => {
     return {open:show, close:hide, destroy() { cancel(); abort.abort(); close(); }};
   }
 
+  function bindLegend(trigger,panel,entries) {
+    const legend = document.createDocumentFragment();
+    for (const [style,label,mark] of [
+      ['program-route','触发线'],['program-target','作用线'],['program-watch','监听线'],['program-attach','黑板连接'],
+      ['','阀门','⊣'],['','全部到齐','⋈'],['','由节点挑选','⑂'],['','次数上限','≤'],['','流控判断节点','◇'],
+    ]) {
+      const row = document.createElement('span'), icon = document.createElement('i');
+      icon.className = style ? 'legendLine '+style : 'legendMark';
+      icon.textContent = mark || ''; icon.setAttribute('aria-hidden','true');
+      row.append(icon,window.PortalI18n.t(label)); legend.append(row);
+    }
+    entries.replaceChildren(legend);
+    const popover = window.PortalOverlay.bindPopover({trigger,panel,placement:'top-start',portal:true,closeOnOutside:true,closeOnEscape:true});
+    const hover = bindHoverPanel({trigger,panel,open:()=>popover.open(),close:()=>popover.close(),isOpen:popover.isOpen});
+    return {destroy(){hover.destroy();popover.destroy();}};
+  }
   // The panel's controls: closing its dialogs, the Escape key, every
   // toolbar button, form and select of the template, the component
   // toolbox drawer, and the canvas observers that follow the toolbar
@@ -107,11 +123,13 @@ export const PortalHatgPanelBindings = (() => {
       for (const [trigger, panel, placement] of [['graphMoreToggle','graphMoreMenu','bottom-end'], ['hatgLegendToggle','hatgLegendPopover','top-start']]) {
         const button = $id(trigger), content = $id(panel);
         if (!button || !content) continue;
-        const popover = window.PortalOverlay.bindPopover({trigger:button,panel:content,placement,portal:true,closeOnOutside:true,closeOnEscape:true});
         if (trigger === 'hatgLegendToggle') {
-          graphPopovers.push(bindHoverPanel({trigger:button,panel:content,open:() => popover.open(),close:() => popover.close(),isOpen:popover.isOpen}));
-        } else panelHost.pageStateController.listen('panel',button,'click',() => popover.toggle());
-        graphPopovers.push(popover);
+          graphPopovers.push(bindLegend(button,content,$id('programGraphLegend')));
+        } else {
+          const popover = window.PortalOverlay.bindPopover({trigger:button,panel:content,placement,portal:true,closeOnOutside:true,closeOnEscape:true});
+          panelHost.pageStateController.listen('panel',button,'click',() => popover.toggle());
+          graphPopovers.push(popover);
+        }
       }
       const show = open => { drawer.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); };
       const drawerHover = bindHoverPanel({trigger:toggle,panel:drawer,open:() => show(true),close:() => show(false),isOpen:() => !drawer.hidden});
@@ -283,5 +301,5 @@ export const PortalHatgPanelBindings = (() => {
     };
   }
 
-  return Object.freeze({ createBindings, bindHoverPanel, dependencies: DEPENDENCIES });
+  return Object.freeze({ createBindings, bindHoverPanel, bindLegend, dependencies: DEPENDENCIES });
 })();

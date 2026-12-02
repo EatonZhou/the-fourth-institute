@@ -201,7 +201,7 @@ def bound_duties(body, parent, *, installing=False):
             duty['elements'] = [e for e in duty['elements'] if e['kind'] not in {'component', 'wire'} or e['id'] in surviving]
             role['role']['generated'].update({e['key']: e['id'] for e in duty['elements'] if element_owner(e.get('key') or '')})
     for duty in organization_duties(body,parent):
-        duty['elements']=[item for item in duty['elements'] if item['id'] in surviving]
+        duty['elements']=[item for item in duty['elements'] if item['kind'] == 'resident' or item['id'] in surviving]
     # Effective guides/prompts live in the duty record, including message-only
     # recruit/route_review. Shared relay carries no second editable copy.
     for wire in body['program']['wires']:

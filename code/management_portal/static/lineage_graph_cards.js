@@ -74,6 +74,7 @@ export const PortalHatgGraphCards = (() => {
         .property("disabled", node => !isWorkspaceNode(node) && options.nodeDisabled?.(node) === true)
         .attr("aria-disabled", node => !isWorkspaceNode(node) && options.nodeDisabled?.(node) === true ? "true" : null)
         .attr("data-node-kind", primitiveNodeKind)
+        .attr("data-control-kind", node => node.control_kind || null)
         .attr("data-block-tone", node => (
           primitiveNodeKind(node) === "function_block"
             ? node.tone || "violet"

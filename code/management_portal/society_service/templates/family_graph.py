@@ -63,6 +63,10 @@ def generate(recipe, *, resolve_roles=False, source=None):
         block['family']['duty_arguments']=duty_arguments
         validate_composition(sources,organization)
         family_role_composition.assemble(body, block, sources, 'template-preview', organization, source)
+        from .family_duty_sources import bind_local_members
+        from ..lineage.member_staging import MemberStaging
+        with MemberStaging("template-preview", preview=True) as staged:
+            bind_local_members(body, block, staged)
         reconcile_in_body(body, block, 'template-preview', installing=True)
     apply_tasks(body, block, recipe.get('tasks', {}))
     return body, block, roles
@@ -126,6 +130,7 @@ def project_body(body, parent, roles, scopes, *, duty=False, role_key='', source
     def row(item):
         return {'key': keys[item['id']], 'kind': item['kind'], 'title': item.get('title', ''),
                 'config': replace_references(item.get('config', {}), references),
+                **{field: deepcopy(item[field]) for field in ('source_port', 'target_port', 'control_kind', 'control_settings') if field in item},
                 **({end: keys[item[end]] for end in ('source', 'target')} if 'source' in item else {})}
 
     controls = {}
@@ -164,4 +169,8 @@ def project_body(body, parent, roles, scopes, *, duty=False, role_key='', source
                   for role, rid in sorted(roles.items(), key=lambda pair: pair[0] != role_key) if (not duty and not role_key) or rid in visible or role == ('steward' if duty else role_key)],
         'components': [row(c) for c in body['program']['components'] if c['id'] in visible],
         'wires': [row(w) for w in wires]}, 'controls': controls, 'groups': [] if role_key else groups}
+    for node in body["nodes"]:
+        if node["id"] in visible and node["id"] not in roles.values() and node["id"] in keys:
+            projection["body"]["roles"].append({"key":keys[node["id"]], "from":"new",
+                **{k:deepcopy(node[k]) for k in ("title", "control_kind", "control_settings") if k in node}})
     return annotate(projection, body, parent, roles, scopes, keys, source=source, role_key=role_key, duty=duty)
