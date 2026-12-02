@@ -1130,6 +1130,8 @@ def run(repo, call):
         report['findings'].append({'code': 'input.missing', 'subject': 'IMPROVE.md'})
         report['counts']['deviations'] += 1
         report['by_code']['input.missing'] = 1
+    if not repo.commit:
+        report['segment_ownership'] = observe_segment_ownership()
     report['working_state'] = working_state(repo)
     report['site_content'] = site_content(repo)
     # A historical commit must use its own catalog. A current checkout can
@@ -1145,6 +1147,33 @@ def run(repo, call):
         report['counts']['deviations'] += 1
         report['by_code']['input.changed_during_audit'] = 1
     return report
+
+
+def observe_segment_ownership():
+    """Count live AgentData facts from one snapshot without changing the release gate."""
+    from management_common.portal.database import portal_database
+
+    try:
+        with portal_database(schema="agent").snapshot() as connection:
+            rows = connection.execute("""
+                SELECT s.segment_type, COALESCE(e.status, 'no_execution') AS execution_status,
+                       count(*) AS count
+                FROM segments s LEFT JOIN executions e USING (execution_id)
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM sequence_segments m JOIN agents a
+                      ON a.trace_sequence_id = m.sequence_id WHERE m.segment_id = s.segment_id)
+                  AND NOT EXISTS (SELECT 1 FROM segment_relations r WHERE r.source_segment_id = s.segment_id)
+                  AND NOT EXISTS (SELECT 1 FROM segment_relations r WHERE r.target_segment_id = s.segment_id)
+                GROUP BY 1, 2 ORDER BY 1, 2
+            """).fetchall()
+            payloads = connection.execute("""
+                SELECT count(*) AS count FROM payloads p WHERE NOT EXISTS
+                  (SELECT 1 FROM segments s WHERE s.content_ref = p.payload_ref)
+            """).fetchone()
+        return {'unowned_segments': sum(row['count'] for row in rows),
+                'groups': [dict(row) for row in rows], 'unreferenced_payloads': payloads['count']}
+    except Exception as exc:
+        return {'error': type(exc).__name__}
 
 
 def observe_dependencies(repo, instructions=None):

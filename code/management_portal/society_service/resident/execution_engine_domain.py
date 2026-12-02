@@ -848,6 +848,13 @@ def wait_for_resident_execution(
         raise resident_restart_handoff.ExecutionHandedOff()
     if persist_messages and execution_status(snapshot) in TERMINAL_STATUSES:
         from .resource_changes import display_outputs, confirm_committed
+        if execution_status(snapshot) in {"failed", "cancelled"}:
+            try:
+                repository = resident_conversation_stream.get_repository()
+                captured = repository.agent_data.undelivered_interrupted_outputs(resident_id, execution_id)
+                persist_execution_display_messages(resident_id, execution_id, captured)
+            except Exception as error:
+                record_projection_error(error)
         try:
             resource_outputs = display_outputs(
                 resident_conversation_stream.get_repository(), resident_id, execution_id,

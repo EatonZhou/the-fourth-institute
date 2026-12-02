@@ -119,3 +119,33 @@ def test_native_async_notification_and_final_reply_have_distinct_message_ids(res
     assert notification['metadata']['message']['message_id'] == model_message_id(
         request.execution_id, 'call-notification', 'async')
     assert final['metadata']['message']['message_id'] != notification['metadata']['message']['message_id']
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled"])
+def test_interrupted_capture_reaches_conversation_once(status, resident_record):
+    from management_portal.society_service.resident import execution_engine_domain, execution_work
+
+    store = AgentDataStore()
+    request = _turn_request(resident_record["resident_id"])
+    projector = AgentDataProjector(store)
+    session = _runtime_session(request, "interrupted-session")
+    projector.begin(request, session)
+    projector.observe_invocation(request.execution_id, _invocation(request, session), [])
+    for i, phase in enumerate(["commentary", "final_answer"]):
+        projector.observe(provider="codex", backend_route_id="zero", backend_session_id="interrupted-session",
+                          execution_id=request.execution_id, event={
+                              "timestamp": f"2026-11-03T00:00:0{i}Z", "method": "item/completed",
+                              "params": {"turnId": "t", "item": {"id": str(i), "type": "agentMessage",
+                                         "phase": phase, "text": phase}}})
+    def read():
+        return store.undelivered_interrupted_outputs(request.agent_id, request.execution_id)
+
+    assert read() == []
+    store.finish_execution(request.execution_id, status=status)
+    execution_work.write(resident_record, {"execution_id": request.execution_id, "status": "running",
+                         "actor": request.actor, "queue": [], "submitted_at": "2026-11-03T00:00:00Z"})
+    outputs = read()
+    assert [output["text"] for output in outputs] == ["commentary", "final_answer"]
+    delivered = execution_engine_domain.persist_execution_display_messages(request.agent_id, request.execution_id, outputs)
+    assert [row["message_id"] for row in delivered] == [output["output_id"] for output in outputs]
+    assert read() == []

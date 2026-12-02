@@ -802,6 +802,33 @@ class AgentDataStore:
             "database": self.database.display_name,
         }
 
+    def undelivered_interrupted_outputs(self, agent_id: str, execution_id: str) -> list[dict[str, Any]]:
+        """Read captured main-turn messages available for interrupted Conversation delivery."""
+        with self.database.snapshot() as connection:
+            rows = connection.execute("""
+                SELECT s.metadata_json #>> '{message,message_id}' AS output_id,
+                       s.metadata_json #>> '{message,created_at}' AS created_at,
+                       p.body
+                FROM segments s JOIN executions e USING (execution_id)
+                JOIN payloads p ON p.payload_ref = s.content_ref
+                WHERE s.execution_id = %s AND e.agent_id = %s AND s.created_by_agent_id = e.agent_id
+                  AND e.status IN ('failed', 'cancelled') AND s.segment_type = 'model'
+                  AND s.metadata_json #>> '{message,role}' = 'agent'
+                  AND NOT (s.metadata_json ? 'subagent')
+                  AND NOT EXISTS (
+                      SELECT FROM segments sibling
+                      WHERE sibling.execution_id = s.execution_id AND sibling.segment_id <> s.segment_id
+                        AND NOT (sibling.metadata_json ? 'subagent')
+                        AND sibling.metadata_json #>> '{message,message_id}' = s.metadata_json #>> '{message,message_id}'
+                  )
+                  AND NOT EXISTS (SELECT FROM sequence_segments m WHERE m.segment_id = s.segment_id)
+                  AND NOT EXISTS (SELECT FROM segment_relations r WHERE r.source_segment_id = s.segment_id)
+                  AND NOT EXISTS (SELECT FROM segment_relations r WHERE r.target_segment_id = s.segment_id)
+                ORDER BY s.finished_at, s.segment_id
+            """, (execution_id, agent_id)).fetchall()
+        return [{'output_id': row['output_id'], 'created_at': row['created_at'],
+                 'text': bytes(row['body']).decode('utf-8')} for row in rows]
+
     def harness_review_evidence(self, execution_id: str):
         """Read messages, execution timestamps and the following input for one review."""
         with self.database.read() as connection:

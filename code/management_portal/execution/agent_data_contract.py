@@ -26,7 +26,7 @@ CHAT_READS = MESSAGE_PAIR_READS | {
     "message_agent_ids_many", "subagent_id", "trace_sequence_id", "agent", "read_sequence",
     "input_history_predecessor", "trace_length", "execution", "retained_history_page",
     "retained_tool_evidence", "latest_input_execution", "terminal_input_execution",
-    "recent_input_executions", "question_candidate_page",
+    "recent_input_executions", "question_candidate_page", "undelivered_interrupted_outputs",
 }
 
 COMMANDS = frozenset({
