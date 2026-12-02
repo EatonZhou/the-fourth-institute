@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
-const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
+const {chromium, webkit} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const portal = path.resolve(__dirname, '../../../management_portal');
 const python = source => execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', source],
   {cwd: path.dirname(portal), encoding: 'utf8'});
@@ -112,6 +112,44 @@ async function checkTerminalLayout(browser, origin) {
   } finally { await page.close(); }
 }
 
+async function checkHiddenPanels(browser, origin, width) {
+  const page = await browser.newPage({viewport: {width, height: 900}});
+  try {
+    await page.route('**/api/me', route => route.fulfill({json: {
+      username: 'fixture', access: {allows: {CreateTerminal: true}},
+    }}));
+    await page.route('**/local-terminal/**', route => route.fulfill({json: {
+      session_id: 'fixture-shell', alive: true, cursor: 0,
+    }}));
+    await page.goto(origin + '/lineage');
+    await page.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('terminal'));
+    const menu = page.locator('.portalWorkbenchMenu:visible');
+    const button = page.locator('.portalWorkbenchCustomizeButton:visible').first();
+    const frame = id => page.locator(`[data-portal-workbench-panel-frame="${id}"]`);
+    const setVisible = async (id, visible) => {
+      if (!await menu.isVisible()) await button.click();
+      await menu.locator(`[data-workbench-panel-toggle="${id}"]`).setChecked(visible);
+      if (await menu.isVisible()) await button.click();
+    };
+    const show = async id => {
+      if (width === 620) return setVisible(id, true);
+      await page.locator(`[data-workbench-restore-panel="${id}"]`).click();
+    };
+    await show('workshop');
+    // Wait for the real workshop to install its closed popovers before the next layout change.
+    await frame('workshop').locator('[data-workshop-view-menu]').first().waitFor({state: 'attached'});
+    assert(await frame('workshop').isVisible());
+    await setVisible('terminal', true);
+    await frame('terminal').locator('.xterm').first().waitFor();
+    await setVisible('terminal', false);
+    await setVisible('workshop', false);
+    await show('terminal');
+    await frame('terminal').locator('.xterm').first().waitFor();
+    await show('workshop');
+    assert(await frame('workshop').isVisible());
+  } finally { await page.close(); }
+}
+
 async function checkPreviewHistory(page) {
   const residentId = 'resident_0123456789ab';
   let responseStatus = 403;
@@ -173,8 +211,13 @@ async function checkPreviewHistory(page) {
 
 (async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const browser = await chromium.launch();
+  const hiddenPanels = process.argv.includes('--hidden-panels');
+  const browser = await (hiddenPanels ? webkit : chromium).launch();
   try {
+    if (hiddenPanels) {
+      for (const width of [1440, 620]) await checkHiddenPanels(browser, `http://127.0.0.1:${server.address().port}`, width);
+      return;
+    }
     if (process.argv.includes('--terminal')) {
       await checkTerminalLayout(browser, `http://127.0.0.1:${server.address().port}`);
       return;

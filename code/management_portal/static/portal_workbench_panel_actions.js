@@ -175,8 +175,8 @@ window.PortalWorkbenchPanelActions ??= (function (global) {
       } else {
         shellState.model = stackNode([descriptor.id]);
       }
-      render("show-panel");
-      return true;
+      if (global.PortalResponsive?.isMobile?.()) shellState.mobileActivePanelId = descriptor.id;
+      return render("show-panel");
     }
 
     function addPanel(rawDescriptor = {}, placement = {}) {

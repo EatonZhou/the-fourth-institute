@@ -28,8 +28,10 @@ export default (function (global) {
       // elements or embedded documents/media can destroy their live state.
       const nodes = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT);
       for (let node = nodes.currentNode; node; node = nodes.nextNode()) {
-        if (node.localName.includes("-") || node.shadowRoot
-          || node.matches("iframe, object, embed, audio, video, [is], [popover], dialog[open]")) return false;
+        // Only an open popover has top-layer state to lose on reparenting.
+        if ((node.hasAttribute("popover") && node.showPopover && node.matches(":popover-open"))
+          || node.localName.includes("-") || node.shadowRoot
+          || node.matches("iframe, object, embed, audio, video, [is], dialog[open]")) return false;
       }
       if (document.fullscreenElement && element.contains(document.fullscreenElement)) return false;
       const focused = element.contains(document.activeElement) ? document.activeElement : null;

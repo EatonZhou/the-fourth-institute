@@ -38,6 +38,13 @@ def test_lineage_terminal_can_be_added_closed_and_reopened_without_reloading():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_webkit_restores_hidden_workshop_and_terminal_without_reloading():
+    script = Path(__file__).resolve().parents[1] / 'javascript/lineage_native_entry.browser.cjs'
+    result = subprocess.run(['node', str(script), '--hidden-panels'], capture_output=True, text=True,
+                            env={**os.environ, 'TFI_TEST_PYTHON': sys.executable}, timeout=90)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_terminal_start_reuses_live_shell_and_replaces_missing_session(tmp_path):
     actor = 'terminal-reconnect-fixture'
     first = terminal.start_terminal(actor, cwd=tmp_path)
