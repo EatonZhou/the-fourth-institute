@@ -29,6 +29,8 @@ Codex 已登记账号各自保存运行时选择。滚动更新期间各账号�
 
 程序入口选择以当前链接和更新检查输出为准；Codex daemon 的实际版本须独立观察，不能由入口选择推断；待切换版本由 `provider-updates.json` 保存。DSH 首次部署的当前链接可以指向仓库中按开放版本声明安装的依赖，后续更新使用独立版本目录。每次启动 DSH 进程时，启动方从自己的 Portal 代码树复制 bridge.mjs 到该会话的 profile 目录；依赖仍通过运行时当前链接解析。Dev 与 Release 各自的桥接脚本随各自代码发布生效，不依赖第三方运行时版本更新。
 
+Linux 实例在自动更新成功启用后，持安装锁回收受管目录中的历史程序包。清理同时读取共享入口、账号入口、安装状态、回退目标和本机服务进程引用，并保留回退包依赖的 Claude SDK。共享安装范围不明确或进程引用无法核实时跳过清理。用户主机 CLI 自行管理的 daemon 包、账号凭据和会话保存在各自用户目录中。
+
 ## 设计点
 
 - **每个 Provider 自己声明怎样更新运行时。** Provider 目录中的 `AgentProvider.runtime_updater` 指向 `provider_updates` 里的一个运行时类（`CodexRuntime`、`ClaudeRuntime`、`KimiRuntime`、`DshRuntime`，都继承 `ProviderRuntime`）。这个类给出发布源上的版本（`available`）、当前链接的版本（`installed`，与前者按同样顺序列出各个包）、怎样安装和检查新版本目录（`stage`）、当前链接与它在新目录中的目标（`link`、`link_target`）、要重启的服务（`services`），以及除 Execution 之外是否还有人在用（`busy`，Claude Code 守护进程的运行中的轮次）。更新检查只遍历声明了运行时的 Provider，不按名称分支；Portal 不安装运行时的 Provider 不声明，也不参与检查。

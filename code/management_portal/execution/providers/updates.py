@@ -1117,6 +1117,16 @@ def prepare_runtime(provider: str, *, background: bool = True) -> dict:
     return {"status": "preparing"}
 
 
+def _prune_superseded(state):
+    from .package_cleanup import prune
+    try:
+        result = prune(RUNTIMES, STATE_ROOT, state, apply=True)
+    except OSError as exc:
+        result = {"error": type(exc).__name__}
+    LOGGER.info("Provider runtime cleanup: %s", result)
+    return result
+
+
 def run_update_pass() -> dict[str, object]:
     """Run once; the file lock protects overlapping Resident/manual invocations."""
     result: dict[str, object] = {"checked": {}, "activated": [], "pending": [], "errors": {}}
@@ -1147,6 +1157,11 @@ def run_update_pass() -> dict[str, object]:
                 RUNTIMES.mkdir(parents=True, exist_ok=True)
                 with phase("dependency_install"):
                     root = runtime.stage(available)
+                selected = runtime.activation_link().resolve()
+                if selected.is_relative_to(RUNTIMES) and selected != runtime.link_target(root).resolve():
+                    relative = selected.relative_to(RUNTIMES)
+                    if relative.parts:
+                        state.setdefault("rollback_packages", {})[provider] = str(RUNTIMES / relative.parts[0])
                 pending[provider] = str(root)
                 save()
                 if _activate(provider, runtime, root):
@@ -1159,6 +1174,8 @@ def run_update_pass() -> dict[str, object]:
                 LOGGER.warning("Provider %s update failed at %s", provider, failure.phase)
         state["last_checked_at"] = now
         save()
+        if result["activated"]:
+            result["cleanup"] = _prune_superseded(state)
         result["pending"] = sorted(pending)
         return result
 
@@ -1238,6 +1255,7 @@ def _finish_pending(provider, path, apply=None, *, error=None, roll=None):
             for field in ("phase", "diagnostic", "message"):
                 preparation.pop(field, None)
         save()
+        _prune_superseded(state)
         return {"status": "activated"}
 
 
