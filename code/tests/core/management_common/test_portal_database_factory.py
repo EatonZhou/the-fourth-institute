@@ -279,7 +279,7 @@ def test_advisory_cache_caps_idle_sessions_across_owners_and_expires_without_tra
             owner.close()
 
 
-def test_ephemeral_pool_owners_release_their_reference():
+def test_ephemeral_pool_owners_release_their_reference(monkeypatch):
     import gc
     from management_common.postgres.database import pool_diagnostics
 
@@ -300,3 +300,23 @@ def test_ephemeral_pool_owners_release_their_reference():
         assert c.execute("SELECT 1").fetchone()[0] == 1
     gc.collect()
     assert references() == []
+
+    # A new psycopg worker may drop the last reference to an unrelated owner
+    # before Thread.start() has returned to the thread constructing its pool.
+    import threading
+    from management_common.postgres import database
+
+    pending = [portal_database(schema="retiring_pool")]
+    with pending[0].read() as c:
+        assert c.execute("SELECT 1").fetchone()[0] == 1
+    psycopg, rows, make_pool = database._postgres_modules()
+    def start_pool(**kwargs):
+        worker = threading.Thread(target=pending.clear)
+        worker.start()
+        worker.join(5)
+        assert not worker.is_alive(), "finalizer blocked during pool startup"
+        return make_pool(**kwargs)
+
+    monkeypatch.setattr(database, "_postgres_modules", lambda: (psycopg, rows, start_pool))
+    with portal_database(schema="starting_pool").read() as c:
+        assert c.execute("SELECT 1").fetchone()[0] == 1

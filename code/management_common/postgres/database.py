@@ -33,6 +33,9 @@ class _SharedPool:
         self.references = 1
 
 
+# Starting psycopg workers may run a database owner's weakref finalizer on
+# the new thread. Finalizers must be able to acquire the registry meanwhile.
+_POOL_CREATION_LOCK = threading.Lock()
 _POOL_REGISTRY_LOCK = threading.RLock()
 _POOL_REGISTRY: dict[tuple[int, str, str, int, int, float, bool], _SharedPool] = {}
 
@@ -59,7 +62,7 @@ def close_all_database_pools() -> None:
     """
 
     process_id = os.getpid()
-    with _POOL_REGISTRY_LOCK:
+    with _POOL_CREATION_LOCK, _POOL_REGISTRY_LOCK:
         pools = {
             shared.pool
             for key, shared in list(_POOL_REGISTRY.items())
@@ -399,8 +402,11 @@ class PostgresDatabase:
                 self._max_idle,
                 self._shared_schemas,
             )
-            with _POOL_REGISTRY_LOCK:
-                shared = _POOL_REGISTRY.get(key)
+            with _POOL_CREATION_LOCK:
+                with _POOL_REGISTRY_LOCK:
+                    shared = _POOL_REGISTRY.get(key)
+                    if shared is not None:
+                        shared.references += 1
                 if shared is None:
                     _psycopg, row_factory, ConnectionPool = _postgres_modules()
                     pool = ConnectionPool(
@@ -426,9 +432,8 @@ class PostgresDatabase:
                         pool.close()
                         raise
                     shared = _SharedPool(pool)
-                    _POOL_REGISTRY[key] = shared
-                else:
-                    shared.references += 1
+                    with _POOL_REGISTRY_LOCK:
+                        _POOL_REGISTRY[key] = shared
             self._pool = shared.pool
             self._pool_pid = process_id
             self._pool_finalizer = weakref.finalize(self, _release_pool, key, shared.pool)
