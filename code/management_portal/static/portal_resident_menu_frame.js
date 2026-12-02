@@ -63,7 +63,7 @@ window.PortalResidentMenuFrame ??= (() => {
           </form>
           </section><p class="residentMenuSaveStatus" id="nodeIdentitySaveStatus" role="status" hidden></p>
           <div id="nodeTransferFields" hidden><p>转移保留 Resident 身份与会话，并迁移自有 Workspace。未保存的名称不会提交。</p><p id="nodeTransferFamily" hidden></p><label class="portalField"><span>目标 Lineage</span><select id="nodeTransferTarget" disabled><option value="">加载中…</option></select></label><p id="nodeTransferStatus" role="status"></p><button class="portalButton is-primary" id="nodeTransferConfirmBtn" type="button" disabled>确认转移</button></div>
-          <section class="menuRow residentMenuDanger"><strong>危险操作</strong><button class="portalButton is-compact is-danger" id="removeNodeBtn" type="button">删除节点</button></section>
+          <section class="menuRow residentMenuDanger"><button class="portalButton is-compact is-danger" id="removeNodeBtn" type="button">删除节点</button></section>
         </section>
         <section id="nodeDisplayPanel" role="tabpanel" aria-labelledby="nodeDisplayTab" hidden>
           <section id="nodeMenuRuntime" aria-label="运行设置"><p>正在读取运行设置…</p></section>
