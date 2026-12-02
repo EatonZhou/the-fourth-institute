@@ -557,7 +557,9 @@ def get_physical_disk_capacity(resource_id: str = "", *, ssd_only=False) -> dict
     # (lsblk FSUSE% rounds differently); no user-controlled shell arguments.
     script = """set -e
 export LC_ALL=C
-lsblk -J -p -o NAME,TYPE,ROTA,UUID,MOUNTPOINT
+cat /etc/machine-id
+hostname
+lsblk -J -p -o NAME,TYPE,ROTA,UUID,WWN,MOUNTPOINT
 echo PORTAL_DF
 df -lPT -B1
 """
@@ -569,6 +571,8 @@ df -lPT -B1
             if proc.returncode:
                 raise ValueError(proc.stderr.strip() or "Disk capacity probe failed")
             inventory, report = proc.stdout.split("\nPORTAL_DF\n", 1)
+            host_id, hostname, inventory = inventory.split("\n", 2)
+            result.update(host_id=host_id or hostname, host=hostname)
             volumes = {}
             for row in disk_capacity_report.typed_df_rows(inventory, report):
                 if row.get("medium") and (not ssd_only or row["medium"] == "SSD"):

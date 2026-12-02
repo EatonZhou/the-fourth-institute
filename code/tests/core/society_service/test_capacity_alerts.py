@@ -330,3 +330,23 @@ def test_workflow_script_preserves_unicode_spaces_and_literal_path_through_inter
     assert call["instruction"] == "RunScript"
     assert call["arguments"]["path"] == path
     assert call["arguments"]["arguments"] == {"recipients": ["sample_admin"], "policy": alerts.DEFAULT_POLICY}
+
+
+def test_physical_disk_alerts_across_local_resource_aliases():
+    from management_portal.web.views.disk_capacity_report import typed_df_rows
+    import json
+
+    inventory = {"blockdevices": [
+        {"type": "disk", "name": "/dev/a", "rota": False, "children": [
+            {"type": "part", "name": "/dev/a1", "mountpoint": "/"},
+            {"type": "part", "name": "/dev/a2", "mountpoint": "/boot"}]},
+        {"type": "disk", "name": "/dev/b", "rota": True, "mountpoint": "/data"}]}
+    rows = typed_df_rows(json.dumps(inventory), """/dev/a1 ext4 900 810 90 90% /
+/dev/a2 ext4 100 50 50 50% /boot
+/dev/b ext4 100 96 4 96% /data""")
+    devices = [{"resource_id": alias, "host_id": "machine", "host": "lab",
+                "status": "ok", "filesystems": rows} for alias in ["local", "data", "data2"]]
+    state = {"sequence": 0, "outbox": []}
+    alerts._disk_alerts(state, {"devices": devices, "observed_at": snapshot()["observed_at"]}, ["admin"], "lin")
+    assert [n["title"] for n in state["outbox"]] == [
+        "SSD 容量预警：lab /dev/a 已用 86%", "HDD 容量预警：lab /dev/b 已用 96%"]

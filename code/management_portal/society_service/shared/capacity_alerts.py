@@ -160,37 +160,62 @@ def _disk_alerts(state, report, admins, lineage_id):
     old_date = datetime.fromtimestamp(_timestamp(state.get("observed_at") or report["observed_at"]), REMINDER_TZ).date().isoformat()
     for key, informed in state.pop("ssd_episodes", {}).items():
         episodes.setdefault(key, {"date": old_date, "recipients": informed})
+    disks = {}
     for device in report["devices"]:
         if device["status"] != "ok":
             continue
         for volume in device["filesystems"]:
-            mount = volume["mount"]
-            key = f"{device['resource_id']}:{volume['key']}"
-            percent = _number(volume["used_percent"])
-            medium = volume["medium"]
-            limit = DISK_THRESHOLDS[medium]
-            if percent <= limit:
-                episodes.pop(key, None)
-                continue
-            previous = episodes.get(key, {})
-            daily = bool(previous and previous["date"] < today and observed.hour >= 9)
-            informed = set() if daily else set(previous.get("recipients", []))
-            remaining = sorted(set(admins) - informed)
-            for start in range(0, len(remaining), 200):
-                batch = remaining[start:start + 200]
-                state["sequence"] += 1
-                digest = sha256(f"{lineage_id}:{state['sequence']}:{key}".encode()).hexdigest()[:32]
-                state["outbox"].append({
-                    "notification_id": "disk_" + digest, "lineage_id": lineage_id,
-                    "recipients": batch, "severity": "warning",
-                    "title": f"{medium} 容量{'每日提醒' if daily else '预警'}：{device['host']} {mount} 已用 {percent:g}%",
-                    "message": (f"{device['host']} 的 {medium} 文件系统 {volume['filesystem']}（{mount}）"
-                                f"使用率 {percent:g}%，超过 {limit}%。可用空间 "
-                                f"{volume['available_bytes'] / 1024**3:.1f} GiB。"
-                                f"\n采集时间 {report['observed_at']}"),
-                })
-            episodes[key] = {"date": today if daily or not previous else previous["date"],
-                             "recipients": sorted(informed.union(remaining))}
+            legacy = f"{device['resource_id']}:{volume['key']}"
+            ids = volume.get("disk_ids")
+            key = f"disk:{device['host_id']}:{','.join(ids)}" if ids else legacy
+            disk = disks.setdefault(key, {"host": device["host"], "medium": volume["medium"],
+                                          "volumes": {}, "legacy": set()})
+            disk["volumes"].setdefault(volume["key"], volume)
+            if key != legacy:
+                disk["legacy"].add(legacy)
+    for key, disk in disks.items():
+        for legacy in disk["legacy"]:
+            old = episodes.pop(legacy, None)
+            if old:
+                prior = episodes.get(key)
+                if not prior or prior["date"] < old["date"]:
+                    episodes[key] = old
+                elif prior["date"] == old["date"]:
+                    prior["recipients"] = sorted(set(prior["recipients"]) | set(old["recipients"]))
+        volumes = list(disk["volumes"].values())
+        first = volumes[0]
+        label = ", ".join(first.get("disk_names") or [first["filesystem"]])
+        mounts = ", ".join(v["mount"] for v in volumes)
+        available = sum(v["available_bytes"] for v in volumes)
+        percent = _number(first["used_percent"])
+        if len(volumes) > 1:
+            used = sum(v["used_bytes"] for v in volumes)
+            total = used + available
+            percent = (100 * used + total - 1) // total if total else 0
+        medium = disk["medium"]
+        limit = DISK_THRESHOLDS[medium]
+        if percent <= limit:
+            episodes.pop(key, None)
+            continue
+        previous = episodes.get(key, {})
+        daily = bool(previous and previous["date"] < today and observed.hour >= 9)
+        informed = set() if daily else set(previous.get("recipients", []))
+        remaining = sorted(set(admins) - informed)
+        for start in range(0, len(remaining), 200):
+            batch = remaining[start:start + 200]
+            state["sequence"] += 1
+            digest = sha256(f"{lineage_id}:{state['sequence']}:{key}".encode()).hexdigest()[:32]
+            state["outbox"].append({
+                "notification_id": "disk_" + digest, "lineage_id": lineage_id,
+                "recipients": batch, "severity": "warning",
+                "title": f"{medium} 容量{'每日提醒' if daily else '预警'}：{disk['host']} {label} 已用 {percent:g}%",
+                "message": (f"{disk['host']} 的 {medium} {label}（{mounts}）"
+                            f"使用率 {percent:g}%，超过 {limit}%。可用空间 "
+                            f"{available / 1024**3:.1f} GiB。"
+                            f"\n采集时间 {report['observed_at']}"),
+            })
+        episodes[key] = {"date": today if daily or not previous else previous["date"],
+                         "recipients": sorted(informed.union(remaining))}
     state.pop("ssd_observation", None)
     state["disk_observation"] = report
 

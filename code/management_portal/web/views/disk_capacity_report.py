@@ -61,18 +61,21 @@ def parse_df_output(text: str) -> list[dict[str, Any]]:
 def _disk_mounts(devices):
     """Identify mounted volumes by their backing disk, including partitions and LVM."""
     mounts = {}
-    def visit(node, medium):
+    def visit(node, medium, disk=None):
         if node["type"] == "disk":
+            disk = (node.get("wwn") or node["name"], node["name"])
             medium = None if Path(node["name"]).name.startswith(("zram", "ram")) else {
                 "0": "SSD", "1": "HDD", "False": "SSD", "True": "HDD",
             }.get(str(node.get("rota")))
         mount = node.get("mountpoint")
         if medium and mount and mount.startswith("/"):
             # A volume backed by both media must warn at the earlier threshold.
-            if mount not in mounts or medium == "SSD":
-                mounts[mount] = (node.get("uuid") or node["name"], medium)
+            entry = mounts.setdefault(mount, [node.get("uuid") or node["name"], medium, set()])
+            if medium == "SSD":
+                entry[1] = medium
+            entry[2].add(disk)
         for child in node.get("children", []):
-            visit(child, medium)
+            visit(child, medium, disk)
     for node in devices:
         visit(node, None)
     return mounts
@@ -83,12 +86,13 @@ def typed_df_rows(inventory, report):
     rows = parse_df_output(report)
     for row in rows:
         if row["mount"] in mounts:
-            key, medium = mounts[row["mount"]]
+            key, medium, disks = mounts[row["mount"]]
             limit = DISK_THRESHOLDS[medium]
             level = "ok"
             if row["used_percent"] > limit:
                 level = "critical" if row["used_percent"] >= DISK_CRITICAL_USED_PERCENT else "warn"
-            row.update(key=key, medium=medium, warning_percent=limit, status=level)
+            row.update(disk_ids=[d[0] for d in sorted(disks)], disk_names=[d[1] for d in sorted(disks)],
+                       key=key, medium=medium, warning_percent=limit, status=level)
     return rows
 
 
