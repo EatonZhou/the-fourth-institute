@@ -137,16 +137,32 @@ async function main() {
       result.checks.push({first_administrator: true, username: account.username});
       await page.screenshot({path: path.join(evidence, 'registered.png')});
     }
-    await page.goto(origin + '/login');
-    await page.locator('#usr').fill(account.username);
-    await page.locator('#pwd').fill(account.password);
-    await Promise.all([
-      page.waitForURL(url => url.pathname !== '/login'),
-      page.locator('button[type="submit"]').click(),
-    ]);
+    async function login(target) {
+      await target.goto(origin + '/login');
+      await target.locator('#usr').fill(account.username);
+      await target.locator('#pwd').fill(account.password);
+      await Promise.all([
+        target.waitForURL(url => url.pathname !== '/login'),
+        target.locator('button[type="submit"]').click(),
+      ]);
+    }
+    await login(page);
     const me = await getJson('/api/me');
     assert.equal(me.username, account.username);
     assert.equal(me.principal.kind, 'user');
+    const scenario = process.argv[6];
+    if (['session-revocation', 'message-before', 'message-baseline', 'message-after',
+      'native-before', 'native-after', 'provider-inventory', 'bootstrap-only'].includes(scenario)) {
+      if (scenario !== 'bootstrap-only') {
+        const { exercise } = require('./linux_release_session_recovery.cjs');
+        result.checks.push(await exercise({
+          scenario, browser, context, page, origin, login, state, username: account.username,
+          target: process.argv[7], messageIds: process.argv.slice(8),
+        }));
+      }
+      result.passed = true;
+      return;
+    }
     await page.screenshot({path: path.join(evidence, 'home.png')});
     if (process.argv.includes('--device-catalog')) {
       assert.equal(phase, 'bootstrap');

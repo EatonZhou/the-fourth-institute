@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 
-from linux_release_deployment import environment, run, verify_stopped
+from linux_release_deployment import run, verify_stopped
 
 
 def main():
@@ -21,7 +21,9 @@ def main():
     parser.add_argument('--release', type=Path, required=True)
     parser.add_argument('--revision', required=True)
     parser.add_argument('--playwright-module', type=Path, required=True)
-    parser.add_argument('--device-catalog', action='store_true')
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument('--device-catalog', action='store_true')
+    variants.add_argument('--closure', choices=['session', 'replay'])
     parser.add_argument('--node', default='/usr/bin/node')
     args = parser.parse_args()
     if platform.system() != 'Linux' or platform.machine() != 'x86_64':
@@ -39,10 +41,18 @@ def main():
     # Prove prerequisites before creating an installation. No production service is changed.
     subprocess.run(['systemctl', '--user', 'show-environment'], stdout=subprocess.DEVNULL, check=True)
     subprocess.run([args.node, '--version'], check=True)
+    helpers = [fixture, Path(__file__), browser]
+    if args.closure:
+        helpers.append(browser.with_name('linux_release_session_recovery.cjs'))
+    if args.closure == 'replay':
+        helpers.append(fixture.with_name('linux_release_society_cycle.py'))
     evidence = {'schema': 'tfi.linux-release-tau.v1', 'passed': False, 'cleanup_passed': False,
                 'started_at': time.time(), 'steps': [], 'helper_pins': {
                     str(p.relative_to(fixture.parent.parent)): hashlib.sha256(p.read_bytes()).hexdigest()
-                    for p in (fixture, Path(__file__), browser)}}
+                    for p in helpers}}
+    if args.closure:
+        evidence['fixture_scope'] = {'session': 'test_9aadb8363311/session_revocation',
+                                     'replay': 'test_5d4edab8aa64/mailbox_persistence'}[args.closure]
 
     def stage(action):
         command = [sys.executable, str(fixture), action, '--base', str(base)]
@@ -53,12 +63,13 @@ def main():
         if code:
             raise RuntimeError(f'{action} exited {code}; see its evidence directory')
 
-    def browse(phase):
-        code = run(base, 'browser-command-' + phase,
-                   [args.node, str(browser), str(base), phase, 'browser-' + phase, str(tool_module),
-                    *(['--device-catalog'] if args.device_catalog else [])],
+    def browse(phase, scenario=None):
+        label = scenario or phase
+        code = run(base, 'browser-command-' + label,
+                   [args.node, str(browser), str(base), phase, 'browser-' + label, str(tool_module),
+                    *([scenario] if scenario else ['--device-catalog'] if args.device_catalog else [])],
                    cwd=fixture.parent.parent.parent.parent)
-        evidence['steps'].append({'action': 'browser-' + phase, 'exit_code': code})
+        evidence['steps'].append({'action': 'browser-' + label, 'exit_code': code})
         if code:
             raise RuntimeError(f'Browser {phase} exited {code}; see its redacted result')
 
@@ -67,8 +78,17 @@ def main():
         stage('create')
         stage('status')
         stage('first-admin')
-        browse('bootstrap')
-        if not args.device_catalog:
+        if args.closure == 'session':
+            browse('bootstrap', 'session-revocation')
+        elif args.closure == 'replay':
+            from linux_release_society_cycle import cycle
+            browse('bootstrap', 'message-before')
+            cycle(base)
+            evidence['steps'].append({'action': 'society-cycle', 'receipt': 'evidence/society-cycle.json'})
+            browse('restart', 'message-after')
+        else:
+            browse('bootstrap')
+        if not args.device_catalog and not args.closure:
             stage('stop')
             verify_stopped(base, retired=False)
             stage('start')
