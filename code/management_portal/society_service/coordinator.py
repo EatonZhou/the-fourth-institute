@@ -322,7 +322,7 @@ class LineageCoordinator:
             moment = moment.replace(tzinfo=timezone.utc)
         delay = (moment - datetime.now(timezone.utc)).total_seconds()
         # A past or immediate due time is looked at shortly, never in a tight loop.
-        self._schedule_lineage_retry(lineage_id, max(5.0, delay), wake=True)
+        self._schedule_lineage_retry(lineage_id, delay if delay > 0 else 5.0, wake=True)
 
     def _renew_timer_lease(self) -> None:
         try:

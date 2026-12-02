@@ -172,6 +172,24 @@ def test_coordinator_wakes_a_lineage_when_its_source_is_due() -> None:
     assert 25 < wake <= 30
 
 
+def test_short_future_wake_uses_registered_deadline(monkeypatch) -> None:
+    """短截止时间按登记时间唤醒，不应套用已过期事件源的重试间隔。"""
+    from management_portal.society_service import coordinator as scheduling
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 1, tzinfo=timezone.utc)
+
+    coordinator = _coordinator()
+    monkeypatch.setattr(scheduling, "datetime", Clock)
+    soon = Clock.now(timezone.utc) + timedelta(seconds=1)
+    start = time.monotonic()
+    coordinator._schedule_lineage_wake("lineage_aaaaaaaaaaaa", soon.isoformat())
+    scheduled = coordinator._lineage_wakes["lineage_aaaaaaaaaaaa"]
+    assert start + 1 <= scheduled <= time.monotonic() + 1
+
+
 def test_a_past_due_time_does_not_spin_the_coordinator() -> None:
     """协调返回已过期的唤醒时间时，协调器不反复空转重试"""
     attempts: list[float] = []
