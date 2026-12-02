@@ -2,15 +2,17 @@
 // No model calls or production deletes. Test server state survives page reload.
 const {chromium}=require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const fs=require('fs'),path=require('path'),assert=require('assert/strict');
-const source=name=>fs.readFileSync(path.resolve('management_portal/static',name),'utf8');
+const {staticPath} = require('../../support/frontend_fixture_paths.cjs');
+const source = name => fs.readFileSync(staticPath(name), 'utf8');
 (async()=>{const browser=await chromium.launch({headless:true});try{
  const page=await browser.newPage();page.setDefaultTimeout(4000);
- await page.route('http://fixture/**',route=>route.fulfill({contentType:'text/html',body:'<main id="chat"><textarea id="draft">keep draft</textarea><div id="status"></div></main><div id="notice"></div><button id="delete">Delete selected</button>'}));
- const scripts=['portal_resident_service.js','portal_resident_menu_resident.js','paper_chat.js'].map(source);
+ await page.route('http://fixture/**',route=>route.fulfill({contentType:'text/html',body:'<main id="chat"><h2 id="title"></h2><textarea id="draft">keep draft</textarea><div id="status"></div></main><div id="notice"></div><button id="delete">Delete selected</button>'}));
+ const scripts=['portal_resident_service.js','portal_resident_menu_resident.js','paper_research_controls.js','paper_chat.js'].map(source);
  async function mount({legacy=false,noRecent=false,serverState=null}={}){
   await page.goto('http://fixture/');
   await page.evaluate(({legacy,noRecent,serverState})=>{
    window.PortalI18n={t:s=>s,text:(s,...v)=>s.map((a,i)=>a+(v[i]??'')).join('')};
+   window.PortalChatWorkspace = {workspaceTitleText: title => title};
    window.actor='alice';window.errors=[];window.toasts=[];window.PortalUI={confirm:async()=>true,loadCurrentUser:async()=>({ok:true,data:{username:actor,principal:{id:actor}}})};
    window.PortalUIPrimitives={randomUUID:()=>String(Math.random())};window.PortalIdentity={username:()=> actor};
    window.server=serverState||{slots:['A','B','C'].map(n=>({slot_id:n,resident_id:'rid'+n,title:'Assistant '+n,state:'bound'})),selected:'A',legacy:legacy?[{workspace_key:'paper:old',resident_id:'ridL',title:'Previous paper'}]:[]};
@@ -23,7 +25,11 @@ const source=name=>fs.readFileSync(path.resolve('management_portal/static',name)
    const transport={execute:async(name,args)=>{
     calls.push([name,args]);
     if(name==='GetResident')return {resident:{resident_id:args.resident_id,lineage_id:'lineage'}};
-    if(name==='DeleteResident')return new Promise((resolve,reject)=>operations[args.resident_id]={resolve:()=>{server.slots=server.slots.filter(x=>x.resident_id!==args.resident_id);server.legacy=server.legacy.filter(x=>x.resident_id!==args.resident_id);resolve({resident_id:args.resident_id})},reject:()=>reject(Object.assign(Error('owner denied deletion'),{code:'instruction.forbidden'}))});
+    if(name==='ApplyLineageChanges') {
+     const [op] = args.operations;
+     if (args.lineage_id !== 'lineage' || args.operations.length !== 1 || op.op !== 'delete' || op.kind !== 'resident') throw Error('Unexpected removal');
+     return new Promise((resolve,reject)=>operations[op.id]={resolve:()=>{server.slots=server.slots.filter(x=>x.resident_id!==op.id);server.legacy=server.legacy.filter(x=>x.resident_id!==op.id);resolve({deleted_ids:[op.id]})},reject:()=>reject(Object.assign(Error('owner denied deletion'),{code:'instruction.forbidden'}))});
+    }
     if(name==='GetResidentSettings')return new Promise(resolve=>window.finishRead=()=>resolve({}));
     throw Error(name);
    }};
@@ -43,7 +49,7 @@ const source=name=>fs.readFileSync(path.resolve('management_portal/static',name)
     }throw Error(url);
    }}});
    window.chat=PortalPaperChat.createChat(deps);let surface=null,target={};
-   window.runtime={workspace:{root:document.getElementById('chat'),draftText:()=>document.getElementById('draft').value,attachments:()=>[],setDraftText:value=>document.getElementById('draft').value=value,setStatus:text=>document.getElementById('status').textContent=text},surface:()=>surface,target:()=>target,
+   window.runtime={workspace:{root:document.getElementById('chat'),els:{title:document.getElementById('title')},setTitle:title=>document.getElementById('title').textContent=title,draftText:()=>document.getElementById('draft').value,attachments:()=>[],setDraftText:value=>document.getElementById('draft').value=value,setStatus:text=>document.getElementById('status').textContent=text},surface:()=>surface,target:()=>target,
     openSurface:async value=>{surface=value;const key=value.workspace_key;target={resident_id:server.slots.find(x=>'research:'+x.slot_id===key)?.resident_id||server.legacy.find(x=>x.workspace_key===key)?.resident_id}},
     closeSurface:()=>{surface=null;target={}}};
    chat.paperChatDescriptor().onShow({panel:{runtime}});
@@ -56,18 +62,25 @@ const source=name=>fs.readFileSync(path.resolve('management_portal/static',name)
   });
   await page.waitForFunction(()=>state.researchSlot?.slot_id==='A');
  }
- const options=()=>page.locator('.paperResearchSelector select option').evaluateAll(rows=>rows.map(x=>x.value));
- async function select(value){await page.locator('.paperResearchSelector select').selectOption(value);await page.waitForFunction(v=>(state.researchSlot?.slot_id||'legacy:'+state.researchLegacyKey)===v,value);await page.waitForFunction(()=>runtime.target().resident_id);}
+ const menuItem = value => page.getByRole('menuitemradio', {name:value.startsWith('legacy:')?'Previous paper':'Assistant '+value, exact:true});
+ const options = () => page.locator('.paperResearchTitleMenu [role=menuitemradio]').allTextContents();
+ async function choose(value) {
+  await page.locator('#title').click();
+  await menuItem(value).click();
+ }
+ async function select(value){await choose(value);await page.waitForFunction(v=>(state.researchSlot?.slot_id||'legacy:'+state.researchLegacyKey)===v,value);await page.waitForFunction(()=>runtime.target().resident_id);}
  await mount({noRecent:true});await select('C');await select('B');
  // Old catalog/read do not delay sending the formal deletion to its owner.
  await page.evaluate(()=>{holdCatalog=true;refresh();holdSelect=true;window.read=client.runtimeSettings('ridB')});
  await page.click('#delete');await page.waitForFunction(()=>menuClosed===1);await page.waitForFunction(()=>state.researchSlot?.slot_id==='C');
- assert(!(await options()).includes('B'));await page.waitForFunction(()=>operations.ridB);
+ assert(!(await options()).includes('Assistant B'));await page.waitForFunction(()=>operations.ridB);
  assert.equal(await page.evaluate(()=>runtime.target().resident_id),undefined);
- assert(await page.evaluate(()=>{try{chat.paperChatDescriptor().options.resolveBeforeSend({},{});return false;}catch(_){return true;}}));
- assert.equal(await page.evaluate(()=>document.activeElement.tagName),'SELECT');
+ await page.evaluate(()=>{window.sendResult=chat.paperChatDescriptor().options.resolveBeforeSend({},{}).then(()=>null,err=>err.message);});
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'title');
  await page.evaluate(()=>finishCatalog());assert.equal(await page.evaluate(()=>state.researchSlot.slot_id),'C');
- assert(!(await options()).includes('B'));
+ assert.match(await page.evaluate(()=>sendResult), /研究助手/);
+ assert.equal(await page.evaluate(()=>calls.some(([url])=>url==='/chat-workspace/api/prepare')), false);
+ assert(!(await options()).includes('Assistant B'));
  await page.evaluate(()=>refresh());await page.waitForFunction(()=>calls.filter(x=>x[0]==='/paper/api/research/chats').length>=3);
  assert.equal(await page.evaluate(()=>state.researchSlot.slot_id),'C');
  await page.evaluate(()=>finishSelect());await page.waitForFunction(()=>runtime.target().resident_id==='ridC');
@@ -75,29 +88,29 @@ const source=name=>fs.readFileSync(path.resolve('management_portal/static',name)
  await page.screenshot({path:'/tmp/resident-delete-pending.png'});
  await page.evaluate(()=>finishRead());await page.waitForFunction(()=>operations.ridB);
  await page.evaluate(()=>{window.duplicate=client.remove({resident_id:'ridB',lineage_id:'lineage'})});
- assert.equal(await page.evaluate(()=>calls.filter(x=>x[0]==='DeleteResident').length),1);
+ assert.equal(await page.evaluate(()=>calls.filter(x=>x[0]==='ApplyLineageChanges').length),1);
  await page.evaluate(()=>{operations.ridB.reject();duplicate.catch(()=>{})});
- await page.waitForFunction(()=>toasts.length);await page.waitForFunction(()=>Array.from(document.querySelectorAll('select option')).some(x=>x.value==='B'));
+ await page.waitForFunction(()=>toasts.length);await page.waitForFunction(()=>Array.from(document.querySelectorAll('[role=menuitemradio]')).some(x=>x.textContent==='Assistant B'));
  assert.equal(await page.evaluate(()=>state.researchSlot.slot_id),'C');assert.equal(await page.locator('#draft').inputValue(),'keep draft');
  await page.screenshot({path:'/tmp/resident-delete-failed.png'});
  // Delete a noncurrent item through the same service: focus stays unchanged.
  await page.evaluate(()=>{window.other=client.remove({resident_id:'ridA',lineage_id:'lineage'})});await page.waitForFunction(()=>operations.ridA);
- assert(!(await options()).includes('A'));assert.equal(await page.evaluate(()=>state.researchSlot.slot_id),'C');
- await page.evaluate(()=>operations.ridA.resolve());await page.evaluate(()=>other);assert(!(await options()).includes('A'));
+ assert(!(await options()).includes('Assistant A'));assert.equal(await page.evaluate(()=>state.researchSlot.slot_id),'C');
+ await page.evaluate(()=>operations.ridA.resolve());await page.evaluate(()=>other);assert(!(await options()).includes('Assistant A'));
  // Legacy is also an MRU target; not list-first A. Empty MRU never picks arbitrarily.
  await mount({legacy:true,noRecent:true});await select('legacy:paper:old');await select('B');await page.click('#delete');
  await page.waitForFunction(()=>state.researchLegacyKey==='paper:old');await page.waitForFunction(()=>runtime.target().resident_id==='ridL');
- assert(!(await options()).includes('B'));await page.evaluate(()=>operations.ridB.resolve());await page.waitForFunction(()=>changed===1);
+ assert(!(await options()).includes('Assistant B'));await page.evaluate(()=>operations.ridB.resolve());await page.waitForFunction(()=>changed===1);
  await page.click('#delete');await page.waitForFunction(()=>state.researchSlot?.slot_id==='A');
- assert(!(await options()).includes('legacy:paper:old'));await page.evaluate(()=>operations.ridL.resolve());await page.waitForFunction(()=>changed===2);
+ assert(!(await options()).includes('Previous paper'));await page.evaluate(()=>operations.ridL.resolve());await page.waitForFunction(()=>changed===2);
  await mount({noRecent:true});await page.click('#delete');await page.waitForFunction(()=>menuClosed===1);
  assert.equal(await page.evaluate(()=>state.researchSlot),null);assert.equal(await page.evaluate(()=>runtime.target().resident_id),undefined);
  // A fresh document has no optimistic tombstone: pending server item is shown.
  await mount({serverState:await page.evaluate(()=>server)});
- assert((await options()).includes('A'));
+ assert((await options()).includes('Assistant A'));
  assert.equal(await page.evaluate(()=>PortalResidentService.deletionState('ridA').deletion_pending),false);
  // A stale selected response cannot revive a target now being deleted.
- await page.evaluate(()=>{holdSelect=true});await page.locator('.paperResearchSelector select').selectOption('C');await page.waitForFunction(()=>window.finishSelect);
+ await page.evaluate(()=>{holdSelect=true});await choose('C');await page.waitForFunction(()=>window.finishSelect);
  await page.evaluate(()=>{window.lateDelete=client.remove({resident_id:'ridC',lineage_id:'lineage'})});await page.waitForFunction(()=>operations.ridC);
  await page.evaluate(()=>finishSelect());assert.equal(await page.evaluate(()=>state.researchSlot.slot_id),'A');
  await page.evaluate(()=>operations.ridC.resolve());await page.evaluate(()=>lateDelete);
@@ -105,7 +118,7 @@ const source=name=>fs.readFileSync(path.resolve('management_portal/static',name)
  await page.evaluate(()=>{window.oldRemoval=client.remove({resident_id:'ridB',lineage_id:'lineage'}).catch(()=>{});actor='bob';server={slots:[{slot_id:'Z',resident_id:'ridZ',title:'Bob',state:'bound'}],selected:'Z',legacy:[]};refresh()});
  await page.waitForFunction(()=>state.researchSlot?.slot_id==='Z');await page.waitForFunction(()=>operations.ridB);
  await page.evaluate(()=>operations.ridB.reject());await page.evaluate(()=>oldRemoval);
- assert.deepEqual(await options(),['','Z']);assert.equal(await page.evaluate(()=>state.principalId),'bob');
+ assert.deepEqual(await options(),['Bob']);assert.equal(await page.locator('.paperResearchTitleMenu [role=menuitem]').textContent(),'+ 新建 AI');assert.equal(await page.evaluate(()=>state.principalId),'bob');
  await page.screenshot({path:'/tmp/resident-delete-optimistic.png'});
  // Shared-menu host with no Paper mounted retains completion/error callbacks.
  const generic=await browser.newPage();await generic.setContent('<main>Unrelated host</main>');

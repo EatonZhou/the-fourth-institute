@@ -45,7 +45,7 @@ test.beforeAll(async () => {
       response.setHeader('content-type', 'application/json');
       return response.end(JSON.stringify({
         message: 'Password reset request received', username: 'core-modules-fixture', principal: {kind: 'user', id: 'core-modules-fixture'},
-        access: {allows: {}}, items: [], projects: [], workbenches: [], result: {},
+        access: {allows: {}}, items: [], projects: [], workbenches: [], status: 'committed', result: {},
       }));
     }
     const filename = fixtureStaticPath('.' + url.pathname);
@@ -151,11 +151,17 @@ test('Paper initializes its declared workbench once and leaves projection panels
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
     loaded.push(path);
-    if (path === '/api/workbenches/initialize') initialized.push(request.postDataJSON().name);
+    if (path === '/api/instructions/execute' && request.method() === 'POST') {
+      const call = request.postDataJSON();
+      if (call.instruction === 'InitializeNativeWorkbench') initialized.push(call.arguments.name);
+    }
   });
   await page.goto(origin + '/paper');
   await page.waitForFunction(() => window.PortalProjections);
-  await page.evaluate(() => Promise.all([import('/static/portal_projections.mjs'), import('/static/portal_projections.mjs')]));
+  await page.evaluate(() => {
+    const url = document.querySelector('script[src^="/static/portal_projections.mjs?portal_v="]').src;
+    return Promise.all([import(url), import(url)]);
+  });
   assert.deepEqual(initialized, ['paper']);
   assert.equal(loaded.filter(path => path === '/static/portal_projections.mjs').length, 1);
   assert(!loaded.includes('/static/projection_host.mjs'));
@@ -207,12 +213,12 @@ test('public forms and Guide initialize through their native entry dependencies'
   await expectEntry(page, 'portal_public_login.mjs');
   assert.equal(await page.locator('form[action="/login/verify"]').count(), 1);
   await page.goto(origin + '/forgot_password');
-  await expectEntry(page, 'portal_foundation.mjs');
+  await expectEntry(page, 'portal_password_recovery.mjs');
   await page.locator('[data-reset-email]').fill('fixture@example.test');
   await page.locator('[data-reset-request-form] button').click();
   await page.getByText('Password reset request received', {exact:true}).waitFor();
   await page.goto(origin + '/reset_password');
-  await expectEntry(page, 'portal_foundation.mjs');
+  await expectEntry(page, 'portal_password_recovery.mjs');
   await page.goto(origin + '/user_guide');
   await expectEntry(page, 'portal_user_guide.mjs');
   assert.deepEqual(errors, []);

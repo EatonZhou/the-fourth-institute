@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const { STATIC, portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const { babelParse } = require('./babel_parse.cjs');
-const { chromium } = require(path.join(STATIC, '../test_framework/tau_runtime/node_modules/playwright'));
+const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
+const { staticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 (async () => {
   let browser;
@@ -16,7 +17,7 @@ const { chromium } = require(path.join(STATIC, '../test_framework/tau_runtime/no
     if (!req.url.startsWith('/static/') || rel.includes('..')) { res.writeHead(404); return res.end(); }
     try {
       res.setHeader('Content-Type', rel.endsWith('.css') ? 'text/css; charset=utf-8' : rel.endsWith('.ttf') ? 'font/ttf' : 'text/javascript; charset=utf-8');
-      res.end(fs.readFileSync(path.join(STATIC, rel)));
+      res.end(fs.readFileSync(staticPath(rel)));
     } catch { res.writeHead(404); res.end(); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

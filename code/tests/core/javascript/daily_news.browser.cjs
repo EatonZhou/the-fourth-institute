@@ -28,20 +28,18 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       const editions = [{id:'x', title:'X 资讯'}, {id:'embodied', title:'具身智能'}];
       const x = '# X 日报\n\n采集说明，不应挤占摘要。\n\n' + Array.from({length: 7}, (_,i) => `## ${i+1}. 新闻 ${i+1}：事实与影响\n\n- 事实要点：详情 ${i+1}\n- 与我们的关系（判断）：讨论 ${i+1}\n`).join('\n');
       const embodied = '# 具身日报\n\n## 今日摘要\n\n- **机器人新进展**，已有实际演示。\n\n## 1. 详细信息\n\n原文与讨论。';
-      window.loadDailyNews = createDailyNews({
-        esc: value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
-        formatPortalTime: value => value,
-        homeApi: { get: async url => {
-          calls.push(url);
-          const edition = url.includes('edition=embodied') ? 'embodied' : 'x';
+      window.PortalInstructionClient = { execute: async (name, args) => {
+          calls.push({ name, args });
+          if (name !== 'GetDailyNews') throw new Error(name);
+          const edition = args.edition || 'x';
           const result = {status: mode, edition, editions, date:'2026-11-13', content: edition === 'x' ? x : embodied};
           if (window.delay) return new Promise(resolve => { replies[edition] = () => resolve(result); });
           return result;
-        } },
-      });
+      } };
+      window.loadDailyNews = createDailyNews({esc: PortalUIPrimitives.escapeHtml, formatPortalTime: value => value});
       return loadDailyNews();
     });
-    assert.deepEqual(await page.evaluate(() => calls), ['/api/daily-news']);
+    assert.deepEqual(await page.evaluate(() => calls), [{name: 'GetDailyNews', args: {}}]);
     assert.equal(await page.locator('[aria-selected="true"]').textContent(), 'X 资讯');
     assert.equal(await page.locator('.daily-news-summary li').count(), 5);
     assert.equal(await page.locator('.daily-news-details').getByText('与我们的关系（判断）：讨论 7', {exact:false}).count(), 1);

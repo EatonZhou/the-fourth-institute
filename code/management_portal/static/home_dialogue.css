@@ -23,6 +23,10 @@ button.homeDialogueControl { cursor:pointer; }
 .homeDialogue.homeDialogueExpanded[data-portal-workbench-panel] { height:auto; min-height:0; }
 .homeDialogueTabs { display:none; }
 .homeDialoguePreview { flex:1; min-height:0; min-width:0; }
+.homeDialoguePreview .homeDialogueStage { padding:0; }
+.homeDialoguePreview .portalPreviewPanelComponent > .portalDocumentTabsShell { min-height:28px; flex-basis:28px; }
+.homeDialoguePreview .portalDocumentTabs { height:28px; padding-top:0; }
+.homeDialoguePreview .portalDocumentTab { height:28px; }
 .homeDialogue[data-narrow="true"] .homeDialogueTabs { display:flex; }
 .homeDialogue[data-narrow="true"] .homeDialogueColumns { display:flex; }
 .homeDialogue[data-narrow="true"] .homeDialogueDivider { display:none; }

@@ -6,7 +6,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
-const portal = path.resolve(__dirname, '../../../management_portal');
+const {openNativeModulePage} = require('./tau_native_module_page.cjs');
+const templates = path.resolve(__dirname, '../../../management_portal/web/templates');
 const scenarios = [
   {page: 'hatg-panel', form: 'nodeForm', overlay: 'nodeModal', action: 'create'},
   {page: 'hatg-panel', form: 'branchForm', overlay: 'branchModal', action: 'fork'},
@@ -21,12 +22,12 @@ const scenarios = [
       page.setDefaultTimeout(5000);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      await page.setContent('<main></main>');
+      await openNativeModulePage(page, '<main></main>');
       await page.evaluate(({html, overlay}) => {
         const documentWithDialog = new DOMParser().parseFromString(html, 'text/html');
         document.querySelector('main').append(documentWithDialog.getElementById(overlay));
-      }, {...scenario, html: fs.readFileSync(path.join(portal, scenario.page + '.html'), 'utf8')});
-      for (const script of ['portal_lineage_catalogs', 'hatg_resident_dialogs', 'lineage_workbench_resident_dialogs']) {
+      }, {...scenario, html: fs.readFileSync(path.join(templates, scenario.page + '.html'), 'utf8')});
+      for (const script of ['portal_lineage_catalogs', 'lineage_workbench_resident_dialogs']) {
         await page.addScriptTag({path: fixtureStaticPath(script + '.js')});
       }
       await page.evaluate(async ({form, overlay, action}) => {
@@ -46,9 +47,10 @@ const scenarios = [
         const hide = id => { $id(id).hidden = true; };
         const interpolate = String.raw;
         window.PortalI18n = {t: value => value, text: interpolate, html: interpolate};
-        window.PortalAPI = {get: async () => ({
-          backends: [{backend: 'codex', label: 'Codex', routes: [{backend_route_id: 'account_fixture'}]}],
-        })};
+        window.PortalInstructionClient = {execute: async (name) => {
+          if (name !== 'GetResidentRuntimeCatalog') throw Error('Unexpected instruction ' + name);
+          return {backends: [{backend: 'codex', label: 'Codex', routes: [{backend_route_id: 'account_fixture'}]}]};
+        }};
         window.PortalUI = {
           toast: message => { throw Error(message); },
           createDialogController: ({modal}) => ({open: () => show(modal.id), close: () => hide(modal.id)}),
@@ -72,7 +74,8 @@ const scenarios = [
           revealResidentSidebarTarget: noop,
           syncSelectedResidentSurface: noop, refreshResidentSidebarIfDue: noop, loadDetail: noop, loadFolder: noop,
         };
-        const module = action === 'attach' ? PortalLineageWorkbenchResidentDialogs : PortalHatgResidentDialogs;
+        const module = action === 'attach' ? PortalLineageWorkbenchResidentDialogs
+          : (await import('/static/hatg_resident_dialogs.js')).PortalHatgResidentDialogs;
         const dialogs = module.createResidentDialogs(Object.fromEntries(module.dependencies.map(name => [
           name, dependencies[name] ?? (() => { throw Error('Unexpected dependency ' + name); }),
         ])));

@@ -39,15 +39,15 @@ async function main() {
     await page.route(origin + '/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
-      const dir = url.searchParams.get('path') || '';
-      const cursor = url.searchParams.get('cursor') || '';
+      const dir = '';
       const respond = (payload, status = 200) => route.fulfill({ status, json: payload });
       if (url.pathname === '/') {
         return route.fulfill({contentType: 'text/html', body: '<main><div id="code"></div><div id="panel"></div><div id="articleFileTree"></div><div id="workspace"></div></main>'});
       }
       let payload, key;
-      if (url.pathname.startsWith('/api/repos/')) {
-        const repo = url.pathname.split('/')[3];
+      if (url.pathname === '/repo-tool-fixture') {
+        const {name, args: {repo_id: repo, path: dir, cursor = ''}} = request.postDataJSON();
+        assert.equal(name, 'ListRepoTree');
         key = [repo, dir, cursor].join(':');
         const children = dir === 'docs' ? [entry('docs/guide.md')] : [entry('docs', 'directory'), ...entries('repo-', 999)];
         payload = {path: dir, entries: cursor ? [entry(dir ? 'docs/last.md' : 'repo-last')] : children,
@@ -107,18 +107,21 @@ async function main() {
       const $ = id => document.getElementById(id);
       const noop = () => {};
       const esc = PortalUIPrimitives.escapeHtml;
+      const readRepo = (name, args) => getJson('/repo-tool-fixture', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name, args})
+      });
       const repoState = {selectedId: 'code-repo', activeTab: 'code', navigationSequence: 0,
         overview: {name: 'Repo'}, tree: null};
       const code = PortalRepoWorkspaceCodeView.createCodeView({dirname: noop, elements: {workspace: $('code')}, esc,
-        formatDateTime: noop, getJson, isMarkdown: noop, joinPath: (...p) => p.join('/'), markdown: noop,
+        formatDateTime: noop, readRepo, isMarkdown: noop, joinPath: (...p) => p.join('/'), markdown: noop,
         repoStateHtml: noop, state: repoState, uiIcon: noop, workspaceCapability: () => false});
       window.codeNavigate = async path => {
         repoState.navigationSequence++;
-        repoState.tree = await getJson('/api/repos/code-repo/workspace/tree?' + new URLSearchParams({path}));
+        repoState.tree = await readRepo('ListRepoTree', {repo_id: repoState.selectedId, path});
         $('code').innerHTML = code.renderCodeView();
       };
       PortalRepositoryPanels.register();
-      window.panel = registered['repository-files']({root: $('panel'), repoId: 'panel-repo', api: {get: getJson}});
+      window.panel = registered['repository-files']({root: $('panel'), repoId: 'panel-repo', readRepo});
       panel.show();
 
       const articleState = {selectedId: 'one', files: [], filesByPath: new Map(), linkedFiles: new Map(),

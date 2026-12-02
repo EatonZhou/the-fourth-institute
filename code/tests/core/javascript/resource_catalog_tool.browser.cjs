@@ -35,11 +35,7 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.resolve(__di
       })};
       window.calls = [];
       window.approve = false;
-      window.PortalAPI = {async get(url) {
-        window.calls.push({url});
-        if (!url.startsWith("/api/resources/reference?")) throw new Error("unexpected URL " + url);
-        return {address: "workspace_000000000001/file/new", capabilities: {download: true}};
-      }};
+
 
       const builtIn = "tool_000000000001", editable = "tool_000000000002", created = "tool_000000000003";
       const records = new Map([
@@ -52,6 +48,7 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.resolve(__di
       window.externalUpdate = () => { records.get(editable).version++; };
       window.PortalInstructionClient = {async execute(name, args) {
         window.calls.push({name, args});
+        if (name === "GetResourceReference") return {address: args.address, capabilities: {download: true}};
         if (name === "GetResourceType") return {installed: true, enabled: true, registerable: true, updatable: true, unregisterable: true};
         if (name === "SearchResources") {
           const rows = [...records.values()].filter(record => record.title.toLowerCase().includes(args.q.toLowerCase()));
@@ -177,7 +174,8 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.resolve(__di
       tool_timeout_seconds: 300, transport: {type: "stdio", command: "npx", cwd: "/fixture/project",
         args: Array(129).fill("arg"), env: {}}}});
     assert.deepEqual(calls.filter(call => call.name === "UnregisterResource").map(call => call.args), [{resource_id: "tool_000000000002"}]);
-    assert.equal(calls.filter(call => call.url?.startsWith("/api/resources/reference?")).length, 2);
+    assert.deepEqual(calls.filter(call => call.name === "GetResourceReference").map(call => call.args),
+      [{address: "workspace_000000000001/file/new"}, {address: "workspace_000000000001/file/new"}]);
     assert.ok(calls.filter(call => call.name === "ReadResource").every(call => call.args.address.startsWith("tool_")));
     assert.ok(calls.filter(call => call.name === "SearchResources").every(call => Object.keys(call.args).every(key => ["resource_type", "q", "limit", "cursor"].includes(key))));
     assert.deepEqual(errors, []);

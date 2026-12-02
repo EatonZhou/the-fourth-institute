@@ -2,12 +2,17 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
 test("intake responds before projection, rolls back rejection, and respects a known denial", async () => {
-  const { default: resident } = await import("../../../management_portal/static/portal_resident_menu_resident.mjs");
-  const { default: identity } = await import("../../../management_portal/static/portal_resident_menu_identity.mjs");
-  const elements = new Map();
+
+  const { JSDOM } = require("jsdom");
+  const dom = new JSDOM('<section id="nodeSettingsModal"><p id="nodeDescriptionText"></p><p id="nodeDescriptionSource"></p><div id="nodeOverview"><dl></dl></div><div class="residentMenuDanger"></div></section>');
+  global.document = dom.window.document;
   const $id = id => {
-    if (!elements.has(id)) elements.set(id, { dataset: {}, setAttribute(key, value) { this[key] = value; } });
-    return elements.get(id);
+    if (!document.getElementById(id)) {
+      const element = document.createElement("button");
+      element.id = id;
+      document.body.append(element);
+    }
+    return document.getElementById(id);
   };
   const context = { residentId: "resident_test", node: { intake_state: "closed" } };
   const menuState = { nodeMenuContext: context };
@@ -17,7 +22,7 @@ test("intake responds before projection, rolls back rejection, and respects a kn
   const refreshed = new Promise(resolve => { resolveRefresh = resolve; });
   const requests = [];
   let failed = false;
-  global.window = {
+  global.window = Object.assign(dom.window, {
     PortalI18n: { t: value => value },
     PortalResidentService: {
 
@@ -31,7 +36,9 @@ test("intake responds before projection, rolls back rejection, and respects a kn
     PortalResidentProjection: {load: () => projection},
     PortalUIPrimitives: { loadAsset: async () => {} },
     PortalAvatarEditor: { read: async () => null, paint() {} },
-  };
+  });
+  const { default: resident } = await import("../../../management_portal/static/portal_resident_menu_resident.mjs");
+  const { default: identity } = await import("../../../management_portal/static/portal_resident_menu_identity.mjs");
   const dependencies = Object.fromEntries(resident.dependencies.map(name => [name, () => {}]));
   const part = resident.createResident({
     ...dependencies, $id, menuState, changed: async () => refreshed,
@@ -43,16 +50,20 @@ test("intake responds before projection, rolls back rejection, and respects a kn
   });
   part.renderNodeSettingsIntake(context.node);
   const button = $id("nodeSettingsIntakeToggle");
+  assert.equal(button.disabled, true);
+  // The cached allow from the last projection enables editing while its refresh is pending.
+  context.canSetIntake = true;
+  part.renderNodeSettingsIntake(context.node);
   assert.equal(button.disabled, false);
   const reading = loadNodeMenuIdentity(context);
   const saving = part.updateIntake(context.node);
-  assert.equal(button["aria-checked"], "true");
-  assert.equal(button["aria-busy"], "true");
+  assert.equal(button.getAttribute("aria-checked"), "true");
+  assert.equal(button.getAttribute("aria-busy"), "true");
   assert.equal(context.node.intake_state, "closed");
   await part.updateIntake(context.node);
   resolveCommit();
   await saving;
-  resolveProjection({ resident: { title: "Resident", intake_state: "closed" }, allows: { SetIntakeOpen: true } });
+  resolveProjection({ resident: { title: "Resident", description: "Fixture", intake_state: "closed" }, allows: { SetIntakeOpen: true } });
   assert.deepEqual(requests, [{ resident_id: context.residentId, open: true }]);
   assert.equal($id("nodeSettingsIntakeState").textContent, "OPEN");
   assert.equal($id("nodeSettingsIntakeToggle").disabled, false);
@@ -70,4 +81,7 @@ test("intake responds before projection, rolls back rejection, and respects a kn
   await part.updateIntake(context.node);
   assert.equal(requests.length, 2);
   resolveRefresh();
+  dom.window.close();
+  delete global.document;
+  delete global.window;
 });

@@ -236,7 +236,7 @@
           const next=recentResearch().find(key=>!unavailableResearch(key)&&[...researchList,...legacyList].some(item=>researchKey(item)===key&&(!item.state||item.state==='bound')));
           if(next)void chooseResearch(next,{optimistic:true});
           else {clearResearchTarget();researchSelecting=false;paperChatWorkspace?.setStatus?.(window.PortalI18n.t('请选择或新建研究助手'));}
-          researchNav?.querySelector('select')?.focus({preventScroll:true});
+          paperChatWorkspace?.els.title?.focus({preventScroll:true});
         }
       } else {
         const record=pendingResearchDeletes.get(rid);

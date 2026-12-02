@@ -8,6 +8,8 @@ const scripts = resolve(process.env.PORTAL_D066_STATIC || 'management_portal/sta
 const lineageId = 'lineage_0123456789ab';
 const residentId = 'resident_0123456789ab';
 
+const {vmScript} = require('./hatg_module_vm.cjs');
+
 function fixture(file, extras = {}) {
   const window = {
     PortalUIPrimitives: { randomUUID: () => 'isolated-test' },
@@ -164,11 +166,11 @@ test('template editor uses read-only preview and keeps the recent round count as
     const root = window.document.querySelector('main');
     const bodyPage = root.querySelector('section');
     const status = root.querySelector('#status');
-    const draft = { template_id: 'template_example', kind: 'structure', body: { roles: [{ from: 'fork' }] } };
+    const draft = { template_id: 'template_example', kind: 'structure', parameters: [], body: { roles: [{ from: 'fork' }] } };
     const calls = [];
     let preview;
     window.setTimeout = callback => { preview = callback; return 1; };
-    window.eval(readFileSync(resolve(scripts, 'lineage_templates_editor_draft.js'), 'utf8'));
+    window.eval(vmScript('lineage_templates_editor_draft.js'));
     const editor = window.LineageTemplatesEditorDraft.createEditorDraft({
       view: { root, workshop: false }, bodyPage, draft, parametersPage: root, status, editorState: { revision: 0 },
       behaviorHtml: () => '', clone: value => JSON.parse(JSON.stringify(value)),
@@ -181,7 +183,7 @@ test('template editor uses read-only preview and keeps the recent round count as
     });
     editor.schedulePreview();
     await preview();
-    assert.equal(status.dataset.state, 'valid');
+    assert.equal(status.dataset.state, 'valid', status.textContent);
     assert.deepEqual(calls, [['GetTemplateUpdatePreview', { template_id: 'template_example',
       template: { kind: 'structure', body: { roles: [{ from: 'fork', fork_mode: 'recent', recent_rounds: 7 }] } },
     }]]);
@@ -206,7 +208,7 @@ test('an Event watch target change updates the existing wire in the same edit', 
     window.PortalI18n = { t: value => value, text: String.raw };
     window.PortalLineagePrimitiveInspector = { readConfig: () => ({ config, errors: [] }) };
     window.PortalLineageProgram = { manifest: { event_types: { [config.event_type]: { watch_contract: { allowed_kinds: ['resident'] } } } } };
-    window.eval(readFileSync(resolve(scripts, 'hatg_program_inspector_saving.js'), 'utf8'));
+    window.eval(vmScript('hatg_program_inspector_saving.js'));
     const module = window.PortalHatgProgramInspectorSaving;
     const saving = module.createSaving({
       ...Object.fromEntries(module.dependencies.map(name => [name, () => {}])),
@@ -233,8 +235,12 @@ test('an Event watch target change updates the existing wire in the same edit', 
 
 test('workshop installs prompt-only duty using a versioned template application', async () => {
   const calls = [];
-  const window = fixture('lineage_template_workshop_chat.js', { PortalIdentity: { username: () => 'test-user' } });
-  const { mount, DUTY_PROMPT } = window.LineageTemplateWorkshopChat;
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('', {runScripts: 'outside-only'});
+  dom.window.PortalIdentity = {username: () => 'test-user'};
+  dom.window.PortalI18n = {t: value => value};
+  dom.window.eval(vmScript('lineage_template_workshop_chat.js'));
+  const { mount, DUTY_PROMPT } = dom.window.LineageTemplateWorkshopChat;
   const chat = mount({
     root: { addEventListener() {}, querySelector: () => ({ addEventListener() {} }) },
     workshop: { sessionId: 'test', template: () => ({}) },
@@ -258,4 +264,5 @@ test('workshop installs prompt-only duty using a versioned template application'
   assert.equal(writes[1][1].parameters.workshop_prompt, DUTY_PROMPT);
   assert.equal(writes[1][2].expectedVersion, 13);
   assert.deepEqual(writes[2][1], { template_id: 'template_duty' });
+  dom.window.close();
 });

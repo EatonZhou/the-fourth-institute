@@ -198,10 +198,10 @@ test('user editor separates profile and administrator writes and retries only an
     if (values !== baseline) userDrafts.set(row.username, { baseline, values });
     else userDrafts.delete(row.username);
   };
-  window.PortalAPI = { get: async () => ({ users: [copy(row)] }) };
   const calls = [];
   let failCategory = true;
   window.PortalInstructionClient = { execute: async (name, args) => {
+    if (name === 'GetPortalAccessControl') return { administration: { users: [copy(row)] } };
     calls.push([name, copy(args)]);
     if (name === 'UpdateUser') Object.assign(row, copy(args.changes));
     if (name === 'UpdateUserStatus') row.status = args.status;

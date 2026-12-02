@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const path = require('node:path');
+const {staticPath} = require('../../support/frontend_fixture_paths.cjs');
 const {chromium} = require('../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
 
 test('duty canvas reads its block; external reference choices are requested on demand at the same revision', async () => {
@@ -11,14 +11,17 @@ test('duty canvas reads its block; external reference choices are requested on d
   try {
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
-    const assets = path.resolve(__dirname,'../../../management_portal/static');
+    page.on('pageerror', error => console.error(error));
+    page.on('requestfailed', request => console.error(request.url(), request.failure()?.errorText));
+    page.on('console', message => { if (message.type() === 'error') console.error(message.text()); });
+
     const fixture = {
       lineage_id:'lineage_a', revision:17,
       nodes:[{id:'holder', title:'Duty holder'}],
-      function_blocks:[{id:'block_a',title:'Selected duty',elements:[{id:'loop_a',kind:'component'},{id:'wire_a',kind:'wire'}],
+      function_blocks:[{id:'block_a',title:'Selected duty',elements:[{id:'effect_000000000001',kind:'component'},{id:'wire_a',kind:'wire'}],
         duty:{holder_id:'holder',category:'custom',memory:{level:'session',prompt:'Read carefully'}}}],
-      program:{components:[{id:'loop_a',kind:'loop',title:'Owned loop',config:{max_rounds:2}}],
-        wires:[{id:'wire_a',kind:'target',source:'loop_a',target:'holder',source_port:'end',target_port:'invoke'}]},
+      program:{components:[{id:'effect_000000000001',kind:'effect',title:'Owned effect',config:{}}],
+        wires:[{id:'wire_a',kind:'target',source:'effect_000000000001',target:'holder',source_port:'end',target_port:'invoke'}]},
     };
     const reads = [];
     let revision = fixture.revision;
@@ -37,11 +40,10 @@ test('duty canvas reads its block; external reference choices are requested on d
         } else assert.equal(args.function_block_id,'block_a');
         return route.fulfill({json:{lineage}});
       }
-      if (url.pathname === '/') return route.fulfill({contentType:'text/html',body:await fs.readFile(path.join(assets,'template_workshop_panel.html'))});
+      if (url.pathname === '/') return route.fulfill({contentType:'text/html',body:await fs.readFile(staticPath('template_workshop_panel.html'))});
       if (!url.pathname.startsWith('/static/')) return route.fulfill({status:404});
-      const file = path.join(assets,url.pathname.slice('/static/'.length));
-      const type = file.endsWith('.css') ? 'text/css' : 'application/javascript';
-      try { return await route.fulfill({contentType:type,body:await fs.readFile(file)}); }
+      const file = staticPath(url.pathname);
+      try { return await route.fulfill({path:file}); }
       catch (err) { if (err.code === 'ENOENT') return route.fulfill({status:404}); throw err; }
     });
     await page.goto('http://localhost/');
@@ -50,6 +52,7 @@ test('duty canvas reads its block; external reference choices are requested on d
       await import('/static/portal_text.js');
       await import('/static/portal_i18n.js');
       await import('/static/portal_ui_primitives.js');
+      await import('/static/portal_overlay.js');
       const {loadGraphVendor} = await import('/static/portal_graph_vendor.mjs');
       await loadGraphVendor(path => path);
       const {LineageDutyWorkshop} = await import('/static/lineage_duty_workshop.js');
@@ -58,7 +61,7 @@ test('duty canvas reads its block; external reference choices are requested on d
       await workshop.load();
     });
     assert.equal(await page.locator('[data-duty-version]').textContent(),'v17');
-    assert.ok(await page.locator('.hatgNode[data-node-id="loop_a"]').count());
+    await page.locator('.hatgNode[data-node-id="effect_000000000001"]').waitFor({state:'attached'});
     assert.ok(await page.locator('.hatgNode[data-node-id="holder"]').count());
     assert.deepEqual(reads,[{lineage_id:'lineage_a',function_block_id:'block_a'}]);
     const chooser = page.getByText('引用已有对象',{exact:true});

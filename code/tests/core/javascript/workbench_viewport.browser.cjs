@@ -10,7 +10,9 @@ const { chromium, webkit } = require(path.resolve(__dirname, "../../../managemen
 const assets = path.resolve(__dirname, '../../../management_portal/static');
 const evidence = process.env.WORKBENCH_VIEWPORT_EVIDENCE;
 const engines = process.env.WORKBENCH_VIEWPORT_ENGINE === 'webkit' ? [webkit] : [chromium, webkit];
-const pause = page => page.waitForTimeout(120);
+// The owner measures on an animation frame and stabilizes on the next frame.
+const pause = page => page.evaluate(() => new Promise(resolve =>
+  requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
 const samples = [];
 const html = `<!doctype html><html lang="zh-CN" data-portal-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body class="portalBoardShell"><header class="portalSiteHeader" style="height:50px;padding:12px">The Fourth Institute　 /　 社群</header>

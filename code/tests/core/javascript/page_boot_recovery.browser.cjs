@@ -25,6 +25,21 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
       if (context) await context.close();
       context = await browser.newContext({ viewport: { width: 1000, height: 720 } });
       const page = await context.newPage();
+      // Browser connectivity hints otherwise inherit the host adapters. The
+      // fixture drives that hint alongside Playwright's real transport state.
+      await context.addInitScript(() => {
+        let connected = true;
+        Object.defineProperty(navigator, 'onLine', {get: () => connected});
+        window.setFixtureConnectivity = value => {
+          if (connected === value) return;
+          connected = value;
+          window.dispatchEvent(new Event(value ? 'online' : 'offline'));
+        };
+      });
+      const setOnline = async online => {
+        await context.setOffline(!online);
+        await page.evaluate(value => window.setFixtureConnectivity(value), online);
+      };
       let documents = 0;
       let refs = 0;
       let fail = options.fail || 0;
@@ -36,8 +51,8 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
         }
         if (url.pathname === '/static/refs.js') {
           refs += 1;
-          if (options.delay) await pause(options.delay);
-          if (options.offline && refs === 1) await context.setOffline(true);
+          if (options.delay) await options.delay;
+          if (options.offline && refs === 1) await setOnline(false);
           if (refs <= fail) return route.abort('connectionreset');
           return route.fulfill({ contentType: 'application/javascript', body: 'window.refs = true;' });
         }
@@ -46,7 +61,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
       });
       const url = `${origin}/society?scenario=${name}#selected`;
       const navigate = () => page.goto(url, { waitUntil: 'domcontentloaded' });
-      return { page, url, navigate, documents: () => documents, recover: () => { fail = 0; } };
+      return { page, url, navigate, setOnline, documents: () => documents, recover: () => { fail = 0; } };
     }
     const status = (page, expected) => page.waitForFunction(value => window.PortalPageBoot?.status === value, expected);
     const budget = page => page.evaluate(() => sessionStorage.getItem(`portal.page-boot.retry.v1:${location.href}`));
@@ -56,13 +71,15 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
     let s = await scenario('fast');
     await s.navigate(); await status(s.page, 'ready');
     assert.equal(await notice(s.page).count(), 0);
-    s = await scenario('slow', { delay: 1400 });
-    let navigating = s.navigate();
+    let finishLoading;
+    s = await scenario('slow', {delay: new Promise(resolve => { finishLoading = resolve; })});
+    await s.page.goto(s.url, {waitUntil: 'commit'});
     await notice(s.page).waitFor();
     assert.match(await notice(s.page).innerText(), /正在加载页面/);
     assert.equal(await s.page.locator('[role="alert"]').count(), 0);
     assert.equal(await notice(s.page).locator('button').isVisible(), false);
-    await navigating; await status(s.page, 'ready');
+    finishLoading();
+    await status(s.page, 'ready');
     assert.equal(s.documents(), 1);
     assert.equal(await notice(s.page).count(), 0);
 
@@ -109,7 +126,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
     await pause(1200);
     assert.equal(s.documents(), 1);
     assert.equal(await budget(s.page), null);
-    await context.setOffline(false);
+    await s.setOnline(true);
     await status(s.page, 'ready');
     assert.equal(s.documents(), 2);
 
@@ -117,7 +134,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
     await s.navigate(); await status(s.page, 'waiting-online');
     await s.page.getByRole('textbox').fill('Keep my unsaved draft');
     await status(s.page, 'error');
-    await context.setOffline(false); await pause(1200);
+    await s.setOnline(true); await pause(1200);
     assert.equal(s.documents(), 1);
     assert.match(await notice(s.page).innerText(), /请先保留未保存/);
     assert.equal(await s.page.getByRole('textbox').inputValue(), 'Keep my unsaved draft');

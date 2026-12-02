@@ -1,14 +1,14 @@
 'use strict';
 const path = require('node:path'), assert = require('node:assert/strict');
-const root = path.resolve(__dirname, '../../../management_portal');
+const {openNativeModulePage} = require('./tau_native_module_page.cjs');
 const {chromium} = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 (async () => {
   const browser = await chromium.launch({headless: true});
   try {
     const page = await browser.newPage();
-    await page.setContent('<main></main>');
-    await page.addScriptTag({path: path.join(root, 'static/lineage_templates_resident_settings.js')});
-    await page.evaluate(() => {
+    await openNativeModulePage(page, '<main></main>');
+    await page.evaluate(async () => {
+      const {LineageTemplatesResidentSettings} = await import('/static/lineage_templates_resident_settings.js');
       window.PortalLineageCatalogs = {routeRuntimeCatalog: () => ({models: ['kimi-code/k3'], default_model: 'kimi-code/k3'})};
       const optionsHtml = (items, value) => items.map(item => {
         const v = typeof item === 'string' ? item : item.value;
