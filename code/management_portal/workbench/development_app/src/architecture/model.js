@@ -6,26 +6,7 @@ export const MANIFEST_REF = 'workspace_04ad72d24263/file/release-runtime-v1/work
 export const unique = values => [...new Set(values)];
 export const key = (type, id) => `${type}:${id}`;
 
-export function sourceAnchors(text) {
-  const result = { modules: {}, protocols: {}, directions: {} };
-  let section, listIndent;
-  String(text).split('\n').forEach((line, index) => {
-    const key = line.match(/^([\w.-]+):(?:\s|$)/);
-    if (key) {
-      section = Object.hasOwn(result, key[1]) ? result[key[1]] : null;
-      listIndent = undefined;
-      return;
-    }
-    if (!section) return;
-    const row = line.match(/^( *)-\s+(.*)$/);
-    if (!row) return;
-    listIndent ??= row[1].length;
-    if (row[1].length !== listIndent) return;
-    const id = row[2].match(/^id:\s*["']?([\w.-]+)["']?\s*(?:#.*)?$/);
-    if (id) section[id[1]] = index + 1;
-  });
-  return result;
-}
+export { sourceAnchors } from '../shared/source-anchors.js';
 
 export function validateMap(map) {
   if (!map || !Array.isArray(map.modules) || !Array.isArray(map.protocols)) throw new Error('模块地图格式不受支持');

@@ -263,3 +263,13 @@ test("first paint reads a bounded report window and older history remains loadab
   assert.equal(all.reports.length, 65);
   assert.equal(all.has_more, false);
 });
+
+test("the current module anchors ignore an identical ID in a different YAML section", async () => {
+  const f = await fixture();
+  f.db[map] = "protocols:\n  - id: canvas\n" + f.db[map];
+  const data = await import("../src/progress/data.js");
+  const snapshot = await data.loadProgress(f.resources);
+  const anchor = snapshot.modules.find(record => record.id === "canvas");
+  const moduleLine = f.db[map].split("\n").findLastIndex(line => /^\s*- id: canvas\s*$/.test(line)) + 1;
+  assert.equal(anchor.ref, map + "#L" + moduleLine);
+});

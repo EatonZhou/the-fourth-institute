@@ -1,9 +1,10 @@
 import { build } from 'esbuild';
 import { readFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 
-const root = dirname(new URL(import.meta.url).pathname);
+const root = dirname(fileURLToPath(import.meta.url));
 const entries = JSON.parse(await readFile(resolve(root, 'entries.json'), 'utf8'));
 const dist = resolve(root, 'dist');
 await rm(dist, { recursive: true, force: true });

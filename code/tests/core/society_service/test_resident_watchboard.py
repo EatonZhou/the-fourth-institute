@@ -102,6 +102,31 @@ class ResidentWatchboardTest(unittest.TestCase):
         }, lineage_nodes=[])
         return plan
 
+    def test_watchboard_capabilities_check_the_graph_plan_and_file_writes(self):
+        from management_portal import permission_system
+
+        plan = resident_watchboard_domain.installation_plan(self.record)
+        capabilities = resident_watchboard_domain.watchboard_capabilities
+        authorizer = mock.Mock(return_value=True)
+        with mock.patch.object(permission_system, "allows", authorizer):
+            self.assertTrue(capabilities(self.record, "CASE-A", plan=plan)["can_install"])
+        self.assertEqual(authorizer.call_args_list, [
+            mock.call("CASE-A", "ApplyLineageChanges", {"lineage_id": plan["lineage_id"],
+                "near_resident_id": self.record["resident_id"], "operations": plan["install"]}),
+            *(mock.call("CASE-A", "UpdateWorkspaceFile", file) for file in plan["files"]),
+        ])
+
+        with mock.patch.object(permission_system, "allows", side_effect=[True, False]):
+            self.assertFalse(capabilities(self.record, "CASE-A", plan=plan)["can_install"])
+        self.install()
+        removal = resident_watchboard_domain.installation_plan(self.record)
+        with mock.patch.object(permission_system, "allows", return_value=True) as authorizer:
+            self.assertTrue(capabilities(self.record, "CASE-A", plan=removal)["can_remove"])
+            authorizer.assert_called_once_with("CASE-A", "ApplyLineageChanges", {
+                "lineage_id": removal["lineage_id"], "near_resident_id": self.record["resident_id"],
+                "operations": removal["remove"],
+            })
+
     def test_reinstall_preserves_files_and_uses_new_live_command_identities(self):
         first = self.install()
         old_ids = {op["value"]["id"] for op in first["install"]}

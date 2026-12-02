@@ -560,19 +560,36 @@ def installation_plan(record, graph=None):
 def watchboard_capabilities(
     record: dict[str, Any],
     actor: str,
+    *,
+    plan: dict | None = None,
 ) -> dict[str, Any]:
     from management_portal import permission_system
 
     actor_id = canonical_actor_id(actor)
     installed = has_watchboard(record)
-    # Installing and removing apply the plan with ApplyLineageChanges on the Resident's Lineage.
-    can_manage = permission_system.allows(actor_id, "ApplyLineageChanges", {"lineage_id": resident_lineage.lineage_id(record)})
-    return {
-        "installed": installed,
-        "can_install": bool(can_manage and not installed),
-        "can_remove": bool(can_manage and installed),
-        "can_view": installed,
-    }
+    can_install, can_remove = False, False
+    if plan is None and (installed or record.get("owned_workspace_id")):
+        try:
+            plan = installation_plan(record)
+        except (OSError, ValueError):
+            # An invalid local manifest must not prevent opening the Chat.
+            plan = None
+    if plan is not None:
+        operations = plan["remove" if installed else "install"]
+        # ApplyLineageChanges authorizes each concrete operation. Ask about
+        # the same plan and prerequisite file writes the browser will submit.
+        can_apply = bool(operations) and permission_system.allows(actor_id, "ApplyLineageChanges", {
+            "lineage_id": plan["lineage_id"],
+            "near_resident_id": record["resident_id"],
+            "operations": operations,
+        })
+        if installed:
+            can_remove = can_apply
+        else:
+            can_install = can_apply and all(
+                permission_system.allows(actor_id, "UpdateWorkspaceFile", file) for file in plan["files"]
+            )
+    return {"installed": installed, "can_install": can_install, "can_remove": can_remove, "can_view": installed}
 
 
 def get_resident_watchboard(
@@ -599,6 +616,7 @@ def get_resident_watchboard(
             "watchboard_capabilities": watchboard_capabilities(
                 record,
                 actor_id,
+                plan=watchboard["installation"],
             ),
         }
 

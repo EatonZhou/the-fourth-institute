@@ -8,6 +8,7 @@ current DEV as test-actor and are not sandboxed.
 """
 from __future__ import annotations
 
+from functools import cache
 from importlib.util import find_spec
 import json
 import os
@@ -23,6 +24,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Protocol
 
+from management_common.code_environment import environment_directory
 from management_common.process import runtime as process_runtime
 from management_portal.features.test_framework import slots
 from management_portal.features.test_framework.catalog import ROOT, planned_source_changed
@@ -38,11 +40,28 @@ POLL_SECONDS = 0.5
 # ---------------------------------------------------------------- planning
 
 
+@cache
+def test_environment() -> Path:
+    return environment_directory(ROOT, selected=("core", "test"))
+
+
+def host_pytest_python() -> str:
+    if find_spec("pytest") is not None:
+        return sys.executable
+    environment = test_environment()
+    python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if not python.is_file():
+        return ""
+    packages = environment / ("Lib/site-packages" if os.name == "nt"
+                              else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages")
+    return str(python) if (packages / "pytest/__init__.py").is_file() else ""
+
+
 def pytest_runtime_issue(profiles: list[str] | tuple[str, ...]) -> str:
     """For isolated Windows and macOS the pinned container provides pytest."""
     uses_host_python = LIVE_PROFILE in profiles or sys.platform not in {"win32", "darwin"}
-    if uses_host_python and find_spec("pytest") is None:
-        return "当前执行 Python 缺少 pytest；请用 bootstrap_portal install test 准备该环境。"
+    if uses_host_python and not host_pytest_python():
+        return f"当前执行环境缺少 pytest；请运行 bootstrap_portal install test --venv {test_environment()}。"
     return ""
 
 
@@ -437,8 +456,12 @@ class PytestGroup:
             self._owners.setdefault(str(item["implementation"]["entrypoint"]), []).append(item_index)
         arguments = group_dir / "pytest-args.txt"
         arguments.write_text("\n".join(self._owners) + "\n", encoding="utf-8")
+        container = self.lane == "isolated" and sys.platform in {"win32", "darwin"}
+        python = sys.executable if container else host_pytest_python()
+        if not python:
+            raise RuntimeError("pytest runtime is unavailable")
         command = [
-            sys.executable, "-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider",
+            python, "-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider",
             "-p", 'management_portal.features.test_framework.pytest_results', "--continue-on-collection-errors",
             f"@{arguments}",
         ]

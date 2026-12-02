@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextvars import copy_context
 from pathlib import Path
 import hashlib
 import json
@@ -94,8 +93,7 @@ def _launch_deep_read_business_task(job: dict) -> dict:
     if not job_id:
         raise ValueError("Deep Read job id required")
     business_tasks.start(
-        f"paper-deep-read:{job_id}", copy_context().run,
-        paper_job_ownership.run, job_id, _run_deep_read_job,
+        f"paper-deep-read:{job_id}", paper_job_ownership.run, job_id, _run_deep_read_job,
         on_error=lambda exc: print(f"[paper-job-owner] {job_id}: {exc}", flush=True),
     )
     return job

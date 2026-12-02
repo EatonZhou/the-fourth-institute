@@ -6,9 +6,28 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const {chromium} = require(process.argv[5] || process.env.PLAYWRIGHT_MODULE || '../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
+
+// The authenticated catalogue can start empty while the new instance indexes
+// its seed. Keep checking the same authoritative route; HTTP failures still
+// surface immediately and an empty index past the deadline still fails.
+async function waitForSeedDesigns(getJson, { timeoutMs = 60000, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
+  const start = Date.now();
+  let attempts = 0;
+  do {
+    const catalog = await getJson('/api/resource-index/query?limit=20&resource_type=decision');
+    attempts += 1;
+    const items = catalog.resources;
+    assert(Array.isArray(items), 'Design catalogue must return the resources array');
+    if (items.length > 0) return { items, attempts, elapsedMs: Date.now() - start };
+    const remaining = timeoutMs - (Date.now() - start);
+    if (remaining <= 0) break;
+    await pause(Math.min(1000, remaining));
+  } while (Date.now() - start <= timeoutMs);
+  assert.fail(`Example seed must contain readable Design resources after ${attempts} catalogue reads`);
+}
 
 async function main() {
+  const {chromium} = require(process.argv[5] || process.env.PLAYWRIGHT_MODULE || '../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright');
   const base = path.resolve(process.argv[2] || '');
   const phase = process.argv[3];
   assert(['bootstrap', 'exercise', 'restart'].includes(phase), 'Expected bootstrap, exercise or restart');
@@ -75,9 +94,8 @@ async function main() {
     assert.equal(me.username, account.username);
     assert.equal(me.principal.kind, 'user');
     await page.screenshot({path: path.join(evidence, 'home.png')});
-    const catalog = await getJson('/api/resource-index/query?limit=20&type=decision');
-    const items = catalog.items || catalog.results || catalog.resources;
-    assert(Array.isArray(items) && items.length > 0, 'Example seed must contain readable Design resources');
+    const { items, attempts, elapsedMs } = await waitForSeedDesigns(getJson);
+    result.checks.push({ design_catalog_ready: true, attempts, elapsed_ms: elapsedMs });
     const address = items[0].id || items[0].resource_id;
     assert(address, 'Resource has a canonical ID');
     const resolved = await getJson('/api/resources/resolve?address=' + encodeURIComponent(address));
@@ -117,4 +135,5 @@ async function main() {
   }
   console.log(JSON.stringify({phase, passed: result.passed, checks: result.checks.length}));
 }
-main().catch(error => { console.error(error.name + ': ' + error.message.replace(/#invite=\S+/g, '#invite=[redacted]')); process.exitCode = 1; });
+module.exports = { waitForSeedDesigns };
+if (require.main === module) main().catch(error => { console.error(error.name + ': ' + error.message.replace(/#invite=\S+/g, '#invite=[redacted]')); process.exitCode = 1; });

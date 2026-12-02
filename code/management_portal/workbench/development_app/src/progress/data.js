@@ -1,5 +1,6 @@
 import { itemKey } from "./model.js";
 import { contentDigest } from "../shared/content-digest.js";
+import { sourceAnchors } from "../shared/source-anchors.js";
 import { MAP_REF } from "../shared/current-sources.js";
 export const REFERENCES = Object.freeze({
   index: "workspace_f9ff5e8a76df/file/reports/stage-index.json",
@@ -25,17 +26,10 @@ async function readModules(resources, ref) {
     const records = array(yaml.data?.modules);
     const counts = new Map();
     for (const { id } of records) counts.set(id, (counts.get(id) || 0) + 1);
-    const firstLine = new Map();
-    const idPrefix = /^\s*-?\s*id:\s*/;
-    text.text.split("\n").forEach((line, index) => {
-      const match = idPrefix.exec(line);
-      if (!match) return;
-      const id = line.slice(match[0].length).replace(/["']/g, "").trim();
-      if (!firstLine.has(id)) firstLine.set(id, index + 1);
-    });
+    const { modules: moduleAnchors } = sourceAnchors(text.text);
     const modules = [];
     records.forEach((m, i) => {
-      const line = firstLine.get(m.id);
+      const line = moduleAnchors[m.id];
       if (line && counts.get(m.id) === 1)
         modules.push({
           ...m,

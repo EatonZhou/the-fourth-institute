@@ -67,10 +67,23 @@
           generation !== readerGeneration || state.mode !== "reader" ||
           state.selectedId !== session.paperId || !session.account || String(state.principalId || "") !== session.account) return;
       session.acknowledged = true;
+      syncPdfLoadingState();
       window.dispatchEvent(new CustomEvent("portal:paper-reader-ready", {detail: {
         paperId: session.paperId, generation, sessionToken: session.token, account: session.account,
       }}));
     }
+    function syncPdfLoadingState() {
+      const viewer = $("paperPdfViewer");
+      if (!viewer) return;
+      // The native Reader is mounted outside the workspace. Its loading state
+      // must also update the inline host, including after the host rerenders.
+      const ready = Boolean(readingSession?.acknowledged && !readingSession.closed
+        && readingSession.paperId === state.selectedId && readingSession.account === String(state.principalId || "")
+        && fullscreenReader?.pdfUrl === viewer.dataset.pdfUrl);
+      viewer.setAttribute("aria-busy", String(!ready));
+      viewer.querySelector(".pdfJsStatus").hidden = ready;
+    }
+
     const paperReaderViewStates = new Map();
 
     async function cancelPdfRendering() {
@@ -173,7 +186,7 @@
       readerSplitCleanup?.();
       readerSplitCleanup=null;
       const pdfHtml = paper.pdf_url
-        ? window.PortalI18n.html`<div class="pdfJsViewer" id="paperPdfViewer" data-pdf-url="${esc(paper.pdf_url)}">
+        ? window.PortalI18n.html`<div class="pdfJsViewer" id="paperPdfViewer" aria-busy="true" data-pdf-url="${esc(paper.pdf_url)}">
               <div class="pdfJsStatus"><!--portal-i18n:"Loading PDF..."-->Loading PDF...</div>
             </div>`
         : paperStateHtml("No PDF path or URL registered for this paper.", { density: "compact" }) + `<button class="portalButton is-compact" id="uploadPaperPdfBtn" type="button">+ PDF</button>`;
@@ -239,6 +252,7 @@
             </section>
           </div>
         `;
+      syncPdfLoadingState();
       restoreAnalysisReaderViewState(readerViewState);
       bindReaderSplit();
       $("paperFullscreenBtn")?.addEventListener("click", () => openFullscreenReader(paper));

@@ -76,9 +76,9 @@ def environment_key(code: Path, selected=STARTUP_PROFILES) -> str:
                                         selected=selected)
 
 
-def environment_directory(code: Path) -> Path:
+def environment_directory(code: Path, *, selected=STARTUP_PROFILES) -> Path:
     code = Path(code)
-    return code.parent / "dependencies" / environment_key(code) / "venv"
+    return dependencies_directory(code) / environment_key(code, selected=selected) / "venv"
 
 
 def runtime_python(code: Path) -> Path:
