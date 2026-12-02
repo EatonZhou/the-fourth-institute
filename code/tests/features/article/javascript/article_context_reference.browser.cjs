@@ -311,9 +311,19 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
       const destination = stackFor(target);
       const box = await destination.boundingBox();
       assert.ok(box, `${target} stack has geometry`);
-      await tab.dragTo(destination, {
-        targetPosition: { x: box.width * (zone === 'right' ? .9 : .5), y: box.height * (zone === 'bottom' ? .9 : .5) },
-      });
+      const source = await tab.boundingBox();
+      assert.ok(source, `${id} tab has geometry`);
+      const x = source.x + 5;
+      const y = source.y + source.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 10, y, { steps: 5 });
+      const targetX = box.x + box.width * (zone === 'right' ? .9 : .5);
+      const targetY = box.y + box.height * (zone === 'bottom' ? .9 : .5);
+      await page.mouse.move(targetX - 2, targetY, { steps: 10 });
+      await page.mouse.move(targetX, targetY);
+      assert.equal(await destination.getAttribute('data-portal-workbench-drop-zone'), zone);
+      await page.mouse.up();
     };
     await page.evaluate(() => {
       layout.currentArticleWorkbench().setLayoutLocked(false);
