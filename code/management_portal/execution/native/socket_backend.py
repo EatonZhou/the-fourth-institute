@@ -11,14 +11,13 @@ and where its session record is read.
 from __future__ import annotations
 
 import logging
-import secrets
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Mapping
 
 from management_common.portal.paths import path as portal_path
 from management_common.provider.turn_artifacts import ToolEditArtifacts
-from management_portal.execution.native.transport import NativeAgentDetached, NativeAgentUnavailable
+from management_portal.execution.native.transport import NativeAgentDetached
 from management_portal.execution.resident.shell_environment import may_inherit_portal_database
 
 from ..backend_contracts import BackendContext, BackendInvocation, BackendResult, _live_context_usage, full_system_context
@@ -28,8 +27,8 @@ from ..harness.capabilities import SUBAGENTS
 from .session_compaction import NativeCompaction
 from .tool_events import NativeToolEventTranslator, provider_activity
 from ..providers.catalog import AGENT_PROVIDERS
-from ..providers.continuation import INTERRUPTED_TURN_CONTINUATION, continuation_prompt_of, provider_error_continuation, report_recovery_input, run_provider_continuation
-from ..providers.failures import is_egress_block_failure, is_network_failure
+from ..providers.continuation import INTERRUPTED_TURN_CONTINUATION, raise_provider_turn_failure, report_recovery_input
+from ..turn_continuation import ProviderTurnEnded
 from ..providers.default_efforts import mark_provider_default
 from ..providers.turn_usage import ObservedTurnUsage
 from ..transport import ExecutionClaimOwnershipLost, ExecutionResponseUnknown, ExecutionServiceUnavailable
@@ -86,10 +85,8 @@ def request_scoped_item_event(
     """Make item IDs that a native Provider counts per request unique.
 
     The Claude daemon names text and thinking items ``<turn>:<message>:...``,
-    counting from the start of each Provider request.  A recovered Execution
-    can send a second request under the same turn; without a request key its
-    items would reuse the first request's IDs for different content, which
-    AgentData rightly rejects as a conflicting replay.
+    counting from the start of each Provider request. Use the execution key
+    across Worker claims so snapshot and live events share one identity.
     """
 
     params = event.get("params")
@@ -540,7 +537,7 @@ class NativeTurnRun:
         self.session_key = session_key
         self.media_options = media_options
         self.provider = AGENT_PROVIDERS[backend.provider_id]
-        self.request_key = secrets.token_hex(6)
+        self.request_key = self.request.execution_id
         self.observed_session_id = self.session.backend_session_id
         self.observed_turn_id = ""
         # An agent message held until the next event shows whether it was the answer.
@@ -550,7 +547,11 @@ class NativeTurnRun:
         self.tool_events = NativeToolEventTranslator(self.request.cwd)
         # Without a native turn diff, 本轮修改 comes from the file tools' calls.
         self.tool_edits = ToolEditArtifacts(self.request.cwd)
-        self.turn_id = str(self.options.get("turn_id") or self.request.execution_id)
+        continuation = self.options.get("execution_continuation") or {}
+        self.successor_turn_id = str(continuation.get("successor_turn_id") or "")
+        self.turn_id = (self.successor_turn_id or self.request.execution_id) if continuation else str(
+            self.options.get("turn_id") or self.request.execution_id
+        )
         if not backend.scopes_item_ids and invocation.recovery_checkpoint.get("turn_id"):
             self.turn_id = str(invocation.recovery_checkpoint["turn_id"])
         self.running_turn_id = self.turn_id
@@ -586,15 +587,11 @@ class NativeTurnRun:
     def run(self) -> BackendResult:
         backend, context, invocation = self.backend, self.context, self.invocation
         session = self.session
-        # A turn an earlier attempt started stays that turn.  Under the same
-        # turn id the Provider's process attaches to it while it runs (a
-        # Worker handover left it running); a turn that is no longer running
-        # is continued in the same session with "continue" once the Provider
-        # had taken its input.  Only an input it never took is sent.
+        # In recovery the bridge can attach or replay, but may not submit input.
         recovery_checkpoint = getattr(invocation, "recovery_checkpoint", None) or {}
         reattaching = self._reattaching(recovery_checkpoint)
         running_prompt, running_media = invocation.user_prompt, self.media_options
-        continue_prompt = INTERRUPTED_TURN_CONTINUATION if recovery_checkpoint.get("turn_id") else ""
+        continue_prompt = INTERRUPTED_TURN_CONTINUATION if self.successor_turn_id or recovery_checkpoint.get("turn_id") else ""
         if continue_prompt:
             recovery_state = recovery_checkpoint.get("provider_recovery_state")
             continued = int((recovery_state or {}).get("provider_error_continue_count") or 0) if isinstance(recovery_state, dict) else 0
@@ -603,12 +600,12 @@ class NativeTurnRun:
                 # error, whose input was a continuation too.
                 if backend.scopes_item_ids:
                     self.running_turn_id = f"{self.turn_id}:continue{continued}"
-                running_prompt, running_media = continuation_prompt_of(invocation), {}
+                running_prompt, running_media = INTERRUPTED_TURN_CONTINUATION, {}
         observed_usage: ObservedTurnUsage | None = None
         detached = False
         try:
             with self.input_pump, backend.turn_scope(session.backend_session_id, self.tool_catalog, self.tool_callback):
-                if recovery_checkpoint.get("turn_id") and context.is_cancelled():
+                if continue_prompt and context.is_cancelled():
                     raise InterruptedError("execution cancelled before attaching to its turn")
                 if reattaching:
                     self._attach_kept_turn()
@@ -619,8 +616,15 @@ class NativeTurnRun:
                 except (NativeAgentDetached, ExecutionClaimOwnershipLost, *_EXECUTION_SERVICE_FAILURES):
                     raise
                 except Exception as exc:  # noqa: BLE001 - re-raised unless the turn may be continued
-                    result = self._continue_failed_turn(exc)
+                    self._flush_pending("commentary")
+                    if isinstance(exc, ProviderTurnEnded):
+                        raise
+                    raise_provider_turn_failure(exc, invocation=invocation, context=context,
+                                                provider_id=backend.provider_id, turn_started=self.turn_started)
             self.observed_session_id = str(result.session_id or self.observed_session_id or "")
+            if not str(result.response or "").strip():
+                self._flush_pending("commentary")
+                raise ProviderTurnEnded("missing_final_response", input_received=True)
             self._flush_pending("final_answer")
         except NativeAgentDetached as exc:
             # The Scheduler requeues the Execution; the next Worker attaches.
@@ -679,41 +683,6 @@ class NativeTurnRun:
             "provider": self.backend.provider_id, "previous_turn_id": self.running_turn_id,
             "input_delivery": "kept_running",
         })
-
-    def _continue_failed_turn(self, exc: Exception) -> Any:
-        """Carry the turn on in the same session after the Provider failed it, as the recovery policy allows."""
-
-        backend, context = self.backend, self.context
-        self.input_pump.turn_ended()
-        failure: Exception = exc
-        while True:
-            prompt, attempt = provider_error_continuation(
-                failure, invocation=self.invocation, context=context,
-                provider_id=backend.provider_id, turn_started=self.turn_started,
-            )
-            self._flush_pending("commentary")
-            client = backend.client_factory()
-            continuation_turn_id = f"{self.turn_id}:continue{attempt}"
-            report_recovery_input(
-                context, provider=backend.provider_id, reason="provider_error", prompt=prompt,
-                input_delivery="continued", turn_id=continuation_turn_id,
-            )
-            try:
-                return run_provider_continuation(
-                    lambda: self._run_provider_turn(
-                        prompt, continuation_turn_id,
-                        str(self.observed_session_id or self.session.backend_session_id), {},
-                    ),
-                    context=context,
-                    unavailable=(getattr(client, "unavailable_type", NativeAgentUnavailable),),
-                )
-            except Exception as again:  # noqa: BLE001 - only an unavailable egress goes on
-                # The egress can go away again before the
-                # continuation is answered; the recovery policy
-                # decides whether another one goes out.
-                if not (is_egress_block_failure(again) or is_network_failure(again)):
-                    raise
-                failure = again
 
     def _requested_model(self) -> str:
         """The model the turn asked for: the Resident's, else the route's default."""

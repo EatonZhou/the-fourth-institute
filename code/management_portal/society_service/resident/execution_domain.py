@@ -537,8 +537,13 @@ def _run_resident_execution_scoped(resident_id: str, continuation_id: str) -> No
             try:
                 if not _claim_job(resident_id, continuation_id, claimed):
                     return
-                if not _run_claimed_job(resident_id, continuation_id, claimed):
-                    return
+                try:
+                    if not _run_claimed_job(resident_id, continuation_id, claimed):
+                        return
+                except resident_domain_common.ResidentExecutionFailed as failure:
+                    from .turn_continuation import advance
+                    if not advance(resident_id, continuation_id, claimed.job, failure):
+                        raise
             except resident_restart_handoff.ExecutionHandedOff:
                 return
             except resident_domain_common.ResidentTurnCancelled as exc:
@@ -595,7 +600,8 @@ def _claim_job(resident_id: str, continuation_id: str, claimed: _ContinuationJob
         if _stopped_before_dispatch(job):
             raise resident_domain_common.ResidentTurnCancelled("Resident stopped before dispatch")
         try:
-            bind_before_execution(record, str(job.get("actor") or ""))
+            if not job.get("execution_continuation"):
+                bind_before_execution(record, str(job.get("actor") or ""))
         except DefaultAccountUnavailable:
             return False  # Leave the durable input pending until observations recover.
         job = resident_execution_work.read(record)
@@ -933,10 +939,7 @@ def _run_turn(resident_id: str, continuation_id: str, claimed: _ContinuationJob)
     """An ordinary Job is a turn of the Resident's backend session."""
 
     record_snapshot = claimed.record
-    assistant_item, updated_record = send_to_resident_backend(
-        record_snapshot,
-        claimed.job,
-    )
+    assistant_item, updated_record = send_to_resident_backend(record_snapshot, claimed.job)
     claimed.completed_record = dict(updated_record)
     return _apply_completed_turn(resident_id, continuation_id, claimed, updated_record,
                                  str(assistant_item.get("created_at") or resident_domain_common.now_iso()))
@@ -1462,8 +1465,10 @@ def _build_resident_execution_request(record, job):
             raise ValueError('text_only requires an admitted fresh input')
     request = _build_resident_execution_request_unrestricted(record, job)
     if constraints is not None:
-        if request.session.mode != 'stateless' or request.input_media:
-            raise ValueError('text_only requires a stateless text execution')
+        from management_portal.execution.session.input_binding import input_binding_id
+        if request.input_media or (request.session.mode != 'stateless' and
+                request.session.binding_id != input_binding_id(request.agent_id, job['user_message_id'])):
+            raise ValueError('text_only requires an input-scoped text execution')
         # This explicit contract sends exactly the admitted text. Ordinary
         # conversation envelopes remain owned by the normal prompt path;
         # identity/authorization/system rules still travel as system parts.

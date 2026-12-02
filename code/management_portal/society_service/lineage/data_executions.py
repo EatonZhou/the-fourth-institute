@@ -154,13 +154,25 @@ class ResidentExecutions:
             resident = connection.execute('SELECT r.resident_id,r.backend,c.backend_route_id FROM residents r LEFT JOIN resident_execution_configuration c USING(resident_id) WHERE r.resident_id=%s AND r.deleted_at IS NULL FOR UPDATE OF r', (resident_id,)).fetchone()
             if resident is None:
                 raise KeyError(resident_id)
+            revision,previous = resident_execution_storage.read(connection,[resident_id]).get(resident_id,(0,{}))
+            continuation = payload.get("execution_continuation")
+            replacing = bool(continuation and previous.get("execution_id") != payload.get("execution_id"))
+            if replacing and (previous.get("execution_id") != continuation.get("predecessor_execution_id")
+                              or previous.get("user_message_id") != payload.get("user_message_id")
+                              or previous.get("stop_requested_at")):
+                raise ValueError("Resident input or predecessor changed before continuation")
             if payload.get("execution_id"):
                 from ..resident import backend as resident_backend
                 execution_lifecycle.reserve(connection, execution_id=payload["execution_id"], agent_id=resident_id,
                     actor=str(payload.get("actor") or ""), provider=resident_backend.execution_provider(dict(resident)),
-                    created_at=str(payload.get("enqueued_at") or payload.get("started_at") or now_iso_millis()))
+                    created_at=now_iso_millis() if replacing else str(payload.get("enqueued_at") or payload.get("started_at") or now_iso_millis()))
+                if replacing:
+                    from management_portal.execution.agent_data.data_executions import record_turn_continuation_in
+                    from management_portal.execution.contracts import ExecutionRequest
+                    with execution_lifecycle._agent_transaction(connection) as agent_connection:
+                        record_turn_continuation_in(agent_connection, ExecutionRequest.from_payload(payload["execution_request"]),
+                                                    at=now_iso_millis())
                 resident_domain_port.link_execution_inputs(resident_id, payload, connection=connection)
-            revision,previous = resident_execution_storage.read(connection,[resident_id]).get(resident_id,(0,{}))
             same_execution = previous.get('execution_id') and previous.get('execution_id') == payload.get('execution_id')
             same_input = previous.get('user_message_id') and previous.get('user_message_id') == payload.get('user_message_id')
             if (same_execution or same_input) and previous.get('intake_admitted_at'):

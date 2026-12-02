@@ -18,7 +18,7 @@ import time
 from weakref import WeakValueDictionary
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Iterator
 
 from management_common.backoff import next_delay
 from management_common.file.lock import try_lock_descriptor, unlock_descriptor
@@ -443,6 +443,10 @@ class CodexThreadReads:
 
     def read_turn(self, thread_id: str, turn_id: str) -> dict[str, Any] | None:
         """Read one exact turn snapshot without starting or resuming work."""
+        return next((turn for turn in self.iter_turns(thread_id) if turn.get("id") == turn_id), None)
+
+    def iter_turns(self, thread_id: str) -> Iterator[dict[str, Any]]:
+        """Yield native snapshots in descending creation order across pages."""
         params: dict[str, Any] = {
             "threadId": thread_id, "limit": 5,
             "sortDirection": "desc", "itemsView": "full",
@@ -452,12 +456,10 @@ class CodexThreadReads:
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise TimeoutError(f"Codex exact turn lookup timed out: {turn_id}")
+                raise TimeoutError(f"Codex turn lookup timed out: {thread_id}")
             result = self._rpc.request("thread/turns/list", params, timeout=remaining)
             turns = result.get("data") if isinstance(result.get("data"), list) else []
-            for item in turns:
-                if isinstance(item, dict) and str(item.get("id") or "") == turn_id:
-                    return item
+            yield from (item for item in turns if isinstance(item, dict))
             cursor = str(result.get("nextCursor") or "")
             if not cursor:
                 return None
@@ -465,21 +467,6 @@ class CodexThreadReads:
                 raise CodexAppServerError("Codex turn pagination did not advance")
             cursors.add(cursor)
             params = {**params, "cursor": cursor}
-
-    def read_recent_turns(self, thread_id: str) -> list[Any]:
-        """The thread's five newest turns with their items, newest first."""
-
-        result = self._rpc.request(
-            "thread/turns/list",
-            {
-                "threadId": thread_id,
-                "limit": 5,
-                "sortDirection": "desc",
-                "itemsView": "full",
-            },
-            timeout=min(45.0, self.timeouts.request),
-        )
-        return result.get("data") if isinstance(result.get("data"), list) else []
 
     def read_thread_status(self, thread_id: str) -> dict[str, Any]:
         safe_thread_id = str(thread_id or "").strip()

@@ -9,6 +9,8 @@ from management_portal.execution.contracts import ExecutionRequest, InputMedia
 from management_portal.execution.providers.catalog import AGENT_PROVIDERS
 from management_portal.execution.requests import build_agent_turn_request, build_chat_completion_request
 
+from management_portal.execution.session.input_binding import input_binding_id
+
 from . import backend as resident_backend
 from . import conversation_stream as resident_conversation_stream
 from . import domain_common as resident_domain_common
@@ -149,7 +151,7 @@ def build_native_turn_request(
         permission_profile="owner",
         input_media=input_media,
         runtime_options=runtime_options,
-        binding_id="" if fresh_context else binding_id,
+        binding_id=input_binding_id(exact_resident_id, job["user_message_id"]) if fresh_context else binding_id,
         backend_route_id=backend_route_id,
         system_instructions=system_instructions(record, job),
         metadata={

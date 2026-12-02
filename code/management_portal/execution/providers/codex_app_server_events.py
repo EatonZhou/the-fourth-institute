@@ -317,11 +317,29 @@ class CodexEventRouter:
     ) -> None:
         if isinstance(waiter.error, ExecutionClaimOwnershipLost):
             return
+        turn_id = notification_turn_id(params)
+        if waiter.turn_id and turn_id and waiter.turn_id != turn_id:
+            if method == "turn/started":
+                from ..turn_continuation import ProviderTurnEnded
+                fail_waiter(waiter, ProviderTurnEnded("provider_successor", input_received=True,
+                                                      successor_turn_id=turn_id))
+            return
         if error is not None:
             fail_waiter(waiter, error)
-        turn_id = notification_turn_id(params)
-        if turn_id:
+        if turn_id and not waiter.turn_id:
             waiter.turn_id = turn_id
+            if waiter.turn_started_callback:
+                try:
+                    waiter.turn_started_callback(turn_id)
+                except Exception as exc:
+                    fail_waiter(waiter, exc)
+                    return
+        if method == "item/completed":
+            item_id = str((params.get("item") or {}).get("id") or "")
+            if item_id:
+                if item_id in waiter.completed_item_ids:
+                    return
+                waiter.completed_item_ids.add(item_id)
         if waiter.event_callback:
             try:
                 waiter.event_callback({"method": method, "params": params})

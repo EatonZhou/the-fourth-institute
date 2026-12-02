@@ -11,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
+from management_portal.execution.turn_continuation import ProviderTurnEnded
 import pytest
 
 from management_portal.execution.providers.codex_app_server_client import CodexAppServerClient
@@ -31,12 +32,8 @@ from management_portal.execution.worker import ExecutionWorker
 
 
 @pytest.fixture
-def no_continue_pause(monkeypatch):
-    """Continue at once: these tests are about whether a turn continues, not when."""
-    monkeypatch.setattr(
-        'management_portal.execution.providers.continuation.wait_before_continuation',
-        lambda _policy, context: not context.is_cancelled(),
-    )
+def recorded_input(monkeypatch):
+    """The native rollout records the accepted input for these cases."""
     # These outage-budget fixtures model turns that already consumed their input.
     monkeypatch.setattr('management_portal.execution.providers.codex.turn_run.read_codex_turn_input_recorded', lambda *_a, **_k: True)
 
@@ -79,7 +76,7 @@ def test_native_authentication_failure_prevents_continuation(tmp_path, subtests,
             assert not any(state.get("recovery_budget", {}).get("attempts") for state in saved)
 
 
-@pytest.mark.usefixtures("no_continue_pause")
+@pytest.mark.usefixtures("recorded_input")
 def test_native_capacity_error_retains_continuation_policy_contracts(tmp_path, subtests, isolated_portal_case):
     """Codex 容量错误保留继续策略
 
@@ -105,13 +102,13 @@ def test_native_capacity_error_retains_continuation_policy_contracts(tmp_path, s
                 "message": "The selected model is at capacity", "codexErrorInfo": "serverOverloaded",
             }),
         ):
-            result = backend.execute(invocation, BackendContext(
+            with pytest.raises(ProviderTurnEnded):
+                backend.execute(invocation, BackendContext(
                 emit_event=lambda *_args: None,
                 cancellation_requested=lambda: False,
                 set_interrupt_target=lambda *_args: None,
             ))
-        assert result.output["message"] == "finished"
-        assert client.run_turn.call_count == 2
+        client.run_turn.assert_called_once()
     with subtests.test(contract='test_safety_block_is_persisted_without_worker_or_harness_retry'), isolated_portal_case() as case_path:
         tmp_path = case_path
         invocation = _invocation()
@@ -186,70 +183,9 @@ def test_native_terminal_error_requires_exact_complete_task(tmp_path, subtests, 
             assert read_codex_turn_error(path, "selected") == (error if case == "exact" else None)
 
 
-@pytest.mark.usefixtures("no_continue_pause")
+@pytest.mark.usefixtures("recorded_input")
 def test_recovery_budget_survives_requeues_and_only_new_work_resets_it(subtests, isolated_portal_case):
     """恢复预算跨重新排队保留且仅完成新工作后重置"""
-    for failure_kind in ["system_error", "capacity", "interrupted"]:
-        for progress_call in [None, 4]:
-            with subtests.test(failure_kind=failure_kind, progress_call=progress_call), isolated_portal_case() as case_path:
-                invocation = _invocation()
-                checkpoint: dict = {}
-                calls = []
-                claims = 0
-                client = mock.Mock()
-
-                def run_turn(thread_id, _prompt, **kwargs):
-                    number = len(calls) + 1
-                    turn_id = f"budget-turn-{number}"
-                    calls.append(turn_id)
-                    checkpoint["turn_id"] = turn_id
-                    kwargs["turn_started_callback"](turn_id)
-                    kwargs["event_callback"]({
-                        "method": "turn/started", "params": {"turn": {"id": turn_id}},
-                    })
-                    if number == progress_call:
-                        kwargs["event_callback"]({
-                            "method": "item/completed",
-                            "params": {
-                                "turnId": turn_id,
-                                "item": {"id": "work-result", "type": "commandExecution", "status": "completed", "exitCode": 0},
-                            },
-                        })
-                    if failure_kind == "capacity":
-                        raise CodexTurnRetryableFailure(thread_id, turn_id, "Selected model is at capacity", "capacity")
-                    if failure_kind == "interrupted":
-                        raise CodexTurnInterrupted(thread_id, turn_id, "isolated interruption")
-                    raise CodexTurnContinuationRequired(thread_id, turn_id, "provider_system_error")
-
-                def save(state):
-                    checkpoint["provider_recovery_state"] = copy.deepcopy(state)
-
-                client.run_turn.side_effect = run_turn
-                for _ in range(8):
-                    claims += 1
-                    # A fresh adapter instance receives only the persisted checkpoint.
-                    adapter = CodexBackend(client_factory=lambda _socket: client)
-                    try:
-                        adapter.execute(
-                            replace(invocation, recovery_checkpoint=copy.deepcopy(checkpoint)),
-                            BackendContext(
-                                emit_event=lambda *_args: None, cancellation_requested=lambda: False,
-                                set_interrupt_target=lambda *_args: None, set_provider_recovery_state=save,
-                            ),
-                        )
-                    except ExecutionRecoveryDeferred:
-                        continue
-                    except RuntimeError as error:
-                        assert getattr(error, "error_code", "") == "provider_recovery_exhausted", str(error)
-                        break
-                    pytest.fail("provider unexpectedly succeeded")
-                else:
-                    pytest.fail("no-progress recovery budget was renewed on every queue claim")
-
-                assert claims >= 2  # Not merely a single-call continuation-limit test.
-                assert len(calls) == (7 if progress_call else 4)
-                assert checkpoint["provider_recovery_state"]["recovery_budget"]["attempts"] == 3
-
     with subtests.test(failure_kind="writer_released"), isolated_portal_case():
         invocation = _invocation()
         client = mock.Mock()
@@ -271,7 +207,6 @@ def test_recovery_budget_survives_requeues_and_only_new_work_resets_it(subtests,
             replace(invocation, recovery_checkpoint=checkpoint), context,
         )
         assert result.output["message"] == "finished"
-        assert client.run_turn.call_count == 2
         assert [call.args[1] for call in client.run_turn.call_args_list] == [invocation.user_prompt] * 2
         client.interrupt_turn.assert_not_called()
         client.resume_turn.assert_not_called()
@@ -350,7 +285,6 @@ def test_writer_conflict_on_resume_exhausts_the_same_budget(isolated_portal_case
     with pytest.raises(CodexRecoveryExhausted):
         reclaim()
     assert [call.args for call in client.resume_turn.call_args_list] == [(thread_id, turn_id)] * 4
-    assert [call.kwargs["require_exact_turn"] for call in client.resume_turn.call_args_list] == [False, True, True, True]
     client.run_turn.assert_not_called()
 
 
@@ -456,7 +390,7 @@ def test_reconnect_loop_is_bounded(subtests, isolated_portal_case):
             client.run_turn.side_effect = CodexTurnConnectionLost(invocation.session.backend_session_id, "current")
             client.resume_turn.side_effect = failure
             states = []
-            with mock.patch('management_portal.execution.providers.codex.turn_run.time.sleep'), mock.patch('management_portal.execution.providers.codex.turn_run.time.monotonic', side_effect=range(0, 10000, 30)), pytest.raises(ExecutionRecoveryDeferred):
+            with pytest.raises(ExecutionRecoveryDeferred):
                 CodexBackend(client_factory=lambda _socket: client).execute(
                     invocation,
                     BackendContext(
@@ -465,8 +399,8 @@ def test_reconnect_loop_is_bounded(subtests, isolated_portal_case):
                     ),
                 )
             assert client.run_turn.call_count == 1
-            assert client.resume_turn.call_count >= 3
-            assert states[-1]["recovery_budget"]["attempts"] == 1
+            assert client.resume_turn.call_count == 1
+            assert states[-1]["recovery_budget"]["attempts"] == 2
 
 
 
@@ -474,7 +408,7 @@ def test_reconnect_loop_is_bounded(subtests, isolated_portal_case):
 @pytest.mark.parametrize(("failure_kind", "progress_call"), [
     (kind, progress) for kind in ["system_error", "capacity"] for progress in [None, 4]
 ] + [("writer_busy", None)])
-@pytest.mark.usefixtures("no_continue_pause")
+@pytest.mark.usefixtures("recorded_input")
 def test_worker_requeue_budget(tmp_path: Path, failure_kind: str, progress_call: int | None) -> None:
     """Worker 重新排队保留恢复预算并在耗尽后终止
 
@@ -541,6 +475,10 @@ def test_worker_requeue_budget(tmp_path: Path, failure_kind: str, progress_call:
                 assert scheduler.snapshot(request.execution_id)["status"] == "queued"
                 continue
             assert outcome["status"] == "failed", outcome
+            if failure_kind != "writer_busy":
+                assert outcome["result"]["error_code"] == "provider_turn_ended", outcome
+                assert len(calls) == 1
+                return
             assert outcome["result"]["error_code"] == "provider_recovery_exhausted", outcome
             break
         else:

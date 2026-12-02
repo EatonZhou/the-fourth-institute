@@ -406,10 +406,7 @@ export function apply(ctx, config) {
     // The messages of this operation: its input, then the continuations of
     // an attempt that stopped before its turn completed.
     const attempts = events().filter(e => e.type === 'agent/inbox/spliced' && e.data.inserted?.some(m => m.id.startsWith(prefix)));
-    let text = params.prompt, inputId = messageId;
-    // A turn an earlier attempt started (``continue_prompt``) that this
-    // process never took: its input goes out for the first time.
-    let recovered = params.continue_prompt ? {delivery: 'first_delivery'} : null;
+    const text = params.prompt, inputId = messageId;
     if (attempts.length) {
       const start = {seq: attempts[0].seq};
       const end = operationEvents({seq: attempts.at(-1).seq}, prefix).filter(e => e.type === 'turn/end').at(-1);
@@ -430,10 +427,9 @@ export function apply(ctx, config) {
       }
       // Interrupted, or the process stopped inside the turn: the agent has the
       // input already, so the turn is continued; the input is never sent twice.
-      text = params.continue_prompt || 'continue';
-      inputId = `${prefix}continue${attempts.length}`;
-      recovered = {delivery: 'continued'};
+      return {turn_ended: {reason: 'turn_interrupted', input_received: true}};
     }
+    if (params.continue_prompt) return {turn_ended: {reason: 'turn_interrupted', input_received: false}};
     if (params.system_prompt_append) prompt = params.system_prompt_append;
     // Options are Agent-owned mutable runtime settings in the pinned public API.
     Object.assign(handle.agent.options, {model: params.model, reasoningEffort: params.effort || 'high'});
@@ -448,7 +444,6 @@ export function apply(ctx, config) {
     if (admission.socket?.destroyed) detach(state);
     state.promise = (async () => {
       notify({method: 'turn/started', params: {threadId: sessionId, turn: {id}}});
-      if (recovered) notify({method: 'turn/recovered', params: {threadId: sessionId, turnId: id, ...recovered, prompt: text}});
       handle.agent.followup(freezeMessage({id: inputId, role: 'user', source: {kind: 'user'}, content: [{type: 'text', text}]}));
       await handle.agent.whenIdle();
       state.closed = true;

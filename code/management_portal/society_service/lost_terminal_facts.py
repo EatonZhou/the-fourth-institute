@@ -60,11 +60,21 @@ SELECT e.agent_id, e.execution_id, e.actor_ref, x.message_id
    AND NOT EXISTS (SELECT 1 FROM {transaction_facts.execution_facts()} newer
                     JOIN {transaction_facts.input_facts()} nx USING(execution_id)
                     WHERE newer.agent_id=e.agent_id AND nx.message_id=x.message_id
-                      AND (newer.created_at,newer.execution_id)>(e.created_at,e.execution_id))
+                      AND (newer.created_at,newer.execution_id)>(e.created_at,e.execution_id)
+                      AND newer.execution_id NOT IN (
+                          WITH RECURSIVE ancestry AS (
+                              SELECT c.predecessor_execution_id FROM {transaction_facts.continuation_facts()} c
+                               WHERE c.operation_id='execution_continuation:' || e.execution_id
+                              UNION
+                              SELECT c.predecessor_execution_id FROM {transaction_facts.continuation_facts()} c
+                               JOIN ancestry a ON c.operation_id='execution_continuation:' || a.predecessor_execution_id
+                          ) SELECT predecessor_execution_id FROM ancestry))
    -- An open Program handoff is settled by handoff recovery instead.
    AND NOT EXISTS (SELECT 1 FROM trigger_path_steps s
                     WHERE s.kind = 'resident' AND s.node_id = e.agent_id AND s.input_message_id = x.message_id
-                      AND s.status IN ('pending', 'running', 'waiting'))
+                      AND s.status IN ('pending', 'running', 'waiting')
+                      AND NOT EXISTS (SELECT 1 FROM trigger_path_execution_links link
+                                      WHERE link.step_id=s.step_id AND link.execution_id=e.execution_id))
  ORDER BY e.finished_at, e.execution_id"""
 
 

@@ -33,6 +33,10 @@ class NativeOptions:
     # Workspace path variables reach them through a per-Resident file.
     shared_shell_server = False
 
+    def continuation_process_ready(self, route):
+        # Session-local processes start on demand when the request is submitted.
+        return True
+
     def prepare_session_reset(self, read_binding, route, settings, *, cwd=None):
         return {}
 
@@ -167,6 +171,14 @@ from ..providers.claude import permissions as claude_permissions
 
 
 class ClaudeOptions(NativeOptions):
+    def continuation_process_ready(self, route):
+        from ..providers.claude_code_client import ClaudeCodeUnavailable, shared_client
+        try:
+            shared_client(route).health()
+        except ClaudeCodeUnavailable:
+            return False
+        return True
+
     def bound_session_command(self, command, argument, params, settings):
         from ..providers.claude_code_client import shared_client
 
@@ -188,6 +200,17 @@ class ClaudeOptions(NativeOptions):
 
 
 class CodexOptions(NativeOptions):
+    def continuation_process_ready(self, route):
+        from management_common.local_ipc import connect_local
+        from ..accounts.adapters import CodexRoutes
+        routes = CodexRoutes()
+        account = routes.get(route) if route else routes.default_for_new_session()
+        try:
+            with connect_local(account.socket_path, timeout=2):
+                return True
+        except (ConnectionError, FileNotFoundError, TimeoutError):
+            return False
+
     def bound_session_command(self, command, argument, params, settings):
         from ..accounts.adapters import CodexRoutes
         from ..providers.codex_app_server_client import client_for_socket
@@ -378,6 +401,10 @@ class DshOptions(NativeOptions):
 
 
 class KimiOptions(NativeOptions):
+    def continuation_process_ready(self, route):
+        from ..providers.kimi_account_runtime import continuation_process_ready
+        return continuation_process_ready(route)
+
     permission_labels = {"manual": "Manual", "full-access": "Full Access"}
     native_permission_modes = {"manual": "manual", "full-access": "yolo"}
     default_permission_preset = "full-access"

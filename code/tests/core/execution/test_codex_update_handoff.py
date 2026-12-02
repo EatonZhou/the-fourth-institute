@@ -5,6 +5,7 @@
 from dataclasses import replace
 from unittest.mock import Mock, patch
 
+from management_portal.execution.turn_continuation import ProviderTurnEnded
 import pytest
 
 from management_portal.execution.providers import updates as updates
@@ -65,11 +66,12 @@ def test_terminal_event_survives_worker_handover_without_following_old_turn(monk
     client.run_turn.side_effect = None
     client.run_turn.return_value = CodexTurnResult(thread_id=thread, turn_id='new-turn', response='done',
                                                   turn={'id': 'new-turn', 'status': 'completed'}, token_usage={})
-    with patch('management_portal.execution.providers.continuation.wait_before_continuation', return_value=True):
-        assert backend.execute(recovered, context).output['message'] == 'done'
+    with pytest.raises(ProviderTurnEnded) as ended:
+        backend.execute(recovered, context)
+    assert ended.value.error_details["input_received"] is True
     client.resume_turn.assert_not_called()
-    assert client.run_turn.call_args.args[1] != invocation.user_prompt
-    assert saved[-1]['recovery_budget']['attempts'] == 1
+    client.run_turn.assert_called_once()
+
 
 
 def test_terminal_safety_rejection_is_not_continued():

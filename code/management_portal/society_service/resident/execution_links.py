@@ -21,13 +21,14 @@ def link_inputs(resident_id: str, execution: Mapping[str, Any], *, connection: A
     execution_inputs.attach_reserved_inputs(connection, identity, [{"message_id":message,"role":role,"accepted_at":at}
                                                      for message,role in messages.items()])
     from management_portal.execution.agent_data import data_input_retries as input_retries
-    retry = str(execution.get("retry_of_execution_id") or "")
+    continuing = bool(execution.get("execution_continuation"))
+    retry = "" if continuing else str(execution.get("retry_of_execution_id") or "")
     whole_retry = bool(retry and input_retries.is_whole_retry(connection, retry, main_message))
     if whole_retry:
         input_retries.record(connection, predecessor=retry, execution_id=identity,
                              resident_id=resident_id, message_id=main_message, at=at)
     inherited_retry = False
-    for member in ([] if whole_retry else members):
+    for member in ([] if whole_retry or continuing else members):
         if not isinstance(member, Mapping) or not member.get("retry_of_execution_id"):
             continue
         predecessor = str(member["retry_of_execution_id"])

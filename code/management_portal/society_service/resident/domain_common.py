@@ -74,9 +74,12 @@ class ResidentExecutionFailed(RuntimeError):
         result = snapshot.get("result")
         result = result if isinstance(result, dict) else {}
         super().__init__(str(result.get("error") or snapshot.get("error") or fallback))
+        self.finished_at = str(snapshot.get("finished_at") or (snapshot.get("scheduler") or {}).get("finished_at") or "")
         self.error_code = str(result.get("error_code") or snapshot.get("error_code") or "")
         details = result.get("error_details", snapshot.get("error_details"))
         self.error_details = dict(details) if isinstance(details, dict) else {}
+        if self.error_code == "provider_turn_ended" and self.error_details.get("diagnostic"):
+            self.args = (str(self.error_details["diagnostic"]),)
         # What the failed turn's execution counted for its Provider requests.
         self.usage = dict(usage or {})
 

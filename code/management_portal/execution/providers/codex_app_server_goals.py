@@ -45,6 +45,9 @@ class CodexGoalRunner:
         thread_id: str,
         *,
         action: str,
+        turn_id: str = "",
+        turn_started_callback: Callable[[str], None] | None = None,
+        replay_turn: Callable[[str, Callable], None] | None = None,
         objective: str = "",
         token_budget: int | None = None,
         cwd: str = "",
@@ -73,7 +76,7 @@ class CodexGoalRunner:
             self._threads.set_busy(safe_thread_id)
             waiter = GoalWaiter(
                 thread_id=safe_thread_id,
-                event_callback=event_callback,
+                event_callback=event_callback, turn_id=turn_id, turn_started_callback=turn_started_callback,
             )
             try:
                 with self._state_lock:
@@ -95,6 +98,10 @@ class CodexGoalRunner:
                     safe_thread_id, safe_action, safe_objective, token_budget, current_goal,
                     cancellation_requested=cancellation_requested,
                 )
+                if turn_id and replay_turn:
+                    from .codex_app_server_events import CodexEventRouter
+                    replay_turn(turn_id, lambda event: CodexEventRouter._observe_goal(
+                        waiter, event["method"], event["params"], None))
                 self._start_following(waiter, current_goal)
                 self._follow(
                     waiter,

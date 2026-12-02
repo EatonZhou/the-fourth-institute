@@ -82,12 +82,18 @@ class NativeAgentClient:
                         elif kind == "error":
                             error = message.get("error") or {}
                             failure = self.error_type(str(error.get("message") or "Native Agent request failed"))
+                            if type(error.get("input_received")) is bool:
+                                failure.input_received = error["input_received"]
                             code = error.get('code')
                             if isinstance(code, str) and re.fullmatch(r'[a-z][a-z0-9_]{1,95}', code):
                                 failure.error_code = code
                             raise failure
                         elif kind == "result":
-                            return message.get("result") or {}
+                            result = message.get("result") or {}
+                            if method == "turn/run" and "turn_ended" in result:
+                                from ..turn_continuation import ProviderTurnEnded
+                                raise ProviderTurnEnded(**result["turn_ended"])
+                            return result
                 raise self.unavailable_type("Native Agent closed before returning a result")
         except InterruptedError:
             raise

@@ -8,6 +8,7 @@ import json
 from dataclasses import replace
 from unittest import mock
 
+from management_portal.execution.turn_continuation import ProviderTurnEnded
 import pytest
 
 from management_portal.execution.providers.codex_app_server_protocol import CodexTurnInterrupted, CodexTurnResult
@@ -82,18 +83,14 @@ def test_recovery_resends_unrecorded_input_with_attachments_and_persists_choice(
                 saved, events = [], []
                 context = BackendContext(emit_event=lambda k, v: events.append((k, v)), cancellation_requested=lambda: False,
                                          set_interrupt_target=lambda *_a: None, set_provider_recovery_state=lambda s: saved.append(dict(s)))
-                with mock.patch('management_portal.execution.providers.continuation.wait_before_continuation', return_value=True):
-                    if recorded is None:
-                        with pytest.raises(ExecutionRecoveryDeferred, match="input delivery"):
-                            backend.execute(invocation, context)
-                        client.run_turn.assert_not_called()
-                        continue
-                    assert backend.execute(invocation, context).output["message"] == "done"
-                assert client.run_turn.call_args.args[1] == ("continue" if recorded else invocation.user_prompt)
-                assert client.run_turn.call_args.kwargs["images"] == ([] if recorded else ["/tmp/original.png"])
-                assert saved[-1]["original_input_recorded"] is recorded
-                sent = [v for k, v in events if k == "recovery_input_sent"]
-                assert sent[-1]["input_delivery"] == ("continued" if recorded else "resent")
+                if recorded is None:
+                    with pytest.raises(ExecutionRecoveryDeferred, match="input delivery"):
+                        backend.execute(invocation, context)
+                else:
+                    with pytest.raises(ProviderTurnEnded) as ended:
+                        backend.execute(invocation, context)
+                    assert ended.value.error_details["input_received"] is recorded
+                client.run_turn.assert_not_called()
 
 
 @pytest.mark.parametrize("recorded", [True, False])
@@ -184,29 +181,20 @@ def test_remote_compact_overflow_requires_new_native_history(tmp_path, recorded,
         with pytest.raises(expected, match="input delivery|without a committed replacement"):
             backend.execute(invocation, context)
         client.run_turn.assert_not_called()
-    elif result == "second_overflow":
-        with pytest.raises(CodexRemoteCompactOverflow):
-            backend.execute(invocation, context)
-        client.run_turn.assert_called_once()
     else:
-        if result == "reclaimed_preparation":
-            with mock.patch('management_portal.execution.providers.codex.overflow_compaction.staged_compaction',
-                            side_effect=commit) as stage:
-                assert backend.execute(invocation, context).output["message"] == "done"
-            stage.assert_called_once()
-        else:
-            assert backend.execute(invocation, context).output["message"] == "done"
-        target, prompt = client.run_turn.call_args.args
-        assert target == thread
-        if recorded:
-            assert prompt.startswith("Continue the current task from the compacted history.")
-            assert invocation.user_prompt not in prompt
-        else:
-            assert prompt == invocation.user_prompt
-        assert "model_context_window" not in client.run_turn.call_args.kwargs["config"]
-        if result == "late_terminal":
-            client.resume_turn.assert_not_called()
-            assert client.run_turn.call_count == 2
+        with pytest.raises(ProviderTurnEnded) as ended:
+            if result == "reclaimed_preparation":
+                with mock.patch('management_portal.execution.providers.codex.overflow_compaction.staged_compaction',
+                                side_effect=commit) as stage:
+                    try:
+                        backend.execute(invocation, context)
+                    finally:
+                        stage.assert_called_once()
+            else:
+                backend.execute(invocation, context)
+        assert ended.value.error_details["reason"] == "remote_compact_overflow"
+        assert ended.value.error_details["input_received"] is recorded
+        assert client.run_turn.call_count == int(result == "late_terminal")
     if result in {"reclaimed", "reclaimed_preparation", "unreadable"}:
         client.compact_thread.assert_not_called()
         assert client.unload_for_compaction_config.call_count == int(result != "unreadable")

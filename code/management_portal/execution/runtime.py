@@ -19,6 +19,8 @@ from .harness.core import AgentHarness, default_agent_harness
 from .session.manager import SessionManager
 from .agent_data.data_store import utc_now
 from .agent_data.data_projection import AgentDataProjector
+from management_common.message_identity import derived_message_identity
+from .turn_continuation import ProviderTurnEnded
 from .recovery_messages import RECOVERY_INPUT_EVENT, stamp_recovery_input
 
 LOGGER = logging.getLogger(__name__)
@@ -220,6 +222,7 @@ class ExecutionRuntime:
                     session,
                     context_attached=attempt.context_attached_now,
                     context_injected_at=attempt.injected_at,
+                    continuing=isinstance(exc, ProviderTurnEnded),
                 )
             raise
         finally:
@@ -273,6 +276,7 @@ class ExecutionRuntime:
         *,
         context_attached: bool,
         context_injected_at: str = "",
+        continuing: bool = False,
     ) -> None:
         """Keep a new Provider session whose turn started, even if it ended badly.
 
@@ -296,7 +300,7 @@ class ExecutionRuntime:
             backend_session_id = active.backend_session_id if active else ""
             backend_route_id = active.backend_route_id if active else ""
             turn_started = bool(active and active.turn_id)
-        if not backend_session_id or not turn_started:
+        if not backend_session_id or (not turn_started and not continuing):
             return
         try:
             self.sessions.complete(
@@ -307,7 +311,11 @@ class ExecutionRuntime:
                 context_attached=context_attached,
                 context_injected_at=context_injected_at,
             )
-        except Exception:  # noqa: BLE001 - the turn's own failure is what the caller reports
+        except Exception:  # noqa: BLE001
+            if continuing:
+                # The successor must resume this session. Report a binding failure
+                # instead of authorizing another input against an unbound session.
+                raise
             LOGGER.warning(
                 "Provider session %s of execution %s could not be bound",
                 backend_session_id,
@@ -336,7 +344,7 @@ class ExecutionRuntime:
             provider is None
             or not provider.handover_keeps_turn
             or request.operation != "turn"
-            or isinstance(error, InterruptedError)
+            or isinstance(error, (InterruptedError, ProviderTurnEnded))
         ):
             return
         with self._lock:
@@ -611,6 +619,18 @@ class _ExecutionAttempt:
                 return
             self._checkpoint_change(lambda active: mcp_observations.record(active, row))
             details = row
+        continuation = self.request.metadata.get("execution_continuation")
+        if event_type == "provider_input_bound" and continuation and not continuation.get("successor_turn_id"):
+            # A confirmed dispatch (including reattachment) identifies the one
+            # Harness input of this execution. Adoption observes without sending.
+            self.emit(RECOVERY_INPUT_EVENT, {
+                "message_id": derived_message_identity("harness-continuation", self.request.execution_id),
+                "created_at": self.context.accepted_at,
+                "reason": continuation["reason"], "provider": self.request.provider,
+                "prompt": self.request.prompt, "turn_id": details["turn_id"],
+                "input_delivery": "continued" if continuation["input_received"] else "first_delivery",
+                "image_count": len(self.request.input_media),
+            })
         if event_type == RECOVERY_INPUT_EVENT:
             details = stamp_recovery_input(self.request.execution_id, details)
         self._runtime.agent_data_projector.observe_runtime_event(

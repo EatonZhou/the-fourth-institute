@@ -102,6 +102,17 @@ export default (() => {
     }
 
     function residentMessageBody(item, context = {}) {
+      if (item.role === "system" && item.harness_input) {
+        const reason = {
+          provider_system_error: "Provider 出错后继续",
+          provider_error: "Provider 出错后继续",
+          worker_handover: "Worker 接手后继续",
+          missing_final_response: "轮次结束后继续生成回复",
+          remote_compact_overflow: "压缩上下文后继续",
+        }[item.harness_input.reason];
+        const title = reason ? window.PortalI18n.text`系统续跑：${window.PortalI18n.t(reason)}` : window.PortalI18n.t("系统续跑");
+        return window.PortalI18n.html`<details class="harnessContinuation" data-message-disclosure="harness-input"><summary>${escapeHtml(title)}</summary><pre>${escapeHtml(context.content || "")}</pre></details>`;
+      }
       const subagent = item.content_parts?.find(part => part.type === "subagent_run");
       if (subagent && messageRole(item) !== "human") return subagentRunCard(item, subagent, context);
       const turn = item.content_parts?.find(part => ["native_turn", "resource_changes"].includes(part.type));
@@ -375,14 +386,18 @@ export default (() => {
       if (item.execution_annotations_status === "unavailable") {
         return window.PortalI18n.html`<div class="messageTokenNote" role="status">用量与来源信息暂不可用</div>`;
       }
-      return [
-        item.token_usage,
-      ].map(usage => {
-        if (!usage) return "";
+      function tokenCounts(usage = {}) {
         const parts = [["total_tokens", ""], ["input_tokens", "in "], ["output_tokens", "out "], ["reasoning_output_tokens", "reason "]]
           .filter(([key]) => Number(usage[key]) > 0).map(([key, label]) => `${label}${formatTokenCount(usage[key])}`);
-        return parts.length ? window.PortalI18n.html`<div class="messageTokenNote">${escapeHtml(`tokens ${parts.join(" · ")}`)}</div>` : "";
-      }).join("");
+        return parts.length ? `tokens ${parts.join(" · ")}` : "";
+      }
+      const chain = item.input_execution_usage;
+      if (chain?.executions?.length) {
+        const rows = chain.executions.map(entry => window.PortalI18n.html`<li><code>${escapeHtml(entry.execution_id)}</code> · ${escapeHtml(tokenCounts(entry.usage) || window.PortalI18n.t("暂无用量"))}</li>`).join("");
+        return window.PortalI18n.html`<details class="messageTokenNote" data-message-disclosure="input-execution-usage"><summary>本次输入 · ${escapeHtml(tokenCounts(chain.total) || window.PortalI18n.t("暂无用量"))}</summary><ol>${rows}</ol></details>`;
+      }
+      const counts = tokenCounts(item.token_usage);
+      return counts ? window.PortalI18n.html`<div class="messageTokenNote">${escapeHtml(counts)}</div>` : "";
     }
 
     return Object.freeze({

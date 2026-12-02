@@ -89,6 +89,14 @@ def latest(store: Any, agent_id: str, message_id: str) -> dict[str, Any] | None:
             "JOIN execution_inputs i USING(execution_id) WHERE e.agent_id=%s AND i.message_id=%s "
             "ORDER BY e.created_at DESC,e.execution_id DESC LIMIT 1", (agent_id,message_id),
         ).fetchone()
+        if row and row["status"] == "failed":
+            from .input.continuations import outcomes
+            outcome = outcomes(connection, [row])[row["execution_id"]]
+            if outcome["execution_id"] != row["execution_id"]:
+                row = connection.execute(
+                    "SELECT execution_id,status,created_at,finished_at FROM executions WHERE execution_id=%s",
+                    (outcome["execution_id"],),
+                ).fetchone()
     return decode_times(row, {"created_at", "finished_at"}) if row is not None else None
 
 

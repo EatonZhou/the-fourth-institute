@@ -14,6 +14,8 @@ from management_common.location_records import located_record
 from management_common.portal.database import _database_schema
 from management_common.postgres.database import PostgresConnection
 
+from .turn_continuation import ProviderTurnEnded
+from .agent_data.operations import put_operation
 from .submission_identity import SubmissionIdentity
 
 
@@ -123,7 +125,6 @@ def retarget_preparation(connection: Any, *, execution_id: str, replacement_exec
 
 def record_unstarted_handoff(connection: Any, *, agent_id: str, receipt: dict,
                              performed_by: str, at: str) -> None:
-    from .agent_data.operations import put_operation
     with _agent_transaction(connection) as agent_connection:
         put_operation(agent_connection, operation_id="execution_handoff:" + receipt['execution_id'],
                       kind="execution_handoff", agent_id=agent_id, created_at=at,
@@ -171,11 +172,16 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
         return
     if row["status"] != event_type:
         raise ValueError("Scheduler outcome does not match its committed state")
+    result = located_record(row["result_json"] or {})
+    if event_type == "failed" and result.get("error_code") == ProviderTurnEnded.error_code:
+        with _agent_transaction(connection) as agent_connection:
+            put_operation(agent_connection, operation_id="provider_turn_ended:" + execution_id,
+                          kind="provider_turn_ended", agent_id=identity[0], created_at=at,
+                          data=result["error_details"])
     if current["status"] in TERMINAL_STATUSES:
         if current["status"] != event_type:
             raise ValueError("Scheduler cannot replace a terminal Execution outcome")
         return
-    result = located_record(row["result_json"] or {})
     store = get_agent_data_store()
     with _agent_transaction(connection) as agent_connection:
         store.finish_execution_in(agent_connection, execution_id, status=event_type,

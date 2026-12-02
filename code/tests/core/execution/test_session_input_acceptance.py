@@ -71,6 +71,12 @@ def test_receipt_is_scoped_to_session_route_and_agent_and_is_immutable(tmp_path)
     with store.database.read() as connection:
         before = agent_data_executions.session_input_acceptance(connection, ref, "resident_one")
     store.record_input_acceptance("execution-one", agent_id="resident_one", provider_turn_id="turn-one")
+    with pytest.raises(ValueError, match="different Provider turn"):
+        store.record_input_acceptance("execution-one", agent_id="resident_one", provider_turn_id="turn-two")
+    with pytest.raises(ValueError, match="different Provider turn"):
+        store.record_execution_output("execution-one", provider_turn_id="turn-two")
+    with pytest.raises(ValueError, match="different Provider turn"):
+        store.finish_execution("execution-one", status="completed", provider_turn_id="turn-two")
     store.finish_execution("execution-one", status="failed")
     _execution(store, ref, execution="execution-two")
     store.record_input_acceptance("execution-two", agent_id="resident_one", provider_turn_id="turn-two")

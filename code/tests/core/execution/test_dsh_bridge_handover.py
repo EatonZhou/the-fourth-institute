@@ -17,6 +17,8 @@ import threading
 import time
 from pathlib import Path
 
+from management_portal.execution.turn_continuation import ProviderTurnEnded
+
 import pytest
 
 from management_portal.execution.native.transport import NativeAgentClient, NativeAgentDetached, ToolCallHandedOver
@@ -154,15 +156,13 @@ def test_a_turn_that_stopped_is_continued_instead_of_asked_again(bridge, tmp_pat
     client = bridge(earlier={"turn_id": "turn-1", "end": end})
     events: list[dict] = []
 
-    result = client._request(
-        "turn/run", _turn(tmp_path, "the original prompt", **({"continue_prompt": continue_prompt} if continue_prompt else {})),
-        event_callback=events.append, response_timeout=30,
-    )
-
-    assert result["response"] == "done:continue:1"
-    assert [event["params"] for event in events if event["method"] == "turn/recovered"] == [
-        {"threadId": SESSION_ID, "turnId": "turn-1", "delivery": "continued", "prompt": continue_prompt or "continue"},
-    ]
+    with pytest.raises(ProviderTurnEnded) as ended:
+        client._request(
+            "turn/run", _turn(tmp_path, "the original prompt", **({"continue_prompt": continue_prompt} if continue_prompt else {})),
+            event_callback=events.append, response_timeout=30,
+        )
+    assert ended.value.error_details["input_received"] is True
+    assert not events
 
 
 def test_a_started_turn_this_process_never_took_is_delivered_for_the_first_time(bridge, tmp_path) -> None:
@@ -173,13 +173,13 @@ def test_a_started_turn_this_process_never_took_is_delivered_for_the_first_time(
     client = bridge()
     events: list[dict] = []
 
-    result = client._request(
-        "turn/run", _turn(tmp_path, "the original prompt", continue_prompt="continue"),
-        event_callback=events.append, response_timeout=30,
-    )
-
-    assert result["response"] == "done:the original prompt:1"
-    assert [event["params"]["delivery"] for event in events if event["method"] == "turn/recovered"] == ["first_delivery"]
+    with pytest.raises(ProviderTurnEnded) as ended:
+        client._request(
+            "turn/run", _turn(tmp_path, "the original prompt", continue_prompt="continue"),
+            event_callback=events.append, response_timeout=30,
+        )
+    assert ended.value.error_details["input_received"] is False
+    assert not events
 
 
 def test_a_turn_that_completed_without_a_worker_returns_its_answer(bridge, tmp_path) -> None:

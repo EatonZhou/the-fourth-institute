@@ -172,3 +172,31 @@ def test_input_variant_survives_durable_chat_annotation_and_protocol():
         assert answer["usage"]["input_variant"] == receipt
         assert answer["usage"]["input_tokens"] == 3
         assert protocol_message(answer)["usage"]["input_variant"] == receipt
+
+
+def test_input_usage_includes_predecessor_without_reply_and_excludes_independent_retry():
+    """原输入的用量包含没有回复的前序执行；独立尝试另计。"""
+    store = AgentDataStore()
+    agent = _conversation(store, "chain")
+    with store.database.transaction() as connection:
+        for index, (identity, status, tokens) in enumerate((
+            ("independent", "failed", 100), ("first", "failed", 7), ("second", "completed", 3),
+        )):
+            at = f"2026-11-10T00:00:0{index}Z"
+            connection.execute(
+                "INSERT INTO executions(execution_id, agent_id, actor_ref,provider,provider_turn_id,created_at,status,usage_json) "
+                "VALUES (%s,%s,'sample_admin','codex','',%s,%s,jsonb_build_object('total_tokens',%s::int))",
+                (identity, agent, at, status, tokens),
+            )
+            connection.execute("INSERT INTO execution_inputs VALUES (%s,'input_chain','primary',%s)", (identity, at))
+        from management_portal.execution.agent_data.operations import put_operation
+        put_operation(connection, operation_id="execution_continuation:second", kind="execution_continuation",
+                      agent_id=agent, created_at=at, data={"predecessor_execution_id": "first"})
+    message = store.read_chat_messages(agent)[0]
+    assert message_from_storage(message)["input_execution_usage"] == {
+        "total": {"total_tokens": 10},
+        "executions": [
+            {"execution_id": "first", "status": "failed", "usage": {"total_tokens": 7}},
+            {"execution_id": "second", "status": "completed", "usage": {"total_tokens": 3}},
+        ],
+    }

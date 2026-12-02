@@ -6,6 +6,7 @@ from typing import Any
 
 from ..agent_data.data_store import clean_string_tuple, AgentDataStore, get_agent_data_store, utc_now
 from ..contracts import ExecutionRequest
+from .input_binding import input_accepts_binding
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,8 @@ class SessionManager:
         }
 
         def bind(connection: Any) -> dict[str, Any]:
+            if not input_accepts_binding(connection, binding_id):
+                return {}
             provider_session = self.agent_data.ensure_provider_session(
                 provider=provider,
                 backend_route_id=backend_route_id,

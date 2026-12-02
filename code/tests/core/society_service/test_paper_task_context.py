@@ -13,6 +13,14 @@ from tests.support.lineage_invocation_prompt_budget_test_support import _graph, 
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401
 
 
+@pytest.fixture(autouse=True)
+def local_agent_data(monkeypatch):
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    from management_portal.society_service import execution_client
+
+    monkeypatch.setattr(execution_client, "agent_data", get_agent_data_store())
+
+
 @pytest.mark.parametrize("queued", [False, True])
 def test_fresh_effect_persists_real_input_before_delivery_and_replays_once(isolated_instruction_store, monkeypatch, queued):
     """真实 Event/Effect/ISA 链在受理前绑定上下文；排队和重复请求不产生第二个输入"""
@@ -105,7 +113,8 @@ def test_native_fresh_inputs_do_not_use_session_or_portable_history(resident_rec
                "actual_sent_prompt": f"paper {i}", "execution_id": f"execution-{i:024x}"}
         assert resident_execution_domain._portable_context_execution(record, job) == job
         request = resident_execution_domain._build_resident_execution_request(record, job)
-        assert request.session.binding_id == "" and request.session.mode == "stateless"
+        assert request.session.binding_id == f"input:{record['resident_id']}:msg_fresh_{i}"
+        assert request.session.mode == "persistent"
         assert request.runtime_options["session_key"] == ""
         assert request.prompt == f"paper {i}"
     monkeypatch.setattr(resident_execution_domain, "_lineage_delivery_profile", lambda job: {})
@@ -129,3 +138,23 @@ def test_fresh_task_does_not_consume_shared_mailbox_infos(resident_record, monke
         resident_execution_domain._send_resident_execution(resident_record, {
             "actor": "CASE-A", "user_message_id": "msg_fresh_mailbox", "actual_sent_prompt": "only this task",
         })
+
+
+def test_fresh_binding_lasts_until_input_terminal(resident_record):
+    from management_portal.execution.session.manager import SessionManager
+    from management_portal.execution.session.input_binding import input_binding_id
+    from management_portal.society_service.resident.conversation_stream import get_repository
+
+    resident_id = resident_record["resident_id"]
+    message_id = "msg_scoped_session"
+    binding = input_binding_id(resident_id, message_id)
+    repo = get_repository()
+    repo.set_input_state(resident_id, message_id, "running")
+    manager = SessionManager()
+    session = dict(provider="codex", backend_session_id="isolated-thread", backend_route_id="zero")
+    manager.bind_session(binding, **session)
+    assert manager.provider_binding(binding)["backend_session_id"] == "isolated-thread"
+    repo.set_input_state(resident_id, message_id, "cancelled")
+    assert manager.provider_binding(binding) == {}
+    manager.bind_session(binding, **session)
+    assert manager.provider_binding(binding) == {}

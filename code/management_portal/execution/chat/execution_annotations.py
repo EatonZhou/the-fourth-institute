@@ -14,7 +14,7 @@ from typing import Any
 from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.location_records import located_record
 
-from ..usage.normalization import normalize_token_usage
+from ..usage.normalization import merge_normalized_usage, normalize_token_usage
 
 
 LOGGER = logging.getLogger(__name__)
@@ -25,6 +25,19 @@ def annotate_messages(connection: Any, messages: Sequence[dict[str, Any]]) -> No
     for message in messages:
         if message.get("execution_id"):
             by_execution.setdefault(str(message["execution_id"]), []).append(message)
+    inputs = {
+        (message["conversation_position"]["resident_id"], message["message_id"]): message
+        for message in messages if message.get("role") == "user"
+        and (message.get("conversation_position") or {}).get("resident_id")
+    }
+    if inputs:
+        try:
+            with connection.raw.transaction():
+                _annotate_input_usage(connection, inputs)
+        except Exception:
+            LOGGER.exception("Chat input usage unavailable")
+            for message in inputs.values():
+                message["execution_annotations_status"] = "unavailable"
     if not by_execution:
         return
     try:
@@ -84,3 +97,37 @@ def _annotate_executions(connection: Any, by_execution: dict[str, list[dict[str,
             if isinstance(variant, dict):
                 projected_usage["input_variant"] = copy.deepcopy(variant)
             message.update(usage=projected_usage, generation_source=combined_source)
+
+
+def _annotate_input_usage(connection, inputs):
+    """Show the current processing chain, including attempts with no Chat output."""
+    agent_ids, message_ids = zip(*inputs)
+    rows = connection.execute("""
+        SELECT e.agent_id, i.message_id, e.execution_id, e.status, e.usage_json,
+               relation.data_json->>'predecessor_execution_id' AS predecessor
+        FROM unnest(%s::text[], %s::text[]) wanted(agent_id,message_id)
+        JOIN execution_inputs i ON i.message_id=wanted.message_id AND i.role='primary'
+        JOIN executions e ON e.execution_id=i.execution_id AND e.agent_id=wanted.agent_id
+        LEFT JOIN agent_operations relation ON relation.operation_id='execution_continuation:' || e.execution_id
+            AND relation.agent_id=e.agent_id AND relation.kind='execution_continuation'
+        ORDER BY e.created_at, e.execution_id
+    """, (list(agent_ids), list(message_ids))).fetchall()
+    attempts = {}
+    for row in rows:
+        attempts.setdefault((row["agent_id"], row["message_id"]), {})[row["execution_id"]] = row
+    for key, by_id in attempts.items():
+        predecessors = {row["predecessor"] for row in by_id.values()}
+        current = next((identity for identity in reversed(by_id) if identity not in predecessors), None)
+        if not current or not by_id[current]["predecessor"]:
+            continue
+        chain = []
+        total = {}
+        while current in by_id:
+            row = by_id.pop(current)
+            raw = located_record(row["usage_json"])
+            usage = normalize_token_usage(raw.get("accounted") or raw)
+            chain.append({"execution_id": current, "status": row["status"], "usage": usage})
+            total = merge_normalized_usage(total, usage)
+            current = row["predecessor"]
+        if len(chain) > 1:
+            inputs[key]["input_execution_usage"] = {"total": total, "executions": chain[::-1]}

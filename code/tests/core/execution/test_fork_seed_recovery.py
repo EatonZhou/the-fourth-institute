@@ -342,3 +342,15 @@ def test_codex_completed_turn_is_left_to_its_own_recording() -> None:
         thread_id=lambda: "thread-done", previous_compaction=lambda: None,
     ):
         pass
+
+
+def test_session_opened_before_input_delivery_is_available_to_successor(tmp_path, monkeypatch):
+    from management_portal.execution.turn_continuation import ProviderTurnEnded
+
+    def fail_before_input(self, invocation, context):
+        context.set_interrupt_target(self.started_session, "")
+        raise ProviderTurnEnded("turn_interrupted", input_received=False)
+
+    monkeypatch.setattr(_FailingClaude, "execute", fail_before_input)
+    binding = _fail_first_turn(tmp_path, started_session="new-session")
+    assert binding["backend_session_id"] == "new-session"

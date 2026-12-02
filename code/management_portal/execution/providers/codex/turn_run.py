@@ -9,15 +9,14 @@ connection or a Provider failure.
 from __future__ import annotations
 
 import logging
-import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping, NoReturn
 
-from management_common.backoff import next_delay
+from management_portal.execution.turn_continuation import ProviderTurnEnded
 from management_portal.execution.providers import codex_subagent_cards
 from management_portal.execution.providers.codex_app_server_client import codex_token_usage_delta
-from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerError, CodexAppServerUnavailable, CodexCompactionInProgress, CodexRemoteCompactOverflow, CodexThreadNotFound, CodexThreadWriterBusy, CodexTurnConnectionLost, CodexTurnContinuationRequired, CodexTurnDetached, CodexTurnInterrupted, CodexTurnRetryableFailure, codex_final_agent_response, is_context_compaction_item, terminal_turn_error
+from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerUnavailable, CodexCompactionInProgress, CodexRemoteCompactOverflow, CodexThreadNotFound, CodexThreadWriterBusy, CodexTurnConnectionLost, CodexTurnContinuationRequired, CodexTurnInterrupted, CodexTurnRetryableFailure, codex_final_agent_response, is_context_compaction_item, terminal_turn_error
 from management_portal.execution.providers.codex_app_server_threads import codex_thread_execution_lock
 
 from ...accounts.adapters import CodexAccountRoute
@@ -29,7 +28,6 @@ from .rollout_history import CodexCompaction, read_codex_turn_error, read_codex_
 from ...contracts import ExecutionRecoveryDeferred, ExecutionRequest
 from ...transport import ExecutionClaimOwnershipLost
 from ...control_messages import report_harness_control
-from ..continuation import INTERRUPTED_TURN_CONTINUATION, provider_error_continuation, report_recovery_input
 
 if TYPE_CHECKING:
     from .backend import CodexBackend
@@ -144,13 +142,10 @@ class CodexTurnRun:
         self.overflow_attempt = self.provider_recovery_state.get("overflow_attempt") or {}
         self.recovery_budget = CodexRecoveryBudget(self.provider_recovery_state)
         self.original_input_recorded = self.provider_recovery_state.get("original_input_recorded") is True
-        self.provider_error_continue_count = int(
-            self.provider_recovery_state.get("provider_error_continue_count") or 0
-        )
-        self.continuation_count = 0
         self.reported_usage_events: set[str] = set()
         self.compaction_event_observed = False
         self.latest_token_usage: dict[str, Any] = {}
+        self.accepted_turn_id = ""
         self.subagent_cards: Any = None
         self.previous_compaction: CodexCompaction | None = None
         self.history_delivery: CodexHistoryDelivery | None = None
@@ -251,10 +246,25 @@ class CodexTurnRun:
             recovery_turn_id = str(
                 self.invocation.recovery_checkpoint.get("turn_id") or ""
             )
-            if self.goal_command:
-                result = self._run_goal(recovery_turn_id)
-            else:
-                result = self._run_turns(recovery_turn_id)
+            adoption = self.options.get("execution_continuation") or {}
+            successor = str(adoption.get("successor_turn_id") or "")
+            turn_id = recovery_turn_id or successor
+            if successor:
+                self.original_input_recorded = True
+            # A pre-upgrade checkpoint may already prove this turn ended.
+            previous = self.provider_recovery_state
+            if (recovery_turn_id and previous.get("phase") == "ready_to_continue"
+                    and previous.get("original_turn_id") == recovery_turn_id):
+                delivery = previous.get("input_delivery")
+                received = delivery == "continued" if delivery in {"continued", "resent"} else self.input_received(turn_id)
+                raise ProviderTurnEnded(previous.get("reason") or "turn_interrupted", input_received=received)
+            try:
+                if self.goal_command:
+                    result = self._run_goal(turn_id)
+                else:
+                    result = self._run_turn(turn_id)
+            except CodexTurnContinuationRequired as exc:
+                self.apply_continuation(exc)
         # A resumed provider turn can replay an older contextCompaction item.
         # That notification is useful as a hint to reconcile the durable
         # rollout, but it does not prove that this Execution created a new
@@ -335,7 +345,6 @@ class CodexTurnRun:
         if self.overflow_attempt:
             self.provider_recovery_state["overflow_attempt"] = self.overflow_attempt
         self.provider_recovery_state["recovery_budget"] = self.recovery_budget.snapshot()
-        self.provider_recovery_state["provider_error_continue_count"] = self.provider_error_continue_count
         self.provider_recovery_state["original_input_recorded"] = self.original_input_recorded
         self.context.set_provider_recovery_state(self.provider_recovery_state)
 
@@ -344,6 +353,7 @@ class CodexTurnRun:
         self.persist_recovery_state(self.provider_recovery_state)
 
     def turn_started(self, turn_id: str) -> None:
+        self.accepted_turn_id = turn_id
         self.recovery_budget.turn_started(turn_id)
         self.context.bind_input(
             provider=self.backend.provider_id,
@@ -351,20 +361,13 @@ class CodexTurnRun:
             backend_route_id=self.session.route.account_id,
             turn_id=turn_id,
         )
-        original_turn_id = str(
-            self.provider_recovery_state.get("original_turn_id") or ""
-        )
-        if original_turn_id and str(turn_id or "") != original_turn_id:
-            self.persist_recovery_state({})
-        else:
-            self.persist_recovery_state(self.provider_recovery_state)
+        self.persist_recovery_state(self.provider_recovery_state)
 
     def observe_event(self, event: dict[str, Any]) -> None:
         """Observe one notification of the turn: usage, compaction, the Harness and AgentData."""
 
         session = self.session
         if self.recovery_budget.observe(event):
-            self.provider_error_continue_count = 0
             self.persist_recovery_state(self.provider_recovery_state)
         method = str(event.get("method") or "")
         params = event.get("params") if isinstance(event.get("params"), dict) else {}
@@ -469,7 +472,7 @@ class CodexTurnRun:
             .strip()
             .casefold()
             == "completed"
-            and response
+            and response and not self.goal_command
         ):
             # The app-server can emit its terminal event and still
             # leave the transport request blocked. Persist the
@@ -502,9 +505,7 @@ class CodexTurnRun:
                 if invocation.attach_system_context and not self.session.system_context_bound_to_thread
                 else invocation.user_prompt)
 
-    def recovery_input(self, turn_id: str, continuation_prompt: str) -> str:
-        """The continuation when Codex has the turn's input, otherwise the input itself."""
-
+    def input_received(self, turn_id: str) -> bool:
         if not self.original_input_recorded:
             rollout = self.backend.account_registry.find_thread_rollout(
                 self.session.route.account_id, self.session.thread_id, include_archived=True,
@@ -517,44 +518,13 @@ class CodexTurnRun:
                     retry_after_seconds=5,
                 )
             self.original_input_recorded = recorded
-        if self.original_input_recorded:
-            return continuation_prompt
-        return self._first_turn_prompt()
-
-    def _continuation_state(
-        self,
-        *,
-        turn_id: str,
-        reason: str,
-        prompt: str,
-        input_delivery: str | None = None,
-    ) -> dict[str, Any]:
-        """The checkpoint of a turn that waits for its continuation."""
-
-        state: dict[str, Any] = {
-            "kind": "turn_and_continue",
-            "phase": "ready_to_continue",
-            "original_turn_id": turn_id,
-            "reason": reason,
-            "continuation_prompt": prompt,
-        }
-        if input_delivery is not None:
-            state["input_delivery"] = input_delivery
-        state.update({
-            "transition_count": self.continuation_count,
-            "previous_compaction_fingerprint": self._previous_compaction_fingerprint(),
-            "effort": str(
-                self.turn_options.get("effort") or ""
-            ).strip(),
-            "provider_error_continue_count": self.provider_error_continue_count,
-        })
-        return state
+        return self.original_input_recorded
 
     def apply_continuation(
         self,
         continuation: CodexTurnContinuationRequired,
-    ) -> str:
-        """The prompt that continues a turn that ended without an answer, or raise."""
+    ) -> NoReturn:
+        """Resolve the terminal error and report exact-turn delivery evidence."""
 
         rollout_path = self.backend.account_registry.find_thread_rollout(
             self.session.route.account_id, continuation.thread_id, include_archived=True,
@@ -582,7 +552,9 @@ class CodexTurnRun:
             })
             if isinstance(failure, CodexRemoteCompactOverflow):
                 continuation = failure
-            elif not isinstance(failure, CodexTurnRetryableFailure):
+            elif isinstance(failure, CodexTurnRetryableFailure):
+                continuation = self.recover_provider_failure(failure)
+            else:
                 raise failure from continuation
         elif waiting_for_terminal:
             reason = "Waiting for Codex to commit the terminal result of the accepted turn"
@@ -590,61 +562,15 @@ class CodexTurnRun:
             self.persist_recovery_state({"kind": "awaiting_terminal_error", "turn_id": continuation.turn_id})
             raise ExecutionRecoveryDeferred(reason, retry_after_seconds=5)
         if isinstance(continuation, CodexRemoteCompactOverflow):
-            return self.recover_compact_overflow(continuation)
-        provider_error = continuation.reason == "provider_system_error"
-        if provider_error:
-            self.reserve_recovery_attempt(continuation)
-        policy = self.invocation.provider_error_recovery
-        harness_continue = bool(
-            provider_error
-            and policy is not None
-            and self.provider_error_continue_count
-            < policy.max_continue_attempts
-        )
-        if harness_continue:
-            continuation_prompt, self.provider_error_continue_count = provider_error_continuation(
-                continuation.__cause__ or continuation,
-                invocation=self.invocation, context=self.context,
-                provider_id=self.backend.provider_id, turn_started=True,
-            )
-        else:
-            continuation_prompt = INTERRUPTED_TURN_CONTINUATION
-        continuation_prompt = self.recovery_input(continuation.turn_id, continuation_prompt)
-        continuation_state = self._continuation_state(
-            turn_id=continuation.turn_id,
-            reason=continuation.reason,
-            prompt=continuation_prompt,
-            input_delivery="continued" if self.original_input_recorded else "resent",
-        )
-        if self.continuation_count > 2:
-            if provider_error:
-                # Requeue with the same outage budget. Only newly observed
-                # work can replenish it, not another scheduler claim.
-                self.persist_recovery_state(continuation_state)
-                raise ExecutionRecoveryDeferred(
-                    "Codex provider system error recovery deferred",
-                    retry_after_seconds=5,
-                )
-            self.persist_recovery_state({})
-            raise RuntimeError(
-                "Codex provider continuation limit exceeded"
-            )
-        self.persist_recovery_state(continuation_state)
-        self.context.set_turn_start_reason("provider_recovery")
-        return continuation_prompt
+            self.recover_compact_overflow(continuation)
+        raise ProviderTurnEnded(continuation.reason, input_received=self.input_received(continuation.turn_id)) from continuation
 
-    def recover_compact_overflow(self, failure: CodexRemoteCompactOverflow) -> str:
+    def recover_compact_overflow(self, failure: CodexRemoteCompactOverflow) -> NoReturn:
         session = self.session
         if (not failure.turn_id or failure.thread_id != session.thread_id
                 or self.options.get("review_target") or self.context.is_cancelled()):
             raise failure
-        if self.overflow_attempt and self.overflow_attempt["turn_id"] != failure.turn_id:
-            raise failure
-        prompt = self.recovery_input(failure.turn_id, (
-            "Continue the current task from the compacted history. Before repeating an action "
-            "that could change external state, verify its outcome from the destination or its "
-            "receipt. If the outcome is unknown, leave that action pending and report it."
-        ))
+        received = self.input_received(failure.turn_id)
         if session.client.active_turn_id(session.thread_id):
             self.reserve_recovery_attempt(failure)
             raise ExecutionRecoveryDeferred("Codex compact recovery waiting for an idle thread", retry_after_seconds=5)
@@ -701,12 +627,7 @@ class CodexTurnRun:
                 raise RuntimeError("Recovered Codex checkpoint differs from the verified provider result")
         self.previous_compaction = replacement
         session.client.unload_for_compaction_config(session.thread_id, session.provider_cancelled)
-        self.persist_recovery_state(self._continuation_state(
-            turn_id=failure.turn_id, reason=failure.reason, prompt=prompt,
-            input_delivery="continued" if self.original_input_recorded else "resent",
-        ))
-        self.context.set_turn_start_reason("provider_recovery")
-        return prompt
+        raise ProviderTurnEnded(failure.reason, input_received=received) from failure
 
     def recover_provider_failure(
         self,
@@ -731,18 +652,6 @@ class CodexTurnRun:
         policy = self.invocation.provider_error_recovery
         if policy is None or policy.max_continue_attempts < 1:
             raise failure
-        if self.provider_error_continue_count >= policy.max_continue_attempts:
-            self.reserve_recovery_attempt(failure)
-            self.persist_recovery_state(self._continuation_state(
-                turn_id=failure.turn_id,
-                reason="provider_system_error",
-                prompt=policy.continuation_prompt,
-            ))
-            raise ExecutionRecoveryDeferred(
-                "Codex provider recovery deferred after bounded "
-                "automatic continuation",
-                retry_after_seconds=5,
-            ) from failure
         return CodexTurnContinuationRequired(
             failure.thread_id or self.session.thread_id,
             failure.turn_id,
@@ -766,55 +675,40 @@ class CodexTurnRun:
             if isinstance(failure, (CodexTurnInterrupted, CodexTurnRetryableFailure)):
                 raise self.recover_provider_failure(failure) from failure
             raise failure
-        retry_delay = 0.25
-        reconnect_deadline = time.monotonic() + 540.0
-        while True:
-            if session.provider_cancelled():
-                raise InterruptedError(
-                    f"Codex execution cancelled while reconnecting {session.thread_id}"
-                )
-            try:
-                return session.client.resume_turn(
-                    session.thread_id,
-                    current_turn_id,
-                    cwd=self.request.cwd,
-                    require_exact_turn=self.provider_recovery_state.get("writer_conflict_turn_id") == current_turn_id,
-                    config=self.turn_options["config"],
-                    event_callback=self.observe_event,
-                    turn_started_callback=self.turn_started,
-                    turn_snapshot_transform=self.turn_options["turn_snapshot_transform"],
-                    detach_requested=self.context.is_handover,
-                    cancellation_requested=session.provider_cancelled,
-                    dynamic_tool_handler=self.dynamic_tool_handler,
-                    turn_control_provider=self.turn_options.get(
-                        "turn_control_provider"
-                    ),
-                    turn_control_result_callback=self.turn_options.get(
-                        "turn_control_result_callback"
-                    ),
-                    timeout_seconds=None,
-                )
-            except CodexTurnConnectionLost as exc:
-                current_turn_id = str(
-                    exc.turn_id or current_turn_id
-                ).strip()
-            except CodexThreadWriterBusy as exc:
-                # A delay may let another turn become active. Keep the
-                # accepted turn as the recovery target across claims.
-                self.provider_recovery_state["writer_conflict_turn_id"] = current_turn_id
-                self.reserve_recovery_attempt(exc)
-                raise ExecutionRecoveryDeferred(str(exc), retry_after_seconds=30) from exc
-            except (CodexTurnInterrupted, CodexTurnRetryableFailure) as exc:
-                raise self.recover_provider_failure(exc) from exc
-            except (CodexAppServerUnavailable, TimeoutError):
-                pass
-            if time.monotonic() >= reconnect_deadline:
-                self.persist_recovery_state({"kind": "provider_reconnect", "turn_id": current_turn_id})
-                raise ExecutionRecoveryDeferred("Codex app-server reconnect deadline reached", retry_after_seconds=5)
-            if self.context.is_handover():
-                raise CodexTurnDetached(session.thread_id, current_turn_id)
-            time.sleep(retry_delay)
-            retry_delay = next_delay(retry_delay, 5.0)
+        if session.provider_cancelled():
+            raise InterruptedError(
+                f"Codex execution cancelled while reconnecting {session.thread_id}"
+            )
+        try:
+            return session.client.resume_turn(
+                session.thread_id,
+                current_turn_id,
+                cwd=self.request.cwd,
+                config=self.turn_options["config"],
+                event_callback=self.observe_event,
+                turn_started_callback=self.turn_started,
+                turn_snapshot_transform=self.turn_options["turn_snapshot_transform"],
+                detach_requested=self.context.is_handover,
+                cancellation_requested=session.provider_cancelled,
+                dynamic_tool_handler=self.dynamic_tool_handler,
+                turn_control_provider=self.turn_options.get(
+                    "turn_control_provider"
+                ),
+                turn_control_result_callback=self.turn_options.get(
+                    "turn_control_result_callback"
+                ),
+                timeout_seconds=None,
+            )
+        except CodexThreadWriterBusy as exc:
+            # A delay may let another turn become active. Keep the
+            # accepted turn as the recovery target across claims.
+            self.reserve_recovery_attempt(exc)
+            raise ExecutionRecoveryDeferred(str(exc), retry_after_seconds=30) from exc
+        except (CodexTurnInterrupted, CodexTurnRetryableFailure) as exc:
+            raise self.recover_provider_failure(exc) from exc
+        except (CodexTurnConnectionLost, CodexAppServerUnavailable, TimeoutError) as exc:
+            self.reserve_recovery_attempt(exc)
+            raise ExecutionRecoveryDeferred(str(exc), retry_after_seconds=5) from exc
 
     def run_turn_recovering(
         self,
@@ -826,15 +720,6 @@ class CodexTurnRun:
         """Run one turn; a turn app-server rejected or lost is deferred or followed again."""
 
         session = self.session
-        state = self.provider_recovery_state
-        if state.get("continuation_prompt") == prompt:
-            report_recovery_input(
-                self.context, provider="codex", prompt=prompt,
-                reason="provider_error" if state.get("reason") == "provider_system_error" else str(state.get("reason") or "missing_final_response"),
-                input_delivery=str(state.get("input_delivery") or "continued"),
-                turn_id=str(state.get("original_turn_id") or ""),
-                image_count=len(images or []) + len(image_urls or []),
-            )
         try:
             return session.client.run_turn(
                 session.thread_id,
@@ -879,10 +764,26 @@ class CodexTurnRun:
 
     def _run_goal(self, recovery_turn_id: str) -> Any:
         goal_command = self.goal_command
-        goal_action = "observe" if recovery_turn_id else str(goal_command.get("action") or "")
+        goal_action = "observe" if recovery_turn_id or self.options.get("execution_continuation") else str(goal_command.get("action") or "")
+        def replay_turn(turn_id: str, observe) -> None:
+            from ..codex_app_server_protocol import TurnWaiter
+            client = self.session.client
+            waiter = TurnWaiter(thread_id=self.session.thread_id, turn_id=turn_id,
+                                event_callback=observe, turn_snapshot_transform=self.canonical_replay_turn)
+            self.turn_started(turn_id)
+            terminal = client.follower.read_terminal_turn(waiter)
+            if terminal and terminal.get("status") != "completed":
+                raise terminal_turn_error(self.session.thread_id, terminal)
+            successor = client.follower.read_successor(self.session.thread_id, turn_id)
+            if successor:
+                raise ProviderTurnEnded("provider_successor", input_received=True, successor_turn_id=successor["id"])
+            active = client.active_turn_id(self.session.thread_id)
+            if active and active != turn_id:
+                raise ProviderTurnEnded("provider_successor", input_received=True, successor_turn_id=active)
+
         return self.session.client.run_goal(
             self.session.thread_id,
-            action=goal_action,
+            action=goal_action, turn_id=recovery_turn_id, turn_started_callback=self.turn_started, replay_turn=replay_turn,
             objective=str(goal_command.get("objective") or ""),
             token_budget=(
                 int(goal_command["token_budget"])
@@ -897,49 +798,21 @@ class CodexTurnRun:
             detach_requested=self.context.is_handover,
         )
 
-    def _run_turns(self, recovery_turn_id: str) -> Any:
-        """Run the turn and its continuations until one answers."""
-
-        self.continuation_count = int(self.provider_recovery_state.get("transition_count") or 0)
+    def _run_turn(self, recovery_turn_id: str) -> Any:
+        if recovery_turn_id:
+            return self.resume_accepted_turn(recovery_turn_id)
         turn_prompt = self._first_turn_prompt()
         input_media = self.request.input_media
         turn_images = [item.source for item in input_media
                        if item.media_type == "image" and item.source_type == "local_path"]
         turn_image_urls = [item.source for item in input_media
                            if item.media_type == "image" and item.source_type == "url"]
-        if (recovery_turn_id
-            and self.provider_recovery_state.get("original_turn_id") == recovery_turn_id
-            and self.provider_recovery_state.get("phase") == "ready_to_continue"):
-            turn_prompt = self.recovery_input(recovery_turn_id, str(self.provider_recovery_state["continuation_prompt"]))
-            self.persist_recovery_state({**self.provider_recovery_state, "continuation_prompt": turn_prompt,
-                                         "input_delivery": "continued" if self.original_input_recorded else "resent"})
-            recovery_turn_id = ""
-            if self.original_input_recorded:
-                turn_images = []
-                turn_image_urls = []
-            self.context.set_turn_start_reason("provider_recovery")
-        fork_thread_replaceable = self.history_delivery is not None
-        while True:
-            try:
-                if recovery_turn_id:
-                    return self.resume_accepted_turn(recovery_turn_id)
-                return self.run_turn_recovering(turn_prompt, images=turn_images, image_urls=turn_image_urls)
-            except CodexTurnContinuationRequired as exc:
-                self.continuation_count += 1
-                turn_prompt = self.apply_continuation(exc)
-                recovery_turn_id = ""
-                if self.original_input_recorded:
-                    turn_images = []
-                    turn_image_urls = []
-            except CodexAppServerError as exc:
-                if not (
-                    fork_thread_replaceable
-                    and isinstance(exc, CodexThreadNotFound)
-                ):
-                    raise
-                if not self._replace_lost_fork_thread():
-                    raise
-                fork_thread_replaceable = False
+        try:
+            return self.run_turn_recovering(turn_prompt, images=turn_images, image_urls=turn_image_urls)
+        except CodexThreadNotFound:
+            if self.accepted_turn_id or self.history_delivery is None or not self._replace_lost_fork_thread():
+                raise
+            return self.run_turn_recovering(turn_prompt, images=turn_images, image_urls=turn_image_urls)
 
     def _replace_lost_fork_thread(self) -> bool:
         """Import the Fork window into a new thread when app-server lost the Fork child's.

@@ -842,7 +842,11 @@ class Bridge:
                 record = self.state["turns"].get(turn_id)
                 if record and record.get("status") == "completed" and record.get("result"):
                     return self._replay(turn_id, record["result"], emit)
-                turn = self._start(params, emit, owner, record)
+                if record and record.get("status") == "submitting":
+                    raise BridgeError("OpenCode prompt submission outcome is unknown", error_code="provider_observation_lost")
+                if record or params.get("continue_prompt"):
+                    return {"turn_ended": {"reason": "turn_interrupted", "input_received": bool(record)}}
+                turn = self._start(params, emit, owner)
                 starter = True
             else:
                 starter = False
@@ -877,14 +881,8 @@ class Bridge:
         event("turn/completed", turn={"id": turn_id, "status": "completed"})
         return result
 
-    def _start(self, params: dict, emit, owner, record: dict | None) -> Turn:
-        text, recovered = str(params.get("prompt") or ""), None
-        if record:
-            # OpenCode has this turn's input already: continue, never send it twice.
-            text = str(params.get("continue_prompt") or "continue")
-            recovered = {"delivery": "continued"}
-        elif params.get("continue_prompt"):
-            recovered = {"delivery": "first_delivery"}
+    def _start(self, params: dict, emit, owner) -> Turn:
+        text = str(params.get("prompt") or "")
         session = self.ensure_session()
         self.ensure_tools(list(params.get("tools") or []))
         body = {"model": self.model(params), "parts": [{"type": "text", "text": text}],
@@ -901,7 +899,7 @@ class Bridge:
         if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 <= limit <= 1800:
             raise BridgeError('turn_timeout_seconds must be between 0 and 1800')
         if limit:
-            turn.deadline = time.monotonic() + max(0, limit - max(0, now_ms() - int((record or {}).get('started_ms') or turn.started_ms)) / 1000)
+            turn.deadline = time.monotonic() + limit
         turn.settings = {key: value for key, value in body.items() if key != "parts"}
         with self.lock:
             # What the bridge learned of earlier turns' messages is not needed again.
@@ -912,20 +910,22 @@ class Bridge:
                 self.detach(turn)
         try:
             self.notify(turn, {"method": "turn/started", "params": {"threadId": self.session_id, "turn": {"id": turn.id}}})
-            if recovered:
-                self.notify(turn, {"method": "turn/recovered", "params": {
-                    "threadId": self.session_id, "turnId": turn.id, **recovered, "prompt": text}})
-            self.state["turns"][turn.id] = {"status": "submitted", "started_ms": turn.started_ms}
+            self.state["turns"][turn.id] = {"status": "submitting", "started_ms": turn.started_ms}
             self.save()
             turn.posted = True
             try:
                 self.server.request("POST", f"/session/{session}/prompt_async", body)
-            except Exception:
-                # OpenCode did not take the input: the next attempt sends it.
-                if not record:
-                    self.state["turns"].pop(turn.id, None)
-                    self.save()
+            except BridgeError as error:
+                # The server rejected the submission.
+                error.input_received = False
+                self.state["turns"].pop(turn.id, None)
+                self.save()
                 raise
+            except Exception as error:
+                raise BridgeError("OpenCode prompt submission outcome is unknown",
+                                  error_code="provider_observation_lost") from error
+            self.state["turns"][turn.id]["status"] = "submitted"
+            self.save()
         except Exception:
             with self.lock:
                 self.current = None
@@ -1274,7 +1274,8 @@ class Bridge:
                 result = self.handle(request, send, peer)
                 send({"type": "result", "result": result})
             except Exception as error:  # noqa: BLE001 - the Worker gets the message
-                send({"type": "error", "error": {"message": str(error), 'code': str(getattr(error, 'error_code', '') or '')}})
+                send({"type": "error", "error": {"message": str(error), "code": str(getattr(error, "error_code", "") or ""),
+                       **({"input_received": error.input_received} if hasattr(error, "input_received") else {})}})
 
         buffer = b""
         try:

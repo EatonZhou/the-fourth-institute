@@ -164,6 +164,8 @@ def _execution_matches_input(
         and str(job.get("user_message_id") or "")
         == str(user_message_id or "")
     )
+    if expected_execution_id and job.get("execution_continuation"):
+        return same_job
     return same_job or same_input
 
 

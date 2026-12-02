@@ -1,0 +1,127 @@
+"""Resident continuation reservations and input-scoped recovery budgets."""
+from dataclasses import replace
+
+import pytest
+
+from management_portal.execution.contracts import ExecutionRequest, SessionOptions
+from management_portal.society_service.resident import turn_continuation as continuation
+
+
+def initial_request():
+    return ExecutionRequest.new(actor="sample_admin", agent_id="resident-one", provider="codex",
+                                service_type="agent_session", operation="turn", prompt="original",
+                                session=SessionOptions(mode="persistent", binding_id="resident:one"))
+
+
+def facts(reason="provider_system_error", received=True, successor=""):
+    return dict(reason=reason, input_received=received, successor_turn_id=successor, can_continue=True)
+
+
+@pytest.mark.parametrize("received,prompt", [(True, "continue"), (False, "original")])
+def test_continuation_preserves_request_and_reconnect_budget(received, prompt):
+    original = replace(initial_request(), metadata={"resident_carried_infos": ["info-1"],
+                                                   "fork_context_input": {"prompt": "original"}})
+    result = continuation.successor_request(original, facts(received=received))
+    for field in ("resident_carried_infos", "fork_context_input"):
+        assert result.metadata.get(field) == (None if received else original.metadata[field])
+    assert result.prompt == prompt and result.session == original.session
+    assert result.execution_id != original.execution_id
+    assert result == continuation.successor_request(original, facts(received=received))
+    reloaded = ExecutionRequest.from_payload(result.to_payload())
+    assert reloaded.metadata["execution_continuation"]["predecessor_execution_id"] == original.execution_id
+    assert continuation.successor_request(reloaded, facts()) is None
+
+
+def test_adopt_provider_turn_does_not_consume_harness_retry():
+    original = initial_request()
+    adopted = continuation.successor_request(original, facts("provider_successor", successor="turn-2"))
+    assert adopted.runtime_options["execution_continuation"]["successor_turn_id"] == "turn-2"
+    assert continuation.successor_request(adopted, facts("provider_successor", successor="turn-2")) is None
+    assert continuation.successor_request(adopted, facts())
+    assert not continuation.successor_request(replace(original, session=SessionOptions()), facts())
+
+
+def test_egress_timeout_and_stop(monkeypatch):
+    decision = {**facts("egress_blocked"), "upstream": "anthropic"}
+    monkeypatch.setattr(continuation, "egress_state", lambda upstream: "blocked")
+    assert not continuation.wait_until_ready(decision, 0, lambda: True)
+    monkeypatch.setattr(continuation, "egress_state", lambda upstream: "allowed")
+    assert continuation.wait_until_ready(decision, continuation.time.time(), lambda: True)
+    assert not continuation.wait_until_ready(decision, continuation.time.time(), lambda: False)
+
+
+@pytest.mark.usefixtures("registered_execution_defaults")
+def test_reserved_chain_survives_reconnect_and_stop(tmp_path, request, monkeypatch):
+    from management_portal.execution.scheduler.service import Scheduler
+    from management_portal.execution.turn_continuation import ProviderTurnEnded
+    from management_portal.execution.worker import _failed_result
+    from tests.support.conversation_projection_authority_test_support import RESIDENT, _repository
+
+    repository = _repository(tmp_path)
+    store = repository.state_store
+    scheduler = Scheduler(quota_reserve_enabled=False)
+    request.addfinalizer(scheduler.changes.stop_waits)
+    first = replace(initial_request(), agent_id=RESIDENT,
+                    session=SessionOptions(mode="persistent", binding_id="resident:" + RESIDENT, backend_route_id="zero"))
+    job = dict(actor=first.actor, execution_id=first.execution_id, user_message_id="message-one",
+               submitted_at="2026-10-11T00:00:00Z", execution_request=first.to_payload(), continuation_id="observer")
+    store.put_resident_execution_record(RESIDENT, job)
+    scheduler.submit(first)
+    caps = ["agent_session:codex"]
+    scheduler.register_worker(worker_id="worker", build_id="test", capabilities=caps)
+    claim = scheduler.claim(worker_id="worker", capabilities=caps)
+    owner = {"worker_id": "worker", "claim_token": claim["claim_token"]}
+    scheduler.start(first.execution_id, **owner)
+    ended = ProviderTurnEnded("missing_final_response", input_received=True)
+    scheduler.finish(_failed_result(first.execution_id, ended), **owner)
+
+    second = continuation.successor_request(first, ended.error_details)
+    from contextlib import nullcontext
+    from management_portal.society_service.resident.domain_common import ResidentExecutionFailed, ResidentTurnCancelled
+    from management_portal.execution.native.options import CodexOptions
+
+    monkeypatch.setattr(continuation.execution_work, "read_control", store.resident_execution_control)
+    monkeypatch.setattr(continuation.execution_work, "read", lambda record: store.resident_execution_record(RESIDENT))
+    monkeypatch.setattr(continuation.execution_work, "write", lambda record, job: store.put_resident_execution_record(RESIDENT, job))
+    monkeypatch.setattr(continuation.record_domain, "find_resident", lambda resident: {"resident_id": resident})
+    monkeypatch.setattr(continuation.record_domain, "state_lock", lambda resident: nullcontext())
+    monkeypatch.setattr(CodexOptions, "continuation_process_ready", lambda self, route: True)
+
+    failure = ResidentExecutionFailed({"result": {"error_code": ended.error_code,
+                                                "error_details": ended.error_details}}, "turn ended")
+    assert continuation.advance(RESIDENT, "observer", job, failure)
+    recovered = store.resident_execution_record(RESIDENT)
+    assert ExecutionRequest.from_payload(recovered["execution_request"]) == second
+    assert repository.agent_data.operation_record("execution_continuation:" + second.execution_id)["reason"] == ended.error_details["reason"]
+    # Dispatch after recovery verifies the exact relation already reserved by Society.
+    scheduler.submit(ExecutionRequest.from_payload(recovered["execution_request"]))
+    assert repository.agent_data.execution(second.execution_id)["status"] == "queued"
+    assert store.request_resident_execution_stop(RESIDENT, second.execution_id, "message-one", first.actor, "2026-10-11T00:00:03Z")
+    with pytest.raises(ResidentTurnCancelled):
+        continuation.advance(RESIDENT, "observer", recovered, failure)
+
+
+def test_process_restart_wait_uses_persisted_deadline(monkeypatch):
+    monkeypatch.setattr(continuation.time, "time", lambda: 600)
+    assert not continuation.wait_until_ready(facts(), 0, lambda: True, lambda: False, lambda: 1)
+
+
+def test_harness_disabled_and_egress_limit():
+    original = initial_request()
+    settings = {"features": {"provider_error_continue": {"enabled": False}}}
+    assert continuation.successor_request(replace(original, runtime_options={"agent_harness": settings}), facts()) is None
+    current = original
+    for _ in range(continuation.EGRESS_BLOCK_CONTINUE_ATTEMPTS):
+        current = continuation.successor_request(current, facts("egress_blocked"))
+        assert current
+    assert continuation.successor_request(current, facts("egress_unreachable")) is None
+    assert continuation.successor_request(current, facts("provider_system_error"))
+
+
+def test_stale_waiter_cannot_bind_to_successor_of_same_input():
+    from management_portal.society_service.resident.execution_engine_domain import _execution_matches_input
+
+    current = {"execution_id": "new", "user_message_id": "original",
+               "execution_continuation": {"predecessor_execution_id": "old"}}
+    assert not _execution_matches_input(current, "old", "original")
+    assert _execution_matches_input(current, "new", "original")

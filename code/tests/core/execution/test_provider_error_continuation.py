@@ -1,4 +1,4 @@
-"""After a Provider error an Adapter continues the turn in the same session.
+"""After a recoverable Provider error an adapter reports a terminal fact.
 
 The Harness feature ``provider_error_continue`` attaches the recovery policy;
 every Adapter that declares ``error_continuation`` consumes it.
@@ -8,19 +8,22 @@ every Adapter that declares ``error_continuation`` consumes it.
 """
 from __future__ import annotations
 
+from management_portal.execution.turn_continuation import ProviderTurnEnded
+
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 
-from management_portal.execution import backend_contracts; from management_portal.execution.providers.dsh import dsh_backend; from management_portal.execution.providers.kimi import backend as kimi_backend; from management_portal.execution.providers import continuation as provider_continuation
+from management_portal.execution.providers.dsh import dsh_backend
+from management_portal.execution.providers.kimi import backend as kimi_backend
+from management_portal.execution.providers import continuation as provider_continuation
 from management_portal.execution.contracts import ExecutionRecoveryDeferred
 from management_portal.execution.harness.core import ProviderErrorRecoveryPolicy
 from management_portal.execution.harness.capabilities import ERROR_CONTINUATION
 from management_portal.execution.providers.catalog import AGENT_PROVIDERS
-from management_portal.execution.providers.kimi_code_client import KimiCodeTurnFailed, KimiCodeUnavailable
-from management_portal.execution.native.transport import NativeAgentUnavailable
+from management_portal.execution.providers.kimi_code_client import KimiCodeUnavailable
 from tests.core.execution import capability_contracts
 
 ANSWER = SimpleNamespace(response="done", session_id="session-1", turn_id="turn-1:continue1", usage={})
@@ -55,7 +58,7 @@ def _invocation(*, policy: ProviderErrorRecoveryPolicy | None, used: int = 0, pr
 
 def _run_native(
     calls: list[dict], outcomes: list, invocation, context, *,
-    started: bool = True, sleep=None, provider_id: str = "dsh",
+    started: bool = True, provider_id: str = "dsh",
 ):
     """Run a native-socket turn (DSH unless ``provider_id`` says otherwise) whose client yields ``outcomes`` one call after another."""
 
@@ -78,99 +81,28 @@ def _run_native(
     with mock.patch('management_portal.execution.native.harness_tools.prepare_tools', return_value=([], None)), \
             mock.patch.object(dsh_backend.DshBackend, "record_provider_compaction"), \
             mock.patch.object(dsh_backend.DshBackend, "observe_turn_usage", return_value=None), \
-            mock.patch.object(dsh_backend.DshBackend, "prepare_native_session"), \
-            mock.patch.object(provider_continuation.time, "sleep", sleep or mock.Mock()):
+            mock.patch.object(dsh_backend.DshBackend, "prepare_native_session"):
         return backend.execute(invocation, context)
 
 
 @pytest.mark.parametrize("provider", sorted(AGENT_PROVIDERS))
 def test_every_backend_declares_continuation(provider: str) -> None:
-    """每个 Backend 都声明错误后继续的方式
-
-    Codex 在自己的 Adapter 中继续，Claude Code 与 DSH 共用原生 socket Adapter，Kimi Code 有自己的实现；Design 说明不声明的除外（capability_contracts.WITHHELD）。
-    """
-    # Codex continues in its own Adapter; Claude Code and DSH share the native-socket
-    # Adapter and Kimi Code has its own, both exercised below.
+    """Every declaring adapter reports turn-end evidence to the execution engine."""
     declared = ERROR_CONTINUATION in AGENT_PROVIDERS[provider].harness_capabilities()
     assert declared != capability_contracts.withheld(provider, ERROR_CONTINUATION)
 
 
-def test_a_failed_turn_is_continued_once_in_the_same_session() -> None:
-    """失败的轮次在同一会话中继续一次
-
-    Provider 错误导致轮次失败时，执行在原会话中自动继续一次。
-    """
-    calls: list[dict] = []
-    context = _context()
-    result = _run_native(
-        calls, [RuntimeError("DSH operation turn-1 did not complete: stream idle timeout"), ANSWER],
-        _invocation(policy=ProviderErrorRecoveryPolicy(1)), context,
-    )
-
-    assert result.output["message"] == "done"
-    assert calls == [
-        {"prompt": "audit the module", "turn_id": "execution-1", "session_id": "session-1"},
-        {"prompt": "continue", "turn_id": "execution-1:continue1", "session_id": "session-1"},
-    ]
-    # The used attempt stays with the Execution, so another Worker cannot spend it again.
-    context.set_provider_recovery_state.assert_called_once_with({"provider_error_continue_count": 1})
-    events = {call.args[0]: call.args[1] for call in context.emit.call_args_list}
-    details = events["agent_harness_provider_error_continue"]
-    assert details["attempt"] == 1 and details["max_attempts"] == 1 and details["provider"] == "dsh"
-    # The continuation goes into the trace and the Chat as the Harness's own input.
-    recovery = events["recovery_input_sent"]
-    assert (recovery["reason"], recovery["prompt"], recovery["input_delivery"]) == (
-        "provider_error", "continue", "continued",
-    )
-    context.set_turn_start_reason.assert_called_with("provider_recovery", replace_pending=True)
-    context.set_interrupt_target.assert_called_with("session-1", "execution-1:continue1")
-
-
-def test_a_continuation_after_a_kept_turn_starts_as_a_recovery() -> None:
-    """Worker 交接后保留的轮次出错续跑时，开始原因记为 provider_recovery
-
-    A Worker handover whose turn kept running started no turn; its reason does not name the continuation.
-
-    :importance: P2
-    """
-
-    activities: list[dict] = []
-    context = backend_contracts.BackendContext(
-        emit_event=lambda kind, details: activities.append(details) if kind == "provider_event" else None,
-        cancellation_requested=lambda: False,
-        set_interrupt_target=lambda *_args: None,
-        turn_start_reason="backend_service_update",
-    )
-    with mock.patch.object(provider_continuation.time, "sleep"):
-        prompt, attempt = provider_continuation.provider_error_continuation(
-            RuntimeError("Claude Code daemon connection closed"),
-            invocation=_invocation(policy=ProviderErrorRecoveryPolicy(1)), context=context,
-            provider_id="claude", turn_started=True,
-        )
-    context.observe_provider_event(
-        {"method": "turn/started", "params": {"threadId": "session-1", "turn": {"id": f"turn-1:continue{attempt}"}}},
-    )
-
-    assert prompt == "continue"
-    assert [activity["turn_start_reason"] for activity in activities] == ["provider_recovery"]
-
-
-def test_a_second_failure_ends_the_execution() -> None:
-    """第二次失败结束执行
-
-    继续后再次失败时，执行以失败结束，不再继续。
-    """
-    calls: list[dict] = []
-    with pytest.raises(RuntimeError, match="again"):
-        _run_native(
-            calls, [RuntimeError("overloaded"), RuntimeError("overloaded again")],
-            _invocation(policy=ProviderErrorRecoveryPolicy(1)), _context(),
-        )
-    assert len(calls) == 2
+def test_a_failed_turn_reports_facts_without_resubmission():
+    calls = []
+    with pytest.raises(ProviderTurnEnded) as ended:
+        _run_native(calls, [RuntimeError("stream idle timeout")], _invocation(policy=ProviderErrorRecoveryPolicy(1)), _context())
+    assert len(calls) == 1
+    assert ended.value.error_details["reason"] == "provider_system_error"
+    assert ended.value.error_details["input_received"] is True
 
 
 @pytest.mark.parametrize("case", [
-    "no_policy", "attempt_used", "cancelled", "turn_not_started", "authentication", "usage_limit",
+    "no_policy", "cancelled", "turn_not_started", "authentication", "usage_limit",
     "context_overflow", "request_error", "interrupted", "control_signal",
 ])
 def test_a_turn_is_not_continued_when_it_cannot_or_must_not_be(case: str) -> None:
@@ -183,8 +115,6 @@ def test_a_turn_is_not_continued_when_it_cannot_or_must_not_be(case: str) -> Non
     used, cancelled, started = 0, False, True
     if case == "no_policy":
         policy = None
-    elif case == "attempt_used":
-        used = 1
     elif case == "cancelled":
         cancelled = True
     elif case == "turn_not_started":
@@ -212,67 +142,7 @@ def test_a_turn_is_not_continued_when_it_cannot_or_must_not_be(case: str) -> Non
     context.set_provider_recovery_state.assert_not_called()
 
 
-def test_the_continuation_goes_out_three_seconds_after_the_error() -> None:
-    """错误后 3 秒再发出继续
-
-    Provider 错误后先暂停共 3 秒，再在原会话中发出继续。
-    """
-    calls: list[dict] = []
-    result = _run_native(
-        calls, [RuntimeError("API Error: 529 Overloaded"), ANSWER],
-        _invocation(policy=ProviderErrorRecoveryPolicy(1)), _context(),
-        sleep=lambda seconds: calls.append({"sleep": seconds}),
-    )
-
-    assert result.output["message"] == "done"
-    assert calls[0]["prompt"] == "audit the module" and calls[-1]["prompt"] == "continue"
-    assert all("sleep" in call for call in calls[1:-1])
-    assert sum(call["sleep"] for call in calls[1:-1]) == 3.0
-
-
-def test_a_cancel_during_the_pause_sends_no_continuation() -> None:
-    """暂停期间取消则不发出继续
-
-    Provider 错误后的 3 秒暂停内取消执行时，不再发出继续，原错误照常抛出。
-    """
-    calls: list[dict] = []
-    slept: list[float] = []
-    context = _context()
-    context.is_cancelled.side_effect = lambda: bool(slept)
-    error = RuntimeError("API Error: 529 Overloaded")
-    with pytest.raises(RuntimeError) as raised:
-        _run_native(calls, [error, ANSWER], _invocation(policy=ProviderErrorRecoveryPolicy(1)), context,
-                    sleep=slept.append)
-
-    assert raised.value is error
-    assert [call["prompt"] for call in calls] == ["audit the module"]
-    context.set_provider_recovery_state.assert_not_called()
-
-
-def test_the_continuation_waits_for_a_provider_process_that_is_restarting() -> None:
-    """继续会等待正在重启的 Provider 进程
-
-    Provider 进程重启期间，继续操作等待其恢复后再发出。
-    """
-    calls: list[dict] = []
-    result = _run_native(
-        calls,
-        [
-            NativeAgentUnavailable("Native Agent closed before returning a result"),
-            NativeAgentUnavailable("Native Agent unavailable: connection refused"),
-            NativeAgentUnavailable("Native Agent unavailable: connection refused"),
-            ANSWER,
-        ],
-        _invocation(policy=ProviderErrorRecoveryPolicy(1)), _context(),
-    )
-
-    assert result.output["message"] == "done"
-    assert [call["prompt"] for call in calls] == ["audit the module", "continue", "continue", "continue"]
-    assert {call["turn_id"] for call in calls[1:]} == {"execution-1:continue1"}
-
-
-KIMI_HOME = Path("/nonexistent/kimi-account")
-
+KIMI_HOME = Path("/tmp/kimi")
 
 def _run_kimi(client: SimpleNamespace, invocation, context):
     from management_portal.execution.providers import kimi_account_runtime
@@ -282,38 +152,23 @@ def _run_kimi(client: SimpleNamespace, invocation, context):
             mock.patch.object(kimi_account_runtime, "remember_session"), \
             mock.patch.object(kimi_backend.KimiBackend, "record_provider_compaction"), \
             mock.patch.object(kimi_backend.KimiBackend, "observe_turn_usage", return_value=None), \
-            mock.patch.object(kimi_backend.KimiBackend, "settle_portal_tools", return_value=[]), \
-            mock.patch.object(provider_continuation.time, "sleep"):
+            mock.patch.object(kimi_backend.KimiBackend, "settle_portal_tools", return_value=[]):
         return kimi_backend.KimiBackend().execute(invocation, context)
 
 
-def test_a_failed_kimi_turn_is_continued_in_its_session() -> None:
-    """失败的 Kimi 轮次在原会话中继续
+def test_kimi_reports_an_accepted_failed_turn_to_the_engine():
+    from management_portal.execution.providers.kimi_code_client import KimiCodeTurnFailed
 
-    Kimi 轮次因 Provider 错误失败时，在同一会话中继续一次。
-    """
-    prompts: list[str] = []
-    outcomes: list = [
-        KimiCodeTurnFailed("Kimi Code turn failed before returning a response: upstream 502"),
-        KimiCodeUnavailable("Kimi Code backend unavailable: connection refused"),
-        SimpleNamespace(response="done", session_id="session-1", turn_id="prompt-2", usage={}),
-    ]
+    def fail(**kwargs):
+        kwargs["event_callback"]({"method": "turn/started", "params": {"turn": {"id": "prompt-1"}}})
+        raise KimiCodeTurnFailed("upstream 502")
 
-    def run_turn(**kwargs):
-        prompts.append(kwargs["prompt"])
-        if len(prompts) == 1:
-            kwargs["event_callback"]({"method": "turn/started", "params": {"turn": {"id": "prompt-1"}}})
-        outcome = outcomes.pop(0)
-        if isinstance(outcome, BaseException):
-            raise outcome
-        return outcome
-
-    context = _context()
-    result = _run_kimi(SimpleNamespace(home=KIMI_HOME, run_turn=run_turn), _invocation(policy=ProviderErrorRecoveryPolicy(1)), context)
-
-    assert result.output["message"] == "done"
-    assert prompts == ["audit the module", "continue", "continue"]
-    context.set_provider_recovery_state.assert_called_once_with({"provider_error_continue_count": 1})
+    client = SimpleNamespace(home=KIMI_HOME, run_turn=mock.Mock(side_effect=fail))
+    with pytest.raises(ProviderTurnEnded) as ended:
+        _run_kimi(client, _invocation(policy=ProviderErrorRecoveryPolicy(1)), _context())
+    assert ended.value.error_details["reason"] == "provider_system_error"
+    assert ended.value.error_details["input_received"] is True
+    client.run_turn.assert_called_once()
 
 
 def test_a_kimi_turn_that_never_reached_the_provider_is_not_continued() -> None:
@@ -347,133 +202,15 @@ def claude_routes(monkeypatch: pytest.MonkeyPatch) -> None:
     })
 
 
-def _tracking_context() -> mock.Mock:
-    """A context that remembers what the attempt checkpointed, as BackendContext does."""
-
-    context = _context()
-    context.is_handover.return_value = False
-    state: dict = {}
-    context.set_provider_recovery_state.side_effect = lambda value: state.__setitem__("value", dict(value))
-    context.current_provider_recovery_state.side_effect = lambda: state.get("value")
-    return context
-
-
-def test_a_turn_refused_for_the_hosts_location_waits_for_the_egress_and_continues() -> None:
-    """因出口地区被拒的轮次等出口恢复后继续
-
-    Claude Code 报告 403 Request not allowed（主机出口切回物理网络、Anthropic 拒绝该地区）时，不按凭证错误结束执行：每 10 秒探测一次 Anthropic 是否重新接受本机请求，恢复后在同一会话发送 continue；这次续跑另计次数，不占 Provider 出错续跑的一次。
-
-    :design: decision_5c62deb8253a
-    """
-    calls: list[dict] = []
-    context = _tracking_context()
-    probes = mock.Mock(side_effect=["blocked", "unreachable", "allowed"])
-    with mock.patch.object(provider_continuation, "egress_state", probes):
-        result = _run_native(
-            calls, [RuntimeError(EGRESS_BLOCK), ANSWER],
-            _invocation(policy=ProviderErrorRecoveryPolicy(1), provider_profile=SUBSCRIPTION), context,
-            sleep=lambda seconds: calls.append({"sleep": seconds}), provider_id="claude",
-        )
-
-    assert result.output["message"] == "done"
-    prompts = [call["prompt"] for call in calls if "prompt" in call]
-    assert prompts == ["audit the module", "continue"]
-    # It looks every 10 seconds until Anthropic answers this host again.
-    assert probes.call_count == 3
-    assert sum(call["sleep"] for call in calls if "sleep" in call) == 2 * provider_continuation.EGRESS_PROBE_INTERVAL_SECONDS
-    events = {call.args[0]: call.args[1] for call in context.emit.call_args_list}
-    assert (events["provider_egress_unavailable"]["provider"], events["provider_egress_unavailable"]["state"]) == (
-        "claude", "blocked",
-    )
-    assert events["provider_egress_unavailable"]["upstream"] == "anthropic"
-    details = events["agent_harness_provider_error_continue"]
-    assert (details["reason"], details["attempt"], details["max_attempts"]) == (
-        "egress_blocked", 1, provider_continuation.EGRESS_BLOCK_CONTINUE_ATTEMPTS,
-    )
-    assert context.current_provider_recovery_state() == {
-        "provider_error_continue_count": 1, "egress_block_continue_count": 1,
-    }
-
-
-def test_a_continuation_refused_again_waits_again_until_its_attempts_are_used() -> None:
-    """续跑再次被地区拒绝时再等一次，最多 5 次
-
-    出口在续跑得到回答前再次切走时，再等出口恢复、再续跑一次；地区拒绝的续跑每个执行最多 5 次，用完后以最后一次错误结束，Provider 出错续跑的次数不受影响。
-
-    :design: decision_5c62deb8253a
-    """
-    calls: list[dict] = []
-    context = _tracking_context()
-    with mock.patch.object(provider_continuation, "egress_state", return_value="allowed"):
-        result = _run_native(
-            calls, [RuntimeError(EGRESS_BLOCK), RuntimeError(EGRESS_BLOCK), ANSWER],
-            _invocation(policy=ProviderErrorRecoveryPolicy(1), provider_profile=SUBSCRIPTION), context, provider_id="claude",
-        )
-    assert result.output["message"] == "done"
-    assert [call["turn_id"] for call in calls] == ["execution-1", "execution-1:continue1", "execution-1:continue2"]
-    # The refusals leave the attempt for a Provider error untouched.
-    assert context.current_provider_recovery_state() == {
-        "provider_error_continue_count": 2, "egress_block_continue_count": 2,
-    }
-
-    calls.clear()
-    refusals = [RuntimeError(EGRESS_BLOCK) for _ in range(provider_continuation.EGRESS_BLOCK_CONTINUE_ATTEMPTS + 1)]
-    last = refusals[-1]
-    with mock.patch.object(provider_continuation, "egress_state", return_value="allowed"), \
-            pytest.raises(RuntimeError) as raised:
-        _run_native(calls, [*refusals, ANSWER], _invocation(policy=ProviderErrorRecoveryPolicy(1), provider_profile=SUBSCRIPTION),
-                    _tracking_context(), provider_id="claude")
-    assert raised.value is last
-    assert len(calls) == provider_continuation.EGRESS_BLOCK_CONTINUE_ATTEMPTS + 1
-
-
-def test_a_refused_turn_fails_when_the_egress_does_not_come_back() -> None:
-    """出口 10 分钟内不恢复时轮次失败
-
-    等待出口恢复最多 10 分钟；期间探测一直被拒或无法连接时不发送续跑，以原来的错误结束执行。
-
-    :design: decision_5c62deb8253a
-    """
-    calls: list[dict] = []
-    clock = {"now": 0.0}
-
-    def sleep(seconds: float) -> None:
-        clock["now"] += seconds
-
-    error = RuntimeError(EGRESS_BLOCK)
-    context = _tracking_context()
-    with mock.patch.object(provider_continuation, "egress_state", return_value="blocked") as probe, \
-            mock.patch.object(provider_continuation.time, "monotonic", lambda: clock["now"]), \
-            pytest.raises(RuntimeError) as raised:
-        _run_native(calls, [error, ANSWER], _invocation(policy=ProviderErrorRecoveryPolicy(1), provider_profile=SUBSCRIPTION), context,
-                    sleep=sleep, provider_id="claude")
-
-    assert raised.value is error
-    assert [call["prompt"] for call in calls] == ["audit the module"]
-    assert clock["now"] == provider_continuation.EGRESS_BLOCK_WAIT_SECONDS
-    assert probe.call_count == provider_continuation.EGRESS_BLOCK_WAIT_SECONDS / provider_continuation.EGRESS_PROBE_INTERVAL_SECONDS + 1
-    context.set_provider_recovery_state.assert_not_called()
-
-
-def test_a_worker_handing_over_leaves_the_wait_for_the_egress_to_the_next_worker() -> None:
-    """Worker 交接时把等待出口交给下一个 Worker
-
-    等待出口恢复期间 Worker 被要求交接时停止等待并交回执行（ExecutionRecoveryDeferred），由下一个 Worker 继续这一轮；当前 Worker 不发送续跑、不记次数。
-
-    :design: decision_5c62deb8253a
-    """
-    calls: list[dict] = []
-    context = _tracking_context()
-    probe = mock.Mock(return_value="blocked")
-    # The Worker is asked to hand over after its first look at the egress.
-    context.is_handover.side_effect = lambda: probe.call_count > 0
-    with mock.patch.object(provider_continuation, "egress_state", probe), \
-            pytest.raises(ExecutionRecoveryDeferred):
-        _run_native(calls, [RuntimeError(EGRESS_BLOCK), ANSWER], _invocation(policy=ProviderErrorRecoveryPolicy(1), provider_profile=SUBSCRIPTION),
-                    context, provider_id="claude")
-    assert [call["prompt"] for call in calls] == ["audit the module"]
-    assert probe.call_count == 1
-    context.set_provider_recovery_state.assert_not_called()
+@pytest.mark.parametrize(("error", "reason"), [(EGRESS_BLOCK, "egress_blocked"), (NO_CONNECTION, "egress_unreachable")])
+def test_egress_outage_reports_route_for_the_execution_engine(error, reason):
+    calls = []
+    with mock.patch.object(provider_continuation, "egress_state", return_value="unreachable"), pytest.raises(ProviderTurnEnded) as ended:
+        _run_native(calls, [RuntimeError(error)], _invocation(policy=ProviderErrorRecoveryPolicy(1), provider_profile=SUBSCRIPTION),
+                    _context(), provider_id="claude")
+    assert len(calls) == 1
+    assert ended.value.error_details["reason"] == reason
+    assert ended.value.error_details["upstream"] == "anthropic"
 
 
 def test_the_egress_probe_tells_a_refused_location_from_a_served_one() -> None:
@@ -564,80 +301,6 @@ def test_only_the_refusal_for_the_location_counts_as_an_egress_block() -> None:
     assert is_egress_block_failure(RuntimeError(EGRESS_BLOCK))
     assert not is_egress_block_failure("Claude Code turn failed: Failed to authenticate. API Error: 401 Invalid bearer token")
     assert not is_egress_block_failure("API Error: 403 permission_error: model not allowed for this organization")
-
-
-def test_a_claude_turn_that_cannot_reach_anthropic_waits_for_the_tunnel_and_continues() -> None:
-    """claude 轮次连不上 Anthropic 时等出口隧道恢复后继续，之后的失败按普通 Provider 错误续跑
-
-    :importance: P2"""
-    calls: list[dict] = []
-    context = _tracking_context()
-    # The first look tells the tunnel is down; the wait looks until it is
-    # back; the second failure looks once more and finds Anthropic answering.
-    probes = mock.Mock(side_effect=["unreachable", "unreachable", "allowed", "allowed"])
-    with mock.patch.object(provider_continuation, "egress_state", probes):
-        result = _run_native(
-            calls, [RuntimeError(NO_CONNECTION), RuntimeError("API Error: Connection error."), ANSWER],
-            _invocation(policy=ProviderErrorRecoveryPolicy(1), provider_profile=SUBSCRIPTION), context,
-            sleep=lambda seconds: calls.append({"sleep": seconds}), provider_id="claude",
-        )
-
-    assert result.output["message"] == "done"
-    assert [call["prompt"] for call in calls if "prompt" in call] == ["audit the module", "continue", "continue"]
-    events = [call.args for call in context.emit.call_args_list]
-    unavailable = [details for name, details in events if name == "provider_egress_unavailable"]
-    assert [details["state"] for details in unavailable] == ["unreachable"]
-    continued = [details for name, details in events if name == "agent_harness_provider_error_continue"]
-    # The second failure came while Anthropic answered the probe again: an
-    # ordinary Provider error with the policy's single attempt.
-    assert [(details["reason"], details["attempt"]) for details in continued] == [
-        ("egress_unreachable", 1), ("provider_error", 2),
-    ]
-    assert context.current_provider_recovery_state() == {
-        "provider_error_continue_count": 2, "egress_block_continue_count": 1,
-    }
-
-
-def test_a_connection_failure_while_anthropic_answers_is_an_ordinary_provider_error() -> None:
-    """Anthropic 探测可达时的连接失败按普通 Provider 错误续跑，不等待出口
-
-    :importance: P2"""
-    calls: list[dict] = []
-    context = _tracking_context()
-    with mock.patch.object(provider_continuation, "egress_state", return_value="allowed") as probe:
-        result = _run_native(
-            calls, [RuntimeError(NO_CONNECTION), ANSWER],
-            _invocation(policy=ProviderErrorRecoveryPolicy(1), provider_profile=SUBSCRIPTION), context,
-            sleep=lambda seconds: calls.append({"sleep": seconds}), provider_id="claude",
-        )
-    assert result.output["message"] == "done"
-    assert probe.call_count == 1
-    assert sum(call["sleep"] for call in calls if "sleep" in call) == 3.0
-    assert context.current_provider_recovery_state() == {"provider_error_continue_count": 1}
-
-
-@pytest.mark.parametrize("provider_id", ["dsh", "claude"])
-def test_a_route_to_a_service_that_serves_every_location_does_not_wait_for_the_vps_egress(provider_id) -> None:
-    """到达不限地点服务的路线不等待 VPS 出口
-
-    DSH 与 Claude Code 的 DeepSeek 路线连接失败时按普通 Provider 错误续跑，不探测 Anthropic、不等待出口恢复。
-
-    DSH, and Claude Code on its DeepSeek route, reach DeepSeek directly.
-
-    :module: execution.providers
-    :design: decision_3948ce9b9443
-    """
-
-    calls: list[dict] = []
-    context = _tracking_context()
-    with mock.patch.object(provider_continuation, "egress_state", return_value="unreachable") as probe:
-        result = _run_native(
-            calls, [RuntimeError("DeepSeek request failed: Connection error."), ANSWER],
-            _invocation(policy=ProviderErrorRecoveryPolicy(1)), context, provider_id=provider_id,
-        )
-    assert result.output["message"] == "done"
-    probe.assert_not_called()
-    assert context.current_provider_recovery_state() == {"provider_error_continue_count": 1}
 
 
 def test_only_failures_to_reach_the_api_count_as_network_failures() -> None:

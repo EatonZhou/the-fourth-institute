@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from management_common.provider.subagent_runs import PROGRESS_METHOD as SUBAGENT_PROGRESS_METHOD
 
+from .data_executions import execution_turn_id
 from .data_input_capture import InputCapture
 from .data_output_capture import OutputCapture, event_created_at, event_turn_id, json_safe
 from .data_projection_state import ExecutionProjection
@@ -47,7 +48,9 @@ class AgentDataProjector:
         recovery: bool = False,
     ) -> None:
         agent_id = request.agent_id
-        has_provider_input = request.operation in {"turn", "generate"}
+        continuation = request.metadata.get("execution_continuation") or {}
+        adopted_turn = continuation.get("successor_turn_id", "")
+        has_provider_input = request.operation in {"turn", "generate"} and not adopted_turn
         accepted_at = str(created_at or utc_now())
         input_segment_id = (
             stable_segment_id("execution-input", request.execution_id)
@@ -60,6 +63,7 @@ class AgentDataProjector:
             agent_id=agent_id,
             input_segment_id=input_segment_id,
             effective_input_segment_id=input_segment_id,
+            turn_id=adopted_turn,
             provider=request.provider,
             backend_session_id=session.backend_session_id,
             backend_route_id=session.backend_route_id,
@@ -103,7 +107,7 @@ class AgentDataProjector:
         if projection is None:
             return
         operation = projection.request.operation
-        if operation not in {"turn", "generate"}:
+        if not projection.input_segment_id or operation not in {"turn", "generate"}:
             return
         self.inputs.record_effective_input(projection, execution_id, invocation)
         self.inputs.record_system_context(projection, execution_id, invocation)
@@ -135,9 +139,10 @@ class AgentDataProjector:
         if event_type == "provider_input_bound":
             if projection.request.operation not in {"turn", "generate"}:
                 return
-            projection.turn_id = str(details.get("turn_id") or "")
-            if not projection.turn_id.strip():
+            observed = str(details.get("turn_id") or "")
+            if not observed.strip():
                 raise ValueError("Provider input acceptance requires a turn identity")
+            projection.turn_id = execution_turn_id(projection.turn_id, observed)
             self.sessions.record_subscription_native_link(
                 projection, backend_session_id=str(details.get("backend_session_id")
                                                    or projection.session.backend_session_id or ""),
@@ -295,6 +300,10 @@ class AgentDataProjector:
                 backend_route_id=backend_route_id or projection.session.backend_route_id,
             )
         turn_id = event_turn_id(event) or projection.turn_id
+        if operation == "turn" and projection.turn_id and turn_id != projection.turn_id:
+            # Thread notifications may already describe the successor. Its own
+            # execution replays those items from the Provider snapshot.
+            return
         if turn_id:
             projection.turn_id = turn_id
         if operation in {"turn", "generate"}:
@@ -425,8 +434,11 @@ class AgentDataProjector:
             projection = self._active.get(execution_id)
         if projection is None:
             return ""
-        projection.turn_id = str(turn_id or projection.turn_id)
         operation = projection.request.operation
+        if operation == "turn":
+            projection.turn_id = execution_turn_id(projection.turn_id, turn_id)
+        else:
+            projection.turn_id = str(turn_id or projection.turn_id)
         self.sessions.record_subscription_native_link(
             projection, backend_session_id=backend_session_id or projection.session.backend_session_id,
             backend_route_id=backend_route_id or projection.session.backend_route_id,

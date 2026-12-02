@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from management_portal.execution.providers import kimi_code_client as kimi
-from management_portal.execution.providers.continuation import provider_error_continuation
+from management_portal.execution.providers.continuation import raise_provider_turn_failure
 
 
 def follow(monkeypatch, tmp_path, *, recover=False, handover=False):
@@ -43,7 +43,7 @@ def test_missing_server_stops_observation_without_resubmitting(monkeypatch, tmp_
     # Even an enabled continuation policy must not turn uncertain effects
     # into another model request.
     with pytest.raises(kimi.KimiCodeObservationLost):
-        provider_error_continuation(error, invocation=Mock(), context=Mock(),
+        raise_provider_turn_failure(error, invocation=Mock(), context=Mock(),
                                     provider_id='kimi', turn_started=True)
 
 

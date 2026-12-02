@@ -25,7 +25,7 @@ PREPARATION = frozenset({
     "bootstrap_session", "working_directory", "retry_of_execution_id",
 })
 PROGRESS = frozenset({
-    "mailbox_held",
+    "mailbox_held", "execution_continuation", "continuation_wait_started_at", "continuation_process_wait_at",
     "actor", "activation_policy", "operation",
     "execution_acknowledged", "submitted_at", "intake_admitted_at", "continuation_id", "continuation_started_at", "started_at",
     "dispatched_at", "updated_at", "finished_at", "outcome", "error", "runtime_error",
@@ -39,7 +39,7 @@ PROGRESS = frozenset({
 DERIVED = frozenset({"schema", "schema_version", "resident_id", "lineage_id", "backend", "folder_schema",
                      "intake_state", "message", "queue", "status", "queue_reason"})
 IDENTITY = frozenset({"execution_id", "user_message_id", "execution_event_cursor"})
-EXECUTION_PREPARATION = frozenset({"execution_request",
+EXECUTION_PREPARATION = frozenset({"execution_request", "execution_continuation",
                               "authorization_prompt", "filesystem_scope", "fork_context_input",
                               "credits_authorization", "credits_preparation_policy"})
 QUEUE_INPUT_FIELDS = (PREPARATION - EXECUTION_PREPARATION) | frozenset({

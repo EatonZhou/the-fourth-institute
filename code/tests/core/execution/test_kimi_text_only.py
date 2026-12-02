@@ -109,11 +109,11 @@ def test_ordinary_result_does_not_get_a_restricted_receipt():
     assert 'execution_constraints_receipt' not in output
 
 def test_restricted_error_cannot_start_continuation():
-    from management_portal.execution.providers.continuation import provider_error_continuation
+    from management_portal.execution.providers.continuation import raise_provider_turn_failure
     invocation = Invocation(Request({'execution_constraints': POLICY}))
     error = RuntimeError('temporary network failure')
     with pytest.raises(RuntimeError) as raised:
-        provider_error_continuation(error, invocation=invocation, context=None, provider_id='kimi', turn_started=True)
+        raise_provider_turn_failure(error, invocation=invocation, context=None, provider_id='kimi', turn_started=True)
     assert raised.value is error
 
 def test_usage_model_comes_only_from_wire(tmp_path):

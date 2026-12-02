@@ -69,11 +69,11 @@ ADAPTER_TESTS: dict[str, dict[str, str]] = {
         "opencode": 'tests/core/execution/test_opencode_adapter.py::test_an_opencode_turn_takes_send_now_while_it_runs',
     },
     capabilities.ERROR_CONTINUATION: {
-        "claude": f"{_CONTINUATION}::test_a_connection_failure_while_anthropic_answers_is_an_ordinary_provider_error",
-        "codex": f"{_CODEX_CONTINUATION}::test_codex_backend_continues_capacity_failure_once",
-        "dsh": f"{_CONTINUATION}::test_a_failed_turn_is_continued_once_in_the_same_session",
-        "kimi": f"{_CONTINUATION}::test_a_failed_kimi_turn_is_continued_in_its_session",
-        "opencode": 'tests/core/execution/test_opencode_adapter.py::test_a_failed_opencode_turn_is_continued_in_its_session',
+        "claude": f"{_CONTINUATION}::test_egress_outage_reports_route_for_the_execution_engine",
+        "codex": f"{_CODEX_CONTINUATION}::test_codex_terminal_fact_ends_the_adapter_call",
+        "dsh": f"{_CONTINUATION}::test_a_failed_turn_reports_facts_without_resubmission",
+        "kimi": f"{_CONTINUATION}::test_kimi_reports_an_accepted_failed_turn_to_the_engine",
+        "opencode": 'tests/core/execution/test_opencode_adapter.py::test_a_failed_opencode_turn_reports_delivery_without_sending_more_input',
     },
     capabilities.NATIVE_IMAGE_INPUT: {
         "antigravity": 'tests/core/execution/test_antigravity.py::test_images_reach_acp_on_new_and_resumed_sessions',

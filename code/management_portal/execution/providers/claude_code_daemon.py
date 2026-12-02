@@ -596,19 +596,15 @@ async def _disconnect(handle: SessionHandle) -> None:
 
 @dataclass(frozen=True)
 class TurnDelivery:
-    """What a turn sends the CLI and the UUID it goes under.
-
-    ``recovered`` says how a turn an earlier attempt started is delivered.
-    """
+    """Content and identity of a new CLI input."""
 
     content: Any
     prompt_uuid: str
-    recovered: dict[str, Any] | None = None
 
 
 async def _turn_delivery(
     params: dict[str, Any], handle: SessionHandle, turn_id: str, prompt: str, blocks: Any, media: list[Any],
-) -> TurnDelivery:
+) -> TurnDelivery | dict[str, Any]:
     prompt_uuid = _turn_prompt_uuid(str(params.get("session_key") or ""), turn_id)
     content = blocks if blocks is not None else prompt
     continue_prompt = str(params.get("continue_prompt") or "")
@@ -618,9 +614,8 @@ async def _turn_delivery(
     # it.  Once the CLI had taken the turn's input, the turn is continued in
     # the session; the input is never sent twice.
     config_dir = Path(str(params.get("config_dir") or "")).expanduser().resolve(strict=False)
-    if await asyncio.to_thread(_transcript_has_message, config_dir, handle.session_id, prompt_uuid):
-        return TurnDelivery(continue_prompt, str(uuid.uuid4()), {"delivery": "continued", "prompt": continue_prompt})
-    return TurnDelivery(content, prompt_uuid, {"delivery": "first_delivery", "prompt": prompt, "imageCount": len(media)})
+    received = await asyncio.to_thread(_transcript_has_message, config_dir, handle.session_id, prompt_uuid)
+    return {"turn_ended": {"reason": "turn_interrupted", "input_received": received}}
 
 
 def _tool_call_event(block: ToolUseBlock | ServerToolUseBlock) -> dict[str, Any]:
@@ -706,7 +701,7 @@ class ClaudeTurn:
         """Run the turn on the session (the caller holds the session's lock and a slot)."""
 
         self._open()
-        await self._emit_started(delivery.recovered)
+        await self._emit_started()
         try:
             if self.handle.tool_bridge is not None:
                 self.handle.tool_bridge.dispatch = self.params.get("_tool_dispatch")
@@ -718,6 +713,12 @@ class ClaudeTurn:
             if self.handle.interrupted_turn_id == self.turn_id:
                 await self.daemon._forget_turn_task((self.handle.key, self.turn_id))
                 raise ClaudeTurnInterrupted("Claude Code turn interrupted") from exc
+            # The CLI may reject a query before echoing the input. Resolve
+            # delivery against its transcript when exposing the terminal error.
+            if self.prompt_uuid and not getattr(exc, "input_received", None):
+                exc.input_received = self.prompt_seen or await asyncio.to_thread(
+                    _transcript_has_message, Path(str(self.params.get("config_dir") or "")),
+                    self.handle.session_id, self.prompt_uuid)
             if isinstance(exc, ClaudeSDKError):
                 # The SDK stops reading the CLI after a transport error,
                 # so the next turn reconnects and resumes the session.
@@ -746,16 +747,11 @@ class ClaudeTurn:
         handle.active_turn_id = ""
         handle.last_used = time.monotonic()
 
-    async def _emit_started(self, recovered: dict[str, Any] | None) -> None:
+    async def _emit_started(self) -> None:
         await self.emit({
             "method": "turn/started",
             "params": {"threadId": self.handle.session_id, "turn": {"id": self.turn_id}},
         })
-        if recovered is not None:
-            await self.emit({
-                "method": "turn/recovered",
-                "params": {"threadId": self.handle.session_id, "turnId": self.turn_id, **recovered},
-            })
 
     async def _read_answer(self) -> None:
         """Read the CLI's turns until one gives this turn's answer (``self.result``)."""
@@ -767,6 +763,17 @@ class ClaudeTurn:
             async for message in _turn_messages(
                 self.handle.client, stream_state, self._first_message_limit(), self._message_limit(),
             ):
+                if self.answered and isinstance(message, (UserMessage, AssistantMessage)) and not message.parent_tool_use_id:
+                    previous = self.answered.pop()
+                    await self.emit({"method": "turn/completed", "params": {
+                        "threadId": self.handle.session_id, "turn": {"id": self.turn_id}, "usage": _json_safe(previous.usage or {}),
+                    }})
+                    self.turn_id, connection = await self.daemon.split_turn(self.handle.key, self.turn_id)
+                    self.emit = connection.send_event
+                    self.handle.active_turn_id = self.turn_id
+                    if self.handle.tool_bridge is not None:
+                        self.handle.tool_bridge.dispatch = connection.call_tool
+                    await self._emit_started()
                 await self._take(message)
             if self.result is None and self.answered and stream_state.get("timed_out"):
                 self._let_last_answer_stand()
@@ -1192,6 +1199,7 @@ class ClaudeCodeDaemon:
             asyncio.Task[dict[str, Any]],
         ] = {}
         self._turn_connections: dict[tuple[str, str], TurnConnection] = {}
+        self._turn_boundaries: dict[tuple[str, str], asyncio.Future] = {}
         self._turn_tasks_lock = asyncio.Lock()
         self.account_usage = ClaudeAccountUsage()
 
@@ -1316,6 +1324,23 @@ class ClaudeCodeDaemon:
             self._session_ids[discovered] = handle.key
         return True
 
+    async def split_turn(self, session_key: str, turn_id: str) -> tuple[str, TurnConnection]:
+        """Expose the CLI's successor for adoption before projecting its first item."""
+        async with self._turn_tasks_lock:
+            key = (session_key, turn_id)
+            successor = f"claude-successor-{uuid.uuid4()}"
+            next_key = (session_key, successor)
+            previous = self._turn_connections[key]
+            connection = TurnConnection(previous.emit, None)
+            connection._detach()
+            self._turn_connections[next_key] = connection
+            self._turn_tasks[next_key] = self._turn_tasks[key]
+            self._turn_boundaries[next_key] = asyncio.get_running_loop().create_future()
+            self._turn_boundaries[key].set_result({"turn_ended": {
+                "reason": "provider_successor", "input_received": True, "successor_turn_id": successor,
+            }})
+            return successor, connection
+
     async def run_turn(
         self,
         params: dict[str, Any],
@@ -1330,6 +1355,9 @@ class ClaudeCodeDaemon:
         async with self._turn_tasks_lock:
             task = self._turn_tasks.get(key)
             if task is None:
+                if turn_id.startswith("claude-successor-"):
+                    return {"turn_ended": {"reason": "provider_observation_lost", "input_received": True,
+                                           "can_continue": False}}
                 connection = TurnConnection(emit, params.get("_tool_dispatch"))
                 turn_params = {**params, "_tool_dispatch": connection.call_tool}
                 task = asyncio.create_task(
@@ -1338,6 +1366,7 @@ class ClaudeCodeDaemon:
                 )
                 self._turn_tasks[key] = task
                 self._turn_connections[key] = connection
+                self._turn_boundaries[key] = asyncio.get_running_loop().create_future()
 
                 async def discard_later() -> None:
                     # The request owner observes the result. Cleanup waits only for completion.
@@ -1350,16 +1379,20 @@ class ClaudeCodeDaemon:
                             self._turn_connections.pop(key, None)
                     await asyncio.sleep(300)
                     async with self._turn_tasks_lock:
-                        if self._turn_tasks.get(key) is task:
-                            self._turn_tasks.pop(key, None)
-                            self._turn_connections.pop(key, None)
+                        for finished_key, running in list(self._turn_tasks.items()):
+                            if running is task:
+                                self._turn_tasks.pop(finished_key, None)
+                                self._turn_connections.pop(finished_key, None)
+                                self._turn_boundaries.pop(finished_key, None)
 
                 asyncio.create_task(discard_later())
             elif key in self._turn_connections:
                 # A Worker handover leaves the turn running: the next Worker
                 # attaches to it and receives the events it missed first.
                 await self._turn_connections[key].attach(emit, params.get("_tool_dispatch"))
-        return await asyncio.shield(task)
+            boundary = self._turn_boundaries[key]
+        await asyncio.wait((boundary, task), return_when=asyncio.FIRST_COMPLETED)
+        return boundary.result() if boundary.done() else task.result()
 
     async def _forget_turn_task(self, key: tuple[str, str]) -> None:
         """Drop the turn the current task runs, so that the turn may run again."""
@@ -1367,6 +1400,7 @@ class ClaudeCodeDaemon:
         async with self._turn_tasks_lock:
             if self._turn_tasks.get(key) is asyncio.current_task():
                 self._turn_tasks.pop(key, None)
+                self._turn_boundaries.pop(key, None)
                 self._turn_connections.pop(key, None)
 
     async def _run_turn_once(
@@ -1382,6 +1416,8 @@ class ClaudeCodeDaemon:
                 await _report_mcp_startup(handle.client, params["mcp_servers"], emit)
                 handle.mcp_startup_observed = True
             delivery = await _turn_delivery(params, handle, turn_id, prompt, blocks, media)
+            if isinstance(delivery, dict):
+                return delivery
             turn = ClaudeTurn(self, handle, params, emit, turn_id)
             return await turn.run(delivery)
 
@@ -1912,7 +1948,8 @@ class WorkerRequest:
             try:
                 await self.send({
                     "type": "error",
-                    "error": {"class": exc.__class__.__name__, "message": str(exc)},
+                    "error": {"class": exc.__class__.__name__, "message": str(exc),
+                              **({"input_received": exc.input_received} if hasattr(exc, "input_received") else {})},
                 })
             except Exception:
                 LOGGER.warning("Claude Code request %s failed (%s) and the Worker connection is gone",

@@ -258,12 +258,12 @@ def link_execution(connection: Any, identity: str, execution_id: str) -> None:
         return
     if path["status"] != "active":
         raise ValueError("Terminal work cannot acquire another Execution")
-    if row["status"] in STEP_TERMINAL:
+    predecessors = connection.execute(
+        "SELECT execution_id FROM trigger_path_execution_links WHERE step_id=%s", (identity,),
+    ).fetchall()
+    if predecessors or row["status"] in STEP_TERMINAL:
         from management_portal.execution.input import continuations as input_continuations
-        predecessors = connection.execute(
-            "SELECT execution_id FROM trigger_path_execution_links WHERE step_id=%s", (identity,),
-        ).fetchall()
-        if row["status"] != "completed" or not input_continuations.permits_link(
+        if row["status"] in {"failed", "cancelled", "skipped"} or not input_continuations.permits_link(
             connection, predecessors=[r["execution_id"] for r in predecessors], execution_id=execution_id,
             resident_id=row["node_id"], message_id=row["input_message_id"],
         ):

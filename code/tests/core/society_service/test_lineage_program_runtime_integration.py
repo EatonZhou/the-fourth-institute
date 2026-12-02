@@ -252,6 +252,22 @@ def test_start_requeues_completed_turns_whose_output_a_stop_dropped(
     with state_store.get_lineage_data_store().database.transaction() as connection:
         connection.execute("INSERT INTO lineage_shared_state(lineage_id,cells_json) VALUES(%s,%s)",
                            (lineage_id, json.dumps({"cells": {"family.test.dispatch_receipts": receipts}})))
+    # If two turns were reserved at the same instant, UUID ordering can
+    # place the failed predecessor after the answer. The receipt orders them.
+    from management_portal.execution.agent_data.operations import put_operation
+    data = get_agent_data_store()
+    tail = data.latest_input_execution(PRODUCER_A, "job_dropped")
+    previous = "execution-zz-previous-turn"
+    data.begin_execution(execution_id=previous, agent_id=PRODUCER_A, actor_ref=ACTOR, provider="codex",
+                         started_at=tail["created_at"])
+    execution_inputs.attach(data, previous, [{"message_id": "job_dropped", "role": "primary",
+                                              "accepted_at": tail["created_at"]}])
+    data.finish_execution(previous, status="failed", finished_at=tail["created_at"])
+    with data.database.transaction() as connection:
+        put_operation(connection, operation_id="execution_continuation:" + tail["execution_id"],
+                      kind="execution_continuation", agent_id=PRODUCER_A, created_at=tail["created_at"],
+                      data={"predecessor_execution_id": previous, "execution_id": tail["execution_id"]})
+    assert data.latest_input_execution(PRODUCER_A, "job_dropped") == tail
     # A stop after opening the output path, before admitting any delivery,
     # must resume the same occurrence even after the process loses its retry.
     trigger_paths.begin_resident_output(lineage_id, PRODUCER_A, "job_dropped",

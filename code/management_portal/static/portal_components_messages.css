@@ -156,6 +156,21 @@
   --message-system-color: color-mix(in srgb, #8060b8 85%, var(--text, #172033));
 }
 
+.messageItem:has(.harnessContinuation) > .messageHead {
+  display: none;
+}
+
+.harnessContinuation summary {
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.875em;
+}
+
+.harnessContinuation pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .messageItem.error[data-system-source] {
   --message-system-color: var(--danger, #b91c1c);
 }

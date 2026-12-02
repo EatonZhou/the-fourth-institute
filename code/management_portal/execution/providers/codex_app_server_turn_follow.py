@@ -2,8 +2,8 @@
 
 The follower waits for the turn's notifications, reconciles them with the
 thread's durable turn snapshots, replays the items it missed, delivers the
-controls Portal queues for the running turn and moves on to a successor turn
-that Codex starts in the same thread.
+controls Portal queues for the running turn and reports the identity of a successor
+for a new execution to observe.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any, Callable, Mapping
 
+from ..turn_continuation import ProviderTurnEnded
 from ..transport import ExecutionClaimOwnershipLost
 from .codex_app_server_protocol import (
     CodexAppServerError,
@@ -72,7 +73,7 @@ class CodexTurnFollower:
         turn_control_result_callback: TurnControlResultCallback | None,
         deadline: float | None = None,
     ) -> CodexTurnResult:
-        """Observe an accepted turn, including native successor turns."""
+        """Observe the accepted turn until completion or handoff."""
         thread_id = waiter.thread_id
         has_controls = turn_control_provider is not None
         missing_since: float | None = None
@@ -165,9 +166,6 @@ class CodexTurnFollower:
                 cancellation_requested=cancellation_requested,
                 detach_requested=detach_requested,
             )
-            missing_since = None
-            if turn_started_callback:
-                turn_started_callback(waiter.turn_id)
 
     def _reconcile(
         self, waiter: TurnWaiter, missing_since: float | None,
@@ -186,19 +184,23 @@ class CodexTurnFollower:
                 if waiter.terminal_goal is None:
                     waiter.terminal_goal = self._reads.read_task_complete_goal(thread_id)
                 if waiter.terminal_goal is not None:
-                    terminal = self.read_terminal_goal_successor(waiter)
+                    successor = self.read_terminal_goal_successor(waiter)
+                    if successor:
+                        raise ProviderTurnEnded("provider_successor", input_received=True,
+                                                successor_turn_id=str(successor["id"]))
             if terminal is None:
                 active = self._reads.read_active_turn(thread_id)
                 if active is not None and str(active.get("id") or "") == waiter.turn_id:
                     missing_since = None
                 else:
-                    self.raise_thread_system_error(
-                        thread_id, waiter.turn_id, self._reads.read_thread_status(thread_id),
-                    )
+                    status = self._reads.read_thread_status(thread_id)
+                    self.raise_thread_system_error(thread_id, waiter.turn_id, status)
                     now = time.monotonic()
                     if missing_since is None:
                         missing_since = now
                     elif now - missing_since >= TURN_ACCEPTED_MISSING_GRACE_SECONDS:
+                        if active is None and status.get("type") == "idle":
+                            raise CodexTurnContinuationRequired(thread_id, waiter.turn_id, "turn_interrupted")
                         raise CodexTurnConnectionLost(thread_id, waiter.turn_id)
         except (CodexTurnContinuationRequired, CodexTurnConnectionLost):
             raise
@@ -246,7 +248,7 @@ class CodexTurnFollower:
         cancellation_requested: Callable[[], bool] | None,
         detach_requested: Callable[[], bool] | None,
     ) -> None:
-        """Follow the turn Codex starts after a turn that ended without an answer."""
+        """Report the turn Codex started after this one ended without an answer."""
 
         thread_id = waiter.thread_id
         successor_deadline = time.monotonic() + TURN_SUCCESSOR_RECONCILE_GRACE_SECONDS
@@ -260,13 +262,10 @@ class CodexTurnFollower:
                 successor = candidate
                 break
             time.sleep(0.05)
+        successor = self.read_successor(thread_id, terminal_id) or successor
         if successor is None:
             raise CodexTurnContinuationRequired(thread_id, terminal_id, "missing_final_response")
-        waiter.turn_id = str(successor["id"])
-        waiter.completed = None
-        waiter.terminal_goal = None
-        waiter.next_reconcile_at = 0
-        waiter.event.clear()
+        raise ProviderTurnEnded("provider_successor", input_received=True, successor_turn_id=str(successor["id"]))
 
     @staticmethod
     def wait_for_turn_signal(waiter: TurnWaiter, has_controls: bool) -> bool:
@@ -344,26 +343,24 @@ class CodexTurnFollower:
         self,
         waiter: TurnWaiter,
     ) -> dict[str, Any] | None:
-        if not waiter.turn_id or waiter.terminal_goal is None:
-            return None
-        turns = self._reads.read_recent_turns(waiter.thread_id)
+        return self.read_successor(waiter.thread_id, waiter.turn_id) if waiter.terminal_goal is not None else None
+
+    def read_successor(self, thread_id: str, turn_id: str) -> dict[str, Any] | None:
+        """Find the earliest recent successor even if it finished before adoption."""
         try:
-            expected_identity = uuid.UUID(waiter.turn_id).int
+            expected_identity = uuid.UUID(turn_id).int
         except (AttributeError, TypeError, ValueError):
             return None
-        for item in turns:
-            if not isinstance(item, dict):
-                continue
-            if str(item.get("status") or "") != "completed":
-                continue
+        successor = None
+        for item in self._reads.iter_turns(thread_id):
             try:
                 candidate_identity = uuid.UUID(str(item.get("id") or "")).int
             except (AttributeError, TypeError, ValueError):
                 continue
-            if candidate_identity > expected_identity:
-                return (waiter.turn_snapshot_transform(item)
-                        if waiter.turn_snapshot_transform is not None else item)
-        return None
+            if candidate_identity <= expected_identity:
+                break
+            successor = item
+        return successor
 
     def replay_completed_items(
         self,

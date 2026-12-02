@@ -9,6 +9,7 @@ import time
 import unittest
 import pytest
 from pathlib import Path
+from management_portal.execution.turn_continuation import ProviderTurnEnded
 from unittest import mock
 
 
@@ -553,6 +554,17 @@ class CodexAppServerClientTest(unittest.TestCase):
         self.assertEqual(events[-1]["method"], "thread/goal/updated")
         client.close()
 
+    def test_goal_reports_the_successor_before_forwarding_its_events(self) -> None:
+        from management_portal.execution.providers.codex_app_server_events import CodexEventRouter
+        events = []
+        starts = []
+        waiter = GoalWaiter(thread_id="thread", event_callback=events.append, turn_started_callback=starts.append)
+        for turn_id in ("one", "two"):
+            CodexEventRouter._observe_goal(waiter, "turn/started", {"threadId": "thread", "turn": {"id": turn_id}}, None)
+        self.assertEqual(starts, ["one"])
+        self.assertEqual([event["params"]["turn"]["id"] for event in events], ["one"])
+        self.assertEqual(waiter.error.error_details["successor_turn_id"], "two")
+
     def test_run_turn_sends_soft_control_from_turn_thread(self) -> None:
         """轮次进行中用 turn/steer 投递软控制输入，并回报应用结果"""
         server = FakeAppServer(
@@ -714,48 +726,14 @@ class CodexAppServerClientTest(unittest.TestCase):
         self.assertGreaterEqual(server.methods.count("thread/turns/list"), 2)
         client.close()
 
-    def test_resume_turn_realigns_stale_checkpoint_to_active_turn(self) -> None:
-        """检查点中的轮次已过期时，恢复改接当前进行中的轮次并投递插话"""
-        stale_turn_id = "019f0000-0000-7000-8000-000000000201"
-        active_turn_id = "019f0000-0000-7000-8000-000000000888"
-        server = FakeAppServer(
-            self.socket_path,
-            active_turn_id=active_turn_id,
-            complete_active_turn_on_steer=True,
-        )
+    def test_resume_turn_rejects_an_unrelated_active_turn(self) -> None:
+        """接手时不观察其他输入的轮次。"""
+        server = FakeAppServer(self.socket_path, active_turn_id="019f0000-0000-7000-8000-000000000888")
         server.start()
         client = CodexAppServerClient(self.socket_path)
-        started_turns: list[str] = []
-        controls = [{
-            "control_id": "control-resumed",
-            "expected_turn_id": active_turn_id,
-            "input": [{"type": "text", "text": "resume steering"}],
-        }]
-        control_results: list[tuple[dict, bool, str]] = []
-
-        with mock.patch(
-            'management_portal.execution.providers.codex_app_server_turn_follow.TURN_CONTROL_POLL_INTERVAL_SECONDS',
-            0.01,
-        ):
-            result = client.resume_turn(
-                "019f0000-0000-7000-8000-000000000200",
-                stale_turn_id,
-                cwd="/tmp",
-                turn_started_callback=started_turns.append,
-                turn_control_provider=(
-                    lambda: controls.pop(0) if controls else None
-                ),
-                turn_control_result_callback=(
-                    lambda control, applied, error: control_results.append(
-                        (control, applied, error)
-                    )
-                ),
-            )
-
-        self.assertEqual(result.turn_id, active_turn_id)
-        self.assertEqual(result.response, "recovered finished")
-        self.assertEqual(started_turns, [active_turn_id])
-        self.assertEqual(control_results[0][1:], (True, ""))
+        with self.assertRaisesRegex(CodexAppServerError, "Cannot verify"):
+            client.resume_turn("019f0000-0000-7000-8000-000000000200",
+                               "019f0000-0000-7000-8000-000000000201", cwd="/tmp")
         client.close()
 
     def test_resume_turn_has_an_optional_reconciliation_deadline(self) -> None:
@@ -929,16 +907,14 @@ class CodexAppServerClientTest(unittest.TestCase):
         ])
         started_turns: list[str] = []
 
-        result = client.resume_turn(
-            thread_id,
-            "stale-checkpoint-turn",
-            cwd="/tmp",
-            turn_started_callback=started_turns.append,
-        )
-
-        self.assertEqual(result.turn_id, successor_turn_id)
-        self.assertEqual(result.response, "continued after compaction")
-        self.assertEqual(started_turns, [compact_turn_id, successor_turn_id])
+        with self.assertRaises(ProviderTurnEnded) as ended:
+            client.resume_turn(
+                thread_id,
+                compact_turn_id,
+                cwd="/tmp",
+                turn_started_callback=started_turns.append,
+            )
+        self.assertEqual(ended.exception.error_details["successor_turn_id"], successor_turn_id)
         client.close()
 
     def test_resume_turn_reports_compaction_without_successor(self) -> None:
@@ -967,7 +943,7 @@ class CodexAppServerClientTest(unittest.TestCase):
         ), self.assertRaises(CodexTurnContinuationRequired) as raised:
             client.resume_turn(
                 thread_id,
-                "stale-checkpoint-turn",
+                compact_turn_id,
                 cwd="/tmp",
             )
         self.assertEqual(raised.exception.reason, "missing_final_response")
@@ -2092,22 +2068,14 @@ class CodexAppServerClientTest(unittest.TestCase):
             'management_portal.execution.providers.codex_app_server_turn_follow.TURN_COMPLETION_RECONCILE_INTERVAL_SECONDS',
             0.01,
         ):
-            result = client.run_turn(
-                "019f0000-0000-7000-8000-000000000204",
-                "hello",
-                cwd="/tmp",
-                event_callback=events.append,
-            )
-
-        self.assertEqual(result.response, "finished")
-        self.assertEqual(
-            result.turn_id,
-            "019f0000-0000-7000-8000-000000000298",
-        )
-        self.assertIn("thread/turns/list", server.methods)
-        provider_events = _provider_events(events)
-        self.assertEqual(provider_events[-2]["method"], "thread/goal/updated")
-        self.assertEqual(provider_events[-1]["method"], "turn/completed")
+            with self.assertRaises(ProviderTurnEnded) as ended:
+                client.run_turn(
+                    "019f0000-0000-7000-8000-000000000204",
+                    "hello",
+                    cwd="/tmp",
+                    event_callback=events.append,
+                )
+        self.assertEqual(ended.exception.error_details["successor_turn_id"], "019f0000-0000-7000-8000-000000000298")
         client.close()
 
     def test_resume_turn_recovers_completed_turn_from_already_blocked_goal(self) -> None:
@@ -2131,19 +2099,13 @@ class CodexAppServerClientTest(unittest.TestCase):
         server.start()
         client = CodexAppServerClient(self.socket_path)
 
-        result = client.resume_turn(
-            "019f0000-0000-7000-8000-000000000204",
-            "019f0000-0000-7000-8000-000000000201",
-            cwd="/tmp",
-        )
-
-        self.assertEqual(result.response, "goal blocked")
-        self.assertEqual(
-            result.turn_id,
-            "019f0000-0000-7000-8000-000000000298",
-        )
-        self.assertIn("thread/goal/get", server.methods)
-        self.assertIn("thread/turns/list", server.methods)
+        with self.assertRaises(ProviderTurnEnded) as ended:
+            client.resume_turn(
+                "019f0000-0000-7000-8000-000000000204",
+                "019f0000-0000-7000-8000-000000000201",
+                cwd="/tmp",
+            )
+        self.assertEqual(ended.exception.error_details["successor_turn_id"], "019f0000-0000-7000-8000-000000000298")
         client.close()
 
     def test_interrupt_turn_uses_native_app_server_request(self) -> None:

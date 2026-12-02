@@ -23,12 +23,14 @@ class InputCapture:
         input_segment_id: str, accepted_at: str,
     ) -> None:
         """Record the input the request gives its Provider, once: composed from its Chat message or as given."""
+        continuation = request.metadata.get("execution_continuation")
+        author = "agent_harness" if continuation else request.actor
         metadata = {
             "role": "user",
-            "source": "human_prompt",
+            "source": "harness_output" if continuation else "human_prompt",
             "kind": "provider_input",
-            "title": request.actor or "User message",
-            "author": request.actor,
+            "title": author or "User message",
+            "author": author,
         }
         with self.store.database.read() as connection:
             current = connection.execute(
@@ -47,7 +49,7 @@ class InputCapture:
         if source:
             self.store.transform_agent_segments(
                 agent_id, [source["segment_id"]], segment_id=input_segment_id,
-                content=content, metadata=metadata, actor_ref=request.actor,
+                content=content, metadata=metadata, actor_ref=author,
                 operation_id=request.execution_id, operation_type="provider_input.compose",
                 execution_id=request.execution_id, created_at=accepted_at,
             )
@@ -55,7 +57,7 @@ class InputCapture:
             self.store.put_segment(
                 segment_id=input_segment_id, segment_type="input", content=content,
                 started_at=accepted_at, finished_at=accepted_at, status="completed",
-                created_by_actor_ref=request.actor, performed_by_actor_ref=request.actor,
+                created_by_actor_ref=author, performed_by_actor_ref=author,
                 metadata=metadata, created_by_agent_id=agent_id, execution_id=request.execution_id,
             )
             self.store.append_agent_segments(agent_id, [input_segment_id], actor_ref=request.actor)

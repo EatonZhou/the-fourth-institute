@@ -46,6 +46,13 @@ def _execution_record(row: Any) -> dict[str, Any]:
     }
 
 
+def execution_turn_id(recorded: str, observed: str) -> str:
+    """A worker can reattach to this turn, but a successor needs its own execution."""
+    if recorded and observed and recorded != observed:
+        raise ValueError("Execution is already bound to a different Provider turn")
+    return observed or recorded
+
+
 def record_execution_submission_in(connection: Any, request: Any, *, request_digest: str, submitted_at: str) -> None:
     """Persist validated request semantics in the admission transaction, without its body."""
     request.validate()
@@ -60,6 +67,35 @@ def record_execution_submission_in(connection: Any, request: Any, *, request_dig
                   data={"schema": "tfi.execution-submission.v1", "execution_id": request.execution_id,
                         "service_type": request.service_type, "operation": request.operation,
                         "request_digest": request_digest})
+
+    record_turn_continuation_in(connection, request, at=submitted_at)
+
+
+def record_turn_continuation_in(connection: Any, request: Any, *, at: str) -> None:
+    """Record the predecessor before graph linkage, and verify it again at admission."""
+    continuation = request.metadata.get("execution_continuation")
+    options = request.runtime_options
+    if "execution_continuation" in options and options["execution_continuation"] != continuation:
+        raise ValueError("Continuation options differ from the admitted relation")
+    if continuation is not None:
+        predecessor = continuation["predecessor_execution_id"]
+        prior = connection.execute("""
+            SELECT o.data_json FROM executions e JOIN agent_operations o
+              ON o.operation_id=%s AND o.agent_id=e.agent_id
+            WHERE e.execution_id=%s AND e.status='failed' AND e.actor_ref=%s
+              AND e.agent_id=%s AND e.provider=%s
+        """, ("provider_turn_ended:" + predecessor, predecessor, request.actor,
+              request.agent_id, request.provider)).fetchone()
+        if not prior:
+            raise ValueError("Continuation requires a failed predecessor with turn-end evidence")
+        facts = located_record(prior["data_json"])
+        if not facts.get("can_continue") or any(
+            continuation.get(key) != facts.get(key) for key in ("reason", "input_received", "successor_turn_id")
+        ):
+            raise ValueError("Continuation differs from the predecessor's turn-end evidence")
+        put_operation(connection, operation_id="execution_continuation:" + request.execution_id,
+                      kind="execution_continuation", agent_id=request.agent_id, created_at=at,
+                      data={**continuation, "execution_id": request.execution_id})
 
 
 def _session_input_acceptance_id(session_ref: str, agent_id: str) -> str:
@@ -416,6 +452,7 @@ class ExecutionRecords:
             ).fetchone()
             if execution is None or execution["agent_id"] != agent_id:
                 raise KeyError(execution_id)
+            execution_turn_id(execution["provider_turn_id"], turn_id)
             if execution["provider_turn_id"] == turn_id:
                 record_session_input_acceptance(connection, execution)
                 return
@@ -452,7 +489,7 @@ class ExecutionRecords:
         if row is None:
             raise KeyError(execution_id)
         desired_finished_at = instant(finished_at or row["finished_at"] or utc_now())
-        desired_turn_id = str(provider_turn_id or row["provider_turn_id"] or "")
+        desired_turn_id = execution_turn_id(row["provider_turn_id"], provider_turn_id)
         desired_usage = json_document(dict(usage or {}))
         if only_if_running and row["status"] != "running":
             return False
@@ -507,7 +544,7 @@ class ExecutionRecords:
                 raise KeyError(execution_id)
             if row["status"] in TERMINAL_STATUSES:
                 return
-            turn = provider_turn_id or row["provider_turn_id"]
+            turn = execution_turn_id(row["provider_turn_id"], provider_turn_id)
             connection.execute("UPDATE executions SET usage_json=%s,provider_turn_id=%s WHERE execution_id=%s",
                                (json_document(dict(usage or {})),turn,execution_id))
             record_session_input_acceptance(connection,{**dict(row),"provider_turn_id":turn})
@@ -516,9 +553,8 @@ class ExecutionRecords:
     def record_accounted_usage(self, execution_id: str, usage: Mapping[str, Any]) -> bool:
         """Keep what the Scheduler counted for an ended Execution's Provider requests.
 
-        One Execution can run several Provider turns (a message sent into the
-        running turn, a continuation, a Worker handover) and the Provider's own
-        report covers only the last one; the Scheduler counted every request.
+        A Provider turn may make several model requests. The Scheduler counts
+        them across Worker handovers, including requests before a failure.
         """
 
         counted = {key: value for key, value in dict(usage or {}).items() if isinstance(value, int) and value > 0}

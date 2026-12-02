@@ -163,7 +163,6 @@ def test_codex_backend_resumes_an_accepted_turn_after_disconnect() -> None:
         thread_id,
         turn_id,
         cwd="/tmp",
-        require_exact_turn=False,
         config={
             "show_raw_agent_reasoning": True,
             "model_reasoning_summary": "auto",
@@ -220,8 +219,9 @@ def test_codex_backend_keeps_waiting_for_an_unavailable_accepted_turn() -> None:
         system_instructions=portal_system_instructions("resident"),
     )
 
-    with mock.patch.object(codex_turn_run.time, "sleep"):
-        result = codex_backend.CodexBackend(
+    from management_portal.execution.contracts import ExecutionRecoveryDeferred
+    with pytest.raises(ExecutionRecoveryDeferred):
+        codex_backend.CodexBackend(
             client_factory=lambda _socket_path: client,
         ).execute(
             BackendInvocation(
@@ -245,9 +245,8 @@ def test_codex_backend_keeps_waiting_for_an_unavailable_accepted_turn() -> None:
             ),
         )
 
-    assert result.output["message"] == "recovered response"
     assert client.run_turn.call_count == 1
-    assert client.resume_turn.call_count == 2
+    assert client.resume_turn.call_count == 1
     assert all(
         call.kwargs["timeout_seconds"] is None
         for call in client.resume_turn.call_args_list
@@ -367,7 +366,6 @@ def test_codex_backend_recovers_terminal_event_without_resuming_thread() -> None
         "response": "durable final answer",
 
         "usage": {},
-        "provider_error_continue_count": 0,
         "original_input_recorded": False,
         "recovery_budget": {"attempts": 0, "turn_id": turn_id, "completed_item_ids": []},
     }

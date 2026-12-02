@@ -434,7 +434,7 @@ def conversation_state(
             )
             else
             "queued"
-            if status in {"held", "submitting", "queued"}
+            if status in {"held", "submitting", "queued"} and not active_job.get("execution_continuation")
             else "running"
         ),
         "active_message_id": str(active_job.get("user_message_id") or ""),
@@ -956,6 +956,15 @@ def retain_input_checkpoint(record: Mapping[str, Any], job: Mapping[str, Any], c
             if carried:
                 existing["infos"] = entry["infos"]
             return
+        predecessor = (job.get("execution_continuation") or {}).get("predecessor_execution_id")
+        if predecessor:
+            original = next((item for item in kept if item.get("message_id") == message_id
+                             and item.get("execution_id") == predecessor), None)
+            if original is not None:
+                # Explicit retry requeues the admitted message with its held infos,
+                # even when the most recent execution was sent only “continue”.
+                original["execution_id"] = expected_execution_id
+                return
         kept = [item for item in kept if item.get("message_id") != message_id]
         for item in kept:
             if item.get("message_id") in completed:

@@ -246,7 +246,6 @@ def test_an_event_execution_service_did_not_take_leaves_the_turn_to_the_next_att
     usage = ObservedTurnUsage(turn={}, requests=(RequestUsage("claude:msg_1", {"input_tokens": 1}, ""),))
     with mock.patch.object(claude_backend, "shared_claude_client", return_value=client), \
             mock.patch.object(claude_backend.ClaudeBackend, "observe_turn_usage", return_value=usage), \
-            mock.patch.object(provider_continuation, "wait_before_continuation", return_value=True), \
             mock.patch('management_portal.execution.native.harness_tools.prepare_tools', return_value=([], None)):
         with pytest.raises(ExecutionRecoveryDeferred):
             claude_backend.ClaudeBackend().execute(invocation, context)

@@ -2628,6 +2628,7 @@ modules:
   - management_portal/society_service/resident/usage_projection.py
   - management_portal/society_service/resident/user_authorization.py
   - management_portal/society_service/resident/watchboard_domain.py
+  - management_portal/society_service/resident/turn_continuation.py
   - management_portal/society_service/resident/work_origin.py
   - management_portal/society_service/resident/work_recovery.py
   - management_portal/society_service/resident/workspace_deletion.py
@@ -2902,6 +2903,7 @@ modules:
   - management_portal/execution/backend_services.py
   - management_portal/execution/chat/completion_service.py
   - management_portal/execution/context/seed.py
+  - management_portal/execution/turn_continuation.py
   - management_portal/execution/contracts.py
   - management_portal/execution/injection_plan.py
   - management_portal/execution/native/options.py
@@ -3000,6 +3002,7 @@ modules:
   - management_portal/execution/resident/runtime_settings.py
   - management_portal/execution/resident/shell_environment.py
   - management_portal/execution/session/history_import.py
+  - management_portal/execution/session/input_binding.py
   - management_portal/execution/session/manager.py
   - management_portal/execution/session/retention.py
   - management_portal/execution/session/tools.py

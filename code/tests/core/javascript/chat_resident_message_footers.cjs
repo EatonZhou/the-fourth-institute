@@ -116,6 +116,14 @@ function tokens() {
   assert.equal(footer({ id: 't', role: 'assistant', token_usage: {} }).querySelector('.messageTokenNote'), null);
   assert.deepEqual([0, -1, 999, 1000, 'x'].map(chat.formatTokenCount), ['0', '0', '999', '1.0K', '0']);
 
+  const chain = footer({role: 'user', input_execution_usage: {
+    total: {total_tokens: 10}, executions: [{execution_id: 'first', usage: {total_tokens: 7}},
+      {execution_id: 'second', usage: {total_tokens: 3}}],
+  }}).querySelector('details');
+  assert.equal(chain.open, false);
+  assert.equal(words(chain.querySelector('summary')), '本次输入 · tokens 10');
+  assert.deepEqual([...chain.querySelectorAll('li')].map(words), ['first · tokens 7', 'second · tokens 3']);
+
   const all = footer({
     id: 'a', role: 'user', local_delivery: { state: 'sending' }, attached_infos: [{ message_id: 'i' }], held_info: true,
     recipients: [{ kind: 'user', id: 'sample_admin' }], token_usage: { total_tokens: 5 },
@@ -127,6 +135,10 @@ function tokens() {
 function bodies() {
   const context = { renderContent: value => `<p>${value}</p>`, bodyHtml: '<p>plain</p>', content: 'plain' };
   const body = item => html(chat.residentMessageBody(item, context));
+  const marker = body({role: 'system', harness_input: {reason: 'provider_system_error'}}).querySelector('details');
+  assert.equal(marker.open, false);
+  assert.equal(words(marker.querySelector('summary')), '系统续跑：Provider 出错后继续');
+  assert.equal(words(marker.querySelector('pre')), 'plain');
   const group = body({
     id: 'g', role: 'user', expanded_members: [
       { message_id: 'x1', author_id: 'u1', content_parts: [text('short')] },

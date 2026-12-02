@@ -549,10 +549,8 @@ class KimiCodeClient:
             except KimiCodeTurnFailed as exc:
                 if "without a final response" not in str(exc) or (cancelled is not None and cancelled()):
                     raise
-                prompt = continue_prompt
-                if event_callback:
-                    event_callback({"method": "turn/recovered", "params": {
-                        "threadId": session_id, "turnId": turn_id, "prompt": prompt, "input_delivery": "continued"}})
+                from ..turn_continuation import ProviderTurnEnded
+                raise ProviderTurnEnded("missing_final_response", input_received=True) from exc
         elif prepend_system_prompt and system_prompt_append:
             prompt = f"{system_prompt_append}\n\n{prompt}"
         with_stream = self._open_event_stream(session_id)

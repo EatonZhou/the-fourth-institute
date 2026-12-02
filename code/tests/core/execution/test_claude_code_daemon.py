@@ -37,6 +37,15 @@ def _untimed(steps: list[dict]) -> list[dict]:
             for step in steps]
 
 
+async def _adopt_cli_successors(daemon, params, emit):
+    outcome = await daemon.run_turn(params, emit)
+    while boundary := outcome.get("turn_ended"):
+        assert boundary["reason"] == "provider_successor"
+        outcome = await daemon.run_turn({**params, "turn_id": boundary["successor_turn_id"],
+                                         "continue_prompt": "continue"}, emit)
+    return outcome
+
+
 class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
 
     @pytest.fixture(autouse=True)
@@ -579,20 +588,8 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
                         "continue_prompt": "continue", "config_dir": config_dir,
                     }, emit)
 
-                self.assertEqual(result["response"], "carried on")
-                recovered = [event["params"] for event in events if event["method"] == "turn/recovered"]
-                self.assertEqual(
-                    [(item["delivery"], item["prompt"]) for item in recovered],
-                    [("continued", "continue") if committed else ("first_delivery", "the original prompt")],
-                )
-                if committed:
-                    # The CLI had the input: the turn is continued, the input not sent again.
-                    self.assertEqual(client.sent["message"]["content"], "continue")
-                    self.assertNotEqual(client.sent["uuid"], turn_prompt_uuid)
-                else:
-                    # The CLI never had it: this is its first delivery, under the turn's UUID.
-                    self.assertEqual(client.sent["message"]["content"], "the original prompt")
-                    self.assertEqual(client.sent["uuid"], turn_prompt_uuid)
+                self.assertEqual(result["turn_ended"], {"reason": "turn_interrupted", "input_received": committed})
+                self.assertFalse(events)
 
     async def test_session_discovered_from_assistant_message_emits_attachment(self) -> None:
         """从助手消息得知会话 ID 时发出 thread/attached 事件，思考块保留签名"""
@@ -857,7 +854,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
                 events.append(event)
 
             with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
-                result = await daemon.run_turn({"session_key": "resident:main", "prompt": "hello", "turn_id": turn_id}, emit)
+                result = await _adopt_cli_successors(daemon, {"session_key": "resident:main", "prompt": "hello", "turn_id": turn_id}, emit)
             emitted.extend(events)
             progress.extend(event["params"]["item"]["run"] for event in events if event.get("method") == "subagent/progress")
             return result, [event["params"]["item"] for event in events
@@ -867,7 +864,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
         progress, emitted = [], []
         result, (foreground, background) = await turn("turn-1")
         self.assertEqual(FakeClient.responses, 2)
-        self.assertEqual((result["response"], result["usage"]), ("done", {"input_tokens": 2, "output_tokens": 2}))
+        self.assertEqual((result["response"], result["usage"]), ("done", {"input_tokens": 1, "output_tokens": 1}))
         texts = [(event["params"]["item"].get("phase"), event["params"]["item"]["text"]) for event in emitted
                  if event.get("method") == "item/completed" and event["params"]["item"].get("type") == "agentMessage"]
         self.assertEqual(texts[-2:], [("commentary", "waiting for Read"), ("final_answer", "done")])
@@ -891,7 +888,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
                                                   {"kind": "message", "text": "3 files"}])
         self.assertEqual(run["prompt"], "count files")
         run = background["run"]
-        self.assertEqual((run["tool_use_id"], run["turn_id"], run["background"], run["result"]), ("toolu_bg", "turn-1", True, "first line"))
+        self.assertEqual((run["tool_use_id"], run["turn_id"], run["background"], run["result"]), ("toolu_bg", result["turn_id"], True, "first line"))
         self.assertEqual(_untimed(run["steps"]), [{"kind": "message", "text": "first line"}])
         capability_contracts.check_subagent_events(emitted)
 
@@ -980,7 +977,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
 
                 with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)), \
                         mock.patch.object(daemon_module, "BACKGROUND_SETTLE_SECONDS", 0.05):
-                    result = await asyncio.wait_for(daemon.run_turn(
+                    result = await asyncio.wait_for(_adopt_cli_successors(daemon,
                         {"session_key": "resident:main", "prompt": "hello", "turn_id": "turn-1"}, emit), 5)
 
                 self.assertEqual(result["response"], "Read found 2 files")
@@ -1048,7 +1045,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
 
         with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)), \
                 mock.patch.object(daemon_module, "BACKGROUND_SETTLE_SECONDS", 2.0):
-            outcome = await asyncio.wait_for(daemon.run_turn(
+            outcome = await asyncio.wait_for(_adopt_cli_successors(daemon,
                 {"session_key": "resident:main", "prompt": "hello", "turn_id": "turn-1"}, emit), 5)
 
         self.assertEqual((FakeClient.responses, outcome["response"]), (3, "both done"))
@@ -1084,7 +1081,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
 
         with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)), \
                 mock.patch.object(daemon_module, "BACKGROUND_SETTLE_SECONDS", 0.05):
-            result = await asyncio.wait_for(daemon.run_turn(
+            result = await asyncio.wait_for(_adopt_cli_successors(daemon,
                 {"session_key": "resident:main", "prompt": "hello", "turn_id": "turn-1"}, emit), 5)
 
         self.assertEqual((type(client).responses, result["response"]), (2, "waiting for Read"))

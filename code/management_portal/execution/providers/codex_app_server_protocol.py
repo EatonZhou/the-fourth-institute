@@ -323,6 +323,8 @@ class TurnWaiter:
 @dataclass
 class GoalWaiter:
     thread_id: str
+    completed_item_ids: set[str] = field(default_factory=set)
+    turn_started_callback: Callable[[str], None] | None = None
     event: threading.Event = field(default_factory=threading.Event)
     turn_id: str = ""
     goal: dict[str, Any] | None = None

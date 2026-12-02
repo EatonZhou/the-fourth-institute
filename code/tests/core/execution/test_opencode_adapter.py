@@ -26,7 +26,7 @@ import pytest
 
 
 from management_portal.execution.providers import opencode_client, opencode_provider_catalog
-from management_portal.execution.providers import continuation as provider_continuation
+from management_portal.execution.turn_continuation import ProviderTurnEnded
 from management_portal.execution.harness.core import HarnessTool, ProviderErrorRecoveryPolicy
 from management_portal.execution.providers.opencode_backend import OpenCodeBackend
 from tests.core.execution import capability_contracts
@@ -419,24 +419,14 @@ def test_an_opencode_turn_takes_send_now_while_it_runs(opencode) -> None:
                                       items=[{"type": "text", "text": "late"}], control_id="c2") == (False, "no_active_turn")
 
 
-def test_a_failed_opencode_turn_is_continued_in_its_session(opencode) -> None:
-    """OpenCode 失败的一轮在同一会话中继续
-
-    OpenCode 报 Provider 错误后，按 Harness 恢复策略在同一会话发送 continue，不重发原输入。
-
-    :module: execution.providers
-    :aspects: functional, behavior
-    """
+def test_a_failed_opencode_turn_reports_delivery_without_sending_more_input(opencode) -> None:
     context = _context()
-    with mock.patch.object(provider_continuation.time, "sleep"):
-        result = OpenCodeBackend().execute(
-            _invocation(opencode, "fail once", policy=ProviderErrorRecoveryPolicy(1)), context)
-
-    assert result.output["message"] == "answer to: continue"
+    with pytest.raises(ProviderTurnEnded) as ended:
+        OpenCodeBackend().execute(_invocation(opencode, "fail once", policy=ProviderErrorRecoveryPolicy(1)), context)
+    assert ended.value.error_details["input_received"] is True
+    assert ended.value.error_details["reason"] == "provider_system_error"
     prompts = [entry["parts"][0]["text"] for entry in opencode.prompts() if entry["kind"] == "prompt"]
-    assert prompts == ["fail once", "continue"]
-    recovery = {call.args[0]: call.args[1] for call in context.emit.call_args_list}["recovery_input_sent"]
-    assert (recovery["reason"], recovery["input_delivery"]) == ("provider_error", "continued")
+    assert prompts == ["fail once"]
     # Without a continuation the turn fails with OpenCode's own account of the error.
     with pytest.raises(Exception, match=r"APIError: Upstream request failed: Endpoint is unavailable \(HTTP 429\)\. "):
         OpenCodeBackend().execute(_invocation(opencode, "fail again", execution_id="execution-2"), _context())
@@ -520,6 +510,16 @@ def test_opencode_stops_one_subagent_by_aborting_its_child_session_while_the_tur
     assert not [event for event in events if event["method"] == STOPPING_METHOD]
     assert backend.deliver_turn_input(session_key="k", session_id=session, turn_id="turn-watch",
                                       items=[stop], control_id="s2") == (False, "no_active_turn")
+
+
+def test_ambiguous_opencode_submission_cannot_start_another_turn():
+    from management_portal.execution.providers.opencode_bridge import Bridge, BridgeError
+    bridge = mock.Mock(compacting=False, current=None, start_lock=threading.Lock(), lock=threading.Lock(),
+                       state={"turns": {"existing": {"status": "submitting"}}})
+    with pytest.raises(BridgeError) as error:
+        Bridge.run(bridge, {"turn_id": "existing"}, mock.Mock(), None)
+    assert error.value.error_code == "provider_observation_lost"
+    bridge._start.assert_not_called()
 
 
 def test_a_finished_turn_is_answered_again_without_sending_its_input_twice(opencode) -> None:

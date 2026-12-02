@@ -57,7 +57,7 @@ def test_fresh_and_ordinary_compatibility_and_durable_recovery(resident_record, 
     assert work.read(record)['execution_constraints'] == CONSTRAINT
     request = engine.durable_resident_execution_request(record, restricted,
         lambda: domain._build_resident_execution_request(record, restricted))
-    assert request.session.mode == 'stateless' and not request.session.binding_id
+    assert request.session.binding_id == f"input:{request.agent_id}:msg_text_constraint"
     assert request.runtime_options['execution_constraints'] == CONSTRAINT
     assert request.runtime_options['resident_assembly']['system_parts_revision'] == system_parts_revision(request.system_instructions)
     assert 'effective_tools' not in request.runtime_options  # no enforcement claim
@@ -100,7 +100,7 @@ def test_formal_delivery_constraints_enter_actual_job(resident_record, monkeypat
     assert profile['execution_constraints'] == CONSTRAINT
     request = domain._build_resident_execution_request(record, job)
     assert request.runtime_options['execution_constraints'] == CONSTRAINT
-    assert request.session.mode == 'stateless'
+    assert request.session.mode == 'persistent'
 
 
 def test_snapshot_formal_rpc_is_readonly_and_uses_caller(resident_record):

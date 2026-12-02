@@ -79,6 +79,8 @@ class ProviderDeclaration:
     # A durable session/id alone does not prove this capability: ACP cannot
     # reattach an unfinished prompt. Such turns must drain in their owner.
     handover_keeps_turn: bool = False
+    # The Adapter can identify and observe a turn started by the Provider itself.
+    provider_starts_successor: bool = False
     # What the Agent Harness may rely on in this Backend's Adapter, beyond the
     # fields above (names and meanings in ``harness_capabilities``).  The
     # Harness enables a feature only when the capabilities it needs are here.
@@ -279,7 +281,7 @@ DEFAULT_DECLARATIONS = {
                       account_kinds=('subscription_login', 'api_profile'),
                       # App-server owns the running turn and its native processes.
                       # Interrupting a follower's handover can abandon those processes.
-                      handover_keeps_turn=True, upstream="openai", api_protocol="openai_responses", api_protocol_conversion=True, session_tools_fixed=True, paid_session_credits=True,
+                      provider_starts_successor=True, handover_keeps_turn=True, upstream="openai", api_protocol="openai_responses", api_protocol_conversion=True, session_tools_fixed=True, paid_session_credits=True,
                       system_context_survives_compaction=True,
                       system_instructions_place="thread 的开发者指令，原生压缩后仍保留",
                       credential_globs=(".codex*",), session_controls_entry="codex_binary", session_controls_executable=True, runtime_updater="CodexRuntime",
@@ -314,8 +316,8 @@ DEFAULT_DECLARATIONS = {
                       # The CLI takes a user message that arrives during a turn after the
                       # turn's current step (the daemon's ``turn/steer``).
                       active_turn_input=True,
-                      # The daemon keeps the turn across Worker connections (``turn_reattach``).
-                      handover_keeps_turn=True,
+                      # The daemon exposes CLI successors and keeps them across Worker connections.
+                      provider_starts_successor=True, handover_keeps_turn=True,
                       harness=frozenset({NATIVE_MCP, CONTEXT_USAGE_EVENTS, PORTAL_TOOLS, NATIVE_TOOL_EVENTS, AUTO_COMPACT_THRESHOLD, ERROR_CONTINUATION,
                                          SUBAGENTS, SUBAGENT_EVENTS, SUBAGENT_STOP}),
                       subagents_by_default=True, upstream="anthropic", api_protocol="anthropic_messages", api_protocol_conversion=True,

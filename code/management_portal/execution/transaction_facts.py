@@ -20,6 +20,26 @@ def input_facts():
     return f'(SELECT execution_id, message_id, role FROM "{schema}".execution_inputs)'
 
 
+def continuable_turns():
+    schema = _database_schema("agent")
+    return f"""(SELECT operation_id, agent_id
+                FROM "{schema}".agent_operations WHERE kind='provider_turn_ended'
+                AND data_json->'can_continue'='true'::jsonb)"""
+
+
+def retry_facts():
+    schema = _database_schema("agent")
+    return f"""(SELECT operation_id, data_json->>'predecessor_execution_id' AS predecessor
+                FROM "{schema}".agent_operations WHERE kind IN ('input_retry','input_retry_member'))"""
+
+
+def continuation_facts():
+    schema = _database_schema("agent")
+    return f"""(SELECT operation_id, data_json->>'execution_id' AS execution_id,
+                       data_json->>'predecessor_execution_id' AS predecessor_execution_id
+                FROM "{schema}".agent_operations WHERE kind='execution_continuation')"""
+
+
 def handoff_facts():
     schema = _database_schema("agent")
     return f"""(SELECT operation_id FROM "{schema}".agent_operations WHERE kind='execution_handoff')"""

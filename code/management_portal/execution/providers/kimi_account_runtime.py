@@ -153,6 +153,24 @@ def _stop_server(account, target, state):
     (control(account) / "server.json").unlink(missing_ok=True)
 
 
+def continuation_process_ready(route):
+    """Probe the registered daemon without starting or replacing its process."""
+    from .kimi_code_client import shared_client, KimiCodeUnavailable
+    account = account_for_route(route) if route else None
+    if account and account["kind"] != "service":
+        state = _read(control(account) / "server.json")
+        if not _owned_process(home(account), state):
+            return False
+        client = _client(home(account), state["port"])
+    else:
+        client = shared_client()
+    try:
+        client._request("GET", "sessions", query={"page_size": 1}, timeout=3)
+    except KimiCodeUnavailable:
+        return False
+    return True
+
+
 def running_accounts():
     result = []
     for account in registrations("kimi"):
