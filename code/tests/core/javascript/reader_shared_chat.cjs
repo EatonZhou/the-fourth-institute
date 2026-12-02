@@ -16,8 +16,14 @@ async function installReaderChat(page){
  for(const file of [...new Set([...scripts,'paper_research_controls.js'])])await page.addScriptTag({path:fixtureStaticPath(file)});
  await page.evaluate(()=>{
   const home=document.createElement('section');home.id='ordinaryChat';home.className='portalWorkbenchPanelFrame';
-  home.style.cssText='position:fixed;right:0;top:40px;width:320px;height:600px;font:14px sans-serif';
-  home.innerHTML='<section id="sharedChat" data-portal-workbench-panel></section>';document.body.append(home);
+  // The ordinary chat occupies its own panel beside the reader workspace.
+  const workspace = document.getElementById('paperWorkspacePane');
+  const panels = document.createElement('div');
+  panels.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr) 320px';
+  workspace.before(panels);
+  panels.append(workspace, home);
+  home.style.cssText = 'height:600px;font:14px sans-serif';
+  home.innerHTML='<section id="sharedChat" data-portal-workbench-panel></section>';
   window.chatState={principalId:'reader_one',username:'reader_one',selectedId:'paper_0123456789ab'};
   const messages=[{id:'msg_0123456789abcdef0123456789abcdef',role:'agent',content_parts:[{type:'text',text:'合成回答：仅当前论文选区。'}]}];
   const dependencies=Object.fromEntries(PortalPaperChat.dependencies.map(k=>[k,()=>{}]));
