@@ -221,9 +221,12 @@ def test_context_pressure_query_does_not_rebuild_resident_runtime_projection(
 
 
 def test_user_message_count_batch_uses_database_facts_without_transcript(
-    monkeypatch,
+    tmp_path, monkeypatch, request,
 ) -> None:
     """批量统计 Resident 的用户消息数直接查数据库，不读取对话记录"""
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     resident_id = "resident_0123456789ab"
     record = {
         "resident_id": resident_id,

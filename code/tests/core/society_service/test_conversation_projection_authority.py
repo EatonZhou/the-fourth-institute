@@ -23,12 +23,16 @@ from management_portal.society_service.state_store import (
 from management_portal.society_service.resident import conversation_records as resident_conversation_records
 
 
+@pytest.fixture
+def conversation_repository(monkeypatch):
+    from management_portal.society_service.resident import conversation_stream
 
+    def create(path):
+        repository = _repository(path)
+        monkeypatch.setattr(conversation_stream, "get_repository", lambda: repository)
+        return repository
 
-
-
-
-
+    return create
 
 
 def test_append_is_ordered_and_idempotent_contracts(tmp_path, subtests, isolated_portal_case):
@@ -200,10 +204,11 @@ def test_append_is_ordered_and_idempotent_contracts(tmp_path, subtests, isolated
 
 
 def test_each_instance_relays_events_from_the_shared_durable_log(
+    conversation_repository,
     tmp_path: Path,
 ) -> None:
     """各实例从共享持久日志转发启动后的会话事件"""
-    repository = _repository(tmp_path)
+    repository = conversation_repository(tmp_path)
     repository.append_message(
         RESIDENT,
         _message("message_existing", "before relay", "2026-08-23T00:00:00Z"),
@@ -258,9 +263,9 @@ def test_each_instance_relays_events_from_the_shared_durable_log(
             relay.stop()
 
 
-def test_event_relay_revisits_a_transaction_that_commits_out_of_sequence(tmp_path):
+def test_event_relay_revisits_a_transaction_that_commits_out_of_sequence(conversation_repository, tmp_path):
     """事件转发器补读序号较早但提交较晚的事务"""
-    repository = _repository(tmp_path)
+    repository = conversation_repository(tmp_path)
     store = repository.state_store
     other = "resident_bbbbbbbbbbbb"
     store.database.write(lambda connection: _create_resident(connection, other))
@@ -305,9 +310,9 @@ def test_event_relay_revisits_a_transaction_that_commits_out_of_sequence(tmp_pat
         writer.join(5)
 
 
-def test_event_relay_idle_poll_does_not_read_event_content(tmp_path, monkeypatch):
+def test_event_relay_idle_poll_does_not_read_event_content(conversation_repository, tmp_path, monkeypatch):
     """事件转发器空闲轮询不读取事件正文"""
-    repository = _repository(tmp_path)
+    repository = conversation_repository(tmp_path)
     repository.append_message(
         RESIDENT,
         _message("message_existing", "existing content " * 4096, "2026-08-23T00:00:00Z"),
@@ -343,10 +348,10 @@ def test_event_relay_idle_poll_does_not_read_event_content(tmp_path, monkeypatch
     assert_idle_poll()
 
 
-def test_event_relay_bounds_seen_keys_while_draining_batches(tmp_path, monkeypatch):
+def test_event_relay_bounds_seen_keys_while_draining_batches(conversation_repository, tmp_path, monkeypatch):
     """事件分批排空时限制已见键缓存大小"""
     monkeypatch.setattr(resident_conversation_event_relay, "DELIVERY_LOOKBACK", 3)
-    repository = _repository(tmp_path)
+    repository = conversation_repository(tmp_path)
     relay = ResidentConversationEventRelay(repository.state_store, None, batch_size=2)
     relay._sequence = relay._latest_sequence()
     for index in range(8):
@@ -444,11 +449,11 @@ def test_repository_rejects_non_protocol_work_states(tmp_path, subtests, isolate
                 )
 
 
-def test_repository_accepts_stopping_as_a_work_state_contracts(tmp_path, subtests, isolated_portal_case):
+def test_repository_accepts_stopping_as_a_work_state_contracts(conversation_repository, tmp_path, subtests, isolated_portal_case):
     """会话仓库支持停止中状态并批量读取投影与回复"""
     with subtests.test(contract='test_repository_accepts_stopping_as_a_work_state'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        repository = _repository(tmp_path)
+        repository = conversation_repository(tmp_path)
 
         repository.set_state(
             RESIDENT,
@@ -468,7 +473,7 @@ def test_repository_accepts_stopping_as_a_work_state_contracts(tmp_path, subtest
         }
     with subtests.test(contract='test_repository_reads_complete_resident_projections_in_one_batch'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        repository = _repository(tmp_path)
+        repository = conversation_repository(tmp_path)
         repository.set_state(
             RESIDENT,
             {
@@ -489,7 +494,7 @@ def test_repository_accepts_stopping_as_a_work_state_contracts(tmp_path, subtest
         assert projections[RESIDENT] == repository.current_projection(RESIDENT)
     with subtests.test(contract='test_terminal_input_can_gain_reply_identity'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        repository = _repository(tmp_path)
+        repository = conversation_repository(tmp_path)
         repository.append_message(
             RESIDENT,
             _message("message_1", "question", "2026-08-23T00:00:00Z"),
@@ -512,7 +517,7 @@ def test_repository_accepts_stopping_as_a_work_state_contracts(tmp_path, subtest
         assert repository.public_message(RESIDENT, "message_2")["reply_to_message_id"] == "message_1"
     with subtests.test(contract='test_repeating_same_terminal_input_state_is_a_noop'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        repository = _repository(tmp_path)
+        repository = conversation_repository(tmp_path)
         repository.append_message(
             RESIDENT,
             _message("message_1", "question", "2026-08-23T00:00:00Z"),
@@ -534,7 +539,7 @@ def test_repository_accepts_stopping_as_a_work_state_contracts(tmp_path, subtest
         assert repository.snapshot(RESIDENT)["cursor"] == cursor
     with subtests.test(contract='test_provider_response_is_exposed_as_artifact'), isolated_portal_case() as case_path:
         tmp_path = case_path
-        repository = _repository(tmp_path)
+        repository = conversation_repository(tmp_path)
         repository.append_message(
             RESIDENT,
             {
@@ -762,10 +767,10 @@ def test_event_log_keeps_message_headers_and_readers_get_the_trace_body(isolated
         assert [(event["payload_omitted"], "payload" in event) for event in missing] == [(True, False)]
 
 
-def test_input_replies_are_the_trace_messages_answering_it(isolated_portal_case) -> None:
+def test_input_replies_are_the_trace_messages_answering_it(conversation_repository, isolated_portal_case) -> None:
     """输入回复标识取自 trace 中实际关联的终态回复"""
     with isolated_portal_case() as case_path:
-        repository = _repository(case_path)
+        repository = conversation_repository(case_path)
 
         def say(message_id: str, role: str, reply_to: str = "") -> None:
             repository.append_message(RESIDENT, {

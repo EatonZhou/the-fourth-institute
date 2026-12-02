@@ -104,9 +104,12 @@ def test_execution_provider_owns_initial_instruction_transport() -> None:
         assert provider.initial_instructions_transport == expected
 
 
-def test_resident_delivery_routes_through_provider(monkeypatch) -> None:
+def test_resident_delivery_routes_through_provider(tmp_path, monkeypatch, request) -> None:
     """Resident 投递交给 provider_for 选出的 Provider，并带上 Resident 记录与投递任务"""
 
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     calls: list[resident_execution_provider.DeliveryRequest] = []
 
     class Provider:

@@ -24,16 +24,19 @@ PEER_ID = "resident_222222222222"
 
 from management_portal.society_service.resident import lifecycle_domain as resident_lifecycle_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 from tests.support.instance_test_support import lineage_folders
 
 @pytest.fixture()
 def deletion_store(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    request,
 ) -> tuple[Path, dict[str, dict]]:
     data_root = tmp_path / "portal_lineages"
     monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", data_root)
     lineage_folders(monkeypatch, data_root / "lineages")
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     resource_records = install_resource_boundary(monkeypatch)
     from management_portal.society_service.resident import workspace_domain as resident_workspace_domain
     from management_portal.society_service.domain_ports import execution_port

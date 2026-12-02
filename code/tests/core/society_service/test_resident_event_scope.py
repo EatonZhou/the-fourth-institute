@@ -197,7 +197,8 @@ def test_a_system_scoped_source_observes_any_resident_and_a_facade_once() -> Non
     ) == []
 
 
-def test_the_catalog_finds_scoped_observers_for_any_resident(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.usefixtures("primitive_store")
+def test_the_catalog_finds_scoped_observers_for_any_resident() -> None:
     """目录反向观察索引列出按范围监听的事件源
 
     system 范围的事件源对任意 Resident 列出，lineage 范围只对该 Lineage 的成员列出，并按事件类型区分。
@@ -214,9 +215,7 @@ def test_the_catalog_finds_scoped_observers_for_any_resident(tmp_path: Path, mon
              "config": {"event_type": "resident.work_failed", "resident_scope": "system"}},
         ], "wires": []},
     }]
-    from tests.support.society_service_test_support import install_resource_boundary, create_lineage_with_resident_members
-    install_resource_boundary(monkeypatch)
-    created = create_lineage_with_resident_members(definitions[0], ACTOR)
+    created = lineage_test_support.create_lineage_with_resident_members(definitions[0], ACTOR)
     catalog = lineage_catalog.get_catalog()
 
     assert catalog.program_resident_observers(WORK_A, "resident.work_finished") == {

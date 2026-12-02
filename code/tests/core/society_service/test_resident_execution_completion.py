@@ -422,9 +422,12 @@ def test_exiting_continuation_wakes_the_next_job(
 
 
 def test_execution_projection_failure_is_quarantined_without_terminalizing_execution(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path, monkeypatch: pytest.MonkeyPatch, request,
 ) -> None:
     """执行投影失败被隔离记录且不改变执行终态"""
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     recorded: list[tuple[str, int]] = []
     advanced: list[int] = []
 
@@ -452,7 +455,7 @@ def test_execution_projection_failure_is_quarantined_without_terminalizing_execu
         "_record_resident_projection_error",
         lambda *_args, event_sequence=0, **_kwargs: (
             recorded.append((str(_args[1]), event_sequence))
-            or {"message": "projection failed", "event_sequence": event_sequence}
+            or {"message": str(_args[2]), "event_sequence": event_sequence}
         ),
     )
     monkeypatch.setattr(
@@ -476,7 +479,7 @@ def test_execution_projection_failure_is_quarantined_without_terminalizing_execu
 
     assert snapshot["status"] == "completed"
     assert snapshot["projection_errors"] == [{
-        "message": "projection failed",
+        "message": "Conversation message identity refers to different immutable content",
         "event_sequence": 0,
     }]
     assert recorded == [("execution-000000000000000000000706", 0)]
