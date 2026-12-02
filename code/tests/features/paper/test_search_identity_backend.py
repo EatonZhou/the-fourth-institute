@@ -409,7 +409,7 @@ def test_catalog_paper_search_keeps_project_and_uses_paper_store(monkeypatch, pe
         cancel_run=lambda job, *, deleted: cancelled.append((job["search_id"], deleted))))
     monkeypatch.setattr(jobs, "start_task", lambda job: job)
     monkeypatch.setattr(owner.web_resources, "_notify_resource_index", lambda **_: None)
-    created = execute("StartCatalogSemanticSearch", query="networks", project="project-fixture")
+    created = execute("StartCatalogSemanticSearch", query="networks", project_id="project-fixture")
     search_id = created["search_id"]
     stored = jobs.search_by_id("paper", search_id)
     assert stored["project"] == "project-fixture"

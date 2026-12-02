@@ -26,4 +26,6 @@ def execute(operation, arguments, *, actor, replay=False):
     scope = jobs.resource_scope(arguments.get("resource_scope"))
     if operation == "ListCatalogSemanticSearches":
         return jobs.list_searches(scope, actor)
+    if operation == "StartCatalogSemanticSearch" and scope == "paper":
+        arguments = {**arguments, "project": arguments.get("project_id", "")}
     return actions[operation](scope, arguments, actor)

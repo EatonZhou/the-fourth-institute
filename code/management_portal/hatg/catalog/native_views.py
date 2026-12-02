@@ -124,7 +124,7 @@ DECLARATIONS += (
     knowledge("ApplyArchiveDrafts", "正式应用所选归档草稿并更新索引。", (ARCHIVE, R("draft_ids", "array", "本次应用的归档草稿标识列表")), (P("job", "object", "后台任务及其当前状态"),), True, target="archive_id"),
     knowledge("DeleteKnowledgeArchive", "删除当前用户的指定归档任务。", (ARCHIVE,), (P("deleted", "boolean", "是否已删除目标对象"),), True, target="archive_id"),
     view("ListCatalogSemanticSearches", "列出当前调用者可见的目录语义检索。", (SCOPE,), (R("searches", "array", "当前主体在该目录内可见的检索任务"),), category="resource"),
-    view("StartCatalogSemanticSearch", "在所选资源目录启动语义检索。", (SCOPE, R("query", description="用于匹配候选项的查询文本"), P("project", description="Paper 检索可选的工程筛选")), (SEARCH,), category="resource", write=True),
+    view("StartCatalogSemanticSearch", "在所选资源目录启动语义检索。", (SCOPE, R("query", description="用于匹配候选项的查询文本"), P("project_id", description="Paper 检索可选的工程筛选")), (SEARCH,), category="resource", write=True),
     view("RefreshCatalogSemanticSearch", "刷新已有目录语义检索。", (SCOPE, SEARCH), (SEARCH,), category="resource", write=True, target="search_id"),
     view("DeleteCatalogSemanticSearch", "取消并删除一个目录语义检索。", (SCOPE, SEARCH), (SEARCH,), category="resource", write=True, target="search_id"),
 )
