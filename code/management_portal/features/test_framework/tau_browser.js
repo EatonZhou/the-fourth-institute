@@ -395,8 +395,12 @@ async function openPortal({ evidenceDir, storageState, origin, pythonExecutable,
     }
   }
 
-  async function waitForRunningActivity({ scope = page, timeoutMs = 120_000 } = {}) {
+  async function waitForRunningActivity({ scope = page, timeoutMs = 120_000, residentId, messageId } = {}) {
     if(!Number.isFinite(timeoutMs)||timeoutMs<=0||timeoutMs>600000)throw new TypeError('A bounded running-activity deadline is required');
+    const trackInput = residentId !== undefined || messageId !== undefined;
+    if (trackInput && (!/^resident_[a-z0-9]+$/.test(residentId || '') || !/^msg_[a-z0-9]+$/.test(messageId || '')))
+      throw new TypeError('Tracking activity requires the original Resident and accepted message IDs');
+    let nextInputCheck = 0;
     const started=Date.now(), deadline=started+timeoutMs, waitId=randomUUID();
     const record=(phase,data={})=>fs.appendFileSync(path.join(evidence,'tau-running-activity.jsonl'),
       JSON.stringify({wait_id:waitId,phase,observed_at_ms:Date.now(),elapsed_ms:Date.now()-started,...data})+'\n');
@@ -407,6 +411,17 @@ async function openPortal({ evidenceDir, storageState, origin, pythonExecutable,
     const targetPage = runtime.page();
     while (Date.now() < deadline) {
       if (targetPage.isClosed()) {record('failed',{reason:'page_closed'});throw new Error("Chat page closed while waiting for a running tool");}
+      if (trackInput && Date.now() >= nextInputCheck) {
+        const state = await inputState(residentId, messageId, {timeoutMs:Math.max(1, deadline-Date.now())});
+        if (state.message_id !== messageId) throw new Error('GetInputState returned a different message');
+        if (['failed', 'cancelled'].includes(state.state)) {
+          record('input_ended', {state:state.state});
+          throw Object.assign(new Error('Original input ended before running activity was observed'), {
+            code:'tau.input_ended', inputStatus:state.state,
+          });
+        }
+        nextInputCheck = Date.now() + 2000;
+      }
       try {
         const candidates=await runtime.evaluateAll(nodes=>nodes.map(node=>{
           const visible=e=>!!e?.isConnected&&e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});

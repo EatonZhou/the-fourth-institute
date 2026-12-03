@@ -114,6 +114,8 @@ class _Portal(BaseHTTPRequestHandler):
             return
         reads = type(self).input_reads = getattr(type(self), "input_reads", 0) + 1
         state = "running" if reads <= 2 else "completed"
+        if call["arguments"]["message_id"] == "msg_failed":
+            state = "failed"
         body = json.dumps({"status": "committed", "result": {"input_state": {
             "message_id": call["arguments"]["message_id"], "state": state}}}).encode()
         self.send_response(200)
@@ -199,6 +201,15 @@ def test_navigation_uses_new_document_target_before_domcontentloaded(tmp_path, p
         assert.equal(revision, 3);
         """)
     assert result.returncode == 0, result.stderr
+
+
+def test_failed_input_ends_running_tool_wait_before_stop(tmp_path, portal):
+    result = _open(tmp_path, portal, 'test-actor',
+        "const assert = require('node:assert/strict');"
+        "await assert.rejects(p.waitForRunningActivity({residentId:'resident_fixture',"
+        "messageId:'msg_failed',timeoutMs:3000}), {code:'tau.input_ended',inputStatus:'failed'});")
+    assert result.returncode == 0, result.stderr
+    assert [r['instruction'] for r in _Portal.requests] == ['GetInputState']
 
 
 def test_instruction_has_an_explicit_finite_budget_and_never_replays_transport_timeouts(tmp_path, portal):
