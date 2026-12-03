@@ -262,7 +262,7 @@ def test_socket_domain_projection_uses_service_identity(tmp_path, monkeypatch, p
     """套接字领域投影只接受 SocietyService 的服务身份签名
 
     :importance: P1
-    :design: decision_b820faf42218
+    :design: decision_b6e74d78f7b6
     :design: decision_96a887d83e8a
     :design-point:
     """
