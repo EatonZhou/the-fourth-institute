@@ -4,7 +4,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from management_common.terminal_status import TERMINAL_STATUS_SQL
 from .data_executions import refresh_final_reply
 from .data_segments import insert_segment, read_segment
 from .record_values import stable_segment_id, utc_now
@@ -45,13 +44,12 @@ class TraceEdits:
             if notices:
                 chat_position_index.refresh_sequence(c, sequence_id)
             if requested:
-                ended = c.execute(
-                    "SELECT DISTINCT segment.execution_id FROM segments segment "
-                    "JOIN executions execution USING(execution_id) "
-                    f"WHERE segment.segment_id=ANY(%s) AND execution.status IN {TERMINAL_STATUS_SQL}",
+                executions = c.execute(
+                    "SELECT DISTINCT execution_id FROM segments WHERE segment_id=ANY(%s) "
+                    "AND execution_id<>'' ORDER BY execution_id",
                     (requested,),
                 ).fetchall()
-                for row in ended:
+                for row in executions:
                     refresh_final_reply(c, str(row["execution_id"]))
             return result
         return self.database.write(write)

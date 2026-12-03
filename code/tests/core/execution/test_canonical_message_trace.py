@@ -168,6 +168,44 @@ def test_late_terminal_notice_updates_final_message_pointer():
     assert all("usage" not in item for item in shown[:-1])
 
 
+@pytest.mark.parametrize("delivery", ["conversation", "trace"])
+def test_terminal_commit_racing_with_reply_delivery(delivery):
+    """回复进入轨迹与 Execution 提交终态并发时，最终指针必须指向该回复。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from queue import Queue
+    import time
+    from tests.support.live_trace_support import _turn
+
+    store, projector, request, _ = _turn("codex")
+    execution_id = request.execution_id
+    segment_id = capture_reply(projector, request, "reply-item", "answer")
+    message_id = store.segment(segment_id)["metadata"]["message"]["message_id"]
+    writer_pid = Queue()
+
+    def deliver():
+        with store.database.transaction() as connection:
+            writer_pid.put(connection.execute("SELECT pg_backend_pid() AS pid").fetchone()["pid"])
+            if delivery == "conversation":
+                _deliver_captured_message(store, request.agent_id, segment_id)
+            else:
+                store.append_agent_segments(request.agent_id, [segment_id], actor_ref=request.actor)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with store.database.transaction() as terminal:
+            store.finish_execution_in(terminal, execution_id, status="completed")
+            written = pool.submit(deliver)
+            pid = writer_pid.get(timeout=5)
+            deadline = time.monotonic() + 5
+            while not written.done():
+                if terminal.execute("SELECT pg_backend_pid() = ANY(pg_blocking_pids(%s)) AS blocked",
+                                    (pid,)).fetchone()["blocked"]:
+                    break
+                assert time.monotonic() < deadline, "reply writer did not reach the terminal transaction"
+                time.sleep(0.01)
+        written.result(timeout=5)
+    assert stored_final_message_id(store, execution_id) == message_id
+
+
 def test_late_collected_reply_replaces_terminal_pointer():
     """迟到收集的回复替换终态指针并承接用量
 

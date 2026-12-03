@@ -186,11 +186,13 @@ def _final_reply_rows(connection: Any, executions: Sequence[str]) -> list[Any]:
 def refresh_final_reply(connection: Any, execution_id: str) -> None:
     if not execution_id:
         return
-    terminal = connection.execute(
-        f"SELECT 1 FROM executions WHERE execution_id=%s AND status IN {TERMINAL_STATUS_SQL}",
+    # Delivery and completion can each commit without seeing the other's write.
+    # Lock even a running execution so the second writer sees both facts.
+    execution = connection.execute(
+        "SELECT status FROM executions WHERE execution_id=%s FOR NO KEY UPDATE",
         (execution_id,),
     ).fetchone()
-    if terminal is None:
+    if execution is None or execution["status"] not in TERMINAL_STATUSES:
         return
     rows = _final_reply_rows(connection, [execution_id])
     if not rows:
