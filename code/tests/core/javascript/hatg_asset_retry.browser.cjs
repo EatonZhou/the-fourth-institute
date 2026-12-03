@@ -20,6 +20,7 @@ const seed = '/static/hatg_seeds.js';
         const {pathname: name, searchParams} = new URL(request.url());
         if (name.startsWith('/static/')) {
           requests.push({ name, kind: request.resourceType() });
+          if (name === '/static/portal_resident_menu.css') return route.abort('failed');
           if (name === seed) {
             assert.match(searchParams.get('portal_v') || '', /^sha256-[a-f0-9]{64}$/);
             if (!recovered && (permanent || !failed)) {
@@ -67,6 +68,8 @@ const seed = '/static/hatg_seeds.js';
         return panel === PortalHatgPanel && typeof panel.mountHatgPanel === 'function'
           && !Object.hasOwn(window, 'PortalHatgSeeds') && !Object.hasOwn(window, 'PortalHatgPanel');
       });
+      assert.ok(!requests.some(request => request.name === '/static/portal_resident_menu.css'),
+        'opening the graph must not depend on the Resident menu stylesheet');
       assert.equal(ready, true, 'native import gives both callers the same private module');
       assert.equal(requests.filter(request => request.kind === 'script' && request.name === entry).length, 1);
       console.log(JSON.stringify({ permanent, shared: first.shared, failed, recovered: ready }));
