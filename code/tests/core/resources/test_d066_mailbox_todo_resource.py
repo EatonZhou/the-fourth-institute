@@ -94,6 +94,40 @@ def test_atomic_reorder_updates_displaced_versions_and_rejects_foreign_anchor(ac
         todos.update("alice", ids[2], {"text": "x", "order": {"direction": "down"}}, expected_version=2)
 
 
+def test_editing_open_todo_moves_it_to_first_on_edit_date(active_users, monkeypatch):
+    today = "2026-11-27"
+    date_for = todos._date
+    monkeypatch.setattr(todos, "_date", lambda value: today if value is None else date_for(value))
+    older = new(text="yesterday")
+    first = todos.create("alice", "today first", user_id="alice", date=today)
+    second = todos.create("alice", "today second", user_id="alice", date=today)
+
+    edited = todos.update("alice", older["resource_id"], {"text": "revised"}, expected_version=1)
+    assert (edited["date"], edited["version"], edited["created_at"]) == (today, 2, older["created_at"])
+    assert edited["position"] < first["position"]
+    earlier_today = todos.update("alice", second["resource_id"], {"text": "revised next"}, expected_version=1)
+    assert earlier_today["position"] < edited["position"]
+    assert todos.get("alice", first["resource_id"]) == first
+
+
+def test_todo_edit_respects_completion_and_manual_date(active_users):
+    old = new(text="original")
+    same = todos.update("alice", old["resource_id"], {"text": " original "}, expected_version=1)
+    assert same == old
+
+    completed = todos.update("alice", old["resource_id"], {"text": "final", "completed": True}, expected_version=1)
+    edited = todos.update("alice", old["resource_id"], {"text": "corrected"}, expected_version=2)
+    assert edited["completed"]
+    assert (edited["date"], edited["position"]) == (old["date"], old["position"])
+    assert completed["position"] == old["position"]
+
+    todo = new(text="schedule this")
+    chosen = "2026-11-24"
+    existing = todos.create("alice", "scheduled", user_id="alice", date=chosen)
+    moved = todos.update("alice", todo["resource_id"], {"text": "new details", "date": chosen}, expected_version=1)
+    assert moved["date"] == chosen and moved["position"] < existing["position"]
+
+
 def test_search_has_owner_counts_order_and_pages(active_users):
     for word in ("first", "second", "third"):
         new(text=word)

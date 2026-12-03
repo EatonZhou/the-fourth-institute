@@ -205,8 +205,21 @@ def update(caller, resource_id, changes, *, expected_version):
             _reorder(connection, row, values["order"], caller)
         elif any(row[key] != value for key, value in values.items()):
             item = {**dict(row), **values}
-            connection.execute("""UPDATE mailbox_todos SET text=%s,date=%s,completed=%s,indent=%s,updated_at=%s,version=version+1
-                WHERE todo_id=%s""", (item["text"],item["date"],item["completed"],item["indent"],_now(),resource_id))
+            if not row["completed"] and not item["completed"] and item["text"] != row["text"]:
+                item["date"] = values.get("date") or _date(None)
+                first_position = connection.execute(
+                    """SELECT COALESCE(MIN(position) - 1, 0) FROM mailbox_todos
+                       WHERE user_id=%s AND date=%s AND todo_id<>%s""",
+                    (user_id, item["date"], resource_id),
+                ).fetchone()[0]
+                # Keep the current position if the item is already first on that day.
+                item["position"] = (min(row["position"], first_position)
+                                    if item["date"] == row["date"] else first_position)
+            connection.execute(
+                """UPDATE mailbox_todos SET text=%s,date=%s,completed=%s,indent=%s,position=%s,
+                   updated_at=%s,version=version+1 WHERE todo_id=%s""",
+                (item["text"], item["date"], item["completed"], item["indent"], item["position"], _now(), resource_id),
+            )
         return _body(_row(connection, resource_id))
 
 
