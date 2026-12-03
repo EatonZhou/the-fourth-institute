@@ -40,12 +40,18 @@ window.PortalHatgLoader ??= (function () {
     });
   }
 
+  function loadVendor(path) {
+    return retry(async () => {
+      const { loadGraphVendor } = await import(path);
+      await loadGraphVendor(window.PortalUIPrimitives.staticAssetUrl);
+    });
+  }
+
   function loadAssets() {
     if (!assetsPromise) {
       assetsPromise = (async () => {
         const assets = await loadDeclaration("/static/portal_hatg_loader.entry.json");
-        const { loadGraphVendor } = await import(assets.vendor);
-        await retry(() => loadGraphVendor(window.PortalUIPrimitives.staticAssetUrl));
+        await loadVendor(assets.vendor);
         await Promise.all(assets.styles.map(loadLegacy));
         const { PortalHatgPanel } = await loadModule(assets.entry);
         return PortalHatgPanel;
@@ -378,7 +384,7 @@ window.PortalHatgLoader ??= (function () {
     persistence: { schemaVersion: 1 },
     create,
   };
-  const loader = Object.freeze({ load: loadAssets, loadModule, loadLegacy, loadDeclaration, panelPackage });
+  const loader = Object.freeze({ load: loadAssets, loadVendor, loadModule, loadLegacy, loadDeclaration, panelPackage });
   if (PortalWorkbench) {
     if (typeof PortalWorkbench.registerPanelPackage !== "function") {
       throw new Error("PortalHatgLoader requires the PortalWorkbench Panel Package registry.");

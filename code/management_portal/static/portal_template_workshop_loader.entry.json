@@ -1,6 +1,9 @@
 {
   "entry": "/static/template_workshop_entry.js",
+  "vendor": "/static/portal_graph_vendor.mjs",
   "styles": [
+    "/static/portal_resident_avatar.css",
+    "/static/template_store.css",
     "/static/lineage_templates.css",
     "/static/lineage_function_blocks.css",
     "/static/template_workshop.css"

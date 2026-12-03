@@ -221,6 +221,16 @@ window.PortalResidentMenuTabs ??= (() => {
       if (tab === "memory") { await Promise.all([loadNodeJournal(), loadNodeMemory()]); return; }
       if (tab === "harness") {
         const residentId = nodeResidentId(node);
+        if (!window.PortalChatWorkspace) {
+          const epoch = nodeEditorEpoch;
+          try { await window.PortalNav.loadChatWorkspace(); }
+          catch (error) {
+            if (epoch === nodeEditorEpoch) $id("nodeHarnessContent").textContent = window.PortalI18n.message(error.message || error);
+            return;
+          }
+          if (epoch !== nodeEditorEpoch) return;
+        }
+        $id("nodeHarnessContent").replaceChildren();
         nodeHarnessInstance = window.PortalChatWorkspace?.mountResidentHarnessPanel?.({
           container: $id("nodeHarnessContent"), inline: true,
           residentId,

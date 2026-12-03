@@ -8,8 +8,8 @@ export default (() => {
   async function load() {
     if (!loading) loading = (async () => {
       const hatg = PortalHatgLoader;
-      await hatg.load();
       assets = await hatg.loadDeclaration("/static/portal_template_workshop_loader.entry.json");
+      await hatg.loadVendor(assets.vendor);
       for (const style of assets.styles) await hatg.loadLegacy(style);
       return hatg.loadModule(assets.entry);
     })().catch(error => { loading = null; throw error; });

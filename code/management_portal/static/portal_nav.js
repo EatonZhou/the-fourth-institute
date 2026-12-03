@@ -855,7 +855,6 @@
     residentMenuAssets ||= Promise.all([
       loadDetailSurfaceAssets(),
       loadNavigationStyle("/static/portal_resident_menu.css"),
-      loadChatWorkspace(),
       import("/static/portal_resident_menu_host.mjs").then(module => { residentMenuModule = module.default; }),
     ]).catch(error => {
       residentMenuAssets = null;
@@ -946,8 +945,8 @@
   // Project and Lineage Menus: openScopeMenu({kind: "project"|"lineage", id, ...}).
   async function openScopeMenu(options = {}) {
     try {
-      await loadPrincipalDetails();
-      const [, { default: scopeMenu }] = await Promise.all([
+      const [, , { default: scopeMenu }] = await Promise.all([
+        loadDetailSurfaceAssets(),
         loadNavigationStyle("/static/portal_resident_menu.css"),
         import("/static/portal_scope_menu.mjs"),
       ]);
@@ -1470,12 +1469,10 @@
     if (window.top !== window) return;
     try {
       if (!window.PortalConversationStore) throw new Error("PortalConversationStore must load before PortalNav.");
-      const [{ default: inbox }, { default: alerts }] = await Promise.all([
-        import("/static/portal_agent_inbox.mjs"),
-        import("/static/portal_mailbox_alerts.mjs"),
+      await Promise.all([
+        import("/static/portal_agent_inbox.mjs").then(({ default: inbox }) => inbox.mount()),
+        import("/static/portal_mailbox_alerts.mjs").then(({ default: alerts }) => alerts.mount()),
       ]);
-      inbox.mount();
-      alerts.mount();
     } catch (error) { console.error(error); }
   }
 

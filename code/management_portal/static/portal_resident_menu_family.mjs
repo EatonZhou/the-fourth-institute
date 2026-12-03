@@ -39,7 +39,14 @@ export default (() => {
       mountedResidentId = context.residentId;
       const root = $id("nodeMenuFamilySettings");
       PortalResidentMenuFrame.fillFamily(root);
-      familySettingsView = window.PortalChatWorkspace.mountFamilyStatus(context.residentId, root.querySelector("[data-family-members]"));
+      const members = root.querySelector("[data-family-members]");
+      const mountMembers = () => {
+        if (root.contains(members)) familySettingsView = window.PortalChatWorkspace.mountFamilyStatus(context.residentId, members);
+      };
+      if (window.PortalChatWorkspace) mountMembers();
+      else window.PortalNav.loadChatWorkspace().then(mountMembers).catch(error => {
+        if (root.contains(members)) members.textContent = window.PortalI18n.message(error.message || error);
+      });
       root.querySelector("[data-family-add]").addEventListener("click", () => openFamilyMemberPicker(menuState.nodeMenuContext));
       root.querySelectorAll("[data-family-action]").forEach(button => button.addEventListener("click", () => changeFamily(button.dataset.familyAction)));
     }

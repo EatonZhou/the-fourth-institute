@@ -20,6 +20,7 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
       if (url.hostname !== 'menu.fixture.invalid') return route.abort();
       if (url.pathname.startsWith('/static/')) {
         loaded.push(url.pathname);
+        if (url.pathname === '/static/portal_chat_navigation.mjs') return route.abort();
         const source = url.pathname === '/static/portal_resource_routes.js'
           ? process.env.PORTAL_TEST_RESOURCE_ROUTES : fixtureStaticPath(url.pathname.slice(8));
         return route.fulfill({body: fs.readFileSync(source),
@@ -47,7 +48,12 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
       window.PortalAgentInbox = {mount() {}};
       window.PortalMailboxAlerts = {mount() {}};
     });
+    await page.route('**/portal_agent_inbox.mjs', route => route.abort());
+    await page.route('**/portal_mailbox_alerts.mjs', route => route.fulfill({
+      contentType: 'text/javascript', body: 'export default {mount() { window.alertsMounted = true; }}',
+    }));
     await page.addScriptTag({url: '/static/portal_nav.js'});
+    await page.waitForFunction(() => window.alertsMounted);
     let releaseHost;
     const delayedHost = new Promise(resolve => { releaseHost = resolve; });
     await page.route('**/portal_resident_menu_host.mjs', async route => {
@@ -61,7 +67,7 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
       const nodes = ['first', 'second', 'third'].map(id => ({id, title: 'Resident ' + id, accessible: true}));
       const canvas = factory.createResidentDialogs({...dependencies,
         displayNodeById: id => nodes.find(node => node.id === id), nodeResidentId: node => node.id,
-        nodeIntakeState: () => 'closed', state: {lineage: {lineage_id: 'fixture', nodes}},
+        nodeIntakeState: () => 'closed', state: {residentRuntimeById: new Map(), lineage: {lineage_id: 'fixture', nodes}},
       });
       for (const node of nodes) {
         const button = document.createElement('button');
@@ -108,6 +114,7 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     assert.deepEqual(result, {unloaded: true, opened: true, noGlobalFactories: true});
     await page.locator('#nodeMenuGroupPanel').waitFor({state: 'visible'});
     assert.equal(await page.locator('#nodeMenuGroupPanel').textContent(), 'Family settings fixture');
+    assert.ok(!loaded.includes('/static/portal_chat_navigation.mjs'));
     assert.equal(loaded.filter(url => url === '/static/portal_resident_menu_memory.mjs').length, 1);
     assert.equal(loaded.some(url => url.startsWith('/static/principal_backpack.')), false);
     await page.locator('#nodeSettingsModal [data-portal-detail-close]').evaluate(button => button.click());
@@ -218,6 +225,17 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     await modal.locator('[data-portal-detail-close]').click();
     await page.evaluate(() => { window.PortalInstructionClient.execute = window.previousInstructionExecute; });
     console.log(`Resident name, description and Family roster visible with Lineage read held: ${duration}ms`);
+    await page.route('**/principal_backpack.*', route => route.abort());
+    for (const kind of ['project', 'lineage']) {
+      await page.evaluate(async kind => {
+        window.PortalIdentity.permissionSystemOff = async () => false;
+        const menu = await PortalNav.openScopeMenu({kind, id: 'fixture', record: {title: 'Fixture ' + kind, function_blocks: []}});
+        if (!menu) throw new Error('Scope menu failed');
+      }, kind);
+      assert.equal(await page.locator('#scopeMenuName').textContent(), 'Fixture ' + kind);
+      await page.locator('#scopeMenuModal [data-portal-detail-close]').click();
+    }
+    await page.unroute('**/principal_backpack.*');
     await page.evaluate(() => { void PortalNav.openPermissionManagement({view: 'entries'}); });
     const account = page.locator('[data-portal-account-overlay]');
     await account.waitFor({state: 'visible', timeout: 5000});

@@ -19,6 +19,7 @@ const html = fs.readFileSync(process.env.WORKSHOP_FIXTURE_HTML, 'utf8');
       const request = route.request();
       const url = new URL(request.url());
       requests.push(url.pathname);
+      if (url.pathname === entries[0]) return route.abort('failed');
       if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
       if (url.pathname === '/api/me') return route.fulfill({ json: { username: 'workshop-fixture', access: { allows: {} } } });
       if (url.pathname === '/static/portal_resource_routes.js') return route.fulfill({
@@ -85,6 +86,7 @@ const html = fs.readFileSync(process.env.WORKSHOP_FIXTURE_HTML, 'utf8');
       };
     });
     assert.equal(result.mounted && result.privateModules && result.namespace, true);
+    assert.ok(!requests.includes(entries[0]), 'opening Workshop is independent of the HATG editor entry');
     assert.deepEqual(errors, []);
     assert.equal(requests.filter(url => url === '/static/template_workshop_panel.html').length, 1);
     assert.equal(requests.filter(file => file === catalog).length, 1);
