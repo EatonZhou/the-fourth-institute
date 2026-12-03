@@ -1,16 +1,15 @@
-"""Stalled Trigger Paths are closed by an administrator; finished paths expire (decision_71aa039e3211).
+"""Stalled Trigger Paths are closed by an administrator; finished paths are kept (decision_71aa039e3211).
 
 ResolveTriggerPath fails the open steps of a path that cannot finish by
 itself and records who decided and why; work whose outcome is unknown
-refuses it. Housekeeping deletes paths that finished more than 30 days ago,
-keeping each Effect's latest finished activation.
+refuses it. Finished paths are the durable trace of Lineage runs: nothing
+in SocietyService deletes them.
 
 :module: lineage.service
 :design: decision_71aa039e3211, decision_68215b3a825b
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -133,55 +132,12 @@ def test_repeated_step_checkpoint_preserves_row_and_path_revision(primitive_stor
         assert changed["version"] != first["version"]
 
 
-def test_finished_paths_expire_after_thirty_days_except_each_effects_latest(primitive_store):
-    """已结束的触发流程保留 30 天，到期由后台清理
+def test_finished_paths_are_never_deleted():
+    """已结束的触发路径是 Lineage 运行的长期轨迹，SocietyService 里没有删除它们的代码"""
+    from pathlib import Path
 
-    清理删除流程及其步骤、连线和执行关联；进行中的流程和每个 Effect 最近一次结束的激活所在流程保留。
-    """
-    lineage_id = "lineage_aaaaaaaaaaaa"
-    now = datetime(2026, 10, 30, tzinfo=timezone.utc)
-    database = get_lineage_data_store().database
-
-    def path(event_id: str, at: datetime, *, effect: bool = False, resident: bool = False, finish: bool = True) -> str:
-        when = at.isoformat().replace("+00:00", "Z")
-        with database.transaction() as connection:
-            identity = storage.begin(connection, lineage_id=lineage_id, root_kind="event", occurrence_id=event_id,
-                                     root_node_id=SOURCE, cause_kind="timer", cause_id="timer", occurred_at=when,
-                                     input={"id": event_id})
-            root = storage.admit_step(connection, trigger_path_id=identity, node_id=SOURCE, kind="event",
-                                      activation_key=event_id, created_at=when)
-            if not finish:
-                return identity
-            storage.transition_step(connection, root, status="completed", at=when)
-            statuses = {}
-            if effect:
-                step = storage.admit_step(connection, trigger_path_id=identity, node_id=EFFECT, kind="effect",
-                                          activation_key="effect:" + event_id, created_at=when, predecessors=[(root, "wire_a")])
-                storage.transition_step(connection, step, status="completed", at=when)
-            if resident:
-                step = storage.admit_step(connection, trigger_path_id=identity, node_id=WORK_A, kind="resident",
-                                          activation_key=event_id, created_at=when, input_message_id="msg_" + event_id,
-                                          predecessors=[(root, "wire_b")])
-                storage.link_execution(connection, step, "execution_" + event_id)
-                storage.transition_step(connection, step, status="completed", at=when)
-                statuses["execution_" + event_id] = "completed"
-            assert storage.finish(connection, identity, at=when, execution_statuses=statuses) == "completed"
-        return identity
-
-    old = now - timedelta(days=40)
-    expired = path("event_old_plain", old, resident=True)
-    superseded = path("event_old_effect1", old - timedelta(days=1), effect=True)
-    latest = path("event_old_effect2", old, effect=True)
-    running = path("event_old_active", old, finish=False)
-    recent = path("event_recent", now - timedelta(days=5))
-
-    assert trigger_paths.prune_finished(now=now) == 2
-    with database.read() as connection:
-        remaining = {row["trigger_path_id"] for row in connection.execute(
-            "SELECT trigger_path_id FROM trigger_paths WHERE lineage_id=%s", (lineage_id,)).fetchall()}
-        assert remaining == {latest, running, recent}
-        assert not connection.execute("SELECT 1 FROM trigger_path_steps WHERE trigger_path_id=ANY(%s)",
-                                      ([expired, superseded],)).fetchone()
-        assert not connection.execute("SELECT 1 FROM trigger_path_execution_links WHERE execution_id=%s",
-                                      ("execution_event_old_plain",)).fetchone()
-    assert trigger_paths.prune_finished(now=now) == 0
+    assert not hasattr(trigger_paths, "prune_finished") and not hasattr(storage, "prune_finished")
+    service = Path(storage.__file__).resolve().parents[1]
+    offenders = [str(source.relative_to(service)) for source in service.rglob("*.py")
+                 if "DELETE FROM trigger_path" in source.read_text(encoding="utf-8")]
+    assert offenders == []

@@ -2,19 +2,18 @@
 
 Graph work is stored once, in typed path/step relations. Resident status and
 output are read from Agent storage; accepting a Resident input ends propagation.
-Finished paths are kept for RETENTION_DAYS, except each Effect's latest one.
+Finished paths are the durable trace of Lineage runs and are never deleted.
 """
 from __future__ import annotations
 
 import json
 import hashlib
-import time
 from management_common.clock import utc_now_iso_millis as now
 from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.database.time import decode_times, instant, iso_time
 from management_common.location_records import located_record
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any, Iterable, Mapping
 
 from management_portal.execution import transaction_facts
@@ -23,8 +22,6 @@ from ..domain_ports import failure_notification_port
 from management_portal.execution.input import continuations as input_continuations
 
 TERMINAL = storage.TERMINAL
-RETENTION_DAYS = 30
-PRUNE_BATCH_SIZE = 200
 _TRIGGER_RUNTIME_PAYLOAD_FIELDS = (
     "trigger_path_id", "trigger_step_id", "trigger_origin_path_id", "trigger_origin_id", "trigger_traversals",
 )
@@ -463,29 +460,6 @@ def settle(identity: str) -> bool:
     with data_store().database.transaction() as connection:
         row = storage._lock(connection, identity)
         return row["status"] == "active" and _settle(connection, identity) in TERMINAL
-
-
-def prune_finished(*, now: datetime | None = None, time_budget_seconds: float = 2.0) -> int:
-    """Delete paths finished more than RETENTION_DAYS ago, in small transactions.
-
-    Housekeeping calls this repeatedly; a backlog drains over several rounds.
-    """
-    before = (now or datetime.now(timezone.utc)) - timedelta(days=RETENTION_DAYS)
-    deadline = time.monotonic() + time_budget_seconds
-    database = data_store().database
-    with database.read() as connection:
-        lineage_ids = storage.finished_lineage_ids(connection)
-    removed = 0
-    for lineage_id in lineage_ids:
-        while time.monotonic() < deadline:
-            with database.transaction() as connection:
-                count = storage.prune_finished(connection, lineage_id=lineage_id, before=before, limit=PRUNE_BATCH_SIZE)
-            removed += count
-            if count < PRUNE_BATCH_SIZE:
-                break
-        if time.monotonic() >= deadline:
-            break
-    return removed
 
 
 def event_input(lineage_id: str, event_id: str) -> dict[str, Any] | None:
