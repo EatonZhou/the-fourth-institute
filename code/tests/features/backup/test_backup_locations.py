@@ -49,10 +49,11 @@ def test_missing_local_location_does_not_use_a_status_or_secret_path(tmp_path, t
     assert stale not in json.dumps(overview)
 
 
-def test_instance_without_backup_program_offers_empty_history(monkeypatch):
+def test_instance_without_backup_program_offers_empty_history(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
-    monkeypatch.setattr(owner, "load", lambda: SimpleNamespace(document={"dependencies": {}}))
+    instance = SimpleNamespace(root=tmp_path, document={"dependencies": {}})
+    monkeypatch.setattr(owner, "load", lambda: instance)
     backend = owner.ResourceBackupBackend(workflow=FakeWorkflow(available=False))
     overview = backend.get_overview("viewer")
     assert overview["target_locations"] == [] and not overview["target"]["label"]
