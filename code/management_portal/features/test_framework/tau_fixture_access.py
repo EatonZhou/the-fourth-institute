@@ -13,15 +13,23 @@ from management_portal.runtime.shared_state import atomic_replace_json
 from .compatibility import test_actor
 
 
-def _journal(root: Path):
-    path = Path(root) / 'fixture-access.json'
-    if path.is_symlink():
+def _journal(root: Path, *, preparing=False):
+    root = Path(root).resolve()
+    path = root / 'fixture-workspace-grants.json'
+    legacy = root / 'fixture-access.json'
+    source = path if path.exists() or path.is_symlink() else legacy
+    if source.is_symlink():
         raise ValueError('Fixture access journal cannot be a symlink')
-    state = json.loads(path.read_text()) if path.exists() else {
-        'evidence_dir': str(Path(root).resolve()), 'grants': [],
+    state = json.loads(source.read_text()) if source.exists() else {
+        'evidence_dir': str(root), 'grants': [],
     }
-    if state.get('evidence_dir') != str(Path(root).resolve()):
+    if state.get('evidence_dir') != str(root):
         raise ValueError('Fixture access journal belongs to another case')
+    # A caller may save the public readiness result under the old name.
+    # Persist original keys and receipts before returning any such result,
+    # including a check that needed no loan. Retain old evidence in place.
+    if preparing and source != path:
+        atomic_replace_json(path, state)
     return path, state
 
 
@@ -35,7 +43,7 @@ def prepare_workspace_access(root: Path, workspace_id: str, *, check, issue=None
     """
     if not re.fullmatch(r'workspace_[0-9a-f]{12}', workspace_id):
         raise ValueError('Expected an exact Workspace ID')
-    path, state = _journal(root)
+    path, state = _journal(root, preparing=True)
     principal = test_actor()
     checks = []
     for action in ('UpdateWorkspaceFile', 'UnregisterResource'):

@@ -92,7 +92,11 @@ def test_workspace_binding_does_not_grant_mutation_and_fixture_loans_are_exact(p
     recipient = lambda name, args, **kw: attempt(name, 'test-actor', args)
     issuer = lambda name, args, **kw: attempt(name, 'controller', args)
     assert not access.prepare_workspace_access(tmp_path, W, check=recipient)['ready']
-    assert access.prepare_workspace_access(tmp_path, W, check=recipient, issue=issuer)['ready']
+    readiness = access.prepare_workspace_access(tmp_path, W, check=recipient, issue=issuer)
+    assert readiness['ready']
+    # Preserve loan ownership even when a case uses the old evidence name
+    # for its public readiness report.
+    (tmp_path / 'fixture-access.json').write_text(json.dumps(readiness))
     assert not permissions.holds('test-actor', '@admin', W)
     assert not permissions.holds('test-actor', 'UpdateWorkspaceFile', OTHER)
     assert permissions.holds('test-actor', 'UpdateWorkspaceFile', W)
