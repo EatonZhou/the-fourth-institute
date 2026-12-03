@@ -48,6 +48,7 @@ CREATE TABLE chat_message_positions (
     reply_candidate BOOLEAN,
     PRIMARY KEY (sequence_id, source_kind, source_id)
 );
+ALTER TABLE chat_message_positions ALTER COLUMN message_id SET (n_distinct = -0.65);
 CREATE TABLE chat_actor_activity (
     sequence_id TEXT NOT NULL,
     actor TEXT NOT NULL,

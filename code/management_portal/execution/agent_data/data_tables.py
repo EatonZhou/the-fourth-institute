@@ -91,6 +91,8 @@ def initialize_agent_data(connection: Any) -> None:
                 execution_id TEXT NOT NULL,
                 FOREIGN KEY (content_ref) REFERENCES payloads(payload_ref)
             );
+            ALTER TABLE segments ALTER COLUMN content_ref SET (n_distinct = -0.92),
+                ALTER COLUMN execution_id SET (n_distinct = -0.028);
             CREATE INDEX segments_execution_idx
                 ON segments(execution_id, finished_at, segment_id)
                 WHERE execution_id <> '';
@@ -114,6 +116,7 @@ def initialize_agent_data(connection: Any) -> None:
                 FOREIGN KEY (source_segment_id) REFERENCES segments(segment_id),
                 FOREIGN KEY (target_segment_id) REFERENCES segments(segment_id)
             );
+            ALTER TABLE segment_relations ALTER COLUMN target_segment_id SET (n_distinct = -0.095);
             CREATE INDEX segment_relations_source_idx
                 ON segment_relations(source_segment_id, created_at);
             CREATE INDEX segment_relations_target_idx
@@ -136,6 +139,8 @@ def initialize_agent_data(connection: Any) -> None:
                 FOREIGN KEY (sequence_id) REFERENCES sequences(sequence_id) ON DELETE CASCADE,
                 FOREIGN KEY (segment_id) REFERENCES segments(segment_id)
             );
+
+            ALTER TABLE sequence_segments ALTER COLUMN segment_id SET (n_distinct = -0.57);
 
             CREATE TABLE agents (
                 agent_id TEXT PRIMARY KEY,

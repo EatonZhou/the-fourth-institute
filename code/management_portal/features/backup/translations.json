@@ -462,5 +462,29 @@
   "未提供本机路径": {
     "en": "No local path specified",
     "zh-CN": "未提供本机路径"
+  },
+  "云端最近成功": {
+    "en": "Last successful cloud copy",
+    "zh-CN": "云端最近成功"
+  },
+  "已中断": {
+    "en": "Interrupted",
+    "zh-CN": "已中断"
+  },
+  "已超过两天": {
+    "en": "Over two days old",
+    "zh-CN": "已超过两天"
+  },
+  "本地最近成功": {
+    "en": "Last successful local dump",
+    "zh-CN": "本地最近成功"
+  },
+  "每日数据库转储": {
+    "en": "Daily database dump",
+    "zh-CN": "每日数据库转储"
+  },
+  "缺少成功记录": {
+    "en": "No recorded success",
+    "zh-CN": "缺少成功记录"
   }
 }

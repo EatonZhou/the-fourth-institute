@@ -77,6 +77,7 @@ def create_schema(connection: Any) -> None:
         source_step_id TEXT, wire_id TEXT NOT NULL DEFAULT '', result_json JSONB NOT NULL DEFAULT '{}',
         CHECK((status IN ('pending','running','waiting'))=(finished_at IS NULL)),
         CHECK(input_message_id IS NULL OR kind='resident'))""")
+    connection.execute("ALTER TABLE trigger_path_steps ALTER COLUMN trigger_path_id SET (n_distinct = -0.61)")
     connection.execute("CREATE INDEX trigger_path_steps_path_idx ON trigger_path_steps(trigger_path_id,created_at,step_id)")
     connection.execute("CREATE INDEX trigger_path_steps_input_idx ON trigger_path_steps(node_id,input_message_id) WHERE kind='resident'")
     for name, definition in READ_INDEXES.items():

@@ -107,6 +107,7 @@ def _run_status(value: object) -> str:
         "running",
         "completed",
         "degraded",
+        "interrupted",
         "incomplete",
         "failed",
         "cancelled",

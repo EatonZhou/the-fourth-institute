@@ -46,6 +46,7 @@
     degraded: window.PortalI18n.t("部分完成"),
     warning: window.PortalI18n.t("需关注"),
     setup_required: window.PortalI18n.t("待初始化"),
+    interrupted: window.PortalI18n.t("已中断"),
     incomplete: window.PortalI18n.t("不完整"),
     failed: window.PortalI18n.t("失败"),
     error: window.PortalI18n.t("异常"),
@@ -66,7 +67,7 @@
     const key = String(status || "").trim().toLowerCase();
     if (["healthy", "ready", "completed", "success", "covered", "protected"].includes(key)) return "success";
     if (["running", "backing_up", "preparing", "verifying", "queued"].includes(key)) return "running";
-    if (["failed", "error", "incomplete"].includes(key)) return "danger";
+    if (["failed", "error", "incomplete", "interrupted"].includes(key)) return "danger";
     if (["warning", "degraded", "setup_required", "uncovered", "unprotected", "stale", "skipped", "skipped_locked"].includes(key)) return "warning";
     return "neutral";
   }
@@ -305,6 +306,20 @@
     const guide = overview.restore_guide;
 
     elements.content.innerHTML = window.PortalI18n.html`
+      ${overview.daily_dump ? window.PortalI18n.html`
+        <section class="resourceBackupPanel">
+          <header class="resourceBackupPanelHeader"><h2>每日数据库转储</h2></header>
+          <dl class="resourceBackupHeroMetrics">
+            ${[["local", "本地最近成功"], ["cloud", "云端最近成功"]].map(([key, label]) => {
+              const copy = overview.daily_dump[key];
+              const warning = copy?.status === "stale" ? window.PortalI18n.t("已超过两天")
+                : copy?.last_success_at ? "" : window.PortalI18n.t("缺少成功记录");
+              return `<div class="resourceBackupHeroMetric"><dt>${esc(window.PortalI18n.t(label))}</dt>
+                <dd><strong>${esc(formatDate(copy?.last_success_at, "—"))}</strong>
+                ${warning ? statusHtml("warning", warning) : ""}</dd></div>`;
+            }).join("")}
+          </dl>
+        </section>` : ""}
       <section class="resourceBackupHero" aria-label="备份健康状态">
         <div class="resourceBackupHealth" data-status="${esc(healthStatus)}">
           <span class="resourceBackupHealthMark" aria-hidden="true" data-portal-icon="shield-check"></span>

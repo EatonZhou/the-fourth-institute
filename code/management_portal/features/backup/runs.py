@@ -16,6 +16,7 @@ _TERMINAL_RUN_STATUSES = {
     "completed",
     "degraded",
     "failed",
+    "interrupted",
     "incomplete",
     "skipped",
 }
@@ -148,6 +149,7 @@ def _normalize_run(raw: Mapping[str, Any]) -> dict[str, Any]:
         summaries = {
             "completed": "校验已完成",
             "degraded": "校验部分完成",
+            "interrupted": "已中断",
             "incomplete": "校验不完整",
             "failed": "校验未完成",
             "cancelled": "校验已取消",
@@ -161,6 +163,7 @@ def _normalize_run(raw: Mapping[str, Any]) -> dict[str, Any]:
         summaries = {
             "completed": "备份已完成",
             "degraded": "备份部分完成",
+            "interrupted": "已中断",
             "incomplete": "备份不完整",
             "failed": "备份未完成",
             "cancelled": "备份已取消",

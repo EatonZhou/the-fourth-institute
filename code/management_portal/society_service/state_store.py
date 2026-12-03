@@ -199,6 +199,7 @@ def create_lineage_data_schema(connection: Any) -> None:
             FOREIGN KEY (resident_id) REFERENCES conversation_states(resident_id)
                 ON DELETE CASCADE
         );
+        ALTER TABLE conversation_events ALTER COLUMN subject_id SET (n_distinct = -0.32);
         CREATE INDEX conversation_events_type_idx
             ON conversation_events(resident_id, event_type, subject_id, cursor);
         """

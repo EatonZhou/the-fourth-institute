@@ -4207,7 +4207,7 @@ modules:
 - id: delivery.backup
   title: 备份服务连接器
   parent: web
-  responsibility: 投影历史备份状态、运行记录与恢复指南；旧本地 Restic 生产流程和云复制入口已下线，恢复在 Portal 外执行。
+  responsibility: 读取实例登记的每日数据库转储状态，分别显示本地与云端副本的新鲜度，同时投影旧备份的历史运行记录和恢复指南。
   instruction_owners: []
   code_paths:
   - management_portal/features/backup/feature.py

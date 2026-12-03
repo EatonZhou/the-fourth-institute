@@ -24,7 +24,7 @@ async function main() {
     },
     renderAsyncState() {},
     asyncStateHtml: () => '<div class="fixtureEmptyState"></div>',
-    statusHtml: () => '<span class="fixtureStatus"></span>',
+    statusHtml: (_, {label, tone}) => `<span class="fixtureStatus" data-tone="${tone}">${label}</span>`,
   };
   window.PortalUI = {
     createDialogController: () => ({ close() {} }),
@@ -62,6 +62,16 @@ async function main() {
       permissions:{can_run:true, can_verify:true}, restore_guide:{url:''} });
     assert.doesNotMatch(window.document.body.textContent, /2099|下次自动同步|条自动策略生效/);
     assert.equal(window.document.querySelector('#resourceBackupRun, #resourceBackupCritical, #resourceBackupVerify'), null);
+
+    refresh({ ...overview, restore_guide: {}, daily_dump: {
+      local: {status: 'stale', last_success_at: '2026-07-28T07:59:59Z'},
+      cloud: {status: 'missing', last_success_at: ''},
+    } });
+    const metrics = [...window.document.querySelectorAll('.resourceBackupPanel .resourceBackupHeroMetric')];
+    assert.equal(metrics.length, 2);
+    assert.match(metrics[0].textContent, /本地最近成功[\s\S]*2026-07-28T07:59:59Z/);
+    assert.equal(metrics[0].querySelector('[data-tone="warning"]').textContent, '已超过两天');
+    assert.equal(metrics[1].querySelector('[data-tone="warning"]').textContent, '缺少成功记录');
 
     const url = '/resource/knowledge?item=info_777777777777';
     refresh({ ...overview, restore_guide: { resource_id: 'info_777777777777', url } });

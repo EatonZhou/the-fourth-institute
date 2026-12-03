@@ -577,3 +577,40 @@ def test_backup_overview_instruction_matches_authenticated_page(tmp_path, monkey
     denied = kernel.execute(call, InstructionContext(caller="resident_aaaaaaaaaaaa", entry="cli"))
     assert denied.error["code"] == "instruction.forbidden"
     assert workflow.started == []
+
+
+def test_daily_dump_and_interrupted_history(tmp_path, monkeypatch):
+    """Display independent recovery timestamps and only interrupt the dead lock's run."""
+    import os
+
+    from types import SimpleNamespace
+
+    instance = SimpleNamespace(root=tmp_path)
+    monkeypatch.setattr("management_portal.features.backup.backend.load", lambda: instance)
+    dump = instance.root / "database-dump-status.json"
+    backend = make_backend(tmp_path, FakeWorkflow())
+    overview = lambda: backend.get_overview("viewer")
+    assert overview()["daily_dump"]["local"]["status"] == "missing"
+    write_json(dump, {"last_success_at": "2026-07-28T08:00:00Z", "last_upload_success_at": "bad"})
+    copies = overview()["daily_dump"]
+    assert copies["local"] == {"status": "healthy", "last_success_at": "2026-07-28T08:00:00Z"}
+    assert copies["cloud"] == {"status": "missing", "last_success_at": ""}
+    write_json(dump, {"last_upload_success_at": "2026-07-28T07:59:59Z"})
+    copies = overview()["daily_dump"]
+    assert copies["local"]["status"] == "missing"
+    assert copies["cloud"] == {"status": "stale", "last_success_at": "2026-07-28T07:59:59Z"}
+
+    state = {"current_run_id": "old-run", "state": "running", "phase": "snapshotting",
+             "current_operation": "backup:content", "started_at": "2026-07-20T08:00:00Z"}
+    write_json(backend.status_path, state)
+    lock = backend.status_path.with_name("operation.lock")
+    write_json(lock, {"run_id": "old-run", "pid": os.getpid()})
+    assert overview()["active_run"]["run_id"] == "old-run"
+    write_json(lock, {"run_id": "different-run", "pid": 2147483647})
+    assert overview()["active_run"]["run_id"] == "old-run"
+    write_json(lock, {"run_id": "old-run", "pid": 2147483647})
+    history = overview()
+    assert history["active_run"] is None
+    assert history["health"]["status"] != "running"
+    assert [(r["run_id"], r["status"]) for r in history["recent_runs"]] == [("old-run", "interrupted")]
+    assert json.loads(backend.status_path.read_text()) == state

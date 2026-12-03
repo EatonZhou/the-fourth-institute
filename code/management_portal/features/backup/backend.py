@@ -8,7 +8,7 @@ import logging
 import os
 import shutil
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -102,6 +102,7 @@ class ResourceBackupBackend:
             runtime_config, config_state = self._load_yaml(config_path)
             status, status_state = self._load_status()
             run_records = self._load_run_records()
+            status, run_records = self._project_interrupted(status, run_records)
         config = _configuration_projection(runtime_config)
         active_run = _active_run(status, run_records)
         recent_runs = _recent_runs(status, run_records, active_run)
@@ -127,6 +128,7 @@ class ResourceBackupBackend:
             "schema": "tfi.resource-backup-overview.v1",
             "generated_at": self._clock().astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
             "health": health,
+            "daily_dump": self._daily_dump(),
             "policy": _policy(
                 config,
                 status,
@@ -152,6 +154,62 @@ class ResourceBackupBackend:
             ),
             "restore_guide": restore_guide(),
         }
+
+    def _daily_dump(self) -> dict[str, Any]:
+        status, _ = self._load_json(load().root / "database-dump-status.json")
+        now = self._clock()
+        result = {}
+        for location, key in (("local", "last_success_at"), ("cloud", "last_upload_success_at")):
+            stamp = _timestamp(status.get(key))
+            freshness = "missing"
+            if stamp:
+                age = now - datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                freshness = "stale" if age > timedelta(days=2) else "healthy"
+            result[location] = {"last_success_at": stamp, "status": freshness}
+        return result
+
+    def _project_interrupted(self, status, records):
+        run_id = status.get("current_run_id")
+        if os.name != "posix" or not run_id or _run_status(status.get("state")) != "running":
+            return status, records
+        lock, _ = self._load_json(self.status_path.with_name("operation.lock"))
+        pid = lock.get("pid")
+        if lock.get("run_id") != run_id or type(pid) is not int or not 0 < pid <= 2147483647:
+            return status, records
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            pass
+        except OSError:
+            return status, records
+        else:
+            return status, records
+
+        def is_current(record):
+            return (record.get("run_id") or record.get("id")) == run_id
+
+        # The executor may have died before it wrote its final run document.
+        current = _active_run(status, [])
+        if not current or current["run_id"] != run_id:
+            return status, records
+        projected = dict(status, state="interrupted", current_run_id="")
+        for key in ("active_run", "current_run"):
+            if is_current(_mapping(projected.get(key))):
+                projected.pop(key)
+        history = list(records)
+        for key in ("recent_runs", "runs"):
+            rows = projected.get(key)
+            if isinstance(rows, list):
+                history.extend(row for row in rows if isinstance(row, Mapping) and is_current(row))
+                projected[key] = [row for row in rows if isinstance(row, Mapping) and not is_current(row)]
+        finished = any(is_current(row) and _run_status(row.get("status") or row.get("state"))
+                       in {"completed", "failed", "cancelled", "skipped", "degraded", "incomplete"}
+                       for row in history)
+        history = [row for row in history if not (is_current(row) and
+                   _run_status(row.get("status") or row.get("state")) in {"queued", "running"})]
+        if not finished:
+            history.append(dict(current, status="interrupted", phase=""))
+        return projected, history
 
     def request_backup(self, profile: str, actor: str) -> dict[str, Any]:
         normalized = _string(profile, limit=40).casefold()
@@ -730,9 +788,9 @@ class ResourceBackupBackend:
 
     @staticmethod
     def _load_document(path: Path, parse: Callable[[str], Any]) -> tuple[dict[str, Any], str]:
-        if not path.is_file():
-            return {}, "missing"
         try:
+            if not path.is_file():
+                return {}, "missing"
             if path.stat().st_size > _MAX_DOCUMENT_BYTES:
                 return {}, "invalid"
             # The producer can grow or replace a document after stat. Bound the
