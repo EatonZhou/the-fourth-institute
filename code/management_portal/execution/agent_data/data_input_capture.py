@@ -33,9 +33,12 @@ class InputCapture:
             "author": author,
         }
         with self.store.database.read() as connection:
+            # Probe the trace membership of this execution's inputs, including frozen fork ranges.
             current = connection.execute(
-                "SELECT segment.segment_id FROM agent_trace_ids agent JOIN sequence_segments member ON member.sequence_id=agent.trace_sequence_id "
-                "JOIN segments segment USING(segment_id) WHERE agent.agent_id=%s AND segment.execution_id=%s "
+                "SELECT segment.segment_id FROM agents agent CROSS JOIN segments segment "
+                "JOIN LATERAL (SELECT sequence_key,ordinal FROM sequence_member_keys "
+                "WHERE segment_key=segment.segment_key OFFSET 0) member ON member.sequence_key=agent.trace_sequence_key "
+                "WHERE agent.agent_id=%s AND segment.execution_id=%s "
                 "AND segment.segment_type='input' AND segment.metadata_json->>'kind' IN ('provider_input','effective_provider_input') "
                 "ORDER BY member.ordinal LIMIT 1", (agent_id, request.execution_id),
             ).fetchone()

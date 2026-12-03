@@ -21,7 +21,7 @@ def message_contexts(connection: Any, segment_ids: list[str], message_ids: list[
     rows = connection.execute(
         "SELECT position.source_id AS segment_id,trace.agent_id,position.ordinal,context.message_id AS context_id "
         "FROM chat_positions position LEFT JOIN segments source "
-        "ON position.source_key=position_key(source.segment_id) AND position.source_kind='segment' "
+        "ON source.segment_id=position.source_id AND position.source_kind='segment' "
         "JOIN agent_trace_ids trace ON trace.trace_sequence_id=position.sequence_id "
         "AND (source.segment_id IS NULL OR trace.agent_id=source.created_by_agent_id) "
         "LEFT JOIN LATERAL (SELECT candidate.message_id FROM chat_positions candidate "
@@ -59,7 +59,10 @@ def reply_placements(connection: Any, segment_ids: list[str]) -> dict[str, str]:
     rows = connection.execute(
         "WITH outputs AS ("
         "SELECT model.segment_id,model.execution_id,model.created_by_agent_id,occurrence.sequence_id,occurrence.ordinal "
-        "FROM segments model JOIN sequence_segments occurrence USING(segment_id) "
+        # Resolve the few requested models first, then probe their physical memberships.
+        "FROM segments model JOIN LATERAL (SELECT seq.sequence_id, member.ordinal "
+        "FROM sequence_member_keys member JOIN sequences seq USING(sequence_key) "
+        "WHERE member.segment_key=model.segment_key OFFSET 0) occurrence ON TRUE "
         "WHERE model.segment_id=ANY(%s) AND model.segment_type='model' "
         "UNION ALL "
         # Question-only cards and subagent results are outputs at their own trace position.
@@ -79,7 +82,7 @@ def reply_placements(connection: Any, segment_ids: list[str]) -> dict[str, str]:
         "WHERE execution_id=output.execution_id AND execution_id<>'' "
         "AND created_by_agent_id=output.created_by_agent_id OFFSET 0) input "
         "JOIN LATERAL (SELECT message_id,ordinal FROM chat_positions "
-        "WHERE source_id=input.segment_id AND sequence_id=output.sequence_id "
+        "WHERE source_key=position_key(input.segment_id) AND sequence_id=output.sequence_id "
         "AND source_kind='segment' OFFSET 0) position ON TRUE "
         "WHERE input.metadata_json->>'kind'='appended_provider_input' "
         f"AND {TYPED_BY_USER.format(metadata='input.metadata_json')} "
@@ -102,7 +105,7 @@ def reply_windows(connection: Any, windows: list[tuple]) -> list[tuple]:
         "WHERE execution_id=COALESCE(NULLIF(source.execution_id,''), reservation.execution_id) "
         "AND execution_id<>'' OFFSET 0) appended "
         "JOIN LATERAL (SELECT ordinal FROM chat_positions "
-        "WHERE source_id=appended.segment_id AND sequence_id=requested.sequence_id "
+        "WHERE source_key=position_key(appended.segment_id) AND sequence_id=requested.sequence_id "
         "AND source_kind='segment' OFFSET 0) position ON TRUE "
         "WHERE appended.metadata_json->>'kind'='appended_provider_input' "
         f"AND {TYPED_BY_USER.format(metadata='appended.metadata_json')} "
