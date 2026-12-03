@@ -65,7 +65,8 @@ def initialize_agent_data(connection: Any) -> None:
 
             CREATE TABLE payloads (
                 payload_ref TEXT PRIMARY KEY,
-                sha256 TEXT NOT NULL UNIQUE,
+                -- payload_ref is "payload_" plus this digest, so its primary key already keeps the digest unique.
+                sha256 TEXT NOT NULL,
                 byte_length BIGINT NOT NULL,
                 content_type TEXT NOT NULL,
                 body BYTEA NOT NULL,
