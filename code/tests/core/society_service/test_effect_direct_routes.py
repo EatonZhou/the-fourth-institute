@@ -82,7 +82,7 @@ def test_control_node_storage_switch_conflict_and_atomic_route_rewrite(runtime_s
     from management_portal.society_service.lineage import aggregate
     from management_portal.society_service.lineage.control_edit import configure
     rid = "resident_aaaaaaaaaaaa"
-    settings = {"branches":["pass"], "semantic_prompt":"Review", "program_script":'output pass="accepted"'}
+    settings = {"description":"保留审核通过的输入", "branches":["pass"], "semantic_prompt":"Review", "program_script":'output pass="accepted"'}
     graph = support.create_lineage_with_resident_members({
         "title":"Flow switch", "nodes":[{"id":rid, "control_kind":"filter", "control_settings":settings}],
         "program":{"components":[effect("effect_sink", "output ok=true")],
@@ -107,6 +107,15 @@ def test_control_node_storage_switch_conflict_and_atomic_route_rewrite(runtime_s
     assert after["program"]["wires"][0]["source"] == decision["id"]
     assert after["nodes"][0]["id"] == rid and not after["nodes"][0].get("control_kind")
     assert after["revision"] == before["revision"] + 1 and access[-1] == ("resident", "effect", True, False)
+
+    # Editing the script creates a review candidate while the accepted version stays runnable.
+    configure(lid, decision["id"], "effect", {**settings, "program_script":'output pass="candidate"'},
+              ACTOR, after["revision"], authorize=lambda *args: None)
+    current = aggregate.read_lineage(lid, actor=ACTOR)
+    config = next(n["config"] for n in current["program"]["components"] if n["id"] == decision["id"])
+    assert config["script"] == settings["program_script"]
+    assert config["script_draft"]["description"] == settings["description"]
+    assert config["script_draft"]["script"] == 'output pass="candidate"'
 
 
 def test_delayed_resident_and_rule_join_once_per_manual_trigger(runtime_store, monkeypatch):

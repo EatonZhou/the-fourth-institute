@@ -118,7 +118,9 @@ export const LineageTemplateWorkshop = (() => {
     root.addEventListener('workshop:review-effect',event => void runtime.view.busy(async () => {
       if (dirty()) throw new Error(t('请先 Save 保存草稿，再确认此版本'));
       const {effectId,draftHash,decision} = event.detail;
-      const draft = runtime.draft.body.components.find(row => row.key === effectId)?.config?.script_draft;
+      const parts = effectId.split('/');
+      const body = parts.length === 1 ? runtime.draft.body : runtime.draft.body.duties?.find(row=>row.key===parts[0])?.body;
+      const draft = body?.components?.find(row => row.key === parts.at(-1))?.config?.script_draft;
       if (!draft) throw new Error(t('请重新读取候选脚本'));
       if (!await window.PortalUI.confirm({title:t(decision === 'confirm' ? '确认候选脚本？' : '取消脚本草稿？'),message:`${draft.description}\n\n${draft.script}\n\n${(draft.endpoints || []).join(', ')}`,confirmLabel:t(decision === 'confirm' ? '确认' : '取消草稿')})) return;
       const instruction = decision === 'confirm' ? 'ConfirmTemplateScript' : 'CancelTemplateScriptDraft';

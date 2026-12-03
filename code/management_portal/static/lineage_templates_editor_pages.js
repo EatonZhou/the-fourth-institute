@@ -111,6 +111,7 @@ export const LineageTemplatesEditorPages = (() => {
       function inspect(key, node) {
         try{readDraft();}catch(error){if(editorState.invalidTemplateMenu){editorState.recipeMenu?.open(editorState.invalidTemplateMenu.resident,'settings');return;}throw error;}
         inspector.hidden = false;
+        if (editorState.graph?.inspectControl(inspector,key)) return;
         select.value = key;
         const row = rows().find(row => row.key === key);
         const duty=activeDuty();
@@ -202,7 +203,8 @@ export const LineageTemplatesEditorPages = (() => {
         const writable=entry && !draft.builtin_key && (!draft.template_id || draft.created_by===window.PortalIdentity.username());
         if(writable){
           editorState.graph=LineageTemplateGraph.mount({root:bodyPage.querySelector('[data-template-graph]'),
-            workshop:true,viewState:camera,body:()=>entry.body,onBeforeChange:readDraft,onChange:schedulePreview});
+            workshop:true,viewState:camera,body:()=>entry.body,onBeforeChange:readDraft,onChange:schedulePreview,
+            onSelect:key=>{inspector.hidden=!editorState.graph?.inspectControl(inspector,key,entry.key+'/'+key);}});
           return;
         }
         editorState.graph=LineageTemplateGraph.mount({root:bodyPage.querySelector('[data-template-graph]'),body:()=>projection.body,

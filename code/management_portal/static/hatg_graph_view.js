@@ -1,4 +1,4 @@
-import { controlContent, openControlSettings } from "/static/hatg_control_settings.js";
+import { controlContent } from "/static/hatg_control_settings.js";
 import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
 import { default as PortalDetailSurface } from "/static/portal_detail_surface.mjs";
 import { PortalHatgGraph } from "/static/lineage_graph.js";
@@ -323,17 +323,6 @@ export const PortalHatgGraphView = (() => {
       return validateWireTarget(source, target).ok;
     }
 
-    function configureGate(node) {
-      const revision = state.lineage.revision;
-      const lineageId = state.lineage.lineage_id;
-      openControlSettings(node, {live:true, apply:state.lineage.can_manage === false ? null : async (mode, settings, title) => {
-        if (lineageId !== state.lineage?.lineage_id) throw new Error(window.PortalI18n.t("已切换 Lineage，请重新打开设置"));
-        await applyProgramMutation(() => executeHatgInstruction("ConfigureFlowControl", {
-          node_id:node.id, mode, settings, title,
-        }, {expectedVersion:revision}), window.PortalI18n.t("流控设置已保存"));
-      }});
-    }
-
     function renderGraph() {
       validateWireTarget = null;
       if (renderFrontier()) return;
@@ -571,7 +560,7 @@ export const PortalHatgGraphView = (() => {
           if (edge.visual_only || edge.type === "workspace_binding") return;
           if (edge.loop_counter) {
             const node = displayNodeById(edge.source) || state.lineage.program?.components?.find(row => row.id === edge.source);
-            if (node?.control_kind) { configureGate(node); return; }
+            if (node?.control_kind) { selectProgramObject(node.id); return; }
           }
           if (edge._program_wire && (event?.shiftKey || event?.metaKey || event?.ctrlKey)) {
             toggleCanvasObjectSelection(edge.id);
@@ -603,7 +592,8 @@ export const PortalHatgGraphView = (() => {
           ) ? node.id : "";
           // A Seed opens its card (candidate, adopt, dismiss); its settings open
           // from the card or on double-click.
-          if (node.kind === "seed") selectSeed(node.id);
+          if (node.control_kind) selectProgramObject(node.id);
+          else if (node.kind === "seed") selectSeed(node.id);
           else if (isProgramComponent(node)) {
             selectProgramComponent(node);
           }
@@ -641,7 +631,7 @@ export const PortalHatgGraphView = (() => {
           if (state.graphViewMode === "workspace") return;
           if (node.accessible === false) return;
           if (node.control_kind) {
-            configureGate(node);
+            selectProgramObject(node.id);
             return;
           }
           if (isFunctionBlockInstance(node)) {

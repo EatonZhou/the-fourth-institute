@@ -1117,15 +1117,14 @@ html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggi
 
 .hatgCanvas .hatgNode[data-node-kind][data-control-kind] {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-content: center;
-  align-items: center;
-  gap: 1px 6px;
-  width: 144px;
+  grid-template-columns: minmax(0, 1fr);
+  place-content: center;
+  text-align: center;
+  width: 92px;
   min-width: 0;
-  height: var(--gate-height, 52px);
+  height: var(--gate-height, 36px);
   min-height: 0;
-  padding: 4px 25px;
+  padding: 0 19px;
   background: transparent;
   border: 0;
   border-radius: 0;
@@ -1140,7 +1139,7 @@ html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggi
   font-weight: 700; color: var(--accent); background: var(--panel); border: 1px solid currentColor;
 }
 .hatgGateBody circle { fill: currentColor; }
-.hatgGateBody text { fill: currentColor; stroke: none; font: 8px/1 sans-serif; }
+.hatgGateBody text { fill: currentColor; stroke: none; font: 7px/1 sans-serif; }
 .hatgCanvas .hatgPort[data-gate-pin] {
   width: 14px; height: 14px; min-width: 0; min-height: 0;
   padding: 0; overflow: hidden; font-size: 0;
@@ -1149,15 +1148,41 @@ html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggi
 .hatgCanvas .hatgPort[data-gate-pin]::before, .hatgCanvas .hatgPort[data-gate-pin]::after {
   content: none;
 }
-.hatgDecisionIcon { grid-row: span 2; }
 .hatgCanvas .hatgNode[data-node-kind][data-control-kind] strong {
-  font-size: 12px;
+  font-size: 10px;
   white-space: nowrap;
   overflow-wrap: normal;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.hatgCanvas .hatgNode[data-node-kind][data-control-kind] small { font-size: 10px; }
 }
-.portalDetailOverlay > .hatgControlSettings { width: min(490px, calc(100vw - 24px)); height:auto; max-height:calc(100dvh - 24px); }
-.hatgControlSettings .portalDetailBody { display: grid; gap: .65rem; overflow: auto; }
+
+.hatgControlSettings { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; min-width:0; color:var(--text); }
+.hatgControlSettings header, .gateModes, .gateRatio, .gateStepper, .gateBranches, .gateActions {
+  display:flex; align-items:center; gap:4px;
+}
+.hatgControlSettings header { justify-content:space-between; }
+.gateModes .portalButton { flex:1; min-width:0; padding:4px; }
+.gateModes [aria-pressed=true] { color:var(--accent); border-color:currentColor; background:var(--panel); }
+.gateRatio { justify-content:space-between; gap:2px; }
+.gateStepper { flex-wrap:wrap; justify-content:center; gap:2px; }
+.gateStepper button { padding:2px 4px; min-width:20px; }
+.hatgControlSettings .gateStepper input { width:3ch; padding:2px 0; text-align:center; appearance:textfield; }
+.gateStepper input::-webkit-inner-spin-button { appearance:none; }
+.gateStepper input[name=maximum] { width:5ch; }
+.gateMini { width:48px; flex:none; height:32px; }
+.gateMini svg { position:static; z-index:auto; width:100%; height:100%; fill:var(--panel); stroke:var(--accent); }
+.gateBranches { flex-wrap:wrap; }
+.hatgControlSettings .gateBranches input { width:8ch; padding:3px 5px; border-radius:8px; }
+.hatgControlSettings textarea { resize:vertical; }
+.hatgControlSettings [hidden], .hatgControlSettings :is([role=alert],[data-impact]):empty { display:none; }
+.hatgControlSettings [role=alert] { color:var(--danger); }
+.gateActions { justify-content:flex-end; }
+
+.hatgControlSettings > *, .hatgControlSettings label { min-width:0; }
+.hatgControlSettings [data-effect-tools] { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px; }
+.hatgControlSettings [data-effect-tools][hidden] { display:none; }
+.hatgControlSettings select { min-width:0; width:100%; }
+.hatgControlSettings [data-effect-instruction-schema] { grid-column:1/-1; overflow-wrap:anywhere; }
+.hatgControlSettings .gateRatio { font-size:12px; }
+.hatgControlSettings textarea { width:100%; box-sizing:border-box; }

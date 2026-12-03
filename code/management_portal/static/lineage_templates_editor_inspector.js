@@ -174,12 +174,13 @@ export const LineageTemplatesEditorInspector = (() => {
         if (key) requestAnimationFrame(() => {
           const anchor = [...bodyPage.querySelectorAll('[data-node-id], [data-edge-id]')].find(node => node.dataset.nodeId === key || node.dataset.edgeId === key);
           const bounds = bodyPage.getBoundingClientRect(), box = anchor?.getBoundingClientRect();
-          host.style.left = `${Math.max(8, Math.min((box?.right || bounds.left) - bounds.left + 10, bounds.width - Math.min(320,bounds.width-80) - 64))}px`;
-          host.style.top = `${Math.max(64, Math.min((box?.top || bounds.top) - bounds.top, bounds.height - Math.min(host.scrollHeight+24,bounds.height-80)))}px`;
+          host.style.left = `clamp(8px, ${(box?.right || bounds.left)-bounds.left+10}px, calc(100% - min(320px, 100% - 80px) - 64px))`;
+          host.style.top = `clamp(48px, ${(box?.top || bounds.top)-bounds.top}px, calc(100% - min(${host.scrollHeight+24}px, 100% - 80px)))`;
         });
       }
+      if (editorState.graph?.inspectControl(host,key)) return;
       const list = Object.keys(listLabels).find(name => (draft.body[name] || []).some(row => row.key === key));
-      if (!list) { host.innerHTML = `<p class="templateHelp">${esc(t('选中节点或连线后在这里编辑；按 Delete 删除选中的元素。'))}</p>`; return; }
+      if (!list) { host.replaceChildren(); return; }
       const index = draft.body[list].findIndex(row => row.key === key);
       const row = draft.body[list][index];
       const found = list === 'match';
@@ -207,7 +208,6 @@ export const LineageTemplatesEditorInspector = (() => {
       host.innerHTML = `<div data-structure-list="${list}"><div class="templateInspectorElement" data-structure-row="${index}" data-row-key="${esc(key)}" ${found ? `data-template-state="${esc(row.op || 'keep')}"` : ''}>
           <header><strong>${found ? `${esc(t('已有'))} · ` : ''}${esc(elementLabel(list, row))}</strong><code>${esc(key)}</code>${button(found ? '移出查找' : '移除', 'remove-row', 'is-danger')}</header>
           <div class="templateRowFields">${identity.map(schema => field({ multiline: false, ...schema }, row[schema.name], `data-row-field="${schema.name}" data-field-type="${schema.type || 'text'}"`)).join('')}</div>${route}
-          ${found ? `<p class="templateHelp">${esc(t('施加时从目标出发，沿已有连线查找这个元素；Function Block 内的元素不会被找到。'))}</p>` : ''}
           ${extra ? `<div class="templateRowFields templateInspectorExtra" data-element-extra>${extra}</div>` : ''}
           ${found ? `<div data-found-changes>${changesHtml(row)}</div>` : ''}
           <div class="programInspectorForm templateInspectorSettings" data-element-settings>${settings}</div>

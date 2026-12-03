@@ -38,7 +38,7 @@ export const PortalHatgCanvasSelection = (() => {
       if (state.selectedProgramObjectId) {
         const selectedId = state.selectedProgramObjectId;
         const valid = Boolean(
-          displayProgramComponentById(selectedId)
+          displayNodeById(selectedId)?.control_kind || displayProgramComponentById(selectedId)
           || functionBlockInstanceById(selectedId)
           || displayProgramWireById(selectedId)
         );
@@ -391,14 +391,15 @@ export const PortalHatgCanvasSelection = (() => {
       const component = displayProgramComponentById(objectId);
       const wire = displayProgramWireById(objectId);
       const functionBlockInstance = functionBlockInstanceById(objectId);
-      if (!component && !wire && !functionBlockInstance) return;
+      const gate = displayNodeById(objectId)?.control_kind;
+      if (!gate && !component && !wire && !functionBlockInstance) return;
       state.selectedSeedId = "";
       state.selectedEdgeId = "";
       state.selectedProgramObjectId = objectId;
       clearCanvasSelection({ render: false });
       publishLocation(
         state.lineage?.lineage_id || "",
-        component || wire || functionBlockInstance ? objectId : "",
+        gate || component || wire || functionBlockInstance ? objectId : "",
       );
       if (!renderGraphSelection()) renderGraph();
       renderControls();

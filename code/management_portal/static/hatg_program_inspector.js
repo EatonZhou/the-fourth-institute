@@ -211,7 +211,7 @@ export const PortalHatgProgramInspector = (() => {
     });
 
     const { renderProgramInspector } = PortalHatgProgramInspectorRender.createRender({
-      $id, AUTO_LAYOUT_VIEW, applyProgramMutation, bindProgramInvokeEditor, bindProgramPrimitiveInspector,
+      $id, AUTO_LAYOUT_VIEW, applyProgramMutation, executeHatgInstruction, bindProgramInvokeEditor, bindProgramPrimitiveInspector,
       bindProgramReferenceControls, bindProgramTriggerPathObservation, candidateForkOf, definitionRevisions,
       deleteProgramComponent, deleteProgramWire, displayNodeById, displayProgramComponentById, displayProgramWireById,
       emitManualProgramEvent, esc, formatDate, normalizeOptionalLimit,

@@ -1,109 +1,127 @@
 import { gateGeometry } from "/static/hatg_gate_geometry.js";
 import program from "/static/lineage_program.mjs";
-import PortalDetailSurface from "/static/portal_detail_surface.mjs";
+import fields from "/static/lineage_element_fields.mjs";
 
 const t = value => window.PortalI18n.t(value);
 const esc = value => window.PortalUIPrimitives.escapeHtml(String(value));
 
-export function controlContent(node) {
-  const preset = program.controlPresets[node.control_kind];
+function gateSvg(node) {
   const {width, height, left, right, inputs, outputs} = gateGeometry(node);
   const stubs = (pins, start, end) => pins.map(y =>
-    `<path d="M ${start} ${y} H ${end}"/><circle cx="${end}" cy="${y}" r="3"/>`).join("");
+    `<path d="M ${start} ${y} H ${end}"/><circle cx="${end}" cy="${y}" r="2.5"/>`).join("");
   return `<svg aria-hidden="true" class="hatgGateBody" viewBox="0 0 ${width} ${height}">
-    <polygon points="20,${left} ${width-20},${right} ${width-20},${height-right} 20,${height-left}"/>
-    ${stubs(inputs,20,4)}${stubs(outputs,width-20,width-4)}
-    ${node.control_kind === "loop" ? `<text x="${width-2}" y="${outputs.at(-1)-5}" text-anchor="end">done</text>` : ""}</svg>
-    <span class="hatgDecisionIcon" data-portal-icon="${esc(preset.icon)}"></span>
-    <strong>${esc(node.title || preset.title)}</strong><small>${node.control_kind === "reducer" ? "⋈ " : ""}${esc(t(node.kind === "effect" ? "程序" : "语义"))}</small>`;
+    <polygon points="16,${left} ${width-16},${right} ${width-16},${height-right} 16,${height-left}"/>
+    ${stubs(inputs,16,4)}${stubs(outputs,width-16,width-4)}
+    ${node.control_kind === "loop" ? `<text x="${width}" y="${outputs.at(-1)-4}" text-anchor="end">done</text>` : ""}</svg>`;
 }
 
-export function openControlSettings(node, {apply, live = false, signal} = {}) {
-  const kind = node.control_kind;
-  const originalMode = node.kind === "effect" ? "effect" : "resident";
-  let mode = originalMode;
+export function controlContent(node) {
+  return gateSvg(node) + `<strong>${esc(node.title || program.controlPresets[node.control_kind].title)}</strong>`;
+}
+
+function stepper(name, label, value, max) {
+  return `<div class="gateStepper" role="group" aria-label="${esc(label)}"><span>${esc(label)}</span>
+    <button class="portalButton" type="button" data-step="-1" aria-label="${esc(t("减少")+label)}">−</button>
+    <input type="number" name="${name}" min="1" max="${max}" required value="${value}" aria-label="${esc(label)}">
+    <button class="portalButton" type="button" data-step="1" aria-label="${esc(t("增加")+label)}">+</button></div>`;
+}
+
+export function mountControlInspector(host, node, {apply, close, review, live=false}) {
+  const kind = node.control_kind, loop = kind === "loop";
+  const original = node.kind === "effect" ? "effect" : "resident";
+  let mode = original;
   const settings = program.controlSettings(node);
-  const overlay = document.createElement("div");
-  overlay.className = "portalDetailOverlay";
-  overlay.hidden = true;
-  overlay.dataset.portalOverlayLayer = "dialog";
-  overlay.innerHTML = `<form class="portalDetailSurface hatgControlSettings" role="dialog" aria-modal="true">
-    <header class="portalDetailHeader"><h2>${esc(program.controlPresets[kind].title)} · ${esc(t("流控设置"))}</h2>
-    <button type="button" class="portalDetailClose" data-dismiss data-portal-icon="close" aria-label="${esc(t("关闭"))}"></button></header>
-    <main class="portalDetailBody"><p>${esc(t(live ? "节点 ID" : "模板 key"))} <code>${esc(node.id)}</code></p>
-    <label class="templateField">${esc(t("节点名称"))}<input name="title" maxlength="120" required value="${esc(node.title || program.controlPresets[kind].title)}"></label>
-    <label class="templateField">${esc(t("执行方式"))}<select name="mode"><option value="resident">Resident · ${esc(t("语义"))}</option><option value="effect">Effect · ${esc(t("程序"))}</option></select></label>
-    <label class="templateField"><span data-editor-label></span><textarea name="content" rows="6"></textarea></label>
-    ${kind !== "loop" ? `<label class="templateField">${esc(t("输入数量"))}<input name="input_count" type="number" min="1" max="16" required></label>
-    <label class="templateField">${esc(t("输出数量"))}<input name="output_count" type="number" min="1" max="16" required></label>
-    <label class="templateField">${esc(t("分支出口（逗号分隔）"))}<input name="branches" required></label>` : ""}
-    ${["loop","reducer"].includes(kind) ? `<label class="templateField">${esc(t(kind === "loop" ? "次数分组" : "汇合组"))}<input name="group" maxlength="80"></label>` : ""}
-    ${kind === "loop" ? `<label class="templateField">${esc(t("最大轮数"))}<input type="number" name="maximum" min="1" max="1000" required></label>` : ""}
-    <p data-review></p><p data-impact></p><p role="alert"></p></main>
-    <footer class="portalDetailFooter"><button type="button" class="portalButton" data-dismiss>${esc(t("关闭"))}</button>
-    ${apply ? `<button type="submit" class="portalButton is-primary">${esc(t("保存设置"))}</button>` : ""}</footer></form>`;
-  document.body.appendChild(overlay);
-  const form = overlay.firstElementChild, fields = form.elements;
-  const surface = PortalDetailSurface.mount(form);
-  const dialog = window.PortalUI.createDialogController({modal:overlay, escapeClose:true, beforeClose:()=>!form.dataset.saving, onClose(){
-    dialog.destroy(); surface?.destroy?.(); overlay.remove();
-  }});
+  const pending = node.config?.script_draft;
+  if (pending) settings.program_script = pending.script;
+  const modeButton = (key, icon, label) => `<button type="button" class="portalButton" data-mode="${key}">
+    <span data-portal-icon="${icon}"></span>${esc(label)}</button>`;
+  host.innerHTML = `<section class="hatgControlSettings" data-control-id="${esc(node.id)}">
+    <header><strong>${esc(node.title || program.controlPresets[kind].title)}</strong><button type="button" class="portalButton is-icon is-quiet" data-dismiss data-portal-icon="close" aria-label="${esc(t("关闭"))}"></button></header>
+    <div class="gateModes" role="group" aria-label="${esc(t("执行方式"))}">${modeButton("effect","terminal","Effect · "+t("程序"))}${modeButton("resident","user","Resident · "+t("语义"))}</div>
+    ${loop ? stepper("maximum",t("最大轮数"),settings.maximum,1000) :
+      `<div class="gateRatio">${stepper("input_count",t("输入"),settings.input_count,16)}<span class="gateMini"></span>${stepper("output_count",t("输出"),settings.output_count,16)}</div>
+      <div class="gateBranches"></div>`}
+    ${loop || kind === "reducer" ? `<label class="templateField">${esc(t(loop?"次数分组":"汇合组"))}<input name="group" maxlength="80" value="${esc(settings.group || node.id)}"></label>` : ""}
+    <label class="templateField">${esc(t("用途说明"))}<textarea name="description" maxlength="20000" rows="2">${esc(settings.description)}</textarea></label>
+    <div data-effect-tools><select data-effect-instruction aria-label="${esc(t("插入指令"))}"></select>
+      <button type="button" class="portalButton is-compact" data-effect-insert>${esc(t("插入调用行"))}</button>
+      <div data-effect-instruction-schema></div></div>
+    <label class="templateField"><span data-editor-label></span><textarea rows="4" name="content" data-effect-script spellcheck="false"></textarea></label>
+    <div data-review ${pending ? "" : "hidden"}>${esc(t("待确认候选脚本"))}
+      <button type="button" class="portalButton" data-decision="confirm">${esc(t("确认此版本"))}</button>
+      <button type="button" class="portalButton" data-decision="cancel">${esc(t("取消草稿"))}</button></div>
+    <details><summary>${esc(t("节点设置"))}</summary><code>${esc(node.id)}</code>
+      <label class="templateField">${esc(t("节点名称"))}<input name="title" required maxlength="120" value="${esc(node.title || program.controlPresets[kind].title)}"></label>
+      <label class="templateField" data-confirmer>${esc(t("确认人"))}<input name="confirm_by" maxlength="120" value="${esc(settings.confirm_by)}" placeholder="${esc(t("发起者"))}"></label></details>
+    <small data-impact></small><span role="alert"></span>
+    ${apply ? `<div class="gateActions"><button type="button" class="portalButton is-primary" data-save>${esc(t("保存设置"))}</button></div>` : ""}</section>`;
+  const card = host.firstElementChild, q = sel => card.querySelector(sel);
+  const input = name => q(`[name="${name}"]`);
+  const chips = () => Array.from(card.querySelectorAll("[data-branch]"), el=>el.value.trim());
   const draftKey = () => mode === "effect" ? "program_script" : "semantic_prompt";
+  const notify = message => {q('[role="alert"]').textContent = message;};
   function renderMode() {
-    fields.mode.value = mode;
-    fields.content.value = settings[draftKey()];
-    form.querySelector("[data-editor-label]").textContent = t(mode === "effect" ? "Effect 脚本" : "Resident 提示词");
-    const review = form.querySelector("[data-review]");
-    review.hidden = mode !== "effect";
-    review.textContent = t(node.config?.script_draft ? "待确认候选脚本" :
-      node.config?.script_review_required ? "当前运行脚本已确认" : "脚本未进入确认流程");
-    form.querySelector("[data-impact]").textContent = mode === originalMode ? "" :
-      t(live ? (mode === "effect" ? "保存将把判断逻辑与触发线迁往新 Effect，原 Resident 保留会话与工作区。" : "保存将创建 Resident，继承判断节点坐标并迁移触发线，原 Effect 会被替换。") : "保存将转换此节点的执行方式，保留模板 key、坐标和连线。");
+    for (const button of card.querySelectorAll("[data-mode]")) button.setAttribute("aria-pressed", String(mode === button.dataset.mode));
+    const effect = mode === "effect";
+    input("content").value = settings[draftKey()];
+    q("[data-editor-label]").textContent = t(effect ? "Effect 脚本" : "Resident 提示词");
+    q("[data-effect-tools]").hidden = q("[data-confirmer]").hidden = !effect;
+    q("[data-review]").hidden = !effect || !pending;
+    q("[data-impact]").textContent = live && mode !== original ? t(effect ?
+      "保存将迁移触发线到新 Effect；原 Resident 保留会话与工作区。" : "保存将创建 Resident，替换原 Effect 并迁移触发线。") : "";
   }
-  fields.mode.onchange = () => {settings[draftKey()] = fields.content.value; mode = fields.mode.value; renderMode();};
-  if (fields.group) fields.group.value = settings.group || node.id;
-  if (fields.maximum) fields.maximum.value = settings.maximum;
-  if (fields.branches) {
-    fields.branches.value = settings.branches.join(", ");
-    fields.input_count.value = settings.input_count;
-    fields.output_count.value = settings.output_count;
-    const keys = () => fields.branches.value.split(/[,，]/).map(key => key.trim());
-    fields.output_count.oninput = () => {
-      if (!fields.output_count.validity.valid) return;
-      const names = keys().slice(0, fields.output_count.valueAsNumber);
-      let index = 1;
-      while (names.length < fields.output_count.valueAsNumber) {
-        const name = "out_" + index++;
-        if (!names.includes(name)) names.push(name);
-      }
-      fields.branches.value = names.join(", ");
-    };
-    fields.branches.oninput = () => {fields.output_count.value = keys().length;};
+  function renderPins(names) {
+    q(".gateBranches").innerHTML = names.map((key,i)=>`<input data-branch aria-label="${esc(t("输出"))} ${i+1}" required maxlength="64" value="${esc(key)}">`).join("");
+    q(".gateMini").innerHTML = gateSvg({control_kind:kind,control_settings:{input_count:input("input_count").valueAsNumber,branches:names}});
   }
-  if (!apply) for (const input of form.querySelectorAll("input, select, textarea")) input.disabled = true;
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (!apply || form.dataset.saving) return;
-    form.dataset.saving = "true";
-    try {
-      settings[draftKey()] = fields.content.value;
-      if (fields.group) settings.group = fields.group.value.trim();
-      if (fields.maximum) settings.maximum = fields.maximum.valueAsNumber;
-      if (fields.branches) {
-        settings.branches = fields.branches.value.split(/[,，]/).map(key => key.trim());
-        settings.input_count = fields.input_count.valueAsNumber;
-        settings.output_count = fields.output_count.valueAsNumber;
-        if (settings.branches.length !== settings.output_count || settings.branches.length < 1 || settings.branches.length > 16 || new Set(settings.branches).size !== settings.branches.length ||
-            settings.branches.some(key => !/^[a-z][a-z0-9_-]{0,63}$/.test(key))) throw new Error(t("请输入 1 到 16 个不同的小写出口名"));
-      }
-      const title = fields.namedItem("title").value.trim();
-      if (!title) throw new Error(t("请填写节点名称"));
-      await apply(mode, settings, title);
-      dialog.close({force:true});
-    } catch (error) {form.querySelector('[role="alert"]').textContent = error.message;}
-    finally {delete form.dataset.saving;}
+  if (!loop) renderPins(settings.branches);
+  renderMode();
+  fields.bindEffectFields(card,{notify});
+  window.PortalUIPrimitives.mountIcons(card);
+  if (!apply) card.querySelectorAll("button:not([data-dismiss]),textarea,input,select").forEach(el=>el.disabled=true);
+  card.oninput = event => {
+    card.dataset.dirty = "true";
+    if (!["input_count","output_count"].includes(event.target.name) || !event.target.validity.valid) return;
+    const names = chips().slice(0,input("output_count").valueAsNumber);
+    for (let i=1; names.length < input("output_count").valueAsNumber; i++) if (!names.includes("out_"+i)) names.push("out_"+i);
+    renderPins(names);
   };
-  overlay.querySelectorAll("[data-dismiss]").forEach(button => button.onclick = () => dialog.close());
-  signal?.addEventListener("abort", () => dialog.close({force:true}), {once:true});
-  renderMode(); dialog.open();
+  card.onclick = async event => {
+    const b = event.target.closest("button");
+    if (!b) return;
+    if (b.hasAttribute("data-dismiss")) { close(); return; }
+    if (!apply || card.dataset.saving) return;
+    if (b.dataset.mode) {
+      settings[draftKey()] = input("content").value;
+      mode=b.dataset.mode; card.dataset.dirty="true"; renderMode(); return;
+    }
+    if (b.dataset.step) {
+      const n = b.parentElement.querySelector("input");
+      if (b.dataset.step==="1") n.stepUp(); else n.stepDown();
+      n.dispatchEvent(new Event("input",{bubbles:true})); return;
+    }
+    if (!b.hasAttribute("data-save") && !b.dataset.decision) return;
+    try {
+      card.dataset.saving="true";
+      if (b.dataset.decision) {
+        if (card.dataset.dirty) throw new Error(t("请先保存设置"));
+        await review(b.dataset.decision,pending.hash);return;
+      }
+      for (const el of card.querySelectorAll("input,textarea")) if (!el.reportValidity()) return;
+      settings[draftKey()] = input("content").value;
+      settings.description = input("description").value.trim();
+      settings.confirm_by = input("confirm_by").value.trim();
+      if (input("group")) settings.group=input("group").value.trim();
+      if (loop) settings.maximum=input("maximum").valueAsNumber;
+      else {
+        settings.branches=chips();
+        settings.input_count=input("input_count").valueAsNumber;
+        settings.output_count=input("output_count").valueAsNumber;
+        if (settings.branches.length!==settings.output_count || new Set(settings.branches).size!==settings.output_count ||
+            settings.branches.some(k=>!/^[a-z][a-z0-9_-]{0,63}$/.test(k))) throw new Error(t("请输入不同的小写出口名"));
+      }
+      await apply(mode,settings,input("title").value.trim());
+    } catch (error) { notify(error.message); }
+    finally { delete card.dataset.saving; }
+  };
 }

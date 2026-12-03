@@ -15,10 +15,10 @@ def control_fields(node, kind):
     if kind not in {"resident", "effect"} or marker not in KINDS:
         raise ValueError("流控标记仅适用于 Resident 或 Effect")
     if not isinstance(settings, dict) or settings.keys() - {
-        "input_count", "output_count", "branches", "group", "maximum", "semantic_prompt", "program_script",
+        "description", "confirm_by", "input_count", "output_count", "branches", "group", "maximum", "semantic_prompt", "program_script",
     }:
         raise ValueError("流控设置无效")
-    for key, limit in (("semantic_prompt", 32000), ("program_script", 65536), ("group", 80)):
+    for key, limit in (("description", 20000), ("confirm_by", 120), ("semantic_prompt", 32000), ("program_script", 65536), ("group", 80)):
         value = settings.get(key, "")
         if not isinstance(value, str) or len(value) > limit:
             raise ValueError(f"流控设置 {key} 无效")

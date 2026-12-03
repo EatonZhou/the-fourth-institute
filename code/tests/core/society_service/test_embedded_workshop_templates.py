@@ -165,7 +165,7 @@ def test_review_effect_draft_inside_role(lineage):
     assert "script_draft" not in nested_effect(confirmed)["config"]
 
 
-def test_live_effect_switch_creates_one_member_and_moves_route(lineage):
+def test_live_effect_switch_creates_one_member_and_moves_route(lineage, monkeypatch):
     from tests.support.lineage_lifecycle_test_support import graph, resident
 
     sink = resident(lineage, "Receiver")
@@ -178,6 +178,14 @@ def test_live_effect_switch_creates_one_member_and_moves_route(lineage):
     ]})
     before = graph(lineage)
     req = {"lineage_id":lineage, "node_id":created["refs"]["flow"], "mode":"resident", "settings":settings}
+    from management_portal import permission_system
+    check = permission_system.allows_elements
+    with monkeypatch.context() as limited:
+        limited.setattr(permission_system, "allows_elements", lambda actor, checks:
+            False if ("ApplyLineageChanges:update_wire", lineage) in checks else check(actor, checks))
+        denied = run("ConfigureFlowControl", req, version=before["revision"])
+        assert denied.error and denied.error["code"] == "instruction.forbidden"
+    assert graph(lineage)["revision"] == before["revision"]
     result = ok("ConfigureFlowControl", req, version=before["revision"], key="convert-once")
     after = graph(lineage)
     assert result["node_id"].startswith("resident_")

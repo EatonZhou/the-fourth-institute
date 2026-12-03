@@ -1,3 +1,4 @@
+import {mountControlInspector} from "/static/hatg_control_settings.js";
 import { default as PortalLineageElementFields } from "/static/lineage_element_fields.mjs";
 export const PortalHatgProgramInspectorRender = (() => {
   // Drawing the inspector for the open object (Seed, Blackboard, Event Source,
@@ -5,7 +6,7 @@ export const PortalHatgProgramInspectorRender = (() => {
   // draft through redraws, and syncing the Event Source fields.
 
   const DEPENDENCIES = Object.freeze([
-    "$id", "AUTO_LAYOUT_VIEW", "applyProgramMutation", "bindProgramInvokeEditor", "bindProgramPrimitiveInspector",
+    "$id", "AUTO_LAYOUT_VIEW", "executeHatgInstruction", "applyProgramMutation", "bindProgramInvokeEditor", "bindProgramPrimitiveInspector",
     "bindProgramReferenceControls", "bindProgramTriggerPathObservation", "candidateForkOf", "definitionRevisions",
     "deleteProgramComponent", "deleteProgramWire", "displayNodeById", "displayProgramComponentById",
     "displayProgramWireById", "emitManualProgramEvent", "esc", "formatDate",
@@ -30,7 +31,7 @@ export const PortalHatgProgramInspectorRender = (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalHatgProgramInspectorRender is missing: ${missing.join(", ")}`);
     const {
-      $id, AUTO_LAYOUT_VIEW, applyProgramMutation, bindProgramInvokeEditor, bindProgramPrimitiveInspector,
+      $id, AUTO_LAYOUT_VIEW, executeHatgInstruction, applyProgramMutation, bindProgramInvokeEditor, bindProgramPrimitiveInspector,
       bindProgramReferenceControls, bindProgramTriggerPathObservation, candidateForkOf, definitionRevisions,
       deleteProgramComponent, deleteProgramWire, displayNodeById, displayProgramComponentById, displayProgramWireById,
       emitManualProgramEvent, esc, formatDate, normalizeOptionalLimit,
@@ -80,6 +81,33 @@ export const PortalHatgProgramInspectorRender = (() => {
     function renderProgramInspector({ panel = $id("programInspectorPanel"), objectId = state.selectedProgramObjectId, onClose = null, onSaved = null } = {}) {
       if (!panel) return;
       const component = objectId ? displayProgramComponentById(objectId) : null;
+      const gate = component?.control_kind ? component : objectId && displayNodeById(objectId);
+      if (gate?.control_kind) {
+        const revision = state.lineage.revision, lineageId = state.lineage.lineage_id;
+        const card = panel.firstElementChild;
+        if (card?.dataset.controlId === objectId && panel.dataset.lineageId === lineageId &&
+            (card.dataset.dirty || card.dataset.saving || panel.dataset.revision === String(revision))) return;
+        panel.hidden=false;
+        panel.setAttribute("aria-hidden","false");
+        Object.assign(panel.dataset,{lineageId,revision,componentId:objectId,inspectorKind:"control"});
+        async function mutate(instruction,args) {
+          if (state.lineage?.lineage_id !== lineageId) throw new Error("已切换 Lineage");
+          const response=await applyProgramMutation(()=>executeHatgInstruction(instruction,args,{expectedVersion:revision}),window.PortalI18n.t("设置已保存"));
+          if (state.lineage?.lineage_id !== lineageId || !response) return;
+          if (state.selectedProgramObjectId === objectId || !state.selectedProgramObjectId) {
+            state.selectedProgramObjectId=response.node_id || objectId;
+            panel.replaceChildren();
+            renderProgramInspector({panel,objectId:state.selectedProgramObjectId,onClose,onSaved});
+            onSaved?.(response);
+          }
+        }
+        mountControlInspector(panel,gate,{live:true,apply:state.lineage.can_manage===false ? null :
+          (mode,settings,title)=>mutate("ConfigureFlowControl",{node_id:objectId,mode,settings,title}),
+          review:(decision,hash)=>mutate(decision==="confirm"?"ConfirmComponentScript":"CancelComponentScriptDraft",{effect_id:objectId,draft_hash:hash}),
+          close:()=>{if(onClose){onClose();return;}state.selectedProgramObjectId="";programFeature.clearSelection();publishLocation(lineageId);renderGraph();renderControls();renderProgramInspector();}
+        });
+        return;
+      }
       const wire = objectId ? displayProgramWireById(objectId) : null;
       const readonly = state.programMutationInFlight;
       const openInspectorDraft = panel.querySelector(
@@ -138,7 +166,7 @@ export const PortalHatgProgramInspectorRender = (() => {
             <label>任务说明<textarea rows="3" maxlength="8000" data-seed-task>请基于当前目标、已有材料和成果提出互有差异、可验证的候选想法。写清核心判断、所需证据、主要风险和最小验证步骤。你是为这次探索 Fork 出来的 Resident：只做发散与比较，把结果写进指定的候选文件，不改动已有的工作成果。</textarea></label>
             <button type="button" class="portalButton" data-generate-candidates>生成候选</button></fieldset>` : ''}
           <dl class="programInspectorLifecycle"><div><dt>状态</dt><dd>${esc(config.status || "active")}</dd></div><div><dt>身份</dt><dd>Program component（尚非 Resident）</dd></div></dl>
-          <p class="programInspectorNote">Seed 是 HATG Program 中的候选节点。Packet 可以流入这里；只有执行 PromoteSeed 指令后才会创建 Resident。</p>
+
           <div class="programInspectorActions" data-portal-inbox-avoid>
             <button type="button" data-program-delete${readonly ? " disabled" : ""}>删除</button>
             <button type="submit" data-program-save${readonly ? " disabled" : ""}>保存 Seed</button>
@@ -321,7 +349,7 @@ export const PortalHatgProgramInspectorRender = (() => {
           ${programExecutionExplanationHtml(component.id)}
           <dl class="programInspectorLifecycle"><div><dt>监听状态</dt><dd data-event-listening-status>${esc([window.PortalI18n.t(programEventSourceStatus(component.id).label), programEventSourceStatus(component.id).reason].filter(Boolean).join(" · "))}</dd></div><div><dt>已触发</dt><dd>${occurrenceCount}${hasMaximum ? ` / ${maximum}` : window.PortalI18n.t(" / 不限")}</dd></div><div><dt>剩余</dt><dd>${hasMaximum ? Math.max(0, maximum - occurrenceCount) : window.PortalI18n.t("不限")}</dd></div>${deliveryRuntimeRow}${pathIdentityRows}${eventType === "residents.all_idle" ? window.PortalI18n.html`<div><dt>当前未完成</dt><dd>${sourceRuntime.baseline_established ? Math.max(0, Number(sourceRuntime.running_count || 0)) : window.PortalI18n.t("等待首次采样")}</dd></div>` : ""}${eventType === "resident.context_pressure_exceeded" ? window.PortalI18n.html`<div><dt>当前压力</dt><dd>${sourceRuntime.baseline_established && sourceRuntime.used_percent !== null && sourceRuntime.used_percent !== undefined ? `${Number(sourceRuntime.used_percent).toFixed(1)}%` : window.PortalI18n.t("等待首次采样")}</dd></div>` : ""}${predicateRuntimeRow}</dl>
           ${programTriggerPathObservationHtml(lastTriggerPathId)}
-          <p class="programInspectorNote">事件来源只决定何时触发；发送给下游的内容和排队方式由每条事件连线分别设置。</p>
+
           <div class="programInspectorActions" data-portal-inbox-avoid>
             <button type="button" data-program-delete${readonly ? " disabled" : ""}>删除</button>
             <button type="button" data-program-event-reset${sourceRuntime.exhausted && maximum !== 0 ? "" : " hidden"}${readonly ? " disabled" : ""}>刷新次数</button>
@@ -405,13 +433,6 @@ export const PortalHatgProgramInspectorRender = (() => {
       } else if (wire) {
         panel.dataset.inspectorKind = "wire";
         panel.dataset.wireId = wire.id;
-        const wireNote = wire.type === "route"
-          ? "Route 传递消息、事件或两者组成的路由包。参数映射、排队策略和过期时间属于这条路线；筛选、分支和合并由相应原语处理。"
-          : wire.type === "target"
-            ? "Target 将 Effect 的具名端点绑定到对象，不触发执行。"
-            : wire.type === "attach"
-              ? "Attach 把 Resident 连到黑板，不触发执行；access 决定它能读、能写，还是两者都行。"
-              : "Watch 绑定 Event Source 观察的对象。";
         const attachAccess = wire.type === "attach" ? (wire.config?.access || "read_write") : "";
         const attachFieldHtml = wire.type === "attach"
           ? window.PortalI18n.html`<label><span>黑板权限</span><select name="attach_access"${readonly ? " disabled" : ""}><option value="read"${attachAccess === "read" ? " selected" : ""}>只读（read）</option><option value="write"${attachAccess === "write" ? " selected" : ""}>只写（write）</option><option value="read_write"${attachAccess === "read_write" ? " selected" : ""}>读写（read_write）</option></select></label>`
@@ -428,7 +449,7 @@ export const PortalHatgProgramInspectorRender = (() => {
           ${attachFieldHtml}
           ${programDeliveryWireFieldsHtml(wire, readonly)}
           ${programExecutionExplanationHtml(wire.id)}
-          <p class="programInspectorNote">${wireNote}</p>
+
           <div class="programInspectorActions" data-portal-inbox-avoid>
             <button type="button" data-program-delete${readonly ? " disabled" : ""}>删除连线</button>
             <button type="submit" data-program-save${readonly ? " disabled" : ""}>保存连线</button>

@@ -70,7 +70,16 @@ def configure(lineage_id, node_id, mode, settings, actor, revision, *, authorize
         if title is not None:
             target["title"] = title.strip()
         if mode == "effect":
-            target.setdefault("config", {})["script"] = settings["program_script"]
+            config = target.setdefault("config", {})
+            script = settings["program_script"]
+            pending = config.get("script_draft")
+            if pending or (not changing and config.get("script", "") != script and "description" in settings):
+                config["script_draft"] = {**(pending or {}), "script": script,
+                    "description": settings.get("description", (pending or {}).get("description", "")),
+                    "confirm_by": settings.get("confirm_by", (pending or {}).get("confirm_by", "")),
+                    "endpoints": (pending or config).get("endpoints", [])}
+            else:
+                config["script"] = script
         for block in owned:
             parameters = block.get("duty", {}).get("parameters", {})
             structure = parameters.get("family_structure")

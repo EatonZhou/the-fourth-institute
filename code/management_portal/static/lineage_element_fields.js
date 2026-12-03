@@ -31,7 +31,7 @@ window.PortalLineageElementFields ??= (function (global) {
       <label><span>总字节上限</span><input name="board_max_total_bytes" type="number" min="65536" max="33554432" value="${esc(retention.max_total_bytes || 1048576)}"${disabled}></label>
       <label><span>最长保留（秒，可空）</span><input name="board_max_age" type="number" min="1" value="${esc(retention.max_age || "")}"${disabled}></label>
       <label><span>条目最长有效期（秒，可空）</span><input name="board_max_entry_ttl" type="number" min="1" value="${esc(retention.max_entry_ttl || "")}"${disabled}></label>
-      <p class="programInspectorNote">写入不会激活任何 Resident。超过条数或字节上限时从最旧的条目开始清理；撤回的条目保留序号。长期内容请写成文件或知识后在条目里引用。</p>`;
+      `;
   }
 
   function blackboardConfigFromFields(root) {
@@ -119,19 +119,19 @@ window.PortalLineageElementFields ??= (function (global) {
     config = pending ? {...config,...pending} : config;
     return `<div data-effect-authoring data-original="${esc(JSON.stringify(original))}">
       <label><span>${esc(i18n().t('描述要做的事'))}</span><textarea name="effect_description" rows="3" ${readonly ? 'disabled' : ''}>${esc(pending?.description || '')}</textarea></label>
-      <p class="programInspectorNote">${esc(i18n().t('填写描述后保存草稿，再在右侧请工坊助手按描述编写候选脚本。确认后才替换运行版本。'))}</p>
+
       <label><span>${esc(i18n().t('确认人（留空为发起者）'))}</span><input name="effect_confirmer" value="${esc(pending?.confirm_by || '')}" ${readonly ? 'disabled' : ''}></label>
       ${pending ? `<p>${esc(i18n().t(pending.script ? '待确认候选脚本' : '待编写'))}</p><details><summary>${esc(i18n().t('当前运行脚本'))}</summary><pre>${esc(original.script || i18n().t('无，尚不可执行'))}</pre></details>
-        ${options.reviewId && !readonly ? `<button type="button" class="portalButton" data-effect-review="confirm" data-effect-id="${esc(options.reviewId)}" data-draft-hash="${esc(pending.hash || '')}">${esc(i18n().t('确认此版本'))}</button><button type="button" class="portalButton" data-effect-review="cancel" data-effect-id="${esc(options.reviewId)}" data-draft-hash="${esc(pending.hash || '')}">${esc(i18n().t('取消草稿'))}</button>` : ''}` : ''}</div>` + i18n().html`<p class="programInspectorNote programEffectHelp">Effect 被 Event 或 Packet 触发时运行脚本：每行调用一条 HATG ISA 指令，可以用 if、for 把多次调用串联起来。填写描述后，下面编辑的内容会作为候选脚本保存。</p>
+        ${options.reviewId && !readonly ? `<button type="button" class="portalButton" data-effect-review="confirm" data-effect-id="${esc(options.reviewId)}" data-draft-hash="${esc(pending.hash || '')}">${esc(i18n().t('确认此版本'))}</button><button type="button" class="portalButton" data-effect-review="cancel" data-effect-id="${esc(options.reviewId)}" data-draft-hash="${esc(pending.hash || '')}">${esc(i18n().t('取消草稿'))}</button>` : ''}` : ''}</div>` + i18n().html`
       <div class="programEffectScriptInsert">
         <label><span>插入指令</span><select data-effect-instruction${readonly ? " disabled" : ""}>${instructionOptionsHtml("")}</select></label>
         <button type="button" class="portalButton is-compact" data-effect-insert${readonly ? " disabled" : ""}>插入调用行</button>
       </div>
       <div class="programInspectorNote programEffectHelp" data-effect-instruction-schema></div>
       <label><span>脚本</span><textarea name="script" rows="12" spellcheck="false" class="programEffectScript" data-effect-script${readonly ? " disabled" : ""}>${esc(config.script || "")}</textarea>
-        <small class="programEffectHelp">每行写成 指令名 参数="文字" 或 参数:=JSON；用 变量=$(指令名 …) 保存结果，用 \${变量.字段} 读取。可读取 \${arguments.名称}、\${event.payload.字段}、\${packet.message.data.字段}、\${endpoint.端点名}。用 if [ … ]; then … fi 与 for x in …; do … done 串联，output 名称=值 设置输出，fail "原因" 以失败结束。</small></label>
+        </label>
       <label><span>具名端点</span><input name="endpoints" maxlength="400" value="${esc((config.endpoints || []).join(", "))}"${readonly ? " disabled" : ""}>
-        <small class="programEffectHelp">用逗号分隔；每个端点在卡片上显示为一个 Target 出口，连到调用对象，脚本用 \${endpoint.端点名} 读取它的 ID。</small></label>
+        </label>
       ${effectRecipientsHtml(config, { readonly, effectId: options.effectId || "" })}`;
   }
 

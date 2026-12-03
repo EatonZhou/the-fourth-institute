@@ -1,5 +1,5 @@
 import loopRecipe from "/static/hatg_loop_recipe.json" with {type:"json"};
-import { controlContent, openControlSettings } from "/static/hatg_control_settings.js";
+import { controlContent, mountControlInspector } from "/static/hatg_control_settings.js";
 import { default as PortalJSON } from "/static/portal_json.mjs";
 import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
 import { bindDutySummaryPopover } from "/static/template_duty_summary.js";
@@ -850,8 +850,14 @@ export const LineageTemplateGraph = (() => {
       if (kind === 'resident') return addRole('new', position);
       return addComponent(kind, position);
     }
-    function configure(node) {
-      openControlSettings(node, {signal:abort.signal, apply:readOnly ? null : (mode, settings, title) => {
+    function inspectControl(host, key, reviewId = key) {
+      const node = currentNodesById.get(key);
+      if (!node?.control_kind) return false;
+      host.hidden = false;
+      if (host.firstElementChild?.dataset.controlId === key && host.firstElementChild.dataset.dirty) return true;
+      mountControlInspector(host, node, {close:()=>select(''), review:(decision,draftHash)=>{
+        host.dispatchEvent(new CustomEvent('workshop:review-effect',{bubbles:true,detail:{effectId:reviewId,decision,draftHash}}));
+      }, apply:readOnly || isReadonly(key) ? null : (mode, settings, title) => {
         const source = collections(body());
         const id = node.id;
         const wires = source.wires.filter(row => row.source === id || row.target === id);
@@ -862,6 +868,7 @@ export const LineageTemplateGraph = (() => {
         if ((mode === 'effect') !== (node.kind === 'effect') && wires.some(wire => wire.kind !== 'route')) {
           throw new Error(t('请先移除依赖当前执行类型的绑定线'));
         }
+        const card=host.firstElementChild;
         change(source => {
           const oldList = node.kind === 'effect' ? source.components : source.roles;
           const index = oldList.findIndex(row => row.key === id);
@@ -871,16 +878,22 @@ export const LineageTemplateGraph = (() => {
           const list = mode === 'effect' ? source.components : source.roles;
           const record = list === oldList ? old : {key:id, title:old.title};
           if (list !== oldList) {oldList.splice(index, 1); list.push(record);}
+          delete card.dataset.dirty;
           Object.assign(record, {title, control_kind:node.control_kind, control_settings:settings});
           if (mode === 'effect') {
             record.kind = 'effect';
-            record.config = {...record.config, script:settings.program_script, endpoints:record.config?.endpoints || []};
+            const config = record.config ||= {endpoints:[]};
+            if (old.kind === 'effect' && (config.script_draft || settings.program_script !== config.script)) {
+              config.script_draft = {...config.script_draft, description:settings.description, script:settings.program_script,
+                endpoints:config.script_draft?.endpoints || config.endpoints || [], confirm_by:settings.confirm_by};
+            } else config.script = settings.program_script;
           } else {record.from ||= 'new'; record.settings ||= {};}
           for (const wire of wires) Object.assign(wire.config ||= {}, program.controlWireSettings(wire,
             wire.source === id ? record : null, wire.target === id ? record : null));
           return id;
         });
       }});
+      return true;
     }
     function deleteSelected() {
       const key = selected;
@@ -955,10 +968,10 @@ export const LineageTemplateGraph = (() => {
       onPrimitiveDrop: insertPrimitive,
       onNodeClick: node => select(node.id),
       onNodeDoubleClick: node => {
-        if (node.control_kind) configure(node);
+        if (node.control_kind) select(node.id);
         else if (node._template_menu) onOpenResident(node.id);
       },
-      onEdgeClick: edge => edge.loop_counter ? configure(currentNodesById.get(edge.source)) : select(edge.id),
+      onEdgeClick: edge => edge.loop_counter ? select(edge.source) : select(edge.id),
       onBackgroundClick: () => { if (selected) select(''); },
       onNodeMoveEnd: moveEnd,
       onNodesMoveEnd: moveEnd,
@@ -1008,7 +1021,7 @@ export const LineageTemplateGraph = (() => {
       controller.setTransform(camera,{duration:0});
     }else fit();
     return Object.freeze({
-      render, select, reveal:key=>controller.ensureNodeVisible(key), addComponent, insertionPosition:center,
+      render, select, inspectControl, reveal:key=>controller.ensureNodeVisible(key), addComponent, insertionPosition:center,
       position: event => controller.screenToPosition(event.clientX, event.clientY),
       placementView: () => ({root:canvas,controller,pointerOffset:0}),
       selected: () => selected,

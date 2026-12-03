@@ -644,16 +644,16 @@ window.PortalLineageProgram ??= (function (global) {
   // Decision nodes are ordinary producers. Their branch keys name Packet
   // outputs and their limits and joins are authored on actual route wires.
   const controlPresets = deepFreeze({
-    filter: {title:"Filter", icon:"filter", branches:["pass"],
+    filter: {description:"过滤上游输入，仅放行符合条件的内容。", title:"Filter", icon:"filter", branches:["pass"],
       prompt:"检查输入，只让符合任务条件的内容通过。通过时用 pass 端口回复，否则不选择输出。",
       script:'if [ -n "${packet.message.text}" ]; then\n  output pass="${packet.message.text}"\nfi'},
-    selector: {title:"Selector", icon:"branch", branches:["left", "right"],
+    selector: {description:"按条件选择命名出口，将输入送往对应分支。", title:"Selector", icon:"branch", branches:["left", "right"],
       prompt:"根据任务内容选择一个命名出口，回复选择的 Packet。",
       script:'if [ "${packet.key}" = "right" ]; then\n  output right="${packet.message.text}"\nelse\n  output left="${packet.message.text}"\nfi'},
-    reducer: {title:"Reducer", icon:"inbox", branches:["result"],
+    reducer: {description:"等待全部输入到齐后合并整理，输出一次结果。", title:"Reducer", icon:"inbox", branches:["result"],
       prompt:"合并这一组已经到齐的输入，沿 result 端口给出一次结果。",
       script:'output result:=${arguments.packets}'},
-    loop: {title:"Loop", icon:"refresh", branches:["continue", "done"],
+    loop: {description:"检查本轮结果，完成时从 done 退出，否则从 continue 进入下一轮。", title:"Loop", icon:"refresh", branches:["continue", "done"],
       prompt:"判断任务是否完成，完成时选择 done，否则选择 continue 并说明下一轮工作。",
       script:'if [ "${packet.key}" = "done" ]; then\n  output done="${packet.message.text}"\nelse\n  output continue="${packet.message.text}"\nfi'},
   });
@@ -665,6 +665,8 @@ window.PortalLineageProgram ??= (function (global) {
     const branches = settings.branches?.length ? settings.branches : preset.branches;
     return {branches: [...branches], input_count: settings.input_count ?? (["filter", "reducer"].includes(node.control_kind) ? 2 : 1),
       output_count: branches.length, group: settings.group || "",
+      description: settings.description ?? preset.description,
+      confirm_by: settings.confirm_by ?? node.config?.script_draft?.confirm_by ?? "",
       maximum: settings.maximum ?? 5,
       semantic_prompt: settings.semantic_prompt ?? preset.prompt +
         ' 使用 <packet>{"key":"出口名","message":{"text":"正文"}}</packet> 格式回复。',
