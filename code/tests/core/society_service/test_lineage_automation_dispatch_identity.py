@@ -453,3 +453,16 @@ def test_expired_deliveries_use_each_saved_identity_without_leaking_ambient_scop
         assert recorded[1]["identity"] == {}
     else:
         assert recorded == settled == []
+
+
+def test_other_actor_replay_returns_stored_legacy_path(monkeypatch):
+    from contextlib import nullcontext
+
+    replay = event(OTHER)
+    legacy_path = "trigger_path_aaaaaaaaaaaa"
+    accepted = {"input": event(USER).to_dict(), "trigger_path_id": legacy_path}
+    monkeypatch.setattr(runtime, "_runtime_transaction", lambda _: nullcontext({"event_sources": {}}))
+    monkeypatch.setattr(trigger_paths, "event_occurrence", lambda *_: accepted)
+    result = dispatch.dispatch_program_event(LINEAGE, SOURCE, replay, OTHER, cursor="test", authority=None)
+    assert result["duplicate"] and result["consumed_count"] == 0
+    assert result["trigger_path_id"] == legacy_path

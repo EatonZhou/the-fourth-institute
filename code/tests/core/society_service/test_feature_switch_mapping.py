@@ -180,7 +180,7 @@ def test_native_pause_owner_is_consumed_by_event_and_effect_admission(monkeypatc
         state = data["component_states" if kind == "effect" else "event_sources"].get(component_id, {})
         return [{"component_id": component_id, "kind": kind, "paused": bool(state.get("paused"))}]
     monkeypatch.setattr(cr, "views", views)
-    monkeypatch.setattr(trigger_paths, "accepted_input", lambda *args: pytest.fail("paused event admitted"))
+    monkeypatch.setattr(trigger_paths, "event_occurrence", lambda *args: pytest.fail("paused event admitted"))
     for name in ("pulse", "architecture_audit"):
         assert switches.set_enabled(name, False, "admin")["enabled"] is False
     with pytest.raises(effect._EffectPaused):
