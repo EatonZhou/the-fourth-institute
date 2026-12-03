@@ -55,7 +55,7 @@ def record_failure(resident_id, job, exc, action, **details):
             prior = {}
         fingerprint = hashlib.sha256(error.encode("utf-8", errors="replace")).hexdigest()
         traced = list(prior.get("traced_errors", []))
-        trace = fingerprint not in traced and len(traced) < 200
+        trace = fingerprint not in traced
         if trace:
             traced.append(fingerprint)
         attempts = prior.get("attempts", 0) + 1

@@ -1020,6 +1020,23 @@ def test_general_job_writes_cannot_drop_or_resurrect_projection_intents(
     )
 
 
+def test_finalizer_logs_first_stack_after_two_hundred_distinct_errors(resident_record, caplog):
+    rid = resident_record["resident_id"]
+    job = {"execution_id": "execution-many-errors", "actor": "CASE-A", "queue": [],
+           **resident_execution_work.continuation_fields(resident_record)}
+    resident_execution_work.write(resident_record, job)
+
+    for index in [*range(201), 200, 0]:
+        try:
+            raise ValueError(f"failure {index}")
+        except ValueError as exc:
+            finalization_retry.record_failure(rid, job, exc, "cancelled")
+
+    records = [record for record in caplog.records if record.name == finalization_retry.__name__]
+    assert [bool(record.exc_info and record.exc_info[2]) for record in records] == [True] * 201 + [False, False]
+    assert "attempt 203" in records[-1].getMessage()
+
+
 def test_cancelled_finalizer_backoff_circuit_and_restart(resident_record, monkeypatch, caplog):
     """Repeated cancellation finalization errors block only the original turn until restart."""
     from management_portal.society_service.isa.execution import list_resident_states
