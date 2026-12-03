@@ -135,7 +135,18 @@ const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.resolve(__di
     await page.locator("#toolLoadMore").click();
     await page.getByRole("button", {name: "查看 MCP sample"}).click();
     await page.setViewportSize({width: 1440, height: 900});
-    await detail.getByRole("button", {name: "编辑"}).click();
+    const edit = detail.getByRole("button", {name: "编辑"});
+    // Focus a second field during opening, before the dialog's initial focus frame.
+    await edit.evaluate(button => button.addEventListener("click", () => {
+      const timeout = document.querySelector("#toolEditorForm input[type=number]");
+      timeout.focus();
+      window.editorFocusSettled = new Promise(resolve => requestAnimationFrame(() => {
+        resolve(document.activeElement === timeout);
+      }));
+    }, {once: true}));
+    await edit.click();
+    assert.equal(await page.evaluate(() => window.editorFocusSettled), true,
+      "opening the dialog must preserve the field selected for editing");
     await editDraft();
     await form.getByRole("button", {name: "保存"}).click();
     await detail.getByText("MCP edited").waitFor();

@@ -297,9 +297,13 @@
       if (typeof callback === "function") callback(context);
       if (open) {
         overlayController.activate(context);
+        const focusAtOpen = document.activeElement;
         focusFrame = window.requestAnimationFrame(() => {
           focusFrame = null;
           if (!isOpen() || window.PortalOverlay.top() !== overlayController) return;
+          // A field may already be receiving input before the next paint.
+          const active = document.activeElement;
+          if (active !== focusAtOpen && active !== modal && modal.contains(active) && isRendered(active)) return;
           const configuredFocus = typeof options.initialFocus === "function"
             ? options.initialFocus(context)
             : options.initialFocus;
