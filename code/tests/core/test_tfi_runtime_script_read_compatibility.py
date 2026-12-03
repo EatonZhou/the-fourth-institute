@@ -89,8 +89,8 @@ def test_smoke_proof_reads_retained_request_without_business_or_writes(monkeypat
         assert proof['request_schema'] == request['schema']
         assert proof['storage_state'] == 'terminal_request_retained'
         assert proof['operation'] == 'turn'
-        assert closed == ['lineage', 'agent', 'execution_runtime']
-    assert queries == [('lineage', ('message-fixture',)), ('agent', ('message-fixture',)),
+        assert closed == ['society', 'agent', 'execution_runtime']
+    assert queries == [('society', ('message-fixture',)), ('agent', ('message-fixture',)),
                        ('execution_runtime', ('execution-fixture',))]
     assert row == original
 

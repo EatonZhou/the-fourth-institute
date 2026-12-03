@@ -72,4 +72,4 @@ def test_execution_proof_uses_canonical_database_schemas(monkeypatch) -> None:
         "acknowledged_at": "2026-08-26T14:00:00Z",
         "storage_state": "acknowledged_compact",
     }]
-    assert opened == ["execution_runtime", "agent", "lineage"]
+    assert opened == ["execution_runtime", "agent", "society"]
