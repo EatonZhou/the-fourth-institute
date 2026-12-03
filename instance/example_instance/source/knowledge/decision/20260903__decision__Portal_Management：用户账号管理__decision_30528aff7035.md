@@ -4,22 +4,22 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 51
+  number: 52
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-02T11:15:41Z"
+  updated_at: "2026-12-02T12:00:16Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/network.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_admin.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/admin_isa.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_portal_network_settings.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_user_enrollment.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_user_enrollment.py

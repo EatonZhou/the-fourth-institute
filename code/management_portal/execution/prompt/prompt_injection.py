@@ -32,7 +32,7 @@ PRESETS: dict[str, dict[str, str]] = {
         "core_rules": "session_start_and_after_compaction",
         "resident_md": "session_start_and_after_compaction",
         "runtime_identity": "every_turn",
-        "authorization_context": "every_turn",
+        "authorization_context": "off",
         "message_envelope": "off",
         "turn_skills": "list",
     },

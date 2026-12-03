@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 54
+  number: 55
   created_at: "2026-09-28T12:30:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-02T11:15:49Z"
+  updated_at: "2026-12-02T12:00:16Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -21,7 +21,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_isa_g7_audit.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_account.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_admin.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/admin_isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/principal_favorites.py
   related:
   - decision_692a484e9bea

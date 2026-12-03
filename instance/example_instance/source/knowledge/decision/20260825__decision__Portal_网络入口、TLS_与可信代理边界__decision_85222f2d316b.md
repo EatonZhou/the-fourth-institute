@@ -4,22 +4,22 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 27
+  number: 28
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-02T11:15:49Z"
+  updated_at: "2026-12-02T12:00:15Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_common/portal/network.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_admin.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/admin_isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/instance/manifest.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_portal_network_settings.py
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_user.py

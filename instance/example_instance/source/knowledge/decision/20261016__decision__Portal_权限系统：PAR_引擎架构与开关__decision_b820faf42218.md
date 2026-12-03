@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-16'
 version:
-  number: 109
+  number: 110
   created_at: "2026-10-16T09:28:31Z"
   created_by:
     user: "weihao"
     agent: "resident_0d928ae486ba"
-  updated_at: "2026-12-02T11:15:49Z"
+  updated_at: "2026-12-03T17:37:50Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_60ae6d0cdf74"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -73,7 +73,7 @@ Portal 的权限系统回答一个问题：执行者 p 能否对资源 r 执行�
 一次调用只按执行者自身的权限判定。Resident 处理 User 或其他 Resident 交来的任务时，用的是它自己在权限表中的权限，系统不合并、不借用发起者的权限，也不对调用链上的主体取交集。调用不携带任何授权主体：Resident 的命令行调用只带执行 ID（`PORTAL_EXECUTION_CONTEXT_FILE` 所指文件中只有 `execution_id`；旧键兼容规则见 decision_fb910c43ab07），用于记录这次调用属于哪一轮。
 
 - **临时凭证**是一个主体把权限交给另一个主体的唯一途径，见 3.6。
-- **可信调用链**仍随回合交给 Resident：回合的授权说明写明本轮执行者和消息来源。它不参与判定，只作为 Resident 判断“这件事该不该替对方做”的依据。
+- **可信调用链**由服务端记录。授权上下文默认关闭；按注入设置启用时，回合的授权说明写明本轮执行者和消息来源。它不参与判定，只作为 Resident 判断“这件事该不该替对方做”的依据。
 - **最坏情况**由“谁能调用谁”决定：假设每个 Resident 都会执行交给它的任何任务，主体 p 间接能做的事是 p 自身权限与它沿调用权限可达的全部主体的权限之并。分配给 Resident 的权限应以此为上限。
 
 ## 3. 架构

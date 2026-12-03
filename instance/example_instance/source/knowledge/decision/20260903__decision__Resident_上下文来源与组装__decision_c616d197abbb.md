@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 35
+  number: 36
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:39Z"
+  updated_at: "2026-12-03T17:37:36Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -89,7 +89,7 @@ Family Router 与 Steward 的场景指南由 Family Function Block 的实际 Rou
 | `<attached_references>` | 本轮带有附加 Skill、共享 Agent 说明或资源时 | 用户选择的附加材料 |
 | `<runtime-context>` | 调用方提供了运行说明时 | 本轮临时的运行说明，例如 Lineage 事件带来的信息 |
 | `<user-message>` | 开启消息包装时 | 当前用户消息 |
-| `<portal-authorization-context>` | 按授权上下文类别的时机，标准为每轮 | 本轮执行者、消息来源和任务目录范围 |
+| `<portal-authorization-context>` | 按授权上下文类别的时机，标准预设关闭 | 本轮执行者、消息来源和任务目录范围 |
 
 ## 设计点
 
@@ -103,7 +103,7 @@ Family Router 与 Steward 的场景指南由 Family Function Block 的实际 Rou
 
 ### 注入类别、时机与放置
 
-prompt_injection 与业务 prompt_context、capability_config 同属 execution_settings，统一由 Resident 设置 owner 按 settings_revision/expected_revision 读写。prompt_injection 按类别决定材料发送时机：标准预设的核心规则与长期身份在首轮和压缩后发送，运行身份与授权每轮发送，任务 Skill 默认只发清单。可选时机仍为关闭、首轮、首轮及压缩后、每轮；任务 Skill 可关闭、只发清单或连同核心规则重发。消息包装可关闭或每轮发送，最终位置由 Provider 合同决定。
+prompt_injection 与业务 prompt_context、capability_config 同属 execution_settings，统一由 Resident 设置 owner 按 settings_revision/expected_revision 读写。prompt_injection 按类别决定材料发送时机：标准预设的核心规则与长期身份在首轮和压缩后发送，运行身份每轮发送，授权上下文默认关闭，任务 Skill 默认只发清单。可选时机仍为关闭、首轮、首轮及压缩后、每轮；任务 Skill 可关闭、只发清单或连同核心规则重发。消息包装可关闭或每轮发送，最终位置由 Provider 合同决定。
 
 | 类别 | 内容与时机 | 放置 |
 | --- | --- | --- |

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 27
+  number: 28
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:41Z"
+  updated_at: "2026-12-03T17:37:36Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -159,7 +159,7 @@ Resident 的运行设置 `prompt_injection` 决定它的每一轮带哪些 Porta
 
 | 预设 | 核心规则 | resident.md | 运行身份 | 授权上下文 | 附加消息上下文 | 任务 Skill |
 | --- | --- | --- | --- | --- | --- | --- |
-| `standard` 标准（默认） | 首轮 + 压缩后 | 首轮 + 压缩后 | 每轮 | 每轮 | 关闭 | 只发清单 |
+| `standard` 标准（默认） | 首轮 + 压缩后 | 首轮 + 压缩后 | 每轮 | 关闭 | 关闭 | 只发清单 |
 | `full` 每轮完整 | 每轮 | 每轮 | 每轮 | 每轮 | 每轮 | 只发清单 |
 | `minimal` 精简 | 首轮 | 首轮 | 首轮 | 首轮 | 关闭 | 只发清单 |
 | `pure` 纯 TUI | 关闭 | 关闭 | 关闭 | 关闭 | 关闭 | 关闭 |

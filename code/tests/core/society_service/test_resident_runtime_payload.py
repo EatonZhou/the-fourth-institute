@@ -17,7 +17,7 @@ def test_runtime_settings_creation_ignores_blank_values_but_update_can_clear() -
     }
     custom = {"preset": "custom", "parts": {
         "core_rules": "session_start_and_after_compaction", "resident_md": "session_start_and_after_compaction",
-        "runtime_identity": "off", "authorization_context": "every_turn", "message_envelope": "off",
+        "runtime_identity": "off", "authorization_context": "off", "message_envelope": "off",
         "turn_skills": "list",
     }}
     assert runtime_settings_updates_from_payload(payload) == {

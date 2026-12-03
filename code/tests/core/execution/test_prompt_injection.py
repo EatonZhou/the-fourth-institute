@@ -211,7 +211,13 @@ def test_isa_reads_changes_and_previews_the_prompt_injection(resident_record) ->
     assert view["preset"] == "standard" and "resident_id" not in view
     assert {part["id"]: part["placement"] for part in view["parts"]}["resident_md"] == "本轮消息前"
 
-    result = update(parts={"runtime_identity": "session_start"})
+    for turn in ("first", "later", "after_compaction"):
+        default = residents.preview_prompt_injection(_invocation(
+            "GetPromptInjectionPreview", resident_id=resident_id, turn=turn,
+        ))
+        assert "<portal-authorization-context>" not in default["prompt"]
+
+    result = update(parts={"runtime_identity": "session_start", "authorization_context": "every_turn"})
     changed = result["prompt_injection"]
     assert changed["preset"] == "custom"
     assert {part["id"]: part["choice"] for part in changed["parts"]}["runtime_identity"] == "session_start"

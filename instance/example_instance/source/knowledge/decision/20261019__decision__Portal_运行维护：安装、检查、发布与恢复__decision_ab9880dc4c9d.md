@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 30
+  number: 31
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_20bd82ebf4c6"
-  updated_at: "2026-11-30T04:31:38Z"
+  updated_at: "2026-12-02T12:00:15Z"
   updated_by:
     user: ""
     agent: "resident_60ae6d0cdf74"
@@ -25,7 +25,7 @@ links:
   - management_common/instance_services.py
   - scripts/tfi_move_area.py
   - management_common/instance/manifest.py
-  - management_portal/web/http_admin.py
+  - management_portal/web/admin_isa.py
   related:
   - decision_08bb2d9141f9
   - decision_6febe7bb57f9
