@@ -47,6 +47,16 @@ const request = (id, state) => ({
         app.render();
         assert.equal(app.output('cancelled').querySelector('.messageCancelledBadge'), null, state);
       }
+      // A provider turn may already be cancelled while Society is unable to finalize its input.
+      Object.assign(app.snapshot.messages[1].relay, {
+        state: 'running', work_state: 'finalization_failed', error: 'save <failed>', work: {state:'cancelled'},
+      });
+      app.render();
+      const failure = app.root.querySelector('[data-family-request-state="finalization_failed"]');
+      assert.ok(failure);
+      assert.match(failure.textContent, locale === 'en' ? /Finalization failed/ : /收尾失败/);
+      assert.match(failure.textContent, /save <failed>/);
+      assert.equal(failure.querySelector('.familyRequestAction'), null);
       // Reopened/history snapshots carry relay state without live input_states.
       delete app.snapshot.input_states;
       app.snapshot.messages = [request('history', 'cancelled')];

@@ -44,6 +44,7 @@ def input_progress(
         return {
             "work_state": str(resident_state.get("work_state") or state),
             "work_phase": str(resident_state.get("work_phase") or ""),
+            **({"error": str(resident_state.get("error") or "")} if resident_state.get("work_state") == "finalization_failed" else {}),
             "activities": [
                 dict(item) for item in projection.get("activities") or []
                 if isinstance(item, Mapping) and (not item.get("message_id") or item.get("message_id") == message_id)

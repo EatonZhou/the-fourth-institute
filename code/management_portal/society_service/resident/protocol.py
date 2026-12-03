@@ -591,7 +591,7 @@ def get_resident_list_states(resident_ids: list[str], actor: str) -> dict[str, A
         "resident_id": resident_id,
         "cursor": snapshot["cursor"],
         "state": {key: snapshot["state"][key]
-                  for key in ("work_state", "intake_state", "family_activity")
+                  for key in ("work_state", "intake_state", "family_activity", "error")
                   if key in snapshot["state"]},
         "latest_input_state": {"state": snapshot["latest_input_state"].get("state", "")},
     } for resident_id, snapshot in snapshots.items() if resident_id in records]}

@@ -300,3 +300,88 @@ def test_quiesce_settles_undispatched_input_without_account(resident_record, mon
     resident_execution_domain.run_resident_execution(*prepared)
     assert repo.input_state(rid, MID)['state'] == 'cancelled'
     assert not resident_execution_work.is_active(resident_execution_work.read(record))
+
+
+def test_cancelled_finalizer_keeps_notice_already_in_chat(running, monkeypatch, caplog):
+    """重放停止提示时保留旧正文，补全送达事件，并将输入置为已取消。"""
+    record, repo = running
+    rid = record["resident_id"]
+    job = resident_execution_work.read(record)
+    notice = resident_input_queue_domain.resident_execution_stopped_event("", job, backend_label="Original")
+    # Simulate interruption between the AgentData write and the Conversation event.
+    repo.agent_data.append_conversation_message(rid, notice, members=[], activated_at="")
+    monkeypatch.setattr(resident_input_queue_domain, "acknowledge_execution", lambda *args: True)
+    monkeypatch.setattr(resident_execution_domain, "_notify_lineage_message_terminal", mock.Mock())
+
+    resident_execution_domain.apply_cancelled_continuation(rid, "continuation-stop")
+    assert repo.input_state(rid, MID)["state"] == "cancelled"
+    assert not resident_execution_work.read(record)
+    assert repo.message(rid, notice["message_id"])["content_parts"] == notice["content_parts"]
+    assert [m for m in repo.agent_data.displayed_chat_message_ids(rid) if m == notice["message_id"]] == [notice["message_id"]]
+    warnings = [r for r in caplog.records if r.levelname == "WARNING" and notice["message_id"] in r.getMessage()]
+    assert len(warnings) == 1
+    events = repo.events_after(rid, 0)["events"]
+    assert sum(event.get("payload", {}).get("message", {}).get("message_id") == notice["message_id"]
+               for event in events if event["event_type"] == "conversation.message.appended") == 1
+
+
+def test_terminal_notice_replay_leaves_external_identity_strict(running, caplog):
+    """相同终态提示静默重放，用户重投与普通消息投影的内容冲突仍返回给调用者。"""
+    from management_portal.society_service.resident.message_contract import MessageIdentityConflict
+
+    record, repo = running
+    rid = record["resident_id"]
+    notice = resident_input_queue_domain.resident_execution_stopped_event("", resident_execution_work.read(record))
+    first = repo.append_terminal_notice(rid, notice)
+    replay = repo.append_terminal_notice(rid, notice)
+    assert replay["content_parts"] == first["content_parts"]
+    assert not any(notice["message_id"] in r.getMessage() for r in caplog.records)
+
+    with pytest.raises(MessageIdentityConflict):
+        repo.append_message(rid, {**notice, "content_parts": [{"type": "text", "text": "changed"}]})
+    with pytest.raises(MessageIdentityConflict):
+        repo.append_terminal_notice(rid, {**notice, "message_id": MID})
+    with pytest.raises(MessageIdentityConflict):
+        repo.accept_user_message(rid, {**repo.message(rid, MID), "content_parts": [{"type": "text", "text": "edited"}]})
+
+
+def test_historical_stop_intent_is_distinct_from_harness_and_provider_output(running):
+    record, _ = running
+    job = resident_execution_work.read(record)
+    notice = resident_input_queue_domain.resident_execution_stopped_event("", job)
+    intent = {"execution_id": job["execution_id"], "message": notice}
+    classify = resident_input_queue_domain.is_terminal_notice_intent
+    assert classify(intent)
+    assert not classify({**intent, "terminal_notice": False})
+    assert not classify({**intent, "message": {**notice, "harness_input": "instruction"}})
+    assert not classify({**intent, "message": {**notice, "message_id": MID}})
+    assert not classify({**intent, "message": {**notice, "role": "agent"}})
+
+
+def test_failed_execution_replay_records_original_delivery_time(running, caplog):
+    record, repo = running
+    job = resident_execution_work.read(record)
+    rid = record["resident_id"]
+    write = resident_input_queue_domain.persist_failed_execution_message
+    first = write(rid, job, "first failure", {}, failed_at="2026-10-16T01:00:00Z")
+    replay = write(rid, job, "changed failure", {}, failed_at="2026-10-16T02:00:00Z")
+    assert job["failure_message_persisted_at"] == first["created_at"]
+    assert replay["content_parts"] == first["content_parts"]
+    assert repo.message(rid, job["failure_message_id"])["created_at"] == first["created_at"]
+    assert len([r for r in caplog.records if r.levelname == "WARNING" and first["message_id"] in r.getMessage()]) == 1
+
+
+def test_unwritten_command_notice_propagates_storage_failure(running, monkeypatch):
+    """首次写命令结果失败时返回存储错误，恢复后同一 ID 可以正常送达。"""
+    record, repo = running
+    rid = record["resident_id"]
+    notice = resident_input_queue_domain.portal_command_message(
+        {"title": "completed", "content": "done"}, "CASE-A", reply_to_message_id=MID,
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(repo.agent_data, "append_conversation_message", mock.Mock(side_effect=OSError("write failed")))
+        with pytest.raises(OSError, match="write failed"):
+            repo.append_terminal_notice(rid, notice)
+    assert repo.agent_data.chat_message(rid, notice["message_id"]) is None
+    delivered = repo.append_terminal_notice(rid, notice)
+    assert delivered["content_parts"] == notice["content_parts"]

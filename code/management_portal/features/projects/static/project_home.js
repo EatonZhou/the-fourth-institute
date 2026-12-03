@@ -8,7 +8,7 @@
   if (window.PortalProjectHome) return;
 
   const common = () => window.PortalProjectCommon;
-  const WORK_STATES = Object.freeze({ running: "正在工作", queued: "排队中", idle: "空闲" });
+  const WORK_STATES = Object.freeze({ running: "正在工作", queued: "排队中", idle: "空闲", finalization_failed: "收尾失败" });
 
   function listOf(value, limit = 1) {
     return (Array.isArray(value) ? value : [value]).filter(item => typeof item === "string" && item.trim()).slice(0, limit);
@@ -286,10 +286,11 @@
         root.querySelectorAll("[data-team-resident]").forEach(card => {
           const residentId = card.dataset.teamResident;
           const state = stateOf.get(residentId) || {};
-          const work = state.work_state === "running" ? "running" : Number(state.queued_count || 0) > 0 ? "queued" : "idle";
+          const work = ["finalization_failed", "running"].includes(state.work_state) ? state.work_state : Number(state.queued_count || 0) > 0 ? "queued" : "idle";
           card.querySelectorAll("[data-team-state]").forEach(node => {
             node.textContent = stateOf.has(residentId) ? t(WORK_STATES[work]) : "";
             node.dataset.state = work;
+            node.title = work === "finalization_failed" ? state.error || "" : "";
           });
           const summary = summaryOf.get(residentId);
           if (summary?.title) card.querySelectorAll("[data-team-title]").forEach(node => { node.textContent = summary.title; });

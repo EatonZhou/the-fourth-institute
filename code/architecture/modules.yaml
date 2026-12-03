@@ -2582,6 +2582,7 @@ modules:
   - management_portal/society_service/resident/execution_provider.py
   - management_portal/society_service/resident/execution_storage.py
   - management_portal/society_service/resident/execution_work.py
+  - management_portal/society_service/resident/finalization_retry.py
   - management_portal/society_service/resident/fork_context.py
   - management_portal/society_service/resident/fork_domain.py
   - management_portal/society_service/resident/fork_inheritance.py

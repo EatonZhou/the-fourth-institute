@@ -311,6 +311,7 @@ export default (() => {
       openingResidentId = "";
       const menuNode = {...node, id: residentId, backend: node.provider || node.backend,
         work_state: runtime?.state?.work_state || node.work_state,
+        error: runtime?.state?.error ?? node.error,
         last_activity_at: runtime?.state?.last_activity_at || node.last_activity_at,
         intake_state: runtime?.state?.intake_state || node.intake_state};
       if (!await instance.open({...options, node: menuNode, lineage}, isCurrent)) return null;

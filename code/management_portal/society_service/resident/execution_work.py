@@ -12,6 +12,7 @@ from management_common.terminal_status import TERMINAL_STATUSES
 
 
 from ...identity import resource_ids as identity_contract; from .. import invariant_locks; from . import backend as resident_backend, conversation_stream as resident_conversation_stream, input_checkpoints as resident_input_checkpoints, lineage as resident_lineage, state as resident_state
+from . import finalization_retry
 from . import message_contract as resident_message_contract
 from ..domain_ports import execution_port, resident_domain_port
 from ..state_store import get_lineage_data_store
@@ -389,6 +390,15 @@ def conversation_state(
     active_job = dict(job or {})
     queue = normalized_queue(active_job)
     waiting_queue = public_waiting_queue(active_job)
+    retry = active_job.get("finalization_retry") or {}
+    if is_active(active_job) and retry.get("opened_at"):
+        return {
+            "work_state": "finalization_failed",
+            "error": retry["error"],
+            "active_message_id": str(active_job.get("user_message_id") or ""),
+            "queued_count": len(waiting_queue),
+            "intake_state": resident_state.normalize_intake_state(intake_state),
+        }
     execution_state = (
         public_execution_state(active_job, snapshot=snapshot)
         if isinstance(snapshot, Mapping) and active_job
@@ -487,7 +497,7 @@ def publish_conversation_state(
         and str(current_state.get("active_message_id") or "")
         == str(projected_state.get("active_message_id") or "")
         and str(current_state.get("work_state") or "") in {"queued", "running", "stopping"}
-        and str(projected_state.get("work_state") or "") != "stopping"
+        and projected_state["work_state"] not in {"stopping", "finalization_failed"}
     ):
         projected_state = {
             **current_state,
@@ -759,6 +769,7 @@ def authorize_conversation_projection(
     
     execution_id: str,
     message: Mapping[str, Any],
+    terminal_notice: bool = False,
 ) -> bool:
     """Persist one message projection authorization under the caller's Job lock."""
 
@@ -789,6 +800,7 @@ def authorize_conversation_projection(
     intents[message_id] = {
         "execution_id": str(execution_id or ""),
         "message": copy.deepcopy(dict(message)),
+        "terminal_notice": terminal_notice,
     }
     job[CONVERSATION_PROJECTION_INTENTS] = intents
     get_lineage_data_store().put_resident_execution_record(
@@ -1425,7 +1437,8 @@ def continuation_needed(
 ) -> bool:
     if (
         not is_active(job)
-        or is_execution_held(job)
+        or finalization_retry.retry_wait(job) != 0
+        or (is_execution_held(job) and not job.get("finalization_retry"))
     ):
         return False
     if not str(job.get("execution_id") or "") or continuation_running(record):

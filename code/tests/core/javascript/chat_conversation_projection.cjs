@@ -334,6 +334,13 @@ async function eventProjectionBudget() {
   send(13,'resident.queue.changed',{queue:{items:[],receiving:[{message_id:'budget0'}]}});
   assert.notEqual(panel.detail.messages,changed);
   assert.equal(panel.detail.messages.find(m=>m.id==='budget0').input_delivery,'pending');
+  const controls = {can_send:true,can_stop:false,disabled_reason:'',send_hint:''};
+  send(14,'resident.state.changed',{state:{work_state:'finalization_failed',error:'write <failed>'}, controls});
+  assert.equal(panel.detail.chat_workspace.runtime.live,false);
+  const selector = '[data-workspace-identity="finalization_failed"]';
+  assert.equal(w.document.querySelector(selector).textContent,'收尾失败 · write <failed>');
+  send(15,'resident.state.changed',{state:{work_state:'idle'}, controls});
+  assert.equal(w.document.querySelector(selector),null);
   last.snapshot.messages[0].content_parts[0].text='subscriber changed';
   assert.equal(sub.snapshot().messages[0].content_parts[0].text,'history 0','emissions remain isolated from store');
   sub.destroy();panel.destroy();w.JSON.stringify=stringify;

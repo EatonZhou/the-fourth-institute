@@ -217,14 +217,6 @@ def persist_failed_execution_message(
     failed_at: str = "",
 ) -> dict[str, Any]:
     message_id = resident_execution_work.failed_message_id(job, failed_at=failed_at)
-    repository = resident_conversation_stream.get_repository()
-    existing = repository.message(resident_id, message_id)
-    if existing is not None:
-        job["failure_message_id"] = message_id
-        job["failure_message_persisted_at"] = str(
-            existing.get("created_at") or failed_at or resident_domain_common.now_iso()
-        )
-        return repository.public_message(resident_id, message_id)
     details = dict(runtime_error) if isinstance(runtime_error, dict) else {}
     if not details:
         details = resident_record_domain.runtime_error_payload(error_message)
@@ -246,9 +238,10 @@ def persist_failed_execution_message(
     persisted = resident_lifecycle_domain.append_conversation_message(
         resident_id,
         item,
+        terminal_notice=True,
     )
     job["failure_message_id"] = message_id
-    job["failure_message_persisted_at"] = str(item.get("created_at") or resident_domain_common.now_iso())
+    job["failure_message_persisted_at"] = str(persisted["created_at"])
     return persisted
 
 
@@ -523,6 +516,20 @@ def resident_execution_stopped_message_id(job: Mapping[str, Any]) -> str:
     return resident_message_contract.derived_message_identity(
         "resident-turn-cancelled", *((turn, expected_execution_id) if expected_execution_id and expected_execution_id != turn else (turn,)),
     )
+
+
+def is_terminal_notice_intent(intent: Mapping[str, Any]) -> bool:
+    if "terminal_notice" in intent:
+        return intent["terminal_notice"] is True
+    # Before the writer was recorded, only stopped turns put a Portal notice in
+    # this outbox. Provider and Harness projections shared the same outbox.
+    message = intent["message"]
+    return (message.get("role") == "system" and message.get("author_id") == "portal"
+            and not message.get("harness_input")
+            and message.get("message_id") == resident_execution_stopped_message_id({
+                "execution_id": intent["execution_id"],
+                "user_message_id": message.get("reply_to_message_id"),
+            }))
 
 
 def resident_execution_stopped_event(

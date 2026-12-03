@@ -126,6 +126,9 @@
           .map(run => [run.script_run_id, run])).values()] : [];
         const lineageId = esc(item.lineage_id);
         const state = item.state || {};
+        const workLabel = isEffect ? scheduledTriggeredScriptStatus(item.last_run?.status)
+          : state.work_state === "finalization_failed" ? [window.PortalI18n.t("收尾失败"), state.error].filter(Boolean).join(" · ")
+          : state.work_state || window.PortalI18n.t("未知");
         const health = ["ok", "warn", "paused", "error"].includes(item.health) ? item.health : "warn";
         const expanded = scheduledTriggeredExpanded.has(scheduledTriggeredItemId(item));
         const detailId = `scheduled-triggered-detail-${index}`;
@@ -144,7 +147,7 @@
         <span class="scheduled-triggered-status-dot ${esc(health)}" role="img" aria-label="${esc(health)}"></span>
         <div class="scheduled-triggered-identity"><div class="scheduled-triggered-title">${esc(item.title || item.effect_id || item.resident_id)}</div><div class="scheduled-triggered-kind">${esc(item.effect_id || item.resident_id)}</div>${isEffect ? window.PortalI18n.html`<div class="scheduled-triggered-subtle">${esc((item.script_paths || []).join("；"))}</div>` : ""}</div>
         <div class="scheduled-triggered-primary"><div class="scheduled-triggered-summary-label">下次触发</div><div class="scheduled-triggered-summary-value">${esc(summary)}</div></div>
-        <div class="scheduled-triggered-recent"><div class="scheduled-triggered-summary-label">当前工作</div><div class="scheduled-triggered-summary-value">${esc(isEffect ? scheduledTriggeredScriptStatus(item.last_run?.status) : state.work_state || window.PortalI18n.t("未知"))}${isEffect && item.last_run?.started_at ? ` · ${esc(displayDateTime(item.last_run.started_at) || item.last_run.started_at)}` : ""}${Number(state.queued_count) ? window.PortalI18n.text` · 等待 ${esc(state.queued_count)}` : ""}</div></div>
+        <div class="scheduled-triggered-recent"><div class="scheduled-triggered-summary-label">当前工作</div><div class="scheduled-triggered-summary-value">${esc(workLabel)}${isEffect && item.last_run?.started_at ? ` · ${esc(displayDateTime(item.last_run.started_at) || item.last_run.started_at)}` : ""}${Number(state.queued_count) ? window.PortalI18n.text` · 等待 ${esc(state.queued_count)}` : ""}</div></div>
         <div class="scheduled-triggered-row-tools">
           ${health === "error" ? window.PortalI18n.html`<span class="scheduled-triggered-badge error">异常</span>` : ""}
           <div class="scheduled-triggered-actions">

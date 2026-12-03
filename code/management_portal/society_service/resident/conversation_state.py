@@ -288,7 +288,7 @@ class ConversationProjection:
                 "SELECT resident_id,message_id FROM resident_mailbox WHERE resident_id=ANY(%s) AND place='queue' ORDER BY resident_id,position", (selected,),
             ).fetchall():
                 queued.setdefault(row['resident_id'], []).append({'user_message_id': row['message_id']})
-        requested = {job['execution_id']: job['actor'] for _revision,job in turns.values() if resident_domain_port.submitted_execution_id(job) and job.get('actor') and resident_domain_port.is_active(job) and not resident_domain_port.completion_applied(job) and not job.get('stop_requested_at')}
+        requested = {job['execution_id']: job['actor'] for _revision,job in turns.values() if resident_domain_port.submitted_execution_id(job) and job.get('actor') and resident_domain_port.is_active(job) and not resident_domain_port.completion_applied(job) and not job.get('stop_requested_at') and not (job.get('finalization_retry') or {}).get('opened_at')}
         snapshots = {}
         entries = list(requested.items())
         for offset in range(0,len(entries),500):

@@ -116,6 +116,9 @@ class ResidentConversationRepository:
     ) -> list[dict[str, Any]]:
         return self.messages.execution_content_parts(resident_id, execution_id, content_parts)
 
+    def append_terminal_notice(self, resident_id: str, message: Mapping[str, Any]) -> dict[str, Any]:
+        return self.messages.append_terminal_notice(resident_id, message)
+
     def append_message(
         self,
         resident_id: object,

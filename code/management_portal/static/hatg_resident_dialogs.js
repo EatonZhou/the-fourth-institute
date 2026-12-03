@@ -229,8 +229,11 @@ export const PortalHatgResidentDialogs = (() => {
       if (node.hierarchy_reference && node.home_lineage_id !== state.lineage?.lineage_id) {
         return window.PortalNav.openResidentMenu({residentId: nodeResidentId(node)});
       }
+      const residentId = nodeResidentId(node);
+      const runtime = state.residentRuntimeById.get(residentId)?.resident_state;
       return window.PortalNav.openResidentMenu({
-        residentId: nodeResidentId(node), node: {...node, intake_state: nodeIntakeState(node)}, lineage: state.lineage,
+        residentId, node: {...node, work_state: runtime?.work_state ?? node.work_state,
+          error: runtime?.error ?? node.error, intake_state: nodeIntakeState(node)}, lineage: state.lineage,
         ...residentMenuHandlers(),
       });
     }

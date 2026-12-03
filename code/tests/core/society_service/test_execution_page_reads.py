@@ -116,3 +116,15 @@ def test_get_lineage_preserves_definition_during_execution_restart(lineage_store
     recovered = lineage_reads.get_lineage(identifier, "sample_admin")
     assert "resident_runtime_observation" not in recovered
     assert all(n.get("status") != "unknown" for n in recovered["nodes"])
+
+def test_canvas_initial_snapshot_preserves_finalization_failure(monkeypatch):
+    from management_portal.society_service.lineage import view_projection
+
+    resident = "resident_123456789abc"
+    state = {"work_state": "finalization_failed", "error": "commit failed",
+             "family_activity": {"work_state": "idle"}}
+    monkeypatch.setattr(view_projection.resident_protocol, "read_resident_states", lambda ids: {resident: state})
+    node = {"id": resident}
+    view_projection.project_resident_runtime_state({"nodes": [node]}, "viewer")
+    assert node["status"] == "finalization_failed"
+    assert node["error"] == "commit failed"

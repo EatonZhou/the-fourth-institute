@@ -33,7 +33,7 @@ PROGRESS = frozenset({
     "completion_applied_at", "completion_applied_execution_id", "failure_message_id",
     "failure_message_persisted_at", "conversation_projection_intents", "conversation_projection_error",
     "conversation_projection_quarantine", "pending_active_turn_inputs", "pending_active_turn_settings",
-    "send_now_inputs", "previous_execution_failure",
+    "send_now_inputs", "previous_execution_failure", "finalization_retry",
     "project_creation_applied_at", "project_creation_applied_execution_id",
 })
 DERIVED = frozenset({"schema", "schema_version", "resident_id", "lineage_id", "backend", "folder_schema",

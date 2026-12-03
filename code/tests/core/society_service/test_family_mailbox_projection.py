@@ -24,6 +24,25 @@ from tests.support.team_workflow_test_support import instruction
 
 
 
+def test_finalization_error_follows_active_member_into_facade(grouped_family, monkeypatch):
+    case = grouped_family
+    _run_group(case)
+    from management_portal.society_service.resident import delivery_work, execution_work, finalization_retry
+
+    record = resident_record_domain.find_resident(case.member_id)
+    job = {**execution_work.read(record), **execution_work.continuation_fields(record)}
+    execution_work.write(record, job)
+    monkeypatch.setattr(finalization_retry, "MAX_IDENTICAL_FAILURES", 1)
+    finalization_retry.record_failure(case.member_id, job, ValueError("commit failed"), "cancelled")
+    delivery_work.drain(case.member_id)
+    relay = next(item["relay"] for item in _messages(case) if item.get("relay"))
+    assert relay["work_state"] == "finalization_failed"
+    assert relay["error"] == "ValueError: commit failed"
+    runtime = family_facade._project_runtime(case.facade, {"state": {}}, {})
+    assert runtime["state"]["work_state"] == "finalization_failed"
+    assert runtime["state"]["error"] == "ValueError: commit failed"
+
+
 @pytest.mark.parametrize("nested", [False, True], ids=["direct", "nested"])
 def test_running_group_projects_relay_reply_progress_and_runtime(grouped_family, nested, monkeypatch):
     """真实合并输入运行后，原请求保留原成员 ID，并显示组的回复和执行进度。"""

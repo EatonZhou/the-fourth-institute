@@ -115,8 +115,9 @@ window.PortalResidentMenuFrame ??= (() => {
       row("Backend", node?.backend || projection?.backend_capabilities?.backend);
       row("账号", projection?.execution_account?.backend_route_id || projection?.execution_account?.account_id);
       const state = node?.work_state || node?.status;
-      const labels = {running: "工作中", idle: "空闲", queued: "排队中", blocked: "受阻", completed: "已完成", stopping: "正在停止"};
+      const labels = {running: "工作中", idle: "空闲", queued: "排队中", blocked: "受阻", completed: "已完成", stopping: "正在停止", finalization_failed: "收尾失败"};
       if (state && state !== "unknown") row("工作状态", t(labels[state] || state));
+      if (state === "finalization_failed") row("错误", node.error);
       row("最近活动", node?.last_activity_at);
       row("所属 Lineage", lineage?.title || projection?.lineage?.title);
       row("自有 Workspace", node?.workspace_path || node?.owned_workspace?.path);

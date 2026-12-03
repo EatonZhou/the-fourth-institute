@@ -205,6 +205,8 @@ def resident_release_step(record: dict[str, Any], actor: str) -> dict[str, Any]:
 def append_conversation_message(
     resident_id: str,
     message: dict[str, Any],
+    *,
+    terminal_notice: bool = False,
 ) -> dict[str, Any]:
     """Persist one complete message through the conversation stream authority."""
     from management_common.principal.principal_core import message_origin
@@ -220,10 +222,10 @@ def append_conversation_message(
         sender = resident_id if message["role"] == "agent" else "portal"
         message["origin"] = message_origin(sender)
         message["author_id"] = sender
-    return resident_conversation_stream.get_repository().append_message(
-        resident_id,
-        message,
-    )
+    repository = resident_conversation_stream.get_repository()
+    if terminal_notice:
+        return repository.append_terminal_notice(resident_id, message)
+    return repository.append_message(resident_id, message)
 
 
 def mark_resident_input_queued(

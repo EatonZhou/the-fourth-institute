@@ -227,6 +227,7 @@ def _persist_synchronous_command_exchange(
             actor,
             reply_to_message_id=input_message_id,
         ),
+        terminal_notice=True,
     )
     resident_conversation_stream.get_repository().set_input_state(
         resident_id,

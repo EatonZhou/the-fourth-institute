@@ -339,7 +339,7 @@ window.PortalScopeMenu ??= (() => {
           // Sidebar records can retain a previous execution's status. Only the
           // formal state projection may describe work, including Family work.
           slot.textContent = update.type === "error" ? t("状态读取失败")
-            : state?.work_state ? window.PortalResidentProtocol.stateView(state).display_work_state
+            : state?.work_state ? window.PortalResidentProtocol.finalizationFailureText(state) || window.PortalResidentProtocol.stateView(state).display_work_state
             : t("正在读取状态…");
         }
       };

@@ -58,7 +58,7 @@ INPUT_STATES = TERMINAL_INPUT_STATES | {"queued", "running"}
 
 
 
-WORK_STATES = frozenset({"idle", "queued", "running", "stopping"})
+WORK_STATES = frozenset({"idle", "queued", "running", "stopping", "finalization_failed"})
 
 
 WORK_PHASES = frozenset({"starting_session", "waiting_capacity", "waiting_dispatch", "waiting_quota"})
@@ -565,6 +565,8 @@ def normalized_state(
         "queued_count": queued_count,
         "intake_state": intake_state,
     }
+    if work_state == "finalization_failed":
+        state["error"] = str(value.get("error") or "")
     if work_phase:
         state["work_phase"] = work_phase
     return state

@@ -88,6 +88,7 @@ class LineageCoordinator:
         self._lifecycle_ready = lifecycle_ready
         self._lifecycle_run = lifecycle_run
         self._pending_residents: set[str] = set()
+        self._resident_retries: dict[str, float] = {}
         self._reconcile_failures: dict[str, int] = {}
         self._blocked_lineages: dict[str, str] = {}
         self._pending_lineages: set[str] = set()
@@ -383,6 +384,10 @@ class LineageCoordinator:
         self,
     ) -> tuple[list[str], list[str], list[dict[str, Any]]]:
         with self._lock:
+            now = time.monotonic()
+            for rid in [rid for rid, due in self._resident_retries.items() if due <= now]:
+                del self._resident_retries[rid]
+                self._pending_residents.add(rid)
             residents = sorted(self._pending_residents)
             lineages = sorted(self._pending_lineages)
             now = time.monotonic()
@@ -461,6 +466,8 @@ class LineageCoordinator:
             self._record_error(exc)
             return
         with self._lock:
+            for resident_id, retry_at in result.get("retry_times", {}).items():
+                self._schedule_resident_retry_locked(resident_id, retry_at)
             self._state["last_recovery"] = result
             self._state["last_recovery_at"] = _now_iso()
             self._state["last_error"] = ""
@@ -508,6 +515,10 @@ class LineageCoordinator:
         if result.get("synced") or result.get("failed"):
             print(f"Template structure sync: {json.dumps(result, ensure_ascii=False, sort_keys=True)}", file=sys.stderr)
 
+    def _schedule_resident_retry_locked(self, resident_id: str, retry_at: float) -> None:
+        self._resident_retries[resident_id] = time.monotonic() + max(0, retry_at - time.time())
+        self._wake.set()
+
     def _recover_resident(self, resident_id: str) -> None:
         try:
             result = dict(self._resume_resident(resident_id) or {})
@@ -515,6 +526,10 @@ class LineageCoordinator:
             self._record_error(exc, resident_id)
             return
         with self._lock:
+            if result.get("retry_at"):
+                self._schedule_resident_retry_locked(resident_id, result["retry_at"])
+            else:
+                self._resident_retries.pop(resident_id, None)
             self._state["last_recovery"] = result
             self._state["last_recovery_at"] = _now_iso()
             self._state["last_error"] = ""
@@ -641,6 +656,7 @@ class LineageCoordinator:
         while not self._stop.is_set():
             next_retry = self._next_lineage_retry_at()
             with self._lock:
+                next_resident_retry = min(self._resident_retries.values(), default=float("inf"))
                 next_terminal_retry = min(self._terminal_retries.values(), default=float("inf"))
             wait_seconds = max(
                 0.0,
@@ -648,6 +664,7 @@ class LineageCoordinator:
                     next_housekeeping,
                     next_recovery,
                     next_terminal_retry,
+                    next_resident_retry,
                     next_lifecycle,
                     next_timer_lease,
                     next_retry if next_retry is not None else float("inf"),

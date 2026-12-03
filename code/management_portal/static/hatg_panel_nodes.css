@@ -911,6 +911,7 @@ html:root[data-portal-theme="fire"] .hatgNode[data-status="running"]:not(.draggi
   animation: lineageNodePulse 1.15s ease-in-out infinite;
 }
 
+.hatgNode[data-status="finalization_failed"] .nodeStatus::before,
 .hatgNode[data-status="blocked"] .nodeStatus::before { background: var(--danger); }
 .hatgNode[data-status="done"] .nodeStatus::before { background: var(--ok); }
 

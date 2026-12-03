@@ -140,7 +140,8 @@ export default (() => {
         // queue phase before an execution has been bound.
         const relay = stored && work?.state && work.state !== "unknown"
           ? { ...stored, work, state: work.state } : stored;
-        if (item?.role !== "user" || !relay || !FAMILY_VISIBLE_REQUEST_STATES.has(String(relay.state || ""))) return;
+        if (item?.role !== "user" || !relay) return;
+        if (relay.work_state !== "finalization_failed" && !FAMILY_VISIBLE_REQUEST_STATES.has(String(relay.state || ""))) return;
         const input = work?.execution_id || relay.grouped_into_message_id || relay.message_id || item.id;
         const key = JSON.stringify([relay.resident_id || "", input]);
         if (!groups.has(key)) groups.set(key, []);
@@ -157,7 +158,7 @@ export default (() => {
         const end = replies.length ? Math.max(...replies) : owner.index;
         status.set(end, { ...owner.relay, request_message_id: owner.item.id });
         // Outputs of a request its member is running stay open, like a running turn's.
-        if (owner.relay.state === "running") replies.forEach(output => live.add(output));
+        if (owner.relay.state === "running" && owner.relay.work_state !== "finalization_failed") replies.forEach(output => live.add(output));
       });
       if (!status.size) return messages;
       return messages.map((item, index) => (status.has(index) || live.has(index) ? {
@@ -277,6 +278,18 @@ export default (() => {
       })();
       const activities = !facade && Array.isArray(snapshot.activities) ? snapshot.activities : [];
       const state = window.PortalResidentProtocol.stateView(snapshot.state);
+      const failure = state.work_state === "finalization_failed" && window.PortalResidentProtocol.finalizationFailureText(state);
+      let header = base.chat_workspace?.header;
+      if (failure || header?.subtitle_parts || (facade && (familyMembers || state.family_activity || familyIssueLabel))) {
+        const parts = (header?.subtitle_parts || [])
+          .filter(part => part.identity !== "finalization_failed")
+          .map(part => facade && part.identity === "family"
+            ? { ...part, text: "Family", running: !failure && state.family_activity?.work_state === "running" }
+            : part);
+        if (familyIssueLabel) parts.push({ text: familyIssueLabel, identity: "family_availability" });
+        if (failure) parts.push({ text: failure, identity: "finalization_failed" });
+        header = { ...header, subtitle_parts: parts };
+      }
       const controls = snapshot.controls || {};
       // A facade's work shows under each request instead.
       const live = facade ? false : state.working;
@@ -299,13 +312,7 @@ export default (() => {
               + window.PortalI18n.t("成员的回复显示在这里。当前没有可显示的门面对话；Solo/Mute 会影响这里显示的往来，直接发给成员的对话在各成员自己的对话里。")
               + (familyMembers.length ? window.PortalI18n.text`成员：${familyMembers.map(member => member.title || member.resident_id || "").join("、")}。` : ""),
           } } : {}),
-          ...(facade && (familyMembers || state.family_activity || familyIssueLabel) ? { header: {
-            ...(base.chat_workspace.header || {}),
-            subtitle_parts: (base.chat_workspace.header?.subtitle_parts || []).map(part => {
-              if (part.identity !== "family") return part;
-              return { ...part, text: "Family", running: state.family_activity?.work_state === "running" };
-            }).concat(familyIssueLabel ? [{ text: familyIssueLabel, identity: "family_availability" }] : []),
-          } } : {}),
+          ...(header ? { header } : {}),
           runtime: { live, details: activities, phase },
           request_progress: {
             cursor: snapshot.cursor,

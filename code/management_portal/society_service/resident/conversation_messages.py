@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -233,6 +234,13 @@ class ConversationMessages:
             return self.append_message(prepared.resident_id, prepared.message,
                                        activated_at=activated_at, _prepared=prepared)
 
+    def append_terminal_notice(self, resident_id: str, message: Mapping[str, Any]) -> dict[str, Any]:
+        """Keep the first Portal notice in this Chat, including on concurrent finalization."""
+        if message.get("role") != "system" or message.get("author_id") != "portal" or message.get("harness_input"):
+            raise ValueError("Terminal notice must be a Portal-generated system message")
+        with self.events.protocol_scope(resident_id):
+            return self.append_message(resident_id, message, _terminal_notice=True)
+
     def append_message(
         self,
         resident_id: object,
@@ -240,6 +248,7 @@ class ConversationMessages:
         *,
         activated_at: str = "",
         _prepared: PreparedUserMessage | None = None,
+        _terminal_notice: bool = False,
     ) -> dict[str, Any]:
         """Deliver a message: put it at the end of the Resident's trace, and so of its Chat.
 
@@ -263,6 +272,17 @@ class ConversationMessages:
         # A message without its durable event still enters the single writer
         # below, so recovery of a partially committed append is unchanged.
         existing = self.agent_data.chat_message(stream_id, message_id)
+        if (_terminal_notice and existing is not None and existing.get("role") == "system"
+                and existing.get("author_id") == "portal" and not existing.get("harness_input")):
+            public = message_from_storage(existing)
+            if immutable_message_fields(public) != immutable_message_fields(public_input):
+                logging.getLogger(__name__).warning(
+                    "Keeping previously delivered terminal notice after replay changed its content "
+                    "(resident=%s message=%s)", stream_id, message_id,
+                )
+            # A partial commit finishes its missing event using the original notice.
+            public_input = public
+            message = existing
         if _prepared is not None and (
                 _prepared.resident_id != stream_id
                 or _prepared.message != message

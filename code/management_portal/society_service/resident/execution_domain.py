@@ -34,6 +34,7 @@ from management_portal.execution.resident import runtime_settings as resident_ru
 import sys
 from contextlib import contextmanager
 
+from . import finalization_retry
 from . import domain_common as resident_domain_common
 
 
@@ -450,10 +451,10 @@ def apply_cancelled_continuation(
             if not same_execution_input(current):
                 return False
             if not resident_execution_work.authorize_conversation_projection(
-                record, execution_id=expected_execution_id, message=notice,
+                record, execution_id=expected_execution_id, message=notice, terminal_notice=True,
             ):
                 return False
-        resident_lifecycle_domain.append_conversation_message(resident_id, notice)
+        resident_lifecycle_domain.append_conversation_message(resident_id, notice, terminal_notice=True)
     # The input fact refers to this exact completed execution. Its terminal
     # event precedes idle/queue promotion; retries reuse the stable stop notice.
     with resident_record_domain.state_lock(resident_id):
@@ -539,6 +540,12 @@ def _run_resident_execution_scoped(resident_id: str, continuation_id: str) -> No
             try:
                 if not _claim_job(resident_id, continuation_id, claimed):
                     return
+                retry = claimed.job.get("finalization_retry") or {}
+                details = retry.get("details") or {}
+                if retry.get("action") == "cancelled":
+                    raise resident_domain_common.ResidentTurnCancelled("Retry confirmed cancellation", usage=details.get("usage"))
+                if retry.get("action") == "failed":
+                    raise resident_domain_common.ResidentExecutionFailed(details, details["error"], usage=details.get("usage"))
                 try:
                     if not _run_claimed_job(resident_id, continuation_id, claimed):
                         return
@@ -549,12 +556,11 @@ def _run_resident_execution_scoped(resident_id: str, continuation_id: str) -> No
             except resident_restart_handoff.ExecutionHandedOff:
                 return
             except resident_domain_common.ResidentTurnCancelled as exc:
-                if apply_cancelled_continuation(
-                    resident_id,
-                    continuation_id,
-                    usage=exc.usage,
-                ):
-                    continue
+                try:
+                    if apply_cancelled_continuation(resident_id, continuation_id, usage=exc.usage):
+                        continue
+                except Exception as error:
+                    finalization_retry.record_failure(resident_id, claimed.job, error, "cancelled", usage=exc.usage)
                 return
             except Exception as exc:
                 from management_portal.execution.transport import ExecutionResponseUnknown, ExecutionServiceUnavailable
@@ -570,7 +576,14 @@ def _run_resident_execution_scoped(resident_id: str, continuation_id: str) -> No
                     return
                 if _recover_completed_turn(resident_id, continuation_id, claimed):
                     return
-                terminal_applied_job = _settle_failed_job(resident_id, continuation_id, claimed, exc)
+                try:
+                    terminal_applied_job = _settle_failed_job(resident_id, continuation_id, claimed, exc)
+                except Exception as error:
+                    finalization_retry.record_failure(
+                        resident_id, claimed.job, error, "failed", error=str(exc),
+                        error_code=getattr(exc, "error_code", ""), error_details=getattr(exc, "error_details", {}),
+                        usage=getattr(exc, "usage", {}),
+                    )
                 return
     finally:
         if terminal_applied_job:
@@ -595,7 +608,12 @@ def _claim_job(resident_id: str, continuation_id: str, claimed: _ContinuationJob
             return False
         job = resident_execution_work.read(record)
         if (not resident_execution_work.matches_continuation(job, continuation_id)
-                or resident_execution_work.is_execution_held(job)):
+                or finalization_retry.retry_wait(job) != 0):
+            return False
+        claimed.job, claimed.record = dict(job), dict(record)
+        if job.get("finalization_retry"):
+            return True
+        if resident_execution_work.is_execution_held(job):
             return False
         if resident_restart_handoff.pending(record, job) or blocks_new_execution(record, job):
             return False
@@ -618,6 +636,16 @@ def _run_claimed_job(resident_id: str, continuation_id: str, claimed: _Continuat
     """Run the claimed Job as what it is; True when the queue advanced to a next Job of this continuation."""
 
     record_snapshot, current_job = claimed.record, claimed.job
+    retry = current_job.get("finalization_retry") or {}
+    if retry.get("action") == "completed":
+        details = retry["details"]
+        return _apply_turn_or_defer(resident_id, continuation_id, claimed, details["updated_record"], details["completed_at"])
+    if retry.get("action") == "fork_created":
+        return _create_resident_session(resident_id, continuation_id, record_snapshot, current_job)
+    if retry.get("action") == "bootstrap":
+        return _run_bootstrap_turn(resident_id, continuation_id, record_snapshot, current_job)
+    if retry.get("action") == "compact":
+        return _run_compaction(resident_id, continuation_id, record_snapshot, current_job)
     if _recover_completed_turn(resident_id, continuation_id, claimed):
         return False
     resident_catalog.ensure_resident_agent(record_snapshot, actor=str(current_job.get("actor") or ""))
@@ -626,11 +654,8 @@ def _run_claimed_job(resident_id: str, continuation_id: str, claimed: _Continuat
     }:
         return _create_resident_session(resident_id, continuation_id, record_snapshot, current_job)
     if _completion_applied(current_job):
-        return _finalize_applied_execution(
-            resident_id,
-            continuation_id,
-            current_job,
-        )
+        return _finish_or_defer(resident_id, current_job, "applied", _finalize_applied_execution,
+                                continuation_id, current_job)
     if (
         current_job.get("bootstrap_session")
         and not resident_backend.record_session_id(record_snapshot)
@@ -646,10 +671,22 @@ def _create_resident_session(
 ) -> bool:
     """A ``context_fork_create`` Job creates the Resident's session, compacting inherited context first."""
 
+    retry = current_job.get("finalization_retry") or {}
+    if retry.get("action") == "fork_created":
+        details = retry["details"]
+    else:
+        if _completion_applied(current_job):
+            return _finish_or_defer(resident_id, current_job, "applied", _finalize_applied_execution,
+                                    continuation_id, current_job)
+        thread, initial_compaction = _created_session_thread(record_snapshot, current_job, continuation_id)
+        details = {"backend_route_id": thread.get("backend_route_id"), "usage": initial_compaction.get("usage")}
+    return _finish_or_defer(resident_id, current_job, "fork_created", _apply_created_session,
+                            continuation_id, current_job, **details)
+
+
+def _apply_created_session(resident_id, continuation_id, current_job, *, backend_route_id, usage):
     from . import initialization_credits as resident_initialization_credits
-    if _completion_applied(current_job):
-        return _finalize_applied_execution(resident_id, continuation_id, current_job)
-    thread, initial_compaction = _created_session_thread(record_snapshot, current_job, continuation_id)
+
     applied_creation_job: dict[str, Any] = {}
     with resident_record_domain.state_lock(resident_id):
         record = resident_record_domain.find_resident(resident_id) or {}
@@ -659,7 +696,7 @@ def _create_resident_session(
         if not resident_execution_work.matches_continuation(
             job,
             continuation_id,
-        ):
+        ) or job.get("execution_id") != current_job.get("execution_id"):
             return False
         now = resident_domain_common.now_iso()
         record.update({
@@ -668,7 +705,7 @@ def _create_resident_session(
             "updated_at": now,
         })
         record.pop("last_runtime_error", None)
-        record["backend_route_id"] = str(thread.get("backend_route_id") or record.get("backend_route_id") or "")
+        record["backend_route_id"] = str(backend_route_id or record.get("backend_route_id") or "")
         record["session_created_via"] = "execution_service"
         if _requires_initial_context_compaction(record):
             compacted_at = resident_domain_common.now_iso()
@@ -678,9 +715,7 @@ def _create_resident_session(
             })
             record = _with_compacted_context_usage(
                 record,
-                initial_compaction.get("usage")
-                if isinstance(initial_compaction.get("usage"), dict)
-                else {},
+                usage if isinstance(usage, dict) else {},
             )
         resident_initialization_credits.promote(record, job)
         _mark_completion_applied(job, now)
@@ -755,11 +790,18 @@ def _run_bootstrap_turn(
 ) -> bool:
     """The first turn of a Resident without a session creates the session as it runs."""
 
+    retry = current_job.get("finalization_retry") or {}
+    if retry.get("action") == "bootstrap":
+        fields = retry["details"]["updated_record"]
+    else:
+        updated = complete_bootstrap_codex_session(record_snapshot, current_job)
+        fields = {key: updated[key] for key in _BOOTSTRAP_RECORD_FIELDS if key in updated}
+    return _finish_or_defer(resident_id, current_job, "bootstrap", _finish_bootstrap_turn,
+                            continuation_id, current_job, updated_record=fields)
+
+
+def _finish_bootstrap_turn(resident_id, continuation_id, current_job, *, updated_record):
     job_actor = resident_execution_work.request_actor(current_job)
-    updated_record = complete_bootstrap_codex_session(
-        record_snapshot,
-        current_job,
-    )
     applied = _apply_bootstrap_turn(resident_id, current_job, updated_record)
     if applied is None:
         return False
@@ -812,18 +854,7 @@ def _apply_bootstrap_turn(
         record = resident_record_domain.find_resident(resident_id) or {}
         if not record:
             return None
-        update_keys = [
-            "session_created_via",
-            "session_state",
-            "last_token_usage",
-            "last_token_usage_at",
-            "last_turn_usage",
-            "last_turn_usage_at",
-            "last_model_context_window",
-            "last_error",
-            "updated_at",
-        ]
-        for key in update_keys:
+        for key in _BOOTSTRAP_RECORD_FIELDS:
             if key in updated_record:
                 record[key] = updated_record[key]
         record.pop("last_runtime_error", None)
@@ -847,7 +878,18 @@ def _run_compaction(
 ) -> bool:
     """A ``/compact`` Job compacts the backend session and reports the result in the Conversation."""
 
-    compact_updated, compact_detail = _compact_resident_backend(record_snapshot, current_job)
+    retry = current_job.get("finalization_retry") or {}
+    if retry.get("action") == "compact":
+        details = retry["details"]
+    else:
+        updated, detail = _compact_resident_backend(record_snapshot, current_job)
+        details = {"compact_updated": {key: updated[key] for key in _COMPACTION_RECORD_FIELDS if key in updated},
+                   "compact_detail": detail}
+    return _finish_or_defer(resident_id, current_job, "compact", _finish_compaction,
+                            continuation_id, current_job, **details)
+
+
+def _finish_compaction(resident_id, continuation_id, current_job, *, compact_updated, compact_detail):
     if not _apply_compaction(resident_id, continuation_id, current_job, compact_updated, compact_detail):
         return False
     if not resident_input_queue_domain.acknowledge_execution(current_job):
@@ -900,7 +942,8 @@ def _apply_compaction(
         if not record:
             return False
         job = resident_execution_work.read(record)
-        if not resident_execution_work.matches_continuation(job, continuation_id):
+        if (not resident_execution_work.matches_continuation(job, continuation_id)
+                or job.get("execution_id") != current_job.get("execution_id")):
             return False
         now = resident_domain_common.now_iso()
         resident_lifecycle_domain.append_conversation_message(
@@ -917,17 +960,14 @@ def _apply_compaction(
                     current_job.get("user_message_id") or ""
                 ),
             ),
+            terminal_notice=True,
         )
         resident_conversation_stream.get_repository().set_input_state(
             resident_domain_common.record_resident_id(record),
             str(current_job.get("user_message_id") or ""),
             "completed",
         )
-        for key in (
-            "last_token_usage",
-            "last_token_usage_at",
-            "last_model_context_window",
-        ):
+        for key in _COMPACTION_RECORD_FIELDS:
             if key in compact_updated:
                 record[key] = compact_updated[key]
         record["updated_at"] = now
@@ -943,8 +983,31 @@ def _run_turn(resident_id: str, continuation_id: str, claimed: _ContinuationJob)
     record_snapshot = claimed.record
     assistant_item, updated_record = send_to_resident_backend(record_snapshot, claimed.job)
     claimed.completed_record = dict(updated_record)
-    return _apply_completed_turn(resident_id, continuation_id, claimed, updated_record,
+    return _apply_turn_or_defer(resident_id, continuation_id, claimed, updated_record,
                                  str(assistant_item.get("created_at") or resident_domain_common.now_iso()))
+
+
+_COMPLETED_RECORD_FIELDS = ("session_state", "last_token_usage", "last_token_usage_at", "last_turn_usage",
+                            "last_turn_usage_at", "last_model_context_window", "last_error")
+
+
+_BOOTSTRAP_RECORD_FIELDS = (*_COMPLETED_RECORD_FIELDS, "session_created_via", "updated_at")
+_COMPACTION_RECORD_FIELDS = ("last_token_usage", "last_token_usage_at", "last_model_context_window")
+
+
+def _finish_or_defer(resident_id, job, action, finish, *args, **details):
+    """Keep the terminal result needed to repeat just this local finalizer."""
+    try:
+        return finish(resident_id, *args, **details)
+    except Exception as error:
+        finalization_retry.record_failure(resident_id, job, error, action, **details)
+        return False
+
+
+def _apply_turn_or_defer(resident_id, continuation_id, claimed, updated_record, completed_at):
+    fields = {key: updated_record[key] for key in _COMPLETED_RECORD_FIELDS if key in updated_record}
+    return _finish_or_defer(resident_id, claimed.job, "completed", _apply_completed_turn,
+                            continuation_id, claimed, updated_record=fields, completed_at=completed_at)
 
 
 def _apply_completed_turn(resident_id: str, continuation_id: str, claimed: _ContinuationJob,
@@ -962,15 +1025,7 @@ def _apply_completed_turn(resident_id: str, continuation_id: str, claimed: _Cont
         ):
             return False
         if not _completion_applied(job):
-            for key in (
-                "session_state",
-                "last_token_usage",
-                "last_token_usage_at",
-                "last_turn_usage",
-                "last_turn_usage_at",
-                "last_model_context_window",
-                "last_error",
-            ):
+            for key in _COMPLETED_RECORD_FIELDS:
                 if key in updated_record:
                     record[key] = updated_record[key]
             now = resident_domain_common.now_iso()
@@ -1014,16 +1069,10 @@ def _recover_completed_turn(resident_id: str, continuation_id: str, claimed: _Co
     state = resident_conversation_stream.get_repository().input_state(resident_id, message_id)
     if state.get("state") != "completed":
         return False
-    try:
-        _apply_completed_turn(
-            resident_id, continuation_id, claimed, claimed.completed_record or claimed.record,
-            str(state.get("updated_at") or resident_domain_common.now_iso()),
-        )
-    except Exception:
-        # The durable Job stays pending. Continuation shutdown wakes it again;
-        # its next claim consults the same committed input before any delivery.
-        logging.getLogger(__name__).exception("Completed Resident input finalization deferred: %s/%s",
-                                              resident_id, message_id)
+    _apply_turn_or_defer(
+        resident_id, continuation_id, claimed, claimed.completed_record or claimed.record,
+        str(state.get("updated_at") or resident_domain_common.now_iso()),
+    )
     return True
 
 
@@ -1044,40 +1093,33 @@ def _settle_failed_job(
     error_message = resident_backend_failure_message(claimed.record, str(exc))
     terminal_applied_job: dict[str, Any] = {}
     with resident_record_domain.state_lock(resident_id):
-        try:
-            record = resident_record_domain.find_resident(resident_id) or {}
-            if not record:
-                return terminal_applied_job
-            job = resident_execution_work.read(record)
-            if not resident_execution_work.matches_continuation(job, continuation_id):
-                return terminal_applied_job
-            now = resident_domain_common.now_iso()
-            runtime_error = resident_record_domain.runtime_error_payload(
-                error_message,
-                code=getattr(exc, "error_code", ""),
-                details=getattr(exc, "error_details", None),
-            )
-            failed_usage = getattr(exc, "usage", None)
-            resident_input_queue_domain.persist_failed_execution_message(
-                resident_id,
-                job,
-                error_message,
-                runtime_error,
-                failed_at=now,
-            )
-            if failed_usage:
-                record["last_turn_usage"] = dict(failed_usage)
-                record["last_turn_usage_at"] = now
-            terminal_applied_job = dict(job)
-            if resident_execution_work.is_compact(current_job):
-                _report_failed_compaction(record, current_job, error_message, runtime_error)
-            _close_failed_job(resident_id, current_job, record, job, now, error_message, runtime_error)
-        except Exception as recovery_exc:
-            print(
-                "Resident continuation recovery failed: "
-                f"{type(recovery_exc).__name__}: {recovery_exc}",
-                file=sys.stderr,
-            )
+        record = resident_record_domain.find_resident(resident_id) or {}
+        if not record:
+            return terminal_applied_job
+        job = resident_execution_work.read(record)
+        if not resident_execution_work.matches_continuation(job, continuation_id):
+            return terminal_applied_job
+        now = resident_domain_common.now_iso()
+        runtime_error = resident_record_domain.runtime_error_payload(
+            error_message,
+            code=getattr(exc, "error_code", ""),
+            details=getattr(exc, "error_details", None),
+        )
+        failed_usage = getattr(exc, "usage", None)
+        resident_input_queue_domain.persist_failed_execution_message(
+            resident_id,
+            job,
+            error_message,
+            runtime_error,
+            failed_at=now,
+        )
+        if failed_usage:
+            record["last_turn_usage"] = dict(failed_usage)
+            record["last_turn_usage_at"] = now
+        terminal_applied_job = dict(job)
+        if resident_execution_work.is_compact(current_job):
+            _report_failed_compaction(record, current_job, error_message, runtime_error)
+        _close_failed_job(resident_id, current_job, record, job, now, error_message, runtime_error)
     return terminal_applied_job
 
 
@@ -1099,6 +1141,7 @@ def _report_failed_compaction(
                 current_job.get("user_message_id") or ""
             ),
         ),
+        terminal_notice=True,
     )
     resident_conversation_stream.get_repository().set_input_state(
         resident_domain_common.record_resident_id(record),
@@ -1192,6 +1235,10 @@ def _prepare_resident_continuation(record: dict[str, Any]) -> tuple[str, str] | 
             record["updated_at"] = resident_domain_common.now_iso()
             resident_record_domain.save_resident_record(record)
         return None
+    if job.get("finalization_retry"):
+        # The terminal fact and continuation are already bound. Retrying
+        # finalization must not repeat account binding or preparation writes.
+        return resident_id, str(job["continuation_id"])
     if not _stopped_before_dispatch(job):
         try:
             bind_before_execution(record, str(job.get("actor") or ""))
@@ -1225,14 +1272,14 @@ def _resident_continuation_order_key(job: dict[str, Any]) -> tuple[str, str]:
 
 def resume_resident_execution(
     resident_id: str,
-) -> dict[str, int]:
+) -> dict[str, int | float]:
     """Attach a completion waiter to one newly persisted execution binding."""
 
     with resident_state_scope(resident_id, "resident.resume_execution"):
         return _resume_resident_execution_scoped(resident_id)
 
 
-def _resume_resident_execution_scoped(resident_id: str) -> dict[str, int]:
+def _resume_resident_execution_scoped(resident_id: str) -> dict[str, int | float]:
     """Resume one Resident while its aggregate scope is bound."""
     from . import delivery_work as resident_delivery_work
 
@@ -1254,6 +1301,11 @@ def _resume_resident_execution_scoped(resident_id: str) -> dict[str, int]:
     if not resident_catalog.registration_ready(record):
         return started
     control = resident_execution_engine_domain.read_resident_execution_control(target_id)
+    wait = finalization_retry.retry_wait(control)
+    if wait != 0:
+        if wait is not None:
+            started["retry_at"] = control["finalization_retry"]["retry_at"]
+        return started
     if not resident_execution_work.continuation_needed(record, control) and not (
         resident_execution_work.is_active(control) and str(record.get("last_error") or "")
     ):
@@ -1276,8 +1328,8 @@ def _resume_resident_execution_scoped(resident_id: str) -> dict[str, int]:
     return started
 
 
-def resume_pending_resident_executions() -> dict[str, int]:
-    started = {
+def resume_pending_resident_executions() -> dict[str, Any]:
+    started: dict[str, Any] = {
         "residents": 0,
         "active": 0,
         "errors": 0,
@@ -1306,9 +1358,19 @@ def resume_pending_resident_executions() -> dict[str, int]:
                     continue
                 record_copy = dict(record)
                 execution_work = execution_work_records.get(resident_id, {})
+                if resident_execution_work.is_active(execution_work):
+                    wait = finalization_retry.retry_wait(execution_work)
+                    if wait is None:
+                        continue
+                    if wait > 0:
+                        started.setdefault("retry_times", {})[resident_id] = execution_work["finalization_retry"]["retry_at"]
+                        continue
                 if not resident_execution_work.is_active(execution_work):
                     for intent in (execution_work.get(resident_execution_work.CONVERSATION_PROJECTION_INTENTS) or {}).values():
-                        resident_lifecycle_domain.append_conversation_message(resident_id, dict(intent['message']))
+                        resident_lifecycle_domain.append_conversation_message(
+                            resident_id, dict(intent["message"]),
+                            terminal_notice=resident_input_queue_domain.is_terminal_notice_intent(intent),
+                        )
                         with resident_record_domain.state_lock(resident_id):
                             resident_execution_work.complete_conversation_projection(
                                 record_copy,  execution_id=intent['execution_id'],
@@ -2017,11 +2079,15 @@ def finish_resident_continuation(
             return
         job = resident_execution_work.read(record)
         # Persisted work remains resumable after the current waiter exits.
+        retrying = bool(job.get("finalization_retry"))
+        retry_wait = finalization_retry.retry_wait(job)
         should_wake = (
             resident_execution_work.is_active(job)
-            and not resident_execution_work.is_execution_held(job)
-            and not resident_execution_work.completion_applied(job)
-            and bool(str(job.get("execution_id") or ""))
+            and (
+                (retrying and retry_wait is not None and retry_wait > 0)
+                or (not retrying and not resident_execution_work.is_execution_held(job)
+                    and not resident_execution_work.completion_applied(job))
+            )
         )
     if should_wake:
         from management_portal.society_service.lifecycle import (
@@ -2106,7 +2172,15 @@ def cancel_resident_execution_for_target(
             resident_execution_work.write(record, current)
 
     if held_continuation:
-        apply_cancelled_continuation(resident_id, held_continuation)
+        try:
+            apply_cancelled_continuation(resident_id, held_continuation)
+        except Exception as error:
+            finalization_retry.record_failure(resident_id, current, error, "cancelled")
+            from ..lifecycle import notify_execution_binding
+            notify_execution_binding(resident_id)
+            return resident_input_queue_domain.resident_operation_result(
+                resident_id, cancellation_requested=True, cleared_queue_count=len(cleared_queue),
+            )
     return resident_input_queue_domain.resident_operation_result(
         resident_id,
         cancelled=bool(held_continuation),

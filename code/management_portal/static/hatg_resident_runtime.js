@@ -44,7 +44,7 @@ export const PortalHatgResidentRuntime = (() => {
       const nodes = options.replace === true ? (indexedNodes || [])
         : [...new Set((options.changedResidentIds || Object.keys(states || {}))
           .flatMap(id => nodesByResident.get(id) || []))];
-      const previousWorkPhases = new Map(nodes.map(node => [node.id, nodeWorkPresentation(node).phase]));
+      const previousWork = new Map(nodes.map(node => [node.id, nodeWorkPresentation(node)]));
       const previousGates = new Map(nodes.map(node => [node.id, nodeExecutionGate(node).text]));
       const previousIntakeStates = new Map(
         nodes.map(node => [node.id, nodeIntakeState(node)])
@@ -80,7 +80,8 @@ export const PortalHatgResidentRuntime = (() => {
         if (previousStatus !== nextStatus) {
           displayChanged = true;
         }
-        if (previousWorkPhases.get(node.id) !== nodeWorkPresentation(node).phase
+        const work = nodeWorkPresentation(node);
+        if (previousWork.get(node.id).phase !== work.phase || previousWork.get(node.id).title !== work.title
           || previousIntakeStates.get(node.id) !== nodeIntakeState(node)
           || previousGates.get(node.id) !== nodeExecutionGate(node).text) {
           displayChanged = true;

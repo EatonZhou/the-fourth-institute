@@ -200,6 +200,10 @@ export const PortalHatgNodeStatus = (() => {
       if (status === "unknown") return { phase: "", label: window.PortalI18n.t("状态未知"), title: "" };
       const resident = state.residentRuntimeById.get(nodeResidentId(node));
       const work = window.PortalResidentProtocol.stateView(resident?.resident_state || resident);
+      if (status === "finalization_failed" || work.work_state === "finalization_failed") {
+        const label = window.PortalI18n.t("收尾失败");
+        return { phase: "finalization_failed", label, title: (resident ? work.error : node.error) || label };
+      }
       if (work.display_work_state === "queued" && work.work_phase === "waiting_quota") {
         return {
           phase: "waiting_quota",

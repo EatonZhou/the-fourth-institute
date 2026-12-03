@@ -82,7 +82,7 @@
         const result = Array.isArray(summary.recent_results) ? summary.recent_results[0] : "";
         return `<li class="mapTeam">
           <div class="mapTeamHead"><a href="${esc(common().lineageHref(lineage.lineage_id))}"><strong>${esc(lineage.title || lineage.lineage_id)}</strong></a>
-            ${state.work_state === "running" ? `<span class="mapTeamLive"><i class="projectPulse" aria-hidden="true"></i>${esc(t("正在工作"))}</span>` : ""}
+            ${state.work_state === "finalization_failed" ? `<span title="${esc(state.error || "")}">${esc(t("收尾失败"))}</span>` : state.work_state === "running" ? `<span class="mapTeamLive"><i class="projectPulse" aria-hidden="true"></i>${esc(t("正在工作"))}</span>` : ""}
             <button type="button" class="mapIconButton" data-team-remove="${esc(lineage.lineage_id)}" aria-label="${esc(t("不再由它负责"))}" title="${esc(t("不再由它负责"))}">×</button></div>
           ${focus ? `<p class="mapTeamFocus">${esc(focus)}</p>` : ""}
           ${result ? `<p class="mapTeamResult">${esc(result)}</p>` : ""}

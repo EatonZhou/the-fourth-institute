@@ -707,9 +707,9 @@ def test_recovery_finishes_durable_terminal_projection_then_releases_turn(reside
      "submitted_at": "2026-10-14T00:00:00Z"})
     observed = []
     monkeypatch.setattr(resident_lifecycle_domain, 'append_conversation_message',
-                        lambda rid, value: observed.append((rid, value)))
+                        lambda rid, value, *, terminal_notice: observed.append((rid, value, terminal_notice)))
     resident_execution_domain.resume_pending_resident_executions()
-    assert observed == [(resident_id, message)]
+    assert observed == [(resident_id, message, False)]
     assert not resident_execution_work.read(resident_record)
     resident_execution_domain.resume_pending_resident_executions()
     assert len(observed) == 1

@@ -299,9 +299,10 @@ export default (() => {
       };
       const rowState = row => window.PortalResidentProtocol.stateView(row.snapshot?.state);
       const working = row => rowState(row).working;
-      const failed = row => row.snapshot?.input_states?.some(input => input.state === "failed");
+      const failed = row => row.snapshot?.state?.work_state === "finalization_failed" || row.snapshot?.input_states?.some(input => input.state === "failed");
       const migration = row => sessionRestartActive(row.restart) ? row.restart : null;
-      const label = row => migration(row)?.phase === "waiting_current_execution" ? window.PortalI18n.t("等待本轮后迁移")
+      const label = row => row.snapshot?.state?.work_state === "finalization_failed" ? window.PortalI18n.t("收尾失败")
+        : migration(row)?.phase === "waiting_current_execution" ? window.PortalI18n.t("等待本轮后迁移")
         : migration(row) ? window.PortalI18n.t("迁移中") : failed(row) && !working(row) ? window.PortalI18n.t("失败")
         : ((row.snapshot?.state && { running: window.PortalI18n.t("工作中"), queued: window.PortalI18n.t("等待执行"), stopping: window.PortalI18n.t("停止中"), idle: window.PortalI18n.t("空闲") }[rowState(row).display_work_state]) || (row.error ? window.PortalI18n.t("状态读取失败") : window.PortalI18n.t("加载中")));
       const runtimeKey = row => JSON.stringify([row.detail?.resident?.backend, row.detail?.execution_account?.account_id,
@@ -368,7 +369,7 @@ export default (() => {
           const queue = Number(snap.state?.queued_count || 0), closed = snap.state?.intake_state === "closed";
           const knownIntake = ["open", "closed"].includes(snap.state?.intake_state);
           const gate = row.expanded && window.PortalResidentProtocol.executionGateView(snap.state);
-          const settings = d.runtime_settings || {}, error = row.error || snap.input_states?.find(input => input.state === "failed")?.error?.message || row.restart?.error || "";
+          const settings = d.runtime_settings || {}, error = (snap.state?.work_state === "finalization_failed" && snap.state.error) || row.error || snap.input_states?.find(input => input.state === "failed")?.error?.message || row.restart?.error || "";
           const task = (snap.messages || []).find(m => m.message_id === snap.state?.active_message_id) || (snap.messages || []).find(m => m.role === "user");
           const taskText = (task?.content_parts || []).filter(p => p.type === "text").map(p => p.text).join("\n");
           const week = (q.windows || []).find(w => w.window === "seven_day" || w.window_duration_mins === 10080);

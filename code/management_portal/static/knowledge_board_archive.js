@@ -150,7 +150,7 @@ function renderArchiveWorkspace() {
   const active = archiveIsActive();
   const serviceUnavailable = !!state.archive.serviceError;
   const loadingAttachments = archiveHasLoadingAttachments();
-  const archiveStatus = active
+  const archiveStatus = residentState.work_state === "finalization_failed" ? window.PortalResidentProtocol.finalizationFailureText(residentState) : active
     ? String(residentState.work_state || "running")
     : (job.status || "idle");
   renderArchiveSourceTray();

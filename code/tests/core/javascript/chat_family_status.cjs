@@ -254,6 +254,10 @@ async function membersQuotaAndSummary() {
     row(root(), 'res_fail').querySelector('[data-family-status-detail]').click();
     const failure = row(root(), 'res_fail').nextElementSibling;
     assert.match(text(failure), /错误model refused/);
+    memberListeners.get('res_fail')({snapshot: {...snapshots.res_fail, state: state({work_state: 'finalization_failed', error: 'commit <failed>'})}});
+    assert.equal(work(root(), 'res_fail'), '收尾失败');
+    assert.match(text(row(root(), 'res_fail').nextElementSibling), /错误commit <failed>/);
+    memberListeners.get('res_fail')({snapshot: snapshots.res_fail});
     assert.equal(work(root(), 'res_queue'), '等待执行');
     row(root(), 'res_queue').querySelector('[data-family-status-detail]').click();
     assert.match(text(row(root(), 'res_queue').nextElementSibling), /当前任务Fetched task/, 'the fetched active message is the task');

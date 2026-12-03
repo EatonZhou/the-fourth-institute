@@ -54,6 +54,8 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     assert.equal(await page.locator('input[name="target"]').inputValue(), 'principal_draft');
     await page.evaluate(() => f.event({work_state: 'queued', family_activity: {work_state: 'running'}}));
     assert.equal(await state.textContent(), 'running');
+    await page.evaluate(() => f.event({work_state: 'finalization_failed', error:'write failed', family_activity: {work_state:'running'}}));
+    assert.equal(await state.textContent(),'收尾失败 · write failed');
     await page.evaluate(() => f.event({work_state: 'idle', family_activity: null}));
     // A facade-only event invalidates the Family aggregate; the protocol reads
     // its formal projection before clearing the visible aggregate state.

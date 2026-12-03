@@ -1,4 +1,8 @@
 {
+  "收尾失败": {
+    "en": "Finalization failed",
+    "zh-CN": "收尾失败"
+  },
   "Completed Execution has no model reply in the Resident trace": {
     "en": "Completed Execution has no model reply in the Resident trace",
     "zh-CN": "执行已结束，但 Resident 对话轨迹中没有本次执行的模型回复"

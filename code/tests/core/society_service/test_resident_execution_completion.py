@@ -18,6 +18,7 @@ import pytest
 pytestmark = pytest.mark.usefixtures("registered_execution_defaults")
 
 from management_portal.society_service.resident import execution_domain as resident_execution_domain, intake_domain as resident_intake_domain, execution_work as resident_execution_work, lifecycle_domain as resident_lifecycle_domain, record_domain as resident_record_domain, session_backend_domain as resident_session_backend_domain, domain_common as resident_domain_common, input_queue_domain as resident_input_queue_domain, execution_engine_domain as resident_execution_engine_domain
+from management_portal.society_service.resident import finalization_retry
 from management_portal.society_service import lifecycle
 from management_portal.society_service.resident import domain as backend
 from management_portal.society_service.resident.execution_work import bind_execution
@@ -348,11 +349,13 @@ def test_completed_input_survives_resident_finalization_lock_timeout(resident_re
     monkeypatch.setattr(resident_execution_domain, "_notify_lineage_message_terminal",
                         lambda rid, actor, mid, **kw: facts.append((rid, mid, kw["terminal_status"])))
     resident_execution_domain.run_resident_execution(resident_id, job["continuation_id"])
-    if failed_saves == 2:
+    for attempt in range(failed_saves):
         pending = resident_execution_work.read(resident_record)
         assert resident_execution_work.is_active(pending)
         assert not resident_execution_work.completion_applied(pending)
         assert facts == [], "failed reconciliation retains work without publishing a false terminal"
+        assert pending["finalization_retry"]["attempts"] == attempt + 1
+        monkeypatch.setattr(finalization_retry, "time", lambda: pending["finalization_retry"]["retry_at"])
         resident_execution_domain.run_resident_execution(resident_id, pending["continuation_id"])
     assert delivered == [job["execution_id"]], "finalization must not resubmit the provider turn"
     assert repository.input_state(resident_id, message_id)["state"] == "completed"
@@ -1015,3 +1018,141 @@ def test_general_job_writes_cannot_drop_or_resurrect_projection_intents(
     assert not resident_execution_work.read(resident_record).get(
         resident_execution_work.CONVERSATION_PROJECTION_INTENTS
     )
+
+
+def test_cancelled_finalizer_backoff_circuit_and_restart(resident_record, monkeypatch, caplog):
+    """Repeated cancellation finalization errors block only the original turn until restart."""
+    from management_portal.society_service.isa.execution import list_resident_states
+
+    rid = resident_record["resident_id"]
+    repository = resident_conversation_stream.get_repository()
+    job = {"execution_id": "execution-stopped-before-dispatch", "actor": "CASE-A",
+           "stop_requested_at": "2026-11-01T00:00:00Z", "queue": [],
+           **resident_execution_work.continuation_fields(resident_record)}
+    resident_execution_work.write(resident_record, job)
+    now = [finalization_retry.PROCESS_STARTED_AT + 1]
+    monkeypatch.setattr(finalization_retry, "time", lambda: now[0])
+    attempt = mock.Mock(side_effect=[ValueError("same failure"), ValueError("changed"), *[
+        ValueError("same failure") for _ in range(finalization_retry.MAX_IDENTICAL_FAILURES)
+    ]])
+    real_finalizer = resident_execution_domain.apply_cancelled_continuation
+    monkeypatch.setattr(resident_execution_domain, "apply_cancelled_continuation", attempt)
+    monkeypatch.setattr(resident_execution_domain, "send_to_resident_backend",
+                        lambda *_: pytest.fail("a finalization retry must not dispatch a new turn"))
+    for index in range(2 + finalization_retry.MAX_IDENTICAL_FAILURES):
+        resident_execution_domain.run_resident_execution(rid, job["continuation_id"])
+        pending = resident_execution_work.read(resident_record)
+        retry = pending["finalization_retry"]
+        assert retry["attempts"] == index + 1
+        assert retry["consecutive"] == max(1, index - 1)
+        resident_execution_domain.run_resident_execution(rid, job["continuation_id"])
+        assert attempt.call_count == index + 1
+        assert not resident_execution_work.continuation_needed(resident_record, pending)
+        if "retry_at" in retry:
+            resumed = resident_execution_domain.resume_resident_execution(rid)
+            assert resumed["residents"] == 0 and resumed["retry_at"] == retry["retry_at"]
+            assert retry["retry_at"] - now[0] == 5 * 2 ** index
+            now[0] = retry["retry_at"]
+
+    logs = [record for record in caplog.records if record.name == finalization_retry.__name__]
+    assert [bool(record.exc_info) for record in logs] == [True, True, False, False, False, False, False]
+    assert "consecutive 5, retries stopped" in logs[-1].getMessage()
+    args = {"resident_ids": [rid], "include_viewer_state": False}
+    state = list_resident_states(SimpleNamespace(argument=args.get, caller="CASE-A"))["states"][0]["state"]
+    assert (state["work_state"], state["error"]) == ("finalization_failed", "ValueError: same failure")
+    from management_portal.society_service.resident import delivery_work
+    delivery_work.drain(rid)
+    assert repository.published_state(rid)["error"] == state["error"]
+    now[0] += 3600
+    assert finalization_retry.retry_wait(pending) is None
+
+    monkeypatch.setattr(finalization_retry, "PROCESS_STARTED_AT", now[0])
+    assert resident_execution_work.continuation_needed(resident_record, pending)
+    # Restart gets a full new retry budget through the normal recovery scan.
+    attempt.side_effect = ValueError("same failure")
+    monkeypatch.setattr(resident_execution_domain, "start_resident_continuation",
+                        lambda record, cid: resident_execution_domain.run_resident_execution(record["resident_id"], cid))
+    assert resident_execution_domain.resume_pending_resident_executions()["residents"] == 1
+    next_round = resident_execution_work.read(resident_record)["finalization_retry"]
+    assert (next_round["attempts"], next_round["consecutive"], next_round["retry_at"]) == (1, 1, now[0] + 5)
+    scan = resident_execution_domain.resume_pending_resident_executions()
+    assert scan["retry_times"] == {rid: next_round["retry_at"]} and scan["residents"] == 0
+    now[0] += 5
+    monkeypatch.setattr(resident_execution_domain, "apply_cancelled_continuation", real_finalizer)
+    resident_execution_domain.run_resident_execution(rid, job["continuation_id"])
+    assert resident_execution_work.read(resident_record) == {}
+    assert repository.current_state(rid)["work_state"] == "idle"
+
+
+def test_failed_finalizer_retries_original_error_without_resubmission(resident_record, monkeypatch):
+    """A failed error-notice write retries the original backend failure and its metadata."""
+    rid = resident_record["resident_id"]
+    job = {"execution_id": "execution-failed-notice", "actor": "CASE-A", "queue": [],
+           **resident_execution_work.continuation_fields(resident_record)}
+    resident_execution_work.write(resident_record, job)
+    backend_failure = resident_domain_common.ResidentExecutionFailed(
+        {"error": "backend refused", "error_code": "some_code", "error_details": {"provider": "test"}}, "",
+    )
+    send = mock.Mock(side_effect=backend_failure)
+    monkeypatch.setattr(resident_execution_domain, "send_to_resident_backend", send)
+    save = resident_input_queue_domain.persist_failed_execution_message
+    with monkeypatch.context() as patch:
+        patch.setattr(resident_input_queue_domain, "persist_failed_execution_message",
+                      mock.Mock(side_effect=ValueError("cannot append notice")))
+        resident_execution_domain.run_resident_execution(rid, job["continuation_id"])
+    retry = resident_execution_work.read(resident_record)["finalization_retry"]
+    monkeypatch.setattr(finalization_retry, "time", lambda: retry["retry_at"])
+    persist = mock.Mock(wraps=save)
+    monkeypatch.setattr(resident_input_queue_domain, "persist_failed_execution_message", persist)
+    resident_execution_domain.run_resident_execution(rid, job["continuation_id"])
+    send.assert_called_once()
+    assert persist.call_args.args[3]["code"] == "some_code"
+    assert "backend refused" in persist.call_args.args[2]
+    assert not resident_execution_work.is_active(resident_execution_work.read(resident_record))
+
+
+def test_coordinator_wakes_resident_at_persisted_finalization_deadline(monkeypatch):
+    """A direct resume arms a single deadline, without waiting for the periodic scan."""
+    from management_portal.society_service import coordinator as module
+
+    clock = SimpleNamespace(monotonic=lambda: 100, time=lambda: 150)
+    monkeypatch.setattr(module, "time", clock)
+    coordinator = module.LineageCoordinator(
+        resume_resident=lambda rid: {"retry_at": 155}, resume_residents=dict,
+        reconcile_all=dict, reconcile_lineage=lambda lid: {},
+    )
+    coordinator._recover_resident("resident_aaaaaaaaaaaa")
+    assert coordinator._take_pending()[0] == []
+    clock.monotonic = lambda: 105
+    assert coordinator._take_pending()[0] == ["resident_aaaaaaaaaaaa"]
+    assert coordinator._take_pending()[0] == []
+
+
+@pytest.mark.parametrize("action", ["bootstrap", "compact", "fork_created"])
+def test_session_result_finalization_reuses_backend_result(resident_record, monkeypatch, action):
+    """A local write failure does not repeat a bootstrap, compact or fork operation."""
+    rid = resident_record["resident_id"]
+    domain = resident_execution_domain
+    job = {"execution_id": "execution-session-operation", "actor": "CASE-A", "queue": [],
+           **resident_execution_work.continuation_fields(resident_record)}
+    operation, producer, finisher, outcome = {
+        "bootstrap": (domain._run_bootstrap_turn, "complete_bootstrap_codex_session", "_finish_bootstrap_turn",
+                      {"session_state": "active", "updated_at": "2026-12-01T12:34:56Z"}),
+        "compact": (domain._run_compaction, "_compact_resident_backend", "_finish_compaction",
+                    ({"last_token_usage": {"total": 3}}, "completed")),
+        "fork_created": (domain._create_resident_session, "_created_session_thread", "_apply_created_session",
+                         ({"backend_route_id": "provider_route"}, {"usage": {"total": 2}})),
+    }[action]
+    resident_execution_work.write(resident_record, job)
+    produce = mock.Mock(return_value=outcome)
+    finish = mock.Mock(side_effect=[ValueError("terminal write failed"), False])
+    monkeypatch.setattr(domain, producer, produce)
+    monkeypatch.setattr(domain, finisher, finish)
+    assert not operation(rid, job["continuation_id"], resident_record, job)
+    pending = resident_execution_work.read(resident_record)
+    assert pending["finalization_retry"]["action"] == action
+    monkeypatch.setattr(finalization_retry, "time", lambda: pending["finalization_retry"]["retry_at"])
+    domain.run_resident_execution(rid, job["continuation_id"])
+    produce.assert_called_once()
+    assert finish.call_count == 2
+    assert finish.call_args_list[0].kwargs == finish.call_args_list[1].kwargs

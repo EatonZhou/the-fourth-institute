@@ -19,6 +19,8 @@ def node_resident_id(node: dict[str, Any]) -> str:
 
 def node_status(value: object) -> str:
     state = _text(value, 40).lower()
+    if state == "finalization_failed":
+        return state
     if state in {"running", "stopping", "working"}:
         return "running"
     if state in {"creating", "queued", "pending", "starting"}:
@@ -49,7 +51,11 @@ def project_resident_runtime_state(view: dict[str, Any], actor: str) -> None:
         resident_id = node_resident_id(node)
         if resident_id not in states:
             continue
-        node["status"] = node_status((states[resident_id].get("family_activity") or states[resident_id]).get("work_state"))
+        state = states[resident_id]
+        if state.get("work_state") == "finalization_failed":
+            node.update(status="finalization_failed", error=str(state.get("error") or ""))
+        else:
+            node["status"] = node_status((state.get("family_activity") or state).get("work_state"))
 
 
 def project_handoff_execution(view: dict[str, Any], actor: str) -> None:
@@ -147,15 +153,10 @@ def resource_projection(
     for node in nodes[:RESOURCE_MEMBER_LIMIT]:
         resident_id = node_resident_id(node)
         record = records.get(resident_id) or {}
-        work_state = str(
-            (resident_states.get(resident_id) or {}).get("work_state")
-            or "idle"
-        )
+        state = resident_states.get(resident_id) or {}
+        work_state = str(state.get("work_state") or "idle")
         status = node_status(work_state)
-        error = str(
-            record.get("last_error")
-            or ""
-        )
+        error = str(state.get("error") or record.get("last_error") or "")
         projected = {
             "resident_id": resident_id,
             "title": _text(

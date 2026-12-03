@@ -35,6 +35,7 @@ export default (() => {
         const owner = [...(relay.via || []).map(member => member.resident_id), relay.resident_id].find(id => members.has(id) || id === solo) || (solo && relay.resident_id);
         return !owner || (solo ? owner === solo : !(policy?.muted_member_ids || []).includes(owner));
       })
+      .filter(message => message.relay.work_state !== "finalization_failed")
       .map(message => ({ message_id: String(message.message_id), state: String(message.relay.state || ""),
         stopping: message.relay.work_state === "stopping",
         member: String(message.relay.title || message.relay.resident_id || "成员") }));
@@ -326,6 +327,9 @@ export default (() => {
         if (status.error) body += `<div class="paneNote">${escapeHtml(typeof status.error === "string" ? status.error : status.error.message || JSON.stringify(status.error))}</div>`;
         if (status.original_message_id) actions = button("family-recovery-view", "查看原请求");
         body += (status.candidates || []).map(candidate => `<div class="paneNote"><button type="button" class="portalButton is-compact" data-portal-message-action="family-recovery-choose" data-recovery-request="${escapeHtml(candidate.message_id)}">${escapeHtml(candidate.text || candidate.message_id)}</button></div>`).join("");
+      } else if (status.work_state === "finalization_failed") {
+        label = [member, window.PortalI18n.t("收尾失败")].join(" · ");
+        if (status.error) body = `<div class="paneNote" role="status">${escapeHtml(status.error)}</div>`;
       } else if (state === "failed") {
         label = window.PortalI18n.t("失败");
         const error = typeof status.error === "string" ? status.error : status.error?.message;
@@ -378,7 +382,7 @@ export default (() => {
       const labelHtml = status.resident_id
         ? `<a class="messageMetaLink" data-family-request-source href="/lineage?${escapeHtml(new URLSearchParams({ resident: String(status.resident_id), open_chat: "1" }).toString())}" title="${escapeHtml(window.PortalI18n.t("打开执行成员的对话"))}">${escapeHtml(label)}</a>`
         : escapeHtml(label);
-      return window.PortalI18n.html`<article class="messageItem agent liveRuntime familyRequestStatus"${keyAttrs}${residentAttr} data-family-request="${escapeHtml(String(status.request_message_id || ""))}" data-family-request-state="${escapeHtml(stopping ? "stopping" : state)}">
+      return window.PortalI18n.html`<article class="messageItem agent liveRuntime familyRequestStatus"${keyAttrs}${residentAttr} data-family-request="${escapeHtml(String(status.request_message_id || ""))}" data-family-request-state="${escapeHtml(status.work_state === "finalization_failed" || stopping ? status.work_state : state)}">
       <div class="messageHead"><span class="messageTitle familyRequestLabel">${labelHtml}</span><span class="messageHeadRight">${withActions ? actions : ""}</span></div>
       ${body ? `<div class="familyRequestActivity"${context.workCollapsed ? " hidden" : ""}>${body}</div>` : ""}
     </article>`;

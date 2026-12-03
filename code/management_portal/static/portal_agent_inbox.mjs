@@ -492,7 +492,7 @@ export default (function () {
 
   function entryIcon(entry) {
     if (isNotification(entry) && entry.notification?.severity === "success") return "check";
-    if (["failed", "interrupted"].includes(conversationStatus(entry))) return "alert-circle";
+    if (["failed", "interrupted", "finalization_failed"].includes(conversationStatus(entry))) return "alert-circle";
     const kind = String(entry?.kind || "");
     if (kind === "resident") return "chat";
     if (kind === "chatroom") return "users";
@@ -517,6 +517,7 @@ export default (function () {
       return window.PortalI18n.html`<span class="portalAgentInboxStatus status-badge running${resident ? " is-resident-running" : ""}">${mark}${window.PortalI18n.t("运行中")}</span>`;
     }
     if (status === "queued") return window.PortalI18n.markup('<span class="portalAgentInboxStatus queued">排队</span>');
+    if (status === "finalization_failed") return window.PortalI18n.html`<span class="portalAgentInboxStatus failed" title="${esc(entry.resident_state?.error || "")}">收尾失败</span>`;
     if (status === "failed") return window.PortalI18n.markup('<span class="portalAgentInboxStatus failed">失败</span>');
     if (status === "interrupted") return window.PortalI18n.markup('<span class="portalAgentInboxStatus interrupted">已中断</span>');
     if (status === "archived") return window.PortalI18n.markup('<span class="portalAgentInboxStatus archived">归档</span>');
@@ -536,7 +537,7 @@ export default (function () {
     const intakeMarkup = closed
       ? window.PortalI18n.markup('<span class="portalAgentInboxStatus closed" title="消息接收已关闭，仍可打开对话查看历史" aria-label="消息接收已关闭">closed</span>')
       : "";
-    const issueClass = ["failed", "interrupted"].includes(status) ? ` terminalIssue ${status}` : "";
+    const issueClass = status === "finalization_failed" ? " terminalIssue failed" : ["failed", "interrupted"].includes(status) ? ` terminalIssue ${status}` : "";
     const entryType = isNotification(routed) ? "notification" : "conversation";
     const unreadCount = Number(routed?.unread_count);
     const mentions = Number(routed?.unread_mention_count || 0);

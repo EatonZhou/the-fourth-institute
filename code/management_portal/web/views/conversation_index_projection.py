@@ -95,6 +95,8 @@ def _resident_status(snapshot: object) -> str:
     state = source_snapshot.get("state")
     source = state if isinstance(state, dict) else {}
     status = str(source.get("work_state") or "idle").strip().lower()
+    if status == "finalization_failed":
+        return status
     family_state = (source.get("family_activity") or {}).get("work_state")
     if family_state in {"idle", "queued", "running"}:
         return family_state

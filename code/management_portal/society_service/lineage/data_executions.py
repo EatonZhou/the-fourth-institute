@@ -182,7 +182,12 @@ class ResidentExecutions:
                 payload['stop_requested_at'] = previous['stop_requested_at']
                 if previous.get('stop_requested_by'):
                     payload['stop_requested_by'] = previous['stop_requested_by']
+            # Only the finalizer updates its retry receipt. A stale progress
+            # write must not reset the backoff or transfer it to another turn.
+            payload.pop('finalization_retry', None)
             if same_execution:
+                if previous.get('finalization_retry'):
+                    payload['finalization_retry'] = previous['finalization_retry']
                 if previous.get('execution_acknowledged'):
                     payload['execution_acknowledged'] = True
                 payload['execution_event_cursor'] = max(int(previous.get('execution_event_cursor') or 0), int(payload.get('execution_event_cursor') or 0))

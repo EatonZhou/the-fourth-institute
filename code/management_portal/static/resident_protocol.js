@@ -353,10 +353,15 @@
     return next;
   }
 
+  function finalizationFailureText(state) {
+    if (state?.work_state !== "finalization_failed") return "";
+    return [window.PortalI18n.t("收尾失败"), state.error].filter(Boolean).join(" · ");
+  }
+
   function stateView(value = {}) {
     const source = value && typeof value === "object" ? value : {};
     const rawWorkState = String(source.work_state || "idle").trim().toLowerCase();
-    const workState = ["queued", "running", "stopping"].includes(rawWorkState)
+    const workState = ["queued", "running", "stopping", "finalization_failed"].includes(rawWorkState)
       ? rawWorkState
       : "idle";
     const intakeState = executionGate(source).state;
@@ -366,7 +371,8 @@
       ? rawWorkPhase
       : "";
     const familyState = source.family_activity?.work_state;
-    const displayWorkState = ["idle", "queued", "running"].includes(familyState) ? familyState : workState;
+    const displayWorkState = workState !== "finalization_failed" && ["idle", "queued", "running"].includes(familyState)
+      ? familyState : workState;
     return {
       ...source,
       execution_gate: executionGate(source),
@@ -1991,6 +1997,7 @@
     respondUserInput: payload => window.PortalResidentService.respondUserInput(payload),
     isTransientSyncError,
     stateView,
+    finalizationFailureText,
     executionGateView,
     stateSnapshot,
     subscriptionSnapshot,

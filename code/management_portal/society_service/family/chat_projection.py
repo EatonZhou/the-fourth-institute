@@ -324,6 +324,8 @@ def _project_runtime(
     """
 
     base = dict(snapshot.get("state") or {})
+    if base.get("work_state") == "finalization_failed":
+        return {"state": base, "activities": []}
     repository = resident_conversation_stream.get_repository()
     waiting: tuple[str, str, str] | None = None
     recent = get_lineage_data_store().family_relays.recent_links(facade["resident_id"], MAX_ACTIVITY_LINKS)
@@ -352,6 +354,7 @@ def _project_runtime(
                     **base,
                     "work_state": str(member_state.get("work_state") or "running"),
                     "work_phase": str(member_state.get("work_phase") or ""),
+                    **({"error": str(member_state.get("error") or "")} if member_state.get("work_state") == "finalization_failed" else {}),
                     "active_message_id": facade_message_id,
                     "family_member": {"resident_id": member_id, **member_view(member_id)},
                 },
