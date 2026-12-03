@@ -299,6 +299,12 @@ def lineage_human_notification_entries(
     return entries
 
 
+def has_mailbox_activity(resident: dict[str, Any]) -> bool:
+    """The viewer spoke here or received a message here."""
+    return bool(activity_timestamp(resident.get("actor_last_user_message_at"))
+                or activity_timestamp(resident.get("actor_addressed_at")))
+
+
 def resident_entries(
     actor: str,
     resident_payload: object,
@@ -339,8 +345,7 @@ def resident_entries(
         last_user_is_actor = _same_actor(resident.get("last_user_actor"), actor)
         actor_last_user_message_at = resident.get("actor_last_user_message_at")
         # The actor talked here, or a message here was sent to the actor (decision_15f7df737ed5).
-        actor_engaged = bool(activity_timestamp(actor_last_user_message_at) or activity_timestamp(resident.get("actor_addressed_at")))
-        if actor_engaged:
+        if has_mailbox_activity(resident):
             url = _resident_session_url(
                 resident_id,
                 session_routes=session_routes,

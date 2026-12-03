@@ -137,26 +137,36 @@ def build_entries_page(
     }
 
 
-def unread_resident_entries(actor: str, read_state: dict[str, Any]) -> list[dict[str, Any]]:
+def unread_resident_entries(actor: str, read_state: dict[str, Any], *, known_keys: set[str] | None = None) -> list[dict[str, Any]]:
     """The viewer's unread Resident rows; activity pages and transcripts are not unread state."""
     candidates = {
         key.removeprefix("resident:"): conversation_read_state.row(read_state, key)
-        for key in conversation_read_state.unread_keys(read_state) if key.startswith("resident:")
+        for key in conversation_read_state.unread_keys(read_state) if key.startswith("resident:") and not (known_keys and key in known_keys)
     }
     if not candidates:
         return []
-    # Visibility belongs to SocietyService. Its internal domain ports are not
-    # configured in the Web process; use the supported batch read contract.
-    visible = get_society_service().resident.filter_visible_resident_ids(
-        list(candidates), actor, "portal",
-    )["resident_ids"]
+    # A read receipt can outlive the conversation. Use the same authorized
+    # activity projection as a list row, without loading state or controls.
+    records = get_society_service().resident.list_resident_conversation_activity(actor, list(candidates))["residents"]
+    eligible = []
+    for record in records:
+        resident_id = record["resident_id"]
+        if not conversation_index_projection.has_mailbox_activity(record):
+            continue
+        row = candidates[resident_id]
+        if row.get("dismissed_through") and not row.get("pinned") and (
+            conversation_index_projection.activity_timestamp(record.get("activity_at"))
+            <= conversation_index_projection.activity_timestamp(row["dismissed_through"])
+        ):
+            continue
+        eligible.append(resident_id)
     return [{
         "key": "resident:" + resident_id, "resident_id": resident_id,
         "kind": "resident-main", "section": "conversation", "unread": True,
         "read_revision": candidates[resident_id]["read_revision"],
         "muted": bool(candidates[resident_id].get("muted")),
         "attention_unread": not candidates[resident_id].get("muted", False),
-    } for resident_id in visible]
+    } for resident_id in eligible]
 
 
 def mailbox_summary(entries: list[dict[str, Any]]) -> dict[str, Any]:

@@ -88,7 +88,7 @@ def test_off_page_pins_still_load_and_release_only_missing_targets(monkeypatch):
         return [_entry(rid) for rid in ids if rid in {older, no_chat}]
     monkeypatch.setattr(web_inbox, "_agent_conversation_entries", pinned)
     monkeypatch.setattr(web_inbox.agent_conversation_index_backend, "unread_resident_entries",
-        lambda who, state: [])
+        lambda who, state, **kwargs: [])
     result = web_inbox._agent_conversation_payload(actor, page_size=1)
     assert calls == [(actor, {older, no_chat, hidden, deleted})]
     assert {e["resident_id"] for e in result["entries"]} == {on_page, older, no_chat}
@@ -97,3 +97,15 @@ def test_off_page_pins_still_load_and_release_only_missing_targets(monkeypatch):
     assert set(web_inbox.conversation_read_state.load(actor)["pinned_keys"]) == {
         "resident:" + rid for rid in (on_page, older, no_chat)}
     assert web_inbox.conversation_read_state.load(other)["pinned_keys"] == ["resident:" + hidden]
+
+def test_complete_mailbox_ignores_receipts_without_a_list_row(monkeypatch):
+    index = web_inbox.agent_conversation_index_backend
+    rows = {f"resident:resident_{i:012x}": {"unread": True, "read_revision": i} for i in range(9)}
+    monkeypatch.setattr(web_inbox.conversation_read_state, "load", lambda actor: {"rows": rows})
+    monkeypatch.setattr(index, "build_entries_page", lambda *args, **kw: {"entries": [], "paged": True, "next_page_token": ""})
+    monkeypatch.setattr(web_inbox, "_mailbox_source_entries", lambda actor: [])
+    monkeypatch.setattr(index, "unread_resident_entries", lambda *args, **kw: pytest.fail("complete list has no off-page entries"))
+    for _ in range(2):
+        result = web_inbox._agent_conversation_payload("viewer")
+        assert result["entries"] == result["mailbox_summary"]["entries"] == []
+        assert result["unread_count"] == 0

@@ -321,6 +321,27 @@ const checks = {
       assert.equal(fresh.store.snapshot().unreadCount, 1, 'a muted Chatroom mention still needs attention');
     } finally { await fresh.close(); }
   },
+  async 'complete-head-removes-stale-resident-unread'() {
+    const entries = Array.from({length: 9}, (_, i) => {
+      const resident_id = 'resident_' + String(i).padStart(12, '0');
+      return {...payload.entries[i], resident_id, key: 'resident:' + resident_id, unread: true, cursor: 2};
+    });
+    const app = mailbox({connected: true, cachedSnapshot: {schema_version: 7, entries, paged: true}});
+    const empty = {...payload, entries: [], paged: true, next_page_token: '', mailbox_summary: {entries: []}};
+    try {
+      assert.equal(app.store.snapshot().unreadCount, 9);
+      app.queue(empty);
+      await app.advance(300);
+      app.queue(empty);
+      app.root.dispatchEvent(new app.window.Event('pointerenter'));
+      await app.advance(400);
+      app.root.dispatchEvent(new app.window.Event('pointerleave'));
+      await app.advance(400);
+      assert.equal(app.rows().length, 0);
+      assert.equal(app.store.snapshot().unreadCount, 0);
+      assert.equal(app.root.querySelector('[data-agent-conversation-count]').hidden, true);
+    } finally { await app.close(); }
+  },
   async 'clear-reconciles-obsolete-sources'() {
     const notice = { key: 'lineage-notification:lineage_aaaaaaaaaaaa:old', kind: 'lineage-notification',
       title: 'Old notice', section: 'notification', unread: true, read_revision: 10,

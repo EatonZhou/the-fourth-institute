@@ -131,9 +131,11 @@ def _agent_conversation_payload(
     if not resident_id and not page_token:
         # Use the same viewer receipts and head entries for rows and badges.
         # Older pages contribute only unread markers; never hydrate their states.
-        summary = {item["key"]: item for item in timed_call("portal_conv_summary", agent_conversation_index_backend.unread_resident_entries, actor_id, read_state)}
-        for item in payload["entries"]:
-            summary[item["key"]] = item
+        summary = {item["key"]: item for item in payload["entries"]}
+        if page.get("next_page_token"):
+            older = timed_call("portal_conv_summary", agent_conversation_index_backend.unread_resident_entries,
+                               actor_id, read_state, known_keys=set(summary))
+            summary.update((item["key"], item) for item in older)
         payload["mailbox_summary"] = timed_call("portal_conv_summary", agent_conversation_index_backend.mailbox_summary, list(summary.values()))
         payload["unread_count"] = payload["mailbox_summary"]["unread_count"]
     payload.update({"ready": True, "refreshing": False, "error": ""})

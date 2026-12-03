@@ -577,7 +577,8 @@ def test_muted_conversations_keep_unread_and_pins_but_leave_badge_summary(monkey
         assert not payload["entries"][0]["attention_unread"]
         # The server's initial summary also covers Residents not loaded into the page.
         monkeypatch.setattr(index, "get_society_service", lambda: SimpleNamespace(resident=SimpleNamespace(
-            filter_visible_resident_ids=lambda ids, *_: {"resident_ids": ids})))
+            list_resident_conversation_activity=lambda actor, ids: {"residents": [
+                {"resident_id": rid, "actor_last_user_message_at": "2026-12-03"} for rid in ids]})))
         summary = index.mailbox_summary(index.unread_resident_entries("CASE-A", read_state.load("CASE-A")))
         assert summary["unread_count"] == 1
         assert [entry["key"] for entry in summary["entries"]] == [other]

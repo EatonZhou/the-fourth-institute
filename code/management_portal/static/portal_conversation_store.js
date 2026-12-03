@@ -517,8 +517,9 @@
     // Head snapshots contain every notification and Chatroom. Only Resident
     // activity spans pages; merging absent sources would retain ghost unread
     // entries in storage forever. Preserve source changes newer than this read.
+    const completeHead = paged && !options.advancePage && !payload.next_page_token && !payload.error;
     const retained = state.entries.filter(item => options.advancePage === true
-      || PAGED_KINDS.has(item?.kind)
+      || (PAGED_KINDS.has(item?.kind) && (!completeHead || !options.entriesAtRequest?.has(item)))
       || Number(state.readStates.get(String(item?.key || ""))?.revision || 0)
         > Number(payload?.read_revision ?? Infinity));
     const candidates = uniqueEntries(
@@ -556,6 +557,16 @@
           && !headKeys.has(String(item?.key || ""))) {
           protectedResidentIds.add(residentId);
           noteTargetRead(residentId, "missing_head_pin");
+        }
+      }
+    }
+    if (completeHead) {
+      // Omission from a complete head removes cached rows. Preserve a target
+      // updated since this request began, even if its event beat the index.
+      for (const residentId of protectedResidentIds) {
+        if (!projectedCursors.has(residentId)) {
+          protectedResidentIds.delete(residentId);
+          state.unverifiedResidentIds.delete(residentId);
         }
       }
     }
@@ -660,10 +671,11 @@
     state.refreshing = state.loaded && options.foreground === true;
     state.syncing = state.loaded && !state.refreshing;
     emit(state.loading ? "loading" : (state.refreshing ? "refreshing" : "syncing"));
+    const entriesAtRequest = new Set(state.entries);
     const request = fetchIndex()
       .then(payload => {
         if (actorRevision !== state.actorRevision || !context.isCurrent()) return null;
-        return {payload, options, actorRevision};
+        return {payload, options: {...options, entriesAtRequest}, actorRevision};
       })
       .finally(() => {
         if (state.request !== request) return;

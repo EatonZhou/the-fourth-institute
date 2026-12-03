@@ -86,19 +86,23 @@ def test_unread_membership_uses_service_visibility_without_local_domain_ports(mo
     monkeypatch.setattr(resident_access, "visible_resident_records", lambda *args: pytest.fail(
         "Web must not invoke an unconfigured Lineage domain port"))
     calls = []
-    def visible(ids, actor, scope):
-        calls.append((ids, actor, scope))
-        return {"resident_ids": [resident_id for resident_id in ids if resident_id != "resident_000000000003"]}
+    def visible(actor, ids):
+        calls.append((ids, actor))
+        return {"residents": [
+            {"resident_id": rid, "actor_addressed_at": "2026-12-03" if rid.endswith("1") else ""}
+            for rid in ids if not rid.endswith("3")
+        ]}
     monkeypatch.setattr(backend, "get_society_service", lambda: SimpleNamespace(
-        resident=SimpleNamespace(filter_visible_resident_ids=visible)))
+        resident=SimpleNamespace(list_resident_conversation_activity=visible)))
     state = {"rows": {
         "resident:resident_000000000001": {"unread": True, "read_revision": 4},
         "resident:resident_000000000002": {"unread": False, "read_revision": 5},
         "resident:resident_000000000003": {"unread": True, "read_revision": 6},
+        "resident:resident_000000000004": {"unread": True, "read_revision": 7},
     }}
     entries = backend.unread_resident_entries("CASE-A", state)
     assert [(item["resident_id"], item["read_revision"]) for item in entries] == [("resident_000000000001", 4)]
-    assert calls == [(["resident_000000000001", "resident_000000000003"], "CASE-A", "portal")]
+    assert calls == [(["resident_000000000001", "resident_000000000003", "resident_000000000004"], "CASE-A")]
     assert backend.unread_resident_entries("CASE-A", {"rows": {}}) == []
     assert len(calls) == 1
 
@@ -108,7 +112,8 @@ def test_unread_membership_includes_older_pages_once_without_card_or_state_fanou
     from types import SimpleNamespace
 
     monkeypatch.setattr(backend, "get_society_service", lambda: SimpleNamespace(
-        resident=SimpleNamespace(filter_visible_resident_ids=lambda ids, actor, scope: {"resident_ids": ids})))
+        resident=SimpleNamespace(list_resident_conversation_activity=lambda actor, ids: {"residents": [
+            {"resident_id": rid, "actor_last_user_message_at": "2026-12-03"} for rid in ids]})))
     state = {"rows": {f"resident:resident_{i:012x}": {"unread": True, "read_revision": i + 1} for i in range(120)}}
     entries = backend.unread_resident_entries("CASE-A", state)
     summary = backend.mailbox_summary(entries + [{"key": "chatroom:muted", "kind": "chatroom",

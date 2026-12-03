@@ -79,3 +79,8 @@ def test_clear_reconciles_obsolete_sources_when_server_has_nothing_to_clear():
 def test_mailbox_conversation_mute_menu_receipts_and_new_browser():
     """Mute retains unread, rejects stale replies, surfaces failure and restores badges on unmute."""
     _run("conversation-mute")
+
+
+def test_complete_head_removes_stale_resident_unread():
+    """An old badge and its cached rows stay cleared across opening and closing Mailbox."""
+    _run("complete-head-removes-stale-resident-unread")
