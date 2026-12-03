@@ -113,7 +113,9 @@ try {
     assert.equal(await draft.inputValue(), original);
     assert.equal(await draft.evaluate(node => node === document.activeElement), true);
     await page.keyboard.press('End');
-    await page.keyboard.type('OK');
+    await page.keyboard.type('O');
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await page.keyboard.type('K');
     assert.equal(await draft.inputValue(), original + 'OK');
     assert.equal(await page.evaluate(() => window.confirmations), 1);
     assert.deepEqual(errors, []);

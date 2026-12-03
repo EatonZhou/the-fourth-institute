@@ -39,6 +39,7 @@ const currentProgrammingInspectors=new Function('require','frameworkRoot',contro
       let diagnosticsRead = Promise.resolve();
       const provided = {
         state, esc: PortalUIPrimitives.escapeHtml, toast: () => {}, definitionRevisions: new WeakMap(),
+        displayNodeById: () => null, // The fixture contains no canvas control nodes.
         displayProgramComponentById: id => (id === component.id ? component : null),
         displayProgramWireById: id => id===wire.id?wire:null, refreshFunctionBlockMenu: () => {},
         programComponentSwitchHtml: () => '', programResourceAddressHtml: () => '',

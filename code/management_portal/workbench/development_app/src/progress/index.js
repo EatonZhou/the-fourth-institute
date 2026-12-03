@@ -548,12 +548,15 @@ export async function mount(root, context) {
     }
     if (before) {
       const restored = view.restore(before);
-      requestAnimationFrame(() => {
-        if (alive() && visible) view.restore(before);
-      });
       // openPage can finish after the host already hid this iframe. Retain
       // the saved reading scene until it is measurable on the next show.
       hiddenView = restored && visible ? null : before;
+      // Once restored, the reader owns focus and caret, including a draft
+      // refocused by the cancellation handler later in this same turn.
+      if (!restored && visible) requestAnimationFrame(() => {
+        if (alive() && visible && hiddenView === before && view.restore(before))
+          hiddenView = null;
+      });
     }
   }
   function renderStory(parent, row, first) {
