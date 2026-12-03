@@ -408,13 +408,14 @@ class BrowserBootstrap(unittest.TestCase):
             script.write_text('''const fs=require('fs'),vm=require('vm'),{createRequire}=require('module');
 const source=process.argv[2], evidence=process.argv[3], python=process.argv[4];
 const context={require:createRequire(source),module:{exports:{}},__dirname:require('path').dirname(source),process,setTimeout,clearTimeout,console};
-vm.runInNewContext(fs.readFileSync(source,'utf8').split('function writeReceipt')[0]+'\\nmodule.exports={hostedBrowser,stopHost};',context);
+vm.runInNewContext(fs.readFileSync(source,'utf8').split('function writeReceipt')[0]+'\\nmodule.exports={hostedBrowser,releaseHost};',context);
 (async()=>{
  const api=context.module.exports,first=await api.hostedBrowser(evidence,true,python);
  try { const second=await api.hostedBrowser(evidence,true,python);
   if(first.reused || !second.reused || first.host.token!==second.host.token)throw new Error('lease reuse broken');
   console.log(JSON.stringify({first_reused:first.reused,second_reused:second.reused,tree_id:second.host.tree_id}));
- } finally { await api.stopHost(first.host); }
+  if ((await api.releaseHost(second.host)).host_stopped) throw new Error('first client still attached');
+ } finally { await api.releaseHost(first.host); }
 })().catch(error=>{console.error(error);process.exitCode=1;});''')
             env={**os.environ,'NODE_OPTIONS':'--require='+str(stub),'FIXTURE_CHILD':str(root/'child.pid')}
             result=process_runtime.run_process([shutil.which('node'),str(script),str(ROOT/'management_portal/features/test_framework/tau_browser.js'),str(evidence),sys.executable],

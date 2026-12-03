@@ -766,6 +766,22 @@ def test_the_bootstrap_waits_for_a_running_tool_in_the_live_chat_card(tmp_path, 
         assert all(row['elapsed_ms'] >= 0 for row in rows)
 
 
+def test_closing_one_browser_client_preserves_the_other_clients_page(tmp_path, portal):
+    options = json.dumps({'evidenceDir': str(tmp_path / 'evidence'),
+                          'storageState': str(tmp_path / 'state.json'), 'origin': portal})
+    result = _open(tmp_path, portal, 'test-actor', body=(
+        "await p.page.setContent('<p>原回复</p>');"
+        f"const other = await openPortal({options});"
+        "await other.close();"
+        "const target = p.page.getByText('原回复', {exact:true});"
+        "if (!await target.isVisible()) throw Error('original reply unavailable');"
+    ))
+    assert result.returncode == 0, result.stderr
+    evidence = tmp_path / 'evidence'
+    assert json.loads((evidence / 'tau-browser-close.json').read_text())['host_stopped'] is True
+    assert json.loads((evidence / 'tau-browser-lease.json').read_text())['state'] == 'closed'
+
+
 def test_a_restarted_helper_reconnects_to_the_same_browser(tmp_path, portal):
     """TAU 辅助脚本重启后重新连接同一个浏览器，用例始终只有一个浏览器进程
 

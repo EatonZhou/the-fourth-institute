@@ -4,12 +4,26 @@ from __future__ import annotations
 import re
 import math
 
+from management_portal.hatg.contracts import RESULT_SCHEMA
+
+
+def _read(instruction, name, arguments):
+    response = instruction(name, arguments)
+    if not isinstance(response, dict):
+        raise ValueError(f'{name} returned no result object')
+    if response.get('schema') == RESULT_SCHEMA:
+        if response.get('instruction') != name or response.get('status') != 'committed':
+            raise ValueError(f'Expected a committed receipt for {name}')
+        response = response.get('result')
+        if not isinstance(response, dict):
+            raise ValueError(f'{name} receipt has no result object')
+    return response
 
 def _execution_account(instruction, account_id, *, refresh=False):
     arguments = {'account_id': account_id}
     if refresh:
         arguments['refresh'] = True
-    accounts = instruction('ListProviderAccounts', arguments)['accounts']
+    accounts = _read(instruction, 'ListProviderAccounts', arguments)['accounts']
     matches = [account for account in accounts if account.get('account_id') == account_id]
     return matches[0] if len(matches) == 1 else {}
 
@@ -18,7 +32,7 @@ def read_execution_prerequisite(instruction, resident_id: str, *, new_context: b
                                 require_native_quota: bool = False, require_api_availability: bool = False):
     if not re.fullmatch(r'resident_[0-9a-f]{12}', resident_id):
         raise ValueError('Expected an exact Resident ID')
-    resident = instruction('GetResident', {'resident_id': resident_id})['resident']
+    resident = _read(instruction, 'GetResident', {'resident_id': resident_id})['resident']
     if resident.get('resident_id') != resident_id:
         raise ValueError('Execution prerequisite identity is missing or changed')
     if (resident.get('family') or {}).get('role') == 'facade':
@@ -32,8 +46,8 @@ def read_execution_prerequisite(instruction, resident_id: str, *, new_context: b
                 'initialization': None, 'execution_gate': None,
                 'recovery': {'instruction': 'GetLineage', 'arguments': {'lineage_id': lineage_id},
                              'scope': 'family_execution_members'}}
-    initialization = instruction('GetResidentInitialization', {'resident_id': resident_id})
-    rows = instruction('ListResidentStates', {'resident_ids': [resident_id], 'include_viewer_state': False})['states']
+    initialization = _read(instruction, 'GetResidentInitialization', {'resident_id': resident_id})
+    rows = _read(instruction, 'ListResidentStates', {'resident_ids': [resident_id], 'include_viewer_state': False})['states']
     states = [row['state'] for row in rows if row.get('resident_id') == resident_id]
     if resident.get('resident_id') != resident_id or initialization.get('resident_id') != resident_id or len(states) != 1:
         raise ValueError('Execution prerequisite identity is missing or changed')

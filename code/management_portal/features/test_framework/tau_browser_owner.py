@@ -21,6 +21,7 @@ import uuid
 if __package__ in {None, ''}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from management_common.process import runtime as process_runtime
+from management_common.file.lock import lock_stream
 from management_common.file.permissions import assert_private_directory, ensure_private_directory, set_created_file_permissions
 from management_common.instance.manifest import instance_runtime_root
 from management_portal.runtime.shared_state import atomic_replace_json
@@ -262,10 +263,40 @@ def cleanup_browsers(run_dir: Path) -> list[int]:
     return stopped
 
 
+def browser_client(evidence: Path, client_id: str, *, start=None) -> dict:
+    """Attach a client, or release only its attachment. Serialize the last close with new opens."""
+    registry = evidence / 'tau-browser-clients.json'
+    with (evidence / 'tau-browser-clients.lock').open('a+b') as stream, lock_stream(stream):
+        clients = json.loads(registry.read_text(encoding='utf-8')) if registry.exists() else {}
+        if start is not None:
+            node, headless, pid = start
+            identity = _identity(int(pid))
+            lease = start_browser(evidence, node, headless)
+            if clients.get('token') != lease['token']:
+                clients = {'token': lease['token'], 'members': {}}
+            clients['members'][client_id] = identity
+            _write(registry, clients)
+            return lease
+        if client_id not in clients.get('members', {}):
+            return {'released': False}
+        members = clients['members']
+        others = {key: identity for key, identity in members.items() if key != client_id and _same(identity)}
+        if not others:
+            stop_browser(evidence, clients['token'])
+        clients['members'] = others
+        _write(registry, clients)
+        return {'released': True, 'host_stopped': not others}
+
+
 if __name__ == '__main__':
     action, directory, *arguments = sys.argv[1:]
     directory = Path(directory)
-    if action == 'start':
+    if action == 'attach':
+        client, *start = arguments
+        print(json.dumps(browser_client(directory, client, start=start)))
+    elif action == 'release':
+        print(json.dumps(browser_client(directory, *arguments)))
+    elif action == 'start':
         print(json.dumps(start_browser(directory, *arguments)))
     elif action == 'stop':
         print(json.dumps(stop_browser(directory, *arguments)))

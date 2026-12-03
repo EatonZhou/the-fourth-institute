@@ -82,15 +82,15 @@ function ownerCommand(python, args) {
 
 // The Python owner retains a process_runtime Job/session across helper exits.
 async function hostedBrowser(evidence, headless, python) {
-  let lease;
+  const client = randomUUID();
   try {
-    lease = await ownerCommand(python, ["start", evidence, process.execPath, headless ? "1" : "0"]);
+    const lease = await ownerCommand(python, ["attach", evidence, client, process.execPath, headless ? "1" : "0", String(process.pid)]);
     const reused = lease.reused === true;
     const deadline = Date.now() + 60_000;
     for (;;) {
       const host = readHost(evidence);
       if (host?.token === lease.token && host.state === "running") {
-        return { browser: await chromium.connect(host.ws_endpoint), host: { ...host, ...lease, python }, reused };
+        return { browser: await chromium.connect(host.ws_endpoint), host: { ...host, ...lease, python, client }, reused };
       }
       if (lease.state === "closed" || (host?.token === lease.token && host.state === "failed")) {
         throw new Error(`browser host failed: ${host?.error || lease.error || 'owner closed'}`);
@@ -99,20 +99,13 @@ async function hostedBrowser(evidence, headless, python) {
       await sleep(100);
     }
   } catch (error) {
-    // Startup failure and connection failure close only this evidence lease.
-    // If creation did not return, use its durable intent; never kill a raw PID.
-    if (!lease) {
-      try { lease = JSON.parse(fs.readFileSync(path.join(evidence, 'tau-browser-lease.json'), 'utf8')); }
-      catch (_) { /* No recorded process was created. */ }
-    }
-    if (lease) await stopHost({ ...lease, python });
+    await releaseHost({ evidence_dir: evidence, client, python });
     throw error;
   }
 }
 
-async function stopHost(host) {
-  await ownerCommand(host.python, ["stop", host.evidence_dir, host.token]);
-  return true;
+async function releaseHost(host) {
+  return ownerCommand(host.python, ["release", host.evidence_dir, host.client]);
 }
 
 function writeReceipt(evidenceDir, name, payload) {
@@ -145,7 +138,7 @@ async function openPortal({ evidenceDir, storageState, origin, pythonExecutable,
   try {
     context = await browser.newContext({ storageState, baseURL: origin, viewport,
       extraHTTPHeaders: lifecycleId ? { 'X-Portal-Resource-Lifecycle': lifecycleId } : {} });
-  } catch (error) { await stopHost(host); throw error; }
+  } catch (error) { await browser.close().catch(() => {}); await releaseHost(host); throw error; }
   const launch = { helper_pid: process.pid, host_pid: host.host_pid, reused, profile_root: host.profile_root, origin, evidence_dir: evidence };
   async function checkIdentity(source) {
     const started = performance.now();
@@ -191,7 +184,7 @@ async function openPortal({ evidenceDir, storageState, origin, pythonExecutable,
     writeReceipt(evidence, "tau-browser-launch.json", { ...launch, ok: false, error: safeError(error) });
     await context.close().catch(() => {});
     await browser.close().catch(() => {});
-    await stopHost(host);
+    await releaseHost(host);
     throw error;
   }
   writeReceipt(evidence, "tau-browser-launch.json", { ...launch, ok: true });
@@ -202,12 +195,12 @@ async function openPortal({ evidenceDir, storageState, origin, pythonExecutable,
   catch (error) {
     await context.close().catch(() => {});
     await browser.close().catch(() => {});
-    await stopHost(host);
+    await releaseHost(host);
     throw error;
   }
   let page;
   try { page = await context.newPage(); }
-  catch (error) { observer.stop(); await stopHost(host); throw error; }
+  catch (error) { observer.stop(); await browser.close().catch(() => {}); await releaseHost(host); throw error; }
 
   // One HATG ISA call as the browser's test-actor session; a pending projection
   // or a call still running completes by repeating it with the same key.
@@ -491,9 +484,10 @@ async function openPortal({ evidenceDir, storageState, origin, pythonExecutable,
     catch (exc) { error ||= String(exc.name || "BrowserCloseError"); }
     try { writeNetworkReview(observer.file, path.join(evidence, 'tau-network-review.json')); }
     catch (exc) { error ||= String(exc.name || 'NetworkReviewError'); }
-    const stopped = await stopHost(host);
-    if (!stopped && !error) error = `browser host ${host.host_pid} did not stop`;
+    const release = await releaseHost(host);
+    if (!release.released && !error) error = 'Browser attachment was not found';
     writeReceipt(evidence, "tau-browser-close.json", { helper_pid: process.pid, host_pid: host.host_pid,
+      host_stopped: release.host_stopped === true,
       status: error ? 'failed' : 'completed', started_at: startedAt, finished_at: new Date().toISOString(),
       duration_ms: performance.now() - started, clock: 'node_performance_now', ready: !error, ok: !error, error });
   }

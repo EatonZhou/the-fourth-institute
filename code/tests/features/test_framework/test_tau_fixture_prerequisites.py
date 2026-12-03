@@ -274,6 +274,23 @@ def test_open_intake_allows_independent_context_with_stale_observation(execution
     assert read_execution_prerequisite(call, R, new_context=True)['ready']
 
 
+def test_execution_prerequisite_accepts_only_matching_committed_instruction_receipts(execution):
+    from management_portal.hatg.contracts import RESULT_SCHEMA
+
+    call, _, _, account = execution
+    account['quota_reserve'] = {'fresh': True, 'remaining': 5}
+
+    def receipt(name, args):
+        return {'schema': RESULT_SCHEMA, 'instruction': name, 'status': 'committed', 'result': call(name, args)}
+
+    expected = read_execution_prerequisite(call, R, require_native_quota=True)
+    assert expected['ready']
+    assert read_execution_prerequisite(receipt, R, require_native_quota=True) == expected
+    for invalid in ({'status': 'failed'}, {'instruction': 'GetResourceType'}, {'result': None}):
+        with pytest.raises(ValueError):
+            read_execution_prerequisite(lambda name, args: {**receipt(name, args), **invalid}, R)
+
+
 @pytest.mark.parametrize('amount,fresh,expected', [
     (0.0, True, False), (-0.5, True, False), (None, True, False),
     (float('nan'), True, False), (True, True, False), (8.0, False, False),
