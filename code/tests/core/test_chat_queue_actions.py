@@ -9,7 +9,7 @@ import subprocess
 import pytest
 
 
-@pytest.mark.parametrize("script", ["chat_queue_merge_all.cjs", "family_queue_inject.cjs"])
+@pytest.mark.parametrize("script", ["chat_queue_merge_all.cjs", "family_queue_inject.cjs", "chat_queue_inject_refresh.cjs"])
 def test_queue_actions_follow_the_mailbox_and_member_state(script):
     """排队区的“合并所有”和 Family 成员输入的“插入”按 Mailbox 与成员状态动作
 

@@ -138,6 +138,28 @@ class ClaudeBackend(NativeSocketBackend):
         return {**({"auto_compact_window_tokens": tokens} if tokens else {}), **self._mcp_options}
 
 
+    def deliver_turn_input(self, *, session_key, session_id, turn_id, items, control_id):
+        if not any(item.get("type") in {"image", "localImage"} for item in items):
+            return super().deliver_turn_input(session_key=session_key, session_id=session_id,
+                                              turn_id=turn_id, items=items, control_id=control_id)
+        texts = []
+        media = []
+        for item in items:
+            kind = item.get("type")
+            if kind == "text":
+                texts.append(item["text"])
+            elif kind == "localImage":
+                media.append({"media_type": "image", "source_type": "local_path", "source": item["path"]})
+            elif kind == "image":
+                media.append({"media_type": "image", "source_type": "url", "source": item["url"]})
+            else:
+                return False, "unsupported_turn_input"
+        result = self.client_factory().steer(
+            session_key, session_id, turn_id=turn_id, text="\n\n".join(texts), control_id=control_id,
+            input_media=media, provider_profile=self._route,
+        )
+        return bool(result.get("steered")), str(result.get("reason") or "")
+
     def media_options(self, invocation: BackendInvocation) -> dict[str, Any]:
         if not invocation.request.input_media:
             return {}

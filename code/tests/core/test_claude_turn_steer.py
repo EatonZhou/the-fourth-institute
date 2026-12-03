@@ -213,3 +213,37 @@ def test_the_daemon_advertises_steering() -> None:
     with mock.patch.object(daemon_module, "_provider_environment", return_value=({}, {"models": []})):
         health = asyncio.run(daemon.health())
     assert health["capabilities"]["turn_steer"] is True
+
+
+def test_mailbox_image_reaches_active_cli_once(tmp_path, monkeypatch):
+    from management_portal.execution.providers.claude.backend import ClaudeBackend
+    from management_portal.execution.providers.claude_code_client import ClaudeCodeClient
+
+    image = tmp_path / "0.png"
+    image.write_bytes(b"image")
+    cli = _Cli()
+    daemon = daemon_module.ClaudeCodeDaemon()
+    handle = daemon_module.SessionHandle(key="resident:test", signature=(), client=cli, session_id="native")
+    handle.active_turn_id = "turn-1"
+    handle.steering_open = True
+    daemon._sessions[handle.key] = handle
+    monkeypatch.setattr(daemon_module, "_provider_profile", lambda route: {"id": route})
+    monkeypatch.setattr(daemon_module.claude_provider_catalog, "model_catalog",
+                        lambda profile: {"capabilities": {"media": True}})
+
+    def request(method, params, **kwargs):
+        assert method == "turn/steer_media"
+        return asyncio.run(daemon.steer(params))
+
+    client = ClaudeCodeClient()
+    monkeypatch.setattr(client, "_request", request)
+    backend = ClaudeBackend()
+    monkeypatch.setattr(backend, "client_factory", lambda: client)
+    args = dict(session_key=handle.key, session_id="native", turn_id="turn-1", control_id="control-image",
+                items=[{"type": "text", "text": "Compare this screenshot"},
+                       {"type": "localImage", "path": str(image)}])
+    assert backend.deliver_turn_input(**args) == (True, "")
+    assert backend.deliver_turn_input(**args) == (True, "")
+    assert cli.texts == [[{"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                       "data": "aW1hZ2U="}},
+                          {"type": "text", "text": "Compare this screenshot"}]]

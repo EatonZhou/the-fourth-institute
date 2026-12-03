@@ -1463,7 +1463,11 @@ class ClaudeCodeDaemon:
         """
 
         text = str(params.get("text") or "")
-        if not text.strip():
+        content = text
+        if params.get("input_media"):
+            # Media preparation can yield. Check the active turn after it completes.
+            _, _, content = await self._turn_prompt({**params, "prompt": text})
+        elif not text.strip():
             raise ValueError("Steering needs text")
         _session_key, session_id, handle = await self._loaded_session(params)
         if not handle or not handle.active_turn_id:
@@ -1483,7 +1487,7 @@ class ClaudeCodeDaemon:
         handle.steer_keys.add(key)
         handle.pending_steers.add(message_uuid)
         try:
-            await handle.client.query(_prompt_message(text, handle.session_id, message_uuid))
+            await handle.client.query(_prompt_message(content, handle.session_id, message_uuid))
         except Exception:
             handle.pending_steers.discard(message_uuid)
             handle.steer_keys.discard(key)
@@ -1942,6 +1946,7 @@ class WorkerRequest:
             "account/usage": self._account_usage,
             "turn/run": self._run_turn,
             "turn/steer": daemon.steer,
+            "turn/steer_media": daemon.steer,
             "turn/interrupt": daemon.interrupt,
             "subagent/stop": daemon.stop_subagent,
             "session/compact": daemon.compact_session,

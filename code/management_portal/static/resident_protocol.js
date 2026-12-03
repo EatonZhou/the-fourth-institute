@@ -392,6 +392,7 @@
     constructor(residentId) {
       this.residentId = String(residentId || "").trim();
       this.snapshot = null;
+      this.queueReceiptRevision = 0;
       this.snapshotHistoryLimit = 0;
       this.cursor = null;
       this.loading = null;
@@ -858,7 +859,7 @@
       const requestActorRevision = actorRevision;
       const current = () => requestActorRevision === actorRevision
         && requestConversationRevision === this.conversationRevision && this.loading === request;
-      const request = Promise.resolve().then(async () => {
+      const readSnapshot = async () => {
         // Pages are separate reads, so their boundary can disappear mid-walk.
         // Restart from a fresh head, retaining the user's opaque window. Never
         // install a partial walk or retry an authorization/target error.
@@ -876,9 +877,17 @@
             if (error?.code !== "conversation_history_changed" || attempt >= 2) throw error;
           }
         }
-      })
-        .then(async snapshot => {
-          if (!current()) throw new DOMException("Resident request superseded", "AbortError");
+      };
+      const request = Promise.resolve()
+        .then(async () => {
+          let snapshot, revision;
+          do {
+            revision = this.queueReceiptRevision;
+            snapshot = await readSnapshot();
+            if (!current()) throw new DOMException("Resident request superseded", "AbortError");
+            // A queue receipt can be unversioned. A read started before that
+            // receipt cannot establish the post-action queue, even at equal cursor.
+          } while (revision !== this.queueReceiptRevision);
           if (String(snapshot?.resident?.resident_id || "") !== this.residentId) {
             throw new Error("Resident Snapshot target mismatch");
           }
@@ -1218,6 +1227,7 @@
     acceptAcknowledgement(value) {
       const acknowledgement = value && typeof value === "object" ? value : {};
       if (String(acknowledgement.resident_id || "") !== this.residentId) return;
+      if (acknowledgement.queue && acknowledgement.cursor == null) this.queueReceiptRevision++;
       if (!this.snapshot) {
         if (acknowledgement.state && typeof acknowledgement.state === "object") {
           this.acceptStateSnapshot(acknowledgement.state, acknowledgement.cursor, undefined, acknowledgement.controls);

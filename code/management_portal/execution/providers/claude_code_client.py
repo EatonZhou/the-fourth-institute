@@ -180,10 +180,13 @@ class ClaudeCodeClient(NativeAgentClient):
         turn_id: str,
         text: str,
         control_id: str = "",
+        input_media: list[dict[str, str]] | None = None,
+        provider_profile: str = "",
     ) -> dict[str, Any]:
         """Give the running turn more input; Claude Code takes it after the current step."""
 
-        return self._request("turn/steer", {
+        return self._request("turn/steer_media" if input_media else "turn/steer", {
+            **({"input_media": input_media, "provider_profile": provider_profile} if input_media else {}),
             "session_key": session_key, "session_id": session_id, "turn_id": turn_id,
             "text": text, "control_id": control_id,
         }, response_timeout=45.0)
