@@ -333,6 +333,11 @@ async function glassHover(page) {
     assert.equal(await page.locator(todoCount).textContent(), "1");
     const completedGroup = page.locator('[data-mailbox-todo-completed="2026-11-12"]');
     const day = page.locator('[data-mailbox-todo-day="2026-11-12"]');
+    const yesterday = page.locator('[data-mailbox-todo-day="2026-11-11"]');
+    assert.equal(await yesterday.locator(':scope > summary small').textContent(), '1/1');
+    assert.equal(await yesterday.evaluate(group => group.open), false, 'the date itself folds when all tasks are complete');
+    assert.equal(await day.locator(':scope > summary small').textContent(), '1/2');
+    assert.equal(await day.evaluate(group => group.open), true);
     assert.equal(await completedGroup.getAttribute('open'), null, 'completed starts collapsed');
     assert.equal(await page.locator('[data-mailbox-todo-id="todo_done"]').isVisible(), false);
     assert.equal(await page.locator('[data-mailbox-todo-id="todo_yesterday"]').isVisible(), false, 'all-completed day is also folded');
@@ -354,11 +359,23 @@ async function glassHover(page) {
     assert.equal(await page.locator('[data-mailbox-todo-id="todo_fixture"] [data-mailbox-todo-check]').isChecked(), false);
     assert.equal(await page.locator('[data-mailbox-todo-id="todo_fixture"]').isVisible(), true, 'failed completion stays outside the fold');
     await page.evaluate(() => { fixtureCompletionFailure = false; });
+    const lastPending = page.locator('[data-mailbox-todo-id="todo_fixture"] [data-mailbox-todo-check]');
+    await lastPending.click();
+    await day.locator(':scope > summary small', {hasText: '2/2'}).waitFor();
+    assert.equal(await day.evaluate(group => group.open), false, 'completing the last task folds the date');
+    await day.locator(':scope > summary').click();
+    await page.locator('[data-agent-todo-refresh]').click();
+    await completedGroup.locator('summary').click();
+    await lastPending.click();
+    await page.waitForSelector('[data-mailbox-todo-pending] [data-mailbox-todo-id="todo_fixture"]');
+    assert.equal(await day.locator(':scope > summary small').textContent(), '1/2');
+    await completedGroup.locator('summary').click();
     await page.locator('[data-mailbox-todo-text]').fill('验证独立 To Do 入口');
     await page.locator('[data-mailbox-todo-date]').fill('2026-11-12');
     await page.locator('[data-mailbox-todo-save]').click();
     const created = page.locator('[data-mailbox-todo-id="todo_created"]');
     await created.waitFor();
+    assert.equal(await day.locator(':scope > summary small').textContent(), '1/3');
     await created.locator('[data-mailbox-todo-content]').click();
     await created.locator('[data-mailbox-todo-editor]').fill('独立入口已验证');
     // Switching entries saves the edit through the original shared component.

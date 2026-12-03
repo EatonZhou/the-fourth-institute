@@ -10,7 +10,7 @@ window.PortalMailboxTodos ??= (function () {
     const { signal } = controller;
     let readBlocked = false;
     const t = source => window.PortalI18n.t(source);
-    const state = { items: [], loaded: false, visible: false, active: false, busy: false, editing: null, saving: null, drag: null, revision: 0, request: null, closed: new Set(), completedOpen: new Set(), pendingCompletion: new Map() };
+    const state = { items: [], loaded: false, visible: false, active: false, busy: false, editing: null, saving: null, drag: null, revision: 0, request: null, completedOpen: new Set(), pendingCompletion: new Map() };
     const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     container.innerHTML = window.PortalI18n.markup('<form class="portalMailboxTodoComposer" data-mailbox-todo-form>' +
       '<textarea rows="2" data-mailbox-todo-text aria-label="待办内容" placeholder="新增待办（最多 100 字）" required></textarea>' +
@@ -53,7 +53,6 @@ window.PortalMailboxTodos ??= (function () {
           group.dataset.mailboxTodoDay = day;
           group.innerHTML = '<summary><time></time><small></small></summary><div data-mailbox-todo-pending></div>' +
             '<details class="portalMailboxTodoCompleted" data-mailbox-todo-completed><summary><span></span><small></small></summary><div data-mailbox-todo-completed-items></div></details>';
-          group.open = !state.closed.has(day);
           const completed = group.querySelector("[data-mailbox-todo-completed]");
           completed.dataset.mailboxTodoCompleted = day;
           completed.open = state.completedOpen.has(day);
@@ -64,7 +63,13 @@ window.PortalMailboxTodos ??= (function () {
         group.querySelector("time").dateTime = day;
         const items = sorted(day);
         const completedCount = items.filter(item => item.completed).length;
-        group.querySelector("small").textContent = (items.length - completedCount) + "/" + items.length;
+        const allCompleted = completedCount === items.length;
+        // Keep manual toggles across renders until the day's completion status changes.
+        if (group.dataset.allCompleted !== String(allCompleted)) {
+          group.dataset.allCompleted = String(allCompleted);
+          group.open = !allCompleted;
+        }
+        group.querySelector("summary > small").textContent = completedCount + "/" + items.length;
         const pendingRows = group.querySelector("[data-mailbox-todo-pending]");
         const completedGroup = group.querySelector("[data-mailbox-todo-completed]");
         const completedRows = completedGroup.querySelector("[data-mailbox-todo-completed-items]");
@@ -247,9 +252,6 @@ window.PortalMailboxTodos ??= (function () {
       if (group.matches("[data-mailbox-todo-completed]")) {
         if (group.open) state.completedOpen.add(group.dataset.mailboxTodoCompleted);
         else state.completedOpen.delete(group.dataset.mailboxTodoCompleted);
-      } else if (group.matches("[data-mailbox-todo-day]")) {
-        if (group.open) state.closed.delete(group.dataset.mailboxTodoDay);
-        else state.closed.add(group.dataset.mailboxTodoDay);
       }
     }, { signal, capture: true });
     groups.addEventListener("input", event => {
@@ -372,7 +374,7 @@ window.PortalMailboxTodos ??= (function () {
       readBlocked = false;
       state.revision += 1;
       Object.assign(state, { request: null, busy: false, items: [], loaded: false, editing: null, saving: null, drag: null, pendingCompletion: new Map() });
-      state.closed.clear(); state.completedOpen.clear(); resetForm(); error(); render(); refreshVisible("identity_changed");
+      state.completedOpen.clear(); resetForm(); error(); render(); refreshVisible("identity_changed");
     }, { signal });
     const timer = window.setInterval(() => refreshVisible("refresh_timer"), 15000);
     validate(); render();
