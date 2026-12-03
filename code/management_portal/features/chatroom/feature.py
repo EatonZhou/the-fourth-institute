@@ -2,6 +2,7 @@ FEATURE = {
     'key': 'chatroom',
     'title': 'Chatroom',
     'order': 8,
+    'frontend': {'named_modules': {'chatroom': 'portal_chatroom_view.js'}},
     'contributions': {
         'isa.instructions': 'management_portal.features.chatroom.instructions',
         'web.instructions': 'management_portal.features.chatroom.web_isa',
