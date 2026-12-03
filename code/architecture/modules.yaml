@@ -4311,6 +4311,7 @@ modules:
   - management_portal/features/test_framework/tau_fixture_access.py
   - management_portal/features/test_framework/tau_fixture_paths.py
   - management_portal/features/test_framework/tau_fixtures.py
+  - management_portal/features/test_framework/tau_legacy_access.py
   - management_portal/features/test_framework/tau_function_block_card_evidence.js
   - management_portal/features/test_framework/tau_function_block_menu_evidence.js
   - management_portal/features/test_framework/tau_function_block_objects_evidence.js
