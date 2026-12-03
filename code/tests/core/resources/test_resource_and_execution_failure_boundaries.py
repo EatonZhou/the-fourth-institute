@@ -73,7 +73,7 @@ def test_overflow_record_reaches_full_index_and_archive_recovery(monkeypatch, tm
 def test_missing_resource_socket_returns_503_without_stale_success(monkeypatch, tmp_path):
     """资源套接字缺失时返回 503 且不携带过期成功数据"""
     from management_portal.web import asgi
-    from management_portal.web import http_auth, web_resources
+    from management_portal.web import web_resources
     from management_portal.resources.transport import ResourceServiceClient
     from tests.support.portal_asgi_test_support import _request, _response_body
 
@@ -82,11 +82,13 @@ def test_missing_resource_socket_returns_503_without_stale_success(monkeypatch, 
     monkeypatch.setattr(web_resources, "get_resource_service", lambda: client)
     from types import SimpleNamespace
     app = SimpleNamespace(state=SimpleNamespace(resolve_browser_session=session_resolver("alice")))
-    response = asyncio.run(asgi.portal_http(
-        _request("/api/resources/resolve?address=resident_111111111111", headers=session_headers(), app=app),
-    ))
-    payload = json.loads(asyncio.run(_response_body(response)))
-    assert response.status_code == 503
+    async def resolve():
+        request = _request("/api/resources/resolve?address=resident_111111111111", headers=session_headers(), app=app)
+        response = await asgi.portal_http(request)
+        return response.status_code, json.loads(await _response_body(response))
+
+    status, payload = asyncio.run(resolve())
+    assert status == 503
     assert payload["code"] == "resource_service_unavailable"
     assert "resource" not in payload
     assert "record" not in payload
