@@ -128,7 +128,8 @@ class ResourceBackupBackend:
             "schema": "tfi.resource-backup-overview.v1",
             "generated_at": self._clock().astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
             "health": health,
-            "daily_dump": self._daily_dump(),
+            "daily_dump": self._daily_copies("database-dump-status.json"),
+            "daily_files": self._daily_copies("file-backup-status.json"),
             "policy": _policy(
                 config,
                 status,
@@ -155,8 +156,8 @@ class ResourceBackupBackend:
             "restore_guide": restore_guide(),
         }
 
-    def _daily_dump(self) -> dict[str, Any]:
-        status, _ = self._load_json(load().root / "database-dump-status.json")
+    def _daily_copies(self, filename: str) -> dict[str, Any]:
+        status, _ = self._load_json(load().root / filename)
         now = self._clock()
         result = {}
         for location, key in (("local", "last_success_at"), ("cloud", "last_upload_success_at")):

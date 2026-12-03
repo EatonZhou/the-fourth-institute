@@ -476,8 +476,12 @@
     "zh-CN": "已超过两天"
   },
   "本地最近成功": {
-    "en": "Last successful local dump",
+    "en": "Last successful local backup",
     "zh-CN": "本地最近成功"
+  },
+  "每日文件备份": {
+    "en": "Daily file backup",
+    "zh-CN": "每日文件备份"
   },
   "每日数据库转储": {
     "en": "Daily database dump",

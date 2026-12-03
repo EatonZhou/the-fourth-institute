@@ -66,9 +66,14 @@ async function main() {
     refresh({ ...overview, restore_guide: {}, daily_dump: {
       local: {status: 'stale', last_success_at: '2026-07-28T07:59:59Z'},
       cloud: {status: 'missing', last_success_at: ''},
-    } });
+    }, daily_files: {local: {status: 'healthy', last_success_at: '2026-07-30T06:00:00Z'},
+      cloud: {status: 'stale', last_success_at: '2026-07-26T05:00:00Z'}} });
     const metrics = [...window.document.querySelectorAll('.resourceBackupPanel .resourceBackupHeroMetric')];
-    assert.equal(metrics.length, 2);
+    assert.equal(metrics.length, 4);
+    assert.match(metrics[2].closest("section").querySelector("h2").textContent, /每日文件备份/);
+    assert.match(metrics[2].textContent, /2026-07-30T06:00:00Z/);
+    assert.equal(metrics[2].querySelector('[data-tone="warning"]'), null);
+    assert.equal(metrics[3].querySelector('[data-tone="warning"]').textContent, '已超过两天');
     assert.match(metrics[0].textContent, /本地最近成功[\s\S]*2026-07-28T07:59:59Z/);
     assert.equal(metrics[0].querySelector('[data-tone="warning"]').textContent, '已超过两天');
     assert.equal(metrics[1].querySelector('[data-tone="warning"]').textContent, '缺少成功记录');

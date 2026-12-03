@@ -306,12 +306,13 @@
     const guide = overview.restore_guide;
 
     elements.content.innerHTML = window.PortalI18n.html`
-      ${overview.daily_dump ? window.PortalI18n.html`
+      ${[[overview.daily_dump, "每日数据库转储"], [overview.daily_files, "每日文件备份"]]
+        .filter(([copies]) => copies).map(([copies, title]) => window.PortalI18n.html`
         <section class="resourceBackupPanel">
-          <header class="resourceBackupPanelHeader"><h2>每日数据库转储</h2></header>
+          <header class="resourceBackupPanelHeader"><h2>${esc(window.PortalI18n.t(title))}</h2></header>
           <dl class="resourceBackupHeroMetrics">
             ${[["local", "本地最近成功"], ["cloud", "云端最近成功"]].map(([key, label]) => {
-              const copy = overview.daily_dump[key];
+              const copy = copies[key];
               const warning = copy?.status === "stale" ? window.PortalI18n.t("已超过两天")
                 : copy?.last_success_at ? "" : window.PortalI18n.t("缺少成功记录");
               return `<div class="resourceBackupHeroMetric"><dt>${esc(window.PortalI18n.t(label))}</dt>
@@ -319,7 +320,7 @@
                 ${warning ? statusHtml("warning", warning) : ""}</dd></div>`;
             }).join("")}
           </dl>
-        </section>` : ""}
+        </section>`).join("")}
       <section class="resourceBackupHero" aria-label="备份健康状态">
         <div class="resourceBackupHealth" data-status="${esc(healthStatus)}">
           <span class="resourceBackupHealthMark" aria-hidden="true" data-portal-icon="shield-check"></span>

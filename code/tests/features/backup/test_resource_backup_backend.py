@@ -600,6 +600,14 @@ def test_daily_dump_and_interrupted_history(tmp_path, monkeypatch):
     assert copies["local"]["status"] == "missing"
     assert copies["cloud"] == {"status": "stale", "last_success_at": "2026-07-28T07:59:59Z"}
 
+    files = instance.root / "file-backup-status.json"
+    assert overview()["daily_files"]["cloud"]["status"] == "missing"
+    write_json(files, {"last_success_at": "2026-07-28T08:00:00Z", "last_upload_success_at": "2026-07-28T07:59:59Z"})
+    report = overview()
+    assert report["daily_files"]["local"]["status"] == "healthy"
+    assert report["daily_files"]["cloud"]["status"] == "stale"
+    assert report["daily_dump"]["local"]["status"] == "missing"
+
     state = {"current_run_id": "old-run", "state": "running", "phase": "snapshotting",
              "current_operation": "backup:content", "started_at": "2026-07-20T08:00:00Z"}
     write_json(backend.status_path, state)
