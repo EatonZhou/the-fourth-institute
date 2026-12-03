@@ -24,7 +24,13 @@ def select_account(provider):
                else [a for a in eligible if a["kind"] == "api_profile"])
     if not choices:
         raise FileNotFoundError("No eligible registered account")
-    sample = choices[0]
+    # The validation turn needs upstream headroom. Keep the normal load order
+    # among accounts with confirmed quota, and retain discovery for unknown quota.
+    def has_headroom(sample):
+        reserve = sample.get("quota_reserve") or {}
+        return reserve.get("fresh") and reserve.get("status") == "available"
+
+    sample = next((account for account in choices if has_headroom(account)), choices[0])
     row = next(r for r in rows if r["account_id"] == sample["account_id"])
     return row, (sample.get("selection_catalog") or {}).get("default_model", "")
 

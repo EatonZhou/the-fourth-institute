@@ -753,6 +753,18 @@ def test_antigravity_uses_registered_login(monkeypatch, tmp_path):
     assert [p.name for p in (private / native.name).iterdir()] == ["acp_token.json"]
 
 
+def test_probe_prefers_subscription_with_confirmed_headroom(monkeypatch):
+    from management_portal.execution.providers import probe_account as accounts
+    rows = [dict(provider="claude", account_id=name, kind="subscription_login", enabled=True)
+            for name in ("idle", "working")]
+    monkeypatch.setattr(accounts.account_registrations, "registrations", lambda _: rows)
+    monkeypatch.setattr(accounts.account_selection, "observations", lambda: [
+        dict(rows[0], login_state="logged_in", quota_reserve={"status": "reserved", "fresh": False}),
+        dict(rows[1], login_state="logged_in", active_count=1,
+             quota_reserve={"status": "available", "fresh": True})])
+    assert accounts.select_account("claude")[0] == rows[1]
+
+
 def test_probe_preserves_subscription_billing_scope(monkeypatch):
     from management_portal.execution.providers import probe_account as accounts
     rows = [dict(provider="kimi", account_id="login", kind="subscription_login", enabled=True),
