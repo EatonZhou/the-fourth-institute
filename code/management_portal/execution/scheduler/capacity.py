@@ -47,7 +47,7 @@ def _scheduling_request(request: dict[str, Any]) -> dict[str, Any]:
 
 def capacity_settings(connection) -> dict[str, dict[str, Any]]:
     return {str(row["capacity_key"]): dict(row) for row in connection.execute(
-        "SELECT * FROM capacity_settings"
+        "SELECT capacity_key,limit_value,dispatch_interval_min_seconds,dispatch_interval_max_seconds,updated_at,updated_by FROM capacity_settings WHERE limit_value IS NOT NULL"
     ).fetchall()}
 
 
@@ -209,7 +209,7 @@ class ActiveRequests:
         )
         params: list[Any] = [list(statuses)]
         if uncancelled:
-            sql += " AND cancel_requested = '0'"
+            sql += " AND cancel_requested = FALSE"
         if exclude:
             sql += " AND execution_id != %s"
             params.append(exclude)
@@ -230,7 +230,7 @@ class ActiveRequests:
                 "SELECT execution_id, status, xmin::text AS row_version, updated_at, "
                 "pg_column_size(request_json) AS request_size, request_json "
                 "FROM executions WHERE execution_id = ANY(%s) AND status = ANY(%s)"
-                + (" AND cancel_requested = '0'" if uncancelled else ""),
+                + (" AND cancel_requested = FALSE" if uncancelled else ""),
                 (missing, list(statuses)),
             ).fetchall():
                 execution_id = str(row["execution_id"])

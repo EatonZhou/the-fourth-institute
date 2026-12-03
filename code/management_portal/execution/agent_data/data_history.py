@@ -55,11 +55,11 @@ def read_tool_evidence(store: Any, agent_id: str, *, ordinal: int | None, tool_i
     with store.database.snapshot() as connection:
         trace = trace_id(connection, agent_id)
         row = connection.execute(
-            "SELECT s.segment_id,s.segment_type,s.status,s.content_sha256,s.execution_id,p.byte_length,"
+            "SELECT s.segment_id,s.segment_type,s.status,substr(p.payload_ref,9) AS content_sha256,s.execution_id,p.byte_length,"
             "s.created_by_agent_id, (s.execution_id='' OR EXISTS (SELECT 1 FROM executions e "
             "WHERE e.execution_id=s.execution_id AND e.agent_id=%s)) AS execution_matches "
             "FROM sequence_segments m JOIN segments s USING(segment_id) "
-            "LEFT JOIN payloads p ON p.payload_ref=s.content_ref "
+            "LEFT JOIN payloads p ON p.payload_key=s.payload_key "
             "WHERE m.sequence_id=%s AND m.ordinal=%s", (agent_id, trace, ordinal),
         ).fetchone()
         if row is None:
@@ -93,9 +93,9 @@ def read_tool_evidence(store: Any, agent_id: str, *, ordinal: int | None, tool_i
         # Only the canonical tool writer's Segment type/shape is supported.
         # Native-turn cards have no proven tool-container writer contract.
         document = (
-            "SELECT CASE WHEN p.byte_length<=%s AND s.content_type='application/json' "
+            "SELECT CASE WHEN p.byte_length<=%s AND coalesce(s.type_override,p.content_type)='application/json' "
             "THEN convert_from(p.body,'UTF8')::jsonb ELSE '{}'::jsonb END AS doc "
-            "FROM segments s JOIN payloads p ON p.payload_ref=s.content_ref WHERE s.segment_id=%s"
+            "FROM segments s JOIN payloads p ON p.payload_key=s.payload_key WHERE s.segment_id=%s"
         )
         candidates = (
             "WITH source AS (" + document + "), items AS (SELECT CASE "
@@ -272,7 +272,7 @@ def read_page(store: Any, agent_id: str, *, section: str, after: Any, limit: int
         # Bound rows and bytes in SQL, before payload/metadata reach Python.
         # Segment pages never select payload.body or metadata_json at all.
         message_columns = (
-            ", s.content_type, "
+            ", coalesce(s.type_override,p.content_type) AS content_type, "
             "(s.created_by_agent_id<>'' AND s.created_by_agent_id<>%s) AS foreign_source, "
             "octet_length(s.metadata_json::text)>%s AS metadata_omitted, "
             "CASE WHEN octet_length(s.metadata_json::text)<=%s "
@@ -288,11 +288,11 @@ def read_page(store: Any, agent_id: str, *, section: str, after: Any, limit: int
         predicate = "AND s.metadata_json ? 'message'" if section == "messages" else ""
         rows = connection.execute(
             "SELECT member.ordinal,s.segment_id,s.segment_type,s.status,s.started_at,s.finished_at,"
-            "s.content_ref,s.content_sha256,p.byte_length,s.execution_id,"
+            "p.payload_ref AS content_ref,substr(p.payload_ref,9) AS content_sha256,p.byte_length,s.execution_id,"
             "(s.execution_id='' OR EXISTS (SELECT 1 FROM executions e "
             "WHERE e.execution_id=s.execution_id AND e.agent_id=%s)) AS execution_matches"
             + message_columns + " FROM sequence_segments member JOIN segments s USING(segment_id) "
-            "LEFT JOIN payloads p ON p.payload_ref=s.content_ref "
+            "LEFT JOIN payloads p ON p.payload_key=s.payload_key "
             "WHERE member.sequence_id=%s AND member.ordinal>%s " + predicate
             + " ORDER BY member.ordinal LIMIT %s",
             (agent_id, *parameters, trace, boundary, limit + 1),

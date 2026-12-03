@@ -5,7 +5,7 @@ from management_common.portal.database import portal_database
 
 def list_permission_resident_workspaces() -> dict[str, str]:
     """Map each live Resident to its own Workspace without initializing Society state."""
-    with portal_database(schema="lineage").readonly_snapshot() as connection:
+    with portal_database(schema="society").readonly_snapshot() as connection:
         rows = connection.execute(
             "SELECT resident_id, owned_workspace_id FROM residents "
             "WHERE deleted_at IS NULL AND owned_workspace_id IS NOT NULL ORDER BY resident_id",

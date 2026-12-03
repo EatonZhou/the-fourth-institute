@@ -29,17 +29,21 @@ from ..chat import position_index as chat_position_index
 
 # A projected message Chat shows: every one but a final answer Segment
 # repeating a message that an earlier Segment of its trace carries.
-SHOWN_POSITION = (
-    "NOT (position.source_kind='segment' AND position.message_kind='final_answer' AND EXISTS ("
-    "SELECT 1 FROM chat_message_positions earlier WHERE earlier.sequence_id=position.sequence_id "
-    "AND earlier.source_kind='segment' AND earlier.message_id=position.message_id "
-    "AND earlier.ordinal<position.ordinal))"
-)
+def _shown_position(table: str, sequence_column: str) -> str:
+    return (
+        "NOT (position.source_kind='segment' AND position.message_kind='final_answer' AND EXISTS ("
+        f"SELECT 1 FROM {table} earlier WHERE earlier.{sequence_column}=position.{sequence_column} "
+        "AND earlier.source_kind='segment' AND earlier.message_id=position.message_id "
+        "AND earlier.ordinal<position.ordinal))"
+    )
+
+
+SHOWN_POSITION = _shown_position("chat_positions", "sequence_id")
 # A projected message's metadata, read from its Segment or its notice.
 POSITION_METADATA = (
     "CASE WHEN position.source_kind='segment' "
     "THEN (SELECT metadata_json FROM segments WHERE segment_id=position.source_id) "
-    "ELSE (SELECT data_json->'metadata' FROM agent_operations WHERE operation_id=position.source_id) END"
+    "ELSE (SELECT metadata FROM agent_artifact_records WHERE operation_id=position.source_id) END"
 )
 # The row Chat reads build a message from (``ChatReads.messages_from_rows``).
 _POSITION_ROW = (
@@ -50,8 +54,8 @@ _POSITION_ROW = (
 
 CHAT_COUNT_SQL = (
     "SELECT COUNT(*) AS count FROM chat_message_positions position "
-    "WHERE position.sequence_id=%s AND position.source_kind<>'sync' AND position.ordinal<=%s "
-    f"AND {SHOWN_POSITION}"
+    "WHERE position.sequence_key=sequence_key_of(%s) AND position.source_kind<>'sync' AND position.ordinal<=%s "
+    f"AND {_shown_position('chat_message_positions', 'sequence_key')}"
 )
 
 
@@ -64,7 +68,7 @@ def chat_payload(segment_id: object, metadata_json: object, content: Any = "") -
 
 def chat_floor(connection: Any, sequence_id: str) -> int:
     row = connection.execute(
-        "SELECT COALESCE(MAX(position.ordinal),0) AS ordinal FROM operation_positions position "
+        "SELECT COALESCE(MAX(position.ordinal),0) AS ordinal FROM positioned_operations position "
         "JOIN agent_operations operation USING(operation_id) WHERE position.sequence_id=%s AND operation.kind='context_reset'",
         (sequence_id,),
     ).fetchone()
@@ -73,7 +77,7 @@ def chat_floor(connection: Any, sequence_id: str) -> int:
 
 def chat_floors(connection: Any, sequence_ids: Iterable[str]) -> dict[str, int]:
     rows = connection.execute(
-        "SELECT position.sequence_id, MAX(position.ordinal) AS ordinal FROM operation_positions position "
+        "SELECT position.sequence_id, MAX(position.ordinal) AS ordinal FROM positioned_operations position "
         "JOIN agent_operations operation USING(operation_id) WHERE position.sequence_id=ANY(%s) "
         "AND operation.kind='context_reset' GROUP BY position.sequence_id", (list(sequence_ids),),
     ).fetchall()
@@ -114,7 +118,7 @@ def chat_rows(
     if limit:
         parameters.append(int(limit))
     return list(connection.execute(
-        f"SELECT {_POSITION_ROW} FROM (SELECT * FROM chat_message_positions position "
+        f"SELECT {_POSITION_ROW} FROM (SELECT * FROM chat_positions position "
         f"WHERE {' AND '.join(clauses)} ORDER BY position.ordinal DESC {limit_clause}) position "
         "ORDER BY position.ordinal",
         parameters,
@@ -131,7 +135,7 @@ def chat_member(connection: Any, sequence_id: str, message_id: str) -> Any | Non
     if not sequence_id or not message_id:
         return None
     return connection.execute(
-        f"SELECT {_POSITION_ROW} FROM chat_message_positions position "
+        f"SELECT {_POSITION_ROW} FROM chat_positions position "
         "WHERE position.message_id=%s AND position.sequence_id=%s AND position.source_kind<>'sync' "
         f"AND {SHOWN_POSITION} ORDER BY position.ordinal DESC LIMIT 1",
         (message_id, sequence_id),
@@ -160,8 +164,8 @@ def message_contents(connection: Any, identities: Sequence[str]) -> dict[str, An
     contents = {item["segment_id"]: item["content"] for item in read_segments(connection, list(real_ids))}
     remaining = [item for item in identities if item not in real_ids]
     if remaining:
-        for row in connection.execute("SELECT operation_id, data_json FROM agent_operations WHERE operation_id=ANY(%s)", (remaining,)).fetchall():
-            contents[str(row["operation_id"])] = located_record(row["data_json"]).get("content", "")
+        for row in connection.execute("SELECT operation_id,COALESCE(content,to_jsonb(''::text)) AS content FROM agent_artifacts WHERE kind='notice' AND operation_id=ANY(%s)", (remaining,)).fetchall():
+            contents[str(row["operation_id"])] = row["content"]
     return contents
 
 
@@ -183,8 +187,8 @@ def _chat_input_contents(
     sources = connection.execute("""
         SELECT direct.target_segment_id AS target_id,
                COALESCE(composed.source_segment_id, direct.source_segment_id) AS source_id
-        FROM segment_relations direct
-        LEFT JOIN segment_relations composed ON composed.target_segment_id = direct.source_segment_id
+        FROM segment_relation_ids direct
+        LEFT JOIN segment_relation_ids composed ON composed.target_segment_id = direct.source_segment_id
             AND direct.operation_type = 'agent_harness.prepare_invocation'
             AND composed.relation_type = 'transformed_from'
             AND composed.operation_type = 'provider_input.compose'
@@ -240,12 +244,12 @@ def group_source_members_for_traces(connection: Any, requests: Sequence[tuple[st
             "target.metadata_json#>>'{message,message_id}' AS group_id "
             "FROM (SELECT segment_id,metadata_json FROM segments "
             f"WHERE {CHAT_PREDICATE} AND metadata_json#>>'{{message,message_id}}'=ANY(%s) OFFSET 0) source "
-            "JOIN LATERAL (SELECT target_segment_id,created_at FROM segment_relations relation "
+            "JOIN LATERAL (SELECT target_segment_id,created_at FROM segment_relation_ids relation "
             "WHERE relation.source_segment_id=source.segment_id AND relation.operation_type='message.group' OFFSET 0) relation ON TRUE "
             "JOIN LATERAL (SELECT metadata_json FROM segments WHERE segment_id=relation.target_segment_id OFFSET 0) target ON TRUE "
             "JOIN LATERAL (WITH RECURSIVE versions(segment_id) AS ("
             "SELECT relation.target_segment_id UNION SELECT revision.target_segment_id "
-            "FROM versions JOIN segment_relations revision ON revision.source_segment_id=versions.segment_id "
+            "FROM versions JOIN segment_relation_ids revision ON revision.source_segment_id=versions.segment_id "
             "WHERE revision.relation_type IN ('transformed_from','merged_from')) "
             "SELECT member.ordinal,member.sequence_id FROM versions JOIN sequence_segments member USING(segment_id) "
             "JOIN segments current USING(segment_id) WHERE member.sequence_id=ANY(%s) "
@@ -270,7 +274,7 @@ def _before_retraction(connection: Any, rows: Sequence[Any]) -> list[dict[str, A
         return rows
     previous = {str(row["target_segment_id"]): row for row in connection.execute(
         "SELECT relation.target_segment_id, segment.segment_id, segment.metadata_json AS metadata_json "
-        "FROM segment_relations relation JOIN segments segment ON segment.segment_id=relation.source_segment_id "
+        "FROM segment_relation_ids relation JOIN segments segment ON segment.segment_id=relation.source_segment_id "
         "WHERE relation.relation_type='transformed_from' AND relation.target_segment_id=ANY(%s)",
         (retracted,),
     ).fetchall()}
@@ -283,14 +287,14 @@ def _before_retraction(connection: Any, rows: Sequence[Any]) -> list[dict[str, A
 
 _QUESTION_CANDIDATES = (
     "WITH batch AS (SELECT sequence_id, source_kind, source_id, segment_type, message_id "
-    " FROM chat_message_positions WHERE (sequence_id, source_kind, source_id) > (%s, %s, %s) "
+    " FROM chat_positions WHERE (sequence_id, source_kind, source_id) > (%s, %s, %s) "
     " ORDER BY sequence_id, source_kind, source_id LIMIT %s) "
     "SELECT batch.sequence_id, batch.source_kind, batch.source_id, agent.agent_id, batch.message_id, "
     "batch.segment_type='model' AND batch.source_kind='segment' AND batch.message_id IS NOT NULL "
-    "AND EXISTS (SELECT 1 FROM segments segment JOIN payloads payload ON payload.payload_ref=segment.content_ref "
+    "AND EXISTS (SELECT 1 FROM segments segment JOIN payloads payload ON payload.payload_key=segment.payload_key "
     " WHERE segment.segment_id=batch.source_id AND EXISTS (SELECT 1 FROM unnest(%s::bytea[]) marker "
     " WHERE position(marker IN payload.body) > 0)) AS candidate "
-    "FROM batch LEFT JOIN agents agent ON agent.trace_sequence_id=batch.sequence_id "
+    "FROM batch LEFT JOIN agent_trace_ids agent ON agent.trace_sequence_id=batch.sequence_id "
     "ORDER BY batch.sequence_id, batch.source_kind, batch.source_id"
 )
 
@@ -318,8 +322,8 @@ class ChatReads:
         with self.database.read() as connection:
             for chunk in in_batches(list(dict.fromkeys(message_ids))):
                 rows = connection.execute(
-                    "SELECT DISTINCT position.message_id,agent.agent_id FROM chat_message_positions position "
-                    "JOIN agents agent ON agent.trace_sequence_id=position.sequence_id "
+                    "SELECT DISTINCT position.message_id,agent.agent_id FROM chat_positions position "
+                    "JOIN agent_trace_ids agent ON agent.trace_sequence_id=position.sequence_id "
                     "WHERE position.message_id=ANY(%s) AND position.source_kind<>'sync' "
                     "ORDER BY position.message_id,agent.agent_id", (chunk,),
                 ).fetchall()
@@ -344,7 +348,7 @@ class ChatReads:
                 for row in connection.execute(
                     "SELECT agent.agent_id, agent.trace_sequence_id, "
                     f"{chat_position_index.behind('agent.trace_sequence_id')} AS behind "
-                    "FROM agents agent WHERE agent.agent_id = ANY(%s)", (list(chunk),),
+                    "FROM agent_trace_ids agent WHERE agent.agent_id = ANY(%s)", (list(chunk),),
                 ).fetchall():
                     traces[str(row["agent_id"])] = str(row["trace_sequence_id"])
                     if row["behind"]:
@@ -387,10 +391,11 @@ class ChatReads:
         contexts = message_contexts(connection, identities, [m.get("message_id", "") for m in messages])
         reply_segments = [m["segment_id"] for m in messages if m.get("role") == "agent" and m.get("execution_id")]
         placement = reply_placements(connection, reply_segments) if reply_segments else {}
-        extras = {str(row["operation_id"]).removeprefix("message_artifact:"): located_record(row["data_json"]) for row in connection.execute(
-            "SELECT operation_id,data_json FROM agent_operations WHERE operation_id=ANY(%s)",
-            (["message_artifact:" + str(identity) for identity in identities],),
-        ).fetchall()}
+        extras = {row["segment_id"]: located_record(row["chat_display"]) for row in connection.execute(
+            "SELECT segment_id,chat_display FROM segments WHERE segment_id=ANY(%s) AND chat_display IS NOT NULL "
+            "UNION ALL SELECT operation_id,chat_display FROM agent_artifacts "
+            "WHERE operation_id=ANY(%s) AND chat_display IS NOT NULL", (identities, identities),
+        )}
         for message in messages:
             message.update(contexts.get(message["segment_id"], {}))
             message.update(extras.get(message["segment_id"], {}))
@@ -410,7 +415,7 @@ class ChatReads:
             return [
                 str(row["message_id"])
                 for row in connection.execute(
-                    "SELECT position.message_id FROM chat_message_positions position "
+                    "SELECT position.message_id FROM chat_positions position "
                     "WHERE position.sequence_id = %s AND position.source_kind <> 'sync' AND position.ordinal > %s "
                     f"AND {SHOWN_POSITION} ORDER BY position.ordinal",
                     (sequence_id, floor),
@@ -458,7 +463,7 @@ class ChatReads:
                 "AS wanted(sequence_id, floor)) "
                 f"SELECT requested.sequence_id, {_POSITION_ROW} "
                 "FROM requested CROSS JOIN LATERAL ("
-                "SELECT * FROM chat_message_positions position "
+                "SELECT * FROM chat_positions position "
                 "WHERE position.sequence_id=requested.sequence_id AND position.source_kind<>'sync' "
                 f"AND position.ordinal>requested.floor AND {SHOWN_POSITION} "
                 + ("ORDER BY position.ordinal DESC LIMIT %s" if newest else "OFFSET 0")
@@ -500,7 +505,7 @@ class ChatReads:
                 return []
             floor = chat_floor(connection, sequence_id)
             target = connection.execute(
-                "SELECT MAX(position.ordinal) AS ordinal FROM chat_message_positions position "
+                "SELECT MAX(position.ordinal) AS ordinal FROM chat_positions position "
                 "WHERE position.message_id = ANY(%s) AND position.sequence_id = %s "
                 f"AND position.source_kind <> 'sync' AND {SHOWN_POSITION}",
                 (requested, sequence_id),
@@ -510,7 +515,7 @@ class ChatReads:
                 return []
             if not include_turn:
                 reset = connection.execute(
-                    "SELECT COALESCE(MAX(p.ordinal),0) AS ordinal FROM operation_positions p "
+                    "SELECT COALESCE(MAX(p.ordinal),0) AS ordinal FROM positioned_operations p "
                     "JOIN agent_operations o USING(operation_id) WHERE p.sequence_id=%s "
                     "AND o.kind='provider_context_reset' AND p.ordinal < %s",
                     (sequence_id, target_ordinal),
@@ -521,7 +526,7 @@ class ChatReads:
                     limit=max(1, int(limit)),
                 ))
             following = connection.execute(
-                "SELECT position.ordinal FROM chat_message_positions position "
+                "SELECT position.ordinal FROM chat_positions position "
                 "WHERE position.sequence_id = %s AND position.segment_type = 'input' AND position.ordinal > %s "
                 f"AND position.source_kind <> 'sync' AND {SHOWN_POSITION} ORDER BY position.ordinal LIMIT 1",
                 (sequence_id, target_ordinal),
@@ -629,7 +634,7 @@ class ChatReads:
                 rows = connection.execute(
                     "SELECT requested.agent_id,requested.message_id,MAX(position.ordinal) AS ordinal "
                     "FROM unnest(%s::text[],%s::text[],%s::text[]) requested(agent_id,message_id,sequence_id) "
-                    "JOIN chat_message_positions position ON position.sequence_id=requested.sequence_id "
+                    "JOIN chat_positions position ON position.sequence_id=requested.sequence_id "
                     "AND position.message_id=requested.message_id AND position.source_kind<>'sync' "
                     f"WHERE {SHOWN_POSITION} GROUP BY requested.agent_id,requested.message_id",
                     tuple(list(column) for column in zip(*chunk)),
@@ -656,9 +661,9 @@ class ChatReads:
         with self.database.read() as connection:
             ids = [row["segment_id"] for row in connection.execute("""
                 WITH RECURSIVE ancestors(segment_id) AS (
-                    SELECT source_segment_id FROM segment_relations WHERE target_segment_id=%s
+                    SELECT source_segment_id FROM segment_relation_ids WHERE target_segment_id=%s
                     UNION
-                    SELECT relation.source_segment_id FROM segment_relations relation
+                    SELECT relation.source_segment_id FROM segment_relation_ids relation
                     JOIN ancestors ON relation.target_segment_id=ancestors.segment_id
                 )
                 SELECT segment.segment_id FROM ancestors JOIN segments segment USING(segment_id)
@@ -734,13 +739,12 @@ class ChatReads:
 
     def trace_message_versions(self, requests: Sequence[tuple[str, str]]) -> dict:
         """Identify the selected stored occurrence and the revisions of its body and overlay."""
-        fields = """position.message_id, position.source_id, position.xmin::text AS occurrence,
+        fields = """position.message_id, position.source_id, position.occurrence_version AS occurrence,
             CASE WHEN position.source_kind='segment'
                  THEN (SELECT xmin::text FROM segments WHERE segment_id=position.source_id)
-                 ELSE (SELECT xmin::text FROM agent_operations WHERE operation_id=position.source_id)
+                 ELSE (SELECT xmin::text FROM agent_artifacts WHERE operation_id=position.source_id)
             END AS body_version,
-            (SELECT xmin::text FROM agent_operations WHERE operation_id='message_artifact:' || position.source_id)
-                AS artifact_version"""
+            NULL::text AS artifact_version"""
         return {(row['requested_owner'], row['message_id']):
                 (row['source_id'], row['occurrence'], row['body_version'], row['artifact_version'])
                 for rows in self._selected_trace_batches(requests, fields) for row in rows}
@@ -757,7 +761,7 @@ class ChatReads:
                 yield connection.execute(
                     f"SELECT DISTINCT ON (requested.agent_id,position.message_id) requested.agent_id AS requested_owner,{fields} "
                     "FROM unnest(%s::text[],%s::text[],%s::text[]) requested(agent_id,message_id,sequence_id) "
-                    "JOIN chat_message_positions position ON position.sequence_id=requested.sequence_id "
+                    "JOIN chat_positions position ON position.sequence_id=requested.sequence_id "
                     "AND position.message_id=requested.message_id WHERE TRUE "
                     f"AND position.source_kind <> 'sync' AND {SHOWN_POSITION} "
                     "ORDER BY requested.agent_id,position.message_id,position.ordinal DESC",

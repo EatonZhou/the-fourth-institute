@@ -25,8 +25,8 @@ from management_portal.society_service.state_store import LINEAGE_DATA_SCHEMA, L
 
 
 @pytest.mark.parametrize('store,table,tag,schema', [
-    ('AgentDataStore', 'agent_store_meta', 'tfi.agent-data.v18', 'agent'),
-    ('LineageDataStore', 'lineage_meta', LINEAGE_DATA_SCHEMA, 'lineage'),
+    ('AgentDataStore', 'agent_store_meta', 'tfi.agent-data.v19', 'agent'),
+    ('LineageDataStore', 'lineage_meta', LINEAGE_DATA_SCHEMA, 'society'),
 ])
 def test_new_marker_and_existing_alias_startup_are_distinct(store, table, tag, schema):
     """显式安装写规范标记，重复安装和普通打开均保留已有标记及行版本。"""
@@ -81,26 +81,21 @@ def test_runtime_status_reads_the_durable_marker_without_rewriting(prefix, versi
         result = runtime_status.portal_runtime_status()
         assert result['schema'] == 'tfi.portal-runtime-status.v1'
         assert result['agent_data'] == dict(
-            expected_schema='tfi.agent-data.v18', actual_schema=marker)
+            expected_schema='tfi.agent-data.v19', actual_schema=marker)
         assert result['ready'] and result['ok']
         assert row() == before
     finally:
         store.database.write(lambda connection: connection.execute(
-            "UPDATE agent_store_meta SET value='tfi.agent-data.v18' WHERE key='schema'"))
+            "UPDATE agent_store_meta SET value='tfi.agent-data.v19' WHERE key='schema'"))
 
 
-def operation_rows(store, kind):
+def execution_receipts(store, column):
+    assert column in ("execution_submission", "input_accepted")
     with store.database.read() as connection:
         return [dict(row) for row in connection.execute(
-            'SELECT operation_id,data_json,xmin::text AS row_version FROM agent_operations WHERE kind=%s ORDER BY operation_id',
-            (kind,)).fetchall()]
-
-
-def legacy_fixture(store, kind, schema):
-    """Only mutate synthetic test rows to represent historical persisted facts."""
-    store.database.write(lambda connection: connection.execute(
-        "UPDATE agent_operations SET data_json=jsonb_set(data_json,'{schema}',to_jsonb(%s::text)) WHERE kind=%s",
-        (schema,kind)))
+            f"SELECT execution_id,{column}->'data' AS data_json,xmin::text AS row_version "
+            f"FROM executions WHERE {column} IS NOT NULL ORDER BY execution_id",
+        ).fetchall()]
 
 
 def test_default_request_is_new_but_alias_retry_keeps_legacy_submission_receipt():
@@ -115,12 +110,12 @@ def test_default_request_is_new_but_alias_retry_keeps_legacy_submission_receipt(
     current = replace(current, schema='another-request-label', schema_version='arbitrary')
     assert ExecutionRequest.from_payload(current.to_payload()) == current
     queue.submit(current)
-    assert json_value(operation_rows(store, 'execution_submission')[0]['data_json'])['schema'] == 'tfi.execution-submission.v1'
-    before = operation_rows(store, 'execution_submission')
+    assert 'schema' not in json_value(execution_receipts(store, 'execution_submission')[0]['data_json'])
+    before = execution_receipts(store, 'execution_submission')
     def prepare(_):
         pytest.fail('existing execution cannot be prepared again')
     assert queue.submit(current, prepare=prepare)['execution_id'] == current.execution_id
-    assert operation_rows(store, 'execution_submission') == before
+    assert execution_receipts(store, 'execution_submission') == before
     assert queue.snapshot(current.execution_id)['request'] == current.to_payload()
     changed = deepcopy(current.metadata)
     changed['opaque']['schema'] = 'tfi.user-data.v1'
@@ -142,7 +137,7 @@ def test_context_seed_default_changes_without_rewriting_explicit_legacy_seed():
 
 
 def test_acceptance_receipt_new_tag_and_historical_reentry_preserve_original_fact():
-    """接收回执新建写TFI，同Session后续输入保留旧首次接收证据。"""
+    """后续输入保留同一 Session 的首次接收证据。"""
     store = AgentDataStore()
     ref = store.ensure_provider_session(provider='codex', backend_route_id='fixture',
         backend_session_id='thread-fixture', agent_id='resident_fixture', actor_ref='test')['provider_session_ref']
@@ -153,16 +148,19 @@ def test_acceptance_receipt_new_tag_and_historical_reentry_preserve_original_fac
         store.bind_execution_provider_session(execution, provider_session_ref=ref)
         store.record_input_acceptance(execution, agent_id='resident_fixture', provider_turn_id=turn)
     accept('execution-first', 'turn-first')
-    assert json_value(operation_rows(store, 'input_accepted')[0]['data_json'])['schema'] == 'tfi.session-input-acceptance.v1'
-    legacy_fixture(store, 'input_accepted', 'archive.session-input-acceptance.v1')
-    before = operation_rows(store, 'input_accepted')
+    assert 'schema' not in json_value(execution_receipts(store, 'input_accepted')[0]['data_json'])
+    store.database.write(lambda c: c.execute(
+        "UPDATE executions SET input_accepted=jsonb_set(input_accepted,'{data,schema}',to_jsonb(%s::text)) "
+        "WHERE input_accepted IS NOT NULL", ('archive.session-input-acceptance.v1',),
+    ))
+    before = execution_receipts(store, 'input_accepted')
     accept('execution-later', 'turn-later')
     assert store.binding_has_accepted_input('fixture:binding', agent_id='resident_fixture')
-    assert operation_rows(store, 'input_accepted') == before
+    assert execution_receipts(store, 'input_accepted') == before
 
 
 def test_transformation_reentry_keeps_historical_positions_and_receipt():
-    """转换后的重入不重写旧位置证据及其持久回执标签。"""
+    """转换重试保留首次记录的来源位置。"""
     store = AgentDataStore()
     store.put_segment(segment_id='segment_source', segment_type='input', content='fixture',
         content_type='text/plain', created_by_actor_ref='test')
@@ -172,10 +170,9 @@ def test_transformation_reentry_keeps_historical_positions_and_receipt():
             segment_id='segment_result', content='reduced fixture', actor_ref='test',
             operation_id='operation-fixture', operation_type='agent_harness.transform')
     assert transform() == 'segment_result'
-    assert json_value(operation_rows(store, 'trace_transformation')[0]['data_json'])['schema'] == 'tfi.trace-transformation.v1'
-    legacy_fixture(store, 'trace_transformation', 'archive.trace-transformation.v1')
-    before = operation_rows(store, 'trace_transformation')
+    before = store.context_evidence_snapshot('resident_fixture')['transformations']
+    assert len(before) == 1
     positions = store.sequence_segment_ids(store.trace_sequence_id('resident_fixture'))
     assert transform() == 'segment_result'
-    assert operation_rows(store, 'trace_transformation') == before
+    assert store.context_evidence_snapshot('resident_fixture')['transformations'] == before
     assert store.sequence_segment_ids(store.trace_sequence_id('resident_fixture')) == positions

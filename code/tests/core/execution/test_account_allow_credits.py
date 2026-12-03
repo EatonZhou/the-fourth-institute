@@ -74,7 +74,7 @@ def test_allow_credits_persists_and_manual_binding_close_keeps_option(scheduler)
     assert quota(restored)['used_up'] and quota(restored)['remaining'] == 0
     assert quota(restored)['credits_active']
     with restored.changes.connect() as connection:
-        row = connection.execute('SELECT value FROM execution_store_meta WHERE key=%s', ('quota_credits:codex:paid_test',)).fetchone()
+        row = connection.execute('SELECT quota_credits AS value FROM capacity_settings WHERE capacity_key=%s', ('codex:paid_test',)).fetchone()
     assert 'fixture-admin' in str(row['value'])
 
 

@@ -40,7 +40,7 @@
     },
     {
       "path": "knowledge/decision/20260726__decision__Lineage采用统一工作区注册表与显式绑定__decision_8838269736d3.md",
-      "sha256": "45a511267da12f36dbe18420a3cf9a8bd2922e8d9d2e3de7fa57f44ce797506f"
+      "sha256": "9c0ff03f2723cbe3b70427b11ff50bd1c35c4e6143c62b8c42f87116dde28b5c"
     },
     {
       "path": "knowledge/decision/20260726__decision__Resident_Folder采用节点记录结构并承载节点自有Workspace__decision_ccb99a00eebd.md",
@@ -56,7 +56,7 @@
     },
     {
       "path": "knowledge/decision/20260729__decision__Lineage采用基础HATG原语构建可组合Agent流程__decision_4adcc1ff2f2c.md",
-      "sha256": "cbbd5912a3c7743822d7fe6f61b42fc29044d2b24503e5422d4d9f3b4ccd8902"
+      "sha256": "0001c3dc0af5af47a0744a9fe2d30718cc2b987f0168cff54b4d6df04b87e914"
     },
     {
       "path": "knowledge/decision/20260729__decision__并行实现探索采用目标锚定与隔离候选流程__decision_45280bdfb28f.md",
@@ -96,11 +96,11 @@
     },
     {
       "path": "knowledge/decision/20260823__decision__Portal_Agent数据采用不可变Segment_当前Sequence与Canonical_Execution__decision_b1ab45c4b3ec.md",
-      "sha256": "ed2b574c4f9d1b1b3a024a7cd2e68dedc11899fe7fc8f9a7ec1547e93138bddd"
+      "sha256": "cf8aded80f1a32769b8d32b347c6907cd5edd516d58247d1ec514267783be157"
     },
     {
       "path": "knowledge/decision/20260825__decision__Portal_LineageData采用结构化图事实_运行投影与投递协调__decision_71aa039e3211.md",
-      "sha256": "e34c7e3f2242bec3cec030cdbc96d55f362e924e84fa80f25e77037bfffa755d"
+      "sha256": "9f986dc6ef9ec676425b7af1d62b35bfb778127ccd64183ff086c26ee2a2c50b"
     },
     {
       "path": "knowledge/decision/20260825__decision__Portal_网络入口、TLS_与可信代理边界__decision_85222f2d316b.md",
@@ -168,7 +168,7 @@
     },
     {
       "path": "knowledge/decision/20260901__decision__WhichResident可见目录推荐与纠正闭环__decision_8fe87d812a4c.md",
-      "sha256": "13c24f8261be309c1e917a5809f64aef356130248a6f4560e2d70a1e92ad6420"
+      "sha256": "fa3a5fe112018d5baf42f6decf0f2557e971318315f3b07d43605ce7f76f07cf"
     },
     {
       "path": "knowledge/decision/20260901__decision__定时与自动触发工作的_Resident_运行模型__decision_5ff0cb51ed84.md",
@@ -372,7 +372,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_领域数据所有权与数据库分区__decision_86aed2f0e8c7.md",
-      "sha256": "9fc3aec7de80b6b62ab0ae868602585b52acc5ad647acb6faa35e6f26495c2b4"
+      "sha256": "ccd0fbdfcef970385c445598c8d4a72c80100fb2061b0d9fd542948a5cfc2f01"
     },
     {
       "path": "knowledge/decision/20260903__decision__Project_Board_页面与_Project_Page_投影__decision_46c37026e8ea.md",
@@ -492,7 +492,7 @@
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：Lineage_运行指令__decision_68215b3a825b.md",
-      "sha256": "93805022892137967671478ffc13231506bd760355b350388683d80011012a6a"
+      "sha256": "c42230d7b5ea57ed397bfc8799ba558bedbce6d704091e48be75482a602e60b6"
     },
     {
       "path": "knowledge/decision/20260928__decision__HATG_ISA：Resident_执行与队列指令__decision_2a3ff353165c.md",
@@ -580,7 +580,7 @@
     },
     {
       "path": "knowledge/decision/20261015__decision__Portal_开发投影：软件开发范式（架构与协议、阶段进展、未来演化）__decision_13e1a748cf04.md",
-      "sha256": "8691f978a759aa2ee912d5ce6b96a10528b6f539a0b88713619e3f40a512cd2d"
+      "sha256": "cbb2c01cf4c05fb7b9042f89efa52e6ddda21b3c6b6a0635f72d8b9f84ff77ae"
     },
     {
       "path": "knowledge/decision/20261015__decision__Portal_投影协议_v2：页面清单、门面对话、语义对象与变化通知__decision_7a5ae487e2e9.md",
@@ -684,11 +684,11 @@
     },
     {
       "path": "knowledge/decision/20261107__decision__Telepus：Telegram_连接个人助手门面与按_ID_精准路由__decision_66f5be947b67.md",
-      "sha256": "8e27bfdb2ce30cd49343da627758bd203db7fed6ea1892e843ea5f35f00e50b1"
+      "sha256": "3163244e53aafe28b96439c68d467adf87eb52de0eb4f2da4609ec700581798d"
     },
     {
       "path": "knowledge/decision/20261109__decision__Telepus_微信渠道：扫码绑定个人_ClawBot_接入个人助手门面__decision_e1f177f05e4c.md",
-      "sha256": "a1a97e42f407777424b4d320eb18e3376df6f13162f0c978adbdcd425782314f"
+      "sha256": "ad657fe5549d48efad6ac0b2876ab00e433fbeeff44f2f1dbc2b1a74f903b76a"
     },
     {
       "path": "knowledge/decision/20261110__decision__Telepus_手机助手：手机渠道消息直连个人_Family_的专用成员__decision_d09c55133f12.md",

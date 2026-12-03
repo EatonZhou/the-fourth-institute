@@ -129,7 +129,7 @@ def test_tau_admission_versions_and_admin_revocation(run_tools, monkeypatch):
     admins = {"admin"}
     monkeypatch.setattr(administrators, "is_administrator", lambda actor: actor in admins)
     # Seed the isolation namespace only. Admission changes create no Campaign.
-    with portal_database(schema="lineage").transaction() as con:
+    with portal_database(schema="society").transaction() as con:
         con.execute("INSERT INTO lineages (lineage_id) VALUES ('lineage_123456789abc')")
         con.execute("""INSERT INTO application_targets
             (application,lineage_id,revision,admission_paused,reason,updated_by,updated_at)

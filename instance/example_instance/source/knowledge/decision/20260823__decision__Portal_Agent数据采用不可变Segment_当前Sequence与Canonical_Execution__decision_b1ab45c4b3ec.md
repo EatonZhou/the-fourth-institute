@@ -87,7 +87,7 @@ AgentData 保存 Agent 工作使用的内容。Segment 是不可变的内容版�
 
 多条输入合并时，在第一条被消费输入的位置保留合并结果，移除其余被消费引用。其他消息的位置和独立事件保持不变。Fork 已经引用的旧版本保持不变，父 Agent 的后续加工只修改父 Agent 的 Sequence。投递回放依据同一个输入、执行和操作身份保持幂等。
 
-转换前的位置必须在转换事务中记录，不能从事后的当前轨迹推断。`transform_agent_segments` 持有该 trace 的行锁时，在写入新 Segment、来源关系及替换当前引用的同一事务中，以既有 `agent_operations` 的 `trace_transformation` 类别保存不可变事实（`tfi.trace-transformation.v1`）。它记录 `trace_id`、原 `operation_id` / `operation_type`、`execution_id`、`recorded_at`，以及按原位置排列的 `sources[{ordinal, segment_id, message_id, content_sha256}]` 和 `target_segment_id` / `target_ordinal`。`recorded_at` 沿用转换事件的时间参数，未给出时取当前 UTC，不是数据库提交时间。目标保留第一条被消费输入的位置；这些 ordinal 表示转换当时的位置，不会随之后的重排更新。
+转换前的位置必须在转换事务中记录，不能从事后的当前轨迹推断。`transform_agent_segments` 持有该 trace 的行锁时，在写入新 Segment、来源关系及替换当前引用的同一事务中，把转换发生时的位置及执行身份保存在相应来源关系的 `trace_positions` 中。它记录 `trace_id`、原 `operation_id` / `operation_type`、`execution_id`、`recorded_at`，以及按原位置排列的 `sources[{ordinal, segment_id, message_id, content_sha256}]` 和 `target_segment_id` / `target_ordinal`。`recorded_at` 沿用转换事件的时间参数，未给出时取当前 UTC，不是数据库提交时间。目标保留第一条被消费输入的位置；这些 ordinal 表示转换当时的位置，不会随之后的重排更新。
 
 该事实不复制正文、完整 metadata、附件或 Provider 请求，也不成为内容 Segment。记录失败时整个转换回滚；重放已完成转换不改写原事实，旧转换缺少记录时也不回填猜测。它随 AgentData 长期保留，不受 Scheduler 的确认清理或终态回收影响。首次接纳输入后立即完成转换的路径同样留证，无需轮询捕捉短暂的原引用；这只证明已记录的转换，不保证历史未记录操作或 Provider 内部加工可还原。
 
@@ -119,7 +119,7 @@ Execution 的最终回复在写入时选定，记入 `executions.final_message_i
 
 ## 运行记录
 
-纯 UI 卡片、资源修改卡片、执行统计、输入接收回执、历史注入回执及清空动作存入运行记录，不形成 Segment。agent_operations 保存操作身份、类别、Agent、会话、时间与事实；operation_positions 保存操作相对 Sequence 的位置。它们记录发生过的动作，不保存逐条消息的显示开关。
+纯 UI 卡片、资源修改卡片、执行统计、输入接收回执、历史注入回执及清空动作存入运行记录，不形成 Segment。执行回执随 executions 或 execution_inputs 保存。工件和通知归 agent_artifacts，消息显示差异随 Segment 或通知保存。agent_operations 保存其余操作，operation_positions 保存事件或工件相对 Sequence 的位置。它们记录发生过的动作，不保存逐条消息的显示开关。
 
 订阅原生身份独立保存为 agent_operations 中的 subscription_native_link 运行事实，仅覆盖登记类型为 subscription_login 的 Codex、Claude、Kimi 与 Antigravity 执行。记录关联 execution、Provider、实际账号、路线和已观察到的原生 session/turn；raw_locator 只包含账号与原生 session 标识，不包含凭据、正文或文件路径。stateless 的 Provider Session 仍以 execution ID 隔离上下文，该隔离标识不作为原生 session 身份。原生身份从既有运行事件和完成结果取得，不发起 usage 查询或读取原生归档补造身份。身份首次完整观察时写入；终止时仍缺原生 session 则明确记为 unavailable，不能将 execution ID 冒充原生 ID。每个 execution 使用稳定操作身份，重放幂等，这份订阅关联是辅助运行记录，不拥有执行绑定或权限裁定。Provider、账号、路线、原生 session 或未确认 turn 出现不一致时保留首份身份，将 identity_status 标记为 incomplete，并以去重的 conflict_fields 保存冲突字段名；不覆盖旧身份、不因该辅助记录冲突中止执行。首次观察的 Provider 与 execution 不同也按此记录诊断，不修改 execution 的真实 Provider。后续一致观察不会清除既有不完整诊断。实际会话绑定、权限、幂等及取消目标仍由各自原有 owner 校验。一个 execution 可以在同一账号和会话内包含经后端接受确认的续跑 turn：native_turn_id 保留首个已观察 turn，出现续跑时以 native_turn_ids 按接受顺序保留全部 turn，重放不重复追加。只有 provider_input_bound 接受回执允许登记新的 turn；普通事件、完成及清理不能据任意事件追加新的 turn；不一致仅按上述辅助记录诊断处理。接受后保存失败保留该次接受证据供同进程清理重试；流式片段不重复写入。保存失败必须向上传递，内存去重仅在落库成功后确认。
 
@@ -192,7 +192,7 @@ Provider 明确返回的、已经完成的思考（thinking 或 reasoning）条�
 
 agent.executions 是每次 Resident 执行的唯一长期记录。输入只在 Mailbox 排队时不创建 Execution；接纳输入开始准备时分配 execution_id，状态为 preparing。准备失败、取消、排队、运行和完成均更新同一记录。状态集合为 preparing、queued、running、completed、failed、cancelled，created_at 保存接纳时间，started_at 与 finished_at 表达实际开始和结束。
 
-执行请求的服务类型与 operation 是同一 execution_id 的长期来源事实，与运行状态和用量一起保留。Scheduler 在 queued 提交的同一事务中写入 AgentData 的不可变 `execution_submission` 操作事实；它使用已有 `agent_operations` 存储，只保存经校验的 `service_type`、`operation`、原请求摘要和提交时间，不另建调度或执行身份。来源不能从 Provider capability、当前 Agent 配置、空输入或最终消息推断。准备阶段尚未形成提交事实、或历史请求已清理而未保存来源时，`service_type`、`operation`、`submitted_at` 均为 null；已有来源冲突不能覆盖。
+执行请求的服务类型与 operation 是同一 execution_id 的长期来源事实，与运行状态和用量一起保留。Scheduler 在 queued 提交的同一事务中写入 AgentData 的不可变 `execution_submission` 操作事实；它保存在所属 executions 行中，只保存经校验的 `service_type`、`operation`、原请求摘要和提交时间，不另建调度或执行身份。来源不能从 Provider capability、当前 Agent 配置、空输入或最终消息推断。准备阶段尚未形成提交事实、或历史请求已清理而未保存来源时，`service_type`、`operation`、`submitted_at` 均为 null；已有来源冲突不能覆盖。
 
 `AgentDataStore.execution` 将该提交事实和 `execution_inputs` 的实际关系与长期记录一起读取，`ExecutionService.record` / `execution.record` 是按提交 actor 核验的正式读取入口。输入仅返回消息身份、角色和接纳时间；没有输入是事实，不是操作分类。此事实存储不向内容 trace 添加 Segment，也不复制 prompt、system instructions、原请求 metadata 或附件。
 
@@ -210,7 +210,7 @@ Lineage Trigger Path 从自己的关联表引用 execution_id；Execution 不保
 
 ## PostgreSQL 结构与一致性
 
-AgentData 通过 `agent_store_meta` 中的结构版本核对当前存储契约，直接维护已有 PostgreSQL 数据库。正文统一从 Payload 读取；按 Agent 检查内容时沿 trace 的 Sequence 成员定位，不建立按内容作者与时间排列的全局 Segment 索引。规范内容表为 payloads、segments、segment_relations、sequences、sequence_segments、agents；会话及执行表为 provider_sessions、provider_bindings、executions、execution_inputs；运行记录表为 agent_operations、operation_positions。agent_store_meta 保存结构版本。
+AgentData 通过 `agent_store_meta` 中的结构版本核对当前存储契约，直接维护已有 PostgreSQL 数据库。正文统一从 Payload 读取；按 Agent 检查内容时沿 trace 的 Sequence 成员定位，不建立按内容作者与时间排列的全局 Segment 索引。对外的 Segment 和 Sequence ID 保持稳定。数据库内以整数键引用 Payload、Segment 和 Sequence，内容哈希从 Payload 引用读回，媒体类型的例外随 Segment 保存。sequence_members 保存物理成员，sequence_prefixes 保存共享区间，sequence_segments 按原 ordinal 提供逻辑成员。Fork 在同一事务中固定共享前缀并分别追加新内容。压缩来源以有序数组保存在目标 Segment，转换来源保存在 segment_relations；会话及执行表为 provider_sessions、provider_bindings、executions、execution_inputs；其余运行记录由 agent_operations、agent_artifacts 和 operation_positions 保存。agent_store_meta 保存结构版本。
 
 Segment 类型为 input、model、tool、compaction、harness。工具和模型输出在完成时进入内容库，流式增量不覆盖已完成 Segment。纯 UI artifact 与 context_reset 不属于 Segment 类型。
 

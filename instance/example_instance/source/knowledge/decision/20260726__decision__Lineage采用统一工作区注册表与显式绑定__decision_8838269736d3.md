@@ -97,13 +97,13 @@ WorkspaceStore 在同一事务内对当前行 `SELECT ... FOR UPDATE`，确认�
 
 ### 自有工作区与默认启动目录
 
-`lineage.residents.owned_workspace_id` 指向自有 Workspace；每个活跃 Resident 必须有一个引用，该引用唯一。自有 Workspace 固定在 `<lineage_folder>/residents/<resident_id>/workspace/`，默认 cwd 由它的当前路径推导。自有 Workspace 不再重复出现在额外绑定表中。
+`society.residents.owned_workspace_id` 指向自有 Workspace；每个活跃 Resident 必须有一个引用，该引用唯一。自有 Workspace 固定在 `<lineage_folder>/residents/<resident_id>/workspace/`，默认 cwd 由它的当前路径推导。自有 Workspace 不再重复出现在额外绑定表中。
 
 Resident Folder 与 Lineage Folder 是系统目录。文件浏览器可以展示它们，但不把它们冒充 Workspace。目录浏览使用实际 workspace_id，系统目录使用固定 location 标识；不生成 resident_workspace、development、work_1 之类的绑定别名。
 
 ### 引用其他目录
 
-`lineage.resident_workspace_bindings` 只保存 resident_id、workspace_id、purpose，主键为两个 ID。路径通过 Workspace 专表批量查询得到。purpose 是用途说明，不参与权限或生命周期判断。
+`society.resident_workspace_bindings` 只保存 resident_id、workspace_id、purpose，主键为两个 ID。路径通过 Workspace 专表批量查询得到。purpose 是用途说明，不参与权限或生命周期判断。
 
 BindWorkspace 先验证存在的绝对目录，再按规范路径取得唯一 ID，并提交使用关系和文档更新任务。同一 Resident 重复绑定同一 Workspace 不产生新关系。绑定不增加角色、scope、managed、default_cwd、binding_origin 等字段。
 

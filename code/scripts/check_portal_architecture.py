@@ -1160,15 +1160,21 @@ def observe_segment_ownership():
                        count(*) AS count
                 FROM segments s LEFT JOIN executions e USING (execution_id)
                 WHERE NOT EXISTS (
-                    SELECT 1 FROM sequence_segments m JOIN agents a
+                    SELECT 1 FROM sequence_segments m JOIN agent_trace_ids a
                       ON a.trace_sequence_id = m.sequence_id WHERE m.segment_id = s.segment_id)
-                  AND NOT EXISTS (SELECT 1 FROM segment_relations r WHERE r.source_segment_id = s.segment_id)
-                  AND NOT EXISTS (SELECT 1 FROM segment_relations r WHERE r.target_segment_id = s.segment_id)
+                  AND NOT EXISTS (SELECT 1 FROM segment_relation_ids r WHERE r.source_segment_id = s.segment_id)
+                  AND NOT EXISTS (SELECT 1 FROM segment_relation_ids r WHERE r.target_segment_id = s.segment_id)
+                  AND coalesce(cardinality(s.compressed_source_keys), 0) = 0
+                  AND NOT EXISTS (
+                      SELECT FROM (
+                          SELECT unnest(compact.compressed_source_keys) AS source_key FROM segments compact
+                          WHERE compact.compressed_source_keys IS NOT NULL
+                      ) compressed WHERE compressed.source_key=s.segment_key)
                 GROUP BY 1, 2 ORDER BY 1, 2
             """).fetchall()
             payloads = connection.execute("""
                 SELECT count(*) AS count FROM payloads p WHERE NOT EXISTS
-                  (SELECT 1 FROM segments s WHERE s.content_ref = p.payload_ref)
+                  (SELECT 1 FROM segments s WHERE s.payload_key = p.payload_key)
             """).fetchone()
         return {'unowned_segments': sum(row['count'] for row in rows),
                 'groups': [dict(row) for row in rows], 'unreferenced_payloads': payloads['count']}

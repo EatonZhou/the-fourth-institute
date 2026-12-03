@@ -232,7 +232,7 @@ Portal 管理中的架构检查开关控制本站配置的 RunScript Effect。�
 
 发行时，`installation_mapping` 以显式站点配置、所选普通 Lineage ID 和实际定义行核对目标。缺配置、未选择的 Lineage 或缺组件返回 `needs_configuration`；重复组件、错误归属或类型返回 `conflict`。仅带出架构代码不证明检查流程已安装或默认关闭。返回 `ready` 只证明唯一映射，启用默认值、代码选择与 manifest 由发行模块统一维护（decision_15aab18c0ab3）。
 
-管理端使用 `component_runtime.views/set_paused` 读取和修改 Effect 的 `paused`。真值属于 `operator_work.checkpoint_json`，既有 Effect 准入和恢复逻辑在执行及指令间检查它；暂停保留原激活和恢复记录，不建立另一套工作状态。目标安装器在目标定义就绪后使用同一原生状态语义初始化，升级保留本站映射与当前暂停值。开关映射接口提供合同与诊断，不直接连接目标库、执行安装或启动流程。
+管理端使用 `component_runtime.views/set_paused` 读取和修改 Effect 的 `paused`。真值属于 `component_work.checkpoint_json`，既有 Effect 准入和恢复逻辑在执行及指令间检查它；暂停保留原激活和恢复记录，不建立另一套工作状态。目标安装器在目标定义就绪后使用同一原生状态语义初始化，升级保留本站映射与当前暂停值。开关映射接口提供合同与诊断，不直接连接目标库、执行安装或启动流程。
 
 ### 发布完成事件 `portal.release_published`
 

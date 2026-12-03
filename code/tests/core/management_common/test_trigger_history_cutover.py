@@ -20,9 +20,9 @@ def db():
         try:
             with psycopg.connect(dsn, dbname=name, autocommit=True, row_factory=dict_row) as conn:
                 conn.execute("""
-                CREATE SCHEMA lineage;
+                CREATE SCHEMA society;
                 CREATE SCHEMA agent;
-                SET search_path TO lineage;
+                SET search_path TO society;
                 CREATE TABLE trigger_paths(trigger_path_id text PRIMARY KEY,lineage_id text,
                   input_json jsonb DEFAULT '{}',occurred_at timestamptz DEFAULT now(),revision int DEFAULT 1,status text,finished_at timestamptz);
                 CREATE TABLE trigger_path_steps(step_id text PRIMARY KEY,trigger_path_id text REFERENCES trigger_paths,
@@ -38,7 +38,7 @@ def db():
                 CREATE TABLE pending_event_deliveries(lineage_id text,wire_id text,delivery_json jsonb);
                 CREATE TABLE lineage_nodes(lineage_id text,node_id text,node_type text,deleted_at timestamptz);
                 CREATE TABLE lineage_edges(lineage_id text,config_json jsonb,deleted_at timestamptz);
-                CREATE TABLE operator_work(lineage_id text,operator_id text,checkpoint_json jsonb,PRIMARY KEY(lineage_id,operator_id));
+                CREATE TABLE component_work(lineage_id text,operator_id text,checkpoint_json jsonb,PRIMARY KEY(lineage_id,operator_id));
                 CREATE TABLE effect_work(lineage_id text,activation_key text,checkpoint_json jsonb);
                 """)
                 yield conn
@@ -63,7 +63,7 @@ def test_rehearse_and_resume(db):
         INSERT INTO lineage_nodes VALUES ('l','fx','effect',NULL);
         INSERT INTO lineage_edges VALUES ('l','{"traversal_group":"fx"}',NULL),
           ('l','{"traversal_group":"fractional"}',NULL);
-        INSERT INTO operator_work VALUES ('l','fx','{"paused":true}');
+        INSERT INTO component_work VALUES ('l','fx','{"paused":true}');
         UPDATE trigger_paths SET input_json='{"payload":{"trigger_traversals":{"fx":4,"fractional":1.5}}}' WHERE trigger_path_id='a';
         INSERT INTO trigger_path_step_edges VALUES ('a','a0','a1','rw'),('a','a0','a2','wire'),
           ('a','a0','a3','wire'),('b','b0','b2','w');
@@ -89,8 +89,8 @@ def test_rehearse_and_resume(db):
     assert paths["a"]["status"] == "failed" and paths["a"]["result_json"] == {"error": "dispatch", "dispatch_failed": False}
     assert paths["c"]["status"] == "cancelled"
     assert paths["b"]["status"] == "active"
-    checkpoint = db.execute("SELECT checkpoint_json FROM operator_work WHERE operator_id='fx'").fetchone()["checkpoint_json"]
-    assert not db.execute("SELECT 1 FROM operator_work WHERE operator_id='fractional'").fetchone()
+    checkpoint = db.execute("SELECT checkpoint_json FROM component_work WHERE operator_id='fx'").fetchone()["checkpoint_json"]
+    assert not db.execute("SELECT 1 FROM component_work WHERE operator_id='fractional'").fetchone()
     assert checkpoint["paused"] and checkpoint["traversal_count"] == 4
     assert checkpoint["latest_effect"]["step_id"] == "c1" and checkpoint["latest_effect"]["status"] == "cancelled"
     steps = {r["step_id"]: r for r in db.execute("SELECT * FROM trigger_path_steps")}

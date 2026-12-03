@@ -25,7 +25,7 @@ def test_installed_board_exports_without_source_runtime(tmp_path, outputs):
     board(root)
     source = ExportSource()
     source.data['workspace', 'workspaces'][0]['path'] = str(tmp_path)
-    source.definition['lineage', 'lineage_components'] = [
+    source.definition['society', 'lineage_components'] = [
         {'client_key': f'watchboard.{RESIDENT}.view', 'node_id': 'event_source_aaaaaaaaaaaa'}]
     snapshot = selected('decision')
     snapshot['lineages'] = [{'id': KNOWLEDGE, 'history': False,
@@ -45,7 +45,7 @@ def test_malformed_installed_manifest_blocks_export(tmp_path):
     (tmp_path / 'watchboard/agent.yaml').write_text('commands: [')
     source = ExportSource()
     source.data['workspace', 'workspaces'][0]['path'] = str(tmp_path)
-    source.definition['lineage', 'lineage_components'] = [
+    source.definition['society', 'lineage_components'] = [
         {'client_key': f'watchboard.{RESIDENT}.view'}]
     result = resolve(selected('decision'), source)
     assert any(row.get('id') == RESIDENT and 'Invalid Watchboard agent.yaml' in row['reason']

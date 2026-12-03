@@ -96,7 +96,7 @@ Event 目录、调度和恢复机制见 decision_4adcc1ff2f2c。触发根与原�
 - 结果：组件的运行状态。
 - 事件源暂停期间不产生新的 Event：到期的定时触发被跳过，观察型事件源不记录暂停期间的变化。循环组件暂停期间不开始新的轮次，正在进行的一轮继续完成。
 - 暂停不修改 Lineage 定义，不关闭 Resident 接单，也不取消正在进行的工作。
-- Event 与 Effect 的开关唯一真值为 PostgreSQL 中的运行状态 `paused`，默认打开。事件源保存在 `event_source_progress`，Effect 保存在已有组件状态表 `operator_work`；重启、刷新和修改组件配置不会自动打开。界面关闭和打开都调用 `SetComponentPaused`，分别传 `paused=true` 与 `paused=false`，不另存定义开关。
+- Event 与 Effect 的开关唯一真值为 PostgreSQL 中的运行状态 `paused`，默认打开。事件源保存在 `event_source_progress`，Effect 保存在已有组件状态表 `component_work`；重启、刷新和修改组件配置不会自动打开。界面关闭和打开都调用 `SetComponentPaused`，分别传 `paused=true` 与 `paused=false`，不另存定义开关。
 - 关闭 Event 后，手动指令、定时观察、系统回调和积压重放均不能产生新的触发或增加计数；手动触发返回已关闭错误。关闭检查与触发记录的建立在同一短事务中串行。
 - 关闭 Effect 后，所有 Event 和 Packet 激活以及恢复重试都经过执行器的开关检查。脚本在每条指令准入时检查持久状态，准入与关闭使用同一事务锁。关闭期间返回 `status=paused`，不产生成功或失败事件；已有待投递项保持等待，不被当作投递完成。
 - 已经准入的外部调用可以返回其结果；关闭不能追溯撤销外部副作用。脚本的后续指令等待打开，已完成调用保留在恢复日志中。

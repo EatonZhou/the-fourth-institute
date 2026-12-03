@@ -4,9 +4,7 @@ A transaction reads and locks only the objects it touches: one Event Source,
 one wire's queued deliveries, one component checkpoint, one delivery profile. Persistence
 writes only changed rows. There is no serialized Program snapshot: pending
 deliveries, source positions and component checkpoints have independent
-identities. Terminal observations remain in Trigger Path steps. The historical
-operator_work table remains the on-disk store for component checkpoints; it is
-not a component type, and orphaned rows are intentionally preserved.
+identities. Terminal observations remain in Trigger Path steps. The component_work table retains checkpoints even after their component is removed.
 """
 from __future__ import annotations
 
@@ -23,7 +21,7 @@ from management_common.location_records import located_record
 # Collection names are the evaluator's contract, not an open namespace API.
 MAPS = {
     "event_sources": ("event_source_progress", "source_id"),
-    "component_states": ("operator_work", "operator_id"),
+    "component_states": ("component_work", "operator_id"),
     "delivery_profiles": ("resident_delivery_profiles", "message_id"),
 }
 COLUMNS = {
@@ -35,7 +33,7 @@ COLUMNS.update({
     "pending_expiry_notices": ("lineage_id", "wire_id", "cursor", "position", "notice_json"),
 })
 RECOVERY_INDEXES = {
-    "operator_pending_recovery_idx": "ON operator_work(lineage_id) WHERE COALESCE(checkpoint_json->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb",
+    "operator_pending_recovery_idx": "ON component_work(lineage_id) WHERE COALESCE(checkpoint_json->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb",
 }
 # Objects are locked in this order (and by id within a collection) so that
 # transactions touching several objects cannot deadlock.
@@ -50,7 +48,7 @@ def recovery_lineage_ids(connection: Any) -> set[str]:
         SELECT lineage_id FROM pending_event_deliveries WHERE NOT delivery_json ? 'recovery_blocked'
             OR NOT delivery_json ? 'owner_recovery_checked'
         UNION SELECT lineage_id FROM pending_expiry_notices WHERE NOT notice_json ? 'recovery_blocked'
-        UNION SELECT lineage_id FROM operator_work
+        UNION SELECT lineage_id FROM component_work
             WHERE COALESCE(checkpoint_json->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb
             AND EXISTS (SELECT 1 FROM jsonb_each(checkpoint_json->'pending_deliveries') p
                         WHERE NOT p.value ? 'recovery_blocked')

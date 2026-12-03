@@ -183,7 +183,7 @@ def test_offline_identity_backfill_requires_all_authority_tables(monkeypatch, pa
     from management_common.portal.database import portal_database
     from management_portal.society_service.directory_owner import migrate_identity_directories
 
-    with portal_database(schema='lineage').transaction() as connection, monkeypatch.context() as patch:
+    with portal_database(schema='society').transaction() as connection, monkeypatch.context() as patch:
         connection.execute('CREATE TEMP TABLE identity_migration_probe(id integer) ON COMMIT DROP')
         patch.setattr('management_common.portal.database._database_schema', lambda _owner: 'pg_temp')
         if partial:

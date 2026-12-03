@@ -44,7 +44,7 @@ def chat_key(bot_id):
 def init_tables(connection):
     """Additive schema shared by new installs and the coordinated upgrade."""
     connection.executescript(DDL)
-    for table in ('chat_state', 'telegram_inputs', 'delivered_messages', 'message_links',
+    for table in ('chat_state', 'inputs', 'delivered_messages', 'message_links',
                   'question_sessions', 'callback_tokens', 'attachment_deliveries', 'audit_events'):
         connection.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS channel TEXT GENERATED ALWAYS AS "
                            "(CASE WHEN left(chat_id,7)='weixin:' THEN 'weixin' ELSE 'telegram' END) STORED")

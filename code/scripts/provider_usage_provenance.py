@@ -161,15 +161,15 @@ def recover_native_sessions(connection, executions):
         else:
             by_id[execution_id]['native_link_conflict'] = True
     # Select only linkage metadata, not response/prompt/diff bodies.
-    rows = connection.execute('''SELECT data_json::jsonb->>'execution_id' AS execution_id,
-        data_json::jsonb #>> '{content,backend_session_id}' AS backend_session_id,
-        data_json::jsonb #>> '{content,thread_id}' AS thread_id,
-        data_json::jsonb #>> '{content,provider}' AS provider,
-        data_json::jsonb #>> '{content,type}' AS type
-        FROM agent_operations WHERE kind='artifact'
-        AND data_json::jsonb->>'execution_id'=ANY(%s)
-        AND (data_json::jsonb #>> '{content,backend_session_id}' IS NOT NULL
-             OR data_json::jsonb #>> '{content,thread_id}' IS NOT NULL)''', (list(by_id),))
+    rows = connection.execute('''SELECT execution_id AS execution_id,
+        content->>'backend_session_id' AS backend_session_id,
+        content->>'thread_id' AS thread_id,
+        content->>'provider' AS provider,
+        content->>'type' AS type
+        FROM agent_artifacts WHERE kind='artifact'
+        AND execution_id=ANY(%s)
+        AND (content->>'backend_session_id' IS NOT NULL
+             OR content->>'thread_id' IS NOT NULL)''', (list(by_id),))
     candidates = {}
     for row in rows:
         record = by_id[row['execution_id']]
@@ -204,11 +204,11 @@ def recover_native_sessions(connection, executions):
             by_id[row['execution_id']].setdefault('native_item_ids', []).append(item)
     codex_pending = [identity for identity in pending if by_id[identity]['provider'] == 'codex']
     if codex_pending:
-        for row in connection.execute('''SELECT s.execution_id,s.content_sha256,p.body
-            FROM segments s JOIN payloads p ON p.payload_ref=s.content_ref
+        for row in connection.execute('''SELECT s.execution_id,substr(p.payload_ref,9) AS content_sha256,p.body
+            FROM segments s JOIN payloads p ON p.payload_key=s.payload_key
             WHERE s.execution_id=ANY(%s) AND s.segment_type='model'
             AND s.metadata_json::jsonb->>'kind'='final_answer'
-            AND s.content_type LIKE 'text/plain%%' AND p.byte_length>0''', (codex_pending,)):
+            AND coalesce(s.type_override,p.content_type) LIKE 'text/plain%%' AND p.byte_length>0''', (codex_pending,)):
             by_id[row['execution_id']].setdefault('native_answer_hashes', []).append(row['content_sha256'])
             # Final-answer bytes only; never prompts, and never retained/exported.
             text = bytes(row['body']).decode('utf-8')

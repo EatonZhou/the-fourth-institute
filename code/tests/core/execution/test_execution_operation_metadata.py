@@ -92,8 +92,8 @@ def test_submission_record_survives_ack_reconstruction_and_scheduler_prune(stack
     assert {k:after[k] for k in ("service_type","operation","submitted_at","inputs")} == {
         k:before[k] for k in ("service_type","operation","submitted_at","inputs")}
     with rebuilt.database.read() as connection:
-        fact = json_value(connection.execute("SELECT data_json FROM agent_operations WHERE operation_id=%s",
-            ("execution_submission:" + req.execution_id,)).fetchone()["data_json"])
+        fact = json_value(connection.execute("SELECT execution_submission->'data' AS data_json FROM executions WHERE execution_id=%s",
+            (req.execution_id,)).fetchone()["data_json"])
     assert set(fact) == {"schema","execution_id","service_type","operation","request_digest"}
     assert SECRET not in json.dumps(fact) and len(fact["request_digest"]) == 64
     with pytest.raises(KeyError):
@@ -132,8 +132,8 @@ def test_admission_operation_failure_rolls_back_queue_and_long_term_fact(stack, 
     with pytest.raises(KeyError):
         scheduler.snapshot(req.execution_id)
     with store.database.read() as connection:
-        assert not connection.execute("SELECT 1 FROM agent_operations WHERE operation_id=%s",
-                                      ("execution_submission:" + req.execution_id,)).fetchone()
+        assert not connection.execute("SELECT 1 FROM executions WHERE execution_id=%s AND execution_submission IS NOT NULL",
+                                      (req.execution_id,)).fetchone()
 
 
 def test_invalid_request_and_failed_preparation_never_create_submission_fact(stack):

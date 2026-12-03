@@ -1,6 +1,6 @@
 """Operational facts, independent of model content and its trace.
 
-An operation is a receipt, context delivery, clear action, or UI notice/card.
+Operations record Agent events. Artifacts and notices live outside the event table.
 Positions locate actions alongside a sequence without making them its members.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from management_common.location_records import located_record
 TABLE_SQL = """
 CREATE TABLE agent_operations (
     operation_id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind NOT IN ('artifact','notice','message_artifact')),
     agent_id TEXT NOT NULL,
     session_ref TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL,
@@ -26,15 +26,20 @@ CREATE INDEX agent_operations_session_idx ON agent_operations(session_ref, agent
 CREATE INDEX operations_context_reset_idx ON agent_operations(kind, operation_id)
     WHERE kind IN ('context_reset', 'provider_context_reset');
 CREATE TABLE operation_positions (
-    sequence_id TEXT NOT NULL REFERENCES sequences(sequence_id),
-    operation_id TEXT NOT NULL REFERENCES agent_operations(operation_id),
+    sequence_key BIGINT NOT NULL REFERENCES sequences(sequence_key),
+    operation_id TEXT NOT NULL,
     ordinal BIGINT NOT NULL,
-    PRIMARY KEY(sequence_id, operation_id)
+    source_kind text NOT NULL DEFAULT 'event' CHECK (source_kind IN ('event','artifact','notice')),
+    event_ref text GENERATED ALWAYS AS (CASE WHEN source_kind='event' THEN operation_id END) STORED REFERENCES agent_operations(operation_id),
+    artifact_ref text GENERATED ALWAYS AS (CASE WHEN source_kind<>'event' THEN operation_id END) STORED REFERENCES agent_artifacts(operation_id),
+    PRIMARY KEY(sequence_key, operation_id)
 );
-CREATE INDEX operation_positions_order_idx ON operation_positions(sequence_id, ordinal);
+CREATE INDEX operation_positions_event_ref_idx ON operation_positions(event_ref) WHERE event_ref IS NOT NULL;
+CREATE INDEX operation_positions_artifact_ref_idx ON operation_positions(artifact_ref) WHERE artifact_ref IS NOT NULL;
+CREATE INDEX operation_positions_order_idx ON operation_positions(sequence_key, ordinal);
 -- An operation's positions by the operation, as sequence_segments has for
 -- segments: the traces a notice or a context reset is in.
-CREATE INDEX operation_positions_operation_idx ON operation_positions(operation_id, sequence_id);
+CREATE INDEX operation_positions_operation_idx ON operation_positions(operation_id, sequence_key);
 """
 
 
@@ -53,8 +58,9 @@ def put_operation(connection: Any, *, operation_id: str, kind: str, agent_id: st
 
 def next_position(connection: Any, sequence_id: str) -> int:
     row = connection.execute(
-        "SELECT GREATEST(COALESCE((SELECT MAX(ordinal) FROM sequence_segments WHERE sequence_id=%s),0), "
-        "COALESCE((SELECT MAX(ordinal) FROM operation_positions WHERE sequence_id=%s),0)) + 1 AS ordinal",
-        (sequence_id, sequence_id),
+        "SELECT GREATEST(COALESCE((SELECT MAX(ordinal) FROM sequence_members WHERE block_key=s.tail_key),0), "
+        "COALESCE((SELECT MAX(first_ordinal+member_count-1) FROM sequence_prefixes WHERE sequence_key=s.sequence_key),0), "
+        "COALESCE((SELECT MAX(ordinal) FROM operation_positions WHERE sequence_key=s.sequence_key),0)) + 1 AS ordinal FROM sequences s WHERE sequence_id=%s",
+        (sequence_id,),
     ).fetchone()
     return int(row["ordinal"])

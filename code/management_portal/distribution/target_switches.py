@@ -24,13 +24,13 @@ def _storage(kind):
     if kind == 'event_source':
         return 'event_source_progress', 'source_id'
     if kind == 'effect':
-        return 'operator_work', 'operator_id'
+        return 'component_work', 'operator_id'
     raise ValueError('Unsupported native switch component kind')
 
 
 def _read(cursor, binding, component):
     table, key = _storage(component['kind'])
-    row = cursor.execute(sql.SQL('SELECT checkpoint_json FROM lineage.{} WHERE lineage_id=%s AND {}=%s FOR UPDATE')
+    row = cursor.execute(sql.SQL('SELECT checkpoint_json FROM society.{} WHERE lineage_id=%s AND {}=%s FOR UPDATE')
                          .format(sql.Identifier(table), sql.Identifier(key)),
                          (binding['lineage_id'], component['id'])).fetchone()
     if row is None:
@@ -61,10 +61,10 @@ def plan(action, cursor, site, *, preserve=False):
     if not isinstance(config, dict):
         raise ValueError('Native switch action requires its minimal site_config')
     # Read only the target definitions. No source selection or runtime is used.
-    rows = {('lineage', table): cursor.execute(sql.SQL('SELECT * FROM lineage.{}')
+    rows = {('society', table): cursor.execute(sql.SQL('SELECT * FROM society.{}')
                                              .format(sql.Identifier(table))).fetchall()
             for table in ('lineages', 'lineage_nodes', 'lineage_components')}
-    selected = [r['lineage_id'] for r in rows[('lineage', 'lineages')] if not r.get('deleted_at')]
+    selected = [r['lineage_id'] for r in rows[('society', 'lineages')] if not r.get('deleted_at')]
     mapping = installation_mapping(name, site_config=config, selected_lineage_ids=selected, definition_rows=rows)
     result = {'status': 'preserved_existing' if keep else 'applied', 'binding': mapping['binding'],
               'diagnostics': list(mapping['diagnostics']), 'states': [], 'site_fragment': None}
@@ -90,7 +90,7 @@ def plan(action, cursor, site, *, preserve=False):
                 result.update(status='needs_configuration', diagnostics=[{'code': 'partial_target_binding'}])
                 return result
         result['site_fragment'] = mapping['site_config']
-    components = {row['node_id']: row for row in rows[('lineage', 'lineage_components')]}
+    components = {row['node_id']: row for row in rows[('society', 'lineage_components')]}
     for component in binding['components']:
         checkpoint = _read(cursor, binding, component)
         config = _object(components[component['id']]['config_json'])
@@ -116,7 +116,7 @@ def apply(action, prepared, cursor, site):
             checkpoint = deepcopy(component['checkpoint']) if component['checkpoint'] is not None else {'paused': True}
             update_pause_checkpoint(checkpoint, component['kind'], not action['effective_enabled'], component['config'])
             table, key = _storage(component['kind'])
-            cursor.execute(sql.SQL('INSERT INTO lineage.{}(lineage_id,{},checkpoint_json) VALUES(%s,%s,%s) '
+            cursor.execute(sql.SQL('INSERT INTO society.{}(lineage_id,{},checkpoint_json) VALUES(%s,%s,%s) '
                                    'ON CONFLICT(lineage_id,{}) DO UPDATE SET checkpoint_json=EXCLUDED.checkpoint_json')
                            .format(sql.Identifier(table), sql.Identifier(key), sql.Identifier(key)),
                            (binding['lineage_id'], component['id'], json.dumps(checkpoint)))

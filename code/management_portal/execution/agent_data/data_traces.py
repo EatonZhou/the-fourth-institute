@@ -9,6 +9,7 @@ from management_common.database.time import decode_times, iso_time
 from .data_segments import existing_segment_ids, read_segments
 from .record_values import in_batches, new_identifier, utc_now
 from .operations import next_position
+from .sequence_storage import page_sql
 from ..chat import position_index as chat_position_index
 
 
@@ -52,7 +53,7 @@ def _create_sequence(connection: Any, actor_ref: str) -> Any:
 
 def trace_id(connection: Any, agent_id: object) -> str:
     row = connection.execute(
-        "SELECT trace_sequence_id FROM agents WHERE agent_id = %s", (str(agent_id or ""),),
+        "SELECT trace_sequence_id FROM agent_trace_ids WHERE agent_id = %s", (str(agent_id or ""),),
     ).fetchone()
     return str(row["trace_sequence_id"]) if row is not None else ""
 
@@ -63,7 +64,7 @@ def trace_ids(connection: Any, agent_ids: Sequence[str]) -> dict[str, str]:
     traces: dict[str, str] = {}
     for chunk in in_batches(list(agent_ids)):
         for row in connection.execute(
-            "SELECT agent_id, trace_sequence_id FROM agents WHERE agent_id = ANY(%s)", (list(chunk),),
+            "SELECT agent_id, trace_sequence_id FROM agent_trace_ids WHERE agent_id = ANY(%s)", (list(chunk),),
         ).fetchall():
             traces[str(row["agent_id"])] = str(row["trace_sequence_id"])
     return traces
@@ -98,29 +99,29 @@ def ensure_agent_row(connection: Any, agent_id: str, *, actor_ref: str,
                      sequence_kind: str = "agent_trace", parent_agent_id: str | None = None) -> Any:
     agent_id = _validated_agent_id(agent_id, sequence_kind, parent_agent_id)
     connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('agent:' || %s, 0))", (agent_id,))
-    row = connection.execute('SELECT * FROM agents WHERE agent_id = %s', (agent_id,)).fetchone()
+    row = connection.execute('SELECT * FROM agent_trace_ids WHERE agent_id = %s', (agent_id,)).fetchone()
     if row is not None:
         if _needs_agent_parent_update(row, sequence_kind, parent_agent_id):
             connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('agent-parent-edges', 0))")
             cycle = connection.execute(
                 'WITH RECURSIVE ancestors AS ('
-                'SELECT agent_id, parent_agent_id FROM agents WHERE agent_id=%s UNION '
-                'SELECT a.agent_id, a.parent_agent_id FROM agents a JOIN ancestors p ON a.agent_id=p.parent_agent_id) '
+                'SELECT agent_id, parent_agent_id FROM agent_trace_ids WHERE agent_id=%s UNION '
+                'SELECT a.agent_id, a.parent_agent_id FROM agent_trace_ids a JOIN ancestors p ON a.agent_id=p.parent_agent_id) '
                 'SELECT 1 FROM ancestors WHERE agent_id=%s', (parent_agent_id, agent_id),
             ).fetchone()
             if cycle:
                 raise ValueError("Agent parent would form a cycle")
             connection.execute('UPDATE agents SET parent_agent_id=%s, updated_at=%s WHERE agent_id=%s',
                                (parent_agent_id, utc_now(), agent_id))
-            row = connection.execute('SELECT * FROM agents WHERE agent_id=%s', (agent_id,)).fetchone()
+            row = connection.execute('SELECT * FROM agent_trace_ids WHERE agent_id=%s', (agent_id,)).fetchone()
         return row
     trace = _create_sequence(connection, actor_ref)
     connection.execute(
-        'INSERT INTO agents(agent_id, trace_sequence_id, updated_at, sequence_kind, parent_agent_id) '
-        'VALUES (%s, %s, %s, %s, %s)',
+        'INSERT INTO agents(agent_id, trace_sequence_key, updated_at, sequence_kind, parent_agent_id) '
+        'VALUES (%s, sequence_key_of(%s), %s, %s, %s)',
         (agent_id, trace["sequence_id"], trace["updated_at"], sequence_kind, parent_agent_id),
     )
-    return connection.execute('SELECT * FROM agents WHERE agent_id = %s', (agent_id,)).fetchone()
+    return connection.execute('SELECT * FROM agent_trace_ids WHERE agent_id = %s', (agent_id,)).fetchone()
 
 
 def ensure_agent_trace(connection: Any, agent_id: str, *, actor_ref: str) -> Any:
@@ -153,7 +154,9 @@ def sequence_count(
     sequence_id: str,
 ) -> int:
     row = connection.execute(
-        'SELECT COUNT(*) AS count FROM sequence_segments WHERE sequence_id = %s',
+        """SELECT (SELECT count(*) FROM sequence_members WHERE block_key=s.tail_key)
+                  + coalesce((SELECT sum(member_count) FROM sequence_prefixes WHERE sequence_key=s.sequence_key),0)
+                      AS count FROM sequences s WHERE s.sequence_id=%s""",
         (sequence_id,),
     ).fetchone()
     return int(row["count"] if row is not None else 0)
@@ -181,9 +184,10 @@ def touch_sequence(
 
 
 def place_operation(connection: Any, sequence_id: str, operation_id: str,
-                    position: int, actor_ref: str) -> None:
-    connection.execute("INSERT INTO operation_positions VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
-                       (sequence_id, operation_id, position))
+                    position: int, actor_ref: str, *, source_kind: str = "event") -> None:
+    connection.execute("INSERT INTO operation_positions(sequence_key,operation_id,ordinal,source_kind) "
+                       "VALUES (sequence_key_of(%s),%s,%s,%s) ON CONFLICT DO NOTHING",
+                       (sequence_id, operation_id, position, source_kind))
     chat_position_index.upsert_notices(connection, sequence_id, [operation_id])
     touch_sequence(connection, sequence_id, actor_ref)
 
@@ -230,12 +234,12 @@ def append_sequence_ids(
     if not additions:
         return []
     base = next_position(connection, sequence_id) - 1
-    connection.executemany(
-        'INSERT INTO sequence_segments(sequence_id, ordinal, segment_id) VALUES (%s, %s, %s)',
-        [
-            (sequence_id, base + index, segment_id)
-            for index, segment_id in enumerate(additions, 1)
-        ],
+    connection.execute(
+        """INSERT INTO sequence_members(block_key, ordinal, segment_key)
+           SELECT s.tail_key, %s+i.position, g.segment_key FROM sequences s
+           CROSS JOIN unnest(%s::text[]) WITH ORDINALITY i(id,position)
+           LEFT JOIN segments g ON g.segment_id=i.id WHERE s.sequence_id=%s""",
+        (base, additions, sequence_id),
     )
     chat_position_index.upsert_segments(connection, sequence_id, additions)
     touch_sequence(connection, sequence_id, actor_ref)
@@ -269,7 +273,7 @@ def insert_trace_member(connection: Any, sequence_id: str, position: int, segmen
         "INSERT INTO sequence_segments(sequence_id, ordinal, segment_id) VALUES (%s, %s, %s)",
         (sequence_id, position, segment_id),
     )
-    connection.execute("UPDATE operation_positions SET ordinal=ordinal+1 WHERE sequence_id=%s AND ordinal>=%s", (sequence_id, position))
+    connection.execute("UPDATE operation_positions SET ordinal=ordinal+1 WHERE sequence_key=sequence_key_of(%s) AND ordinal>=%s", (sequence_id, position))
     if update_projection:
         touch_sequence(connection, sequence_id, "portal")
         chat_position_index.refresh_sequence(connection, sequence_id)
@@ -292,7 +296,7 @@ def remove_trace_member(connection: Any, sequence_id: str, segment_id: str,
         "UPDATE sequence_segments SET ordinal = ordinal - 1000000001 WHERE sequence_id = %s AND ordinal > 1000000000",
         (sequence_id,),
     )
-    connection.execute("UPDATE operation_positions SET ordinal=ordinal-1 WHERE sequence_id=%s AND ordinal>%s", (sequence_id, int(row["ordinal"])))
+    connection.execute("UPDATE operation_positions SET ordinal=ordinal-1 WHERE sequence_key=sequence_key_of(%s) AND ordinal>%s", (sequence_id, int(row["ordinal"])))
     if update_projection:
         touch_sequence(connection, sequence_id, "portal")
         chat_position_index.refresh_sequence(connection, sequence_id)
@@ -304,23 +308,17 @@ def trace_rows(
 ) -> list[dict[str, Any]]:
     """A trace's members in order, with their Execution's session and turn."""
 
-    bounds = " AND member.ordinal >= %s"
-    arguments: list[Any] = [sequence_id, first]
-    if before is not None:
-        bounds += " AND member.ordinal < %s"
-        arguments.append(before)
     ordering = " DESC" if newest_first else " ASC"
-    if limit is not None:
-        ordering += " LIMIT %s"
-        arguments.append(limit)
+    page = page_sql(newest_first=newest_first)
     return [decode_times(row, ("started_at", "finished_at")) for row in connection.execute(
-        "SELECT member.ordinal, member.segment_id, segment.segment_type, segment.started_at, segment.finished_at, "
-        "segment.metadata_json, segment.execution_id, segment.created_by_agent_id, segment.content_sha256, segment.content_type, "
+        "SELECT member.ordinal, segment.segment_id, segment.segment_type, segment.started_at, segment.finished_at, "
+        "segment.metadata_json, segment.execution_id, segment.created_by_agent_id, substr(payload.payload_ref,9) AS content_sha256, coalesce(segment.type_override,payload.content_type) AS content_type, "
         f"execution.provider_session_ref AS execution_session, {PROVIDER_TURN_SQL} AS provider_turn_id "
-        "FROM sequence_segments member JOIN segments segment ON segment.segment_id = member.segment_id "
+        f"FROM ({page}) member JOIN segments segment USING(segment_key) "
+        "JOIN payloads payload ON payload.payload_key=segment.payload_key "
         "LEFT JOIN executions execution ON execution.execution_id = segment.execution_id "
-        "WHERE member.sequence_id = %s" + bounds + " ORDER BY member.ordinal" + ordering,
-        tuple(arguments),
+        "ORDER BY member.ordinal" + ordering,
+        (sequence_id, first, before, limit),
     ).fetchall()]
 
 
@@ -334,7 +332,7 @@ class AgentTraces:
                      parent_agent_id: str | None = None) -> dict[str, Any]:
         agent_id = _validated_agent_id(agent_id, sequence_kind, parent_agent_id)
         with self.database.read() as connection:
-            row = connection.execute('SELECT * FROM agents WHERE agent_id = %s', (agent_id,)).fetchone()
+            row = connection.execute('SELECT * FROM agent_trace_ids WHERE agent_id = %s', (agent_id,)).fetchone()
         if row is not None:
             if not _needs_agent_parent_update(row, sequence_kind, parent_agent_id):
                 return decode_times(row, ("created_at", "updated_at"))
@@ -345,7 +343,7 @@ class AgentTraces:
 
     def agent(self, agent_id: str) -> dict[str, Any]:
         with self.database.read() as c:
-            row = c.execute('SELECT * FROM agents WHERE agent_id = %s', (agent_id,)).fetchone()
+            row = c.execute('SELECT * FROM agent_trace_ids WHERE agent_id = %s', (agent_id,)).fetchone()
             return decode_times(row, ("created_at", "updated_at")) if row is not None else {}
 
     def trace_sequence_id(self, agent_id: str) -> str:
@@ -366,7 +364,7 @@ class AgentTraces:
         offset: int = 0,
         limit: int = 200,
     ) -> dict[str, Any]:
-        with self.database.read() as connection:
+        with self.database.snapshot() as connection:
             sequence = sequence_row(connection, sequence_id)
             if sequence is None:
                 return {
@@ -379,8 +377,9 @@ class AgentTraces:
             start = max(0, int(offset))
             bounded = max(1, min(2_000, int(limit)))
             rows = connection.execute(
-                'SELECT segment_id FROM sequence_segments WHERE sequence_id = %s ORDER BY ordinal LIMIT %s OFFSET %s',
-                (sequence_id, bounded, start),
+                f"SELECT segment_id FROM ({page_sql(newest_first=False)}) page "
+                "JOIN segments USING(segment_key) ORDER BY ordinal OFFSET %s",
+                (sequence_id, 1, None, bounded + start, start),
             ).fetchall()
             return {
                 "sequence_id": sequence_id,

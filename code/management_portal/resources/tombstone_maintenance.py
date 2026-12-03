@@ -44,7 +44,7 @@ def _row(row):
 def _inspect(store, connection, resource_id, *, locked=False):
     if not re.fullmatch(r'resident_[0-9a-f]{12}', resource_id):
         raise ValueError('Maintenance only supports an explicit Resident identity')
-    authority = portal_database(schema='lineage')
+    authority = portal_database(schema='society')
     if authority.dsn != store.database.dsn:
         raise ValueError('Typed authority must share the registry transaction database')
     schema = store.database.schema

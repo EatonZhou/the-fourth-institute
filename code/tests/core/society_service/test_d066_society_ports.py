@@ -122,7 +122,7 @@ def test_permission_workspace_projection_reads_only_an_existing_snapshot(monkeyp
         yield SimpleNamespace(execute=execute)
 
     def database(*, schema):
-        assert schema == "lineage"
+        assert schema == "society"
         return SimpleNamespace(readonly_snapshot=readonly_snapshot)
 
     monkeypatch.setattr(permission_facts_projection, "portal_database", database)

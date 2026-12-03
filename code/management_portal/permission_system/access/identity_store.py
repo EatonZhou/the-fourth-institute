@@ -27,10 +27,6 @@ TABLES = {
 }
 DDL = '\n'.join(f'CREATE TABLE IF NOT EXISTS {table} (' + ','.join([*(key+' TEXT NOT NULL' for key in keys), *(key+' '+kind for key,kind in columns.items()), 'PRIMARY KEY('+','.join(keys)+')']) + ');'
                 for table,(keys,columns) in TABLES.items()) + """
-CREATE INDEX IF NOT EXISTS invitation_username_idx ON user_invitations(username);
-CREATE INDEX IF NOT EXISTS access_token_username_idx ON user_access_tokens(username);
-CREATE INDEX IF NOT EXISTS reset_expiry_idx ON password_reset_tokens(expires_at);
-CREATE INDEX IF NOT EXISTS login_attempt_expiry_idx ON login_attempts(expires_at);
 CREATE INDEX IF NOT EXISTS passkey_username_idx ON passkey_credentials(username);
 """
 KINDS = {

@@ -217,8 +217,7 @@ class LineageDefinitions:
             # The graph owns liveness for both home nodes and structural
             # references. Historical references must not resurrect identities
             # that the full graph already excludes.
-            rows = sorted((row for row in graph_storage.active_nodes(connection, ids)
-                           if row['node_type'] == 'resident'),
+            rows = sorted(graph_storage.active_nodes(connection, ids, node_type="resident"),
                           key=lambda row: (row['lineage_id'], row['node_id']))
             for row in rows:
                 result[row['lineage_id']]['lineage_node_ids'].append(row['node_id'])

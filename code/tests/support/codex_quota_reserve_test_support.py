@@ -15,7 +15,8 @@ def sample(used, secondary=None):
 def scheduler(tmp_path):
     result = Scheduler(quota_reserve_enabled=True, capacity_limits={"codex:one": 8, "codex:two": 8}, dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
     with result.changes.connect() as connection:
-        connection.execute("DELETE FROM execution_store_meta WHERE key LIKE 'quota:%%' OR key LIKE 'quota_override:%%'")
+        connection.execute('UPDATE capacity_settings SET quota=NULL,quota_credits=NULL,quota_threshold=NULL')
+        connection.execute("DELETE FROM execution_store_meta WHERE key LIKE 'quota_override:%%'")
         connection.commit()
     result.register_worker(worker_id="quota-worker", build_id="test", capabilities=["agent_session:codex"])
     return result

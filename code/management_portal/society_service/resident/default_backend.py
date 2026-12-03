@@ -6,6 +6,10 @@ from management_portal.hatg.contracts import InstructionError
 from management_portal.execution.providers.catalog import AGENT_PROVIDERS
 
 
+class AccountChoiceRequired(DefaultAccountUnavailable):
+    """No account or named role was configured for this input."""
+
+
 def selection_mode(record):
     settings = record.get("execution_settings") or {}
     if "account_selection" in settings:
@@ -69,12 +73,12 @@ def configuration(record, binding):
     if _needs_account_route(record):
         name = settings.get("backend_role")
         if awaits_account_choice(record) or not name:
-            raise DefaultAccountUnavailable("尚未选择执行账号")
+            raise AccountChoiceRequired("尚未选择执行账号")
         try:
             configured = role_configuration(name)
         except InstructionError as error:
             if error.details.get("reason") == "backend_role.not_configured":
-                raise DefaultAccountUnavailable("指定的后端角色尚未配置执行账号") from error
+                raise AccountChoiceRequired("指定的后端角色尚未配置执行账号") from error
             raise
     if configured is None:
         if selection_mode(record) != "auto":

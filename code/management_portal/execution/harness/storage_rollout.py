@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from psycopg import sql
+
 from management_common.postgres.database import atomic_transaction
 from management_common.portal.database import portal_database
 
@@ -38,6 +40,27 @@ _BACKUP = "harness_evolution_backup"
 def _schema(name: str) -> str:
     # portal_database() validates schema identifiers and applies test namespaces.
     return portal_database(schema=name).schema
+
+
+def _omit_snapshot_query_indexes(connection, schema, table):
+    """Keep keys and other copied indexes on the immutable first-deployment image."""
+    definitions = {
+        "legacy_harness_auto_policy_state": ["USING btree (updated_at)"],
+        "legacy_harness_strategy_observations": [
+            "USING btree (load_family, production_variant, recorded_at)",
+            "USING btree (scope, provider, load_family, recorded_at DESC)",
+        ],
+    }.get(table)
+    if not definitions:
+        return
+    rows = connection.execute(
+        "SELECT idx.relname FROM pg_index i JOIN pg_class idx ON idx.oid=i.indexrelid "
+        "WHERE i.indrelid=to_regclass(%s) AND NOT i.indisunique AND NOT i.indisexclusion "
+        "AND substring(pg_get_indexdef(idx.oid) FROM 'USING .*$')=ANY(%s)",
+        (f'"{schema}"."{table}"', definitions),
+    ).fetchall()
+    for (name,) in rows:
+        connection.execute(sql.SQL("DROP INDEX {}").format(sql.Identifier(schema, name)))
 
 
 def _columns(connection, schema: str, table: str) -> list[tuple[str, str, str | None, bool]]:
@@ -287,6 +310,7 @@ def _locked_package(name: str, tables: tuple[_Table, ...], *, rollback: bool = F
                     f'CREATE TABLE "{backup}"."{backup_table}" '
                     f'(LIKE "{old}"."{table.name}" INCLUDING ALL)'
                 )
+                _omit_snapshot_query_indexes(old_connection, backup, backup_table)
                 old_connection.execute(
                     f'INSERT INTO "{backup}"."{backup_table}" ({old_names}) '
                     f'SELECT {old_names} FROM "{old}"."{table.name}"'
@@ -349,7 +373,7 @@ def apply(package: str = "all", *, allow_reactivation: bool = True) -> dict[str,
             if legacy == "harness_auto_policy":
                 HarnessAutoPolicyStateStore.install_tables(connection)
             else:
-                HarnessEffectivenessStore.install_tables(connection)
+                HarnessEffectivenessStore.install_tables(connection, legacy_mirror=True)
     with portal_database(schema=_BACKUP).install_schema():
         pass
     return {"mode": "apply", "packages": [

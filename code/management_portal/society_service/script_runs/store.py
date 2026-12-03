@@ -20,8 +20,8 @@ TEXT_FIELDS = ('lineage_id','trigger_path_id','effect_id','caller_id','status','
 JSON_FIELDS = ('arguments','outputs','artifacts','identity')
 COLUMNS = {**{k:'TEXT' for k in TEXT_FIELDS}, **{k:'JSONB' for k in JSON_FIELDS},
            'started_at':'TIMESTAMPTZ','finished_at':'TIMESTAMPTZ',
-           'argv':'TEXT[]','exit_code':'BIGINT','memory_mb':'BIGINT','timeout_seconds':'BIGINT',
-           'network':'BOOLEAN','cancel_requested':'BOOLEAN','notified':'BOOLEAN',
+           'argv':'TEXT[]','exit_code':'BIGINT','timeout_seconds':'BIGINT',
+           'cancel_requested':'BOOLEAN','notified':'BOOLEAN',
            'stdout_truncated':'BOOLEAN','stderr_truncated':'BOOLEAN','duration_seconds':'DOUBLE PRECISION'}
 DDL = 'CREATE TABLE IF NOT EXISTS runs (script_run_id TEXT PRIMARY KEY,' + ','.join('"'+k+'" '+v for k,v in COLUMNS.items()) + ');' + """
 CREATE INDEX IF NOT EXISTS script_lineage_idx ON runs(lineage_id,started_at);

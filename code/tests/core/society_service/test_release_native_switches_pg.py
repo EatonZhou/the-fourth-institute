@@ -36,7 +36,7 @@ class NativeTargetTests(NativeTargetFixture, unittest.TestCase):
         self.assertTrue(all(x['native_states'] and not x['actual_enabled'] for x in result['features']))
         self.assertEqual(json.loads(self.site.read_text())['deployment']['pulse']['other'], 'retained')
         # Existing work is not cancelled by a control change.
-        self.c.execute("UPDATE lineage.operator_work SET checkpoint_json=checkpoint_json || %s::jsonb",
+        self.c.execute("UPDATE society.component_work SET checkpoint_json=checkpoint_json || %s::jsonb",
                        (json.dumps({'pending_deliveries': {'keep': {'value': 1}}, 'custom': 7}),))
         with self.native_runtime() as (switches, cr, rt):
             self.assertFalse(occurrences.claim_event_occurrence('local_lineage', 'event_a', 'closed')['accepted'])
@@ -47,7 +47,7 @@ class NativeTargetTests(NativeTargetFixture, unittest.TestCase):
             effect._require_effect_open('local_lineage','effect_a')
             switches.set_enabled('architecture_audit', False, 'test-admin')
         states = self.checkpoints()
-        effect_state = states['operator_work'][0]['checkpoint_json']
+        effect_state = states['component_work'][0]['checkpoint_json']
         self.assertEqual(effect_state['pending_deliveries'], {'keep': {'value': 1}})
         self.assertEqual(effect_state['custom'], 7)
         # Native resume consumes an already elapsed at-time instead of replaying it.
@@ -76,28 +76,28 @@ class NativeTargetTests(NativeTargetFixture, unittest.TestCase):
         actions = self.actions(True)
         actions[0]['missing_requirements'] = ['local_runtime_requirement']
         with self.assertRaisesRegex(ValueError, 'Unready native switch'): self.initialize(True, actions=actions)
-        self.assertEqual(self.checkpoints(), {'event_source_progress': [], 'operator_work': []})
+        self.assertEqual(self.checkpoints(), {'event_source_progress': [], 'component_work': []})
 
 
     def test_binding_preflight_rejects_wrong_kind_before_other_action_writes(self):
         incoming = self.actions(False)
-        self.c.execute("UPDATE lineage.lineage_nodes SET node_type='effect' WHERE node_id='event_b'")
+        self.c.execute("UPDATE society.lineage_nodes SET node_type='effect' WHERE node_id='event_b'")
         before = self.site.read_bytes()
         with self.assertRaisesRegex(ValueError, 'conflict'): self.initialize(False, actions=incoming)
-        self.assertEqual(self.checkpoints(), {'event_source_progress': [], 'operator_work': []})
+        self.assertEqual(self.checkpoints(), {'event_source_progress': [], 'component_work': []})
         self.assertEqual(self.site.read_bytes(), before)
 
 
     def test_target_transaction_failure_rolls_back_all_native_states_and_site(self):
         before = self.site.read_bytes()
-        self.c.execute("""CREATE FUNCTION lineage.reject_second() RETURNS trigger LANGUAGE plpgsql AS $$
+        self.c.execute("""CREATE FUNCTION society.reject_second() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN IF NEW.source_id='event_b' THEN RAISE EXCEPTION 'injected target storage failure'; END IF;
             RETURN NEW; END $$""")
-        self.c.execute('CREATE TRIGGER reject_second BEFORE INSERT ON lineage.event_source_progress '
-                       'FOR EACH ROW EXECUTE FUNCTION lineage.reject_second()')
+        self.c.execute('CREATE TRIGGER reject_second BEFORE INSERT ON society.event_source_progress '
+                       'FOR EACH ROW EXECUTE FUNCTION society.reject_second()')
         with self.assertRaisesRegex(psycopg.errors.RaiseException, 'target storage failure'):
             self.initialize(True)
-        self.assertEqual(self.checkpoints(), {'event_source_progress': [], 'operator_work': []})
+        self.assertEqual(self.checkpoints(), {'event_source_progress': [], 'component_work': []})
         self.assertEqual(self.site.read_bytes(), before)
         self.assertIsNone(self.c.execute("SELECT to_regclass('distribution_installation.feature_initializations') AS table").fetchone()['table'])
 
@@ -136,11 +136,11 @@ class NativeTargetTests(NativeTargetFixture, unittest.TestCase):
         # rather than bypassing that initialization in the child process.
         lineage_id = 'lineage_0123456789ab'
         actions = json.loads(json.dumps(self.actions(False)).replace('local_lineage', lineage_id))
-        self.c.execute('CREATE TABLE lineage.residents(resident_id text PRIMARY KEY, directory_json jsonb, deleted_at text)')
-        self.c.execute("ALTER TABLE lineage.lineages ADD COLUMN project_id text NOT NULL DEFAULT '', ADD COLUMN directory_json jsonb, ADD COLUMN title text NOT NULL DEFAULT 'Installer test'")
-        self.c.execute('UPDATE lineage.lineages SET lineage_id=%s, directory_json=%s',
+        self.c.execute('CREATE TABLE society.residents(resident_id text PRIMARY KEY, directory_json jsonb, deleted_at text)')
+        self.c.execute("ALTER TABLE society.lineages ADD COLUMN project_id text NOT NULL DEFAULT '', ADD COLUMN directory_json jsonb, ADD COLUMN title text NOT NULL DEFAULT 'Installer test'")
+        self.c.execute('UPDATE society.lineages SET lineage_id=%s, directory_json=%s',
                        (lineage_id, json.dumps({'owner_id': lineage_id})))
-        self.c.execute('UPDATE lineage.lineage_nodes SET lineage_id=%s', (lineage_id,))
+        self.c.execute('UPDATE society.lineage_nodes SET lineage_id=%s', (lineage_id,))
         manifest = self.engineering_manifest(actions)
         self.assertIsNone(self.c.execute(
             "SELECT to_regclass('resource_registry.registry_documents') AS installed"

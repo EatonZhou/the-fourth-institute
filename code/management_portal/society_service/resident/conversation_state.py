@@ -315,26 +315,17 @@ class ConversationProjection:
             return {}
         rows: dict[str, Any] = {}
         latest_input_states: dict[str, dict[str, Any]] = {}
-        existing: set[str] = set()
         input_kinds = sorted(INPUT_STATES)
         with self.state_store.database.read() as connection:
             for offset in range(0, len(selected), 500):
                 batch = selected[offset:offset + 500]
                 placeholders = ",".join("%s" for _ in batch)
                 for row in connection.execute(
-                    "SELECT resident_id, cursor, state_json FROM conversation_states "
+                    "SELECT resident_id, cursor FROM conversation_states "
                     f"WHERE resident_id IN ({placeholders})",
                     batch,
                 ).fetchall():
                     rows[str(row["resident_id"])] = row
-                existing.update(
-                    str(row["resident_id"])
-                    for row in connection.execute(
-                        "SELECT resident_id FROM residents "
-                        f"WHERE resident_id IN ({placeholders}) AND deleted_at IS NULL",
-                        batch,
-                    ).fetchall()
-                )
                 for input_row in connection.execute(
                     # The (resident, state, updated_at) index yields at most
                     # one candidate per state. LATERAL runs that lookup once
@@ -384,7 +375,7 @@ class ConversationProjection:
                 ),
             }
             for resident_id in selected
-            if resident_id in existing
+            if resident_id in live_states
         }
 
     def cursors(self, resident_ids: Iterable[object]) -> dict[str, int]:

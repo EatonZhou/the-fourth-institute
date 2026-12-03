@@ -370,7 +370,7 @@ class LineageDataStore:
     lineage_resource_projection = domain_work_storage.repository("lineage_resource_projection")
 
     def __init__(self, database: Any | None = None) -> None:
-        self.database = database if database is not None else portal_database(schema="lineage")
+        self.database = database if database is not None else portal_database(schema="society")
         self.family_relays = relay_storage.RelayRepository(self.database)
         self.database_identity = self.database.identity
         self.project_graphs = lineage_data_project_graphs.ProjectGraphs(self.database)
@@ -696,7 +696,7 @@ _STORE_LOCK = threading.Lock()
 
 def get_lineage_data_store() -> LineageDataStore:
     global _STORE
-    identity = portal_database(schema="lineage").identity
+    identity = portal_database(schema="society").identity
     with _STORE_LOCK:
         if _STORE is None or _STORE.database_identity != identity:
             _STORE = LineageDataStore()

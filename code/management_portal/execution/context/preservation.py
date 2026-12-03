@@ -52,7 +52,7 @@ def _source(store, agent_id, binding):
     with store.database.read() as connection:
         row = connection.execute(
             "SELECT sequence.sequence_id, sequence.xmin::text AS revision "
-            "FROM agents agent JOIN sequences sequence ON sequence.sequence_id=agent.trace_sequence_id "
+            "FROM agent_trace_ids agent JOIN sequences sequence ON sequence.sequence_id=agent.trace_sequence_id "
             "WHERE agent.agent_id=%s", (agent_id,),
         ).fetchone()
     if row is None:
@@ -82,7 +82,7 @@ def validate_context_preservation(prepared, *, store=None):
     source = _source(store, agent_id, prepared["source_binding"])
     with store.database.read() as connection:
         row = connection.execute(
-            "SELECT data_json#>>'{metadata,prepared_sha256}' AS digest FROM agent_operations "
+            "SELECT metadata->>'prepared_sha256' AS digest FROM agent_artifacts "
             "WHERE operation_id=%s AND agent_id=%s AND kind='artifact'",
             (prepared["receipt_id"], agent_id),
         ).fetchone()

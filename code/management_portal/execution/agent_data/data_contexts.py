@@ -64,7 +64,7 @@ def _session_trace_owners(connection: Any, session_ref: str, agent_id: str = "")
             "WHERE execution.provider_session_ref = %s AND segment.execution_id <> '' LIMIT 500) own "
             "JOIN sequence_segments member ON member.segment_id = own.segment_id "
             "JOIN sequences sequence ON sequence.sequence_id = member.sequence_id "
-            "JOIN agents agent ON agent.trace_sequence_id = sequence.sequence_id AND agent.sequence_kind = 'agent_trace' "
+            "JOIN agent_trace_ids agent ON agent.trace_sequence_id = sequence.sequence_id AND agent.sequence_kind = 'agent_trace' "
             "GROUP BY agent.agent_id ORDER BY members DESC, created_at",
             (session_ref,),
         ).fetchall()
@@ -95,7 +95,7 @@ def _session_window(connection: Any, session_ref: str, agent_id: str) -> tuple[s
         ).fetchone()
         delivery = connection.execute(
             "SELECT MIN(position.ordinal) AS first, MAX(last_member.ordinal) AS last "
-            "FROM operation_positions position JOIN agent_operations operation USING(operation_id) "
+            "FROM positioned_operations position JOIN agent_operations operation USING(operation_id) "
             "LEFT JOIN sequence_segments last_member ON last_member.sequence_id=position.sequence_id "
             "AND last_member.segment_id=operation.data_json->>'last_segment_id' "
             "WHERE position.sequence_id=%s AND operation.session_ref=%s AND operation.kind='context_received'",
@@ -235,7 +235,7 @@ def read_agent_context(
                 break
             next_ordinal = int(page[-1]["ordinal"]) + 1
         reset = connection.execute(
-            "SELECT MIN(p.ordinal) AS ordinal FROM operation_positions p JOIN agent_operations o USING(operation_id) "
+            "SELECT MIN(p.ordinal) AS ordinal FROM positioned_operations p JOIN agent_operations o USING(operation_id) "
             "WHERE p.sequence_id=%s AND p.ordinal>%s AND o.kind IN ('context_reset','provider_context_reset')",
             (sequence_id, member["ordinal"]),
         ).fetchone()
@@ -275,7 +275,7 @@ def _undelivered_rows(connection, sequence_id, agent_id, session_ref, rows):
     # switching accounts can leave gaps before that point in the Agent trace.
     receipt = connection.execute(
         "SELECT MAX(last.ordinal) AS through_ordinal "
-        "FROM operation_positions position JOIN agent_operations op USING(operation_id) "
+        "FROM positioned_operations position JOIN agent_operations op USING(operation_id) "
         "JOIN sequence_segments last ON last.sequence_id=position.sequence_id "
         "AND last.segment_id=op.data_json->>'last_segment_id' "
         "WHERE position.sequence_id=%s AND op.kind='context_received' "
@@ -321,7 +321,7 @@ def _turn_end(connection, sequence_id, turn_id, first, last):
 def _context_rows(connection, sequence_id, first, before, respect_latest_reset=False):
     reset_before = None if respect_latest_reset else before
     boundary = connection.execute(
-        "SELECT COALESCE(MAX(p.ordinal),0) AS ordinal FROM operation_positions p "
+        "SELECT COALESCE(MAX(p.ordinal),0) AS ordinal FROM positioned_operations p "
         "JOIN agent_operations o USING(operation_id) WHERE p.sequence_id=%s "
         "AND o.kind IN ('context_reset','provider_context_reset') "
         "AND (%s::bigint IS NULL OR p.ordinal < %s)", (sequence_id, reset_before, reset_before),
@@ -365,11 +365,11 @@ class AgentContexts:
         """A received prefix or accepted input establishes this Agent's current Session context."""
         with self.database.snapshot() as connection:
             return connection.execute(
-                "SELECT 1 FROM provider_bindings binding JOIN agent_operations operation "
-                "ON operation.session_ref=binding.provider_session_ref "
-                "WHERE binding.binding_id=%s AND operation.agent_id=%s "
-                "AND operation.kind IN ('input_accepted','context_received') LIMIT 1",
-                (binding_id, agent_id),
+                "SELECT 1 FROM provider_bindings b WHERE b.binding_id=%s AND (EXISTS ("
+                "SELECT 1 FROM executions e WHERE e.provider_session_ref=b.provider_session_ref AND e.agent_id=%s "
+                "AND e.input_accepted IS NOT NULL) OR EXISTS (SELECT 1 FROM agent_operations o WHERE "
+                "o.session_ref=b.provider_session_ref AND o.agent_id=%s AND o.kind='context_received'))",
+                (binding_id, agent_id, agent_id),
             ).fetchone() is not None
 
     def agent_context_snapshot(
@@ -427,7 +427,7 @@ class AgentContexts:
                 return {"trace_counts": {}, "segments": [], "imports": [], "imports_truncated": False,
                         "trace_positions": positions, "transformations": [], "transformations_truncated": False}
             rows = connection.execute(
-                "SELECT member.ordinal, member.segment_id, segment.segment_type, segment.content_sha256, "
+                "SELECT member.ordinal, member.segment_id, segment.segment_type, substr(payload.payload_ref,9) AS content_sha256, "
                 "segment.execution_id, segment.started_at AS segment_started_at, "
                 "segment.finished_at AS segment_finished_at, "
                 "segment.metadata_json#>>'{message,message_id}' AS message_id, "
@@ -435,6 +435,7 @@ class AgentContexts:
                 f"{PROVIDER_TURN_SQL} AS provider_turn_id, execution.provider_session_ref, "
                 "session.provider, session.backend_route_id, session.backend_session_id "
                 "FROM sequence_segments member JOIN segments segment USING(segment_id) "
+                "JOIN payloads payload ON payload.payload_key=segment.payload_key "
                 "LEFT JOIN executions execution ON execution.execution_id=segment.execution_id "
                 "LEFT JOIN provider_sessions session USING(provider_session_ref) "
                 "WHERE member.sequence_id=%s ORDER BY member.ordinal LIMIT %s",
@@ -446,10 +447,21 @@ class AgentContexts:
                  for key, value in dict(row).items()} for row in rows[:CONTEXT_EVIDENCE_POSITION_LIMIT]]
             positions["truncated"] = len(rows) > CONTEXT_EVIDENCE_POSITION_LIMIT
             transformations = connection.execute(
-                "SELECT operation_id, data_json FROM agent_operations "
-                "WHERE session_ref='' AND agent_id=%s AND kind='trace_transformation' "
-                "ORDER BY created_at DESC, operation_id DESC LIMIT %s",
-                (agent_id, CONTEXT_EVIDENCE_POSITION_LIMIT + 1),
+                """SELECT receipt.key AS receipt_id, r.operation_id, r.operation_type, r.target_segment_id,
+                          receipt.value - 'source' AS position,
+                          jsonb_agg((receipt.value->'source') || jsonb_build_object(
+                              'segment_id', r.source_segment_id, 'content_sha256', substring(p.payload_ref FROM 9))
+                              ORDER BY (receipt.value#>>'{source,ordinal}')::bigint) AS sources
+                   FROM segment_relation_ids r JOIN segments s ON s.segment_key=r.source_segment_key
+                   JOIN payloads p ON p.payload_key=s.payload_key
+                   CROSS JOIN LATERAL jsonb_each(r.trace_positions->%s) receipt
+                   WHERE r.trace_positions IS NOT NULL
+                     AND jsonb_path_query_array(r.trace_positions, '$.keyvalue().key') ? %s
+                   GROUP BY receipt.key, r.operation_id, r.operation_type, r.target_segment_id,
+                            receipt.value - 'source'
+                   ORDER BY ((receipt.value - 'source')->>'recorded_at')::timestamptz DESC, receipt.key DESC
+                   LIMIT %s""",
+                (agent_id, agent_id, CONTEXT_EVIDENCE_POSITION_LIMIT + 1),
             ).fetchall()
             counts = connection.execute(
                 "SELECT s.segment_type, COUNT(*) AS count FROM sequence_segments m "
@@ -460,21 +472,20 @@ class AgentContexts:
             compaction_ids = [item["segment_id"] for item in context["segments"]
                               if item["segment_type"] == "compaction"]
             compressed_from = [dict(row) for row in connection.execute(
-                "SELECT source_segment_id,target_segment_id FROM segment_relations "
-                "WHERE relation_type='compressed_from' AND target_segment_id=ANY(%s) "
-                "ORDER BY target_segment_id,source_segment_id LIMIT 2001", (compaction_ids,),
+                "SELECT t.segment_id AS target_segment_id,s.segment_id AS source_segment_id FROM segments t "
+                "CROSS JOIN LATERAL unnest(t.compressed_source_keys) src(key) JOIN segments s ON s.segment_key=src.key "
+                "WHERE t.segment_id=ANY(%s) ORDER BY t.segment_id,s.segment_id LIMIT 2001", (compaction_ids,),
             ).fetchall()] if compaction_ids else []
             rows = connection.execute(
-                "SELECT operation_id, data_json FROM agent_operations WHERE agent_id=%s "
+                "SELECT operation_id,content,metadata FROM agent_artifacts WHERE agent_id=%s "
                 "AND kind='artifact' AND starts_with(operation_id, 'segment_fork_import_') "
                 "ORDER BY created_at DESC, operation_id DESC LIMIT 21", (agent_id,),
             ).fetchall()
             imports = []
             for row in rows[:20]:
-                record = located_record(row["data_json"])
-                if record.get("metadata", {}).get("kind") != "fork_history_delivery":
+                if (row["metadata"] or {}).get("kind") != "fork_history_delivery":
                     continue
-                imports.append({"operation_id": row["operation_id"], "content": record["content"]})
+                imports.append({"operation_id": row["operation_id"], "content": row["content"]})
             identities = list(dict.fromkeys(
                 str(ref["segment_id"]) for item in imports for ref in item["content"]["segments"]
             ))
@@ -489,7 +500,10 @@ class AgentContexts:
                     "compressed_from": compressed_from[:2000],
                     "compressed_from_truncated": len(compressed_from) > 2000,
                     "trace_positions": positions,
-                    "transformations": [{"receipt_id": row["operation_id"], **located_record(row["data_json"])}
+                    "transformations": [{"schema": "tfi.trace-transformation.v1", "receipt_id": row["receipt_id"],
+                                         "operation_id": row["operation_id"], "operation_type": row["operation_type"],
+                                         "target_segment_id": row["target_segment_id"], "sources": row["sources"],
+                                         **row["position"]}
                                         for row in transformations[:CONTEXT_EVIDENCE_POSITION_LIMIT]],
                     "transformations_truncated": len(transformations) > CONTEXT_EVIDENCE_POSITION_LIMIT,
                     "imports_truncated": len(rows) > 20}
@@ -530,7 +544,7 @@ class AgentContexts:
             if trace is None:
                 return False
             reset = connection.execute(
-                "SELECT 1 FROM sequence_segments member JOIN operation_positions boundary "
+                "SELECT 1 FROM sequence_segments member JOIN positioned_operations boundary "
                 "ON boundary.sequence_id=member.sequence_id AND boundary.ordinal>member.ordinal "
                 "JOIN agent_operations operation USING(operation_id) "
                 "WHERE member.sequence_id=%s AND member.segment_id=%s "

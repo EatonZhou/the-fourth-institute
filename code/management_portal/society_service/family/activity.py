@@ -77,11 +77,13 @@ def project_states(
     if not trees:
         return result
     missing = set().union(*trees.values()) - snapshots.keys()
-    states = {**resident_conversation_stream.get_repository().state_snapshots(sorted(missing)), **snapshots}
+    states = {rid: snapshot.get("state") or {} for rid, snapshot in snapshots.items()}
+    if missing:
+        states.update(resident_conversation_stream.get_repository().states(sorted(missing)))
     for facade_id, participants in trees.items():
         running = queued = 0
         for resident_id in participants:
-            state = (states.get(resident_id) or {}).get("state") or {}
+            state = states.get(resident_id) or {}
             work_state = state.get("work_state")
             if resident_id not in view.facades:
                 running += work_state in {"running", "stopping"}

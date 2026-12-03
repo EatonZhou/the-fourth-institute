@@ -44,7 +44,7 @@ def ensure_schema(connection: Any) -> None:
 
 
 def read_row(connection: Any, message_id: str) -> Mapping[str, Any] | None:
-    schema = _database_schema("lineage")
+    schema = _database_schema("society")
     return connection.execute(
         f'SELECT resident_id, issuer, intent_json, intent_identity, approval_json, status FROM "{schema}".resident_prepared_inputs WHERE message_id=%s',
         (message_id,),

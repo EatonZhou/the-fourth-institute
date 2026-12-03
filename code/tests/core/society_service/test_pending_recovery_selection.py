@@ -37,7 +37,7 @@ def test_only_pending_lineages_are_discovered_and_settlement_removes_them(store,
     monkeypatch.setattr(lineage_catalog.LineageCatalog, "snapshot",
                         lambda *_: pytest.fail("Recovery loaded all definitions"))
     with store.database.transaction() as c:
-        c.execute("INSERT INTO operator_work VALUES(%s,'idle','{}')", (OTHER,))
+        c.execute("INSERT INTO component_work VALUES(%s,'idle','{}')", (OTHER,))
         if kind == "delivery":
             table = "pending_event_deliveries"
             c.execute("INSERT INTO pending_event_deliveries VALUES(%s,'wire','claim',0,'{}')", (LINEAGE,))
@@ -45,8 +45,8 @@ def test_only_pending_lineages_are_discovered_and_settlement_removes_them(store,
             table = "pending_expiry_notices"
             c.execute("INSERT INTO pending_expiry_notices VALUES(%s,'wire','cursor',0,'{}')", (LINEAGE,))
         elif kind == "operator":
-            table = "operator_work"
-            c.execute("INSERT INTO operator_work VALUES(%s,'busy',%s)",
+            table = "component_work"
+            c.execute("INSERT INTO component_work VALUES(%s,'busy',%s)",
                       (LINEAGE, json.dumps({"pending_deliveries": {"delivery": {"event": {}}}})))
         else:
             table = "context_absorption_work"

@@ -41,31 +41,16 @@ class ExecutionQueue:
         identity = SubmissionIdentity.from_request(request)
         original_digest = identity.digest
         now = execution_timestamp()
-        digest_key = f"request_digest:{request.execution_id}"
         with self.changes.connect() as connection:
+            # Serialize even the first admission, before a request row exists.
+            connection.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext(%s))",
+                               (request.execution_id,))
             existing = connection.execute(
-                'SELECT request_json FROM executions WHERE execution_id = %s',
+                "SELECT request_digest,request_json FROM executions WHERE execution_id=%s",
                 (request.execution_id,),
             ).fetchone()
-            if existing is None and not connection.execute(
-                # The digest row reserves the id: a concurrent submit of the
-                # same id waits here and then answers as a duplicate.
-                'INSERT INTO execution_store_meta(key,value) VALUES (%s,%s) ON CONFLICT(key) DO NOTHING',
-                (digest_key, original_digest),
-            ).rowcount:
-                existing = connection.execute(
-                    'SELECT request_json FROM executions WHERE execution_id = %s',
-                    (request.execution_id,),
-                ).fetchone()
-                if existing is None:
-                    # A digest left without its execution.
-                    connection.execute(
-                        'UPDATE execution_store_meta SET value=%s WHERE key=%s',
-                        (original_digest, digest_key),
-                    )
             if existing is not None:
-                saved = connection.execute("SELECT value FROM execution_store_meta WHERE key=%s", (digest_key,)).fetchone()
-                stored_digest = str(saved["value"]) if saved else submission_digest(json_object(existing["request_json"]))
+                stored_digest = existing["request_digest"] or submission_digest(json_object(existing["request_json"]))
                 if not identity.matches(stored_digest):
                     connection.rollback()
                     raise ValueError(
@@ -88,7 +73,7 @@ class ExecutionQueue:
             if nonterminal is None:
                 connection.execute("DELETE FROM execution_actor_dispatch_state")
             connection.execute(
-                "\n                INSERT INTO executions (\n                    execution_id, capability, actor, priority,\n                    correlation_id, request_json, status, created_at, updated_at\n                ) VALUES (%s, %s, %s, %s, %s, %s, 'queued', %s, %s)\n                ",
+                "\n                INSERT INTO executions (\n                    execution_id, capability, actor, priority,\n                    correlation_id, request_json, request_digest, status, created_at, updated_at\n                ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'queued', %s, %s)\n                ",
                 (
                     request.execution_id,
                     request.capability,
@@ -96,6 +81,7 @@ class ExecutionQueue:
                     request.priority,
                     request.correlation_id,
                     compact_json(request.to_payload()),
+                    original_digest,
                     now,
                     now,
                 ),
@@ -362,6 +348,11 @@ class ExecutionQueue:
             else unacknowledged_older_than_epoch
         )
         with self.changes.connect() as connection:
+            from ..unattributed_usage import SESSION_ACTIVITY_SECONDS
+            connection.execute(
+                "DELETE FROM execution_store_meta WHERE starts_with(key,'self_started_usage:') AND value < %s",
+                (stamp(time.time() - SESSION_ACTIVITY_SECONDS),),
+            )
             # Dev and Release prune side by side; each deletes the rows it locked.
             rows = connection.execute(
                 f"\n                SELECT execution_id FROM executions\n                WHERE status IN {TERMINAL_STATUS_SQL}\n                  AND ((acknowledged_at IS NOT NULL AND updated_at < %s) OR updated_at < %s)\n                FOR UPDATE SKIP LOCKED\n                ",
@@ -372,11 +363,6 @@ class ExecutionQueue:
                 connection.execute(
                     'DELETE FROM executions WHERE execution_id = ANY(%s)',
                     (ids,),
-                )
-                connection.execute(
-                    'DELETE FROM execution_store_meta WHERE key = ANY(%s)',
-                    ([key for execution_id in ids
-                      for key in (f"started:{execution_id}", f"request_digest:{execution_id}", f"provider_event:{execution_id}")],),
                 )
             connection.commit()
         self.changes.forget_transient_events(ids)

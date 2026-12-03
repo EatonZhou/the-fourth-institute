@@ -67,9 +67,9 @@ def current_records(source, records):
     for row in source.rows('resource_registry','discovery_descriptors',predicates={'document_id': ids}):
         descriptors[row['document_id']]=json_value(row['document_json'])
     # These are the same typed authority rows used by the native domain owners.
-    authorities = {'lineage': ('lineage', 'lineages', 'lineage_id'),
-                   'resident': ('lineage', 'residents', 'resident_id'),
-                   'family': ('lineage', 'families', 'resource_id'),
+    authorities = {'lineage': ('society', 'lineages', 'lineage_id'),
+                   'resident': ('society', 'residents', 'resident_id'),
+                   'family': ('society', 'families', 'resource_id'),
                    'workspace': ('workspace', 'workspaces', 'workspace_id'),
                    'workbench': ('workbenches', 'apps', 'id'),
                    'tool': ('resource_registry', 'tool_records', 'resource_id')}

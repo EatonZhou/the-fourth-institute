@@ -123,7 +123,7 @@ def test_conversation_summaries_count_after_the_clear_and_leave_relayed_copies_o
     }
     # The reads come from the projection rows, not the trace.
     store.database.write(lambda connection: connection.execute(
-        "DELETE FROM chat_message_positions WHERE sequence_id=%s AND segment_type='input'",
+        "DELETE FROM chat_message_positions WHERE sequence_key=sequence_key_of(%s) AND segment_type='input'",
         (store.trace_sequence_id(second),)))
     assert store.chat_user_counts([second]) == {second: 0}
 
@@ -169,7 +169,7 @@ def test_kept_activity_follows_relays_replies_clears_and_forks():
     # The reads come from the kept rows.
     trace = store.trace_sequence_id(child)
     store.database.write(lambda connection: connection.execute(
-        "DELETE FROM chat_actor_activity WHERE sequence_id=%s", (trace,)))
+        "DELETE FROM chat_actor_activity WHERE sequence_key=sequence_key_of(%s)", (trace,)))
     assert child not in _activity(store, agents)["activity"]
     with store.database.transaction() as connection:
         chat_position_index.refresh_activity(connection, trace)
@@ -201,8 +201,8 @@ def test_a_trace_whose_mark_is_behind_is_rebuilt_before_it_is_read(monkeypatch):
         assert chat_position_index.lagging(connection) == []
 
     def lose_the_projection(connection: Any) -> None:
-        connection.execute("DELETE FROM chat_message_positions WHERE sequence_id=%s AND source_kind<>'sync'", (trace,))
-        connection.execute("DELETE FROM chat_actor_activity WHERE sequence_id=%s", (trace,))
+        connection.execute("DELETE FROM chat_message_positions WHERE sequence_key=sequence_key_of(%s) AND source_kind<>'sync'", (trace,))
+        connection.execute("DELETE FROM chat_actor_activity WHERE sequence_key=sequence_key_of(%s)", (trace,))
         connection.execute("UPDATE sequences SET updated_by_actor_ref='older-writer' WHERE sequence_id=%s", (trace,))
 
     for read in (
@@ -217,14 +217,14 @@ def test_a_trace_whose_mark_is_behind_is_rebuilt_before_it_is_read(monkeypatch):
     current = store.trace_sequence_id(first)
     with store.database.read() as connection:
         before = connection.execute(
-            "SELECT xmin::text AS version FROM chat_message_positions WHERE sequence_id=%s AND source_kind='sync'",
+            "SELECT xmin::text AS version FROM chat_message_positions WHERE sequence_key=sequence_key_of(%s) AND source_kind='sync'",
             (current,)).fetchone()["version"]
     store.database.write(lose_the_projection)
     store.bring_chat_current()
     with store.database.read() as connection:
         assert chat_position_index.current(connection, trace)
         assert connection.execute(
-            "SELECT xmin::text AS version FROM chat_message_positions WHERE sequence_id=%s AND source_kind='sync'",
+            "SELECT xmin::text AS version FROM chat_message_positions WHERE sequence_key=sequence_key_of(%s) AND source_kind='sync'",
             (current,)).fetchone()["version"] == before
     assert store.chat_user_counts([second]) == {second: 2}
 
@@ -284,6 +284,6 @@ def test_final_replies_follow_the_read_policy_and_mailbox_groups():
     }
     # The read comes from the projection rows, not the trace.
     store.database.write(lambda connection: connection.execute(
-        "UPDATE chat_message_positions SET reply_candidate=false WHERE sequence_id=%s AND source_kind<>'sync'",
+        "UPDATE chat_message_positions SET reply_candidate=false WHERE sequence_key=sequence_key_of(%s) AND source_kind<>'sync'",
         (store.trace_sequence_id(other),)))
     assert other not in store.chat_final_replies_many(requests)

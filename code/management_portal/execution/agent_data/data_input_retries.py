@@ -50,19 +50,19 @@ def _validate(connection: Any, predecessor: str, execution_id: str, resident_id:
 def record(connection: Any, *, predecessor: str, execution_id: str,
            resident_id: str, message_id: str, at: str) -> None:
     """Commit the recovery owner's provenance with reservation and input links."""
-    from .operations import put_operation
+    from .execution_facts import put_fact
     from ..execution_lifecycle import _agent_transaction
 
     successor = _validate(connection, predecessor, execution_id, resident_id, message_id)
-    identity = "input_retry:" + execution_id
     existing = connection.execute(
-        f"SELECT operation_id FROM {_prefix()}agent_operations WHERE operation_id=%s", (identity,),
+        f"SELECT 1 FROM {_prefix()}executions WHERE execution_id=%s AND input_retry IS NOT NULL",
+        (execution_id,),
     ).fetchone()
     if not existing and (successor["status"] != "preparing" or successor["started_at"] is not None):
         raise ValueError("Input retry provenance must be recorded during reservation")
     with _agent_transaction(connection) as agent_connection:
-        put_operation(
-            agent_connection, operation_id=identity, kind="input_retry", agent_id=resident_id, created_at=at,
+        put_fact(
+            agent_connection, execution_id, kind="input_retry", created_at=at,
             data={"predecessor_execution_id": predecessor, "execution_id": execution_id,
                   "input_message_id": message_id},
         )
@@ -93,21 +93,20 @@ def record_member(connection: Any, *, predecessor: str, execution_id: str,
     The Mailbox organizer can differ from the original sender. This explicit
     relation does not relax the actor/input equality contract of a whole retry.
     """
-    from .operations import put_operation
+    from .execution_facts import put_fact
     from ..execution_lifecycle import _agent_transaction
 
     successor, original = _validate_member(connection, predecessor, execution_id,
                                            resident_id, source_message_id, group_message_id, source_actor)
     for message in original:
-        identity = "input_retry_member:" + execution_id + ":" + message
         existing = connection.execute(
-            f"SELECT operation_id FROM {_prefix()}agent_operations WHERE operation_id=%s", (identity,),
+            f"SELECT 1 FROM {_prefix()}execution_inputs WHERE execution_id=%s AND message_id=%s AND input_retry_member IS NOT NULL",
+            (execution_id,message),
         ).fetchone()
         if not existing and (successor["status"] != "preparing" or successor["started_at"] is not None):
             raise ValueError("Grouped retry provenance must be recorded during reservation")
         with _agent_transaction(connection) as agent_connection:
-            put_operation(agent_connection, operation_id=identity, kind="input_retry_member",
-                          agent_id=resident_id, created_at=at,
+            put_fact(agent_connection, execution_id, kind="input_retry_member", message_id=message, created_at=at,
                           data={"predecessor_execution_id":predecessor, "execution_id":execution_id,
                                 "source_message_id":source_message_id, "group_message_id":group_message_id,
                                 "source_actor":source_actor, "input_message_id":message})
@@ -140,13 +139,14 @@ def _ancestors(connection: Any, *, execution_id: str, resident_id: str, message_
             raise ValueError("Cyclic input retry provenance")
         seen.add(current)
         member = connection.execute(
-            f"SELECT kind,agent_id,data_json FROM {_prefix()}agent_operations WHERE operation_id=%s",
-            ("input_retry_member:" + current + ":" + message_id,),
+            f"SELECT e.agent_id,i.input_retry_member->'data' AS data_json FROM {_prefix()}execution_inputs i "
+            f"JOIN {_prefix()}executions e USING(execution_id) WHERE i.execution_id=%s AND message_id=%s AND input_retry_member IS NOT NULL",
+            (current,message_id),
         ).fetchone()
         if member is not None:
             data = located_record(member["data_json"])
             predecessor = str(data.get("predecessor_execution_id") or "")
-            if (member["kind"] != "input_retry_member" or member["agent_id"] != resident_id
+            if (member["agent_id"] != resident_id
                     or data.get("execution_id") != current or data.get("input_message_id") != message_id):
                 raise ValueError("Invalid durable grouped retry provenance")
             _, original = _validate_member(connection, predecessor, current, resident_id,
@@ -159,14 +159,14 @@ def _ancestors(connection: Any, *, execution_id: str, resident_id: str, message_
             current = predecessor
             continue
         row = connection.execute(
-            f"SELECT kind,agent_id,data_json FROM {_prefix()}agent_operations WHERE operation_id=%s",
-            ("input_retry:" + current,),
+            f"SELECT agent_id,input_retry->'data' AS data_json FROM {_prefix()}executions WHERE execution_id=%s AND input_retry IS NOT NULL",
+            (current,),
         ).fetchone()
         if row is None:
             return
         data = located_record(row["data_json"])
         predecessor = str(data.get("predecessor_execution_id") or "")
-        if (row["kind"] != "input_retry" or row["agent_id"] != resident_id
+        if (row["agent_id"] != resident_id
                 or data.get("execution_id") != current):
             raise ValueError("Invalid durable input retry provenance")
         _validate(connection, predecessor, current, resident_id, str(data.get("input_message_id") or ""))

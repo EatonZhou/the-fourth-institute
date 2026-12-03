@@ -526,7 +526,7 @@ def test_agent_sequences_replace_locally_and_fork_current_segment_references(
     assert fork["segment_count"] == 2
     with store.database.read() as connection:
         relation = connection.execute(
-            "SELECT * FROM segment_relations"
+            "SELECT * FROM segment_relation_ids"
         ).fetchone()
         assert relation["source_segment_id"] == "segment_2"
         assert relation["target_segment_id"] == "segment_2_prime"
@@ -555,7 +555,7 @@ def test_a_merging_transform_leaves_a_gap_that_appends_and_cutoffs_respect(
             int(row[0])
             for row in connection.execute(
                 "SELECT member.ordinal FROM sequence_segments AS member "
-                "JOIN agents AS agent "
+                "JOIN agent_trace_ids AS agent "
                 "ON agent.trace_sequence_id = member.sequence_id "
                 "WHERE agent.sequence_kind = 'agent_trace' "
                 "AND agent.agent_id = 'resident_source' "
@@ -783,7 +783,7 @@ def test_chat_projection_order_updates_and_archive_are_current_state(
     assert len(store.sequence_segment_ids(store.trace_sequence_id(agent_id))) == 3
     with store.database.read() as connection:
         relation = connection.execute(
-            "SELECT relation_type FROM segment_relations "
+            "SELECT relation_type FROM segment_relation_ids "
             "WHERE operation_type = 'chat.message.update'"
         ).fetchone()
         assert relation["relation_type"] == "transformed_from"
@@ -1035,6 +1035,9 @@ def test_postgres_sequence_append_locks_parent_before_allocating_ordinal():
         def execute(self, statement, parameters=()):
             normalized = " ".join(statement.split())
             self.statements.append(normalized)
+            if normalized.startswith("INSERT INTO sequence_members"):
+                base, additions, trace = parameters
+                self.inserted.extend((trace, base + n, item) for n, item in enumerate(additions, 1))
             if normalized.startswith("SELECT segment_id FROM segments"):
                 return Result([{"segment_id": "segment_new"}])
             if normalized.endswith("FOR UPDATE"):
@@ -1112,6 +1115,7 @@ def test_conversation_summary_reuses_only_current_committed_trace_facts(monkeypa
     value["actor_request_ids"].clear()
     assert read()["actor_request_ids"] == ["message_first"]
     assert not any("count(*) as count, max(segment.created_at)" in sql for sql in statements)
+    assert not any("from operation_positions" in sql for sql in statements)
 
     # Another store replaces a message without changing its timestamp or the
     # trace length. The former sender's cached engagement must disappear.

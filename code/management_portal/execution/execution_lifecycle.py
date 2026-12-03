@@ -15,7 +15,7 @@ from management_common.portal.database import _database_schema
 from management_common.postgres.database import PostgresConnection
 
 from .turn_continuation import ProviderTurnEnded
-from .agent_data.operations import put_operation
+from .agent_data.execution_facts import put_fact
 from .submission_identity import SubmissionIdentity
 
 
@@ -40,12 +40,10 @@ def _agent_transaction(connection: Any):
 def check_new_submission(connection: Any, execution_id: str, identity: SubmissionIdentity) -> None:
     """An expired queue receipt must never authorize re-executing a durable admission."""
     prefix = '"' + _database_schema("agent") + '".'
-    existing = connection.execute(f"SELECT status FROM {prefix}executions WHERE execution_id=%s FOR UPDATE",
+    existing = connection.execute(f"SELECT status,execution_submission FROM {prefix}executions WHERE execution_id=%s FOR UPDATE",
                                   (execution_id,)).fetchone()
-    submission = connection.execute(f"SELECT data_json FROM {prefix}agent_operations WHERE operation_id=%s",
-                                    ("execution_submission:" + execution_id,)).fetchone()
-    if submission is not None:
-        if not identity.matches(located_record(submission["data_json"])["request_digest"]):
+    if existing is not None and existing["execution_submission"] is not None:
+        if not identity.matches(existing["execution_submission"]["data"]["request_digest"]):
             raise ValueError("execution id already exists with a different request")
         raise ValueError("Execution was already submitted; scheduler receipt expired; read execution.record")
     if existing is not None and existing["status"] != "preparing":
@@ -67,24 +65,24 @@ def reserve(connection: Any, *, execution_id: str, agent_id: str, actor: str, pr
         raise ValueError("Execution identity refers to different immutable provenance")
 
 
-def finish_unsubmitted(connection, execution_id, *, status, finished_at):
+def finish_unsubmitted(connection, execution_id, *, status, finished_at, error=None):
     """Settle an unsubmitted reservation in the transaction releasing its Resident job."""
     if status not in TERMINAL_STATUSES:
         raise ValueError("Unsubmitted execution requires a terminal status")
     table = '"' + _database_schema("agent") + '".executions'
-    connection.execute(
-        f"UPDATE {table} SET status=%s,finished_at=%s WHERE execution_id=%s AND status IN ('preparing','queued')",
-        (status, finished_at, execution_id),
-    )
+    return bool(connection.execute(
+        f"UPDATE {table} SET status=%s,finished_at=%s,error=COALESCE(error,%s) WHERE execution_id=%s "
+        "AND status IN ('preparing','queued') AND execution_submission IS NULL",
+        (status, finished_at, error, execution_id),
+    ).rowcount)
 
 
 def unstarted_handoff(connection: Any, execution_id: str, *, actor: str) -> dict:
     """Read a handoff even after scheduler retention, with original actor scope."""
     prefix = '"' + _database_schema("agent") + '".'
     row = connection.execute(
-        f"SELECT e.actor_ref,o.data_json FROM {prefix}executions e "
-        f"JOIN {prefix}agent_operations o ON o.operation_id=%s WHERE e.execution_id=%s",
-        ("execution_handoff:" + execution_id, execution_id),
+        f"SELECT actor_ref,execution_handoff->'data' AS data_json FROM {prefix}executions "
+        "WHERE execution_id=%s AND execution_handoff IS NOT NULL", (execution_id,),
     ).fetchone()
     if row is None:
         return {}
@@ -98,7 +96,7 @@ def retarget_preparation(connection: Any, *, execution_id: str, replacement_exec
     """Replace only an unsubmitted preparation; its old provenance stays immutable."""
     prefix = '"' + _database_schema("agent") + '".'
     row = connection.execute(
-        f"SELECT agent_id,actor_ref,provider,status FROM {prefix}executions WHERE execution_id=%s FOR UPDATE",
+        f"SELECT agent_id,actor_ref,provider,status,execution_submission FROM {prefix}executions WHERE execution_id=%s FOR UPDATE",
         (execution_id,),
     ).fetchone()
     if row is None:
@@ -107,9 +105,7 @@ def retarget_preparation(connection: Any, *, execution_id: str, replacement_exec
         raise ValueError("Execution identity refers to different immutable provenance")
     if row['provider'] == provider:
         return False
-    admitted = connection.execute(f"SELECT 1 FROM {prefix}agent_operations WHERE operation_id=%s",
-                                  ('execution_submission:' + execution_id,)).fetchone()
-    if row['status'] != 'preparing' or admitted is not None:
+    if row['status'] != 'preparing' or row['execution_submission'] is not None:
         raise ValueError("An admitted Execution cannot change Provider during default binding")
     if not replacement_execution_id or replacement_execution_id == execution_id:
         raise ValueError("Provider binding requires a new preparation identity")
@@ -126,8 +122,7 @@ def retarget_preparation(connection: Any, *, execution_id: str, replacement_exec
 def record_unstarted_handoff(connection: Any, *, agent_id: str, receipt: dict,
                              performed_by: str, at: str) -> None:
     with _agent_transaction(connection) as agent_connection:
-        put_operation(agent_connection, operation_id="execution_handoff:" + receipt['execution_id'],
-                      kind="execution_handoff", agent_id=agent_id, created_at=at,
+        put_fact(agent_connection, receipt["execution_id"], kind="execution_handoff", created_at=at,
                       data={"receipt": receipt, "performed_by": performed_by})
 
 
@@ -140,7 +135,7 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
     get_agent_data_store()
     table = '"' + _database_schema("agent") + '".executions'
     row = connection.execute(
-        "SELECT request_json,status,created_at,result_json FROM executions WHERE execution_id=%s",
+        "SELECT request_json,status,created_at,result_json,error,request_digest FROM executions WHERE execution_id=%s",
         (execution_id,),
     ).fetchone()
     if row is None:
@@ -158,13 +153,12 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
         raise ValueError("Execution identity refers to different immutable provenance")
     if event_type == "queued":
         from .contracts import ExecutionRequest
-        digest = connection.execute("SELECT value FROM execution_store_meta WHERE key=%s",
-                                    ("request_digest:" + execution_id,)).fetchone()
-        if digest is None:
+        digest = row["request_digest"]
+        if not digest:
             raise ValueError("Execution admission requires its original request digest")
         with _agent_transaction(connection) as agent_connection:
             agent_data_executions.record_execution_submission_in(
-                agent_connection, ExecutionRequest.from_payload(request), request_digest=str(digest["value"]),
+                agent_connection, ExecutionRequest.from_payload(request), request_digest=digest,
                 submitted_at=at,
             )
         if current["status"] == "preparing":
@@ -175,9 +169,11 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
     result = located_record(row["result_json"] or {})
     if event_type == "failed" and result.get("error_code") == ProviderTurnEnded.error_code:
         with _agent_transaction(connection) as agent_connection:
-            put_operation(agent_connection, operation_id="provider_turn_ended:" + execution_id,
-                          kind="provider_turn_ended", agent_id=identity[0], created_at=at,
+            put_fact(agent_connection, execution_id, kind="provider_turn_ended", created_at=at,
                           data=result["error_details"])
+    if event_type in {"failed", "cancelled"} and row["error"]:
+        connection.execute(f"UPDATE {table} SET error=COALESCE(error,%s) WHERE execution_id=%s",
+                           (row["error"], execution_id))
     if current["status"] in TERMINAL_STATUSES:
         if current["status"] != event_type:
             raise ValueError("Scheduler cannot replace a terminal Execution outcome")

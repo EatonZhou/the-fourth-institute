@@ -41,8 +41,8 @@ def _lineage_timer_sources(cursor, results):
                 or action['status'] not in {'applied', 'preserved_existing'}):
             continue
         for event in action.get('event_sources', []):
-            row = cursor.execute('SELECT c.config_json,p.checkpoint_json FROM lineage.lineage_components c '
-                                 'JOIN lineage.event_source_progress p ON p.source_id=c.node_id '
+            row = cursor.execute('SELECT c.config_json,p.checkpoint_json FROM society.lineage_components c '
+                                 'JOIN society.event_source_progress p ON p.source_id=c.node_id '
                                  'WHERE c.node_id=%s AND p.lineage_id=%s',
                                  (event['source_id'], event['lineage_id'])).fetchone()
             if not row:
@@ -93,9 +93,9 @@ def restore_lineage_events(manifest, connection):
             previously_restored = {(event['lineage_id'], event['source_id']) for event in evidence.get('event_sources', [])}
             events = []
             for row in cursor.execute(
-                    "SELECT n.lineage_id,n.node_id,c.config_json,p.checkpoint_json FROM lineage.lineage_nodes n "
-                    "JOIN lineage.lineage_components c ON c.node_id=n.node_id "
-                    "JOIN lineage.event_source_progress p ON p.source_id=n.node_id AND p.lineage_id=n.lineage_id "
+                    "SELECT n.lineage_id,n.node_id,c.config_json,p.checkpoint_json FROM society.lineage_nodes n "
+                    "JOIN society.lineage_components c ON c.node_id=n.node_id "
+                    "JOIN society.event_source_progress p ON p.source_id=n.node_id AND p.lineage_id=n.lineage_id "
                     "WHERE n.node_type='event_source' AND n.deleted_at IS NULL AND n.lineage_id<>%s "
                     "FOR UPDATE OF p", (SYSTEM,)).fetchall():
                 config = json.loads(row['config_json']) if isinstance(row['config_json'], str) else row['config_json']
@@ -107,7 +107,7 @@ def restore_lineage_events(manifest, connection):
                         or not config.get('event_type') or config['event_type'] == 'time.reached'):
                     continue
                 update_pause_checkpoint(checkpoint, 'event_source', False, config)
-                cursor.execute('UPDATE lineage.event_source_progress SET checkpoint_json=%s WHERE lineage_id=%s AND source_id=%s',
+                cursor.execute('UPDATE society.event_source_progress SET checkpoint_json=%s WHERE lineage_id=%s AND source_id=%s',
                                (json.dumps(checkpoint), row['lineage_id'], row['node_id']))
                 events.append({'lineage_id': row['lineage_id'], 'source_id': row['node_id']})
             evidence = {'status': 'applied', 'event_sources': events, 'work_dispatched': False}
@@ -199,8 +199,8 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
                         if initialize_scheduling(wall, enabled):
                             evidence['status'] = 'preserved_existing'
                 elif adapter == 'application_admission':
-                    with _TargetDatabase(connection, 'lineage').transaction() as target:
-                        exists = target.execute("SELECT to_regclass('lineage.application_targets') AS present").fetchone()['present']
+                    with _TargetDatabase(connection, 'society').transaction() as target:
+                        exists = target.execute("SELECT to_regclass('society.application_targets') AS present").fetchone()['present']
                         old = target.execute('SELECT application FROM application_targets WHERE application=%s', (action['application'],)).fetchone() if exists else None
                         if old:
                             target.execute('UPDATE application_targets SET admission_paused=%s WHERE application=%s', (not enabled, action['application']))
@@ -215,7 +215,7 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
                     evidence['status'] = 'needs_configuration' if action['desired_enabled'] else 'disabled'
                 if action.get('event_sources') and evidence['status'] != 'preserved_existing':
                     for event in action['event_sources']:
-                        definition = c.execute('SELECT config_json FROM lineage.lineage_components WHERE node_id=%s', (event['source_id'],)).fetchone()
+                        definition = c.execute('SELECT config_json FROM society.lineage_components WHERE node_id=%s', (event['source_id'],)).fetchone()
                         if not definition:
                             raise ValueError('Initialization references an absent event source')
                         checkpoint = {'paused': True}
@@ -223,7 +223,7 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
                             from management_portal.society_service.graph.runtime import _resume_event_source
                             config = definition['config_json']
                             _resume_event_source(checkpoint, json.loads(config) if isinstance(config,str) else config)
-                        c.execute('INSERT INTO lineage.event_source_progress(lineage_id,source_id,checkpoint_json) VALUES(%s,%s,%s) '
+                        c.execute('INSERT INTO society.event_source_progress(lineage_id,source_id,checkpoint_json) VALUES(%s,%s,%s) '
                                   'ON CONFLICT(lineage_id,source_id) DO UPDATE SET checkpoint_json=EXCLUDED.checkpoint_json',
                                   (event['lineage_id'], event['source_id'], json.dumps(checkpoint)))
                 if action['missing_requirements'] and evidence['status'] == 'applied':

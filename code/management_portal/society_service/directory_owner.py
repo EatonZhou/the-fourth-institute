@@ -88,7 +88,7 @@ def migrate_identity_directories(connection):
     from .lineage.storage import lineage_folder_for_project
     from management_common.portal.database import _database_schema
     from management_portal.resources.directory.identity_lifecycle import record_identity_directory
-    schema = '"' + _database_schema('lineage') + '"'
+    schema = '"' + _database_schema('society') + '"'
     tables = {name: f'{schema}.{name}' for name in ('residents', 'lineages', 'lineage_nodes')}
     present = {row['name'] for row in connection.execute(
         'SELECT name FROM unnest(%s::text[]) AS source(name) WHERE to_regclass(name) IS NOT NULL',

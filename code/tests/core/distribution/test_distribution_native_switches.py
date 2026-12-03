@@ -86,7 +86,7 @@ def test_unselected_or_missing_mapping_keeps_intent_without_claiming_off(enabled
 
 def test_type_conflict_blocks_generation_and_has_no_action():
     source = Source()
-    source.definitions['lineage', 'lineage_nodes'][0]['node_type'] = 'effect'
+    source.definitions['society', 'lineage_nodes'][0]['node_type'] = 'effect'
     result = resolve_features(snapshot(), source=source)
     assert not result['valid'] and result['states']['pulse']['readiness'] == 'conflict'
     assert result['states']['pulse']['mapping_diagnostics'][0]['code'] == 'component_mismatch'
@@ -106,7 +106,7 @@ def test_save_freezes_minimal_site_and_config_run_does_not_follow_source_changes
     assert native_actions(result)[0]['binding']['lineage_id'] == LID
     copy = store.save_config(actor='mapping-reviewer', name='copy', snapshot=config['snapshot'])
     assert copy['snapshot'][FIELD] == config['snapshot'][FIELD]
-    source.definitions['lineage', 'lineage_components'] = []
+    source.definitions['society', 'lineage_components'] = []
     changed = resolve_features(run['snapshot'], source=source, dependencies=run['snapshot']['resource_dependencies'])
     assert changed['states']['pulse']['readiness'] == 'needs_configuration'
     assert native_actions(changed) == []
@@ -128,7 +128,7 @@ def test_resolved_manifest_actions_initialize_target_checkpoints():
             target.setUp()
             install_target_execution_settings(target.c)
             source = Source()
-            source.definitions = {('lineage', table): target.c.execute(f'SELECT * FROM lineage.{table}').fetchall()
+            source.definitions = {('society', table): target.c.execute(f'SELECT * FROM society.{table}').fetchall()
                                   for table in ('lineages', 'lineage_nodes', 'lineage_components')}
             source.definition_rows = lambda selected: deepcopy(source.definitions)
             source.site = {'deployment': {
@@ -150,7 +150,7 @@ def test_resolved_manifest_actions_initialize_target_checkpoints():
             assert result['lineage_timer_required'] is enabled
             checkpoints = target.checkpoints()
             assert len(checkpoints['event_source_progress']) == 2
-            assert len(checkpoints['operator_work']) == 1
+            assert len(checkpoints['component_work']) == 1
             assert all(bool(row['checkpoint_json'].get('paused')) is (not enabled)
                        for rows in checkpoints.values() for row in rows)
             installed = json.loads(target.site.read_text())

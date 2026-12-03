@@ -192,13 +192,13 @@ class ResidentExecutions:
                     payload['execution_acknowledged'] = True
                 payload['execution_event_cursor'] = max(int(previous.get('execution_event_cursor') or 0), int(payload.get('execution_event_cursor') or 0))
             if previous.get('execution_id') and not same_execution:
-                self._release_execution(resident_id, previous)
+                self._release_execution(connection, resident_id, previous)
             revision = int(connection.execute("SELECT nextval('resident_execution_revision')").fetchone()[0])
             if resident_execution_storage.pending(payload):
                 resident_execution_storage.put(connection,resident_id,revision,payload)
             else:
                 if payload.get('execution_id'):
-                    self._release_execution(resident_id, payload)
+                    self._release_execution(connection, resident_id, payload)
                 connection.execute('DELETE FROM resident_execution_work WHERE resident_id=%s',(resident_id,))
             lineage_data_mailbox.sync_mailbox_queue(connection,resident_id,queue)
             if delivery_message_id:
@@ -207,30 +207,32 @@ class ResidentExecutions:
         revision,committed = self.database.write(write)
         return (revision,committed) if return_state else revision
 
-    def _release_execution(self, resident_id, value):
+    def _release_execution(self, connection, resident_id, value):
         identity = str(value.get('execution_id') or '')
         if not identity:
             return
-        def write(connection):
-            if value.get("outcome") == "failed" and value.get("error") and value.get("user_message_id"):
-                error = dict(value.get("runtime_error") or {"code": "execution_failed", "message": str(value["error"])})
-                connection.execute(
-                    "UPDATE conversation_input_states SET error_json=%s WHERE resident_id=%s AND message_id=%s "
-                    "AND state IN ('queued','running')",
-                    (json_text(error, ensure_ascii=False), resident_id, value["user_message_id"]),
-                )
-            if value.get('submitted_at'):
-                if not value.get('execution_acknowledged'):
-                    connection.execute(
-                        "INSERT INTO resident_execution_release_work VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
-                        (identity,resident_id,str(value['actor'])),
-                    )
-            else:
-                status = value.get("outcome") if value.get("outcome") in resident_execution_storage.TERMINAL else "cancelled"
-                execution_lifecycle.finish_unsubmitted(
-                    connection, identity, status=status, finished_at=str(value.get("finished_at") or now_iso_millis()),
-                )
-        self.database.write(write)
+        if value.get("outcome") == "failed" and value.get("error") and value.get("user_message_id"):
+            error = dict(value.get("runtime_error") or {"code": "execution_failed", "message": str(value["error"])})
+            connection.execute(
+                "UPDATE conversation_input_states SET error_json=%s WHERE resident_id=%s AND message_id=%s "
+                "AND state IN ('queued','running')",
+                (json_text(error, ensure_ascii=False), resident_id, value["user_message_id"]),
+            )
+        status = value.get("outcome")
+        # The Resident's submission timestamp can precede scheduler admission.
+        # Check the durable admission while releasing its last work reference.
+        if execution_lifecycle.finish_unsubmitted(
+            connection, identity, status=status if status in resident_execution_storage.TERMINAL else "cancelled",
+            finished_at=str(value.get("finished_at") or now_iso_millis()),
+            error=str(value.get("error") or "") or None,
+        ):
+            return
+        if value.get('submitted_at') and not value.get('execution_acknowledged'):
+            connection.execute(
+                "INSERT INTO resident_execution_release_work VALUES(%s,%s,%s) ON CONFLICT DO NOTHING",
+                (identity,resident_id,str(value['actor'])),
+            )
+
 
     def terminal_input_receipts(self, inputs: Iterable[tuple[str,str]]) -> dict[tuple[str,str],dict[str,Any]]:
         pairs = list(dict.fromkeys(inputs))
@@ -269,7 +271,7 @@ class ResidentExecutions:
                 revision = int(connection.execute("SELECT nextval('resident_execution_revision')").fetchone()[0])
                 resident_execution_storage.put(connection,resident_id,revision,value)
             else:
-                self._release_execution(resident_id,value)
+                self._release_execution(connection, resident_id,value)
                 connection.execute('DELETE FROM resident_execution_work WHERE resident_id=%s',(resident_id,))
         self.database.write(write)
 
@@ -278,7 +280,7 @@ class ResidentExecutions:
             connection.execute('SELECT resident_id FROM residents WHERE resident_id=%s FOR UPDATE', (resident_id,))
             _revision,value = resident_execution_storage.read(connection,[resident_id]).get(resident_id,(0,{}))
             if value.get('execution_id'):
-                self._release_execution(resident_id,value)
+                self._release_execution(connection, resident_id,value)
             connection.execute('DELETE FROM resident_execution_work WHERE resident_id=%s',(resident_id,))
             lineage_data_mailbox.sync_mailbox_queue(connection,resident_id,[])
         self.database.write(write)

@@ -70,18 +70,18 @@ def test_terminal_batch_retains_boundaries_and_unrelated_metadata(pruning, count
              for n, identity in enumerate(ids)] + protected)
         all_ids = ids + [p[0] for p in protected]
         c.executemany('INSERT INTO execution_store_meta VALUES(%s,%s)',
-            [(prefix + identity, 'value') for identity in all_ids for prefix in ['started:', 'request_digest:']] + [('other', 'value')])
+            [('self_started_usage:old','2020-01-01T00:00:00.000Z'), ('self_started_usage:new','2099-01-01T00:00:00.000Z'), ('other','value')])
         c.executemany('INSERT INTO child VALUES(%s)', [(identity,) for identity in all_ids])
     assert prune(queue) == count
     deletes = [sql for sql in statements if sql.startswith('DELETE')]
-    assert len(deletes) == (2 if count else 0)
+    assert len(deletes) == (2 if count else 1)
     assert set(forgotten) == set(ids)
     assert notifications == ([('execution',)] if count else [])
     with db.read() as c:
         assert {r['execution_id'] for r in c.execute('SELECT execution_id FROM executions').fetchall()} == {p[0] for p in protected}
         assert len(c.execute('SELECT * FROM child').fetchall()) == len(protected)
         remaining = {r['key'] for r in c.execute('SELECT key FROM execution_store_meta').fetchall()}
-        assert remaining == {'other', *(prefix + p[0] for p in protected for prefix in ['started:', 'request_digest:'])}
+        assert remaining == {'other', 'self_started_usage:new'}
 
 
 def test_failed_metadata_delete_rolls_back_execution_delete(pruning):
@@ -89,7 +89,7 @@ def test_failed_metadata_delete_rolls_back_execution_delete(pruning):
     db, queue, _, forgotten, notifications = pruning
     with db.connect() as c:
         c.execute("INSERT INTO executions VALUES('old','completed',NULL,'2020-01-01')")
-        c.execute("INSERT INTO execution_store_meta VALUES('started:old','value')")
+        c.execute("INSERT INTO execution_store_meta VALUES('self_started_usage:old','2020-01-01T00:00:00.000Z')")
         c.execute("CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture refusal'; END $$")
         c.execute('CREATE TRIGGER refuse_delete BEFORE DELETE ON execution_store_meta FOR EACH ROW EXECUTE FUNCTION refuse_delete()')
     with pytest.raises(Exception, match='fixture refusal'):

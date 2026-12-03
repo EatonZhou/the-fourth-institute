@@ -46,10 +46,10 @@ def test_imported_ordinary_team_accepts_new_events_and_preserves_local_choices(t
                 'feature_resolution': {'valid': True, 'initialization': {'actions': []}}}
     instance = load(write_instance(tmp_path / 'instance'))
     with psycopg.connect(distribution_target_dsn, autocommit=True, row_factory=dict_row) as c:
-        c.execute('CREATE SCHEMA lineage')
-        c.execute('CREATE TABLE lineage.lineage_nodes(node_id TEXT PRIMARY KEY,lineage_id TEXT,node_type TEXT,deleted_at TEXT)')
-        c.execute('CREATE TABLE lineage.lineage_components(node_id TEXT PRIMARY KEY,config_json TEXT)')
-        c.execute('CREATE TABLE lineage.event_source_progress(lineage_id TEXT,source_id TEXT,checkpoint_json TEXT,PRIMARY KEY(lineage_id,source_id))')
+        c.execute('CREATE SCHEMA society')
+        c.execute('CREATE TABLE society.lineage_nodes(node_id TEXT PRIMARY KEY,lineage_id TEXT,node_type TEXT,deleted_at TEXT)')
+        c.execute('CREATE TABLE society.lineage_components(node_id TEXT PRIMARY KEY,config_json TEXT)')
+        c.execute('CREATE TABLE society.event_source_progress(lineage_id TEXT,source_id TEXT,checkpoint_json TEXT,PRIMARY KEY(lineage_id,source_id))')
         cases = [
             ('facade', 'ordinary', 'manual.triggered', {'paused': True}),
             ('observer', 'ordinary', 'resident.completed', {'paused': True}),
@@ -63,20 +63,20 @@ def test_imported_ordinary_team_accepts_new_events_and_preserves_local_choices(t
             'id': 'disabled-flow', 'adapter': 'lineage_events', 'effective_enabled': False,
             'missing_requirements': [], 'event_sources': [{'lineage_id': 'ordinary', 'source_id': 'managed'}]}]
         for cid, lid, kind, checkpoint in cases:
-            c.execute('INSERT INTO lineage.lineage_nodes VALUES(%s,%s,%s,NULL)', (cid, lid, 'event_source'))
-            c.execute('INSERT INTO lineage.lineage_components VALUES(%s,%s)', (cid, json.dumps({'event_type': kind})))
-            c.execute('INSERT INTO lineage.event_source_progress VALUES(%s,%s,%s)', (lid, cid, json.dumps(checkpoint)))
+            c.execute('INSERT INTO society.lineage_nodes VALUES(%s,%s,%s,NULL)', (cid, lid, 'event_source'))
+            c.execute('INSERT INTO society.lineage_components VALUES(%s,%s)', (cid, json.dumps({'event_type': kind})))
+            c.execute('INSERT INTO society.event_source_progress VALUES(%s,%s,%s)', (lid, cid, json.dumps(checkpoint)))
         result = initialize(manifest, c, instance)
-        states = {r['source_id']: json.loads(r['checkpoint_json']) for r in c.execute('SELECT * FROM lineage.event_source_progress')}
+        states = {r['source_id']: json.loads(r['checkpoint_json']) for r in c.execute('SELECT * FROM society.event_source_progress')}
         assert not states['facade'].get('paused'), 'the facade event must reach the Router'
         assert states['observer'] == {'rebaseline': True}, 'old observation transitions must not replay'
         for cid in ('timer', 'system', 'local_pause', 'live', 'managed'):
             assert states[cid] == next(row[3] for row in cases if row[0] == cid)
         assert result['work_dispatched'] is False
         assert result['lineage_timer_required'] is False
-        c.execute('UPDATE lineage.event_source_progress SET checkpoint_json=%s WHERE source_id=%s', ('{"paused":true}', 'facade'))
+        c.execute('UPDATE society.event_source_progress SET checkpoint_json=%s WHERE source_id=%s', ('{"paused":true}', 'facade'))
         initialize(manifest, c, instance)
-        assert json.loads(c.execute("SELECT checkpoint_json FROM lineage.event_source_progress WHERE source_id='facade'").fetchone()['checkpoint_json']) == {'paused': True}
+        assert json.loads(c.execute("SELECT checkpoint_json FROM society.event_source_progress WHERE source_id='facade'").fetchone()['checkpoint_json']) == {'paused': True}
 
 
 @pytest.mark.parametrize('started,old_ledger', [(False, False), (True, False), (True, True), (True, 'partial')])
@@ -107,24 +107,24 @@ def test_public_example_seed_repair_is_once_only_and_does_not_replay(distributio
                     with self.transaction() as cursor:
                         return fn(cursor)
 
-            monkeypatch.setattr(runtime, 'get_lineage_data_store', lambda: SimpleNamespace(database=Database(c, 'lineage')))
-            before = c.execute('SELECT lineage_id,source_id,checkpoint_json FROM lineage.event_source_progress ORDER BY lineage_id,source_id').fetchall()
+            monkeypatch.setattr(runtime, 'get_lineage_data_store', lambda: SimpleNamespace(database=Database(c, 'society')))
+            before = c.execute('SELECT lineage_id,source_id,checkpoint_json FROM society.event_source_progress ORDER BY lineage_id,source_id').fetchall()
             assert before
             assert isinstance(runtime.read_runtime(before[0]['lineage_id']), dict)
-            assert c.execute('SELECT lineage_id,source_id,checkpoint_json FROM lineage.event_source_progress ORDER BY lineage_id,source_id').fetchall() == before
+            assert c.execute('SELECT lineage_id,source_id,checkpoint_json FROM society.event_source_progress ORDER BY lineage_id,source_id').fetchall() == before
         if old_ledger:
             c.execute('CREATE SCHEMA distribution_installation')
             c.execute('CREATE TABLE distribution_installation.feature_initializations(id TEXT PRIMARY KEY,evidence JSONB NOT NULL)')
             restored = []
             if old_ledger == 'partial':
-                row = c.execute("SELECT n.lineage_id,n.node_id AS source_id FROM lineage.lineage_nodes n "
-                                "JOIN lineage.lineage_components c ON c.node_id=n.node_id "
+                row = c.execute("SELECT n.lineage_id,n.node_id AS source_id FROM society.lineage_nodes n "
+                                "JOIN society.lineage_components c ON c.node_id=n.node_id "
                                 "WHERE n.node_type='event_source' AND n.lineage_id<>%s "
                                 "AND c.config_json::jsonb->>'event_type'='resident.message_received' LIMIT 1", (SYSTEM,)).fetchone()
                 restored = [dict(row)]
             c.execute("INSERT INTO distribution_installation.feature_initializations VALUES('ordinary_lineage_events.v1',%s)",
                       (json.dumps({'status': 'applied', 'event_sources': restored, 'work_dispatched': False}),))
-        old_work = {table: c.execute('SELECT count(*) AS n FROM lineage.' + table).fetchone()['n']
+        old_work = {table: c.execute('SELECT count(*) AS n FROM society.' + table).fetchone()['n']
                     for table in ('pending_event_deliveries', 'resident_execution_work', 'trigger_paths')}
         result = restore_lineage_events(manifest, c)
         assert result['event_sources'], 'the actual public seed must have usable team event entries'
@@ -132,22 +132,22 @@ def test_public_example_seed_repair_is_once_only_and_does_not_replay(distributio
         if old_ledger == 'partial':
             assert not any(event in result['event_sources'] for event in restored)
             old = restored[0]
-            state = c.execute('SELECT checkpoint_json FROM lineage.event_source_progress WHERE lineage_id=%s AND source_id=%s',
+            state = c.execute('SELECT checkpoint_json FROM society.event_source_progress WHERE lineage_id=%s AND source_id=%s',
                               (old['lineage_id'], old['source_id'])).fetchone()['checkpoint_json']
             assert (json.loads(state) if isinstance(state, str) else state)['paused'] is True
         for event in result['event_sources']:
-            row = c.execute('SELECT config_json FROM lineage.lineage_components WHERE node_id=%s', (event['source_id'],)).fetchone()
+            row = c.execute('SELECT config_json FROM society.lineage_components WHERE node_id=%s', (event['source_id'],)).fetchone()
             config = row['config_json'] if isinstance(row['config_json'], dict) else json.loads(row['config_json'])
             assert config['event_type'] != 'time.reached'
             assert event['lineage_id'] != SYSTEM
         # Check the actual shipped Family facade entries, including both
         # development teams, rather than only an aggregate restored count.
         entries = c.execute("SELECT f.title,f.lineage_id,e.source_node_id AS source_id,p.checkpoint_json "
-                            "FROM lineage.function_blocks f JOIN lineage.family_residents r "
+                            "FROM society.function_blocks f JOIN society.family_residents r "
                             "ON r.family_id=f.function_block_id AND r.role='facade' "
-                            "JOIN lineage.lineage_edges e ON e.target_node_id=r.resident_id AND e.edge_type='watch' "
-                            "JOIN lineage.lineage_components co ON co.node_id=e.source_node_id "
-                            "JOIN lineage.event_source_progress p ON p.lineage_id=f.lineage_id AND p.source_id=e.source_node_id "
+                            "JOIN society.lineage_edges e ON e.target_node_id=r.resident_id AND e.edge_type='watch' "
+                            "JOIN society.lineage_components co ON co.node_id=e.source_node_id "
+                            "JOIN society.event_source_progress p ON p.lineage_id=f.lineage_id AND p.source_id=e.source_node_id "
                             "WHERE co.config_json::jsonb->>'event_type'='resident.message_received'").fetchall()
         assert {'开发团队', 'Portal 开发'} <= {entry['title'] for entry in entries}
         for entry in entries:
@@ -155,7 +155,7 @@ def test_public_example_seed_repair_is_once_only_and_does_not_replay(distributio
                 continue
             checkpoint = entry['checkpoint_json']
             assert not (json.loads(checkpoint) if isinstance(checkpoint, str) else checkpoint).get('paused'), entry['title']
-        assert old_work == {table: c.execute('SELECT count(*) AS n FROM lineage.' + table).fetchone()['n'] for table in old_work}
+        assert old_work == {table: c.execute('SELECT count(*) AS n FROM society.' + table).fetchone()['n'] for table in old_work}
         assert restore_lineage_events(manifest, c)['status'] == 'preserved_existing'
         print(f"Public example seed: restored {len(result['event_sources'])} non-timer team sources; no work replayed")
 

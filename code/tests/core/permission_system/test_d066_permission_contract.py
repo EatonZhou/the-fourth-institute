@@ -596,7 +596,7 @@ def cold_fact_owners(permissions, monkeypatch):
                      "steward_resident_id": resident}})
     # Minimal installed Society table contract consumed by this read operation;
     # no Society service/runtime is started by this fixture.
-    society = portal_database(schema="lineage")
+    society = portal_database(schema="society")
     with society.transaction() as con:
         con.execute("CREATE TABLE IF NOT EXISTS residents (resident_id TEXT PRIMARY KEY, "
                     "owned_workspace_id TEXT, deleted_at TIMESTAMPTZ)")

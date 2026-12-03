@@ -1,6 +1,7 @@
 """Operator settings of the scheduler: quota overrides, account quota samples and capacity."""
 from __future__ import annotations
 
+import json
 import math
 import time
 from collections.abc import Mapping
@@ -116,6 +117,8 @@ class SchedulerSettings:
     def update_account_quota(self, account_id: str, sample: dict[str, Any]) -> None:
         capacity_key = self.accounts.get(account_id).capacity_key
         with self.changes.connect() as connection:
+            # A non-finite provider reading is unknown. JSONB cannot store NaN or infinity.
+            sample = json.loads(compact_json(sample), parse_constant=lambda _: None)
             previous = self.quota.account_quota(connection, capacity_key)
             incoming = sample.get("status", "unknown")
             sample = quota_state(sample, now=time.time(), threshold=self.quota.close_threshold(connection, capacity_key, sample),
@@ -125,8 +128,8 @@ class SchedulerSettings:
             if previous["status"] == "reserved" and "unknown" in (incoming, sample.get("status")):
                 sample = {**previous, "credits": sample.get("credits") or {}}
             connection.execute(
-                'INSERT INTO execution_store_meta(key, value) VALUES (%s, %s) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-                (f"quota:{capacity_key}", compact_json(sample)),
+                'INSERT INTO capacity_settings(capacity_key,quota) VALUES (%s,%s) ON CONFLICT(capacity_key) DO UPDATE SET quota=excluded.quota',
+                (capacity_key, compact_json(sample)),
             )
             connection.commit()
         self.changes.notify("execution", "control")
@@ -171,8 +174,8 @@ class SchedulerSettings:
                     raise ValueError("This account does not support credits")
                 credit_settings["allow_credits"] = allow_credits
                 connection.execute(
-                    'INSERT INTO execution_store_meta(key, value) VALUES (%s, %s) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-                    (f"quota_credits:{clean_key}", compact_json({"allow_credits": allow_credits,
+                    'INSERT INTO capacity_settings(capacity_key,quota_credits) VALUES (%s,%s) ON CONFLICT(capacity_key) DO UPDATE SET quota_credits=excluded.quota_credits',
+                    (clean_key, compact_json({"allow_credits": allow_credits,
                                                               "updated_by": clean_actor, "updated_at": updated_at})),
                 )
             threshold = self.quota.close_threshold(connection, clean_key) if clean_key in self.quota.quota_capacity_keys else None
@@ -181,13 +184,13 @@ class SchedulerSettings:
                     raise ValueError("This account does not provide a Close metric")
                 threshold = validate_threshold(close_threshold, threshold)
                 connection.execute(
-                    'INSERT INTO execution_store_meta(key, value) VALUES (%s, %s) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-                    (f"quota_threshold:{clean_key}", compact_json({**threshold, "updated_by": clean_actor, "updated_at": updated_at})),
+                    'INSERT INTO capacity_settings(capacity_key,quota_threshold) VALUES (%s,%s) ON CONFLICT(capacity_key) DO UPDATE SET quota_threshold=excluded.quota_threshold',
+                    (clean_key, compact_json({**threshold, "updated_by": clean_actor, "updated_at": updated_at})),
                 )
                 state = self.quota.account_quota(connection, clean_key)
                 connection.execute(
-                    'INSERT INTO execution_store_meta(key, value) VALUES (%s, %s) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-                    (f"quota:{clean_key}", compact_json(state)),
+                    'INSERT INTO capacity_settings(capacity_key,quota) VALUES (%s,%s) ON CONFLICT(capacity_key) DO UPDATE SET quota=excluded.quota',
+                    (clean_key, compact_json(state)),
                 )
             initial_limit = (self.capacity.default_capacity_limits.get(clean_key, self.capacity.max_concurrency)
                              if limit is None else limit)
@@ -199,7 +202,7 @@ class SchedulerSettings:
                     updated_by, updated_at
                 ) VALUES (%s, %s, %s, %s, %s, %s)
                 ON CONFLICT(capacity_key) DO UPDATE SET
-                    limit_value = CASE WHEN %s THEN excluded.limit_value ELSE capacity_settings.limit_value END,
+                    limit_value = CASE WHEN %s THEN excluded.limit_value ELSE COALESCE(capacity_settings.limit_value,excluded.limit_value) END,
                     dispatch_interval_min_seconds = excluded.dispatch_interval_min_seconds,
                     dispatch_interval_max_seconds = excluded.dispatch_interval_max_seconds,
                     updated_by = excluded.updated_by,

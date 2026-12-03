@@ -36,12 +36,12 @@ def test_chat_count_seeks_only_selected_trace_notices(isolated_portal_case):
                 sequence_id = target_sequence if is_target else unrelated_sequence
                 metadata = {"message": {"message_id": operation_id, "role": "system"}}
                 operations.append((
-                    operation_id, "notice", resident_id, "", "2026-10-12T00:00:00Z",
-                    json.dumps({"segment_type": "harness", "metadata": metadata}),
+                    operation_id, "notice", resident_id, "2026-10-12T00:00:00Z",
+                    "harness", json.dumps(metadata),
                 ))
                 positions.append((sequence_id, operation_id, index + 1))
-            connection.executemany("INSERT INTO agent_operations VALUES (%s,%s,%s,%s,%s,%s)", operations)
-            connection.executemany("INSERT INTO operation_positions VALUES (%s,%s,%s)", positions)
+            connection.executemany("INSERT INTO agent_artifacts(operation_id,kind,agent_id,created_at,segment_type,metadata) VALUES (%s,%s,%s,%s,%s,%s)", operations)
+            connection.executemany("INSERT INTO operation_positions(sequence_key,operation_id,ordinal,source_kind) VALUES (sequence_key_of(%s),%s,%s,'notice')", positions)
             for sequence_id in (target_sequence, unrelated_sequence):
                 chat_position_index.refresh_sequence(connection, sequence_id)
             connection.execute("ANALYZE chat_message_positions")

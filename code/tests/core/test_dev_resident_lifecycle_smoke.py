@@ -23,12 +23,12 @@ class _Connection:
 
     def execute(self, statement, parameters=()):
         del parameters
-        if self.schema == "lineage":
+        if self.schema == "society":
             assert "conversation_input_states" in statement
             return _Rows([{"reply_message_ids_json": '["reply-one"]'}])
         if self.schema == "agent":
             # The reply's execution is read through the trace's message projection.
-            assert "FROM chat_message_positions reply" in statement and "reply.reply_to = %s" in statement
+            assert "FROM chat_positions reply" in statement and "reply.reply_to = %s" in statement
             return _Rows([{"execution_id": "execution-one"}])
         assert self.schema == "execution_runtime"
         assert "FROM executions" in statement

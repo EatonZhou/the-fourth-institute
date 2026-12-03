@@ -16,7 +16,7 @@ _GROUPED_INPUTS = (
     "SELECT metadata_json#>>'{message,message_id}',segment_id FROM segments "
     f"WHERE {CHAT_PREDICATE} AND metadata_json#>>'{{message,message_id}}'=ANY(%s) "
     "UNION SELECT transforms.message_id,relation.target_segment_id FROM transforms "
-    "JOIN LATERAL (SELECT target_segment_id FROM segment_relations relation "
+    "JOIN LATERAL (SELECT target_segment_id FROM segment_relation_ids relation "
     "WHERE relation.source_segment_id=transforms.node "
     "AND relation.operation_type IN ('message.group','provider_input.compose','provider_input.append','agent_harness.prepare_invocation') "
     "OFFSET 0) relation ON TRUE) "
@@ -67,12 +67,12 @@ class ChatReplies:
                     + "SELECT position.sequence_id,transforms.message_id,position.message_id AS group_id "
                     "FROM transforms JOIN LATERAL (SELECT sequence_id FROM sequence_segments member "
                     "WHERE member.segment_id=transforms.node AND member.sequence_id=ANY(%s) OFFSET 0) member ON TRUE "
-                    "JOIN LATERAL (SELECT position.sequence_id,position.message_id FROM chat_message_positions position "
+                    "JOIN LATERAL (SELECT position.sequence_id,position.message_id FROM chat_positions position "
                     "WHERE position.sequence_id=member.sequence_id AND position.source_kind='segment' "
-                    f"AND position.source_id=transforms.node AND {SHOWN_POSITION} OFFSET 0) position ON TRUE "
+                    f"AND position.source_key=position_key(transforms.node) AND {SHOWN_POSITION} OFFSET 0) position ON TRUE "
                     # A notice is never transformed; it stands for itself.
                     "UNION ALL SELECT position.sequence_id,position.message_id,position.message_id "
-                    "FROM chat_message_positions position WHERE position.sequence_id=ANY(%s) "
+                    "FROM chat_positions position WHERE position.sequence_id=ANY(%s) "
                     "AND position.source_kind='notice' AND position.message_id=ANY(%s)",
                     (list(chunk), sequences, sequences, list(chunk)),
                 ).fetchall():
@@ -94,7 +94,7 @@ class ChatReplies:
                     "FROM unnest(%s::text[],%s::text[]) requested(sequence_id,reply_to) "
                     "CROSS JOIN (VALUES ('model'),('harness')) kind(segment_type) "
                     "CROSS JOIN LATERAL (SELECT position.ordinal,position.segment_type,"
-                    "position.reply_to,position.message_id FROM chat_message_positions position "
+                    "position.reply_to,position.message_id FROM chat_positions position "
                     "WHERE position.sequence_id=requested.sequence_id AND position.reply_to IS NOT NULL "
                     "AND position.reply_to=requested.reply_to AND position.source_kind<>'sync' AND position.reply_candidate "
                     f"AND position.segment_type=kind.segment_type AND {SHOWN_POSITION} "
@@ -163,7 +163,7 @@ class ChatReplies:
             for chunk in in_batches(identities):
                 rows = connection.execute(
                     "SELECT position.sequence_id, MAX(position.ordinal) AS ordinal, position.message_id "
-                    "FROM chat_message_positions position WHERE position.message_id = ANY(%s) "
+                    "FROM chat_positions position WHERE position.message_id = ANY(%s) "
                     "AND position.sequence_id = ANY(%s) AND position.source_kind <> 'sync' "
                     f"AND {SHOWN_POSITION} GROUP BY position.sequence_id, position.message_id",
                     (list(chunk), list(traces.values())),
@@ -193,7 +193,7 @@ class ChatReplies:
                     CROSS JOIN LATERAL (
                         SELECT position.ordinal,position.source_id AS segment_id,
                                {POSITION_METADATA} AS metadata_json
-                        FROM chat_message_positions position
+                        FROM chat_positions position
                         WHERE position.sequence_id=requested.sequence_id AND ((position.reply_to=requested.reply_to
                           AND position.segment_type='model'
                           AND (position.reply_candidate OR EXISTS (

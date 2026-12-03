@@ -8,7 +8,8 @@ import re
 # Match the attached relation and function as well as the trigger name.
 # Strip source-local guards on restore, including the retired Society writer fence.
 _REBUILT_TRIGGERS = {
-    ("lineage", table, "directory_writer_fence", "fence_" + table)
+    (schema, table, "directory_writer_fence", "fence_" + table)
+    for schema in ("lineage", "society")
     for table in ("lineage_nodes", "lineages", "residents")
 } | {
     ("resource_registry", "registry_documents", "directory_dependency_guard", "guard_resource"),
@@ -48,7 +49,7 @@ _TRIGGER = re.compile(
     rf' FOR EACH ROW EXECUTE (?:FUNCTION|PROCEDURE) (?P<directory>{_IDENTIFIER})\.(?P<function>{_IDENTIFIER})\(\);'
 )
 _FENCE = re.compile(
-    rf'CREATE FUNCTION (?:"lineage"|lineage)\.(?:workspace_binding_active_v2|workspace_binding_move_v3)'
+    rf'CREATE FUNCTION (?:"(?:lineage|society)"|lineage|society)\.(?:workspace_binding_active_v2|workspace_binding_move_v3)'
     rf'\(\)\s+RETURNS trigger\s+LANGUAGE plpgsql\s+AS (?P<delimiter>{_DOLLAR})'
 )
 _LOCK_KEY = re.compile(rf"""(hashtextextended\(')"{_DIRECTORY}"(\.cleanup:paths',\s*0\))""")

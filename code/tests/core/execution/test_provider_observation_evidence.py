@@ -145,14 +145,11 @@ def test_receipt_failure_rolls_back_and_replay_never_rewrites_consumed_positions
     store, agent = AgentDataStore(), "resident_atomic_positions"
     old = store.put_segment(segment_type="input", content="private-body")
     store.append_agent_segments(agent, [old], actor_ref="test-actor")
-    original = agent_data_trace_edits.put_operation
-    def fail(connection, **kwargs):
-        if kwargs["kind"] == "trace_transformation":
-            raise RuntimeError("receipt unavailable")
-        return original(connection, **kwargs)
+    def fail(*args):
+        raise RuntimeError("trace unavailable")
     with monkeypatch.context() as patch:
-        patch.setattr(agent_data_trace_edits, "put_operation", fail)
-        with pytest.raises(RuntimeError, match="receipt unavailable"):
+        patch.setattr(agent_data_trace_edits, "touch_sequence", fail)
+        with pytest.raises(RuntimeError, match="trace unavailable"):
             transform(store, agent, [old])
     assert store.sequence_segment_ids(store.trace_sequence_id(agent)) == [old]
     assert observe(store, agent)["transformations"] == []
@@ -166,7 +163,7 @@ def test_receipt_failure_rolls_back_and_replay_never_rewrites_consumed_positions
     # Simulate a historical transformation predating this feature: do not
     # reconstruct its missing position receipt by replaying its current target.
     with store.database.transaction() as c:
-        c.execute("DELETE FROM agent_operations WHERE kind='trace_transformation' AND agent_id=%s", (agent,))
+        c.execute("UPDATE segment_relations SET trace_positions=NULL WHERE trace_positions ? %s", (agent,))
     transform(store, agent, [old])
     assert observe(store, agent)["transformations"] == []
 

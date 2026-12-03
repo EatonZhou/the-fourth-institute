@@ -19,7 +19,7 @@ from ..errors import LineageConflictError
 from . import backend as resident_backend, catalog as resident_catalog, conversation_stream as resident_conversation_stream, execution_provider as resident_execution_provider, held_infos as resident_held_infos, input_scope as resident_input_scope, execution_work as resident_execution_work, lineage as resident_lineage, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain, execution_engine_domain as resident_execution_engine_domain, lifecycle_domain as resident_lifecycle_domain, prompt_domain as resident_prompt_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain
 from ..domain_ports import execution_port, resident_domain_port, resident_terminal_port
 from .access import manage_refusal
-from .default_backend import configuration
+from .default_backend import AccountChoiceRequired, configuration
 from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
 from .fork_context import initial_context_compaction_completed as _initial_context_compaction_completed, requires_initial_context_compaction as _requires_initial_context_compaction
 from .runtime_payload import runtime_settings_updates_from_payload as _runtime_settings_updates_from_payload
@@ -623,6 +623,8 @@ def _claim_job(resident_id: str, continuation_id: str, claimed: _ContinuationJob
         try:
             if not job.get("execution_continuation"):
                 bind_before_execution(record, str(job.get("actor") or ""))
+        except AccountChoiceRequired:
+            raise  # The ordinary failure finalizer releases this input and its reservation.
         except DefaultAccountUnavailable:
             return False  # Leave the durable input pending until observations recover.
         job = resident_execution_work.read(record)
@@ -1243,10 +1245,14 @@ def _prepare_resident_continuation(record: dict[str, Any]) -> tuple[str, str] | 
     if not _stopped_before_dispatch(job):
         try:
             bind_before_execution(record, str(job.get("actor") or ""))
+        except AccountChoiceRequired:
+            # Start a waiter to recheck the configuration and finalize this exact input.
+            pass
         except DefaultAccountUnavailable:
             return None
-        job = resident_execution_work.read(record)
-        job["dispatched_at"] = resident_domain_common.now_iso()
+        else:
+            job = resident_execution_work.read(record)
+            job["dispatched_at"] = resident_domain_common.now_iso()
     if not str(job.get("continuation_id") or "").strip():
         job.update(resident_execution_work.continuation_fields(record))
     continuation_id = str(job.get("continuation_id") or "")

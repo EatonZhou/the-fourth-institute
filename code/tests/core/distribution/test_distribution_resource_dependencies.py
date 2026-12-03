@@ -26,11 +26,11 @@ def test_minimal_release_freezes_system_project_principal_without_optional_flows
     from management_portal.distribution.features import SYSTEM
     source = Source()
     principal = 'lineage_555555555555'
-    source.data['lineage', 'lineages'].extend([
+    source.data['society', 'lineages'].extend([
         {'lineage_id': SYSTEM, 'project_id': 'System project', 'deleted_at': None},
         {'lineage_id': principal, 'project_id': 'System project', 'lineage_membership': 'shared'},
     ])
-    source.data['lineage', 'project_lineage_entries'] = [
+    source.data['society', 'project_lineage_entries'] = [
         {'project_id': 'System project', 'lineage_id': principal},
     ]
     snapshot = selected()
@@ -94,9 +94,9 @@ def test_published_projection_project_membership_is_included():
 def test_missing_native_dependencies_are_explicit_gaps(missing):
     source = Source()
     if missing == 'target':
-        source.data['lineage', 'application_targets'] = []
+        source.data['society', 'application_targets'] = []
     elif missing == 'lineage':
-        source.data['lineage', 'lineages'] = []
+        source.data['society', 'lineages'] = []
     elif missing == 'projection':
         source.data['workbenches', 'apps'] = []
     elif missing == 'binding':
@@ -152,8 +152,8 @@ def test_additional_resolution_cannot_refresh_frozen_page_bindings():
 def test_project_principal_uses_native_entry_not_title_or_siblings():
     source = Source()
     principal = 'lineage_555555555555'
-    source.data['lineage', 'project_lineage_entries'] = [{'project_id': 'AI员工', 'lineage_id': principal}]
-    source.data['lineage', 'lineages'].append({'lineage_id': principal, 'project_id': 'AI员工', 'lineage_membership': 'shared'})
+    source.data['society', 'project_lineage_entries'] = [{'project_id': 'AI员工', 'lineage_id': principal}]
+    source.data['society', 'lineages'].append({'lineage_id': principal, 'project_id': 'AI员工', 'lineage_membership': 'shared'})
     result = dependencies.resolve(selected('decision'), source)
     assert result['valid']
     assert identities(result) == {KNOWLEDGE, principal}
@@ -164,11 +164,11 @@ def test_project_principal_uses_native_entry_not_title_or_siblings():
 
 def test_project_principal_missing_definition_blocks_but_uninitialized_project_does_not():
     source = Source()
-    source.data['lineage', 'application_targets'].append(
+    source.data['society', 'application_targets'].append(
         {'application': 'resource_chat:project', 'lineage_id': KNOWLEDGE, 'revision': 1})
     result = dependencies.resolve({'manual_projects': ['Example']}, source)
     assert result['valid'] and result['project_principals'] == []
-    source.data['lineage', 'project_lineage_entries'] = [{'project_id': 'Example', 'lineage_id': OTHER}]
+    source.data['society', 'project_lineage_entries'] = [{'project_id': 'Example', 'lineage_id': OTHER}]
     result = dependencies.resolve({'manual_projects': ['Example']}, source)
     assert not result['valid']
     assert OTHER not in identities(result)

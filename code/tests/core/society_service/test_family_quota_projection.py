@@ -93,6 +93,14 @@ def test_finished_history_does_not_load_group_or_reply_details(view, monkeypatch
     for i in range(500):
         view.link('facade', f'old-{i}', 'worker', f'finished-{i}', 'completed')
     view.link('facade', 'current', 'worker', 'unfinished')
+    probes = []
+    read = view.repository.input_statuses_by_id
+
+    def observe(keys):
+        probes.extend(keys)
+        return read(keys)
+
+    monkeypatch.setattr(view.repository, 'input_statuses_by_id', observe)
     grouped = []
     original = projection.resident_mailbox.InputProjection
     def selected(pairs, repository):
@@ -102,6 +110,7 @@ def test_finished_history_does_not_load_group_or_reply_details(view, monkeypatch
     result = view.read()
     assert result[0]['request_message_ids'] == ['current']
     assert grouped == [('worker', 'unfinished')]
+    assert len(probes) == 501 and all(rid == 'worker' for rid, _ in probes)
     assert view.membership_batches == [{'worker'}]
 
 

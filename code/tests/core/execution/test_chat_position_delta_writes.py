@@ -25,10 +25,10 @@ def counts(c):
 
 def oracle(c, trace):
     expected=c.execute('WITH wanted('+','.join(index.POSITION_COLUMNS)+') AS ('+index.SEGMENT_ROWS+' UNION ALL '+index.NOTICE_ROWS+') SELECT * FROM wanted ORDER BY source_kind,source_id',(trace,trace)).fetchall()
-    actual=c.execute("SELECT * FROM chat_message_positions WHERE sequence_id=%s AND source_kind<>'sync' ORDER BY source_kind,source_id",(trace,)).fetchall()
+    actual=c.execute("SELECT "+",".join(index.POSITION_COLUMNS)+" FROM chat_positions WHERE sequence_id=%s AND source_kind<>'sync' ORDER BY source_kind,source_id",(trace,)).fetchall()
     assert actual==expected
-    expected_activity=c.execute('WITH wanted(sequence_id,actor,latest_at) AS ('+index._ACTIVITY_ROWS+index._ACTIVITY_GROUP+') SELECT * FROM wanted ORDER BY actor',(index.RELAYED_COPY_PATTERN,trace,trace)).fetchall()
-    assert c.execute('SELECT * FROM chat_actor_activity WHERE sequence_id=%s ORDER BY actor',(trace,)).fetchall()==expected_activity
+    expected_activity=c.execute('WITH wanted(sequence_key,actor,latest_at) AS ('+index._ACTIVITY_ROWS+index._ACTIVITY_GROUP+') SELECT * FROM wanted ORDER BY actor',(index.RELAYED_COPY_PATTERN,trace,trace)).fetchall()
+    assert c.execute('SELECT * FROM chat_actor_activity WHERE sequence_key=sequence_key_of(%s) ORDER BY actor',(trace,)).fetchall()==expected_activity
     assert index.current(c,trace)
 
 
@@ -41,7 +41,7 @@ def test_unchanged_refresh_and_incremental_replay_write_nothing(size):
     with store.database.transaction() as c:
         instrument(c)
         index.refresh_sequence(c,trace)
-        rows=c.execute("SELECT source_kind,source_id FROM chat_message_positions WHERE sequence_id=%s AND source_kind<>'sync'",(trace,)).fetchall()
+        rows=c.execute("SELECT source_kind,source_id FROM chat_positions WHERE sequence_id=%s AND source_kind<>'sync'",(trace,)).fetchall()
         index.upsert_segments(c,trace,[r['source_id'] for r in rows if r['source_kind']=='segment'])
         index.upsert_notices(c,trace,[r['source_id'] for r in rows if r['source_kind']=='notice'])
         oracle(c,trace)
@@ -58,14 +58,14 @@ def test_edit_remove_clear_and_rollback_keep_oracle_and_only_changed_rows():
         oracle(c,trace)
         non_sync={key:n for key,n in counts(c).items() if key[0]=='chat_message_positions' and key[2]!='sync'}
         assert sum(non_sync.values())==2
-        before=c.execute('SELECT * FROM chat_message_positions WHERE sequence_id=%s ORDER BY source_kind,source_id',(trace,)).fetchall()
+        before=c.execute('SELECT * FROM chat_positions WHERE sequence_id=%s ORDER BY source_kind,source_id',(trace,)).fetchall()
         with pytest.raises(RuntimeError,match='rollback'):
             with c.raw.transaction():
                 member=store.sequence_segment_ids(trace)[-1]
                 agent_data_traces.remove_trace_member(c,trace,member)
                 oracle(c,trace)
                 raise RuntimeError('rollback')
-        assert c.execute('SELECT * FROM chat_message_positions WHERE sequence_id=%s ORDER BY source_kind,source_id',(trace,)).fetchall()==before
+        assert c.execute('SELECT * FROM chat_positions WHERE sequence_id=%s ORDER BY source_kind,source_id',(trace,)).fetchall()==before
         agent_data_traces.remove_trace_member(c,trace,store.sequence_segment_ids(trace)[-1])
         oracle(c,trace)
         store.clear_chat(resident,actor_ref='sample_admin')
@@ -100,10 +100,10 @@ def test_withdraw_latest_activity_retreats_then_clear_removes_it():
         oracle(c,trace)
         activity={key:n for key,n in counts(c).items() if key[0]=='chat_actor_activity'}
         assert activity=={('chat_actor_activity','UPDATE',None):1}
-        assert str(c.execute('SELECT latest_at FROM chat_actor_activity WHERE sequence_id=%s',(trace,)).fetchone()['latest_at']).startswith('2026-10-12 00:00:00')
+        assert str(c.execute('SELECT latest_at FROM chat_actor_activity WHERE sequence_key=sequence_key_of(%s)',(trace,)).fetchone()['latest_at']).startswith('2026-10-12 00:00:00')
         store.clear_chat(resident,actor_ref='sample_admin')
         oracle(c,trace)
-        assert c.execute('SELECT count(*) n FROM chat_actor_activity WHERE sequence_id=%s',(trace,)).fetchone()['n']==0
+        assert c.execute('SELECT count(*) n FROM chat_actor_activity WHERE sequence_key=sequence_key_of(%s)',(trace,)).fetchone()['n']==0
 
 
 def test_full_rebuild_reference_matches_delta_with_physical_counts(record_testsuite_property):
@@ -113,21 +113,21 @@ def test_full_rebuild_reference_matches_delta_with_physical_counts(record_testsu
     trace=store.trace_sequence_id(resident)
     with store.database.transaction() as c:
         instrument(c)
-        c.execute("DELETE FROM chat_message_positions WHERE sequence_id=%s AND source_kind<>'sync'",(trace,))
-        c.execute('INSERT INTO chat_message_positions '+index.COLUMNS+' '+index.SEGMENT_ROWS,(trace,))
-        c.execute('INSERT INTO chat_message_positions '+index.COLUMNS+' '+index.NOTICE_ROWS,(trace,))
-        c.execute('DELETE FROM chat_actor_activity WHERE sequence_id=%s',(trace,))
-        c.execute('INSERT INTO chat_actor_activity(sequence_id,actor,latest_at) '+index._ACTIVITY_ROWS+index._ACTIVITY_GROUP,(index.RELAYED_COPY_PATTERN,trace,trace))
+        c.execute("DELETE FROM chat_message_positions WHERE sequence_key=sequence_key_of(%s) AND source_kind<>'sync'",(trace,))
+        c.execute('INSERT INTO chat_message_positions '+index.COLUMNS+' '+index.storage_rows(index.SEGMENT_ROWS),(trace,))
+        c.execute('INSERT INTO chat_message_positions '+index.COLUMNS+' '+index.storage_rows(index.NOTICE_ROWS),(trace,))
+        c.execute('DELETE FROM chat_actor_activity WHERE sequence_key=sequence_key_of(%s)',(trace,))
+        c.execute('INSERT INTO chat_actor_activity(sequence_key,actor,latest_at) '+index._ACTIVITY_ROWS+index._ACTIVITY_GROUP,(index.RELAYED_COPY_PATTERN,trace,trace))
         old=counts(c)
         assert old=={('chat_message_positions','DELETE','segment'):100,
                     ('chat_message_positions','INSERT','segment'):100,
                     ('chat_actor_activity','DELETE',None):1,
                     ('chat_actor_activity','INSERT',None):1}
-        before=c.execute('SELECT * FROM chat_message_positions WHERE sequence_id=%s ORDER BY source_kind,source_id',(trace,)).fetchall()
+        before=c.execute('SELECT * FROM chat_positions WHERE sequence_id=%s ORDER BY source_kind,source_id',(trace,)).fetchall()
         c.execute('DELETE FROM projection_writes')
         index.refresh_sequence(c,trace)
         oracle(c,trace)
-        assert c.execute('SELECT * FROM chat_message_positions WHERE sequence_id=%s ORDER BY source_kind,source_id',(trace,)).fetchall()==before
+        assert c.execute('SELECT * FROM chat_positions WHERE sequence_id=%s ORDER BY source_kind,source_id',(trace,)).fetchall()==before
         assert counts(c)=={}
         record_testsuite_property('projection_physical_row_writes',json.dumps({
             'reference_full_refresh':[{'table':k[0],'operation':k[1],'kind':k[2],'rows':v} for k,v in old.items()],
@@ -137,7 +137,7 @@ def test_full_rebuild_reference_matches_delta_with_physical_counts(record_testsu
 def physical_rows(store, trace):
     """Observe committed tuple identity, not same-transaction xmin equality."""
     with store.database.readonly_snapshot() as c:
-        rows=c.execute("SELECT *,xmin::text AS tuple_version FROM chat_message_positions WHERE sequence_id=%s AND source_kind<>'sync' ORDER BY source_kind,source_id",(trace,)).fetchall()
+        rows=c.execute("SELECT "+",".join(index.POSITION_COLUMNS)+",occurrence_version AS tuple_version FROM chat_positions WHERE sequence_id=%s AND source_kind<>'sync' ORDER BY source_kind,source_id",(trace,)).fetchall()
     return {(r['source_kind'],r['source_id']):dict(r) for r in rows}
 
 
@@ -214,7 +214,7 @@ def test_committed_repair_and_failed_edit_retry_preserve_survivors():
     assert physical_rows(store,trace)==before
     with store.database.transaction() as c:
         c.execute('SELECT 1 FROM sequences WHERE sequence_id=%s FOR UPDATE',(trace,))
-        c.execute("DELETE FROM chat_message_positions WHERE sequence_id=%s AND message_id='m1'",(trace,))
+        c.execute("DELETE FROM chat_message_positions WHERE sequence_key=sequence_key_of(%s) AND message_id='m1'",(trace,))
         c.execute("UPDATE sequences SET updated_by_actor_ref='older-writer' WHERE sequence_id=%s",(trace,))
     damaged=physical_rows(store,trace)
     assert all_pages(store,resident)==['m0','m1','m2','m3','m4']
@@ -272,7 +272,7 @@ def test_compound_move_rolls_back_and_repairs_lagging_trace(monkeypatch):
     assert all_pages(store,resident)==[f'm{i}' for i in range(6)]
     with store.database.transaction() as c:
         c.execute('SELECT 1 FROM sequences WHERE sequence_id=%s FOR UPDATE',(trace,))
-        c.execute("DELETE FROM chat_message_positions WHERE sequence_id=%s AND message_id='m1'",(trace,))
+        c.execute("DELETE FROM chat_message_positions WHERE sequence_key=sequence_key_of(%s) AND message_id='m1'",(trace,))
         c.execute("UPDATE sequences SET updated_by_actor_ref='old writer' WHERE sequence_id=%s",(trace,))
     with store.database.transaction() as c:
         instrument(c)

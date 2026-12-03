@@ -111,7 +111,7 @@ def test_scope_writers_follow_typed_projects_and_read_back_through_cached_projec
     assert canonical[USER]['principal_hierarchy']=={'level':'user','category':'personal_ama','scope_ids':['Old']}
     assert cached[USER]['principal_hierarchy']['scope_ids']==['Old']
     assert get_registry_store().get('domain_live_sources',ACTIVE)['attributes']['principal_hierarchy']['scope_ids']==['Old']
-    assert preview.tables['lineage.residents']==3
+    assert preview.tables['society.residents']==3
     with store.database.snapshot() as c:
         queued=c.execute('SELECT payload_json,revision FROM resident_resource_projection_outbox WHERE resident_id=%s',(ACTIVE,)).fetchone()
         assert queued['payload_json']['principal_hierarchy']['scope_ids']==['New']

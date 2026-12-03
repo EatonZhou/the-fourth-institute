@@ -22,7 +22,7 @@ from tests.fixtures.distribution_contract import seed as contract_seed
 
 def _snapshot(connection):
     result = {}
-    for table in ('lineage.lineages', 'lineage.residents', 'workspace.workspaces'):
+    for table in ('society.lineages', 'society.residents', 'workspace.workspaces'):
         result[table] = [dict(row) for row in connection.execute(f'SELECT * FROM {table} ORDER BY 1')]
     result['registry'] = {
         (row['collection'], row['document_id']): json_value(row['document_json'])
@@ -56,7 +56,7 @@ def test_public_seed_installs_current_ownership_records(
         baseline = _snapshot(connection)
         assert baseline['workspace.workspaces']
         assert all('origin' not in row for row in baseline['workspace.workspaces'])
-        for table in ('lineage.lineages', 'lineage.residents'):
+        for table in ('society.lineages', 'society.residents'):
             assert baseline[table]
             assert all(set(json_value(row['directory_json'])) == {'owner_id'} for row in baseline[table])
         directories = [directory for (collection, _), document in baseline['registry'].items()

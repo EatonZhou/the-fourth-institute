@@ -190,7 +190,7 @@ def test_database_link_rows_do_not_require_dict_get():
         def __getitem__(self, key): return self.values[key]
     class MetadataConnection:
         def execute(self, sql, args):
-            if "FROM agent_operations" in sql:
+            if "FROM agent_operations" in sql or "FROM agent_artifacts" in sql:
                 return []
             if "JOIN payloads" in sql:
                 return [Row(execution_id='execution-x',content_sha256='digest',body=b'answer')]

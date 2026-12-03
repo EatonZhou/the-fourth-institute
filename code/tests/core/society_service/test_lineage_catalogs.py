@@ -22,7 +22,7 @@ from management_portal.society_service.lineage import aggregate as lineage_aggre
 
 
 WORK_TABLES = (
-    "event_source_progress", "operator_work", "pending_event_deliveries",
+    "event_source_progress", "component_work", "pending_event_deliveries",
     "pending_resident_handoffs", "resident_active_turns", "lineage_run_records",
 )
 

@@ -80,7 +80,7 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 | ResourceService | 统一资源地址与解析、资源登记、资源索引、权限系统（权限实例与模板）、资源内容变化记录 | `resource_dev` 与 `resource_release`（按实例，由资源服务单元的 `PORTAL_RESOURCE_DATABASE_SCHEMA` 指定，在本进程运行 ResourceService 时必须设置；其他进程未设置 `PORTAL_RESOURCE_SERVICE_MODE` 时都是实例资源服务的客户端，不建立自己的资源索引）、`permission`（Dev 与 Release 共用）、`resource_content_changes` | ResourceService 的查询、读取、登记、修改和资源动作 |
 | AgentData（由 ExecutionService 负责） | Agent 目录、Provider 会话绑定、消息分段与完整对话内容；对话的用户消息数、最近活动和本人请求直接从对话消息只读统计，不另存投影 | `agent` | AgentData 领域接口与受控投影（decision_b1ab45c4b3ec） |
 | ExecutionService | 执行请求、执行进程、租约、调度与容量、token 用量、执行账号用量、Harness 策略与效果记录 | `agent`、`execution_runtime`、`execution_account_usage`、`harness_auto_policy`、`harness_effectiveness` | ExecutionService 的命令、查询、领取与完成 |
-| SocietyService | Lineage 定义与运行状态、Resident 身份与成员关系、对话状态与事件、生命周期操作、资源投影待发件箱 | `lineage`（LineageData，见 decision_71aa039e3211）、`service_invocations`（交给 Resident 的业务调用） | SocietyService 的指令与 Domain RPC |
+| SocietyService | Lineage 定义与运行状态、Resident 身份与成员关系、对话状态与事件、生命周期操作、资源投影待发件箱 | `society`（LineageData，见 decision_71aa039e3211）、`service_invocations`（交给 Resident 的业务调用） | SocietyService 的指令与 Domain RPC |
 | 全局 Function Block 与脚本执行 | 全局定义、内置安装状态；脚本运行、工作进程租约 | `function_blocks`、`script_runs` | 各领域接口；Function Block 内容按已有定义契约校验 |
 | Portal Web 账号领域 | 用户资料、密码散列、Passkey、两步验证、重置与邀请令牌、登录尝试、非登录用户目录、Agent 访问令牌 | `portal_identity`；账号、密码、邀请、访问令牌、Passkey 与两步验证各自有表 | 各身份存储；数据库凭据只有服务账号可读 |
 | Portal Web 界面状态 | 界面关联、用户偏好、收藏、Paper 收藏、每个用户对各对话的已读与清理状态 | `portal_ui`；关联、偏好、收藏、对话阅读者与逐对话回执分别保存 | 界面状态、用户偏好与对话已读接口 |
@@ -88,7 +88,7 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 | Notice Board 与聊天室 | 帖子、回复、精华、已读、人类通知；聊天室、成员、逐用户状态与投递（消息由 AgentData 保存） | `portal_notice`、`chatrooms` | Notice Board 后端与聊天室后端（decision_a6bebf4ac283） |
 | 语义搜索与文章构建 | 搜索任务、冻结的执行输入；文章构建设置、报告与日志 | `semantic_search`、`article` | 搜索与文章领域接口；资源索引读取领域当前状态 |
 | Workbench 投影领域 | 页面定义与绑定、源码版本、发布指针、生成记录、按用户隔离的页面状态 | `workbenches` | 投影领域接口；页面定义同时通过 ResourceService 暴露统一资源入口（decision_f67ae5e70793） |
-| 各拥有服务的指令内核 | 该服务执行的指令记录 | `web_instructions`、`resource_instructions`、`execution_instructions`；SocietyService 的记录在 `lineage.instruction_executions` | `GetInstructionExecution`（decision_898b8911a2ff） |
+| 各拥有服务的指令内核 | 该服务执行的指令记录 | `web_instructions`、`resource_instructions`、`execution_instructions`；SocietyService 的记录在 `society.instruction_executions` | `GetInstructionExecution`（decision_898b8911a2ff） |
 | 外部文件的负责者 | Provider 自有会话、Resident 工作文件、知识正文、附件、登记定义和引导配置 | 各自的文件位置 | 各自的文件协议；Portal 不把它们当作自己状态的副本 |
 | 浏览器标签页 | 当前选择、未提交的输入和正在显示的投影 | 浏览器内存或受控的本地状态 | 页面脚本 |
 
@@ -169,7 +169,7 @@ Harness observations 继续使用视图读取观测和质量评价，不复制�
 
 ### 任务与认证记录的字段边界
 
-`workbenches.generations`、`semantic_search.jobs`、`portal_identity.agent_tokens` 使用具名字段保存各自身份、状态和关系；可变计划、结果、回执等内容限定在各自明确命名的 JSONB 字段中，不接受通用扩展容器。搜索 ID 全局唯一，搜索任务不复制调用领域的记录，数量与格式常量由读取接口投影。`lineage.residents` 不逐行保存格式版本。
+`workbenches.generations`、`semantic_search.jobs`、`portal_identity.agent_tokens` 使用具名字段保存各自身份、状态和关系；可变计划、结果、回执等内容限定在各自明确命名的 JSONB 字段中，不接受通用扩展容器。搜索 ID 全局唯一，搜索任务不复制调用领域的记录，数量与格式常量由读取接口投影。`society.residents` 不逐行保存格式版本。
 
 这组结构已经迁入具名领域表，不保留旧通用记录的运行时双写或回退。后续结构迁移由对应存储负责者提供并校验：预演完整执行并回滚，正式转换保持原身份与内容；未定义字段或身份冲突使整笔回滚。Dev 与 Release 共用数据库，迁移与两侧代码必须协调切换，不能在转换完成前暴露新结构读取。已完成的一次性迁移脚本不是当前业务或恢复入口。
 
@@ -209,7 +209,7 @@ Portal 原先放在 `/share/Meta` 中的登记和状态已经迁入 PostgreSQL�
 
 Article 编译出的 PDF 与 LaTeX 缓存可以随时重新编译，不属于登记数据，保存在实例的编译缓存目录（默认为实例 `cache/` 下的 `article_builds/`）。
 
-Resident 的删除状态由 `lineage.residents.deleted_at` 保存（decision_0f57656a2acd），已有 Agent 与 Trace 保留。
+Resident 的删除状态由 `society.residents.deleted_at` 保存（decision_0f57656a2acd），已有 Agent 与 Trace 保留。
 
 2026-10-13 检查确认 Portal 代码与运行进程、共享 Skill、共享 Agent 和备份服务都不再读写 `/share/Meta` 后，整个目录已删除（weihao 2026-10-13）。删除时目录里只剩已迁移数据的旧副本、旧的 `agent_port` 包、`knowledge_board`、`project_board`、`todo_board` 等旧看板代码，以及 MindFlow 排版用的 `mindflow_tags.typ`；需要查看时从 2026-10-12 的 content 备份快照恢复。Host 属性文件中指向 `agent_port` 的入口同日删除，Agent 读取 Project 与标签登记使用 HATG ISA `GetProject`、`GetKnowledgeTags`。Project 登记中的 `tag_vocab` 是全部 Project 共用的知识标签，用 `GetKnowledgeTags` 与 `UpdateKnowledgeTags` 读取和修改（decision_6591e7793116），`add-mindflow-tag`、`rename-mindflow-tag`、`delete-mindflow-tag` 使用这两条指令；Project 改名使用 `RenameProject`，`rename-project` 调用这条指令。
 

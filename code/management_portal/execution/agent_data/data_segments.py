@@ -24,7 +24,6 @@ SEGMENT_TYPES = frozenset({
 RELATION_TYPES = frozenset({
     "derived_from",
     "transformed_from",
-    "compressed_from",
     "extracted_from",
     "merged_from",
 })
@@ -51,24 +50,17 @@ class SegmentIdentityConflict(ValueError):
         super().__init__(f"Segment identity refers to different immutable content: {segment_id}")
 
 
-def _payload_identity(raw: bytes) -> tuple[str, str]:
-    sha256 = hashlib.sha256(raw).hexdigest()
-    return f"payload_{sha256}", sha256
-
-
-def _insert_payload(
-    connection: Any,
-    raw: bytes,
-    content_type: str,
-    created_at: str,
-    *,
-    payload_ref: str,
-    sha256: str,
-) -> None:
-    connection.execute(
-        '\n            INSERT INTO payloads(\n                payload_ref, sha256, byte_length, content_type, body, created_at\n            ) VALUES (%s, %s, %s, %s, %s, %s)\n            ON CONFLICT DO NOTHING\n            ',
-        (payload_ref, sha256, len(raw), content_type, raw, created_at),
-    )
+def _payload(connection: Any, raw: bytes, content_type: str, created_at: str, ref: str) -> Any:
+    row = connection.execute(
+        """INSERT INTO payloads(payload_ref, byte_length, content_type, body, created_at)
+           VALUES (%s,%s,%s,%s,%s) ON CONFLICT(payload_ref) DO NOTHING
+           RETURNING payload_key, content_type""", (ref, len(raw), content_type, raw, created_at),
+    ).fetchone()
+    if row is None:
+        row = connection.execute(
+            "SELECT payload_key, content_type FROM payloads WHERE payload_ref=%s", (ref,),
+        ).fetchone()
+    return row
 
 
 def _segment_record(row: Any, content: Any) -> dict[str, Any]:
@@ -82,7 +74,7 @@ def _segment_record(row: Any, content: Any) -> dict[str, Any]:
         "performed_by_actor_ref": str(row["performed_by_actor_ref"]),
         "content": content,
         "content_ref": str(row["content_ref"]),
-        "content_sha256": str(row["content_sha256"]),
+        "content_sha256": str(row["content_ref"]).removeprefix("payload_"),
         "content_type": str(row["content_type"]),
         "metadata": located_record(row["metadata_json"] or {}),
         "created_by_agent_id": str(row["created_by_agent_id"]),
@@ -105,6 +97,7 @@ def insert_segment(
     metadata: Mapping[str, Any],
     created_by_agent_id: str,
     execution_id: str,
+    compressed_source_ids: Sequence[str] | None = None,
     replay_model_item: bool = False,
 ) -> str:
     if segment_type not in SEGMENT_TYPES:
@@ -115,16 +108,19 @@ def insert_segment(
     at = str(finished_at or started_at or utc_now())
     clean_content_type = str(content_type or "text/plain; charset=utf-8")
     raw = _content_bytes(content, clean_content_type)
-    payload_ref, sha256 = _payload_identity(raw)
+    payload_ref = "payload_" + hashlib.sha256(raw).hexdigest()
     forbidden = {"hidden_from_chat", "show_in_chat", "send_to_ai", "native_id"}
     if forbidden.intersection(metadata):
         raise ValueError("Segment metadata cannot store consumer eligibility or transport aliases")
     metadata_json = json_document(dict(metadata))
-    if replay_model_item:
+    if compressed_source_ids is not None and segment_type != "compaction":
+        raise ValueError("Only compactions have compressed sources")
+    if replay_model_item or compressed_source_ids is not None:
         # A second observer may see the same item while the first is committing.
         connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (clean_id,))
     existing = connection.execute(
-        'SELECT * FROM segments WHERE segment_id = %s', (clean_id,)
+        '''SELECT s.segment_type,s.metadata_json,s.created_by_agent_id,s.execution_id,p.payload_ref AS content_ref, coalesce(s.type_override,p.content_type) AS content_type
+           FROM segments s JOIN payloads p USING(payload_key) WHERE segment_id=%s''', (clean_id,)
     ).fetchone()
     if existing is not None:
         if replay_model_item:
@@ -146,30 +142,40 @@ def insert_segment(
         ):
             raise SegmentIdentityConflict(clean_id)
         return clean_id
+    source_keys = None
+    if compressed_source_ids is not None:
+        ids = sorted(set(compressed_source_ids))
+        source_keys = [row["segment_key"] for row in connection.execute(
+            "SELECT segment_key FROM segments WHERE segment_id=ANY(%s) ORDER BY segment_id FOR KEY SHARE",
+            (ids,),
+        )]
+        if len(ids) != len(source_keys):
+            raise ValueError("Unknown compaction source Segment")
     # The payload is written only once its Segment row is certain to follow,
     # so a rejected or conflicting Segment leaves no unreferenced payload.
-    _insert_payload(
-        connection, raw, clean_content_type, at, payload_ref=payload_ref, sha256=sha256,
-    )
+    payload = _payload(connection, raw, clean_content_type, at, payload_ref)
     connection.execute(
-        '\n            INSERT INTO segments(\n                segment_id, segment_type, started_at, finished_at,\n                status, created_by_actor_ref, performed_by_actor_ref,\n                content_ref, content_sha256, content_type,\n                metadata_json, created_by_agent_id, execution_id\n            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)\n            ',
-        (
-            clean_id,
-            segment_type,
-            instant(str(started_at or "")),
-            instant(str(finished_at or "")),
-            str(status or "completed"),
-            str(created_by_actor_ref or ""),
-            str(performed_by_actor_ref or ""),
-            payload_ref,
-            sha256,
-            clean_content_type,
-            metadata_json,
-            str(created_by_agent_id or ""),
-            str(execution_id or ""),
-        ),
+        """INSERT INTO segments(segment_id, segment_type, started_at, finished_at, status,
+                    created_by_actor_ref, performed_by_actor_ref, payload_key, type_override,
+                    metadata_json, created_by_agent_id, execution_id, compressed_source_keys)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (clean_id, segment_type, instant(str(started_at or "")), instant(str(finished_at or "")),
+         str(status or "completed"), str(created_by_actor_ref or ""), str(performed_by_actor_ref or ""),
+         payload["payload_key"], clean_content_type if clean_content_type != payload["content_type"] else None,
+         metadata_json, str(created_by_agent_id or ""), str(execution_id or ""), source_keys),
     )
     return clean_id
+
+
+# Context and Chat reads omit the source list, which is needed only for
+# ancestry evidence. Reading segment.* would detoast it for every snapshot.
+_SEGMENT_WITH_PAYLOAD = """
+    SELECT segment.segment_id, segment.segment_type, segment.started_at, segment.finished_at,
+           segment.status, segment.created_by_actor_ref, segment.performed_by_actor_ref,
+           payload.payload_ref AS content_ref, coalesce(segment.type_override,payload.content_type) AS content_type, segment.metadata_json,
+           segment.created_by_agent_id, segment.execution_id, payload.body AS payload_body
+    FROM segments AS segment JOIN payloads AS payload USING(payload_key)
+"""
 
 
 def read_segment(
@@ -177,7 +183,7 @@ def read_segment(
     segment_id: str,
 ) -> dict[str, Any]:
     row = connection.execute(
-        '\n            SELECT segment.*, payload.body AS payload_body\n            FROM segments AS segment\n            JOIN payloads AS payload ON payload.payload_ref = segment.content_ref\n            WHERE segment.segment_id = %s\n            ',
+        _SEGMENT_WITH_PAYLOAD + " WHERE segment.segment_id = %s",
         (segment_id,),
     ).fetchone()
     if row is None:
@@ -204,10 +210,7 @@ def read_segments(
     for chunk in in_batches(requested):
         placeholders = ",".join("%s" for _ in chunk)
         for row in connection.execute(
-            f"SELECT segment.*, payload.body AS payload_body "
-            f"FROM segments AS segment JOIN payloads AS payload "
-            f"ON payload.payload_ref = segment.content_ref "
-            f"WHERE segment.segment_id IN ({placeholders})",
+            _SEGMENT_WITH_PAYLOAD + f" WHERE segment.segment_id IN ({placeholders})",
             chunk,
         ).fetchall():
             raw = bytes(row["payload_body"])
@@ -280,6 +283,7 @@ class SegmentRecords:
         metadata: Mapping[str, Any] | None = None,
         created_by_agent_id: str = "",
         execution_id: str = "",
+        compressed_source_ids: Sequence[str] | None = None,
         replay_model_item: bool = False,
     ) -> str:
         resolved_id = str(segment_id or new_identifier("segment"))
@@ -298,7 +302,7 @@ class SegmentRecords:
                 metadata=metadata or {},
                 created_by_agent_id=created_by_agent_id,
                 execution_id=execution_id,
-                replay_model_item=replay_model_item,
+                compressed_source_ids=compressed_source_ids, replay_model_item=replay_model_item,
             )
         )
 
@@ -316,7 +320,7 @@ class SegmentRecords:
     def add_relations(
         self,
         relations: Sequence[Mapping[str, Any]],
-    ) -> list[str]:
+    ) -> None:
         normalized: list[dict[str, Any]] = []
         for relation in relations:
             relation_type = str(relation.get("relation_type") or "")
@@ -327,11 +331,7 @@ class SegmentRecords:
             operation_id = str(relation.get("operation_id") or "")
             if not source or not target:
                 raise ValueError("Segment relation endpoints are required")
-            digest = hashlib.sha256(
-                f"{relation_type}\0{source}\0{target}\0{operation_id}".encode("utf-8")
-            ).hexdigest()[:32]
             normalized.append({
-                "relation_id": f"relation_{digest}",
                 "relation_type": relation_type,
                 "source_segment_id": source,
                 "target_segment_id": target,
@@ -343,18 +343,18 @@ class SegmentRecords:
                 "metadata_json": json_document(dict(relation.get("metadata") or {})),
             })
 
-        def write(connection: Any) -> list[str]:
+        def write(connection: Any) -> None:
             connection.executemany(
-                '\n                INSERT INTO segment_relations(\n                    relation_id, relation_type, source_segment_id,\n                    target_segment_id, operation_id, operation_type,\n                    operation_version, created_at, actor_ref, metadata_json\n                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)\n                ON CONFLICT DO NOTHING\n                ',
+                '\n                INSERT INTO segment_relations(\n                    relation_type, source_segment_key,\n                    target_segment_key, operation_id, operation_type,\n                    operation_version, created_at, actor_ref, metadata_json\n                ) VALUES (%s, segment_key_of(%s), segment_key_of(%s), %s, %s, %s, %s, %s, %s)\n                ON CONFLICT DO NOTHING\n                ',
                 [tuple(item[key] for key in (
-                    "relation_id", "relation_type", "source_segment_id",
+                    "relation_type", "source_segment_id",
                     "target_segment_id", "operation_id", "operation_type",
                     "operation_version", "created_at", "actor_ref", "metadata_json",
                 )) for item in normalized],
             )
-            return [str(item["relation_id"]) for item in normalized]
 
-        return self.database.write(write) if normalized else []
+        if normalized:
+            self.database.write(write)
 
     def segment_members(self, segment_ids: Sequence[str]) -> list[dict[str, Any]]:
         """Segments in the given order, without their content bodies."""

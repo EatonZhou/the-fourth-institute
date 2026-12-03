@@ -4,6 +4,7 @@
 permission system's answer, not a stored list."""
 from __future__ import annotations
 import json
+from psycopg.types.json import Jsonb
 from management_common.database.time import instant, iso_time, decode_times
 
 DDL = """
@@ -21,13 +22,13 @@ CREATE TABLE IF NOT EXISTS versions (
 );
 CREATE TABLE IF NOT EXISTS page_packages (
  app_id TEXT NOT NULL, revision INTEGER NOT NULL,
- manifest TEXT NOT NULL, panels TEXT NOT NULL,
+ manifest JSONB NOT NULL, panels JSONB NOT NULL,
  PRIMARY KEY(app_id,revision),
  FOREIGN KEY(app_id,revision) REFERENCES versions ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS application_packages (
  app_id TEXT NOT NULL, revision INTEGER NOT NULL,
- application TEXT NOT NULL, build TEXT NOT NULL,
+ application JSONB NOT NULL, build TEXT NOT NULL,
  PRIMARY KEY(app_id,revision),
  FOREIGN KEY(app_id,revision) REFERENCES versions ON DELETE CASCADE
 );
@@ -47,6 +48,8 @@ CREATE TABLE IF NOT EXISTS binding_targets (
  target_id TEXT NOT NULL, PRIMARY KEY(app_id,revision,alias,kind,name),
  FOREIGN KEY(app_id,revision,alias) REFERENCES bindings ON DELETE CASCADE
 );
+CREATE INDEX IF NOT EXISTS binding_targets_resident_idx
+ ON binding_targets(target_id,app_id,revision,alias) INCLUDE(name) WHERE kind='residents';
 """
 
 
@@ -65,11 +68,11 @@ def save_version(connection, app_id, revision, value):
                         instant(value['updated_at'])))
     if value.get('manifest') is not None:
         connection.execute('INSERT INTO page_packages VALUES (%s,%s,%s,%s)',
-                           (app_id, revision, json.dumps(value['manifest'], ensure_ascii=False),
-                            json.dumps(value['panels'], ensure_ascii=False)))
+                           (app_id, revision, Jsonb(value['manifest']),
+                            Jsonb(value['panels'])))
     if value.get('application') is not None:
         connection.execute('INSERT INTO application_packages VALUES (%s,%s,%s,%s)',
-                           (app_id, revision, json.dumps(value['application'], ensure_ascii=False),
+                           (app_id, revision, Jsonb(value['application']),
                             json.dumps(value['application_build'], ensure_ascii=False)))
     for project in dict.fromkeys(value.get('project_ids', [])):
         connection.execute('INSERT INTO projects VALUES (%s,%s,%s)', (app_id, revision, project))
@@ -102,8 +105,8 @@ def manifest(connection, row, revision=None):
         bindings[target['alias']][target['kind']][target['name']] = target['target_id']
     package = connection.execute('SELECT manifest,panels FROM page_packages WHERE app_id=%s AND revision=%s', (app_id, revision)).fetchone()
     application = connection.execute('SELECT application,build FROM application_packages WHERE app_id=%s AND revision=%s', (app_id, revision)).fetchone()
-    return {**decode_times(page, ('updated_at',)), **({key: json.loads(package[key]) for key in ('manifest', 'panels')} if package else {}),
-            **({'application': json.loads(application['application']), 'application_build': json.loads(application['build'])} if application else {}),
+    return {**decode_times(page, ('updated_at',)), **({key: package[key] for key in ('manifest', 'panels')} if package else {}),
+            **({'application': application['application'], 'application_build': json.loads(application['build'])} if application else {}),
             'workbench_id': app_id, 'builtin': '' if row['builtin'] == app_id else row['builtin'],
             'created_at': iso_time(row['created_at']), 'created_by': row['actor'], 'navigation': row['navigation'],
             'project_ids': version_projects(connection, app_id, revision),

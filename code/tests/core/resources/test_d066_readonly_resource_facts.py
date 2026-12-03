@@ -165,7 +165,7 @@ def test_old_incompatible_columns_fail_without_upgrade(database, monkeypatch, ta
     monkeypatch.setattr(resource_index_store, 'portal_database', lambda **kw: database)
     if target == 'registry':
         install_registry(database)
-        table, column, relation = 'current_resource_documents', 'document_json', 'VIEW'
+        table, column, relation = registry_store.collection_table('resident'), 'document_json', 'TABLE'
         read = lambda: store.readonly_snapshot('resident')
     else:
         install_index(database)
@@ -298,3 +298,28 @@ def test_project_edit_rolls_back_with_catalog_callback(database, monkeypatch):
     with pytest.raises(RuntimeError, match='callback aborted'), project_registry.mutate(before_commit=abort) as payload:
         payload['projects'][0]['description'] = 'edited'
     assert store.readonly_snapshot(project_registry.COLLECTION) == before
+
+
+@pytest.mark.parametrize('method', ['snapshots', 'readonly_snapshots'])
+def test_batched_snapshots_read_each_requested_owner_once(database, monkeypatch, method):
+    from management_common.postgres.database import PostgresConnection
+
+    unknown = "unclaimed' collection"
+    documents = [('resident', 'one', {'role': 'resident'}), ('family', 'one', {'role': 'family'}),
+                 (unknown, 'one', {'extension': True})]
+    install_registry(database, documents)
+    store = registry_store.RegistryStore()
+    store.database = database
+    reads = []
+    execute = PostgresConnection.execute
+
+    def observe(connection, statement, *args, **kwargs):
+        if isinstance(statement, str) and statement.startswith('SELECT collection, document_id, document_json'):
+            reads.append(statement.split(' FROM ')[1].split()[0])
+        return execute(connection, statement, *args, **kwargs)
+
+    monkeypatch.setattr(PostgresConnection, 'execute', observe)
+    result = getattr(store, method)('resident', 'family', unknown, 'family', 'repo')
+    assert result == {**{kind: (7, {key: doc}) for kind, key, doc in documents}, 'repo': (0, {})}
+    assert reads == [registry_store.collection_table('resident'), 'registry_documents',
+                     registry_store.collection_table('repo')]

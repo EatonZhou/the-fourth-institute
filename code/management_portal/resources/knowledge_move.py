@@ -30,7 +30,7 @@ from .directory.registrations import directory_writer, is_deleted, locations
 from .errors import ResourceVersionConflict
 from .locking import mutation_projection_scope, resource_mutation_lock
 from .knowledge_move_locks import knowledge_identity_lock
-from .registry_store import get_registry_store
+from .registry_store import collection_groups, get_registry_store
 
 
 JOURNAL = "knowledge_moves"
@@ -201,15 +201,20 @@ def _assert_no_nested_owners(plan, connection):
     paths = [cleanup_path(entry["source"]) for entry in _owned(plan)]
     forms = sorted({value for path in paths for value in (str(path), stored_location(path))})
     registry = get_registry_store()
+    groups = list(collection_groups(("knowledge", "repo", "article", "paper")))
+    sources = " UNION ALL ".join(
+        f'SELECT document_id, document_json FROM "{registry.database.schema}".{table} WHERE collection=ANY(%s)'
+        for table, _ in groups
+    )
     nested = connection.execute(f'''
-        SELECT d.document_id FROM "{registry.database.schema}".current_resource_documents d,
+        SELECT d.document_id FROM ({sources}) d,
         LATERAL jsonb_array_elements(COALESCE(d.document_json->'directories','[]')
             || COALESCE(d.document_json->'checkouts','[]')
             || COALESCE(d.document_json->'roots','[]')) e
-        WHERE d.collection=ANY(%s) AND d.document_id<>%s
+        WHERE d.document_id<>%s
           AND EXISTS(SELECT 1 FROM unnest(%s::text[]) p
                      WHERE e->>'path'=p OR starts_with(e->>'path',p||'/')) LIMIT 1
-        ''', (["knowledge", "repo", "article", "paper"], rid, forms)).fetchone()
+        ''', [*(kinds for _, kinds in groups), rid, forms]).fetchone()
     if nested:
         raise ValueError("Knowledge has an independently registered child: " + nested[0])
     for schema, table, location, extra in (

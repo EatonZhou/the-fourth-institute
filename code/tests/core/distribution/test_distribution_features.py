@@ -71,10 +71,10 @@ def test_copied_execution_owner_respects_omission_and_local_switches(tmp_path, i
 
 def system_source():
     return SimpleNamespace(rows=lambda *args, **kwargs: [], definition_rows=lambda _: {
-        ('lineage','lineage_nodes'): [{'node_id':'event_source_111111111111','node_type':'event_source'}],
-        ('lineage','lineage_components'): [{'node_id':'event_source_111111111111','client_key':'system:request-timing:enabled'}],
-        ('lineage','function_blocks'): [{'function_block_id':'fbi_111111111111','title':'计时'}],
-        ('lineage','function_block_elements'): [{'function_block_id':'fbi_111111111111','element_id':'event_source_111111111111'}],
+        ('society','lineage_nodes'): [{'node_id':'event_source_111111111111','node_type':'event_source'}],
+        ('society','lineage_components'): [{'node_id':'event_source_111111111111','client_key':'system:request-timing:enabled'}],
+        ('society','function_blocks'): [{'function_block_id':'fbi_111111111111','title':'计时'}],
+        ('society','function_block_elements'): [{'function_block_id':'fbi_111111111111','element_id':'event_source_111111111111'}],
     })
 
 
@@ -176,24 +176,24 @@ def test_initialization_reports_only_ready_open_native_timer_sources(tmp_path, e
     manifest = {'feature_resolution': {'valid': True, 'initialization': {'actions': [action]}}}
     instance = load(write_instance(tmp_path / 'instance'))
     with psycopg.connect(configuration().database_url, autocommit=True, row_factory=dict_row) as c:
-        c.execute('CREATE SCHEMA lineage')
-        c.execute('CREATE TABLE lineage.lineage_components(node_id TEXT PRIMARY KEY,config_json TEXT)')
-        c.execute('CREATE TABLE lineage.event_source_progress(lineage_id TEXT,source_id TEXT,checkpoint_json TEXT,PRIMARY KEY(lineage_id,source_id))')
-        c.execute('INSERT INTO lineage.lineage_components VALUES(%s,%s)', ('event_source_222222222222', json.dumps({'event_type': event_type, 'schedule_mode': 'at', 'scheduled_at': '2099-01-01T00:00:00Z'})))
-        c.execute('INSERT INTO lineage.event_source_progress VALUES(%s,%s,%s)', ('lineage_222222222222', 'event_source_222222222222', '{"paused":true,"old_work":"must-not-replay"}'))
+        c.execute('CREATE SCHEMA society')
+        c.execute('CREATE TABLE society.lineage_components(node_id TEXT PRIMARY KEY,config_json TEXT)')
+        c.execute('CREATE TABLE society.event_source_progress(lineage_id TEXT,source_id TEXT,checkpoint_json TEXT,PRIMARY KEY(lineage_id,source_id))')
+        c.execute('INSERT INTO society.lineage_components VALUES(%s,%s)', ('event_source_222222222222', json.dumps({'event_type': event_type, 'schedule_mode': 'at', 'scheduled_at': '2099-01-01T00:00:00Z'})))
+        c.execute('INSERT INTO society.event_source_progress VALUES(%s,%s,%s)', ('lineage_222222222222', 'event_source_222222222222', '{"paused":true,"old_work":"must-not-replay"}'))
         try:
             first = initialize(manifest, c, instance)
             assert first['lineage_timer_required'] is required
             assert bool(first['lineage_timer_sources']) is required
             assert first['work_dispatched'] is False
-            assert 'old_work' not in c.execute('SELECT checkpoint_json FROM lineage.event_source_progress').fetchone()['checkpoint_json']
+            assert 'old_work' not in c.execute('SELECT checkpoint_json FROM society.event_source_progress').fetchone()['checkpoint_json']
             assert initialize(manifest, c, instance)['lineage_timer_required'] is required
-            c.execute('UPDATE lineage.event_source_progress SET checkpoint_json=%s', ('{"paused":true}',))
+            c.execute('UPDATE society.event_source_progress SET checkpoint_json=%s', ('{"paused":true}',))
             assert initialize(manifest, c, instance)['lineage_timer_required'] is False
             assert initialize({}, c, instance) == {'status': 'not_declared', 'features': [], 'lineage_timer_required': False,
                                                    'lineage_timer_sources': [], 'work_dispatched': False}
         finally:
-            c.execute('DROP SCHEMA lineage CASCADE')
+            c.execute('DROP SCHEMA society CASCADE')
             c.execute('DROP SCHEMA distribution_installation CASCADE')
 
 
@@ -208,11 +208,11 @@ def test_target_initialization_and_retry_preserve_local_values(tmp_path):
     instance = load(write_instance(tmp_path / 'instance'))
     site = instance.root / 'site.json'
     with psycopg.connect(configuration().database_url, autocommit=True, row_factory=dict_row) as c:
-        c.execute('CREATE SCHEMA lineage')
-        c.execute('CREATE TABLE lineage.lineage_components(node_id TEXT PRIMARY KEY,config_json TEXT)')
-        c.execute('CREATE TABLE lineage.event_source_progress(lineage_id TEXT,source_id TEXT,checkpoint_json TEXT,PRIMARY KEY(lineage_id,source_id))')
-        c.execute("INSERT INTO lineage.lineage_components VALUES('event_source_111111111111',%s)", (json.dumps({'event_type':'manual.triggered'}),))
-        c.execute("INSERT INTO lineage.event_source_progress VALUES('lineage_ed619225d417','event_source_111111111111','{\"paused\":true}')")
+        c.execute('CREATE SCHEMA society')
+        c.execute('CREATE TABLE society.lineage_components(node_id TEXT PRIMARY KEY,config_json TEXT)')
+        c.execute('CREATE TABLE society.event_source_progress(lineage_id TEXT,source_id TEXT,checkpoint_json TEXT,PRIMARY KEY(lineage_id,source_id))')
+        c.execute("INSERT INTO society.lineage_components VALUES('event_source_111111111111',%s)", (json.dumps({'event_type':'manual.triggered'}),))
+        c.execute("INSERT INTO society.event_source_progress VALUES('lineage_ed619225d417','event_source_111111111111','{\"paused\":true}')")
         try:
             install_target_execution_settings(c)
             result = initialize(manifest, c, instance, site_config_path=site)
@@ -220,7 +220,7 @@ def test_target_initialization_and_retry_preserve_local_values(tmp_path):
             assert c.execute('SELECT provider_timing_proxy_enabled FROM execution_runtime.service_settings').fetchone()['provider_timing_proxy_enabled'] is False
             assert c.execute("SELECT enabled FROM wall.wall_settings WHERE name='scheduled_jobs'").fetchone()['enabled'] is False
             assert json.loads((instance.directory('runtime') / 'settings/resident_embeddings.json').read_text()) == {'enabled':False}
-            assert json.loads(c.execute('SELECT checkpoint_json FROM lineage.event_source_progress').fetchone()['checkpoint_json']) == {'paused':True}
+            assert json.loads(c.execute('SELECT checkpoint_json FROM society.event_source_progress').fetchone()['checkpoint_json']) == {'paused':True}
             assert json.loads(site.read_text())['deployment']['system_workflow']['request_timing_lineage_id'] == 'lineage_ed619225d417'
             # Local administrator chooses enabled; a retry on the same database keeps it.
             c.execute('UPDATE execution_runtime.service_settings SET provider_timing_proxy_enabled=TRUE')
@@ -230,7 +230,7 @@ def test_target_initialization_and_retry_preserve_local_values(tmp_path):
             assert c.execute('SELECT provider_timing_proxy_enabled FROM execution_runtime.service_settings').fetchone()['provider_timing_proxy_enabled'] is True
             assert c.execute('SELECT enabled FROM wall.wall_settings').fetchone()['enabled'] is True
         finally:
-            for schema in ['lineage','execution_runtime','wall','distribution_installation']:
+            for schema in ['society','execution_runtime','wall','distribution_installation']:
                 c.execute('DROP SCHEMA ' + schema + ' CASCADE')
 
 

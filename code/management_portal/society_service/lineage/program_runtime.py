@@ -449,7 +449,7 @@ def _read_object(lineage_id: str, field: str, key: str) -> Any:
 def traversal_counts(lineage_id: str, groups: set[str]) -> dict[str, int]:
     with get_lineage_data_store().database.read_current() as connection:
         rows = connection.execute(
-            "SELECT operator_id,checkpoint_json->'traversal_count' AS count FROM operator_work "
+            "SELECT operator_id,checkpoint_json->'traversal_count' AS count FROM component_work "
             "WHERE lineage_id=%s AND operator_id=ANY(%s) AND checkpoint_json ? 'traversal_count'",
             (lineage_id, sorted(groups)),
         ).fetchall()

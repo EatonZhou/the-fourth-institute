@@ -534,7 +534,7 @@ class HarnessEffectivenessStore:
             yield connection
 
     @staticmethod
-    def install_tables(connection) -> None:
+    def install_tables(connection, *, legacy_mirror=False) -> None:
         connection.executescript("""
                     CREATE TABLE IF NOT EXISTS harness_strategy_observations (
                         execution_id TEXT PRIMARY KEY, scope TEXT NOT NULL, provider TEXT NOT NULL,
@@ -557,8 +557,6 @@ class HarnessEffectivenessStore:
                         signals_json JSONB NOT NULL, recorded_at TIMESTAMPTZ NOT NULL,
                         measurement_version BIGINT NOT NULL DEFAULT 1
                     );
-                    CREATE INDEX IF NOT EXISTS harness_strategy_load_idx
-                    ON harness_strategy_observations(load_family, production_variant, recorded_at);
                     CREATE TABLE IF NOT EXISTS harness_quality_labels (
                         execution_id TEXT PRIMARY KEY, quality_result TEXT NOT NULL,
                         quality_source TEXT NOT NULL, load_family TEXT NOT NULL,
@@ -570,6 +568,9 @@ class HarnessEffectivenessStore:
                         scope,provider,load_family,recorded_at DESC
                     );
                         """)
+        if not legacy_mirror:
+            connection.execute("CREATE INDEX IF NOT EXISTS harness_strategy_load_idx "
+                               "ON harness_strategy_observations(load_family, production_variant, recorded_at)")
         create_observation_view(connection)
 
 def classify_failure(status: str, result: object) -> str:

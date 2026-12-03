@@ -51,7 +51,7 @@ OBSERVATION_FIELDS = {
 }
 OBSERVATION_FIELDS.update({"last_model_context_window": ("last_model_context_window", "integer"),
     **{field: (field + "_json", "object") for field in ("last_runtime_error", "last_token_usage", "last_turn_usage")}})
-RECOVERY_FIELDS = {field: (field + "_json", "object") for field in ("work_recovery", "project_bootstrap")}
+RECOVERY_FIELDS = {"work_recovery": ("work_recovery_json", "object")}
 # Registration publishes its resources before the identity is ready; a derived
 # Resident is ready when it is created.
 REGISTRATION_STATES = ("initializing", "resource_pending", "ready")

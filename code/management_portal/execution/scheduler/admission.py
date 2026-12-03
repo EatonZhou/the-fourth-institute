@@ -169,7 +169,7 @@ class Admission:
         queue_position = 0
         now_epoch = admission["now"]
         queued_candidates = connection.execute(
-            f"\n            SELECT execution_id, actor, priority, {SCHEDULING_REQUEST_SQL} AS scheduling_request, created_at\n            FROM executions\n            WHERE status = 'queued'\n              AND cancel_requested = '0'\n              AND available_at <= %s\n            ORDER BY priority DESC, created_at ASC\n            ",
+            f"\n            SELECT execution_id, actor, priority, {SCHEDULING_REQUEST_SQL} AS scheduling_request, created_at\n            FROM executions\n            WHERE status = 'queued'\n              AND cancel_requested = FALSE\n              AND available_at <= %s\n            ORDER BY priority DESC, created_at ASC\n            ",
             (instant(now_epoch),),
         ).fetchall()
         eligible_candidates: list[Any] = []

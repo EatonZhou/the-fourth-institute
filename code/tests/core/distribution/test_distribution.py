@@ -173,28 +173,28 @@ def test_target_intent_and_installation_support_are_separate():
 
 def test_history_control_states_cannot_replay():
     from management_portal.distribution.history import freeze
-    source = {('lineage','resident_mailbox'): [{'resident_id':'r','message_id':'m'}],
-              ('lineage','conversation_input_states'): [{'resident_id':'r','state':'queued'}],
-              ('lineage','conversation_states'): [{'resident_id':'r','state_json':{'working':True}}],
-              ('lineage','trigger_path_work'): [{'trigger_path_id':'p', 'checkpoint_json':{'revision':4,'result':{'error':'partial'}}}],
-              ('lineage','trigger_paths'): [{'trigger_path_id':'p','status':'active', 'finished_at':None}],
-              ('lineage','trigger_path_steps'): [{'status':'waiting', 'finished_at':None}],
-              ('lineage','resident_sessions'): [{'resident_id':'r','session_json':{'account_id':'source'}}],
-              ('lineage','lineage_nodes'): [{'node_id':'timer','lineage_id':'l','node_type':'event_source'}]}
+    source = {('society','resident_mailbox'): [{'resident_id':'r','message_id':'m'}],
+              ('society','conversation_input_states'): [{'resident_id':'r','state':'queued'}],
+              ('society','conversation_states'): [{'resident_id':'r','state_json':{'working':True}}],
+              ('society','trigger_path_work'): [{'trigger_path_id':'p', 'checkpoint_json':{'revision':4,'result':{'error':'partial'}}}],
+              ('society','trigger_paths'): [{'trigger_path_id':'p','status':'active', 'finished_at':None}],
+              ('society','trigger_path_steps'): [{'status':'waiting', 'finished_at':None}],
+              ('society','resident_sessions'): [{'resident_id':'r','session_json':{'account_id':'source'}}],
+              ('society','lineage_nodes'): [{'node_id':'timer','lineage_id':'l','node_type':'event_source'}]}
     source['portal_ui', 'conversation_states'] = [{'actor': 'reader', 'conversation_key': 'r', 'read_position': 7}]
     frozen, archive, evidence = freeze(source)
     assert frozen['portal_ui', 'conversation_states'] == source['portal_ui', 'conversation_states']
     assert not any(row['source_schema'] == 'portal_ui' for row in archive)
-    assert source['lineage','conversation_input_states'][0]['state'] == 'queued'
-    assert not frozen['lineage','resident_mailbox'] and not frozen['lineage','resident_sessions']
-    assert frozen['lineage','conversation_input_states'][0]['state'] == 'cancelled'
-    assert frozen['lineage','event_source_progress'][0]['checkpoint_json'] == {'paused': True}
+    assert source['society','conversation_input_states'][0]['state'] == 'queued'
+    assert not frozen['society','resident_mailbox'] and not frozen['society','resident_sessions']
+    assert frozen['society','conversation_input_states'][0]['state'] == 'cancelled'
+    assert frozen['society','event_source_progress'][0]['checkpoint_json'] == {'paused': True}
     assert evidence['archived_control_rows'] == 7
-    assert frozen['lineage','trigger_path_work'] == []
-    assert frozen['lineage','trigger_paths'][0]['status'] == 'cancelled'
-    assert frozen['lineage','trigger_paths'][0]['revision'] == 5
-    assert frozen['lineage','trigger_paths'][0]['result_json'] == {'error':'partial'}
-    assert frozen['lineage','trigger_path_steps'][0]['finished_at'] is not None
+    assert frozen['society','trigger_path_work'] == []
+    assert frozen['society','trigger_paths'][0]['status'] == 'cancelled'
+    assert frozen['society','trigger_paths'][0]['revision'] == 5
+    assert frozen['society','trigger_paths'][0]['result_json'] == {'error':'partial'}
+    assert frozen['society','trigger_path_steps'][0]['finished_at'] is not None
     assert scrub(archive[0]['row'])['session_json'] == {}
 
 
@@ -385,7 +385,7 @@ def test_selected_sql_is_importable_and_source_is_unchanged(monkeypatch):
     namespace = "export_" + uuid.uuid4().hex[:12]
     configure_runtime(database_namespace=namespace)
     dsn = configuration().database_url
-    schema = namespace + "_lineage"
+    schema = namespace + "_society"
     selected = "lineage_111111111111"
     omitted = "lineage_222222222222"
     resident = "resident_111111111111"
@@ -414,11 +414,11 @@ def test_selected_sql_is_importable_and_source_is_unchanged(monkeypatch):
         c.execute("INSERT INTO executions VALUES('historical-execution','source-session')")
     with read_snapshot() as source:
         # Reduced synthetic schema: exercise the selection and portable reader contract.
-        source._read_structure_rows = lambda name, predicates: source.rows("lineage", name, predicates=predicates)
+        source._read_structure_rows = lambda name, predicates: source.rows("society", name, predicates=predicates)
         definitions = source.definition_rows({selected})
-        assert [row["lineage_id"] for row in definitions[("lineage", "lineages")]] == [selected]
+        assert [row["lineage_id"] for row in definitions[("society", "lineages")]] == [selected]
         history = source.historical_rows({resident}, {selected})
-        assert len(history[("lineage", "conversation_input_states")]) == 1
+        assert len(history[("society", "conversation_input_states")]) == 1
         selected_rows = {**definitions, **history, **{('agent', name): source.rows('agent', name)
                               for name in ['chat_actor_activity','chat_message_positions','payloads','executions']}}
         archive = []
@@ -429,7 +429,7 @@ def test_selected_sql_is_importable_and_source_is_unchanged(monkeypatch):
     with psycopg.connect(dsn, autocommit=True) as c:
         # Unnamespaced schemas below exist only on this disposable pytest server.
         c.execute(script)
-        assert c.execute("SELECT sender_id FROM lineage.conversation_input_states").fetchone()[0] == "tfi-exported-user"
+        assert c.execute("SELECT sender_id FROM society.conversation_input_states").fetchone()[0] == "tfi-exported-user"
         activity = c.execute('SELECT actor,latest_at::text FROM agent.chat_actor_activity ORDER BY actor').fetchall()
         assert len(activity) == 2
         actors = dict(activity)
@@ -442,7 +442,7 @@ def test_selected_sql_is_importable_and_source_is_unchanged(monkeypatch):
         assert c.execute('SELECT provider_session_ref FROM agent.executions').fetchone()[0] is None
         assert c.execute('SELECT count(*) FROM agent.executions').fetchone()[0] == 1
         assert c.execute(sql.SQL("SELECT created_by FROM {}.lineages WHERE lineage_id=%s").format(sql.Identifier(schema)), (selected,)).fetchone()[0] == "source human"
-        c.execute("DROP SCHEMA lineage CASCADE")
+        c.execute("DROP SCHEMA society CASCADE")
         c.execute('DROP SCHEMA agent CASCADE')
         c.execute('DROP SCHEMA distribution_history CASCADE')
         c.execute(sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(namespace + '_agent')))
@@ -532,14 +532,14 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
                                        "LANGUAGE plpgsql AS $$BEGIN RETURN NEW; END$$").format(sql.Identifier(source_directory)))
             connection.execute(sql.SQL("CREATE TRIGGER directory_writer_fence AFTER INSERT OR UPDATE ON {}.lineages "
                                        "FOR EACH ROW EXECUTE FUNCTION {}.fence_lineages()").format(
-                sql.Identifier(_database_schema('lineage')), sql.Identifier(source_directory)))
+                sql.Identifier(_database_schema('society')), sql.Identifier(source_directory)))
         dependencies.prepare_write(connection)
         connection.execute("INSERT INTO path_reservations(operation_id,location,purpose) VALUES "
                            "('private-source-claim','/private-source-only','cleanup')")
 
     with read_snapshot() as source:
         rows = source.definition_rows({selected})
-        workspace_ids = {row['owned_workspace_id'] for row in rows['lineage', 'residents']}
+        workspace_ids = {row['owned_workspace_id'] for row in rows['society', 'residents']}
         rows['workspace', 'workspaces'] = source.rows('workspace', 'workspaces', predicates={'workspace_id': workspace_ids})
         source.prepare_references(rows, [])
         if legacy:
@@ -590,12 +590,12 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
                 assert source_directory in error and 'does not exist' in error
                 print('Original restore failure:', error.splitlines()[-1])
                 with psycopg.connect(target_dsn) as target:
-                    assert target.execute("SELECT to_regnamespace('lineage')").fetchone() == (None,)
+                    assert target.execute("SELECT to_regnamespace('society')").fetchone() == (None,)
                 drop_target()
             installer.import_database(instance, target_sql)
             with psycopg.connect(target_dsn) as target:
                 for table in ("instruction_executions", "instruction_retry_guards"):
-                    owner = "lineage." + table
+                    owner = "society." + table
                     parent = "instruction_receipts." + table
                     assert target.execute("SELECT inhparent=to_regclass(%s) FROM pg_inherits "
                                           "WHERE inhrelid=to_regclass(%s)", (parent, owner)).fetchone() == (True,)
@@ -608,8 +608,8 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
                         assert initialize_directory_dependencies(target)['entries'] > 0
                     assert target.execute("SELECT ready FROM directory_lifecycle.directory_dependency_state").fetchone()[0]
                     assert target.execute("SELECT count(*) FROM directory_lifecycle.path_reservations").fetchone()[0] == 0
-                    assert target.execute('SELECT lineage_id FROM lineage.lineages').fetchall()[0][0] == selected
-                    assert target.execute('SELECT resident_id FROM lineage.residents').fetchall()[0][0] == WORK_A
+                    assert target.execute('SELECT lineage_id FROM society.lineages').fetchall()[0][0] == selected
+                    assert target.execute('SELECT resident_id FROM society.residents').fetchall()[0][0] == WORK_A
                     assert target.execute("""
                         SELECT count(*) FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid
                         WHERE p.pronamespace='directory_lifecycle'::regnamespace AND NOT t.tgisinternal
@@ -625,7 +625,7 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
                                           "WHERE kind='identity' AND object_id=owner_id AND object_id=ANY(%s)",
                                           ([selected,WORK_A],)).fetchone()[0] == 2
                     functions = target.execute("""
-                        SELECT prosrc FROM pg_proc WHERE pronamespace='lineage'::regnamespace
+                        SELECT prosrc FROM pg_proc WHERE pronamespace='society'::regnamespace
                         AND proname IN ('workspace_binding_active_v2','workspace_binding_move_v3')
                     """).fetchall()
                     assert len(functions) == 2
@@ -635,8 +635,8 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
                                     ('"directory_lifecycle".cleanup:paths',))
                     with pytest.raises(psycopg.errors.SerializationFailure, match='Concurrent Workspace binding decision'):
                         writer.execute("""
-                            INSERT INTO lineage.resident_workspace_bindings
-                            SELECT resident_id, owned_workspace_id, 'fixture' FROM lineage.residents
+                            INSERT INTO society.resident_workspace_bindings
+                            SELECT resident_id, owned_workspace_id, 'fixture' FROM society.residents
                         """)
                     writer.rollback()
         finally:
@@ -646,9 +646,9 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
 def test_legacy_archive_repair_only_materializes_top_level_owner_trigger_ddl():
     from management_portal.distribution.archive_sql import portable_restore_sql
 
-    legacy = ('CREATE TRIGGER directory_writer_fence AFTER INSERT ON lineage.lineages FOR EACH ROW '
+    legacy = ('CREATE TRIGGER directory_writer_fence AFTER INSERT ON society.lineages FOR EACH ROW '
               'EXECUTE FUNCTION "source_directory_lifecycle".fence_lineages();')
     data = f"INSERT INTO payload VALUES ('kept'' text\n{legacy}\n');\n"
     function = f"CREATE FUNCTION other() RETURNS text AS $body$\n{legacy}\n$body$ LANGUAGE sql;\n"
-    unrelated = legacy.replace("lineage.lineages", "workspace.workspaces") + '\n'
+    unrelated = legacy.replace("society.lineages", "workspace.workspaces") + '\n'
     assert portable_restore_sql(data + function + unrelated + legacy + '\n') == data + function + unrelated + '\n'

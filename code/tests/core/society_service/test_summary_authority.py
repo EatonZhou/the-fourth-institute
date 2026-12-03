@@ -69,7 +69,7 @@ def test_seed_tables_match_live_owner_contract(store):
     from tests.fixtures.distribution_contract import sql_text
     seed = Path(os.environ['STEP6_SEED_SQL']).read_text() if os.environ.get('STEP6_SEED_SQL') else sql_text()
     with store.transaction() as c:
-        for table in ('resident_context.work_summaries', 'resident_context.snapshots', 'lineage.resident_execution_configuration'):
+        for table in ('resident_context.work_summaries', 'resident_context.snapshots', 'society.resident_execution_configuration'):
             start = seed.index('CREATE TABLE ' + table + ' (')
             end = seed.index('\n);', start) + 3
             name = 'seed_' + table.split('.')[1]

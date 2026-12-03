@@ -63,7 +63,7 @@ Portal 中有大量长期存在的 Resident，每个都带着自己的对话历�
 
 - **推荐 Resident**：负责分析查询、给出推荐的普通 Resident。它由应用配置 `application_targets` 中 `resident_discovery` 一行指定（decision_6591e7793116），用户在导航中看到的 Which Resident 卡片就是它。它使用自己的运行设置（模型、推理强度、账号），推荐流程不另外覆盖。
 - **Resident 发现（Discovery）**：SocietyService 的 `resident_context` 模块，数据存于 PostgreSQL 的同名 schema。它为 Resident 保存候选摘要，按调用者权限搜索，并保存路由评测集。向量属于可选索引；默认关闭语义嵌入时，发现服务仍提供词法检索。它自己不调用模型。
-- **候选摘要**：直接使用 Resident 的累计摘要，包括 current_focus、branch_delta、active_threads、durable_expertise、recent_results、primary_ownership、supporting_expertise、route_when、avoid_when 九个语义字段。GetResidentSummaries 读取这份内容，带 include_maintenance 时另给出内容版本；Family 成员本人维护，门面由本 Family Steward 汇总，独立 Resident 由 lineage.resident_summary_configuration 指定的全局摘要职责根据已完成对话维护。不把成员或门面的内容再交全局写作者改写。
+- **候选摘要**：直接使用 Resident 的累计摘要，包括 current_focus、branch_delta、active_threads、durable_expertise、recent_results、primary_ownership、supporting_expertise、route_when、avoid_when 九个语义字段。GetResidentSummaries 读取这份内容，带 include_maintenance 时另给出内容版本；Family 成员本人维护，门面由本 Family Steward 汇总，独立 Resident 由 society.resident_summary_configuration 指定的全局摘要职责根据已完成对话维护。不把成员或门面的内容再交全局写作者改写。
 - **候选快照**：一次推荐开始时固定下来的一组候选身份、显示名称与简短职责说明，用于结果校验和刷新恢复。推荐 Resident 的提示词另带有预算的职责摘要，模型只能从本次候选 ID 中选择。
 - **Open 建议**：直接打开现有 Resident，在它当前的对话和上下文中继续。
 - **Fork 建议**：以某个候选为来源 Fork 出新 Resident，继承它有价值的上下文，同时让新任务有独立的身份和工作分支。

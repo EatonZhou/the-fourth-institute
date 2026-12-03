@@ -90,7 +90,7 @@ def _read_work(store: Any, agent_id: str, message_ids: Sequence[str], *, executi
                 source_parameters = (execution_id,)
             else:
                 segment_source = (
-                    "JOIN LATERAL (SELECT position.source_id FROM chat_message_positions position "
+                    "JOIN LATERAL (SELECT position.source_id FROM chat_positions position "
                     "WHERE position.sequence_id=%s AND position.message_id=requested.message_id "
                     "AND position.source_kind='segment' "
                     f"AND {SHOWN_POSITION} ORDER BY position.ordinal DESC LIMIT 1) position ON true "
@@ -102,7 +102,7 @@ def _read_work(store: Any, agent_id: str, message_ids: Sequence[str], *, executi
                 "segment.metadata_json,segment.execution_id,segment.created_by_agent_id,"
                 "e.status,e.provider_turn_id,e.agent_id AS execution_agent_id,"
                 "e.created_at,e.started_at,e.finished_at,segment.finished_at AS delivered_at,"
-                "(SELECT COUNT(*) FROM segment_relations relation "
+                "(SELECT COUNT(*) FROM segment_relation_ids relation "
                 "JOIN segments source ON source.segment_id=relation.source_segment_id "
                 "WHERE relation.target_segment_id=segment.segment_id "
                 "AND relation.relation_type='transformed_from' "

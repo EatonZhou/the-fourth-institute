@@ -12,7 +12,7 @@ from .capacity import ActiveRequests, SchedulerCapacity
 from .changes import SchedulerChanges
 from .recovery import LeaseRecovery
 from ..recovery_checkpoint import checkpoint_resumable
-from .rows import ACTIVE_STATUSES, assert_owner, compact_json, handover_checkpoint, json_object, metadata_object, turn_kept_running
+from .rows import ACTIVE_STATUSES, assert_owner, compact_json, handover_checkpoint, json_object, turn_kept_running
 from .usage import TokenUsage, merge_normalized_usage, remaining_normalized_usage
 from .views import SchedulerViews
 
@@ -219,14 +219,13 @@ class Leases:
                     f"cannot append event in state {row['status']}"
                 )
             scope = {"actor": str(row["actor"]), "status": str(row["status"])}
-            receipt_key = f"provider_event:{execution_id}"
             if provider_event_number:
                 # The Worker waits for delivery before advancing the counter. One
                 # watermark survives a service replacement, regardless of turn length.
                 saved = connection.execute(
-                    "SELECT value FROM execution_store_meta WHERE key=%s", (receipt_key,),
+                    "SELECT provider_event FROM executions WHERE execution_id=%s", (execution_id,),
                 ).fetchone()
-                receipt = metadata_object(saved["value"]) if saved else {}
+                receipt = saved["provider_event"] or {}
                 digest = hashlib.sha256(compact_json(details or {}).encode()).hexdigest()
                 if receipt.get("claim_token") == claim_token:
                     if provider_event_number < receipt["number"]:
@@ -242,11 +241,10 @@ class Leases:
             event = self.changes.event(connection, execution_id, event_type, details)
             if provider_event_number:
                 connection.execute(
-                    "INSERT INTO execution_store_meta(key,value) VALUES (%s,%s) "
-                    "ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value",
-                    (receipt_key, compact_json({"claim_token": claim_token, "number": provider_event_number,
+                    "UPDATE executions SET provider_event=%s WHERE execution_id=%s",
+                    (compact_json({"claim_token": claim_token, "number": provider_event_number,
                                                 "digest": digest, "sequence": event["sequence"],
-                                                "created_at": event["created_at"]})),
+                                                "created_at": event["created_at"]}), execution_id),
                 )
             connection.commit()
             return {**event, **scope}
@@ -445,7 +443,7 @@ class Leases:
             if accounted_usage:
                 payload["accounted_usage"] = dict(accounted_usage)
             connection.execute(
-                "\n                UPDATE executions\n                SET status = %s, result_json = %s, error = %s,\n                    owner_worker_id = '', claim_token = '',\n                    lease_expires_at = NULL, usage_accounted = '1',\n                    usage_accounted_json = %s,\n                    updated_at = %s\n                WHERE execution_id = %s\n                ",
+                "\n                UPDATE executions\n                SET status = %s, result_json = %s, error = %s,\n                    owner_worker_id = '', claim_token = '',\n                    lease_expires_at = NULL, usage_accounted = TRUE,\n                    usage_accounted_json = %s,\n                    updated_at = %s\n                WHERE execution_id = %s\n                ",
                 (
                     status,
                     compact_json(payload),

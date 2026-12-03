@@ -21,6 +21,7 @@ def test_failed_turn_and_successor_have_separate_durable_receipts(request):
     first = ExecutionRequest.new(actor="sample_admin", agent_id="resident_aaaaaaaaaaaa", prompt="first",
                                  service_type="agent_session", provider="codex", operation="turn",
                                  session=SessionOptions(backend_route_id="zero"))
+    first = replace(first, runtime_options={"model":"fixture-model","reasoning_effort":"high"})
     queue.submit(first)
     caps = ["agent_session:codex"]
     queue.register_worker(worker_id="worker", build_id="test", capabilities=caps)
@@ -29,6 +30,8 @@ def test_failed_turn_and_successor_have_separate_durable_receipts(request):
     queue.start(first.execution_id, **owner)
     error = ProviderTurnEnded("missing_final_response", input_received=True, successor_turn_id="next")
     queue.finish(_failed_result(first.execution_id, error), **owner)
+    record = store.execution(first.execution_id)
+    assert (record["model"],record["reasoning_effort"],record["error"]) == ("fixture-model","high",str(error))
     facts = store.operation_record("provider_turn_ended:" + first.execution_id)
     assert facts == error.error_details
     continuation = {**facts, "predecessor_execution_id": first.execution_id}

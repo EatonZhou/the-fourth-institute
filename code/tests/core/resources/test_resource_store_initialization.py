@@ -63,7 +63,7 @@ def _storage(kind, monkeypatch):
         kind=kind, database=database, open=open_store, install=install, put=put, get=get,
         meta="registry_meta" if kind == "registry" else "resource_index_meta",
         records="registry_documents" if kind == "registry" else "resource_index_records",
-        read_relation="current_resource_documents" if kind == "registry" else "resource_index_records",
+        read_relation="registry_documents" if kind == "registry" else "resource_index_records",
         content="document_json" if kind == "registry" else "record_json",
         marker=registry_store.SCHEMA_VERSION if kind == "registry" else resource_index_store.RESOURCE_INDEX_STORE_SCHEMA,
     )
@@ -123,15 +123,10 @@ def test_missing_required_structure_reports_actual_sql_error_without_recreation(
     with storage.database.transaction() as connection:
         relation = sql.Identifier(storage.read_relation)
         column = sql.Identifier(storage.content)
-        if storage.kind == "registry":
-            if damage == "column":
-                connection.execute(sql.SQL("ALTER VIEW {} RENAME COLUMN {} TO unavailable").format(relation, column))
-            else:
-                connection.execute(sql.SQL("DROP VIEW {}").format(relation))
-        elif damage == "column":
+        if damage == "column":
             connection.execute(sql.SQL("ALTER TABLE {} RENAME COLUMN {} TO unavailable").format(relation, column))
         else:
-            connection.execute(sql.SQL("DROP TABLE {}").format(relation))
+            connection.execute(sql.SQL("DROP TABLE {} CASCADE").format(relation))
     error = errors.UndefinedColumn if damage == "column" else errors.UndefinedTable
     with pytest.raises(error, match=storage.content if damage == "column" else storage.read_relation):
         storage.get(storage.open())
@@ -146,7 +141,8 @@ def test_missing_required_structure_reports_actual_sql_error_without_recreation(
 @pytest.mark.parametrize("kind", ["registry", "index"])
 def test_empty_store_initialization_is_serialized_and_retains_concurrent_writes(kind, monkeypatch):
     storage = _storage(kind, monkeypatch)
-    qualified_relation = f'{storage.database.schema}.{storage.read_relation}'
+    projection = 'current_resource_documents' if kind == 'registry' else storage.read_relation
+    qualified_relation = f'{storage.database.schema}.{projection}'
     with storage.database.read_current() as connection:
         assert connection.execute("SELECT to_regclass(%s) AS relation", (qualified_relation,)).fetchone()["relation"] is None
     # Different instances/connections share only the database advisory lock.

@@ -155,7 +155,7 @@ def rename_project_scopes(connection, old_id, new_id, *, apply):
     """
     from management_common.portal.database import _database_schema
     from psycopg.types.json import Jsonb
-    table = '"' + _database_schema('lineage') + '".residents'
+    table = '"' + _database_schema('society') + '".residents'
     pairs = sorted(PROJECT_SCOPE_ASSIGNMENTS)
     predicate = ' OR '.join("(principal_hierarchy_json->>'level'=%s AND principal_hierarchy_json->>'category'=%s)" for _ in pairs)
     rows = connection.execute(

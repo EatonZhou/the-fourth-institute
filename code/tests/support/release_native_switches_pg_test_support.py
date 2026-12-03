@@ -73,20 +73,20 @@ class NativeTargetFixture:
     def setUp(self):
         from management_portal.society_service import program_work_storage
         self.c.execute('DROP SCHEMA IF EXISTS distribution_installation CASCADE')
-        self.c.execute('DROP SCHEMA IF EXISTS lineage CASCADE')
-        self.c.execute('CREATE SCHEMA lineage')
-        self.c.execute('CREATE TABLE lineage.lineages(lineage_id text PRIMARY KEY,deleted_at text)')
-        self.c.execute('CREATE TABLE lineage.lineage_nodes(node_id text PRIMARY KEY,lineage_id text,node_type text,deleted_at text)')
-        self.c.execute('CREATE TABLE lineage.lineage_components(node_id text PRIMARY KEY,config_json jsonb)')
-        with _TargetDatabase(self.c, 'lineage').transaction() as cur:
+        self.c.execute('DROP SCHEMA IF EXISTS society CASCADE')
+        self.c.execute('CREATE SCHEMA society')
+        self.c.execute('CREATE TABLE society.lineages(lineage_id text PRIMARY KEY,deleted_at text)')
+        self.c.execute('CREATE TABLE society.lineage_nodes(node_id text PRIMARY KEY,lineage_id text,node_type text,deleted_at text)')
+        self.c.execute('CREATE TABLE society.lineage_components(node_id text PRIMARY KEY,config_json jsonb)')
+        with _TargetDatabase(self.c, 'society').transaction() as cur:
             program_work_storage.create_schema(cur)
-        self.c.execute("INSERT INTO lineage.lineages VALUES('local_lineage',NULL)")
+        self.c.execute("INSERT INTO society.lineages VALUES('local_lineage',NULL)")
         self.configs = {'event_a': {'event_type': 'manual.triggered'}, 'event_b': {'event_type': 'time.reached',
                         'schedule_mode': 'at', 'scheduled_at': '2000-01-01T00:00:00Z'}, 'effect_a': {}}
         for cid, cfg in self.configs.items():
-            self.c.execute('INSERT INTO lineage.lineage_nodes VALUES(%s,%s,%s,NULL)',
+            self.c.execute('INSERT INTO society.lineage_nodes VALUES(%s,%s,%s,NULL)',
                            (cid, 'local_lineage', 'effect' if cid.startswith('effect') else 'event_source'))
-            self.c.execute('INSERT INTO lineage.lineage_components VALUES(%s,%s)', (cid, json.dumps(cfg)))
+            self.c.execute('INSERT INTO society.lineage_components VALUES(%s,%s)', (cid, json.dumps(cfg)))
         self.site = self.instance.root / 'site.json'
         self.site.write_text(json.dumps({'keep': {'value': 1}, 'deployment': {'pulse': {'other': 'retained'},
                               'development_projection': {'other': 'retained'}}}))
@@ -95,7 +95,7 @@ class NativeTargetFixture:
         from management_portal.society_service.shared.portal_feature_switches import installation_mapping
         site = {'deployment': {'pulse': {'lineage_id': 'local_lineage', 'event_source_ids': ['event_a','event_b']},
                 'development_projection': {'lineage_id': 'local_lineage', 'architecture_audit_effect_id': 'effect_a'}}}
-        rows = {('lineage', t): self.c.execute(f'SELECT * FROM lineage.{t}').fetchall()
+        rows = {('society', t): self.c.execute(f'SELECT * FROM society.{t}').fetchall()
                 for t in ('lineages','lineage_nodes','lineage_components')}
         result = []
         for name in ('pulse','architecture_audit'):
@@ -111,14 +111,14 @@ class NativeTargetFixture:
                           self.c, self.instance, site_config_path=self.site)
 
     def checkpoints(self):
-        return {t: self.c.execute(f'SELECT * FROM lineage.{t} ORDER BY 1,2').fetchall()
-                for t in ('event_source_progress','operator_work')}
+        return {t: self.c.execute(f'SELECT * FROM society.{t} ORDER BY 1,2').fetchall()
+                for t in ('event_source_progress','component_work')}
 
     @contextmanager
     def native_runtime(self):
         from management_portal.society_service.shared import portal_feature_switches as switches
         from management_portal.society_service.graph import runtime as cr; from management_portal.society_service.lineage import program_runtime as rt, aggregate as lineage_aggregate; from management_portal.society_service import program_work_storage as storage, system_workflow_switches
-        database = _TargetDatabase(self.c, 'lineage')
+        database = _TargetDatabase(self.c, 'society')
         @contextmanager
         def transaction(lid):
             with storage.transaction(database, lid) as state:

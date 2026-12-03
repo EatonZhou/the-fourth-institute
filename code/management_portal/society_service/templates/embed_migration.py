@@ -48,7 +48,7 @@ def convert_body(row, catalogue):
 def _installed_sources(connection, owners, retiring):
     # The two schemas belong to Society's graph and template domains in the same
     # database. The validated schema name includes the isolated instance namespace.
-    schema = portal_database(schema="lineage").schema
+    schema = portal_database(schema="society").schema
     blocks = f'"{schema}".function_blocks'
     duties = f'"{schema}".function_block_duties'
     lineages = f'"{schema}".lineages'

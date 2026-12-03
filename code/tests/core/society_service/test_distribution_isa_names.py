@@ -32,7 +32,7 @@ def test_definition_export_normalizes_text_and_json_without_mutating_snapshot():
     }
     original = deepcopy(records)
     source = object.__new__(DatabaseSnapshot)
-    source.tables = {('lineage', name): Table('lineage', name,
+    source.tables = {('society', name): Table('society', name,
         {key: 'jsonb' if key == 'config_json' else 'text' for key in rows[0]}, ('edge_id' if name == 'lineage_edges' else 'node_id',))
         for name, rows in records.items()}
     source._read_structure_rows = lambda name, predicates: deepcopy(records[name])
@@ -50,10 +50,10 @@ def test_definition_export_normalizes_text_and_json_without_mutating_snapshot():
         return read_rows(name, predicates)
     source._read_structure_rows = checked_rows
     result = source.definition_rows({'selected'})
-    component = result['lineage', 'lineage_components'][0]['config_json']
+    component = result['society', 'lineage_components'][0]['config_json']
     assert component['script'] == 'PreviewPromptInjection resident_id="resident_fixture"'
     assert component['script_draft'] == original['lineage_components'][0]['config_json']['script_draft']
-    wire = result['lineage', 'lineage_edges'][0]['config_json']
+    wire = result['society', 'lineage_edges'][0]['config_json']
     assert wire['arguments']['prompt'] == '先用 PreviewPromptInjection 查看注入内容。'
     assert wire['resource_id'] == 'PreviewPromptInjection'
     assert records == original
@@ -93,15 +93,15 @@ def test_definition_export_retains_family_context_and_duty_prompts():
     }
     original = deepcopy((graph, records))
     source = object.__new__(DatabaseSnapshot)
-    source.tables = {('lineage', name): Table('lineage', name, {key: 'text' for key in rows[0]}, (next(iter(rows[0])),))
+    source.tables = {('society', name): Table('society', name, {key: 'text' for key in rows[0]}, (next(iter(rows[0])),))
                      for name, rows in records.items()}
     source._read_structure_rows = lambda name, predicates: deepcopy(records[name])
     source.current_definitions = lambda ids: {'lineage_fixture': deepcopy(graph)}
     result = source.definition_rows({'lineage_fixture'})
-    config = result['lineage', 'lineage_components'][0]['config_json']
+    config = result['society', 'lineage_components'][0]['config_json']
     assert config['script'] == script
     assert config['script_draft'] == records['lineage_components'][0]['config_json']['script_draft']
-    duty = result['lineage', 'function_block_duties'][0]
+    duty = result['society', 'function_block_duties'][0]
     assert duty == records['function_block_duties'][0]
     assert (graph, records) == original
     graph['function_blocks'][0]['elements'][0]['id'] = 'effect_missing'
@@ -171,9 +171,9 @@ def test_graph_snapshot_is_read_only_restores_search_path_and_keeps_facade_membe
             source.current_definitions({'lineage_missing'})
         assert connection.execute('SHOW search_path').fetchone()['search_path'] == path
         result = source.definition_rows({identity})
-        assert {(r['role'], r['resident_id']) for r in result['lineage', 'family_residents']} == {
+        assert {(r['role'], r['resident_id']) for r in result['society', 'family_residents']} == {
             ('facade', WORK_A), ('member', WORK_B), ('router', router), ('steward', steward)}
-        assert ('lineage', 'facade_members') not in result
+        assert ('society', 'facade_members') not in result
         assert source.current_definitions({identity})[identity] == before
         assert connection.execute('SHOW search_path').fetchone()['search_path'] == path
 
@@ -216,7 +216,7 @@ def test_distribution_candidate_and_export_use_the_same_source_snapshot(primitiv
             frozen = self.current_definitions({first})
             assert set(frozen) == {first}
             assert frozen[first]['title'] == 'Before'
-            assert self.definition_rows({first})['lineage', 'lineage_components'][0]['config_json']['script'] == (
+            assert self.definition_rows({first})['society', 'lineage_components'][0]['config_json']['script'] == (
                 'output status="before"')
         return found
 
@@ -238,7 +238,7 @@ def test_release_graph_view_uses_invoker_permissions_and_rejects_write_transacti
     from management_common.portal.database import portal_database
     from management_portal.society_service.lineage import release_snapshot
 
-    db = portal_database(schema='lineage')
+    db = portal_database(schema='society')
     view = release_snapshot._view_schema(db.schema)
     role = sql.Identifier('release_reader_' + uuid4().hex)
     header = sql.Identifier(view, 'lineages')
@@ -297,17 +297,17 @@ def test_portable_structure_owner_rows_restore_in_empty_database(primitive_store
         """, (selected,))
 
     with read_snapshot() as source:
-        assert all(set(source.tables['lineage', name].columns) == set(columns)
+        assert all(set(source.tables['society', name].columns) == set(columns)
                    for name, columns in release_snapshot.STRUCTURE_COLUMNS.items())
         rows = source.definition_rows({selected})
-        assert set(rows) == {('lineage', name) for name in release_snapshot.STRUCTURE_COLUMNS}
-        assert {row['lineage_id'] for row in rows['lineage', 'lineages']} == {selected}
-        assert {row['resident_id'] for row in rows['lineage', 'residents']} == {WORK_A}
+        assert set(rows) == {('society', name) for name in release_snapshot.STRUCTURE_COLUMNS}
+        assert {row['lineage_id'] for row in rows['society', 'lineages']} == {selected}
+        assert {row['resident_id'] for row in rows['society', 'residents']} == {WORK_A}
         for (_, name), values in rows.items():
             assert all(set(row) == set(release_snapshot.STRUCTURE_COLUMNS[name]) for row in values)
 
-        workspace_ids = {row['owned_workspace_id'] for row in rows['lineage', 'residents']}
-        workspace_ids.update(row['workspace_id'] for row in rows['lineage', 'resident_workspace_bindings'])
+        workspace_ids = {row['owned_workspace_id'] for row in rows['society', 'residents']}
+        workspace_ids.update(row['workspace_id'] for row in rows['society', 'resident_workspace_bindings'])
         rows['workspace', 'workspaces'] = source.rows(
             'workspace', 'workspaces', predicates={'workspace_id': workspace_ids},
         )
@@ -320,20 +320,20 @@ def test_portable_structure_owner_rows_restore_in_empty_database(primitive_store
     assert 'Outside portable structure' not in script
     with psycopg.connect(distribution_target_dsn, autocommit=True) as target:
         target.execute(script)
-        assert target.execute('SELECT lineage_id, runtime_revision FROM lineage.lineages').fetchall() == [(selected, 17)]
-        assert target.execute('SELECT resident_id, description FROM lineage.residents').fetchall() == [
+        assert target.execute('SELECT lineage_id, runtime_revision FROM society.lineages').fetchall() == [(selected, 17)]
+        assert target.execute('SELECT resident_id, description FROM society.residents').fetchall() == [
             (WORK_A, 'Portable description'),
         ]
-        assert target.execute('SELECT execution_settings_json FROM lineage.resident_execution_configuration').fetchone() == (
+        assert target.execute('SELECT execution_settings_json FROM society.resident_execution_configuration').fetchone() == (
             {'mode': 'portable'},
         )
-        assert target.execute("SELECT node_id, control_kind, control_settings_json->>'semantic_prompt' FROM lineage.lineage_decision_nodes").fetchall() == [
+        assert target.execute("SELECT node_id, control_kind, control_settings_json->>'semantic_prompt' FROM society.lineage_decision_nodes").fetchall() == [
             (WORK_A, 'filter', 'Portable gate'),
         ]
-        assert target.execute('SELECT fork_mode, recent_rounds FROM lineage.resident_derivations').fetchone() == ('copy', 7)
-        assert target.execute("SELECT config_json->>'script' FROM lineage.lineage_components").fetchone() == (
+        assert target.execute('SELECT fork_mode, recent_rounds FROM society.resident_derivations').fetchone() == ('copy', 7)
+        assert target.execute("SELECT config_json->>'script' FROM society.lineage_components").fetchone() == (
             'output status="ready"',
         )
-        assert target.execute('SELECT count(*) FROM lineage.lineage_blackboards').fetchone() == (0,)
-        assert target.execute('SELECT count(*) FROM lineage.resident_sessions').fetchone() == (0,)
-        assert target.execute("SELECT to_regnamespace('lineage_releasing')").fetchone() == (None,)
+        assert target.execute('SELECT count(*) FROM society.lineage_blackboards').fetchone() == (0,)
+        assert target.execute('SELECT count(*) FROM society.resident_sessions').fetchone() == (0,)
+        assert target.execute("SELECT to_regnamespace('society_releasing')").fetchone() == (None,)

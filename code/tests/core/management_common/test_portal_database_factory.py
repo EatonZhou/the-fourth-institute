@@ -31,11 +31,11 @@ def test_every_domain_uses_the_canonical_postgresql_factory(
     """每个领域都由统一工厂创建 PostgresDatabase，schema 带命名空间前缀"""
     configure_runtime(database_namespace='case-domain')
     agent = portal_database(schema="agent")
-    lineage = portal_database(schema="lineage")
+    lineage = portal_database(schema="society")
     assert isinstance(agent, PostgresDatabase)
     assert isinstance(lineage, PostgresDatabase)
     assert agent.schema == "case_domain_agent"
-    assert lineage.schema == "case_domain_lineage"
+    assert lineage.schema == "case_domain_society"
 
 
 def test_repeated_domain_resolution_has_one_identity(

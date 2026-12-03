@@ -162,9 +162,9 @@ def test_exported_repo_registration_has_only_its_materialized_source_root(tmp_pa
         APP: {'resource_type': 'workbench'},
         WORKSPACE: {'resource_type': 'workspace'},
         **assets.read_index()}
-    source.data['lineage', 'application_targets'].append(
+    source.data['society', 'application_targets'].append(
         {'application': 'resource_chat:repo', 'lineage_id': SYSTEM, 'revision': 1})
-    source.data['lineage', 'lineages'].append({'lineage_id': SYSTEM, 'project_id': '', 'deleted_at': None})
+    source.data['society', 'lineages'].append({'lineage_id': SYSTEM, 'project_id': '', 'deleted_at': None})
     snapshot = selected('repo')
     snapshot['resource_types'][0]['instances'] = [REPO]
     if projection:

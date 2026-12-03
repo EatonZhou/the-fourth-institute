@@ -41,7 +41,7 @@ def workspace_binding_fence_installed(*, connection):
 
     if not connection.in_transaction:
         raise RuntimeError("Workspace retirement requires the original write transaction")
-    schema = _database_schema("lineage")
+    schema = _database_schema("society")
     tables = ", ".join(f'"{schema}".{table}' for table in _BINDING_TABLES)
     try:
         with connection.raw.transaction():  # savepoint, keep the caller TX usable on contention
@@ -193,7 +193,7 @@ def _lock_move_scope(connection):
     if not connection.in_transaction or connection.execute("SHOW transaction_isolation").fetchone()[0] != "read committed":
         raise RuntimeError("Workspace move requires the journal's read committed transaction")
     DirectoryCleanupStore().lock(connection)
-    schema = _database_schema("lineage")
+    schema = _database_schema("society")
     lineage = f'"{schema}"'
     # This pins both binding tables against trigger DDL in this decision TX.
     if not (workspace_binding_fence_installed(connection=connection)
@@ -378,7 +378,7 @@ def _possible_default_workspace(workspace_id, record, *, connection):
 
 
 def _pending_handoff_dependency(workspace_id, *, connection, unknown_reasons):
-    schema = _database_schema("lineage")
+    schema = _database_schema("society")
     work = f'"{schema}".workspace_handoff_work'
     items = f'"{schema}".lineage_handoff_items'
     edges = f'"{schema}".lineage_edges'

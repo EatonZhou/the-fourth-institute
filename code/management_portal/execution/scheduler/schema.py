@@ -52,9 +52,6 @@ def initialize_execution_store(connection: Any) -> None:
 
 
 def _create_store(connection: Any) -> None:
-    # Older schemas keep cancel_requested and usage_accounted as BIGINT
-    # until their conversion: SQL writes and compares '1'/'0', which
-    # both BIGINT and BOOLEAN accept.
     connection.executescript(
         """
                 CREATE TABLE IF NOT EXISTS execution_store_meta (
@@ -73,6 +70,9 @@ def _create_store(connection: Any) -> None:
                     claim_token TEXT NOT NULL DEFAULT '',
                     lease_expires_at TIMESTAMPTZ,
                     available_at TIMESTAMPTZ NOT NULL DEFAULT 'epoch',
+                    request_digest TEXT,
+                    started JSONB,
+                    provider_event JSONB,
                     cancel_requested BOOLEAN NOT NULL DEFAULT FALSE,
                     attempts BIGINT NOT NULL DEFAULT 0,
                     checkpoint_json JSONB NOT NULL DEFAULT '{}',
@@ -108,11 +108,14 @@ def _create_store(connection: Any) -> None:
                 );
                 CREATE TABLE IF NOT EXISTS capacity_settings (
                     capacity_key TEXT PRIMARY KEY,
-                    limit_value BIGINT NOT NULL,
+                    limit_value BIGINT,
+                    quota JSONB,
+                    quota_threshold JSONB,
+                    quota_credits JSONB,
                     dispatch_interval_min_seconds DOUBLE PRECISION,
                     dispatch_interval_max_seconds DOUBLE PRECISION,
-                    updated_by TEXT NOT NULL,
-                    updated_at TIMESTAMPTZ NOT NULL
+                    updated_by TEXT,
+                    updated_at TIMESTAMPTZ
                 );
                 CREATE TABLE IF NOT EXISTS execution_actor_dispatch_state (
                     priority BIGINT NOT NULL,

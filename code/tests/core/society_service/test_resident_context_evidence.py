@@ -93,10 +93,8 @@ def test_context_evidence_distinguishes_audit_from_compacted_delivery_without_le
     ]
     old = store.put_segment(segment_type="input", content="superseded-private-input")
     compact = store.put_segment(segment_type="compaction", content_type="application/json",
-                                content={"replacement_history": replacement})
+                                compressed_source_ids=[old], content={"replacement_history": replacement})
     tail = store.put_segment(segment_type="model", content="private-tail")
-    store.add_relations([{"relation_type": "compressed_from", "source_segment_id": old,
-                         "target_segment_id": compact, "operation_id": "test-compact"}])
     store.append_agent_segments(agent, [old, compact, tail], actor_ref="test-actor")
     store.project_chat_message(agent, {"message_id": "queued-message", "role": "user",
                                       "content_parts": [{"type": "text", "text": "not-yet-delivered"}]})

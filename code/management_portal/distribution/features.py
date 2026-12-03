@@ -54,11 +54,11 @@ def catalog(source=None):
             by_id[owner['selection_feature']]['projection_builtin'] = builtin
     if source is not None:
         rows = source.definition_rows([SYSTEM])
-        nodes = {r['node_id']: r for r in rows.get(('lineage','lineage_nodes'), []) if not r.get('deleted_at')}
-        components = {r['node_id']: r for r in rows.get(('lineage','lineage_components'), []) if r['node_id'] in nodes}
-        membership = rows.get(('lineage','function_block_elements'), [])
+        nodes = {r['node_id']: r for r in rows.get(('society','lineage_nodes'), []) if not r.get('deleted_at')}
+        components = {r['node_id']: r for r in rows.get(('society','lineage_components'), []) if r['node_id'] in nodes}
+        membership = rows.get(('society','function_block_elements'), [])
         groups = [(r['function_block_id'], r['title'], {e['element_id'] for e in membership if e['function_block_id'] == r['function_block_id']})
-                  for r in rows.get(('lineage','function_blocks'), [])]
+                  for r in rows.get(('society','function_blocks'), [])]
         covered = set().union(*(ids for _, _, ids in groups)) if groups else set()
         groups += [(i, r.get('title') or i, {i}) for i,r in components.items() if i not in covered and nodes[i]['node_type'] == 'event_source']
         for identity, title, members in groups:

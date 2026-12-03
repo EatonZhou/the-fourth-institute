@@ -79,6 +79,7 @@ class AgentDataStore:
         metadata: Mapping[str, Any] | None = None,
         created_by_agent_id: str = "",
         execution_id: str = "",
+        compressed_source_ids: Sequence[str] | None = None,
         replay_model_item: bool = False,
     ) -> str:
         return self.segments.put_segment(
@@ -87,7 +88,7 @@ class AgentDataStore:
             created_by_actor_ref=created_by_actor_ref,
             performed_by_actor_ref=performed_by_actor_ref, content_type=content_type,
             metadata=metadata, created_by_agent_id=created_by_agent_id, execution_id=execution_id,
-            replay_model_item=replay_model_item,
+            compressed_source_ids=compressed_source_ids, replay_model_item=replay_model_item,
         )
 
     def has_segment(self, segment_id: str) -> bool:
@@ -108,8 +109,8 @@ class AgentDataStore:
     def add_relations(
         self,
         relations: Sequence[Mapping[str, Any]],
-    ) -> list[str]:
-        return self.segments.add_relations(relations)
+    ) -> None:
+        self.segments.add_relations(relations)
 
     def segment_members(self, segment_ids: Sequence[str]) -> list[dict[str, Any]]:
         return self.segments.segment_members(segment_ids)
@@ -817,7 +818,7 @@ class AgentDataStore:
                        s.metadata_json #>> '{message,created_at}' AS created_at,
                        p.body
                 FROM segments s JOIN executions e USING (execution_id)
-                JOIN payloads p ON p.payload_ref = s.content_ref
+                JOIN payloads p ON p.payload_key = s.payload_key
                 WHERE s.execution_id = %s AND e.agent_id = %s AND s.created_by_agent_id = e.agent_id
                   AND e.status IN ('failed', 'cancelled') AND s.segment_type = 'model'
                   AND s.metadata_json #>> '{message,role}' = 'agent'
@@ -829,8 +830,12 @@ class AgentDataStore:
                         AND sibling.metadata_json #>> '{message,message_id}' = s.metadata_json #>> '{message,message_id}'
                   )
                   AND NOT EXISTS (SELECT FROM sequence_segments m WHERE m.segment_id = s.segment_id)
-                  AND NOT EXISTS (SELECT FROM segment_relations r WHERE r.source_segment_id = s.segment_id)
-                  AND NOT EXISTS (SELECT FROM segment_relations r WHERE r.target_segment_id = s.segment_id)
+                  AND NOT EXISTS (SELECT FROM segment_relation_ids r WHERE r.source_segment_id = s.segment_id)
+                  AND NOT EXISTS (SELECT FROM segment_relation_ids r WHERE r.target_segment_id = s.segment_id)
+                  AND NOT EXISTS (
+                      SELECT FROM segments compact WHERE compact.compressed_source_keys IS NOT NULL
+                        AND s.segment_key = ANY(compact.compressed_source_keys)
+                  )
                 ORDER BY s.finished_at, s.segment_id
             """, (execution_id, agent_id)).fetchall()
         return [{'output_id': row['output_id'], 'created_at': row['created_at'],
@@ -842,7 +847,7 @@ class AgentDataStore:
 
         with self.database.read() as connection:
             inputs = connection.execute(
-                "SELECT p.body AS content FROM segments s JOIN payloads p ON p.payload_ref=s.content_ref"
+                "SELECT p.body AS content FROM segments s JOIN payloads p ON p.payload_key=s.payload_key"
                 " WHERE s.execution_id=%s AND s.segment_type='input' ORDER BY s.finished_at NULLS LAST",
                 (execution_id,),
             ).fetchall()
@@ -854,7 +859,7 @@ class AgentDataStore:
             replies = final_reply_rows(connection, [execution_id])
             if replies and replies[0]["segment_id"]:
                 answer = connection.execute(
-                    "SELECT p.body AS content FROM segments s JOIN payloads p ON p.payload_ref=s.content_ref"
+                    "SELECT p.body AS content FROM segments s JOIN payloads p ON p.payload_key=s.payload_key"
                     " WHERE s.segment_id=%s AND s.segment_type='model'",
                     (replies[0]["segment_id"],),
                 ).fetchone()
@@ -863,7 +868,7 @@ class AgentDataStore:
                 following = connection.execute(
                     "SELECT e.execution_id, e.started_at, p.body AS content FROM executions e"
                     " JOIN segments s ON s.execution_id = e.execution_id AND s.segment_type = 'input'"
-                    " JOIN payloads p ON p.payload_ref=s.content_ref"
+                    " JOIN payloads p ON p.payload_key=s.payload_key"
                     " WHERE e.agent_id=%s AND e.started_at > %s ORDER BY e.started_at LIMIT 1",
                     (str(execution["agent_id"]), str(execution["started_at"])),
                 ).fetchone()

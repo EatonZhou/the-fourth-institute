@@ -143,3 +143,29 @@ def test_invalid_preparation_rolls_back_execution_and_inputs(resident_record):
     store = get_agent_data_store()
     assert store.execution(value["execution_id"]) is None
     assert execution_inputs.latest(store, resident_record["resident_id"], "msg_primary") is None
+
+
+def test_unconfigured_preparation_ends_while_temporarily_unavailable_account_can_retry(resident_record, monkeypatch):
+    from management_portal.society_service.resident import execution_domain as domain
+    from management_portal.society_service.resident.default_backend import AccountChoiceRequired
+    from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
+
+    job = preparation()
+    work.write(resident_record, job)
+
+    def unavailable(*_):
+        raise DefaultAccountUnavailable("temporarily unavailable")
+
+    monkeypatch.setattr(domain, "bind_before_execution", unavailable)
+    assert domain._prepare_resident_continuation(resident_record) is None
+    assert get_agent_data_store().execution(job["execution_id"])["status"] == "preparing"
+
+    def missing(*_):
+        raise AccountChoiceRequired("尚未选择执行账号")
+
+    monkeypatch.setattr(domain, "bind_before_execution", missing)
+    rid, continuation = domain._prepare_resident_continuation(resident_record)
+    domain.run_resident_execution(rid, continuation)
+    final = get_agent_data_store().execution(job["execution_id"])
+    assert final["status"] == "failed" and "尚未选择执行账号" in final["error"]
+    assert not work.read(resident_record).get("execution_id")

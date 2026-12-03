@@ -1,7 +1,8 @@
 """Executions: the record of each provider call, its accepted input and its final reply."""
 from __future__ import annotations
 
-from management_common.canonical_json import canonical_json_digest
+from .execution_facts import put_fact
+
 import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime
@@ -18,7 +19,6 @@ from ..conversation_projection import CHAT_PREDICATE, CHAT_SEGMENT, REPLY_SEGMEN
 from .. import execution_inputs
 
 
-SESSION_INPUT_ACCEPTANCE_SCHEMA = "tfi.session-input-acceptance.v1"
 
 
 def _later_than(value: str, boundary: str) -> bool:
@@ -43,6 +43,9 @@ def _execution_record(row: Any) -> dict[str, Any]:
         "finished_at": (iso_time(row["finished_at"]) or ""),
         "status": str(row["status"]),
         "usage": located_record(row["usage_json"] or {}),
+        "model": row["model"],
+        "reasoning_effort": row["reasoning_effort"],
+        "error": row["error"],
     }
 
 
@@ -62,12 +65,17 @@ def record_execution_submission_in(connection: Any, request: Any, *, request_dig
                              (request.execution_id,)).fetchone()
     if row is None or (row["agent_id"], row["actor_ref"], row["provider"]) != (request.agent_id, request.actor, request.provider):
         raise ValueError("Execution submission does not match its immutable provenance")
-    put_operation(connection, operation_id="execution_submission:" + request.execution_id,
-                  kind="execution_submission", agent_id=request.agent_id, created_at=submitted_at,
-                  data={"schema": "tfi.execution-submission.v1", "execution_id": request.execution_id,
+    put_fact(connection, request.execution_id, kind="execution_submission", created_at=submitted_at,
+                  data={"execution_id": request.execution_id,
                         "service_type": request.service_type, "operation": request.operation,
                         "request_digest": request_digest})
 
+    connection.execute(
+        "UPDATE executions SET model=COALESCE(model,%s), reasoning_effort=COALESCE(reasoning_effort,%s) "
+        "WHERE execution_id=%s",
+        (request.runtime_options.get("model") or None, request.runtime_options.get("reasoning_effort") or None,
+         request.execution_id),
+    )
     record_turn_continuation_in(connection, request, at=submitted_at)
 
 
@@ -80,11 +88,10 @@ def record_turn_continuation_in(connection: Any, request: Any, *, at: str) -> No
     if continuation is not None:
         predecessor = continuation["predecessor_execution_id"]
         prior = connection.execute("""
-            SELECT o.data_json FROM executions e JOIN agent_operations o
-              ON o.operation_id=%s AND o.agent_id=e.agent_id
-            WHERE e.execution_id=%s AND e.status='failed' AND e.actor_ref=%s
+            SELECT e.provider_turn_ended->'data' AS data_json FROM executions e
+            WHERE e.provider_turn_ended IS NOT NULL AND e.execution_id=%s AND e.status='failed' AND e.actor_ref=%s
               AND e.agent_id=%s AND e.provider=%s
-        """, ("provider_turn_ended:" + predecessor, predecessor, request.actor,
+        """, (predecessor, request.actor,
               request.agent_id, request.provider)).fetchone()
         if not prior:
             raise ValueError("Continuation requires a failed predecessor with turn-end evidence")
@@ -93,21 +100,15 @@ def record_turn_continuation_in(connection: Any, request: Any, *, at: str) -> No
             continuation.get(key) != facts.get(key) for key in ("reason", "input_received", "successor_turn_id")
         ):
             raise ValueError("Continuation differs from the predecessor's turn-end evidence")
-        put_operation(connection, operation_id="execution_continuation:" + request.execution_id,
-                      kind="execution_continuation", agent_id=request.agent_id, created_at=at,
+        put_fact(connection, request.execution_id, kind="execution_continuation", created_at=at,
                       data={**continuation, "execution_id": request.execution_id})
-
-
-def _session_input_acceptance_id(session_ref: str, agent_id: str) -> str:
-    digest = canonical_json_digest([session_ref, agent_id])
-    return f"segment_session_input_acceptance_{digest}"
 
 
 def session_input_acceptance(
     connection: Any, session_ref: str, agent_id: str,
 ) -> dict[str, Any] | None:
     row = connection.execute(
-        "SELECT data_json FROM agent_operations WHERE kind='input_accepted' AND session_ref=%s AND agent_id=%s ORDER BY created_at LIMIT 1",
+        "SELECT input_accepted->'data' AS data_json FROM executions WHERE input_accepted IS NOT NULL AND provider_session_ref=%s AND agent_id=%s",
         (session_ref, agent_id),
     ).fetchone()
     return located_record(row["data_json"]) if row else None
@@ -116,24 +117,23 @@ def session_input_acceptance(
 def record_session_input_acceptance(
     connection: Any, execution: Mapping[str, Any],
 ) -> bool:
-    """Persist the first accepted turn independently of Execution retention."""
+    """Keep one acceptance per session and Agent on its long-lived evidence execution."""
     session_ref = str(execution["provider_session_ref"] or "")
     turn_id = str(execution["provider_turn_id"] or "").strip()
     agent_id = str(execution["agent_id"])
-    if not session_ref or not turn_id:
-        return False
-    if session_input_acceptance(connection, session_ref, agent_id) is not None:
+    if not session_ref or not turn_id or session_input_acceptance(connection, session_ref, agent_id) is not None:
         return False
     session = connection.execute(
-        'SELECT provider FROM provider_sessions WHERE provider_session_ref = %s',
+        'SELECT provider FROM provider_sessions WHERE provider_session_ref = %s FOR NO KEY UPDATE',
         (session_ref,),
     ).fetchone()
     if session is None or session["provider"] != execution["provider"]:
         raise ValueError("Session input acceptance requires the matching Provider Session")
+    if session_input_acceptance(connection, session_ref, agent_id) is not None:
+        return False
     at = utc_now()
-    put_operation(connection, operation_id=_session_input_acceptance_id(session_ref, agent_id),
-        kind="input_accepted", agent_id=agent_id, session_ref=session_ref, created_at=at,
-        data={"schema": SESSION_INPUT_ACCEPTANCE_SCHEMA, "provider_session_ref": session_ref,
+    put_fact(connection, execution["execution_id"], kind="input_accepted", created_at=at,
+        data={"provider_session_ref": session_ref,
               "agent_id": agent_id, "provider_turn_id": turn_id,
               "evidence_execution_id": str(execution["execution_id"]), "recorded_at": at})
     return True
@@ -154,7 +154,7 @@ def final_reply_rows(connection: Any, executions: Sequence[str]) -> list[Any]:
     return connection.execute(
             "WITH selected_executions AS MATERIALIZED ("
             "SELECT execution_id,usage_json,status,trace_sequence_id FROM executions "
-            f"JOIN agents USING(agent_id) WHERE execution_id=ANY(%s) AND status IN {TERMINAL_STATUS_SQL}), "
+            f"JOIN agent_trace_ids USING(agent_id) WHERE execution_id=ANY(%s) AND status IN {TERMINAL_STATUS_SQL}), "
             "replies AS ("
             "SELECT execution.*,segment.segment_id,segment.metadata_json,member.ordinal FROM selected_executions execution "
             "JOIN LATERAL (SELECT segment_id,metadata_json AS metadata_json FROM segments segment "
@@ -166,11 +166,11 @@ def final_reply_rows(connection: Any, executions: Sequence[str]) -> list[Any]:
             f"WHERE {CHAT_PREDICATE} AND metadata_json#>>'{{message,message_id}}'=segment.metadata_json#>>'{{message,message_id}}' "
             "OFFSET 0) previous JOIN sequence_segments earlier ON earlier.segment_id=previous.segment_id "
             "AND earlier.sequence_id=execution.trace_sequence_id AND earlier.ordinal<member.ordinal) "
-            "UNION ALL SELECT execution.*, NULL AS segment_id,operation.data_json->'metadata',position.ordinal "
-            "FROM selected_executions execution JOIN operation_positions position "
+            "UNION ALL SELECT execution.*, NULL AS segment_id,operation.metadata,position.ordinal "
+            "FROM selected_executions execution JOIN positioned_operations position "
             "ON position.sequence_id=execution.trace_sequence_id "
-            "JOIN agent_operations operation USING(operation_id) "
-            "WHERE operation.kind='notice' AND operation.data_json->>'execution_id'=execution.execution_id) "
+            "JOIN agent_artifacts operation USING(operation_id) "
+            "WHERE position.source_kind='notice' AND operation.kind='notice' AND operation.execution_id=execution.execution_id) "
             "SELECT DISTINCT ON (execution_id) execution_id,usage_json,segment_id, "
             "segment.metadata_json#>>'{message,message_id}' AS message_id FROM replies segment "
             f"WHERE {REPLY_SEGMENT} "
@@ -237,8 +237,7 @@ class ExecutionRecords:
             ).fetchone()
             if execution is None:
                 raise KeyError(execution_id)
-            put_operation(connection, operation_id="execution_completion:" + execution_id,
-                          kind="execution_completion", agent_id=execution["agent_id"],
+            put_fact(connection, execution_id, kind="execution_completion",
                           created_at=utc_now(), data=details)
 
         self.database.write(write)
@@ -268,7 +267,7 @@ class ExecutionRecords:
             ).fetchone()
             if execution is None:
                 raise KeyError(execution_id)
-            data = {"schema": "tfi.subscription-native-link.v1", "execution_id": execution_id,
+            data = {"execution_id": execution_id,
                     "provider": provider, "account_id": account_id,
                     "backend_route_id": backend_route_id, "native_session_id": native_session_id,
                     "native_turn_id": native_turn_id}
@@ -650,13 +649,12 @@ class ExecutionRecords:
                 "SELECT e.status,e.created_at,e.started_at,e.finished_at,"
                 "NULLIF(e.provider_session_ref,'') IS NOT NULL AS session_ref_recorded,"
                 "NULLIF(e.provider_turn_id,'') IS NOT NULL AS turn_id_recorded,"
-                "o.operation_id IS NOT NULL AS submission_recorded,o.created_at AS submitted_at,"
-                "o.data_json->>'service_type' AS service_type,o.data_json->>'operation' AS operation "
-                "FROM executions e LEFT JOIN agent_operations o "
-                "ON o.operation_id=%s AND o.kind='execution_submission' AND o.agent_id=e.agent_id "
+                "e.execution_submission IS NOT NULL AS submission_recorded,(e.execution_submission->>'at')::timestamptz AS submitted_at,"
+                "e.execution_submission->'data'->>'service_type' AS service_type,e.execution_submission->'data'->>'operation' AS operation "
+                "FROM executions e "
                 "WHERE e.execution_id=%s AND e.agent_id=%s AND EXISTS "
                 "(SELECT 1 FROM execution_inputs i WHERE i.execution_id=e.execution_id AND i.message_id=%s)",
-                ("execution_submission:" + execution_id, execution_id, agent_id, message_id),
+                (execution_id, agent_id, message_id),
             ).fetchone()
         if row is None:
             raise KeyError(execution_id)
@@ -683,15 +681,11 @@ class ExecutionRecords:
             ).fetchone()
             if row is None:
                 return None
-            submission = connection.execute(
-                "SELECT created_at,data_json FROM agent_operations WHERE operation_id=%s "
-                "AND kind='execution_submission' AND agent_id=%s",
-                ("execution_submission:" + str(execution_id), row["agent_id"]),
-            ).fetchone()
-            facts = located_record(submission["data_json"]) if submission is not None else {}
+            submission = row["execution_submission"] or {}
+            facts = submission.get("data") or {}
             return {**_execution_record(row), "final_message_id": str(row["final_message_id"] or ""),
                     "service_type": facts.get("service_type"), "operation": facts.get("operation"),
-                    "submitted_at": iso_time(submission["created_at"]) if submission is not None else None,
+                    "submitted_at": iso_time(instant(submission["at"])) if submission else None,
                     "inputs": execution_inputs.read_in(connection, str(execution_id))}
 
     def binding_has_accepted_input(self, binding_id: str, *, agent_id: str) -> bool:

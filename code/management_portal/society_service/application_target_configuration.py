@@ -45,7 +45,7 @@ def _view(connection, application, field, row) -> dict:
 
 def get(application: str) -> dict:
     field = target_field(application)
-    with portal_database(schema='lineage').read() as connection:
+    with portal_database(schema='society').read() as connection:
         return _view(connection, application, field, _row(connection, application, field))
 
 def update(application: str, changes: dict, actor: str, *, expected_revision: int) -> dict:
@@ -66,7 +66,7 @@ def update(application: str, changes: dict, actor: str, *, expected_revision: in
         raise ValueError('reason must be text of at most 1000 characters')
     if 'target_id' in changes and (not isinstance(changes['target_id'], str) or not re.fullmatch(field.removesuffix('_id') + '_[0-9a-f]{12}', changes['target_id'])):
         raise ValueError("target_id must match the application's target type")
-    with portal_database(schema='lineage').transaction() as connection:
+    with portal_database(schema='society').transaction() as connection:
         connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || %s, 0))', (':application-target:' + application,))
         before = _row(connection, application, field, lock=' FOR UPDATE')
         revision = int(before['revision']) if before else 0
@@ -88,7 +88,7 @@ def admission_scope(application: str):
     field = target_field(application)
     if not supports_admission_pause(application):
         raise ConfigurationConflict('This application does not support admission controls')
-    with portal_database(schema='lineage').transaction() as connection:
+    with portal_database(schema='society').transaction() as connection:
         row = _row(connection, application, field, lock=' FOR SHARE')
         if row and row['admission_paused']:
             raise AdmissionPaused('Application admission is paused', details={'application': application, 'revision': row['revision'], 'reason': row['reason'], 'target_id': row['target_id']})

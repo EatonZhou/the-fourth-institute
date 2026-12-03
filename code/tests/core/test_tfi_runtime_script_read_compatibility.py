@@ -68,11 +68,11 @@ def test_smoke_proof_reads_retained_request_without_business_or_writes(monkeypat
         def execute(sql, parameters):
             assert sql.lstrip().startswith('SELECT ')
             queries.append((schema, parameters))
-            if schema == 'lineage':
+            if schema == 'society':
                 assert 'conversation_input_states' in sql
                 value = {'completed': True}
             elif schema == 'agent':
-                assert 'chat_message_positions reply' in sql
+                assert 'chat_positions reply' in sql
                 value = {'execution_id': 'execution-fixture'}
             else:
                 assert schema == 'execution_runtime' and 'FROM executions' in sql

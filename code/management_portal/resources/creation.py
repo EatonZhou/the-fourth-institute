@@ -355,10 +355,11 @@ class Creation:
     def _check_identity(self, connection):
         """Normal creation never reuses a deleted identity."""
         from .directory.registrations import is_deleted
-        from .registry_store import get_registry_store
+        from .registry_store import collection_table, get_registry_store
         deleted = is_deleted(self.resource_id, connection=connection)
         registry = get_registry_store()
-        if connection.execute(f'SELECT 1 FROM "{registry.database.schema}".current_resource_documents '
+        table = collection_table("retired_resource_creations")
+        if connection.execute(f'SELECT 1 FROM "{registry.database.schema}".{table} '
                               'WHERE collection=%s AND document_id=%s',
                               ('retired_resource_creations', self.key)).fetchone():
             raise ValueError('Creation operation belongs to a retired instance')

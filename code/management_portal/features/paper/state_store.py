@@ -54,7 +54,8 @@ def _record_table(kind):
     identity, fields = KINDS[kind]
     columns = ",".join(f"{key} {sql_type}" for key, sql_type in fields.items())
     ddl = f"CREATE TABLE IF NOT EXISTS {kind} ({identity} TEXT PRIMARY KEY,{columns});\n"
-    ddl += f"CREATE INDEX IF NOT EXISTS {kind}_created ON {kind}(created_at,{identity});\n"
+    if kind not in ("notes", "reviews"):
+        ddl += f"CREATE INDEX IF NOT EXISTS {kind}_created ON {kind}(created_at,{identity});\n"
     if "paper_id" in fields:
         ddl += f"CREATE INDEX IF NOT EXISTS {kind}_paper_created ON {kind}(paper_id,created_at,{identity});\n"
     return ddl

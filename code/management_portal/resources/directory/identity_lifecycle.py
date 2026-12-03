@@ -149,20 +149,21 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
     for row in connection.execute(f'SELECT workspace_id FROM {workspace_table} WHERE deleted_at IS NULL').fetchall():
         check_budget()
         refresh_workspace(connection, row['workspace_id'])
-    from ..registry_store import collection_table
-    from ..content_directories import READ_VIEW
+    from ..registry_store import collection_groups
     # Feature descriptors keep the same Resource directory contract, while
     # their owner tables must be guarded after an offline archive restore too.
-    for name in sorted({'registry_documents', *(collection_table(kind) for kind in COLLECTIONS)}):
+    groups = dict(collection_groups(sorted(COLLECTIONS)))
+    for name in sorted({'registry_documents', *groups}):
         table = '"' + _database_schema('resource_registry') + '".' + name
         deps.install_source_guard(connection, table=table, kind='resource',
             key="collection || ':' || {row}.document_id", watched=['collection','document_id','document_json'],
             condition=GUARD_CONDITION)
-    table = '"' + _database_schema('resource_registry') + '".' + READ_VIEW
-    for row in connection.execute(f'SELECT collection,document_id,document_json FROM {table} WHERE collection=ANY(%s)',
-                                   (list(COLLECTIONS),)).fetchall():
-        check_budget()
-        refresh_directory_dependency(connection, row['collection'], row['document_id'], located_record(row['document_json']))
+    for name, kinds in groups.items():
+        table = '"' + _database_schema('resource_registry') + '".' + name
+        for row in connection.execute(f'SELECT collection,document_id,document_json FROM {table} WHERE collection=ANY(%s)',
+                                       (kinds,)).fetchall():
+            check_budget()
+            refresh_directory_dependency(connection, row['collection'], row['document_id'], located_record(row['document_json']))
     from management_common.directory.retention import RetentionStore, refresh_artifact, initialize_retention_schema
     from management_common.directory.retention_layout import physical_table
     retention = RetentionStore()

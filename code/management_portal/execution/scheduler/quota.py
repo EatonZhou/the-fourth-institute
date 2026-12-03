@@ -25,8 +25,11 @@ class SchedulerQuota:
 
     def quota_states(self, connection, capacity_keys, binding_ids, *, now, account_snapshot=None):
         """Read quota samples, thresholds and overrides once for a scheduling pass."""
-        keys = [prefix + key for key in capacity_keys for prefix in ("quota:", "quota_threshold:", "quota_credits:")]
-        keys.extend("quota_override:" + binding for binding in binding_ids if binding)
+        policies = {row["capacity_key"]: dict(row) for row in connection.execute(
+            "SELECT capacity_key,quota,quota_threshold,quota_credits FROM capacity_settings WHERE capacity_key=ANY(%s)",
+            (list(capacity_keys),),
+        ).fetchall()} if capacity_keys else {}
+        keys = ["quota_override:" + binding for binding in binding_ids if binding]
         metadata = {row["key"]: metadata_object(row["value"]) for row in connection.execute(
             "SELECT key,value FROM execution_store_meta WHERE key=ANY(%s)", (keys,),
         ).fetchall()} if keys else {}
@@ -35,10 +38,11 @@ class SchedulerQuota:
         )}
         states = {}
         for key in capacity_keys:
-            sample = metadata.get("quota:" + key, {})
-            threshold = account_close_threshold(accounts[key], sample, metadata.get("quota_threshold:" + key, {}))
+            policy = policies.get(key, {})
+            sample = policy.get("quota") or {}
+            threshold = account_close_threshold(accounts[key], sample, policy.get("quota_threshold") or {})
             states[key] = quota_state(sample, now=now, threshold=threshold,
-                allow_credits=metadata.get("quota_credits:" + key, {}).get("allow_credits") is True,
+                allow_credits=(policy.get("quota_credits") or {}).get("allow_credits") is True,
                 credits_supported=supports_credits(accounts[key]))
         overrides = {binding: metadata["quota_override:" + binding] for binding in binding_ids
                      if metadata.get("quota_override:" + binding, {}).get("enabled") is True}
@@ -60,14 +64,14 @@ class SchedulerQuota:
 
     def credit_settings(self, connection, capacity_key):
         account = next((a for a in self.accounts.accounts() if a.capacity_key == capacity_key), None)
-        row = connection.execute('SELECT value FROM execution_store_meta WHERE key=%s', (f"quota_credits:{capacity_key}",)).fetchone()
-        return {"allow_credits": (metadata_object(row["value"]) if row else {}).get("allow_credits") is True,
+        row = connection.execute('SELECT quota_credits AS value FROM capacity_settings WHERE capacity_key=%s', (capacity_key,)).fetchone()
+        return {"allow_credits": ((row["value"] or {}) if row else {}).get("allow_credits") is True,
                 "credits_supported": supports_credits(account)}
 
     def close_threshold(self, connection, capacity_key, sample=None):
         account = next(a for a in self.accounts.accounts() if a.capacity_key == capacity_key)
         if sample is None:
-            row = connection.execute('SELECT value FROM execution_store_meta WHERE key=%s', (f"quota:{capacity_key}",)).fetchone()
-            sample = metadata_object(row["value"]) if row else {}
-        row = connection.execute('SELECT value FROM execution_store_meta WHERE key=%s', (f"quota_threshold:{capacity_key}",)).fetchone()
-        return account_close_threshold(account, sample, metadata_object(row["value"]) if row else {})
+            row = connection.execute('SELECT quota AS value FROM capacity_settings WHERE capacity_key=%s', (capacity_key,)).fetchone()
+            sample = (row["value"] or {}) if row else {}
+        row = connection.execute('SELECT quota_threshold AS value FROM capacity_settings WHERE capacity_key=%s', (capacity_key,)).fetchone()
+        return account_close_threshold(account, sample, (row["value"] or {}) if row else {})

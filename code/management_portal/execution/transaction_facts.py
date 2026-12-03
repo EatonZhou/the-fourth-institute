@@ -19,8 +19,8 @@ def message_business_refs():
     """Placed messages and their owning Resident, for exact business-reference reads."""
     schema = _database_schema("agent")
     return f"""(SELECT a.agent_id AS resident_id, p.message_id, p.business_ref, p.created_at
-                 FROM "{schema}".chat_message_positions p
-                 JOIN "{schema}".agents a ON a.trace_sequence_id=p.sequence_id
+                 FROM "{schema}".chat_positions p
+                 JOIN "{schema}".agent_trace_ids a ON a.trace_sequence_id=p.sequence_id
                 WHERE p.business_ref IS NOT NULL AND p.message_id IS NOT NULL
                   AND p.source_kind <> 'sync')"""
 
@@ -32,27 +32,27 @@ def input_facts():
 
 def continuable_turns():
     schema = _database_schema("agent")
-    return f"""(SELECT operation_id, agent_id
-                FROM "{schema}".agent_operations WHERE kind='provider_turn_ended'
-                AND data_json->'can_continue'='true'::jsonb)"""
+    return f"""(SELECT execution_id, agent_id FROM "{schema}".executions
+                WHERE provider_turn_ended->'data'->'can_continue'='true'::jsonb)"""
 
 
 def retry_facts():
     schema = _database_schema("agent")
-    return f"""(SELECT operation_id, data_json->>'predecessor_execution_id' AS predecessor
-                FROM "{schema}".agent_operations WHERE kind IN ('input_retry','input_retry_member'))"""
+    return f"""(SELECT execution_id,NULL::text AS message_id,input_retry->'data'->>'predecessor_execution_id' AS predecessor
+                FROM "{schema}".executions WHERE input_retry IS NOT NULL UNION ALL
+                SELECT execution_id,message_id,input_retry_member->'data'->>'predecessor_execution_id'
+                FROM "{schema}".execution_inputs WHERE input_retry_member IS NOT NULL)"""
 
 
 def continuation_facts():
     schema = _database_schema("agent")
-    return f"""(SELECT operation_id, data_json->>'execution_id' AS execution_id,
-                       data_json->>'predecessor_execution_id' AS predecessor_execution_id
-                FROM "{schema}".agent_operations WHERE kind='execution_continuation')"""
+    return f"""(SELECT execution_id,execution_continuation->'data'->>'predecessor_execution_id' AS predecessor_execution_id
+                FROM "{schema}".executions WHERE execution_continuation IS NOT NULL)"""
 
 
 def handoff_facts():
     schema = _database_schema("agent")
-    return f"""(SELECT operation_id FROM "{schema}".agent_operations WHERE kind='execution_handoff')"""
+    return f'(SELECT execution_id FROM "{schema}".executions WHERE execution_handoff IS NOT NULL)'
 
 
 def lock_execution_status(connection, execution_id):
@@ -87,7 +87,7 @@ def appended_input_sources(connection, caller, execution_id):
     prefix = '"' + _database_schema("agent") + '".'
     return connection.execute(
         f"SELECT source.segment_id,source.metadata_json FROM {prefix}segments delivered "
-        f"JOIN {prefix}segment_relations relation ON relation.target_segment_id=delivered.segment_id "
+        f"JOIN {prefix}segment_relation_ids relation ON relation.target_segment_id=delivered.segment_id "
         f"JOIN {prefix}segments source ON source.segment_id=relation.source_segment_id "
         "WHERE delivered.execution_id=%s AND delivered.created_by_agent_id=%s "
         "AND delivered.metadata_json->>'kind'='appended_provider_input' "

@@ -305,7 +305,7 @@ def _recorded(store: AgentDataStore, agent_id: str, segment_id: str, created_at:
 def _operation_positions(store, agent):
     with store.database.read() as connection:
         return {row["operation_id"]: int(row["ordinal"]) for row in connection.execute(
-            "SELECT operation_id,ordinal FROM operation_positions WHERE sequence_id=%s",
+            "SELECT operation_id,ordinal FROM positioned_operations WHERE sequence_id=%s",
             (store.trace_sequence_id(agent),)).fetchall()}
 
 

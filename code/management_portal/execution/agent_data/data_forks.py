@@ -8,6 +8,8 @@ from typing import Any
 from management_common.database.time import iso_time
 from management_common.location_records import located_record
 
+from ..chat import position_index
+from .sequence_storage import fork_ranges
 from .data_chat import CHAT_COUNT_SQL, ChatReads, chat_floor, chat_rows
 from .data_contexts import AgentContexts
 from .data_executions import ExecutionRecords
@@ -15,7 +17,7 @@ from .data_segments import existing_segment_ids, read_segments
 from .data_sessions import ProviderSessions
 from .record_values import stable_segment_id, utc_now
 from .data_trace_edits import TraceEdits
-from .data_traces import agent_trace, append_sequence_ids, locked_trace, sequence_ids, trace_id
+from .data_traces import agent_trace, append_sequence_ids, touch_sequence, locked_trace, sequence_ids, trace_id
 from .operations import put_operation
 
 
@@ -35,7 +37,7 @@ class AgentForks:
         self, *, source_agent_id: str, target_agent_id: str,
         segment_ids: Sequence[str], actor_ref: str,
     ) -> dict[str, Any]:
-        """Materialize the selected immutable references, never a parent's prefix.
+        """Freeze selected Segment references at the child's initial ordinals.
 
         The creation owner freezes selection before publishing the child. Retries
         verify the same selection even after the child has started working.
@@ -61,9 +63,16 @@ class AgentForks:
                 existing = sequence_ids(connection, target_sequence_id)
                 if existing and existing != identities:
                     raise ValueError("Fork target already contains different work")
-                if not existing:
+                if not existing and connection.execute(
+                    "SELECT 1 FROM positioned_operations WHERE sequence_id=%s LIMIT 1", (target_sequence_id,),
+                ).fetchone():
                     append_sequence_ids(connection, sequence={"sequence_id": target_sequence_id},
                                         segment_ids=identities, actor_ref=actor_ref)
+                elif not existing and identities:
+                    source_sequence_id = trace_id(connection, source_id)
+                    fork_ranges(connection, source_sequence_id, target_sequence_id, identities)
+                    position_index.upsert_segments(connection, target_sequence_id, identities)
+                    touch_sequence(connection, target_sequence_id, actor_ref)
             put_operation(connection, operation_id=operation_id, kind="forked", agent_id=target_id,
                           created_at=utc_now(), data=facts)
             return {"source_agent_id": source_id, "target_agent_id": target_id,

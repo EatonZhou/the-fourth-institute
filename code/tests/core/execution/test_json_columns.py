@@ -294,7 +294,7 @@ def test_resource_index_reloads_installed_jsonb_records():
 
 PROGRAM_COLUMNS = {
     "event_source_progress": ("checkpoint_json",), "pending_event_deliveries": ("delivery_json",),
-    "workspace_handoff_work": ("progress_json",), "operator_work": ("checkpoint_json",),
+    "workspace_handoff_work": ("progress_json",), "component_work": ("checkpoint_json",),
     "pending_expiry_notices": ("notice_json",), "resident_delivery_profiles": ("checkpoint_json",),
     "context_absorption_work": ("progress_json",),
 }
@@ -469,7 +469,7 @@ def test_agent_chat_reads_use_jsonb_indexes(monkeypatch):
     by_message = ("SELECT segment.segment_id FROM segments segment "
                   f"WHERE {CHAT_SEGMENT} AND segment.metadata_json #>> '{{message,message_id}}' = %s")
     # Chat finds a message, Segment or notice, in the projection.
-    by_identity = ("SELECT position.source_id FROM chat_message_positions position "
+    by_identity = ("SELECT position.source_id FROM chat_positions position "
                    "WHERE position.message_id = %s AND position.sequence_id = %s AND position.source_kind <> 'sync'")
     with store.database.read_transaction() as connection:
         message_plan = plan(connection, by_message, ("msg_0000000000000b01",))

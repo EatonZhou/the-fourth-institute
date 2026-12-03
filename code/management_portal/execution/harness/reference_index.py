@@ -7,6 +7,8 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
+from ..agent_data.artifacts import TEXT_FIELDS
+
 
 # These immutable functions are part of the index definition. An extraction
 # change needs new function/index names so a running query cannot use old keys.
@@ -30,22 +32,36 @@ FUNCTIONS = (
         RETURN harness_artifact_handles_v1(value::text)""",
 )
 
+# Every original record field is still a retention root after decomposition.
+ARTIFACT_HANDLES = " || ".join(
+    f"harness_artifact_handles_v1({column})"
+    for column in ("content", "metadata", "extra", "chat_display", "operation_id", "agent_id", "created_at_text", *TEXT_FIELDS)
+)
+
 INDEXES = (
     ("payloads_harness_handles_v1_gin", "payloads", "gin (harness_artifact_handles_v1(body))"),
     ("operations_harness_handles_v1_gin", "agent_operations", "gin (harness_artifact_handles_v1(data_json))"),
-    ("segments_harness_content_ref_idx", "segments", "btree (content_ref)"),
+    ("artifacts_harness_handles_v1_gin", "agent_artifacts", f"gin (({ARTIFACT_HANDLES}))"),
+    ("display_harness_handles_v1_gin", "segments", "gin (harness_artifact_handles_v1(chat_display)) WHERE chat_display IS NOT NULL"),
+    ("segments_harness_content_ref_idx", "segments", "btree (payload_key)"),
 )
 
-REFERENCE_QUERY = """
+REFERENCE_QUERY = f"""
     SELECT candidate.handle
     FROM unnest(%s::text[]) AS candidate(handle)
     WHERE EXISTS (
         SELECT FROM agent_operations
         WHERE harness_artifact_handles_v1(data_json) @> ARRAY[candidate.handle]
     ) OR EXISTS (
+        SELECT FROM agent_artifacts
+        WHERE ({ARTIFACT_HANDLES}) @> ARRAY[candidate.handle]
+    ) OR EXISTS (
+        SELECT FROM segments WHERE chat_display IS NOT NULL
+        AND harness_artifact_handles_v1(chat_display) @> ARRAY[candidate.handle]
+    ) OR EXISTS (
         SELECT FROM payloads p
         WHERE harness_artifact_handles_v1(p.body) @> ARRAY[candidate.handle]
-          AND EXISTS (SELECT FROM segments WHERE content_ref = p.payload_ref)
+          AND EXISTS (SELECT FROM segments WHERE payload_key = p.payload_key)
     )
 """
 
@@ -116,7 +132,7 @@ def check_references(connection, handles: list[str]):
                 connection.execute("SET LOCAL statement_timeout = '2s'")
                 connection.execute("SET LOCAL enable_seqscan = off")
                 # Covers direct SQL writes and new Segments with existing payloads.
-                connection.execute("LOCK TABLE payloads, agent_operations, segments IN SHARE MODE NOWAIT")
+                connection.execute("LOCK TABLE payloads, agent_operations, agent_artifacts, segments IN SHARE MODE NOWAIT")
                 referenced = None
                 if indexes_valid(connection):
                     referenced = {row["handle"] for row in connection.execute(REFERENCE_QUERY, (handles,))}

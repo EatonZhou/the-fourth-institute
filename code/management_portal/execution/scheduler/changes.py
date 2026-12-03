@@ -15,7 +15,7 @@ from typing import Any, Callable, Iterator
 from management_common.postgres_notifications import listen, schema_payloads
 
 from ..contracts import execution_timestamp
-from .rows import compact_json, metadata_object
+from .rows import compact_json, json_object
 
 
 TRANSIENT_EVENTS_PER_EXECUTION = 256
@@ -75,6 +75,7 @@ def install_change_triggers(connection: Any) -> None:
         "executions",
         "execution_workers",
         "capacity_dispatch_state",
+        "capacity_settings",
         "execution_input_controls",
         "execution_store_meta",
     ):
@@ -297,8 +298,8 @@ class SchedulerChanges:
         scheduler_transition(connection, execution_id, event_type, event["created_at"])
         if event_type == "started":
             connection.execute(
-                "INSERT INTO execution_store_meta(key,value) VALUES (%s,%s) ON CONFLICT(key) DO NOTHING",
-                (f"started:{execution_id}", compact_json(event)),
+                "UPDATE executions SET started=%s WHERE execution_id=%s AND started IS NULL",
+                (compact_json(event), execution_id),
             )
         pending = getattr(connection, "pending_events", None)
         if pending is None:
@@ -310,9 +311,9 @@ class SchedulerChanges:
     def events(self, connection: Any, execution_id: str, *, after_sequence: int = 0) -> list[dict[str, Any]]:
         cursor = max(0, int(after_sequence))
         items = {int(item["sequence"]): dict(item) for item in self.transient_events(execution_id)}
-        row = connection.execute("SELECT value FROM execution_store_meta WHERE key=%s", (f"started:{execution_id}",)).fetchone()
+        row = connection.execute("SELECT started FROM executions WHERE execution_id=%s AND started IS NOT NULL", (execution_id,)).fetchone()
         if row:
-            event = metadata_object(row["value"])
+            event = json_object(row["started"])
             items[int(event["sequence"])] = event
         return [items[key] for key in sorted(items) if key > cursor]
 

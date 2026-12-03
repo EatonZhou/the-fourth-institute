@@ -52,7 +52,7 @@ def test_default_archive_reinstalls_first_account_usage(primitive_store, tmp_pat
             name for name in distribution_database.SCHEMAS if name != 'execution_account_usage'))
     with distribution_database.read_snapshot() as source_snapshot:
         selected = source_snapshot.definition_rows({chosen})
-        workspace_ids = {row['owned_workspace_id'] for row in selected['lineage', 'residents']}
+        workspace_ids = {row['owned_workspace_id'] for row in selected['society', 'residents']}
         selected['workspace', 'workspaces'] = source_snapshot.rows(
             'workspace', 'workspaces', predicates={'workspace_id': workspace_ids})
         rows, frozen, _ = freeze(selected)
@@ -98,7 +98,7 @@ def test_default_archive_reinstalls_first_account_usage(primitive_store, tmp_pat
                 assert bool(installed) is (source_layout != 'pre-f5')
             install_execution_schema()
             with psycopg.connect(target_dsn) as target:
-                assert target.execute('SELECT lineage_id FROM lineage.lineages').fetchall() == [(chosen,)]
+                assert target.execute('SELECT lineage_id FROM society.lineages').fetchall() == [(chosen,)]
                 for name in ('accounts', 'daily_usage'):
                     assert target.execute(sql.SQL('SELECT count(*) FROM {}').format(
                         sql.Identifier('execution_account_usage', name))).fetchone() == (0,)

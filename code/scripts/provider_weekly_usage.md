@@ -324,7 +324,7 @@ rebuild of a valid parser index. Existing incremental defaults remain in force.
 ### Historical Native Identity
 
 Subscription runtime now writes immutable `subscription_native_link` operations
-(`tfi.subscription-native-link.v1`) to AgentData, separately from logical sessions
+to AgentData, separately from logical sessions
 and runtime requests/checkpoints. Eligibility is the account registration's
 `subscription_login` kind, not the provider's name; API profiles/services are not
 included. Records retain execution/provider/account/route/native session/turn,

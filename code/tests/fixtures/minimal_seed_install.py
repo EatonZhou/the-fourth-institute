@@ -114,7 +114,7 @@ def check_installed(instance, manifest, dsn):
     assert all(p['directory'] == {'owner_id': p['id']} for p in projects)
     from management_common.postgres.database import _portal_row_factory
     with psycopg.connect(dsn, row_factory=_portal_row_factory) as connection:
-        connection.execute('SET search_path TO lineage')
+        connection.execute('SET search_path TO society')
         for table in ['residents','lineages','conversation_events','event_source_progress']:
             assert connection.execute('SELECT count(*) FROM ' + table).fetchone()[0] == 0
         tables = connection.execute("SELECT table_schema,table_name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') AND table_type='BASE TABLE'").fetchall()

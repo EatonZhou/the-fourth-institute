@@ -42,17 +42,17 @@ CREATE TABLE IF NOT EXISTS chat_state (
 );
 
 -- Each message this chat delivered to Portal; open until its input ends.
-CREATE TABLE IF NOT EXISTS telegram_inputs (
+CREATE TABLE IF NOT EXISTS inputs (
   message_id TEXT PRIMARY KEY,
   chat_id TEXT NOT NULL,
   resident_id TEXT NOT NULL,
-  telegram_message_id BIGINT NOT NULL DEFAULT 0,
+  platform_message_id BIGINT NOT NULL DEFAULT 0,
   excerpt TEXT NOT NULL DEFAULT '',
   open BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL
 );
-CREATE INDEX IF NOT EXISTS telegram_inputs_open_idx ON telegram_inputs(chat_id, open);
+CREATE INDEX IF NOT EXISTS inputs_open_idx ON inputs(chat_id, open);
 
 -- Portal messages already sent to a chat; a reply is pushed once.
 CREATE TABLE IF NOT EXISTS delivered_messages (
@@ -230,27 +230,27 @@ class RouterStore:
 
     # -- inputs and replies ----------------------------------------------------------
 
-    def record_input(self, chat_id: str, resident_id: str, message_id: str, telegram_message_id: int,
+    def record_input(self, chat_id: str, resident_id: str, message_id: str, platform_message_id: int,
                      excerpt: str = "") -> None:
         self.init_schema()
         now = now_iso()
         with self.connect() as conn:
             conn.execute(
-                "INSERT INTO telegram_inputs(message_id, chat_id, resident_id, telegram_message_id, excerpt, open, "
+                "INSERT INTO inputs(message_id, chat_id, resident_id, platform_message_id, excerpt, open, "
                 "created_at, updated_at) VALUES(?, ?, ?, ?, ?, TRUE, ?, ?) ON CONFLICT(message_id) DO NOTHING",
-                (str(message_id), str(chat_id), str(resident_id), int(telegram_message_id or 0),
+                (str(message_id), str(chat_id), str(resident_id), int(platform_message_id or 0),
                  str(excerpt or ""), now, now),
             )
 
     def input(self, message_id: str) -> dict[str, Any] | None:
         self.init_schema()
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM telegram_inputs WHERE message_id = ?", (str(message_id),)).fetchone()
+            row = conn.execute("SELECT * FROM inputs WHERE message_id = ?", (str(message_id),)).fetchone()
         return dict(row) if row else None
 
     def open_inputs(self, chat_id: str, resident_id: str = "") -> list[dict[str, Any]]:
         self.init_schema()
-        sql = "SELECT * FROM telegram_inputs WHERE chat_id = ? AND open"
+        sql = "SELECT * FROM inputs WHERE chat_id = ? AND open"
         params: list[Any] = [str(chat_id)]
         if resident_id:
             sql += " AND resident_id = ?"
@@ -262,7 +262,7 @@ class RouterStore:
     def close_input(self, message_id: str) -> None:
         self.init_schema()
         with self.connect() as conn:
-            conn.execute("UPDATE telegram_inputs SET open = FALSE, updated_at = ? WHERE message_id = ?",
+            conn.execute("UPDATE inputs SET open = FALSE, updated_at = ? WHERE message_id = ?",
                          (now_iso(), str(message_id)))
 
     def telegram_input_ids(self, chat_id: str, message_ids: list[str]) -> set[str]:
@@ -272,7 +272,7 @@ class RouterStore:
         marks = ", ".join("?" for _ in message_ids)
         with self.connect() as conn:
             rows = conn.execute(
-                f"SELECT message_id FROM telegram_inputs WHERE chat_id = ? AND message_id IN ({marks})",
+                f"SELECT message_id FROM inputs WHERE chat_id = ? AND message_id IN ({marks})",
                 (str(chat_id), *map(str, message_ids)),
             ).fetchall()
         return {str(row["message_id"]) for row in rows}
@@ -290,7 +290,7 @@ class RouterStore:
     def reopen_input(self, message_id: str) -> None:
         self.init_schema()
         with self.connect() as conn:
-            conn.execute("UPDATE telegram_inputs SET open = TRUE, updated_at = ? WHERE message_id = ?",
+            conn.execute("UPDATE inputs SET open = TRUE, updated_at = ? WHERE message_id = ?",
                          (now_iso(), str(message_id)))
 
     def drop_question_session(self, session_id: str) -> None:
@@ -340,7 +340,7 @@ class RouterStore:
             if row is None:
                 # Inputs accepted before inbound links were introduced remain quotable.
                 row = conn.execute(
-                    "SELECT resident_id, message_id FROM telegram_inputs WHERE chat_id=? AND telegram_message_id=?",
+                    "SELECT resident_id, message_id FROM inputs WHERE chat_id=? AND platform_message_id=?",
                     (str(chat_id), int(telegram_message_id)),
                 ).fetchone()
         return dict(row) if row else None
@@ -355,8 +355,8 @@ class RouterStore:
             rows = conn.execute(
                 "SELECT resident_id,message_id,telegram_message_id,excerpt,created_at FROM ("
                 "SELECT resident_id,message_id,telegram_message_id,excerpt,created_at FROM message_links WHERE chat_id=? "
-                "UNION ALL SELECT resident_id,message_id,telegram_message_id,excerpt,created_at FROM telegram_inputs "
-                "WHERE chat_id=? AND telegram_message_id<>0) AS recent ORDER BY created_at DESC LIMIT 500",
+                "UNION ALL SELECT resident_id,message_id,platform_message_id,excerpt,created_at FROM inputs "
+                "WHERE chat_id=? AND platform_message_id<>0) AS recent ORDER BY created_at DESC LIMIT 500",
                 (str(chat_id), str(chat_id)),
             ).fetchall()
         matches = {}
@@ -583,7 +583,7 @@ class RouterStore:
 
     def counts(self) -> dict[str, int]:
         self.init_schema()
-        tables = ("chat_state", "telegram_inputs", "message_links", "question_sessions", "callback_tokens",
+        tables = ("chat_state", "inputs", "message_links", "question_sessions", "callback_tokens",
                   "attachment_deliveries", "audit_events", "processed_updates")
         with self.connect() as conn:
             return {table: int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]) for table in tables}

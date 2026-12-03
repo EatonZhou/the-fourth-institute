@@ -83,6 +83,15 @@ def collection_table(collection):
     return collection_tables().get(collection, "registry_documents")
 
 
+def collection_groups(collections):
+    """Group query parameters by trusted owner table, including unclaimed kinds."""
+    tables = collection_tables()
+    groups = {}
+    for collection in dict.fromkeys(collections):
+        groups.setdefault(tables.get(collection, "registry_documents"), []).append(collection)
+    return groups.items()
+
+
 def initialize_current_owner_tables(connection, schema):
     """Compose the read projection once; individual owners never replace it."""
     content_directories.initialize(connection, schema)
@@ -148,7 +157,7 @@ class RegistryWriter:
 
     def get(self, collection: str, document_id: str) -> dict[str, Any] | None:
         row = self._connection.execute(
-            f"SELECT document_json FROM {self._schema}.current_resource_documents WHERE collection=%s AND document_id=%s",
+            f"SELECT document_json FROM {self._schema}.{collection_table(collection)} WHERE collection=%s AND document_id=%s",
             (collection, document_id),
         ).fetchone()
         return None if row is None else located_record(row["document_json"])
@@ -158,7 +167,7 @@ class RegistryWriter:
         if not ids:
             return {}
         rows = self._connection.execute(
-            f"SELECT document_id, document_json FROM {self._schema}.current_resource_documents "
+            f"SELECT document_id, document_json FROM {self._schema}.{collection_table(collection)} "
             "WHERE collection=%s AND document_id = ANY(%s)",
             (collection, ids),
         ).fetchall()
@@ -167,7 +176,7 @@ class RegistryWriter:
     def documents(self, collection: str) -> dict[str, dict[str, Any]]:
         """Every document of a collection, read under this transaction's lock."""
         rows = self._connection.execute(
-            f"SELECT document_id, document_json FROM {self._schema}.current_resource_documents WHERE collection=%s ORDER BY document_id",
+            f"SELECT document_id, document_json FROM {self._schema}.{collection_table(collection)} WHERE collection=%s ORDER BY document_id",
             (collection,),
         ).fetchall()
         return {str(row["document_id"]): located_record(row["document_json"]) for row in rows}
@@ -219,8 +228,9 @@ class RegistryWriter:
         # The writer holds the collection lock, including for absent rows.
         # Compare persisted JSONB semantics (not Python's True == 1) before
         # allocating a revision or touching the directory dependency mirror.
+        table = collection_table(collection)
         unchanged = self._connection.execute(
-            f"SELECT c.revision FROM {self._schema}.current_resource_documents d "
+            f"SELECT c.revision FROM {self._schema}.{table} d "
             f"JOIN {self._schema}.registry_collections c USING (collection) "
             "WHERE collection=%s AND document_id=%s AND document_json=%s::jsonb",
             (collection, str(document_id), encoded),
@@ -231,7 +241,6 @@ class RegistryWriter:
             self._unchanged_revisions[collection] = int(unchanged["revision"])
             return
         revision = self._next_revision(collection)
-        table = collection_table(collection)
         self._connection.execute(
             f"INSERT INTO {self._schema}.{table}(collection, document_id, revision, document_json) "
             "VALUES (%s,%s,%s,%s) ON CONFLICT(collection, document_id) DO UPDATE "
@@ -311,11 +320,12 @@ class RegistryStore:
             raise ValueError('Article inspection requires the exact article collection and ID')
         schema = f'"{self.database.schema}"'
         with self.database.snapshot() as connection:
-            missing = [table for table in ('current_resource_documents', 'deleted_identities')
+            owner = collection_table(collection)
+            missing = [table for table in (owner, 'deleted_identities')
                        if connection.execute('SELECT to_regclass(%s)', (schema + '.' + table,)).fetchone()[0] is None]
             if missing:
                 return {'status': 'indeterminate', 'reason': 'table_not_found', 'missing': missing}
-            live = connection.execute(f'SELECT revision FROM {schema}.current_resource_documents '
+            live = connection.execute(f'SELECT revision FROM {schema}.{owner} '
                 'WHERE collection=%s AND document_id=%s', (collection, resource_id)).fetchone()
             deleted = connection.execute(f'SELECT 1 FROM {schema}.deleted_identities WHERE resource_id=%s',
                                          (resource_id,)).fetchone() is not None
@@ -401,7 +411,7 @@ class RegistryStore:
     def get(self, collection: str, document_id: str) -> dict[str, Any] | None:
         with self.database.read_current() as connection:
             row = connection.execute(
-                "SELECT document_json FROM current_resource_documents WHERE collection=%s AND document_id=%s",
+                f"SELECT document_json FROM {collection_table(collection)} WHERE collection=%s AND document_id=%s",
                 (collection, str(document_id)),
             ).fetchone()
         return None if row is None else located_record(row["document_json"])
@@ -412,7 +422,7 @@ class RegistryStore:
             return {}
         with self.database.read_current() as connection:
             rows = connection.execute(
-                "SELECT document_id, document_json FROM current_resource_documents "
+                f"SELECT document_id, document_json FROM {collection_table(collection)} "
                 "WHERE collection=%s AND document_id = ANY(%s)",
                 (collection, ids),
             ).fetchall()
@@ -425,7 +435,7 @@ class RegistryStore:
             return {}
         with self.database.read_current() as connection:
             rows = connection.execute(
-                "SELECT document_id, revision FROM current_resource_documents "
+                f"SELECT document_id, revision FROM {collection_table(collection)} "
                 "WHERE collection=%s AND document_id = ANY(%s)",
                 (collection, ids),
             ).fetchall()
@@ -438,7 +448,7 @@ class RegistryStore:
                 "SELECT revision FROM registry_collections WHERE collection=%s", (collection,),
             ).fetchone()
             rows = connection.execute(
-                "SELECT document_id, document_json FROM current_resource_documents WHERE collection=%s ORDER BY document_id",
+                f"SELECT document_id, document_json FROM {collection_table(collection)} WHERE collection=%s ORDER BY document_id",
                 (collection,),
             ).fetchall()
         return (int(row["revision"]) if row else 0), {
@@ -455,16 +465,22 @@ class RegistryStore:
         if not names or any(not isinstance(name, str) or not name.strip() for name in names):
             raise ValueError("readonly registry snapshots require collection names")
         with self.database.readonly_snapshot() as connection:
-            revisions = {row['collection']: int(row['revision']) for row in connection.execute(
-                'SELECT collection, revision FROM registry_collections WHERE collection = ANY(%s)',
-                (list(names),)).fetchall()}
-            result = {name: (revisions.get(name, 0), {}) for name in names}
-            for row in connection.execute(
-                'SELECT collection, document_id, document_json FROM current_resource_documents '
-                'WHERE collection = ANY(%s) ORDER BY collection, document_id', (list(names),)
-            ).fetchall():
+            return self._snapshots(connection, names, readonly_facts=True)
+
+    @staticmethod
+    def _snapshots(connection, names, *, readonly_facts=False):
+        revisions = {row['collection']: int(row['revision']) for row in connection.execute(
+            'SELECT collection, revision FROM registry_collections WHERE collection = ANY(%s)',
+            (list(names),)).fetchall()}
+        result = {name: (revisions.get(name, 0), {}) for name in names}
+        for table, kinds in collection_groups(names):
+            rows = connection.execute(
+                f'SELECT collection, document_id, document_json FROM {table} '
+                'WHERE collection = ANY(%s) ORDER BY collection, document_id', (kinds,)
+            ).fetchall()
+            for row in rows:
                 document = located_record(row['document_json'])
-                if not isinstance(document, dict):
+                if readonly_facts and not isinstance(document, dict):
                     raise RuntimeError("Registry document must be an object for readonly facts")
                 result[row['collection']][1][row['document_id']] = document
         return result
@@ -474,22 +490,25 @@ class RegistryStore:
 
     def snapshots(self, *collections: str) -> dict[str, tuple[int, dict[str, dict[str, Any]]]]:
         """Related collection revisions and contents in one committed snapshot."""
-        with self.database.snapshot():
-            return {name: self.snapshot(name) for name in collections}
+        if not collections:
+            return {}
+        with self.database.snapshot() as connection:
+            return self._snapshots(connection, collections)
 
     def changes_since(self, collection: str, revision: int) -> tuple[int, dict[str, dict[str, Any]], int]:
         """Documents written after ``revision``, the current revision and document count."""
+        table = collection_table(collection)
         with self.database.snapshot() as connection:
             row = connection.execute(
                 "SELECT revision FROM registry_collections WHERE collection=%s", (collection,),
             ).fetchone()
             rows = connection.execute(
-                "SELECT document_id, document_json FROM current_resource_documents "
+                f"SELECT document_id, document_json FROM {table} "
                 "WHERE collection=%s AND revision > %s",
                 (collection, int(revision)),
             ).fetchall()
             count = connection.execute(
-                "SELECT count(*) AS n FROM current_resource_documents WHERE collection=%s", (collection,),
+                f"SELECT count(*) AS n FROM {table} WHERE collection=%s", (collection,),
             ).fetchone()
         return (int(row["revision"]) if row else 0), {
             str(item["document_id"]): located_record(item["document_json"]) for item in rows
@@ -502,7 +521,7 @@ class RegistryStore:
     def ids(self, collection: str) -> list[str]:
         with self.database.read_current() as connection:
             rows = connection.execute(
-                "SELECT document_id FROM current_resource_documents WHERE collection=%s ORDER BY document_id", (collection,),
+                f"SELECT document_id FROM {collection_table(collection)} WHERE collection=%s ORDER BY document_id", (collection,),
             ).fetchall()
         return [str(row["document_id"]) for row in rows]
 

@@ -8,7 +8,7 @@ TABLE = "instruction_executions"
 RETRY_GUARDS = "instruction_retry_guards"
 PROJECTION_PENDING_CODE = "instruction.projection_pending"
 SERVICE_SCHEMAS = {
-    "society": "lineage",
+    "society": "society",
     "resource": "resource_instructions",
     "execution": "execution_instructions",
     "web": "web_instructions",
@@ -42,10 +42,11 @@ def create_schema(connection):
         f"CREATE UNIQUE INDEX IF NOT EXISTS {TABLE}_request_idx "
         f"ON {TABLE}(caller, instruction, request_key) WHERE request_key <> ''"
     )
-    connection.execute(
-        f"CREATE INDEX IF NOT EXISTS {TABLE}_scope_idx "
-        f"ON {TABLE}(scope_kind, scope_id, updated_at)"
-    )
+    if service != "execution":
+        connection.execute(
+            f"CREATE INDEX IF NOT EXISTS {TABLE}_scope_idx "
+            f"ON {TABLE}(scope_kind, scope_id, updated_at)"
+        )
     connection.execute(f"CREATE INDEX IF NOT EXISTS {TABLE}_expiry_idx ON {TABLE}(updated_at,instruction_id) "
                        "WHERE recovery_key='' AND status IN ('committed','failed')")
     # Pending projections are a handful of rows among hundreds of thousands;

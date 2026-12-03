@@ -274,7 +274,7 @@ def test_owner_view_preserves_the_typed_preimage_and_row_lock(records):
     from management_common.portal.database import portal_database
 
     store = records[0]
-    authority = portal_database(schema='lineage')
+    authority = portal_database(schema='society')
     relation = sql.Identifier(authority.schema, 'residents')
     with store.database.transaction() as c:
         facts = api()._inspect(store, c, RID, locked=True)['typed']
@@ -293,8 +293,8 @@ def test_owner_view_preserves_the_typed_preimage_and_row_lock(records):
                                   'FOR UPDATE NOWAIT').format(relation), (RID,))
     from management_portal.distribution.database import read_snapshot
     with read_snapshot() as archive:
-        assert ('lineage', 'resident_deletion_facts') not in archive.tables
-        assert ('lineage', 'residents') in archive.tables
+        assert ('society', 'resident_deletion_facts') not in archive.tables
+        assert ('society', 'residents') in archive.tables
 
 
 def test_operator_entry_requires_reviewed_snapshot_and_persists_receipt(records, monkeypatch, capsys):

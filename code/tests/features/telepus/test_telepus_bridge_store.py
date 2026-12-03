@@ -39,6 +39,9 @@ def test_chat_state_inputs_links_and_documents_round_trip(telepus_schema):
         store.upsert_chat_state("chat", mode="router")
 
     store.record_input("chat", "resident_aaaaaaaaaaaa", "msg_1", 11, excerpt="你好")
+    assert store.input("msg_1")["platform_message_id"] == 11
+    assert store.linked_message("chat", 11)["message_id"] == "msg_1"
+    assert store.linked_message_by_text("chat", "你好")["telegram_message_id"] == 11
     assert [item["excerpt"] for item in store.open_inputs("chat")] == ["你好"]
     store.close_input("msg_1")
     assert store.open_inputs("chat") == []

@@ -29,7 +29,7 @@ from management_portal.society_service.lineage.release_snapshot import STRUCTURE
 from . import archive_sql
 from .sanitize import scrub
 
-SCHEMAS = ("lineage", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "execution_account_usage", "article", "portal_notice", "instruction_receipts")
+SCHEMAS = ("society", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "execution_account_usage", "article", "portal_notice", "instruction_receipts")
 STRUCTURE = frozenset(STRUCTURE_COLUMNS)
 NEVER_ROWS = {"resident_resource_projection_outbox", "instruction_executions", "instruction_retry_guards",
               "worker_lease", "resident_workspace_transfers", "resident_lifecycle_operations", "effect_recovery_cleanup"}
@@ -180,7 +180,7 @@ class DatabaseSnapshot:
                 accepted = sorted(set(accepted))
                 if column in self.tables[(schema, table)].columns and accepted:
                     clauses.append(sql.SQL("{}::text = ANY(%s)").format(sql.Identifier(column)))
-                    values.append(accepted)
+                    values.append([str(item) for item in accepted])
             if not clauses:
                 return []
             query += sql.SQL(" WHERE ") + sql.SQL(" OR ").join(clauses)
@@ -238,7 +238,7 @@ class DatabaseSnapshot:
         """Read the graph for a candidate already selected by the caller."""
         from management_portal.society_service.lineage.release_snapshot import read_definitions
 
-        return read_definitions(self.connection, self.schemas["lineage"], [identity])[identity]
+        return read_definitions(self.connection, self.schemas["society"], [identity])[identity]
 
     def current_definitions(self, lineage_ids):
         """Read complete graphs on this exported snapshot, without initializing owners."""
@@ -247,7 +247,7 @@ class DatabaseSnapshot:
         ids = set(lineage_ids)
         if not ids:
             return {}
-        result = read_definitions(self.connection, self.schemas["lineage"], ids)
+        result = read_definitions(self.connection, self.schemas["society"], ids)
         # The owner projection omits empty optional collections. Export expects
         # the known-empty shape for hydrated definitions only.
         for definition in result.values():
@@ -255,14 +255,14 @@ class DatabaseSnapshot:
         return result
 
     def _read_structure_rows(self, name, predicates):
-        physical = set(self.tables["lineage", name].columns)
+        physical = set(self.tables["society", name].columns)
         declared = set(STRUCTURE_COLUMNS[name])
         if physical != declared:
             raise ValueError(
                 f"Lineage structure schema differs for {name}: "
                 f"undeclared={sorted(physical - declared)}, missing={sorted(declared - physical)}"
             )
-        return read_structure_rows(self.connection, self.schemas["lineage"], name, predicates)
+        return read_structure_rows(self.connection, self.schemas["society"], name, predicates)
 
     def definition_rows(self, lineage_ids):
 
@@ -272,7 +272,7 @@ class DatabaseSnapshot:
         output = {}
 
         def take(name, **predicates):
-            table = self.tables.get(("lineage", name))
+            table = self.tables.get(("society", name))
             if not table:
                 return []
             rows = self._read_structure_rows(name, predicates) if all(
@@ -281,14 +281,14 @@ class DatabaseSnapshot:
             live = [row for row in rows if not row.get('deleted_at') and all(
                 row.get(column) in values for column, values in predicates.items()
             )]
-            output["lineage", name] = live
+            output["society", name] = live
             return live
 
         for name in ("lineages", "project_lineage_entries", "lineage_layout_positions",
                      "lineage_nodes", "lineage_node_references", "lineage_edges",
                      "function_blocks", "families", "lineage_fragments"):
             take(name, lineage_id=lineage_ids)
-        nodes = output.get(("lineage", "lineage_nodes"), [])
+        nodes = output.get(("society", "lineage_nodes"), [])
         resident_ids = {row["node_id"] for row in nodes if row.get("node_type") == "resident"}
         active = {row["resident_id"] for row in take("residents", resident_id=resident_ids)}
         stale = resident_ids - active
@@ -299,7 +299,7 @@ class DatabaseSnapshot:
             take(name, resident_id=active)
 
         def identities(name, column):
-            return {row[column] for row in output.get(("lineage", name), [])}
+            return {row[column] for row in output.get(("society", name), [])}
 
         blocks = identities("function_blocks", "function_block_id") | {
             row["node_id"] for row in nodes if row.get("node_type") == "function_block"
@@ -316,8 +316,8 @@ class DatabaseSnapshot:
         # Export the graph owner’s current definitions from this snapshot.
         configs = {'lineage_components': {}, 'lineage_edges': {}}
         duty_prompts = {}
-        has_config = any('config_json' in row for name in configs for row in output.get(('lineage', name), []))
-        definitions = self.current_definitions(lineage_ids) if has_config or output.get(('lineage', 'function_block_duties')) else {}
+        has_config = any('config_json' in row for name in configs for row in output.get(('society', name), []))
+        definitions = self.current_definitions(lineage_ids) if has_config or output.get(('society', 'function_block_duties')) else {}
         for definition in definitions.values():
             _validate_definition_input(definition)
             for table, collection in (('lineage_components', 'components'), ('lineage_edges', 'wires')):
@@ -330,13 +330,13 @@ class DatabaseSnapshot:
                 if block.get('duty'):
                     duty_prompts[block['id']] = (block['duty'].get('memory') or {}).get('prompt', '')
         for name, identity in (('lineage_components', 'node_id'), ('lineage_edges', 'edge_id')):
-            for row in output.get(('lineage', name), []):
+            for row in output.get(('society', name), []):
                 if 'config_json' in row:
                     # Non-wire relations are not executable configurations.
                     if name == 'lineage_edges' and row.get('edge_type') not in (None, 'route', 'target', 'watch'):
                         continue
                     row['config_json'] = configs[name][row[identity]]
-        for row in output.get(('lineage', 'function_block_duties'), []):
+        for row in output.get(('society', 'function_block_duties'), []):
             row['memory_prompt'] = duty_prompts[row['function_block_id']]
         return output
 
@@ -350,14 +350,14 @@ class DatabaseSnapshot:
             return {r[field] for r in rows if isinstance(r.get(field), str) and r[field]}
         # Direct business ownership takes precedence over reused message IDs.
         for (schema, name), table in self.tables.items():
-            if schema not in {'lineage', 'resident_context'} or (schema == 'lineage' and name in STRUCTURE) or name in NEVER_ROWS | METADATA:
+            if schema not in {'society', 'resident_context'} or (schema == 'society' and name in STRUCTURE) or name in NEVER_ROWS | METADATA:
                 continue
             if 'resident_id' in table.columns:
                 take(schema, name, resident_id=resident_ids)
             elif 'lineage_id' in table.columns:
                 take(schema, name, lineage_id=lineage_ids)
-        paths = values(output.get(('lineage', 'trigger_paths'), []), 'trigger_path_id')
-        take('lineage', 'trigger_path_steps', trigger_path_id=paths)
+        paths = values(output.get(('society', 'trigger_paths'), []), 'trigger_path_id')
+        take('society', 'trigger_path_steps', trigger_path_id=paths)
         agents = take('agent', 'agents', agent_id=resident_ids)
         owned_agents = set(resident_ids)
         while True:
@@ -368,20 +368,49 @@ class DatabaseSnapshot:
             agents.extend(row for row in children if row['agent_id'] in added)
             owned_agents.update(added)
         executions = take('agent', 'executions', agent_id=owned_agents)
-        operations = take('agent', 'agent_operations', agent_id=owned_agents)
-        sequences = values(agents, 'trace_sequence_id')
-        take('agent', 'sequences', sequence_id=sequences)
-        positions = take('agent', 'sequence_segments', sequence_id=sequences)
-        segments = take('agent', 'segments', segment_id=values(positions, 'segment_id'), created_by_agent_id=owned_agents)
-        # A copied/forked segment may refer to a source segment, but never use
-        # its identity to select other agents, sequences or provider sessions.
-        segment_ids = values(segments, 'segment_id')
-        take('agent', 'segment_relations', source_segment_id=segment_ids, target_segment_id=segment_ids)
-        take('agent', 'payloads', payload_ref=values(segments, 'content_ref'))
+        take('agent', 'agent_operations', agent_id=owned_agents)
+        take('agent', 'agent_artifacts', agent_id=owned_agents)
+        compact = ('agent', 'sequence_members') in self.tables
+        if compact:
+            sequence_keys = {a['trace_sequence_key'] for a in agents}
+            sequence_rows = take('agent', 'sequences', sequence_key=sequence_keys)
+            sequences = values(sequence_rows, 'sequence_id')
+        else:
+            sequences = values(agents, 'trace_sequence_id')
+            take('agent', 'sequences', sequence_id=sequences)
+        if compact:
+            # A selected child owns its frozen selection, including inherited
+            # members. Export them into its own tail to avoid importing a parent.
+            schema = sql.Identifier(self.schemas['agent'])
+            members = self.connection.execute(sql.SQL("""
+                SELECT s.tail_key AS block_key, m.ordinal, m.segment_key
+                FROM {}.sequence_member_keys m JOIN {}.sequences s USING(sequence_key)
+                WHERE s.sequence_id=ANY(%s)
+            """).format(schema, schema), (sorted(sequences),)).fetchall()
+            output['agent', 'sequence_members'] = members
+            segments = take('agent', 'segments', segment_key={m['segment_key'] for m in members},
+                            created_by_agent_id=owned_agents)
+            segment_keys = {row['segment_key'] for row in segments}
+            relations = take('agent', 'segment_relations', source_segment_key=segment_keys, target_segment_key=segment_keys)
+            take('agent', 'payloads', payload_key={row['payload_key'] for row in segments})
+            take('agent', 'chat_message_positions', sequence_key=sequence_keys)
+        else:
+            positions = take('agent', 'sequence_segments', sequence_id=sequences)
+            segments = take('agent', 'segments', segment_id=values(positions, 'segment_id'), created_by_agent_id=owned_agents)
+            segment_ids = values(segments, 'segment_id')
+            relations = take('agent', 'segment_relations', source_segment_id=segment_ids, target_segment_id=segment_ids)
+            take('agent', 'payloads', payload_ref=values(segments, 'content_ref'))
+            take('agent', 'chat_message_positions', sequence_id=sequences)
+        for row in relations:
+            if row.get('trace_positions'):
+                row['trace_positions'] = {agent: facts for agent, facts in row['trace_positions'].items()
+                                          if agent in owned_agents} or None
         take('agent', 'execution_inputs', execution_id=values(executions, 'execution_id'))
-        take('agent', 'operation_positions', sequence_id=sequences)
-        take('agent', 'chat_message_positions', sequence_id=sequences)
-        take('agent', 'chat_actor_activity', sequence_id=sequences)
+        for table in ('operation_positions', 'chat_actor_activity'):
+            if compact:
+                take('agent', table, sequence_key=sequence_keys)
+            else:
+                take('agent', table, sequence_id=sequences)
         return output
 
     def prepare_references(self, selected, archive):
@@ -418,6 +447,18 @@ class DatabaseSnapshot:
                          and tuple(row.get(column) for column in columns) not in targets)
             if absent:
                 missing.append({'constraint':constraint['conname'], 'table':'.'.join(source), 'target':'.'.join(target), 'columns':columns, 'missing_rows':absent})
+        # Array members are logical Segment references with the same closure
+        # requirement as the source FK on an ordinary relation.
+        segments = selected.get(('agent', 'segments'), [])
+        compact = ('agent', 'sequence_members') in self.tables
+        refs = 'compressed_source_keys' if compact else 'compressed_source_ids'
+        segment_ids = {row['segment_key' if compact else 'segment_id'] for row in segments}
+        absent_sources = sum(source not in segment_ids for row in segments
+                             for source in row.get(refs) or ())
+        if absent_sources:
+            missing.append({'constraint':'compaction_sources', 'table':'agent.segments',
+                            'target':'agent.segments', 'columns':[refs],
+                            'missing_rows':absent_sources})
         if missing:
             raise ReferenceClosureError(missing)
         return {'foreign_keys_checked':len(constraints), 'missing_foreign_keys':[], 'detached_control_references':repairs}
@@ -488,6 +529,8 @@ class DatabaseSnapshot:
         from .privacy import source_users
         source_usernames = sorted(set(source_users(selected)) | set(self.source_identity_names()))
         payload_hashes = {}
+        compact_payloads = {}
+        canonical = {}
         for row in selected.get(("agent", "payloads"), []):
             body = bytes(row["body"])
             try:
@@ -500,10 +543,23 @@ class DatabaseSnapshot:
             except UnicodeDecodeError:
                 raise ValueError("Historical AgentData payload is not auditable text")
             row["body"] = body
-            row["sha256"] = hashlib.sha256(body).hexdigest()
+            digest = hashlib.sha256(body).hexdigest()
             row["byte_length"] = len(body)
-            payload_hashes[row["payload_ref"]] = row["sha256"]
+            if "payload_key" in row:
+                row["payload_ref"] = "payload_" + digest
+                survivor = canonical.setdefault(digest, row)
+                compact_payloads[row["payload_key"]] = (row, survivor)
+            else:
+                row["sha256"] = digest
+                payload_hashes[row["payload_ref"]] = digest
+        if canonical:
+            selected["agent", "payloads"] = list(canonical.values())
         for row in selected.get(("agent", "segments"), []):
+            if row.get("payload_key") in compact_payloads:
+                previous, survivor = compact_payloads[row["payload_key"]]
+                mime = row.get("type_override") or previous["content_type"]
+                row["payload_key"] = survivor["payload_key"]
+                row["type_override"] = mime if mime != survivor["content_type"] else None
             if row.get("content_ref") in payload_hashes:
                 row["content_sha256"] = payload_hashes[row["content_ref"]]
         pieces = [_archive_pre_data(ddl["pre-data"])]
@@ -527,14 +583,22 @@ class DatabaseSnapshot:
                 merged = {}
                 for row in rows:
                     clean_actor = scrub(row['actor'], field='actor')
-                    key = (row['sequence_id'], clean_actor)
+                    key = (row.get('sequence_key', row.get('sequence_id')), clean_actor)
                     if key not in merged or row['latest_at'] > merged[key]['latest_at']:
                         merged[key] = {**row, 'actor': clean_actor}
                 rows = list(merged.values())
             table = self.tables[(schema, name)]
             for row in rows:
+                if (schema, name) == ('agent', 'operation_positions'):
+                    row = {k: v for k, v in row.items() if k not in {'event_ref', 'artifact_ref'}}
                 values = []
                 for column, value in row.items():
+                    # Polymorphic Chat sources with old non-hex IDs are stored
+                    # as UTF-8. Apply the same relocation/redaction as the entity ID.
+                    if (schema, name, column) == ('agent', 'chat_message_positions', 'source_key') and bytes(value)[:1] == b'\x00':
+                        source = bytes(value)[1:].decode('utf-8')
+                        value = b'\x00' + scrub(source, mappings=mappings, field='source_id',
+                                                source_usernames=source_usernames).encode('utf-8')
                     if column.endswith('_json') and table.columns[column] in {'text', 'character varying'} and value is not None:
                         value = json.loads(value)
                     clean = scrub(value, mappings=mappings, field=column.removesuffix("_json"), source_usernames=source_usernames)
@@ -555,6 +619,13 @@ class DatabaseSnapshot:
                 if schema=='resource_registry' for row in records
                 if 'collection' in row and type(row.get('revision')) is int]])
             pieces.append(sql.SQL("SELECT setval('resource_registry.registry_revision_seq',{},true);").format(sql.Literal(floor)).as_string(self.connection))
+        # Explicit imported bigint keys must never be reused by a fresh writer.
+        if ('agent', 'sequence_members') in self.tables:
+            for table, column in (('payloads','payload_key'), ('segments','segment_key'),
+                                  ('sequences','sequence_key'), ('sequences','tail_key')):
+                seq = ("'agent.sequence_block_ids'" if column == 'tail_key' else
+                       f"pg_get_serial_sequence('agent.{table}','{column}')")
+                pieces.append(f"SELECT setval({seq},coalesce(max({column}),1),count(*)>0) FROM agent.{table};")
         pieces.append(ddl["post-data"])
         result = "\n".join(pieces)
         for logical, actual in sorted(self.schemas.items(), key=lambda item: len(item[1]), reverse=True):

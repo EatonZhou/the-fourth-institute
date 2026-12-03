@@ -25,10 +25,10 @@ def test_fresh_install_and_read_only_consumers(namespace):
     get_workspace_store().install()
     startup.install()
     startup.install()
-    db = portal_database(schema='lineage')
+    db = portal_database(schema='society')
     with db.read() as connection:
         for schema, table in (
-            ('lineage', 'resident_prepared_inputs'), ('resident_context', 'summary_jobs'),
+            ('society', 'resident_prepared_inputs'), ('resident_context', 'summary_jobs'),
             ('directory_lifecycle', 'society_creation_intents'), ('script_runs', 'runs'),
             ('service_invocations', 'service_invocations'), ('templates', 'templates'),
             ('provider_validation', 'pending_checks'), ('portal_release_events', 'publications'),
@@ -59,7 +59,7 @@ def test_main_install_failure_precedes_workers_and_listener(namespace, monkeypat
     with pytest.raises((psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName), match='workspace'):
         server.main()
     assert not socket.exists()
-    db = portal_database(schema='lineage')
+    db = portal_database(schema='society')
     with psycopg.connect(db.dsn) as connection:
         assert connection.execute('SELECT to_regnamespace(%s)', (db.schema,)).fetchone()[0] is None
 

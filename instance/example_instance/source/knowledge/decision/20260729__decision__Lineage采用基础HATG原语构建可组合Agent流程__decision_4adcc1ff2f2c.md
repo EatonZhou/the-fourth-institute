@@ -938,7 +938,7 @@ flowchart LR
 
 **失败通知。** 只有路径首次进入失败终态才安排通知。已暂停 Event 的历史对账只保留运行事实，不补发失败通知，不启动 Family 失败处理，也不恢复 Event。正常通知从实际输入回执或步骤读取原因，以失败发生日期去重，并注明发生时间、节点和 Trigger Path 标识；不得将旧失败呈现为当前刚发生的执行失败。
 
-**存储与恢复。** 运行推进与路径事实在同一事务提交。event_source_progress、operator_work、resident_delivery_profiles、pending_event_deliveries、pending_expiry_notices 保存尚需处理的工作；resident_execution_work 保存当前准备与恢复游标，resident_execution_release_work 保存终态后的待清理工作。结算后删除临时行，路径、步骤、Execution 与轨迹继续保存。Workspace 交接与上下文吸收使用各自工作表。
+**存储与恢复。** 运行推进与路径事实在同一事务提交。event_source_progress、component_work、resident_delivery_profiles、pending_event_deliveries、pending_expiry_notices 保存尚需处理的工作；resident_execution_work 保存当前准备与恢复游标，resident_execution_release_work 保存终态后的待清理工作。结算后删除临时行，路径、步骤、Execution 与轨迹继续保存。Workspace 交接与上下文吸收使用各自工作表。
 
 **恢复候选来自工作记录。** ExecutionService 按 execution_runtime.executions 中的执行状态与租约恢复进程；SocietyService 不通过遍历所有 Resident 来猜测是否有执行。Resident 的提交前准备、结果投递与确认由 resident_execution_work 发现候选，已确认但尚有投影意图的工作仍保留；终态清理使用 resident_execution_release_work。延迟重启、失败输入重试与配额策略分别查询各自记录。失败重试只检查最新输入、到期复查时间与人工接单/恢复开关，仍由原责任方核定是否允许重试。
 

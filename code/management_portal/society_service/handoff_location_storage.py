@@ -17,13 +17,13 @@ from management_portal.resources.workspace.store import get_workspace_store
 
 def location_tables():
     """Tables exclusively rewritten by this owner, including mixed history/current JSON."""
-    schema = _database_schema('lineage')
+    schema = _database_schema('society')
     return {(schema, table) for table in (
         'lineage_handoff_items', 'workspace_handoff_work', 'lineage_handoff_invocations')}
 
 
 def _tables():
-    schema = _database_schema('lineage')
+    schema = _database_schema('society')
     return tuple(f'"{schema}".{name}' for name in (
         'lineage_handoff_items', 'workspace_handoff_work', 'lineage_edges'))
 
@@ -39,7 +39,7 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
     items, work, edges = _tables()
     if connection.execute('SELECT to_regclass(%s)', (items,)).fetchone()[0] is None:
         return []
-    lineages = f'"{_database_schema("lineage")}".lineages'
+    lineages = f'"{_database_schema("society")}".lineages'
     # Match the graph/runtime owners' row lock before changing their state.
     connection.execute(f'SELECT l.lineage_id FROM {lineages} l WHERE l.deleted_at IS NULL '
         f'AND EXISTS (SELECT 1 FROM {edges} e WHERE e.lineage_id=l.lineage_id '
@@ -114,7 +114,7 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
         """, (json.dumps(path_changes),))
     if relocate:
         moved_cwds = {}
-        invocations = f'"{_database_schema("lineage")}".lineage_handoff_invocations'
+        invocations = f'"{_database_schema("society")}".lineage_handoff_invocations'
         for row in connection.execute(f'SELECT edge_id,cwd FROM {invocations} WHERE cwd IS NOT NULL'
                 + (' AND edge_id=%s' if handoff_id else '') + ' FOR UPDATE',
                 (handoff_id,) if handoff_id else ()).fetchall():
@@ -180,7 +180,7 @@ def relocate_references(connection, source, target, *, workspace_ids=()):
                     or mapped(current.get('path')) != current.get('path') or transform(result, mapped) != result):
                 affected.add(row['edge_id'])
                 break
-    invocations = f'"{_database_schema("lineage")}".lineage_handoff_invocations'
+    invocations = f'"{_database_schema("society")}".lineage_handoff_invocations'
     for row in connection.execute(f'SELECT edge_id,cwd FROM {invocations} WHERE cwd IS NOT NULL'):
         if mapped(row['cwd']) != row['cwd']:
             affected.add(row['edge_id'])

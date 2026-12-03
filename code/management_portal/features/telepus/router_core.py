@@ -343,7 +343,7 @@ class RouterCore:
         except Exception as exc:  # noqa: BLE001
             if _not_found(exc):
                 self.store.close_input(message_id)
-                return [{"text": "这条消息所在的对话已不可用。", "reply_to_telegram_message_id": entry["telegram_message_id"]}]
+                return [{"text": "这条消息所在的对话已不可用。", "reply_to_telegram_message_id": entry["platform_message_id"]}]
             raise
         status = str(input_state.get("state") or "")
         if not is_terminal(status):
@@ -376,12 +376,12 @@ class RouterCore:
                 # Missing execution evidence is not evidence of completion.
                 return []
             for reply in replies:
-                outgoing.extend(self._reply_messages(state, resident_id, reply, reply_to=entry["telegram_message_id"]))
+                outgoing.extend(self._reply_messages(state, resident_id, reply, reply_to=entry["platform_message_id"]))
         if status != "completed" and not outgoing:
             reason = str(input_state.get("error") or input_state.get("failure_reason") or "").strip()
             label = {"cancelled": "已停止", "failed": "处理失败"}.get(status, f"已结束（{status}）")
             outgoing.append({"text": f"这条消息{label}" + (f"：{reason[:300]}" if reason else "。"),
-                             "reply_to_telegram_message_id": entry["telegram_message_id"]})
+                             "reply_to_telegram_message_id": entry["platform_message_id"]})
         self.store.close_input(message_id)
         for item in outgoing:
             item["input"] = message_id

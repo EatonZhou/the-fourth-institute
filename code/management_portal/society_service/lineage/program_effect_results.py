@@ -88,7 +88,7 @@ def effect_runtime_view(
     with get_lineage_data_store().database.read_current() as connection:
         rows = connection.execute(
             "SELECT o.operator_id AS node_id,o.checkpoint_json,s.step_id,s.trigger_path_id,"
-            "s.status,s.finished_at,s.result_json FROM operator_work o LEFT JOIN trigger_path_steps s "
+            "s.status,s.finished_at,s.result_json FROM component_work o LEFT JOIN trigger_path_steps s "
             "ON s.step_id=o.checkpoint_json #>> '{latest_effect,step_id}' "
             "WHERE o.lineage_id=%s AND o.operator_id=ANY(%s)", (lineage_id, ids),
         ).fetchall()

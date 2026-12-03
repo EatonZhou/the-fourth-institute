@@ -72,7 +72,7 @@ def _target_record(application: str, field: str) -> dict[str, str]:
         raise ValueError(f"{application} does not give its work to a {field.removesuffix('_id')}")
     # Readers of application configuration do not initialize or migrate the
     # entire Lineage schema. Long-lived callers can span an owner deployment.
-    with portal_database(schema="lineage").read() as connection:
+    with portal_database(schema="society").read() as connection:
         if field == "lineage_id":
             query = ("SELECT i.lineage_id FROM application_targets t JOIN lineages i ON i.lineage_id=t.lineage_id "
                      "WHERE t.application=%s AND i.deleted_at IS NULL")

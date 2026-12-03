@@ -86,7 +86,7 @@ def rewrite_project_database(change, rewriter, *, apply):
                     count = connection.execute(f'SELECT count(*) FROM {table} t WHERE {where}',
                                                (change.old_id,)).fetchone()[0]
                 if count:
-                    result.tables['lineage.' + table] = count
+                    result.tables['society.' + table] = count
         if change.renames_id:
             projections = rename_project_projections(connection, change.old_id, change.new_id, apply=apply)
             for collection, ids in projections.items():
@@ -95,7 +95,7 @@ def rewrite_project_database(change, rewriter, *, apply):
                 table = 'resource_registry.discovery_descriptors'
                 result.tables[table] = result.tables.get(table, 0) + sum(map(len, projections.values()))
         if scopes:
-            result.tables['lineage.residents'] = len(scopes)
+            result.tables['society.residents'] = len(scopes)
             if apply:
                 # A queued/leased publication is current work, not a historical
                 # source receipt. Fence it with the renamed canonical record.

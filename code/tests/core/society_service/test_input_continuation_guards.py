@@ -100,7 +100,7 @@ def test_failed_release_rolls_back_reservation_and_reenters_same_handoff(handoff
 
 @pytest.mark.parametrize("stop", [False, True])
 def test_provider_failure_waits_for_resident_decision_then_follows_next_turn(resident, execution, stop):
-    from management_portal.execution.agent_data.operations import put_operation
+    from management_portal.execution.agent_data.execution_facts import put_fact
     from management_common.clock import utc_now_iso_millis as now
 
     store, repo, _, _, _ = resident
@@ -117,8 +117,7 @@ def test_provider_failure_waits_for_resident_decision_then_follows_next_turn(res
     agent = AgentDataStore()
     with agent.database.transaction() as c:
         agent.finish_execution_in(c, execution_id=source, status="failed")
-        put_operation(c, operation_id="provider_turn_ended:" + source, kind="provider_turn_ended",
-                      agent_id=RID, created_at=now(), data={"can_continue": True})
+        put_fact(c, source, kind="provider_turn_ended", created_at=now(), data={"can_continue": True})
     assert trigger_paths.get(lineage, path)["status"] == "active"
     leaf = next(s for s in trigger_paths.get(lineage, path)["steps"] if s["kind"] == "resident")
     assert leaf["status"] == "running" and not leaf["finished_at"]
@@ -129,8 +128,7 @@ def test_provider_failure_waits_for_resident_decision_then_follows_next_turn(res
         return
     reserve(successor)
     with agent.database.transaction() as c:
-        put_operation(c, operation_id="execution_continuation:" + successor, kind="execution_continuation",
-                      agent_id=RID, created_at=now(), data={"execution_id": successor, "predecessor_execution_id": source})
+        put_fact(c, successor, kind="execution_continuation", created_at=now(), data={"execution_id": successor, "predecessor_execution_id": source})
     agent.finish_execution(successor, status="completed")
     repo.set_input_state(RID, MID, "completed")
     assert trigger_paths.get(lineage, path)["status"] == "completed"

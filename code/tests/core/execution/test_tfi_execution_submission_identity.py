@@ -56,13 +56,13 @@ def durable_rows(queue, store, execution_id):
             (execution_id,),
         ).fetchone()
         digest = connection.execute(
-            "SELECT value,xmin::text AS row_version FROM execution_store_meta WHERE key=%s",
-            ("request_digest:" + execution_id,),
+            "SELECT request_digest AS value,xmin::text AS row_version FROM executions WHERE execution_id=%s AND request_digest IS NOT NULL",
+            (execution_id,),
         ).fetchone()
     with store.database.read() as connection:
         receipt = connection.execute(
-            "SELECT data_json,xmin::text AS row_version FROM agent_operations WHERE operation_id=%s",
-            ("execution_submission:" + execution_id,),
+            "SELECT execution_submission->'data' AS data_json,xmin::text AS row_version FROM executions WHERE execution_id=%s AND execution_submission IS NOT NULL",
+            (execution_id,),
         ).fetchone()
     return tuple(dict(row) if row is not None else None for row in (queued, digest, receipt))
 
@@ -103,7 +103,7 @@ def test_canonical_queue_without_digest_does_not_gain_or_rewrite_one():
     original = request()
     queue.submit(original)
     queue.database.write(lambda connection: connection.execute(
-        "DELETE FROM execution_store_meta WHERE key=%s", ("request_digest:" + original.execution_id,),
+        "UPDATE executions SET request_digest=NULL WHERE execution_id=%s", (original.execution_id,),
     ))
     before = durable_rows(queue, store, original.execution_id)
     assert before[1] is None
@@ -209,8 +209,8 @@ def test_withdrawn_admission_preserves_handoff_before_and_after_retention():
     def handoff_row():
         with store.database.read() as connection:
             return dict(connection.execute(
-                "SELECT data_json,xmin::text AS row_version FROM agent_operations WHERE operation_id=%s",
-                ("execution_handoff:" + original.execution_id,),
+                "SELECT execution_handoff->'data' AS data_json,xmin::text AS row_version FROM executions WHERE execution_id=%s AND execution_handoff IS NOT NULL",
+                (original.execution_id,),
             ).fetchone())
     handoff_before = handoff_row()
     before = durable_rows(queue, store, original.execution_id)
@@ -247,8 +247,8 @@ def test_namespace_changes_do_not_match_historical_digests(top, seed, stored):
         queue.submit(original)
         # Model an existing digest without changing or rehashing its payload.
         queue.database.write(lambda connection: connection.execute(
-            "UPDATE execution_store_meta SET value=%s WHERE key=%s",
-            (digest, "request_digest:" + original.execution_id),
+            "UPDATE executions SET request_digest=%s WHERE execution_id=%s",
+            (digest, original.execution_id),
         ))
         before = durable_rows(queue, store, original.execution_id)
         with pytest.raises(ValueError, match="different request"):

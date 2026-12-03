@@ -254,7 +254,7 @@ def test_start_requeues_completed_turns_whose_output_a_stop_dropped(
                            (lineage_id, json.dumps({"cells": {"family.test.dispatch_receipts": receipts}})))
     # If two turns were reserved at the same instant, UUID ordering can
     # place the failed predecessor after the answer. The receipt orders them.
-    from management_portal.execution.agent_data.operations import put_operation
+    from management_portal.execution.agent_data.execution_facts import put_fact
     data = get_agent_data_store()
     tail = data.latest_input_execution(PRODUCER_A, "job_dropped")
     previous = "execution-zz-previous-turn"
@@ -264,8 +264,7 @@ def test_start_requeues_completed_turns_whose_output_a_stop_dropped(
                                               "accepted_at": tail["created_at"]}])
     data.finish_execution(previous, status="failed", finished_at=tail["created_at"])
     with data.database.transaction() as connection:
-        put_operation(connection, operation_id="execution_continuation:" + tail["execution_id"],
-                      kind="execution_continuation", agent_id=PRODUCER_A, created_at=tail["created_at"],
+        put_fact(connection, tail["execution_id"], kind="execution_continuation", created_at=tail["created_at"],
                       data={"predecessor_execution_id": previous, "execution_id": tail["execution_id"]})
     assert data.latest_input_execution(PRODUCER_A, "job_dropped") == tail
     # A stop after opening the output path, before admitting any delivery,

@@ -256,13 +256,13 @@ def test_durable_projection_redacts_invalid_operation_and_reads_only_exact_provi
     store.bind_execution_provider_session(request.execution_id, provider_session_ref=session['provider_session_ref'])
     store.record_input_acceptance(request.execution_id, agent_id=request.agent_id, provider_turn_id='private-turn')
     with store.database.read() as connection:
-        original = connection.execute('SELECT data_json FROM agent_operations WHERE operation_id=%s',
-                                      ('execution_submission:' + request.execution_id,)).fetchone()['data_json']
+        original = connection.execute("SELECT execution_submission->'data' AS data_json FROM executions WHERE execution_id=%s",
+                                      (request.execution_id,)).fetchone()['data_json']
     from management_common.json_columns import json_value
     facts = json_value(original)
     facts.update(service_type='private-unknown' if invalid_service else 'agent_session', operation='private-unknown')
-    store.database.write(lambda connection: connection.execute('UPDATE agent_operations SET data_json=%s WHERE operation_id=%s',
-                         (json.dumps(facts), 'execution_submission:' + request.execution_id)))
+    store.database.write(lambda connection: connection.execute("UPDATE executions SET execution_submission=jsonb_set(execution_submission,'{data}',%s::jsonb) WHERE execution_id=%s",
+                         (json.dumps(facts), request.execution_id)))
     result = store.input_diagnostics(request.execution_id, agent_id=request.agent_id, message_id='input')
     assert result['execution_submission']['recorded'] is True
     assert result['execution_submission']['operation'] == 'unknown'

@@ -7,7 +7,6 @@ Installation creates storage only. Historical conversion is external maintenance
 
 KINDS = ('paper', 'knowledge')
 TABLE = 'content_directory_records'
-READ_VIEW = 'current_resource_documents'
 
 
 # A Knowledge package keeps the filename selected by a controlled rename.

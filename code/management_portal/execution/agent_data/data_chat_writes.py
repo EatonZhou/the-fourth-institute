@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from management_common.async_questions import decode_question_content
+from management_common.json_columns import json_text
 from management_common.location_records import located_record
 
 from .data_chat import chat_payload, current_member, group_source_members, message_contents
@@ -14,7 +15,8 @@ from .data_messages import canonical_chat_message, chat_message_text, message_se
 from .data_segments import insert_segment, read_segment
 from .record_values import canonical_json, chat_segment_id, new_identifier, stable_segment_id, utc_now
 from .data_traces import append_sequence_ids, ensure_agent_trace, locked_trace, place_operation, touch_sequence, trace_id
-from .operations import next_position, put_operation
+from .operations import next_position
+from .artifacts import put_artifact
 from ..message_projection import message_facts, wrap_message
 from ..chat import position_index as chat_position_index
 
@@ -59,7 +61,22 @@ def _check_tool_source(connection: Any, agent_id: str, message: Mapping[str, Any
 
 
 def _operation_record(connection: Any, operation_id: str) -> dict[str, Any]:
-    row = connection.execute("SELECT data_json FROM agent_operations WHERE operation_id=%s", (operation_id,)).fetchone()
+    # Accept receipt locators emitted before execution facts moved to their owners.
+    from .execution_facts import KINDS
+    kind, _, execution_id = operation_id.partition(":")
+    if kind in KINDS and execution_id:
+        fact = connection.execute(
+            f"SELECT {kind}->'data' AS data FROM executions WHERE execution_id=%s AND {kind} IS NOT NULL",
+            (execution_id,),
+        ).fetchone()
+        if fact is None:
+            raise KeyError(operation_id)
+        return located_record(fact["data"])
+    row = connection.execute(
+        "SELECT data_json FROM agent_artifact_records WHERE operation_id=%s "
+        "UNION ALL SELECT data_json FROM agent_operations WHERE operation_id=%s",
+        (operation_id, operation_id),
+    ).fetchone()
     if row is None:
         raise KeyError(operation_id)
     return located_record(row["data_json"])
@@ -96,7 +113,7 @@ def _append_chat_message(
     if existing is not None:
         stored = chat_payload(existing["segment_id"], existing["metadata_json"], message_contents(connection, [existing["segment_id"]])[existing["segment_id"]])
         if role == "user" and chat_message_text(stored) != chat_message_text(canonical):
-            transformed = connection.execute("SELECT 1 FROM segment_relations WHERE target_segment_id=%s LIMIT 1", (existing["segment_id"],)).fetchone()
+            transformed = connection.execute("SELECT 1 FROM segment_relation_ids WHERE target_segment_id=%s LIMIT 1", (existing["segment_id"],)).fetchone()
             if not transformed:
                 _same_message(stored, canonical)
         return stored, False
@@ -128,11 +145,17 @@ def _append_chat_message(
             "activated_at": canonical["activated_at"],
             **({"origin": canonical["origin"]} if "origin" in canonical else {}),
         }
-        put_operation(
-            connection, operation_id="message_artifact:" + segment_id,
-            kind="message_artifact", agent_id=agent_id,
-            created_at=canonical["created_at"], data=display,
-        )
+        overlay = dict(display)
+        if overlay["content_parts"] == stored["content_parts"]:
+            del overlay["content_parts"]
+        encoded = json_text(overlay)
+        if not connection.execute(
+            "UPDATE segments SET chat_display=%s WHERE segment_id=%s AND chat_display IS NULL RETURNING 1",
+            (encoded, segment_id),
+        ).fetchone() and not connection.execute(
+            "SELECT 1 FROM segments WHERE segment_id=%s AND chat_display=%s::jsonb", (segment_id, encoded),
+        ).fetchone():
+            raise ValueError("Message delivery refers to different facts")
         append_sequence_ids(
             connection, sequence=sequence, segment_ids=[segment_id], actor_ref=actor_ref,
         )
@@ -158,9 +181,9 @@ def _append_chat_message(
     operational = (role == "system" and not canonical.get("harness_input")) or (role == "agent" and not chat_message_text(canonical)) or any(
         part.get("type") in {"native_turn", "resource_changes", "subagent_run"} for part in parts)
     if operational:
-        put_operation(connection, operation_id=segment_id, kind="notice", agent_id=agent_id,
+        put_artifact(connection, operation_id=segment_id, kind="notice", agent_id=agent_id,
             created_at=canonical["created_at"], data=fields)
-        place_operation(connection, sequence_id, segment_id, next_position(connection, sequence_id), actor_ref)
+        place_operation(connection, sequence_id, segment_id, next_position(connection, sequence_id), actor_ref, source_kind="notice")
     else:
         insert_segment(connection, segment_id=segment_id, **fields)
         append_sequence_ids(connection, sequence=sequence, segment_ids=[segment_id], actor_ref=actor_ref)
@@ -188,7 +211,7 @@ class ChatWrites:
         """Store a UI artifact as an operational fact, outside Segments."""
         data = {**fields, "segment_id": segment_id, "created_by_agent_id": created_by_agent_id,
                 "created_at": created_at or utc_now()}
-        return self.database.write(lambda connection: put_operation(
+        return self.database.write(lambda connection: put_artifact(
             connection, operation_id=segment_id, kind="artifact", agent_id=created_by_agent_id,
             created_at=data["created_at"], data=data))
 
@@ -229,9 +252,14 @@ class ChatWrites:
             at = utc_now()
             for source in sources:
                 source_id = str(source["segment_id"])
-                relation_id = stable_segment_id("group", source_id, target_id).replace("segment_", "relation_", 1)
-                connection.execute("INSERT INTO segment_relations VALUES (%s,'merged_from',%s,%s,%s,'message.group','1',%s,'portal','{}') ON CONFLICT DO NOTHING",
-                                   (relation_id, source_id, target_id, target_id, at))
+                connection.execute(
+                    """INSERT INTO segment_relations (
+                           relation_type, source_segment_key, target_segment_key, operation_id,
+                           operation_type, operation_version, created_at, actor_ref, metadata_json
+                       ) VALUES ('merged_from',segment_key_of(%s),segment_key_of(%s),%s,'message.group','1',%s,'portal','{}')
+                       ON CONFLICT DO NOTHING""",
+                    (source_id, target_id, target_id, at),
+                )
             position = min([int(target["ordinal"]), *[int(row["ordinal"]) for row in sources if "ordinal" in row.keys()]])
             connection.execute("DELETE FROM sequence_segments WHERE sequence_id=%s AND segment_id=ANY(%s)",
                                (sequence_id, [target_id, *[row["segment_id"] for row in sources]]))
@@ -276,14 +304,14 @@ class ChatWrites:
             created_at = str(canonical["created_at"])
             if target_segment_id == source_segment_id:
                 return {**canonical, "segment_id": source_segment_id}
-            notice = connection.execute("SELECT 1 FROM agent_operations WHERE operation_id=%s AND kind='notice'", (source_segment_id,)).fetchone()
+            notice = connection.execute("SELECT 1 FROM agent_artifacts WHERE operation_id=%s AND kind='notice'", (source_segment_id,)).fetchone()
             if notice:
                 fields = {"segment_type": message_segment_type(role), "content": content,
                           "metadata": metadata, "created_by_actor_ref": actor_ref,
                           "execution_id": str(canonical.get("execution_id") or "")}
-                put_operation(connection, operation_id=target_segment_id, kind="notice", agent_id=agent_id,
+                put_artifact(connection, operation_id=target_segment_id, kind="notice", agent_id=agent_id,
                               created_at=created_at, data=fields)
-                connection.execute("UPDATE operation_positions SET operation_id=%s WHERE sequence_id=%s AND operation_id=%s",
+                connection.execute("UPDATE operation_positions SET operation_id=%s WHERE sequence_key=sequence_key_of(%s) AND operation_id=%s AND source_kind='notice'",
                                    (target_segment_id, sequence_id, source_segment_id))
                 touch_sequence(connection, sequence_id, actor_ref)
                 chat_position_index.refresh_sequence(connection, sequence_id)
@@ -304,13 +332,9 @@ class ChatWrites:
                 execution_id=str(canonical.get("execution_id") or ""),
             )
             operation_id = new_identifier("operation")
-            relation_id = hashlib.sha256(
-                f"transformed_from\0{source_segment_id}\0{target_segment_id}\0{operation_id}".encode()
-            ).hexdigest()[:32]
             connection.execute(
-                "\n                INSERT INTO segment_relations(\n                    relation_id, relation_type, source_segment_id,\n                    target_segment_id, operation_id, operation_type,\n                    operation_version, created_at, actor_ref, metadata_json\n                ) VALUES (%s, 'transformed_from', %s, %s, %s, 'chat.message.update',\n                          '1', %s, %s, '{}')\n                ",
+                "\n                INSERT INTO segment_relations(\n                    relation_type, source_segment_key,\n                    target_segment_key, operation_id, operation_type,\n                    operation_version, created_at, actor_ref, metadata_json\n                ) VALUES ('transformed_from', segment_key_of(%s), segment_key_of(%s), %s, 'chat.message.update',\n                          '1', %s, %s, '{}')\n                ",
                 (
-                    f"relation_{relation_id}",
                     source_segment_id,
                     target_segment_id,
                     operation_id,

@@ -48,7 +48,10 @@ class HealthRows:
 
     def execute(self, sql, params=()):
         self.calls.append((sql, params))
-        if "FROM capacity_settings" in sql:
+        if "FROM capacity_settings" in sql and "ANY" in sql:
+            rows = [{"capacity_key": key, **{field: self.metadata.get(field + ":" + key)
+                     for field in ("quota", "quota_threshold", "quota_credits")}} for key in params[0]]
+        elif "FROM capacity_settings" in sql:
             rows = list(self.settings.values())
         elif "FROM execution_store_meta" in sql:
             keys = params[0] if "ANY" in sql else [params[0]]
@@ -91,8 +94,8 @@ def health_fixture(count=20, *, enabled=True):
 def test_health_batches_configuration_reads_and_preserves_quota_visibility(count, enabled):
     health, rows = health_fixture(count, enabled=enabled)
     result = health.health()
-    assert sum("FROM capacity_settings" in sql for sql, _ in rows.calls) == 1
-    assert sum("FROM execution_store_meta" in sql for sql, _ in rows.calls) == 1
+    assert sum("FROM capacity_settings" in sql for sql, _ in rows.calls) == 2
+    assert sum("FROM execution_store_meta" in sql for sql, _ in rows.calls) == 0
     assert len(rows.calls) == 6
     partitions = result["capacity_partitions"]
     first = partitions["account:0"]

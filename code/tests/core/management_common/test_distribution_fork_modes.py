@@ -24,7 +24,7 @@ def restore(dsn, path):
 def test_complete_seed_has_canonical_fork_records(distribution_target_dsn, tmp_path):
     restore(distribution_target_dsn, contract_seed(tmp_path / 'contract') / 'database/distribution.sql')
     with psycopg.connect(distribution_target_dsn, row_factory=_portal_row_factory) as connection:
-        connection.execute("SET search_path TO lineage")
+        connection.execute("SET search_path TO society")
         rows = connection.execute("SELECT fork_mode,recent_rounds FROM resident_derivations").fetchall()
         assert rows
         for row in rows:

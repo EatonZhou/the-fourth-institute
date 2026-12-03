@@ -15,7 +15,6 @@ FIELDS=('title','created_by','created_at','updated_at','last_ordinal','last_mess
 DDL="""
 CREATE TABLE IF NOT EXISTS rooms (chatroom_id TEXT PRIMARY KEY,title TEXT,created_by TEXT,created_at TIMESTAMPTZ,updated_at TIMESTAMPTZ,last_ordinal BIGINT,last_message JSONB);
 CREATE TABLE IF NOT EXISTS members (chatroom_id TEXT NOT NULL REFERENCES rooms(chatroom_id) ON DELETE CASCADE,actor TEXT NOT NULL,PRIMARY KEY(chatroom_id,actor));
-CREATE INDEX IF NOT EXISTS room_member_idx ON members(actor,chatroom_id);
 CREATE INDEX IF NOT EXISTS room_member_identity_idx ON members(lower(actor),chatroom_id);
 CREATE TABLE IF NOT EXISTS called_residents (chatroom_id TEXT NOT NULL REFERENCES rooms(chatroom_id) ON DELETE CASCADE,resident_id TEXT NOT NULL,PRIMARY KEY(chatroom_id,resident_id));
 CREATE TABLE IF NOT EXISTS deliveries (chatroom_id TEXT NOT NULL REFERENCES rooms(chatroom_id) ON DELETE CASCADE,id TEXT NOT NULL,delivery_json JSONB NOT NULL,PRIMARY KEY(chatroom_id,id));

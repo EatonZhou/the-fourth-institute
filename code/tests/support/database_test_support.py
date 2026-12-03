@@ -104,13 +104,15 @@ __all__ = (
 
 def seed_legacy_provider_response(agent_id: str, message_id: str, response: dict) -> None:
     """Insert the message-scoped receipt written by older Portal versions."""
-    from management_common.clock import utc_now_iso_millis
+    from management_common.json_columns import json_text
     from management_common.portal.database import portal_database
-    from management_portal.execution.agent_data.operations import put_operation
     from management_portal.execution.agent_data_contract import chat_segment_id
 
-    operation_id = "message_artifact:" + chat_segment_id(agent_id, message_id)
-    portal_database(schema="agent").write(lambda connection: put_operation(
-        connection, operation_id=operation_id, kind="message_artifact", agent_id=agent_id,
-        created_at=utc_now_iso_millis(), data={"provider_response": response},
-    ))
+    def write(connection):
+        identity = chat_segment_id(agent_id, message_id)
+        data = json_text({"provider_response": response})
+        if not connection.execute("UPDATE segments SET chat_display=%s WHERE segment_id=%s RETURNING 1",
+                                  (data, identity)).fetchone():
+            assert connection.execute("UPDATE agent_artifacts SET chat_display=%s WHERE operation_id=%s RETURNING 1",
+                                      (data, identity)).fetchone()
+    portal_database(schema="agent").write(write)

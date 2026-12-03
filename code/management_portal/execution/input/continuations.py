@@ -32,13 +32,13 @@ def _inputs(connection: Any, identity: str) -> set[str]:
 
 def _receipt(connection: Any, source: Mapping[str, Any]) -> dict[str, str]:
     row = connection.execute(
-        f"SELECT kind,agent_id,data_json FROM {_prefix()}agent_operations WHERE operation_id=%s",
-        ("execution_handoff:" + source["execution_id"],),
+        f"SELECT agent_id,execution_handoff->'data' AS data_json FROM {_prefix()}executions WHERE execution_id=%s AND execution_handoff IS NOT NULL",
+        (source["execution_id"],),
     ).fetchone()
     if row is None:
         return {}
     receipt = located_record(row["data_json"]).get("receipt") or {}
-    if (row["kind"] != "execution_handoff" or row["agent_id"] != source["agent_id"]
+    if (row["agent_id"] != source["agent_id"]
             or source["status"] != "cancelled" or source["started_at"] is not None
             or receipt.get("execution_id") != source["execution_id"]
             or receipt.get("binding_id") != "resident:" + source["agent_id"]
@@ -61,9 +61,9 @@ def provider_chain(connection, execution_id, *, resident_id, message_id):
     chain = [execution_id]
     while True:
         row = connection.execute(
-            f"SELECT data_json FROM {_prefix()}agent_operations WHERE operation_id=%s "
-            "AND kind='execution_continuation' AND agent_id=%s",
-            ("execution_continuation:" + chain[-1], resident_id),
+            f"SELECT execution_continuation->'data' AS data_json FROM {_prefix()}executions "
+            "WHERE execution_id=%s AND execution_continuation IS NOT NULL AND agent_id=%s",
+            (chain[-1], resident_id),
         ).fetchone()
         if row is None:
             return list(reversed(chain))
@@ -83,11 +83,11 @@ def _continued_turn(connection, source):
     """Find the designated successor among executions admitted to this input."""
     prefix = _prefix()
     row = connection.execute(
-        f"SELECT o.data_json FROM {prefix}execution_inputs src "
+        f"SELECT o.execution_continuation->'data' AS data_json FROM {prefix}execution_inputs src "
         f"JOIN {prefix}execution_inputs dst ON src.message_id=dst.message_id AND dst.role='primary' "
-        f"JOIN {prefix}agent_operations o ON o.operation_id='execution_continuation:' || dst.execution_id "
-        "WHERE src.execution_id=%s AND src.role='primary' AND o.kind='execution_continuation' "
-        "AND o.agent_id=%s AND o.data_json->>'predecessor_execution_id'=src.execution_id",
+        f"JOIN {prefix}executions o ON o.execution_id=dst.execution_id "
+        "WHERE src.execution_id=%s AND src.role='primary' "
+        "AND o.agent_id=%s AND o.execution_continuation->'data'->>'predecessor_execution_id'=src.execution_id",
         (source["execution_id"], source["agent_id"]),
     ).fetchone()
     return located_record(row["data_json"]) if row else {}

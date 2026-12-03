@@ -366,7 +366,7 @@ def test_nested_activity_batches_facade_checks_and_counts_shared_worker_once(mon
     states = {root: {'state': {'work_state': 'idle'}}, inner: {'state': {'work_state': 'queued'}},
               worker: {'state': {'work_state': 'running'}}}
     monkeypatch.setattr(resident_conversation_stream, 'get_repository', lambda: SimpleNamespace(
-        state_snapshots=lambda ids: {rid: states[rid] for rid in ids}))
+        states=lambda ids: {rid: states[rid]["state"] for rid in ids}))
     result = family_activity.project_states({root: states[root]})
     assert result[root]['state']['family_activity'] == {
         'work_state': 'running', 'running_count': 1, 'queued_count': 1}

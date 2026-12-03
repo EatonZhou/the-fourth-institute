@@ -131,7 +131,7 @@ def test_rename_preserves_deletion_project_facts_and_never_hydrates_history(iden
     workspaces = WorkspaceStore()
     original_workspaces = workspaces.rows([WORKSPACE, OWNED, "workspace_222222222222"], include_deleted=True)
     plan = directory_relocation.rewrite_project_database(change, project_rename.Rewriter(change), apply=False)
-    assert plan.tables["lineage.lineages"] == 1
+    assert plan.tables["society.lineages"] == 1
     assert historical_rows() == before
     control = _Residents()
     result = project_rename.rename_project("Old", "New", "alice", execution_control=control)

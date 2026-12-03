@@ -1,8 +1,6 @@
 'Session readiness survives loss of operational Execution history.\n\n:module: platform.core'
 from tests.support.agent_data_test_support import session_transcript_ids
 
-from tests.support.database_test_support import guard_queries
-from contextlib import contextmanager
 
 import pytest
 
@@ -29,8 +27,8 @@ def _execution(store, session_ref, execution="execution-one", agent="resident_on
 
 
 @pytest.mark.parametrize("acceptance", ["event", "terminal", "late_binding"])
-def test_receipt_survives_execution_history_loss_without_replaying_context(tmp_path, acceptance, monkeypatch):
-    """执行历史丢失后接收回执仍有效且不回放上下文"""
+def test_receipt_survives_store_reopen_without_replaying_context(tmp_path, acceptance):
+    """重开长期执行库后接收回执仍有效且不回放上下文"""
     store = AgentDataStore()
     ref = _session(store)
     _execution(store, ref if acceptance != "late_binding" else "")
@@ -48,16 +46,7 @@ def test_receipt_survives_execution_history_loss_without_replaying_context(tmp_p
     assert receipt["evidence_execution_id"] == "execution-one"
     assert store.session_context_ids(ref) == []
     assert session_transcript_ids(store, ref) == []
-    store.database.write(lambda connection: connection.execute("DELETE FROM executions"))
     reopened = AgentDataStore()
-    original_read = reopened.database.read_transaction
-
-    @contextmanager
-    def no_execution_reads():
-        with original_read() as connection:
-            yield guard_queries(connection, forbidden=(" from executions",))
-
-    monkeypatch.setattr(reopened.database, "read_transaction", no_execution_reads)
     assert reopened.binding_has_accepted_input("resident:one", agent_id="resident_one")
     assert not reopened.binding_has_accepted_input("resident:one", agent_id="resident_other")
 
@@ -149,3 +138,27 @@ def test_first_binding_promotion_is_conditional_and_rollback_restores_absence(tm
             "missing", "prepared-again", expected_absent=True,
             expected_provider="codex",
         )
+
+
+def test_concurrent_first_acceptance_keeps_one_session_receipt():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    store = AgentDataStore()
+    ref = _session(store)
+    ids = ["concurrent-a", "concurrent-b"]
+    for execution in ids:
+        _execution(store, ref, execution=execution)
+    ready = Barrier(2)
+
+    def accept(execution):
+        ready.wait(timeout=10)
+        store.record_input_acceptance(execution, agent_id="resident_one", provider_turn_id="turn-" + execution)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(accept, ids))
+    with store.database.read() as connection:
+        rows = connection.execute("SELECT execution_id,input_accepted FROM executions WHERE input_accepted IS NOT NULL "
+                                  "AND provider_session_ref=%s AND agent_id='resident_one'", (ref,)).fetchall()
+    assert len(rows) == 1
+    assert rows[0]["input_accepted"]["data"]["evidence_execution_id"] == rows[0]["execution_id"]

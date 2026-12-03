@@ -88,20 +88,8 @@ def persist_provider_compaction(
         metadata=metadata,
         created_by_agent_id=agent_id,
         execution_id=operation_id,
+        compressed_source_ids=[item["segment_id"] for item in members if item["segment_id"] not in retained],
     )
-    store.add_relations([
-        {
-            "relation_type": "compressed_from",
-            "source_segment_id": item["segment_id"],
-            "target_segment_id": segment_id,
-            "operation_id": operation_id,
-            "operation_type": "provider.compact",
-            "operation_version": "1",
-            "actor_ref": provider,
-        }
-        for item in members
-        if item["segment_id"] not in retained
-    ])
     store.append_agent_segments(agent_id, [segment_id], actor_ref=provider)
     if retained:
         store.place_in_trace_before(agent_id, segment_id, retained, actor_ref=provider)

@@ -226,7 +226,7 @@ def migrate_page(db, batch):
 def backfill_component_views(db):
     """Initialize live components before retiring the legacy lookup indexes."""
     db.execute("""
-        INSERT INTO operator_work(lineage_id,operator_id,checkpoint_json)
+        INSERT INTO component_work(lineage_id,operator_id,checkpoint_json)
         SELECT n.lineage_id,n.node_id,jsonb_build_object('latest_effect',
             jsonb_build_object('status',s.status,'finished_at',s.finished_at,'step_id',s.step_id))
         FROM lineage_nodes n CROSS JOIN LATERAL (
@@ -237,14 +237,14 @@ def backfill_component_views(db):
             ORDER BY s.finished_at DESC,s.step_id DESC LIMIT 1
         ) s WHERE n.node_type='effect' AND n.deleted_at IS NULL
         ON CONFLICT(lineage_id,operator_id) DO UPDATE
-        SET checkpoint_json=operator_work.checkpoint_json || excluded.checkpoint_json
+        SET checkpoint_json=component_work.checkpoint_json || excluded.checkpoint_json
     """)
     db.execute("""
         WITH groups AS (
             SELECT DISTINCT lineage_id,config_json->>'traversal_group' AS name FROM lineage_edges
             WHERE deleted_at IS NULL AND config_json->>'traversal_group'<>''
         )
-        INSERT INTO operator_work(lineage_id,operator_id,checkpoint_json)
+        INSERT INTO component_work(lineage_id,operator_id,checkpoint_json)
         SELECT g.lineage_id,g.name,jsonb_build_object('traversal_count',latest.count)
         FROM groups g CROSS JOIN LATERAL (
             SELECT input_json #> ARRAY['payload','trigger_traversals',g.name] AS count
@@ -253,7 +253,7 @@ def backfill_component_views(db):
             ORDER BY occurred_at DESC, trigger_path_id DESC LIMIT 1
         ) latest WHERE jsonb_typeof(latest.count)='number' AND latest.count::text ~ '^[0-9]+$'
         ON CONFLICT(lineage_id,operator_id) DO UPDATE
-        SET checkpoint_json=operator_work.checkpoint_json || excluded.checkpoint_json
+        SET checkpoint_json=component_work.checkpoint_json || excluded.checkpoint_json
     """)
 
 
@@ -286,7 +286,7 @@ def verify_backfill(db):
 def migrate(db, *, apply=False, batch=500):
     if batch < 1:
         raise ValueError("batch must be positive")
-    db.execute("SET search_path TO lineage, pg_catalog")
+    db.execute("SET search_path TO society, pg_catalog")
     db.execute("SELECT pg_advisory_lock(hashtextextended('ef77_history',0))")
     try:
         if not db.execute("SELECT to_regclass('trigger_path_step_edges') AS t").fetchone()["t"]:

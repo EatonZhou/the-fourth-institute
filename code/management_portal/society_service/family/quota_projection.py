@@ -39,7 +39,7 @@ def quota_switch(record, actor):
         if rid not in facades:
             candidates.setdefault(rid, set()).update(roots)
 
-    def walk(facade, requests, depth, links=None):
+    def walk(facade, requests, source_states, depth, links=None):
         if depth >= family_facade.MAX_RELAY_HOPS:
             return
         fid = facade["resident_id"]
@@ -50,7 +50,6 @@ def quota_switch(record, actor):
             return
         if links is None:
             links = family_facade.relay_links(facade)
-        source_states = repository.input_statuses_by_id([(fid, mid) for mid in requests])
         linked, unlinked = {}, {}
         for mid, roots in requests.items():
             source = source_states.get((fid, mid), {})
@@ -72,7 +71,7 @@ def quota_switch(record, actor):
                      resident_catalog.get_catalog().get_identity_records(missing)}
             facades.update(family_facade.facade_ids(found))
             identities.update({rid: found.get(rid, {}) for rid in missing})
-        pending = [key for key, state in outcomes.items() if _unfinished(state)]
+        pending = [key for key, state in outcomes.items() if key[0] not in facades and _unfinished(state)]
         work = resident_mailbox.InputProjection(pending, repository).states() if pending else {}
         nested = {}
         for (rid, mid), roots in linked.items():
@@ -88,13 +87,17 @@ def quota_switch(record, actor):
             if _unfinished(task_states.get((task['target'], task['message_id']), {})):
                 candidate(task['target'], unlinked[task['facts']['message_id']])
         for rid, messages in nested.items():
-            walk(identities[rid], messages, depth + 1)
+            walk(identities[rid], messages, outcomes, depth + 1)
 
     fid = record['resident_id']
-    inputs = repository.input_statuses(fid, states=("queued", "failed"))
     links = family_facade.relay_links(record)
-    ids = set(links) | {item['message_id'] for item in inputs}
-    walk(record, {mid: {mid} for mid in ids}, 0, links)
+    # A linked source only vetoes routing if cancelled. Read those exceptions
+    # with the existing state index instead of probing every historical relay.
+    wanted = ("queued", "failed", "cancelled") if links else ("queued", "failed")
+    inputs = repository.input_statuses(fid, states=wanted)
+    sources = {(fid, item['message_id']): item for item in inputs}
+    ids = set(links) | {item['message_id'] for item in inputs if item['state'] != 'cancelled'}
+    walk(record, {mid: {mid} for mid in ids}, sources, 0, links)
     visible = {rid: records[rid] for rid in candidates
                if resident_access.resident_visible_to_actor(records[rid], actor)}
     snapshots = resident_execution_gate.project_states({

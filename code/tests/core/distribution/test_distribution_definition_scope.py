@@ -16,7 +16,7 @@ from management_portal.distribution.database import read_snapshot
 def test_project_reference_does_not_export_sibling_node_details(monkeypatch):
     namespace = 'definition_' + uuid.uuid4().hex[:12]
     configure_runtime(database_namespace=namespace)
-    schema = namespace + '_lineage'
+    schema = namespace + '_society'
     with psycopg.connect(configuration().database_url, autocommit=True) as connection:
         connection.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
         try:
@@ -35,12 +35,12 @@ def test_project_reference_does_not_export_sibling_node_details(monkeypatch):
             connection.execute("INSERT INTO lineage_components VALUES('external-event')")
             with read_snapshot() as source:
                 # Reduced synthetic schema: exercise the selection and portable reader contract.
-                source._read_structure_rows = lambda name, predicates: source.rows("lineage", name, predicates=predicates)
+                source._read_structure_rows = lambda name, predicates: source.rows("society", name, predicates=predicates)
                 rows = source.definition_rows({'selected'})
-            assert rows['lineage', 'lineage_resident_nodes'] == [{'node_id': 'owned'}]
-            assert rows['lineage', 'lineage_components'] == []
-            assert rows['lineage', 'residents'] == [{'resident_id': 'owned'}]
+            assert rows['society', 'lineage_resident_nodes'] == [{'node_id': 'owned'}]
+            assert rows['society', 'lineage_components'] == []
+            assert rows['society', 'residents'] == [{'resident_id': 'owned'}]
             # References remain explicit until selection prunes outside owners.
-            assert len(rows['lineage', 'lineage_node_references']) == 2
+            assert len(rows['society', 'lineage_node_references']) == 2
         finally:
             connection.execute(sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(schema)))

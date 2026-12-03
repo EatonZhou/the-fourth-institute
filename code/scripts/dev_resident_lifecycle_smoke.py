@@ -226,7 +226,7 @@ def execution_proof(
 ) -> list[dict[str, Any]]:
     connection = _read_connection("execution_runtime")
     agent_connection = _read_connection("agent")
-    lineage_connection = _read_connection("lineage")
+    lineage_connection = _read_connection("society")
     proofs: list[dict[str, Any]] = []
     for message_id in message_ids:
         completed = lineage_connection.execute(
@@ -236,7 +236,7 @@ def execution_proof(
         # The input's replies are the trace messages answering it, found in
         # the traces' message projection.
         segment_row = agent_connection.execute(
-            "SELECT segment.execution_id FROM chat_message_positions reply "
+            "SELECT segment.execution_id FROM chat_positions reply "
             "JOIN segments segment ON segment.segment_id = reply.source_id "
             "WHERE reply.reply_to = %s AND reply.source_kind = 'segment' "
             "AND reply.segment_type IN ('model', 'harness') AND segment.execution_id <> '' "
@@ -349,7 +349,7 @@ def agent_data_proof(
     if int(missing_sessions or 0):
         raise AssertionError("Execution refers to a missing Provider Session")
     inherited_sequence_sharing = connection.execute(
-        "\n        SELECT source.trace_sequence_id AS source_sequence_id,\n               target.trace_sequence_id AS target_sequence_id,\n               COUNT(target_member.segment_id) AS target_segment_count,\n               SUM(CASE WHEN source_member.segment_id IS NULL THEN 0 ELSE 1 END)\n                   AS shared_segment_count\n          FROM agents AS source\n          JOIN agents AS target\n            ON target.sequence_kind = 'agent_trace' AND target.agent_id = %s\n          LEFT JOIN sequence_segments AS target_member\n            ON target_member.sequence_id = target.trace_sequence_id\n          LEFT JOIN sequence_segments AS source_member\n            ON source_member.sequence_id = source.trace_sequence_id\n           AND source_member.segment_id = target_member.segment_id\n         WHERE source.sequence_kind = 'agent_trace'\n           AND source.agent_id = %s\n         GROUP BY source.trace_sequence_id, target.trace_sequence_id\n        ",
+        "\n        SELECT source.trace_sequence_id AS source_sequence_id,\n               target.trace_sequence_id AS target_sequence_id,\n               COUNT(target_member.segment_id) AS target_segment_count,\n               SUM(CASE WHEN source_member.segment_id IS NULL THEN 0 ELSE 1 END)\n                   AS shared_segment_count\n          FROM agent_trace_ids AS source\n          JOIN agent_trace_ids AS target\n            ON target.sequence_kind = 'agent_trace' AND target.agent_id = %s\n          LEFT JOIN sequence_segments AS target_member\n            ON target_member.sequence_id = target.trace_sequence_id\n          LEFT JOIN sequence_segments AS source_member\n            ON source_member.sequence_id = source.trace_sequence_id\n           AND source_member.segment_id = target_member.segment_id\n         WHERE source.sequence_kind = 'agent_trace'\n           AND source.agent_id = %s\n         GROUP BY source.trace_sequence_id, target.trace_sequence_id\n        ",
         (created_agent_id, source_agent_id),
     ).fetchone()
     if (
@@ -366,7 +366,7 @@ def agent_data_proof(
             f"{inherited_sequence_sharing}"
         )
     business_fields = connection.execute(
-        "\n        SELECT COUNT(*)\n          FROM agents a JOIN sequence_segments m ON m.sequence_id=a.trace_sequence_id JOIN segments s ON s.segment_id=m.segment_id\n         WHERE a.agent_id IN (%s, %s)\n           AND metadata_json LIKE '%%business_type%%'\n        ",
+        "\n        SELECT COUNT(*)\n          FROM agent_trace_ids a JOIN sequence_segments m ON m.sequence_id=a.trace_sequence_id JOIN segments s ON s.segment_id=m.segment_id\n         WHERE a.agent_id IN (%s, %s)\n           AND metadata_json LIKE '%%business_type%%'\n        ",
         agent_ids,
     ).fetchone()[0]
     if int(business_fields or 0):
@@ -374,7 +374,7 @@ def agent_data_proof(
     segment_counts = {
         str(row["segment_type"]): int(row["count"])
         for row in connection.execute(
-            '\n            SELECT segment_type, COUNT(*) AS count\n              FROM agents a JOIN sequence_segments m ON m.sequence_id=a.trace_sequence_id JOIN segments s ON s.segment_id=m.segment_id\n             WHERE a.agent_id IN (%s, %s)\n             GROUP BY segment_type\n             ORDER BY segment_type\n            ',
+            '\n            SELECT segment_type, COUNT(*) AS count\n              FROM agent_trace_ids a JOIN sequence_segments m ON m.sequence_id=a.trace_sequence_id JOIN segments s ON s.segment_id=m.segment_id\n             WHERE a.agent_id IN (%s, %s)\n             GROUP BY segment_type\n             ORDER BY segment_type\n            ',
             agent_ids,
         )
     }
@@ -392,7 +392,7 @@ def lineage_state_proof(
     created_resident_id: str,
     created_resident_title: str,
 ) -> dict[str, Any]:
-    connection = _read_connection("lineage")
+    connection = _read_connection("society")
     lineage_row = connection.execute(
         'SELECT revision, runtime_revision FROM lineages WHERE lineage_id = %s',
         (lineage_id,),
@@ -435,7 +435,7 @@ def assert_resident_deleted_from_lineage_state(
     lineage_id: str,
     resident_id: str,
 ) -> None:
-    connection = _read_connection("lineage")
+    connection = _read_connection("society")
     lineage_row = connection.execute(
         'SELECT 1 FROM lineages WHERE lineage_id = %s',
         (lineage_id,),
@@ -467,7 +467,7 @@ def assert_lineage_deleted_from_state(
     lineage_id: str,
     resident_ids: tuple[str, ...],
 ) -> None:
-    connection = _read_connection("lineage")
+    connection = _read_connection("society")
     identity = connection.execute("SELECT deleted_at FROM lineages WHERE lineage_id=%s", (lineage_id,)).fetchone()
     if identity is None or not identity["deleted_at"]:
         raise AssertionError("Deleted Lineage identity must retain its deletion timestamp")

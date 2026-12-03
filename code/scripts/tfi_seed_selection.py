@@ -63,7 +63,8 @@ def inserts(text):
         if re.search(r'^INSERT\s', text[position:match.start()], re.M):
             raise ValueError('Unsupported seed INSERT format')
         row, _, position = _insert_values(text, match)
-        yield match.start(), position, (match[1], match[2]), row
+        schema = "society" if match[1] == "lineage" else match[1]
+        yield match.start(), position, (schema, match[2]), row
     if re.search(r'^INSERT\s', text[position:], re.M):
         raise ValueError('Unsupported seed INSERT format')
 
@@ -87,13 +88,13 @@ def selection(sql, manifest):
     # Follow ownership from project -> lineage -> node/resident -> workspace,
     # and from project -> published workbench and resource registry document.
     owners = {
-        ('lineage', 'lineages'): ('project_id', 'lineage_id'),
-        ('lineage', 'lineage_nodes'): ('lineage_id', 'node_id'),
-        ('lineage', 'residents'): ('resident_id', 'owned_workspace_id'),
+        ('society', 'lineages'): ('project_id', 'lineage_id'),
+        ('society', 'lineage_nodes'): ('lineage_id', 'node_id'),
+        ('society', 'residents'): ('resident_id', 'owned_workspace_id'),
         ('workspace', 'workspaces'): ('owner_id', 'workspace_id'),
-        ('lineage', 'function_blocks'): ('lineage_id', 'function_block_id'),
-        ('lineage', 'families'): ('lineage_id', 'family_id'),
-        ('lineage', 'lineage_edges'): ('lineage_id', 'edge_id'),
+        ('society', 'function_blocks'): ('lineage_id', 'function_block_id'),
+        ('society', 'families'): ('lineage_id', 'family_id'),
+        ('society', 'lineage_edges'): ('lineage_id', 'edge_id'),
         ('workbenches', 'projects'): ('project_id', 'app_id'),
     }
     while True:
@@ -145,7 +146,7 @@ def selection(sql, manifest):
     paths.add('projects:' + LENIA_PROJECT)
     # Each Lineage folder sits in its project's agents folder, or in the lineages area.
     for _, _, table, row in rows:
-        if table == ('lineage', 'lineages') and row['lineage_id'] in removed:
+        if table == ('society', 'lineages') and row['lineage_id'] in removed:
             paths.add('projects:' + row['project_id'] + '/agents/' + row['lineage_id'] if row.get('project_id')
                       else 'lineages:' + row['lineage_id'])
     relative = set()

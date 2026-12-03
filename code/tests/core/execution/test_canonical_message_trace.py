@@ -265,7 +265,7 @@ def test_reset_private_archive_keeps_content_and_excludes_new_input():
     sequence = store.trace_sequence_id(agent)
     with store.database.read() as connection:
         archived = [row[0] for row in connection.execute(
-            "SELECT s.segment_id FROM sequence_segments s JOIN operation_positions p "
+            "SELECT s.segment_id FROM sequence_segments s JOIN positioned_operations p "
             "ON p.sequence_id=s.sequence_id WHERE p.operation_id=%s AND s.ordinal<p.ordinal "
             "ORDER BY s.ordinal", (operation,)).fetchall()]
     assert archived == [old["segment_id"]]
@@ -507,7 +507,7 @@ def test_completed_capture_replaces_the_earlier_ui_notice():
     assert shown[0]['provider_response'] == {'attachments': [{'name': 'report.txt'}]}
     assert store.segment(shown[0]['segment_id'])['content'] == 'completed text'
     with store.database.read() as connection:
-        assert connection.execute("SELECT COUNT(*) FROM operation_positions p JOIN agent_operations o USING(operation_id) WHERE o.kind='notice'").fetchone()[0] == 0
+        assert connection.execute("SELECT COUNT(*) FROM operation_positions p JOIN agent_artifacts o USING(operation_id) WHERE o.kind='notice'").fetchone()[0] == 0
 
 
 def test_both_completed_items_enter_trace_in_delivery_order():
@@ -588,11 +588,11 @@ def test_reply_lookup_does_not_scan_other_agents_notices(monkeypatch):
     }})
     with store.database.transaction() as connection:
         connection.execute(
-            "INSERT INTO agent_operations(operation_id,kind,agent_id,created_at,data_json) "
-            "SELECT 'unrelated_notice_' || n, 'notice', 'resident_unrelated', '2026-10-12', %s "
+            "INSERT INTO agent_artifacts(operation_id,kind,agent_id,created_at,metadata) "
+            "SELECT 'unrelated_notice_' || n, 'notice', 'resident_unrelated', '2026-10-12', %s::jsonb->'metadata' "
             "FROM generate_series(1, 800) n", (unrelated,),
         )
-        connection.execute("ANALYZE agent_operations")
+        connection.execute("ANALYZE agent_artifacts")
         connection.execute("ANALYZE segments")
         connection.execute("ANALYZE sequence_segments")
 
@@ -610,7 +610,7 @@ def test_reply_lookup_does_not_scan_other_agents_notices(monkeypatch):
 
     def inspected_notices(node):
         own = 0
-        if node.get("Relation Name") == "agent_operations":
+        if node.get("Relation Name") == "agent_artifacts":
             own = (node["Actual Rows"] + node.get("Rows Removed by Filter", 0)) * node["Actual Loops"]
         return own + sum(inspected_notices(child) for child in node.get("Plans", []))
 

@@ -56,10 +56,8 @@ def annotate_messages(connection: Any, messages: Sequence[dict[str, Any]]) -> No
 def _annotate_executions(connection: Any, by_execution: dict[str, list[dict[str, Any]]]) -> None:
     endings = connection.execute(
         "SELECT e.execution_id,e.usage_json,e.final_message_id AS message_id,e.provider,s.backend_route_id, "
-        "details.data_json AS completion_details "
+        "e.execution_completion->'data' AS completion_details "
         "FROM executions e LEFT JOIN provider_sessions s USING(provider_session_ref) "
-        "LEFT JOIN agent_operations details ON details.operation_id='execution_completion:' || e.execution_id "
-        "AND details.agent_id=e.agent_id AND details.kind='execution_completion' "
         f"WHERE e.execution_id=ANY(%s) AND e.final_message_id=ANY(%s) AND e.status IN {TERMINAL_STATUS_SQL}",
         (list(by_execution), [message["message_id"] for group in by_execution.values() for message in group]),
     ).fetchall()
@@ -112,12 +110,10 @@ def _annotate_input_usage(connection, inputs):
     agent_ids, message_ids = zip(*inputs)
     rows = connection.execute("""
         SELECT e.agent_id, i.message_id, e.execution_id, e.status, e.usage_json,
-               relation.data_json->>'predecessor_execution_id' AS predecessor
+               e.execution_continuation->'data'->>'predecessor_execution_id' AS predecessor
         FROM unnest(%s::text[], %s::text[]) wanted(agent_id,message_id)
         JOIN execution_inputs i ON i.message_id=wanted.message_id AND i.role='primary'
         JOIN executions e ON e.execution_id=i.execution_id AND e.agent_id=wanted.agent_id
-        LEFT JOIN agent_operations relation ON relation.operation_id='execution_continuation:' || e.execution_id
-            AND relation.agent_id=e.agent_id AND relation.kind='execution_continuation'
         ORDER BY e.created_at, e.execution_id
     """, (list(agent_ids), list(message_ids))).fetchall()
     attempts = {}

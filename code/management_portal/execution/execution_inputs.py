@@ -14,6 +14,7 @@ CREATE TABLE execution_inputs (
     message_id TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('primary','member','info')),
     accepted_at TIMESTAMPTZ NOT NULL,
+    input_retry_member JSONB,
     PRIMARY KEY (execution_id,message_id)
 );
 CREATE INDEX execution_inputs_message_idx ON execution_inputs(message_id,execution_id);

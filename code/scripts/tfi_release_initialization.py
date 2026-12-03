@@ -26,7 +26,10 @@ def initialize(engineering):
     from management_portal.distribution.initialization import initialize as apply_defaults
     from scripts.portal_content_install import install_engineering_content
 
+    from scripts.migrations.reorganize_portal_database import migrate_imported_storage
+
     instance = load()
+    migrate_imported_storage(os.environ['PORTAL_DATABASE_URL'])
     with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True) as connection:
         def prepare_target(verified_manifest):
             nonlocal manifest, directory_dependencies
@@ -60,7 +63,7 @@ def initialize_imported_lineages():
     from management_portal.society_service.lineage.state import initialize_lineage_folder
     from management_portal.society_service.lineage.storage import lineage_folder_for_project
 
-    database = portal_database(schema='lineage')
+    database = portal_database(schema='society')
     with database.readonly_snapshot() as connection:
         if not connection.execute("SELECT to_regclass('lineages')").fetchone()[0]:
             return 0

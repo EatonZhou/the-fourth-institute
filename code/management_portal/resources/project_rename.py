@@ -270,7 +270,7 @@ def rewrite_database(change: ProjectRename, rewriter: Rewriter, *, apply: bool, 
     Optional domains absent from an installation are not initialized here.
     """
     changes = DatabaseChanges()
-    database = portal_database(schema="lineage")
+    database = portal_database(schema="society")
     with (database.transaction() if apply else database.snapshot()) as connection:
         if apply:
             from management_common.directory.dependencies import prepare_write
@@ -457,7 +457,7 @@ class FileChanges:
 @contextmanager
 def _rename_lock() -> Iterator[None]:
     """One rename at a time across Portal instances."""
-    database = portal_database(schema="lineage")
+    database = portal_database(schema="society")
     digest = hashlib.sha256(f"{database.schema}:project-rename".encode()).digest()
     with database.advisory_lock(int.from_bytes(digest[:8], "big", signed=True)):
         yield
@@ -531,7 +531,7 @@ def rename_project(
                 _operation, database = DirectoryMoveStore().move(change.old_root, change.new_root,
                     owner_id=change.new_id, actor=actor,
                     terminate=terminate,
-                    database=portal_database(schema='lineage'),
+                    database=portal_database(schema='society'),
                     update=lambda connection, source, target: control.rewrite_database(change, rewriter, apply=True),
                     dependencies=control.reconcile_dependencies)
             else:

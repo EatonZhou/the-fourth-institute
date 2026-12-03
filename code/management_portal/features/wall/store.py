@@ -27,11 +27,11 @@ TABLES = {
 }
 DDL = '\n'.join('CREATE TABLE IF NOT EXISTS '+table+' ('+','.join(identifier(k)+' '+v for k,v in fields.items())+');' for table,fields in TABLES.items()) + """
 CREATE INDEX IF NOT EXISTS wall_projects_parent_idx ON wall_projects(project_id);
-CREATE INDEX IF NOT EXISTS wall_job_project_status_idx ON wall_jobs(project,status);
 CREATE TABLE IF NOT EXISTS wall_readers (actor TEXT NOT NULL,project TEXT NOT NULL,PRIMARY KEY(actor,project));
 CREATE TABLE IF NOT EXISTS wall_reads (actor TEXT NOT NULL,project TEXT NOT NULL,block TEXT NOT NULL,revision TEXT NOT NULL,PRIMARY KEY(actor,project,block));
 CREATE TABLE IF NOT EXISTS wall_reviews (actor TEXT NOT NULL,project TEXT NOT NULL,block TEXT NOT NULL,revision TEXT NOT NULL,PRIMARY KEY(actor,project,block));
 CREATE TABLE IF NOT EXISTS wall_unregister_audit (
+    audit_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     wall_id TEXT NOT NULL, project_id TEXT NOT NULL, actor TEXT NOT NULL,
     authority TEXT NOT NULL, removed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );

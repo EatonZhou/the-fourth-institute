@@ -46,7 +46,7 @@ def isolated_storage_namespace():
     "UPDATE agent_store_meta SET value='tfi.agent-data.v999' WHERE key='schema'",
     "DROP TABLE agent_store_meta",
     "ALTER TABLE agents ADD COLUMN future_optional TEXT",
-    "DROP TABLE operation_positions",
+    "DROP TABLE operation_positions CASCADE",
     "ALTER TABLE executions DROP COLUMN provider_turn_id",
 ])
 def test_agent_existing_storage_does_not_gate_unrelated_operations(change):
@@ -63,7 +63,7 @@ def test_agent_existing_storage_does_not_gate_unrelated_operations(change):
     # repair a table as a side effect of another feature's successful access.
     with connect(reopened) as connection:
         if change.startswith("DROP TABLE"):
-            table = change.split()[-1]
+            table = change.split()[2]
             assert connection.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is None
         elif change.startswith("UPDATE"):
             assert connection.execute("SELECT value FROM agent_store_meta WHERE key='schema'").fetchone()[0] == "tfi.agent-data.v999"
@@ -78,9 +78,9 @@ def test_agent_missing_core_table_fails_at_its_actual_operation():
     install("agent", initialize_agent_data)
     first = AgentDataStore()
     with connect(first) as connection:
-        connection.execute("DROP TABLE agents")
+        connection.execute("DROP TABLE agents CASCADE")
     reopened = AgentDataStore()
-    with pytest.raises(UndefinedTable, match="agents"):
+    with pytest.raises(UndefinedTable, match="agent_trace_ids"):
         reopened.ensure_agent("resident_needs_missing_table")
 
 
@@ -89,7 +89,7 @@ def test_agent_completely_empty_schema_is_created():
     store = AgentDataStore()
     assert store.ensure_agent("resident_new_database")["agent_id"] == "resident_new_database"
     with connect(store) as connection:
-        assert connection.execute("SELECT value FROM agent_store_meta WHERE key='schema'").fetchone()[0] == "tfi.agent-data.v18"
+        assert connection.execute("SELECT value FROM agent_store_meta WHERE key='schema'").fetchone()[0] == "tfi.agent-data.v19"
         assert connection.execute("SELECT to_regclass('execution_inputs')").fetchone()[0]
 
 
@@ -209,7 +209,7 @@ def test_scheduler_existing_storage_opens_without_repair_or_metadata_gate(change
         ).fetchall()
         assert after == before
         if change.startswith("DROP TABLE"):
-            table = change.split()[-1]
+            table = change.split()[2]
             assert connection.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is None
         elif change.startswith("DELETE"):
             assert connection.execute("SELECT value FROM execution_store_meta WHERE key='schema_version'").fetchone() is None
@@ -238,7 +238,7 @@ def test_scheduler_does_not_install_or_reenable_existing_notifications(change):
         # A fresh schema still has its normal notification triggers.
         assert connection.execute("SELECT count(*) FROM pg_trigger "
             "WHERE tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace=current_schema()::regnamespace) "
-            "AND NOT tgisinternal").fetchone()[0] == 5
+            "AND NOT tgisinternal").fetchone()[0] == 6
         connection.execute(change)
     reopened = Scheduler(accounts=ExecutionAccounts(()))
     assert reopened.latest_runtime_root(["unknown-binding"]) == ""
@@ -265,7 +265,7 @@ def test_scheduler_first_install_after_execution_settings_preserves_settings():
         ).fetchone()[0] == "19"
         assert connection.execute("SELECT count(*) FROM pg_trigger "
             "WHERE tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace=current_schema()::regnamespace) "
-            "AND NOT tgisinternal").fetchone()[0] == 5
+            "AND NOT tgisinternal").fetchone()[0] == 6
 
 
 @pytest.mark.parametrize("state", ["core_missing", "meta_only", "workers_only"])

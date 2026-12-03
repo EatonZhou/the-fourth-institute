@@ -34,7 +34,7 @@ class InputCapture:
         }
         with self.store.database.read() as connection:
             current = connection.execute(
-                "SELECT segment.segment_id FROM agents agent JOIN sequence_segments member ON member.sequence_id=agent.trace_sequence_id "
+                "SELECT segment.segment_id FROM agent_trace_ids agent JOIN sequence_segments member ON member.sequence_id=agent.trace_sequence_id "
                 "JOIN segments segment USING(segment_id) WHERE agent.agent_id=%s AND segment.execution_id=%s "
                 "AND segment.segment_type='input' AND segment.metadata_json->>'kind' IN ('provider_input','effective_provider_input') "
                 "ORDER BY member.ordinal LIMIT 1", (agent_id, request.execution_id),

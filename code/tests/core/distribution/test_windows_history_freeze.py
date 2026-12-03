@@ -139,17 +139,17 @@ class HistoryFreezeIntegration(unittest.TestCase):
         cls.bin = _binary('psql').parent
         cls.env = _postgres_environment()
         cls.connection.execute("""
-            CREATE SCHEMA lineage;
-            CREATE TABLE lineage.resident_execution_work(id int);
-            CREATE TABLE lineage.conversation_input_states(state text);
-            CREATE TABLE lineage.conversation_states(state_json jsonb, activity_json jsonb);
-            CREATE TABLE lineage.event_source_progress(source_id text, checkpoint_json jsonb);
-            CREATE TABLE lineage.lineage_nodes(node_id text,node_type text);
-            INSERT INTO lineage.conversation_input_states VALUES ('cancelled');
-            INSERT INTO lineage.conversation_states VALUES
+            CREATE SCHEMA society;
+            CREATE TABLE society.resident_execution_work(id int);
+            CREATE TABLE society.conversation_input_states(state text);
+            CREATE TABLE society.conversation_states(state_json jsonb, activity_json jsonb);
+            CREATE TABLE society.event_source_progress(source_id text, checkpoint_json jsonb);
+            CREATE TABLE society.lineage_nodes(node_id text,node_type text);
+            INSERT INTO society.conversation_input_states VALUES ('cancelled');
+            INSERT INTO society.conversation_states VALUES
               ('{"working":false,"active_message_id":"","queue":{"items":[]}}','[]');
-            INSERT INTO lineage.lineage_nodes VALUES ('source','event_source');
-            INSERT INTO lineage.event_source_progress VALUES ('source','{"paused":true}');
+            INSERT INTO society.lineage_nodes VALUES ('source','event_source');
+            INSERT INTO society.event_source_progress VALUES ('source','{"paused":true}');
         """)
 
     @classmethod
@@ -164,15 +164,15 @@ class HistoryFreezeIntegration(unittest.TestCase):
         with connection.transaction():
             connection.execute("SET TRANSACTION READ ONLY")
             self.assertTrue(verify_frozen(connection)["passed"])
-        connection.execute("INSERT INTO lineage.resident_execution_work VALUES (1)")
-        connection.execute("UPDATE lineage.event_source_progress SET checkpoint_json='{}'")
+        connection.execute("INSERT INTO society.resident_execution_work VALUES (1)")
+        connection.execute("UPDATE society.event_source_progress SET checkpoint_json='{}'")
         with connection.transaction():
             connection.execute("SET TRANSACTION READ ONLY")
             result = verify_frozen(connection)
         self.assertFalse(result["passed"])
-        self.assertEqual(result["violations"]["lineage.resident_execution_work"], 1)
+        self.assertEqual(result["violations"]["society.resident_execution_work"], 1)
         self.assertEqual(result["violations"]["unpaused_event_sources"], 1)
-        self.assertEqual(connection.execute("SELECT count(*) FROM lineage.resident_execution_work").fetchone()[0], 1)
+        self.assertEqual(connection.execute("SELECT count(*) FROM society.resident_execution_work").fetchone()[0], 1)
 
 
 if __name__ == "__main__":

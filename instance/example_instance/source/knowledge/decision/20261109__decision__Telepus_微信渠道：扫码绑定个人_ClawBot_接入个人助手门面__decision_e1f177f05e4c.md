@@ -200,7 +200,7 @@ Telepus 自己生成的说明（`/help`、问答卡片等）按同样规则排�
 | `notification_deliveries` | 稳定来源键、用户、类别、基线/待发/已发/已作废状态及时间；问答卡片按同一来源登记成功 |
 | `platform_message_ids` | 渠道、聊天与完整平台消息 ID 到本地整数 ID 的对应；保留微信无符号 64 位 ID 的精度 |
 
-`chat_state`、`telegram_inputs`、`delivered_messages`、`message_links`、`question_sessions`、`processed_updates` 增加渠道列，已有记录属于 Telegram；表名中的 telegram 只是沿用。发送额度的计数保存在 `chat_state`。已保存的聊天和消息对应按当前结构读取，渠道与摘录属于各自的消息记录。
+`chat_state`、`inputs`、`delivered_messages`、`message_links`、`question_sessions`、`processed_updates` 增加渠道列，已有记录属于 Telegram。发送额度的计数保存在 `chat_state`。已保存的聊天和消息对应按当前结构读取，渠道与摘录属于各自的消息记录。
 
 聊天的存储主键编码渠道与平台聊天 ID：Telegram 沿用已有数字 ID，微信使用 `weixin:<ilink_bot_id>`；渠道列由该键生成，已有主键与数据保留。微信去重使用平台 ID 对应的负本地 ID，与 Telegram 正数 update ID 分开。附件编号、全文和翻页操作沿用桥接的回调记录，并按聊天保存文字命令的对应关系。
 

@@ -97,7 +97,7 @@ LineageData 是 SocietyService（decision_1b2bdf5c33d6）的数据层：它把 L
 
 ## 数据位置与结构版本
 
-LineageData 通过 `PORTAL_DATABASE_URL` 连接 Portal 统一的 PostgreSQL 服务，使用其中的 `lineage` schema；这个 schema 只包含 LineageData 的表。测试环境设置 `PORTAL_DATABASE_NAMESPACE` 后，schema 名加上这个前缀，例如 `<namespace>_lineage`。连接池大小由 `PORTAL_POSTGRES_DOMAIN_POOL_SIZE` 决定，默认 8。Dev 与 Release 两个实例共用同一份 LineageData。
+LineageData 通过 `PORTAL_DATABASE_URL` 连接 Portal 统一的 PostgreSQL 服务，使用其中的 `society` schema；这个 schema 只包含 LineageData 的表。测试环境设置 `PORTAL_DATABASE_NAMESPACE` 后，schema 名加上这个前缀，例如 `<namespace>_lineage`。连接池大小由 `PORTAL_POSTGRES_DOMAIN_POOL_SIZE` 决定，默认 8。Dev 与 Release 两个实例共用同一份 LineageData。
 
 `lineage_meta` 保存描述性结构标签，新库写当前 `tfi.lineage-data.v66`。初始化在 schema-init 咨询锁内判断是否完全空库：空库创建当前结构；现存库直接由具体功能使用，不以版本标签或全表、列、索引、触发器、外键集合相等作为启动条件。标签缺失或不同不补写为当前值，启动也不隐式执行目录归属升级。实际操作缺少必需表列时返回对应数据库错误；局部结构演化走所属领域的显式维护入口。
 
@@ -137,7 +137,7 @@ Family 个人设置中，family_chat_preferences 分开保存 muted_member_ids�
 | 表 | 唯一职责 |
 | --- | --- |
 | `event_source_progress` | 每个 Event 源的消费位置与下一次触发进度 |
-| `operator_work` | Operator 尚未完成的计算状态 |
+| `component_work` | Operator 尚未完成的计算状态 |
 | `resident_delivery_profiles` | Program 投递所需的 Resident 运行档案 |
 | `pending_event_deliveries` | 尚待投递的 Event |
 | `pending_expiry_notices` | 尚待完成的过期通知 |

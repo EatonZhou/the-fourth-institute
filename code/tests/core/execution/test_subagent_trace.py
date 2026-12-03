@@ -128,7 +128,7 @@ def test_the_card_is_an_artifact_of_the_trace_shown_in_the_chat(tmp_path: Path, 
         projector.observe(provider="claude", backend_route_id="one", backend_session_id="session-1",
                           execution_id=request.execution_id, event=event)
     with store.database.read() as connection:
-        rows = connection.execute("SELECT data_json FROM agent_operations WHERE kind='artifact' AND agent_id=%s", (resident_id,)).fetchall()
+        rows = connection.execute("SELECT data_json FROM agent_artifact_records WHERE kind='artifact' AND agent_id=%s", (resident_id,)).fetchall()
     cards = [json_value(row["data_json"]) for row in rows if json_value(row["data_json"]).get("metadata", {}).get("kind") == "subagent_run"]
     assert len(cards) == 1 and cards[0]["segment_type"] == "artifact"
     assert cards[0]["segment_id"] not in store.session_context_ids(session_ref)

@@ -165,7 +165,7 @@ Chat 页面中的问题集（消息的 `async_questions` 部分）在 Telegram �
 | 表 | 内容 |
 | --- | --- |
 | `chat_state` | 聊天 ID、Telegram 用户、Portal 用户、模式（`assistant`、`exact`）、精准路由的目标 Resident ID、正在跟踪的 Resident 及其事件游标 |
-| `telegram_inputs` | 本聊天发出的每条输入：目标 Resident、Portal 消息 ID、Telegram 消息 ID、摘录、是否已结束 |
+| `inputs` | 本聊天发出的每条输入：目标 Resident、Portal 消息 ID、平台消息 ID、摘录、是否已结束 |
 | `delivered_messages` | 已发到本聊天的 Portal 消息，保证每条只发一次 |
 | `message_links` | Telegram 消息 ID 与 Portal 消息 ID 的对应，供引用 |
 | `question_sessions` | 在 Telegram 中作答的问题集：问题、已答内容、当前题号、能否借出权限、提问消息 ID、状态 |

@@ -18,7 +18,7 @@ APP = 'workbench_444444444444'
 class Source:
     def __init__(self):
         self.data = {
-            ('lineage', 'application_targets'): [
+            ('society', 'application_targets'): [
                 {'application': 'resource_chat:knowledge', 'lineage_id': KNOWLEDGE, 'revision': 1},
                 {'application': 'resource_chat:skill', 'lineage_id': OTHER, 'revision': 1},
             ],
@@ -28,7 +28,7 @@ class Source:
                 {'app_id': APP, 'revision': 2, 'alias': 'main', 'lineage_id': PAPER},
                 {'app_id': APP, 'revision': 3, 'alias': 'main', 'lineage_id': OTHER},
             ],
-            ('lineage', 'lineages'): [
+            ('society', 'lineages'): [
                 {'lineage_id': identity, 'project_id': 'AI员工', 'deleted_at': None}
                 for identity in (KNOWLEDGE, PAPER, OTHER)
             ],

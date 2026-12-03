@@ -50,7 +50,7 @@ class WaitingNotices:
         with self._state(chat) as (state, connection):
             if state.get('sent') or state.get('replied'):
                 return False
-            row = connection.execute('SELECT created_at FROM telegram_inputs WHERE chat_id=? AND open ORDER BY created_at LIMIT 1',
+            row = connection.execute('SELECT created_at FROM inputs WHERE chat_id=? AND open ORDER BY created_at LIMIT 1',
                                      (chat,)).fetchone()
             if not row:
                 return False

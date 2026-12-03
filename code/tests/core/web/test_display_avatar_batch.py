@@ -49,7 +49,7 @@ def test_public_author_batch_queries_and_freshness(monkeypatch):
     execute = PostgresConnection.execute
 
     def count(connection, statement, *args, **kwargs):
-        for table in ("avatars", "current_resource_documents", "associations"):
+        for table in ("avatars", "discovery_descriptors", "associations"):
             if "FROM " + table + " " in statement:
                 calls[table] += 1
                 if table == "avatars":
@@ -59,7 +59,7 @@ def test_public_author_batch_queries_and_freshness(monkeypatch):
     monkeypatch.setattr(PostgresConnection, "execute", count)
     items = read(kind="principal", ids=ids)["items"]
     assert items == expected
-    assert calls == {"avatars": 2, "current_resource_documents": 1, "associations": 1}
+    assert calls == {"avatars": 2, "discovery_descriptors": 1, "associations": 1}
     assert items[1]["title"] == "Published assistant" and items[2] == items[3] == {"avatar": None}
     associations.put("alice", personal_assistant.NAMESPACE, personal_ama.KEY, {"resident_id": second})
     assert "title" not in read(kind="principal", ids=[first])["items"][0]

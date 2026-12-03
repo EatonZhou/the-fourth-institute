@@ -6,7 +6,7 @@ from typing import Any
 
 from .data_executions import refresh_final_reply
 from .data_segments import insert_segment, read_segment
-from .record_values import stable_segment_id, utc_now
+from .record_values import json_document, stable_segment_id, utc_now
 from .data_traces import agent_trace, append_segments, ensure_agent_row, insert_trace_member, locked_trace, place_operation, remove_trace_member, touch_sequence
 from .operations import next_position, put_operation
 from ..chat import position_index as chat_position_index
@@ -21,7 +21,7 @@ class TraceEdits:
     def append_agent_segments(self, agent_id: str, segment_ids: Iterable[str], *, actor_ref: str) -> dict[str, Any]:
         requested = list(segment_ids)
         def write(c: Any) -> dict[str, Any]:
-            agent = c.execute('SELECT * FROM agents WHERE agent_id = %s', (agent_id,)).fetchone()
+            agent = c.execute('SELECT * FROM agent_trace_ids WHERE agent_id = %s', (agent_id,)).fetchone()
             if agent is None:
                 agent = ensure_agent_row(c, agent_id, actor_ref=actor_ref)
             sequence_id = agent["trace_sequence_id"]
@@ -29,17 +29,17 @@ class TraceEdits:
             # A UI snapshot can arrive before the completed provider event.
             # Replace that projection position, never append the text twice.
             notices = c.execute("""SELECT position.operation_id,position.ordinal,segment.segment_id
-                FROM operation_positions position JOIN agent_operations operation USING(operation_id)
+                FROM positioned_operations position JOIN agent_artifacts operation USING(operation_id)
                 JOIN segments segment ON segment.segment_id=ANY(%s)
-                  AND segment.metadata_json#>>'{message,message_id}'=operation.data_json#>>'{metadata,message,message_id}'
-                WHERE position.sequence_id=%s AND operation.kind='notice'""", (requested,sequence_id)).fetchall()
+                  AND segment.metadata_json#>>'{message,message_id}'=operation.metadata#>>'{message,message_id}'
+                WHERE position.sequence_id=%s AND position.source_kind='notice' AND operation.kind='notice'""", (requested,sequence_id)).fetchall()
             result = append_segments(c, sequence_id, requested, actor_ref)
             for notice in notices:
-                c.execute("""INSERT INTO agent_operations
-                    SELECT %s,kind,agent_id,session_ref,created_at,data_json FROM agent_operations
-                    WHERE operation_id=%s ON CONFLICT DO NOTHING""",
-                    ("message_artifact:" + notice["segment_id"], "message_artifact:" + notice["operation_id"]))
-                c.execute("DELETE FROM operation_positions WHERE sequence_id=%s AND operation_id=%s", (sequence_id,notice["operation_id"]))
+                c.execute("""UPDATE segments s SET chat_display=n.chat_display FROM agent_artifacts n
+                    WHERE s.segment_id=%s AND n.operation_id=%s
+                      AND s.chat_display IS NULL AND n.chat_display IS NOT NULL""",
+                    (notice["segment_id"], notice["operation_id"]))
+                c.execute("DELETE FROM operation_positions WHERE sequence_key=sequence_key_of(%s) AND operation_id=%s", (sequence_id,notice["operation_id"]))
                 c.execute("UPDATE sequence_segments SET ordinal=%s WHERE sequence_id=%s AND segment_id=%s", (notice["ordinal"],sequence_id,notice["segment_id"]))
             if notices:
                 chat_position_index.refresh_sequence(c, sequence_id)
@@ -73,7 +73,7 @@ class TraceEdits:
         def write(connection: Any) -> str:
             sequence_id = locked_trace(connection, agent_id, actor_ref)
             members = connection.execute(
-                "SELECT member.ordinal, member.segment_id, segment.content_sha256, "
+                "SELECT member.ordinal, member.segment_id, "
                 "segment.metadata_json#>>'{message,message_id}' AS message_id "
                 "FROM sequence_segments member JOIN segments segment USING(segment_id) "
                 "WHERE member.sequence_id=%s AND member.segment_id=ANY(%s) ORDER BY member.ordinal",
@@ -101,13 +101,31 @@ class TraceEdits:
                 performed_by_actor_ref=actor_ref, created_by_agent_id=agent_id,
                 execution_id=execution_id or first["execution_id"],
             )
-            for source_id in sources:
-                relation_id = stable_segment_id("transform", operation_id, source_id, segment_id).replace("segment_", "relation_", 1)
-                connection.execute(
-                    "INSERT INTO segment_relations VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
-                    (relation_id, "transformed_from", source_id, segment_id,
-                     operation_id, operation_type, "1", at, actor_ref, "{}"),
-                )
+            receipt_id = stable_segment_id("trace-transformation", sequence_id, operation_id, segment_id)
+            for member in members:
+                # A fork can transform the same edge in a second trace. Keep
+                # each observed position under its owning Agent and receipt.
+                position = {"trace_id": sequence_id, "recorded_at": at,
+                            "execution_id": execution_id or first["execution_id"],
+                            "target_ordinal": int(members[0]["ordinal"]),
+                            "source": {"ordinal": int(member["ordinal"]), "message_id": member["message_id"] or ""}}
+                row = connection.execute(
+                    """INSERT INTO segment_relations AS r (
+                           relation_type, source_segment_key, target_segment_key, operation_id,
+                           operation_type, operation_version, created_at, actor_ref, metadata_json, trace_positions
+                       ) VALUES ('transformed_from',segment_key_of(%s),segment_key_of(%s),%s,%s,'1',%s,%s,'{}',%s)
+                       ON CONFLICT (relation_type, source_segment_key, target_segment_key, operation_id)
+                       DO UPDATE SET trace_positions = jsonb_set(coalesce(r.trace_positions,'{}'), ARRAY[%s],
+                           coalesce(r.trace_positions->%s,'{}') || (excluded.trace_positions->%s))
+                       WHERE r.operation_type = excluded.operation_type AND
+                           (r.trace_positions #> %s IS NULL OR r.trace_positions #> %s = excluded.trace_positions #> %s)
+                       RETURNING 1""",
+                    (member["segment_id"], segment_id, operation_id, operation_type, at, actor_ref,
+                     json_document({agent_id: {receipt_id: position}}), agent_id, agent_id, agent_id,
+                     [agent_id, receipt_id], [agent_id, receipt_id], [agent_id, receipt_id]),
+                ).fetchone()
+                if not row:
+                    raise ValueError("Transformation identity refers to different facts")
             # Preserve the first position; gaps are harmless and retain cursors.
             connection.execute(
                 "DELETE FROM sequence_segments WHERE sequence_id=%s AND segment_id=ANY(%s)",
@@ -116,21 +134,6 @@ class TraceEdits:
             connection.execute(
                 "INSERT INTO sequence_segments(sequence_id,ordinal,segment_id) VALUES (%s,%s,%s)",
                 (sequence_id, int(members[0]["ordinal"]), segment_id),
-            )
-            # Capture consumed positions in this same locked transaction. A
-            # pre-click snapshot can precede input admission; polling can miss
-            # preparation entirely. Neither can reconstruct these facts later.
-            put_operation(
-                connection,
-                operation_id=stable_segment_id("trace-transformation", sequence_id, operation_id, segment_id),
-                kind="trace_transformation", agent_id=agent_id, created_at=at,
-                data={"schema": "tfi.trace-transformation.v1", "trace_id": sequence_id,
-                      "operation_id": operation_id, "operation_type": operation_type,
-                      "recorded_at": at, "execution_id": execution_id or first["execution_id"],
-                      "sources": [{"ordinal": int(member["ordinal"]), "segment_id": member["segment_id"],
-                                   "message_id": member["message_id"] or "",
-                                   "content_sha256": member["content_sha256"]} for member in members],
-                      "target_segment_id": segment_id, "target_ordinal": int(members[0]["ordinal"])},
             )
             touch_sequence(connection, sequence_id, actor_ref)
             chat_position_index.refresh_sequence(connection, sequence_id)
@@ -214,7 +217,7 @@ class TraceEdits:
             position = int(following["ordinal"]) if following else next_position(connection, sequence_id)
             connection.execute("UPDATE sequence_segments SET ordinal=ordinal+1000000000 WHERE sequence_id=%s AND ordinal>=%s", (sequence_id, position))
             connection.execute("UPDATE sequence_segments SET ordinal=ordinal-999999999 WHERE sequence_id=%s AND ordinal>1000000000", (sequence_id,))
-            connection.execute("UPDATE operation_positions SET ordinal=ordinal+1 WHERE sequence_id=%s AND ordinal>=%s", (sequence_id, position))
+            connection.execute("UPDATE operation_positions SET ordinal=ordinal+1 WHERE sequence_key=sequence_key_of(%s) AND ordinal>=%s", (sequence_id, position))
             put_operation(connection, operation_id=operation_id, kind="context_reset", agent_id=agent_id,
                 created_at=reset_at, data={"actor_ref": actor_ref})
             place_operation(connection, sequence_id, operation_id, position, actor_ref)

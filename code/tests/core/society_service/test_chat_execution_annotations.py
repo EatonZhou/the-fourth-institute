@@ -236,9 +236,8 @@ def test_input_usage_includes_predecessor_without_reply_and_excludes_independent
                 (identity, agent, at, status, tokens),
             )
             connection.execute("INSERT INTO execution_inputs VALUES (%s,'input_chain','primary',%s)", (identity, at))
-        from management_portal.execution.agent_data.operations import put_operation
-        put_operation(connection, operation_id="execution_continuation:second", kind="execution_continuation",
-                      agent_id=agent, created_at=at, data={"predecessor_execution_id": "first"})
+        from management_portal.execution.agent_data.execution_facts import put_fact
+        put_fact(connection, "second", kind="execution_continuation", created_at=at, data={"predecessor_execution_id": "first"})
     message = store.read_chat_messages(agent)[0]
     assert message_from_storage(message)["input_execution_usage"] == {
         "total": {"total_tokens": 10},

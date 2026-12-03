@@ -63,10 +63,10 @@ SELECT e.agent_id, e.execution_id, e.actor_ref, x.message_id
                       AND newer.execution_id NOT IN (
                           WITH RECURSIVE ancestry AS (
                               SELECT c.predecessor_execution_id FROM {transaction_facts.continuation_facts()} c
-                               WHERE c.operation_id='execution_continuation:' || e.execution_id
+                               WHERE c.execution_id=e.execution_id
                               UNION
                               SELECT c.predecessor_execution_id FROM {transaction_facts.continuation_facts()} c
-                               JOIN ancestry a ON c.operation_id='execution_continuation:' || a.predecessor_execution_id
+                               JOIN ancestry a ON c.execution_id=a.predecessor_execution_id
                           ) SELECT predecessor_execution_id FROM ancestry))
  ORDER BY e.finished_at, e.execution_id"""
 

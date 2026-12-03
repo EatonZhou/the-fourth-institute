@@ -617,11 +617,10 @@ def test_pre_turn_compaction_replaces_context_before_new_input_is_bound(
     assert held[:2] == ["segment_old_context", context_ids[0]]
     assert held.index(context_ids[1]) > 1
     with store.database.read() as connection:
-        relation = connection.execute(
-            "SELECT * FROM segment_relations WHERE relation_type = 'compressed_from'"
+        compact = connection.execute(
+            "SELECT compressed_source_keys = ARRAY[segment_key_of('segment_old_context')] AS matches FROM segments WHERE segment_id=%s", (context_ids[0],)
         ).fetchone()
-    assert relation["source_segment_id"] == "segment_old_context"
-    assert relation["target_segment_id"] == context_ids[0]
+    assert compact["matches"]
     execution = store.execution(request.execution_id)
     assert execution is not None
     assert execution["provider_session_ref"] == session_ref

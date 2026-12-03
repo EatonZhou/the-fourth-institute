@@ -5,8 +5,8 @@ BEGIN;
 SET LOCAL lock_timeout = '3s';
 ALTER TABLE agent.payloads ALTER COLUMN body SET COMPRESSION lz4;
 ALTER TABLE agent.agent_operations ALTER COLUMN data_json SET COMPRESSION lz4;
-ALTER TABLE lineage.conversation_events ALTER COLUMN payload_json SET COMPRESSION lz4;
-ALTER TABLE lineage.instruction_executions ALTER COLUMN references_json SET COMPRESSION lz4;
+ALTER TABLE society.conversation_events ALTER COLUMN payload_json SET COMPRESSION lz4;
+ALTER TABLE society.instruction_executions ALTER COLUMN references_json SET COMPRESSION lz4;
 ALTER TABLE resource_registry.content_changes ALTER COLUMN payload SET COMPRESSION lz4;
 COMMIT;
 

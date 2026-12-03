@@ -30,7 +30,7 @@ def test_queue_serializes_page_commit(domain, first, monkeypatch, tmp_path):
         # Even independent pages used to contend on the schema-wide lock.
         victim = store.create('workbench_020202020202', page, 'alice')['workbench_id']
 
-    db = portal_database(schema='lineage')
+    db = portal_database(schema='society')
     change = ProjectRename('Old', 'New', root, target)
     def rename():
         return rewrite_project_database(change, Rewriter(change), apply=True)

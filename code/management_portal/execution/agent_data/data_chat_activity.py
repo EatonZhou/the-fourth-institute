@@ -21,10 +21,10 @@ from .data_traces import trace_ids
 # Whether the message has a body: its Segment's payload, or the notice's text.
 _POSITION_HAS_CONTENT = (
     "CASE WHEN position.source_kind='segment' THEN COALESCE((SELECT payload.byte_length "
-    "FROM segments segment JOIN payloads payload ON payload.payload_ref=segment.content_ref "
+    "FROM segments segment JOIN payloads payload ON payload.payload_key=segment.payload_key "
     "WHERE segment.segment_id=position.source_id), 0) > 0 "
-    "ELSE COALESCE((SELECT octet_length(convert_to(data_json->>'content','UTF8')) "
-    "FROM agent_operations WHERE operation_id=position.source_id), 0) > 0 END"
+    "ELSE COALESCE((SELECT octet_length(convert_to(content#>>'{}','UTF8')) "
+    "FROM agent_artifacts WHERE operation_id=position.source_id), 0) > 0 END"
 )
 
 
@@ -40,7 +40,7 @@ def _user_message_rows(connection, sequences, floors, *, excluded_business_ref="
         "AS last_actor, ARRAY_AGG(ARRAY[position.created_at::text, position.message_id] "
         "ORDER BY position.created_at, position.ordinal) "
         "FILTER (WHERE lower(position.actor_ref) = ANY(%s)) AS actor_requests "
-        "FROM chat_message_positions position WHERE position.sequence_id = ANY(%s) "
+        "FROM chat_positions position WHERE position.sequence_id = ANY(%s) "
         "AND position.segment_type = 'input' AND position.source_kind <> 'sync' "
         "AND position.ordinal > COALESCE((%s::jsonb ->> position.sequence_id)::int, 0)"
         f"{excluded} GROUP BY position.sequence_id",
@@ -53,7 +53,7 @@ def _addressed_rows(connection, sequences, floor_json: str, actor: str) -> list[
     """Messages naming the actor as a recipient, oldest first per trace."""
     return list(connection.execute(
         "SELECT position.sequence_id, position.created_at, position.message_id "
-        "FROM chat_message_positions position WHERE position.sequence_id = ANY(%s) "
+        "FROM chat_positions position WHERE position.sequence_id = ANY(%s) "
         "AND position.segment_type = 'model' AND position.source_kind <> 'sync' "
         "AND position.recipient_users @> ARRAY[lower(%s)] "
         "AND position.ordinal > COALESCE((%s::jsonb ->> position.sequence_id)::int, 0) "
@@ -90,8 +90,8 @@ def activity_rows(
     ) if after else ""
     paging = " ORDER BY latest_at DESC, agent.agent_id ASC LIMIT %s" if limit is not None else ""
     return list(connection.execute(
-        f"SELECT agent.agent_id, {latest} AS latest_at FROM chat_actor_activity activity "
-        "JOIN agents agent ON agent.trace_sequence_id = activity.sequence_id" + known
+        f"SELECT agent.agent_id, {latest} AS latest_at FROM trace_actor_activity activity "
+        "JOIN agent_trace_ids agent ON agent.trace_sequence_id = activity.sequence_id" + known
         + " WHERE activity.actor = lower(%s)" + scope + exclusions
         + " GROUP BY agent.agent_id" + boundary + paging,
         [*([list(known_times), list(known_times.values())] if known_times else []),
@@ -213,11 +213,8 @@ class ChatActivity:
                     "SELECT agent.agent_id, sequence.sequence_id, sequence.updated_at, GREATEST("
                     "(SELECT MAX(member.ordinal) FROM sequence_segments member "
                     " WHERE member.sequence_id = sequence.sequence_id), "
-                    "(SELECT MAX(position.ordinal) FROM operation_positions position JOIN LATERAL ("
-                    " SELECT 1 FROM agent_operations operation WHERE operation.operation_id=position.operation_id "
-                    " AND operation.kind='notice' OFFSET 0) notice ON TRUE "
-                    " WHERE position.sequence_id = sequence.sequence_id)) AS length "
-                    "FROM agents agent JOIN sequences sequence ON sequence.sequence_id = agent.trace_sequence_id "
+                    "(SELECT MAX(position.ordinal) FROM positioned_operations position WHERE position.source_kind='notice' AND position.sequence_id = sequence.sequence_id)) AS length "
+                    "FROM agent_trace_ids agent JOIN sequences sequence ON sequence.sequence_id = agent.trace_sequence_id "
                     "WHERE agent.agent_id = ANY(%s)",
                     (list(chunk),),
                 ).fetchall():
@@ -279,7 +276,6 @@ class ChatActivity:
         with self.database.snapshot() as connection:
             traces = trace_ids(connection, requested)
             owners = {sequence_id: agent_id for agent_id, sequence_id in traces.items()}
-            floors = chat_floors(connection, traces.values())
             # Sequence rows change for every append, replacement, notice and
             # reset. Their MVCC identity also distinguishes equal timestamps
             # and replacements which keep the same trace length. Read it in
@@ -308,6 +304,7 @@ class ChatActivity:
                 else:
                     summaries[owners[sequence_id]] = deepcopy(cached[2])
             for chunk in in_batches(pending):
+                floors = chat_floors(connection, chunk)
                 floor_json = canonical_json({key: floors[key] for key in chunk if key in floors})
                 for row in _user_message_rows(
                     connection, chunk, floors, excluded_business_ref=excluded_business_ref, actor_spellings=actor_spellings,
@@ -383,7 +380,7 @@ class ChatActivity:
                     parameters = (selected_ids, *parameters)
                 query = (
                     f"SELECT position.sequence_id, position.source_id AS segment_id, {POSITION_METADATA} AS metadata_json, "
-                    f"{_POSITION_HAS_CONTENT} AS has_content FROM (SELECT * FROM chat_message_positions position "
+                    f"{_POSITION_HAS_CONTENT} AS has_content FROM (SELECT * FROM chat_positions position "
                     f"WHERE {clauses} OFFSET 0) position"
                 )
                 for row in connection.execute(query, parameters).fetchall():

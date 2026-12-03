@@ -114,7 +114,7 @@ def test_rejected_segment_leaves_no_unreferenced_payload():
     with store.database.read() as connection:
         unreferenced = connection.execute(
             "SELECT count(*) AS n FROM payloads p "
-            "WHERE NOT EXISTS (SELECT 1 FROM segments s WHERE s.content_ref=p.payload_ref)"
+            "WHERE NOT EXISTS (SELECT 1 FROM segments s WHERE s.payload_key=p.payload_key)"
         ).fetchone()["n"]
     assert unreferenced == 0
 

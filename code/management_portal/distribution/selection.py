@@ -265,7 +265,7 @@ class _ExportScope:
         if 'project_principals' in self.dependencies:
             expected_entries = {item['project_id']: item['lineage_id'] for item in self.dependencies['project_principals']}
             current_entries = {item['project_id']: item['lineage_id'] for item in
-                               self.source.rows('lineage', 'project_lineage_entries', predicates={'project_id': self.projects})}
+                               self.source.rows('society', 'project_lineage_entries', predicates={'project_id': self.projects})}
             if current_entries != expected_entries:
                 self.unresolved.append({'reason': 'Project principal bindings changed after dependency snapshot; save a new configuration/run'})
 
@@ -274,21 +274,21 @@ class _ExportScope:
         # only references whose owning Resident is actually exported, without
         # selecting those siblings or transferring their ownership.
         rows = self.rows
-        selected_residents = {row['resident_id'] for row in rows.get(('lineage', 'residents'), [])}
-        reference_key = ('lineage', 'lineage_node_references')
+        selected_residents = {row['resident_id'] for row in rows.get(('society', 'residents'), [])}
+        reference_key = ('society', 'lineage_node_references')
         omitted_references = {(row['lineage_id'], row['node_id']) for row in rows.get(reference_key, [])
                               if row['node_id'] not in selected_residents}
         rows[reference_key] = [row for row in rows.get(reference_key, [])
                                if (row['lineage_id'], row['node_id']) not in omitted_references]
         for name in ('lineage_layout_positions', 'lineage_edges', 'lineage_observation_targets'):
-            key = ('lineage', name)
+            key = ('society', name)
             if key in rows:
                 rows[key] = [row for row in rows[key] if not any(
                     (row.get('lineage_id'), row.get(field)) in omitted_references
                     for field in ('node_id', 'source_node_id', 'target_node_id'))]
 
     def _check_projection_targets(self):
-        owned_nodes = {(row['lineage_id'], row['node_id']) for row in self.rows.get(('lineage', 'lineage_nodes'), [])}
+        owned_nodes = {(row['lineage_id'], row['node_id']) for row in self.rows.get(('society', 'lineage_nodes'), [])}
         bound_lineages = {(row['app_id'], row['alias']): row['lineage_id'] for row in self._projection_rows('bindings')}
         for target in self._projection_rows('binding_targets'):
             lid = bound_lineages.get((target['app_id'], target['alias']))
@@ -297,7 +297,7 @@ class _ExportScope:
                                         'reason': 'Published projection target is missing from its selected Lineage structure'})
 
     def _collect_lineage_projects(self):
-        for row in self.rows.get(("lineage", "lineages"), []):
+        for row in self.rows.get(("society", "lineages"), []):
             if row.get("project_id"):
                 self.projects.add(row["project_id"])
 
@@ -306,48 +306,48 @@ class _ExportScope:
         rows = self.rows
         for key, values in rows.items():
             rows[key] = [row for row in values if not any(row.get(field) in excluded for field in SYSTEM_MEMBER_FIELDS)]
-        for row in rows.get(('lineage', 'lineages'), []):
+        for row in rows.get(('society', 'lineages'), []):
             if row.get('leader_resident_id') in excluded:
                 row['leader_resident_id'] = ''
 
     def _excluded_system_members(self):
         # Portal System flows are verified from authoritative node/block membership.
         rows = self.rows
-        system_nodes = {row["node_id"] for row in rows.get(("lineage", "lineage_nodes"), []) if row["lineage_id"] == SYSTEM}
+        system_nodes = {row["node_id"] for row in rows.get(("society", "lineage_nodes"), []) if row["lineage_id"] == SYSTEM}
         keep_system = set()
         for flow in self.system.get("selected") or []:
             identity = flow["id"] if isinstance(flow, dict) else flow
             if identity in system_nodes:
                 keep_system.add(identity)
-            elements = [row["element_id"] for row in rows.get(("lineage", "function_block_elements"), []) if row["function_block_id"] == identity]
+            elements = [row["element_id"] for row in rows.get(("society", "function_block_elements"), []) if row["function_block_id"] == identity]
             keep_system.update(elements)
             if not elements and identity not in system_nodes:
                 self.unresolved.append({"id": identity, "reason": "Selected Portal System flow is missing"})
         excluded = system_nodes - keep_system
         selected_blocks = {item['id'] if isinstance(item, dict) else item for item in self.system.get('selected') or []}
-        excluded.update(row['function_block_id'] for row in rows.get(('lineage', 'function_blocks'), [])
+        excluded.update(row['function_block_id'] for row in rows.get(('society', 'function_blocks'), [])
                         if row.get('lineage_id') == SYSTEM and row['function_block_id'] not in selected_blocks)
-        excluded.update(row['family_id'] for row in rows.get(('lineage', 'families'), [])
+        excluded.update(row['family_id'] for row in rows.get(('society', 'families'), [])
                         if row.get('lineage_id') == SYSTEM and not keep_system)
         return excluded
 
     def _read_history(self):
-        self.residents = {row["resident_id"]: row for row in self.rows.get(("lineage", "residents"), [])}
-        self.resident_lineages = {row["node_id"]: row["lineage_id"] for row in self.rows.get(("lineage", "lineage_nodes"), []) if row.get("node_type") == "resident"}
+        self.residents = {row["resident_id"]: row for row in self.rows.get(("society", "residents"), [])}
+        self.resident_lineages = {row["node_id"]: row["lineage_id"] for row in self.rows.get(("society", "lineage_nodes"), []) if row.get("node_type") == "resident"}
         self.history_lineages = {identity for identity, options in self.lineages.items() if options.get("history")}
         history_residents = {rid for rid, lid in self.resident_lineages.items() if lid in self.history_lineages}
         self.rows.update(self.source.historical_rows(history_residents, self.history_lineages))
 
     def _collect_application_targets(self):
-        applications = {row['application']: row for row in self.rows.get(('lineage', 'application_targets'), [])}
+        applications = {row['application']: row for row in self.rows.get(('society', 'application_targets'), [])}
         # Explicitly selected Residents retain their native application assignment.
         # This exports routing, not new members, authorization, or queued work.
-        for row in self.source.rows('lineage', 'application_targets', predicates={'resident_id': self.residents}):
+        for row in self.source.rows('society', 'application_targets', predicates={'resident_id': self.residents}):
             if row.get('resident_id') in self.residents:
                 applications[row['application']] = row
         expected_applications = {item['application']: item for item in self.dependencies['application_bindings']}
         seen_applications = set()
-        for row in self.source.rows('lineage', 'application_targets', predicates={'application': self.dependencies['application_targets']}):
+        for row in self.source.rows('society', 'application_targets', predicates={'application': self.dependencies['application_targets']}):
             seen_applications.add(row['application'])
             expected = expected_applications[row['application']]
             if row.get('lineage_id') != expected['lineage_id'] or row.get('revision') != expected['revision']:
@@ -356,7 +356,7 @@ class _ExportScope:
                 applications[row['application']] = row
         for missing in sorted(set(expected_applications) - seen_applications):
             self.unresolved.append({'id': missing, 'reason': 'Frozen application binding is missing'})
-        self.rows['lineage', 'application_targets'] = list(applications.values())
+        self.rows['society', 'application_targets'] = list(applications.values())
 
     def _collect_member_ids(self):
         self.ids.update(self.residents)
@@ -368,9 +368,9 @@ class _ExportScope:
     def _collect_workspaces(self):
         own = {row["owned_workspace_id"]: rid for rid, row in self.residents.items() if row.get("owned_workspace_id")}
         kept_bindings = self._kept_workspace_bindings()
-        self.rows[("lineage", "resident_workspace_bindings")] = kept_bindings
+        self.rows[("society", "resident_workspace_bindings")] = kept_bindings
         workspace_ids = set(own) | {row["workspace_id"] for row in kept_bindings}
-        selected_lineages = {row["lineage_id"] for row in self.rows.get(("lineage", "lineages"), [])}
+        selected_lineages = {row["lineage_id"] for row in self.rows.get(("society", "lineages"), [])}
         for row in self.source.rows("workspace", "workspaces", predicates={
                 "workspace_id": workspace_ids, "owner_id": selected_lineages}):
             if row.get("deleted_at"):
@@ -415,7 +415,7 @@ class _ExportScope:
     def _collect_watchboard(self, resident_id, workspace, target):
         from management_portal.watchboards.distribution import dependencies
         installed = any(row.get('client_key') == f'watchboard.{resident_id}.view'
-                        for row in self.rows.get(('lineage', 'lineage_components'), []))
+                        for row in self.rows.get(('society', 'lineage_components'), []))
         if not installed:
             return
         try:
@@ -434,7 +434,7 @@ class _ExportScope:
 
     def _lineage_location(self, lid):
         """A project's Lineage folders sit in its agents folder; the others in the lineages area."""
-        project = next((row.get("project_id") for row in self.rows.get(("lineage", "lineages"), [])
+        project = next((row.get("project_id") for row in self.rows.get(("society", "lineages"), [])
                         if row["lineage_id"] == lid), "")
         return ("projects", f"{project}/agents/{lid}") if project else ("lineages", lid)
 
@@ -450,7 +450,7 @@ class _ExportScope:
             "unset": lambda binding: False,
         }
         kept_bindings = []
-        for binding in self.rows.get(("lineage", "resident_workspace_bindings"), []):
+        for binding in self.rows.get(("society", "resident_workspace_bindings"), []):
             lid = self.resident_lineages.get(binding["resident_id"])
             keep = keeps.get(self.lineages.get(lid, {}).get("workspace", {}).get("extra_bindings"))
             if keep is None:

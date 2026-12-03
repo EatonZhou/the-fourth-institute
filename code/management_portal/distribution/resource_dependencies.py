@@ -92,7 +92,7 @@ def resolve(snapshot, source, *, additional_ids=()):
     apps = source.rows('workbenches', 'apps') if types or snapshot.get('projections') or selected_presentations else []
     bindings = source.rows('workbenches', 'bindings') if apps else []
     projection_projects = source.rows('workbenches', 'projects') if apps else []
-    targets = {row['application']: row for row in source.rows('lineage', 'application_targets')} if types else {}
+    targets = {row['application']: row for row in source.rows('society', 'application_targets')} if types else {}
 
     def include(collection, identity, reason):
         collection.setdefault(identity, set()).add(reason)
@@ -190,10 +190,10 @@ def resolve(snapshot, source, *, additional_ids=()):
     # principal entry together with the other dependencies, before selection
     # verifies that the source bindings have not changed.
     from .features import SYSTEM
-    system_definitions = source.rows('lineage', 'lineages', predicates={'lineage_id': {SYSTEM}})
+    system_definitions = source.rows('society', 'lineages', predicates={'lineage_id': {SYSTEM}})
     if any(row['lineage_id'] == SYSTEM and not row.get('deleted_at') for row in system_definitions):
         include(lineages, SYSTEM, 'portal_core')
-    definitions = source.rows('lineage', 'lineages', predicates={'lineage_id': set(lineages)}) if lineages else []
+    definitions = source.rows('society', 'lineages', predicates={'lineage_id': set(lineages)}) if lineages else []
     found = {row['lineage_id'] for row in definitions if not row.get('deleted_at')}
     for missing in sorted(set(lineages) - found):
         gaps.append({'id': missing, 'reason': 'Required Lineage definition is missing'})
@@ -204,9 +204,9 @@ def resolve(snapshot, source, *, additional_ids=()):
     # Project entry ownership is a native persisted relation, not a title or
     # the ordinary resource-chat Project Lineage. It selects only that graph;
     # its references must never pull unselected sibling Lineages into export.
-    entries = source.rows('lineage', 'project_lineage_entries', predicates={'project_id': set(projects)}) if projects else []
+    entries = source.rows('society', 'project_lineage_entries', predicates={'project_id': set(projects)}) if projects else []
     entry_definitions = {row['lineage_id']: row for row in source.rows(
-        'lineage', 'lineages', predicates={'lineage_id': {row['lineage_id'] for row in entries}})} if entries else {}
+        'society', 'lineages', predicates={'lineage_id': {row['lineage_id'] for row in entries}})} if entries else {}
     project_principals = []
     for entry in entries:
         project, identity = entry['project_id'], entry['lineage_id']

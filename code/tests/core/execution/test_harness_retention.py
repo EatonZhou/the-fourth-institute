@@ -21,7 +21,7 @@ from management_portal.execution.agent_data.data_tables import initialize_agent_
 from management_portal.execution.harness import retention as harness_retention
 from management_portal.execution.harness import reference_index
 from management_portal.execution.agent_data.data_store import AgentDataStore
-from management_portal.execution.agent_data.operations import put_operation
+from management_portal.execution.agent_data.artifacts import put_artifact
 from management_portal.execution.harness.artifacts import HarnessArtifactStore
 from management_portal.execution.harness.effectiveness import HarnessEffectivenessStore
 from management_portal.execution.harness.evolution import HarnessEvolutionStore
@@ -48,7 +48,7 @@ def test_retention_keeps_referenced_and_recent_artifacts(tmp_path):
     data = AgentDataStore()
     data.put_segment(segment_type="tool", content={"output": handles["segment"]})
     with connect(data.database) as connection:
-        put_operation(connection, operation_id="recall", kind="artifact", agent_id="resident-test",
+        put_artifact(connection, operation_id="recall", kind="artifact", agent_id="resident-test",
                       created_at="2026-10-12T00:00:00Z", data={"handle": handles["record"]})
     assert prune_artifacts(data, root, retention=KEEP, now=now) == 1
     for name, handle in handles.items():
@@ -129,16 +129,16 @@ def test_retention_indexes_build_online_and_retry_cancelled_index(cold_agent_dat
         reference_index.reference_session(database) as observer,
     ):
         # Existing rows precede the interrupted and retried builders.
-        history.execute("INSERT INTO payloads VALUES (%s,%s,100,'raw',%s,now())",
-                        ("old", "old", b"\xff\x00:" + handles["old_payload"].encode() + b"\xff"))
+        history.execute("INSERT INTO payloads(payload_ref,byte_length,content_type,body,created_at) VALUES (%s,100,'raw',%s,now())",
+                        ("old", b"\xff\x00:" + handles["old_payload"].encode() + b"\xff"))
         history.execute(
-            """INSERT INTO segments VALUES ('before-build','tool',NULL,NULL,'completed',
-            'actor','actor','old','old','raw','{}','agent','')"""
+            """INSERT INTO segments(segment_id,segment_type,started_at,finished_at,status,created_by_actor_ref,performed_by_actor_ref,payload_key,metadata_json,created_by_agent_id,execution_id) VALUES ('before-build','tool',NULL,NULL,'completed',
+            'actor','actor',(SELECT payload_key FROM payloads WHERE payload_ref='old'),'{}','agent','')"""
         )
-        history.execute("INSERT INTO agent_operations VALUES ('old','artifact','agent','',now(),%s)",
+        history.execute("INSERT INTO agent_artifacts(operation_id,kind,agent_id,created_at,extra) VALUES ('old','artifact','agent',now(),%s)",
                         (Jsonb({"nested": ["multiline\n" + handles["old_operation"]]}),))
         with history.transaction():
-            history.execute("INSERT INTO payloads VALUES ('pending','pending',0,'raw','','now')")
+            history.execute("INSERT INTO payloads(payload_ref,byte_length,content_type,body,created_at) VALUES ('pending',0,'raw','','now')")
             first = jobs.submit(build)
             assert observer.execute("SELECT pg_cancel_backend(%s) AS canceled",
                                     (_wait_for_index_writer(observer),)).fetchone()["canceled"]
@@ -150,7 +150,7 @@ def test_retention_indexes_build_online_and_retry_cancelled_index(cold_agent_dat
         jobs.submit(build).result(timeout=8)
         observer.execute("DROP INDEX CONCURRENTLY payloads_harness_handles_v1_gin")
         with history.transaction():
-            history.execute("INSERT INTO payloads VALUES ('hold','hold',0,'raw','','now')")
+            history.execute("INSERT INTO payloads(payload_ref,byte_length,content_type,body,created_at) VALUES ('hold',0,'raw','','now')")
             active = jobs.submit(build)
             builder = _wait_for_index_writer(observer)
             lock_modes = {
@@ -162,7 +162,7 @@ def test_retention_indexes_build_online_and_retry_cancelled_index(cold_agent_dat
             assert lock_modes == {"ShareUpdateExclusiveLock"}
             print("Concurrent index builder table locks:", sorted(lock_modes))
             observer.execute("SET statement_timeout = '2s'")
-            observer.execute("INSERT INTO payloads VALUES ('online','online',0,'raw','','now')")
+            observer.execute("INSERT INTO payloads(payload_ref,byte_length,content_type,body,created_at) VALUES ('online',0,'raw','','now')")
             assert not active.done()
         active.result(timeout=8)
         assert reference_index.indexes_valid(observer)
@@ -186,17 +186,17 @@ def test_retention_rechecks_candidates_and_serializes_writes_through_unlink(tmp_
     )
     with reference_index.reference_session(data.database) as writer:
         with writer.transaction():
-            writer.execute("INSERT INTO payloads VALUES (%s,%s,100,'raw',%s,now())",
-                           ("binary", "binary", b"\xff\x00(" + handles["payload"].encode() + b") "
+            writer.execute("INSERT INTO payloads(payload_ref,byte_length,content_type,body,created_at) VALUES (%s,100,'raw',%s,now())",
+                           ("binary", b"\xff\x00(" + handles["payload"].encode() + b") "
                             + b"x" + handles["binary_prefix"].encode() + b" "
                             + handles["binary_suffix"].encode() + b"0"))
         with writer.transaction():
             writer.execute(
-                """INSERT INTO segments VALUES ('new-existing','tool',NULL,NULL,'completed',
-                'actor','actor','binary','binary','raw','{}','agent','')"""
+                """INSERT INTO segments(segment_id,segment_type,started_at,finished_at,status,created_by_actor_ref,performed_by_actor_ref,payload_key,metadata_json,created_by_agent_id,execution_id) VALUES ('new-existing','tool',NULL,NULL,'completed',
+                'actor','actor',(SELECT payload_key FROM payloads WHERE payload_ref='binary'),'{}','agent','')"""
             )
             writer.execute(
-                "INSERT INTO agent_operations VALUES ('recent','artifact','agent','',now(),%s)",
+                "INSERT INTO agent_artifacts(operation_id,kind,agent_id,created_at,extra) VALUES ('recent','artifact','agent',now(),%s)",
                 (Jsonb({"outputs": [handles["operation"], handles["embedded_operation"] + "0"]}),),
             )
             assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 0
@@ -207,7 +207,7 @@ def test_retention_rechecks_candidates_and_serializes_writes_through_unlink(tmp_
         def inspect_unlink(path, *args, **kwargs):
             if path == store._artifact_path(handles["orphan"]):
                 with pytest.raises(psycopg.errors.LockNotAvailable):
-                    writer.execute("UPDATE agent_operations SET data_json=%s WHERE operation_id='recent'",
+                    writer.execute("UPDATE agent_artifacts SET extra=%s WHERE operation_id='recent'",
                                    (Jsonb(handles["orphan"]),))
                 attempted.append(path)
             return unlink(path, *args, **kwargs)

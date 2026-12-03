@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 from typing import Any, Mapping
 
 from management_common.principal.principal_core import message_origin
@@ -76,12 +75,12 @@ def materialize_delivered_input(
             },
         )
         if linked_source:
-            relation_id = "relation_" + hashlib.sha256(
-                f"derived_from\0{source_id}\0{segment_id}\0{control.control_id}".encode()
-            ).hexdigest()[:32]
             connection.execute(
-                'INSERT INTO segment_relations VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',
-                (relation_id, "transformed_from", source_id, segment_id, control.control_id,
+                """INSERT INTO segment_relations (
+                       relation_type, source_segment_key, target_segment_key, operation_id,
+                       operation_type, operation_version, created_at, actor_ref, metadata_json
+                   ) VALUES (%s,segment_key_of(%s),segment_key_of(%s),%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
+                ("transformed_from", source_id, segment_id, control.control_id,
                  "provider_input.append", "1", delivered_at, control.actor, canonical_json({})),
             )
         # The received form replaces its source occurrence at the same position.

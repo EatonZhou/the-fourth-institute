@@ -22,7 +22,7 @@ from tests.support.distribution_resource_dependencies_test_support import KNOWLE
 
 def test_export_keeps_schema_but_never_source_runtime_metadata():
     source = ExportSource()
-    for key in (('lineage', 'lineage_meta'), ('agent', 'agent_store_meta'),
+    for key in (('society', 'lineage_meta'), ('agent', 'agent_store_meta'),
                 ('resource_registry', 'registry_meta')):
         source.tables[key] = SimpleNamespace(columns={})
         source.data[key] = [
@@ -111,7 +111,7 @@ def test_lineage_folder_follows_its_project_or_the_lineages_area():
     assert [item['target'] for item in result['files']] == [f'data/projects/AI员工/agents/{KNOWLEDGE}/{owned}']
     assert (f'data/projects/AI员工/agents/{KNOWLEDGE}/{owned}/.tfi-workspace') in result['generated_files']
     # A Lineage that belongs to no project is a folder of the lineages area.
-    for row in source.data['lineage', 'lineages']:
+    for row in source.data['society', 'lineages']:
         row['project_id'] = ''
     result = resolve(snapshot, source)
     assert [item['target'] for item in result['files']] == [f'data/lineages/{KNOWLEDGE}/{owned}']
@@ -140,12 +140,12 @@ def test_unset_survives_save_and_blocks_only_effective_members(monkeypatch):
     store = ReleaseStore()
     saved = store.save_config(actor='scope-reviewer', name='unconfirmed', snapshot=snapshot)
     assert store.get_config(saved['config_id'])['snapshot']['resource_lineage_options'] == snapshot['resource_lineage_options']
-    for bindings in (source.definition['lineage', 'resident_workspace_bindings'], []):
-        source.definition['lineage', 'resident_workspace_bindings'] = bindings
+    for bindings in (source.definition['society', 'resident_workspace_bindings'], []):
+        source.definition['society', 'resident_workspace_bindings'] = bindings
         result = resolve(saved['snapshot'], source)
         assert result['lineage_options'][KNOWLEDGE]['workspace']['extra_bindings'] == 'unset'
         assert result['unresolved'] == [{'id': KNOWLEDGE, 'reason': 'Workspace extra binding scope is unset'}]
-        assert result['tables']['lineage', 'resident_workspace_bindings'] == []
+        assert result['tables']['society', 'resident_workspace_bindings'] == []
     snapshot['resource_types'] = []
     assert not resolve(snapshot, source)['unresolved']
     assert snapshot['resource_lineage_options'][KNOWLEDGE]['workspace']['extra_bindings'] == 'unset'
@@ -162,7 +162,7 @@ def test_projects_page_and_manual_projects_select_page_without_project_chat_targ
     # Per-user project chat was removed (c3a8cc2): the project conversation is
     # the Project Resident, so a leftover resource_chat:project row pulls nothing.
     source = Source()
-    source.data['lineage', 'application_targets'].append({'application': 'resource_chat:project', 'lineage_id': OTHER, 'revision': 4})
+    source.data['society', 'application_targets'].append({'application': 'resource_chat:project', 'lineage_id': OTHER, 'revision': 4})
     for snapshot in ({'projects_page': True}, {'feature_states': {'projects': {'included': True, 'default_enabled': True}}},
                      {'manual_projects': ['chosen']}, {'projects': [{'id': 'chosen'}]}):
         result = dependencies.resolve(snapshot, source)

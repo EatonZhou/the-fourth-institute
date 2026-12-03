@@ -110,7 +110,8 @@ def test_target_observes_callers_uncommitted_project_change(registry, tmp_path):
 
 
 def test_missing_registry_errors_without_initialization(registry):
-    registry.write(lambda conn: conn.execute('DROP VIEW current_resource_documents'))
+    table = registry_store.collection_table(project_registry.COLLECTION)
+    registry.write(lambda conn: conn.execute(f'DROP TABLE {table} CASCADE'))
     with pytest.raises(psycopg.errors.UndefinedTable):
         with registry.readonly_snapshot() as conn:
             owner.workspace_move_target('Named', WID, connection=conn)
