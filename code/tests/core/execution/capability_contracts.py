@@ -69,6 +69,7 @@ ADAPTER_TESTS: dict[str, dict[str, str]] = {
         "opencode": 'tests/core/execution/test_opencode_adapter.py::test_an_opencode_turn_takes_send_now_while_it_runs',
     },
     capabilities.ERROR_CONTINUATION: {
+        "antigravity": "tests/core/execution/test_antigravity.py::test_missing_reply_ends_execution_before_same_session_continuation",
         "claude": f"{_CONTINUATION}::test_egress_outage_reports_route_for_the_execution_engine",
         "codex": f"{_CODEX_CONTINUATION}::test_codex_terminal_fact_ends_the_adapter_call",
         "dsh": f"{_CONTINUATION}::test_a_failed_turn_reports_facts_without_resubmission",
@@ -115,7 +116,6 @@ _ANTIGRAVITY = "decision_44f8f67d7390"
 WITHHELD: dict[str, dict[str, str]] = {
     "antigravity": {
         capabilities.ACTIVE_TURN_INPUT: f"{_ANTIGRAVITY}: input during a running turn is unverified",
-        capabilities.ERROR_CONTINUATION: f"{_ANTIGRAVITY}: a failure keeps its first reason and starts no model retry",
         "handover_keeps_turn": f"{_ANTIGRAVITY}: a handover whose delivery is uncertain fails the turn; "
                                "the input is never sent again",
     },

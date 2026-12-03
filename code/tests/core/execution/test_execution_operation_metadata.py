@@ -5,6 +5,7 @@
 import json
 import time
 from dataclasses import replace
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +15,7 @@ from management_portal.execution.agent_data.data_store import AgentDataStore, ge
 from management_portal.execution.agent_data import data_executions as agent_data_executions; from management_portal.execution import execution_inputs
 from management_portal.execution.contracts import ExecutionRequest, ExecutionResult, SessionOptions
 from management_portal.execution.scheduler.service import Scheduler
+from management_portal.execution.submission_identity import submission_digest
 from management_portal.execution.service import ExecutionService, ExecutionServiceServer
 
 
@@ -92,10 +94,16 @@ def test_submission_record_survives_ack_reconstruction_and_scheduler_prune(stack
     assert {k:after[k] for k in ("service_type","operation","submitted_at","inputs")} == {
         k:before[k] for k in ("service_type","operation","submitted_at","inputs")}
     with rebuilt.database.read() as connection:
-        fact = json_value(connection.execute("SELECT execution_submission->'data' AS data_json FROM executions WHERE execution_id=%s",
-            (req.execution_id,)).fetchone()["data_json"])
-    assert set(fact) == {"schema","execution_id","service_type","operation","request_digest"}
-    assert SECRET not in json.dumps(fact) and len(fact["request_digest"]) == 64
+        receipt = json_value(connection.execute(
+            "SELECT execution_submission FROM executions WHERE execution_id=%s", (req.execution_id,)
+        ).fetchone()["execution_submission"])
+    assert set(receipt) == {"at", "data"}
+    assert datetime.fromisoformat(receipt["at"]) == datetime.fromisoformat(before["submitted_at"])
+    assert receipt["data"] == {
+        "execution_id": req.execution_id, "service_type": req.service_type,
+        "operation": operation, "request_digest": submission_digest(req.to_payload()),
+    }
+    assert SECRET not in json.dumps(receipt)
     with pytest.raises(KeyError):
         service(rebuilt).record(req.execution_id, actor="bob")
     with pytest.raises(ValueError):

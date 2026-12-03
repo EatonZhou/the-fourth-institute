@@ -63,7 +63,7 @@ class Claims:
                 attempts = attempts + 1, updated_at = %s
             WHERE execution_id = (
                 SELECT execution_id FROM executions
-                WHERE execution_id = %s AND status = 'queued' AND cancel_requested = FALSE
+                WHERE execution_id = %s AND status = 'queued' AND cancel_requested = '0'
                   AND (jsonb_typeof(checkpoint_json->'abandoned') = 'object'
                        OR NOT {ACCOUNT_CHECK_DEADLINE_SQL})
                 FOR UPDATE SKIP LOCKED
@@ -120,14 +120,14 @@ class Claims:
                 f"""
                 SELECT execution_id, capability, actor, priority, {SCHEDULING_REQUEST_SQL} AS scheduling_request, created_at, checkpoint_json
                 FROM executions
-                WHERE status = 'queued' AND cancel_requested = FALSE
+                WHERE status = 'queued' AND cancel_requested = '0'
                   AND capability = ANY(%s) AND available_at <= %s
                 ORDER BY priority DESC, created_at ASC
                 """,
                 (sorted(supported), instant(now_epoch)),
             ).fetchall()
             deferred_blocked = connection.execute(
-                "\n                SELECT 1\n                FROM executions\n                WHERE status = 'queued'\n                  AND cancel_requested = FALSE\n                  AND available_at > %s\n                LIMIT 1\n                ",
+                "\n                SELECT 1\n                FROM executions\n                WHERE status = 'queued'\n                  AND cancel_requested = '0'\n                  AND available_at > %s\n                LIMIT 1\n                ",
                 (instant(now_epoch),),
             ).fetchone() is not None
             if not candidates:

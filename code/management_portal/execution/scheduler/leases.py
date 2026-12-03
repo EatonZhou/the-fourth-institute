@@ -443,7 +443,7 @@ class Leases:
             if accounted_usage:
                 payload["accounted_usage"] = dict(accounted_usage)
             connection.execute(
-                "\n                UPDATE executions\n                SET status = %s, result_json = %s, error = %s,\n                    owner_worker_id = '', claim_token = '',\n                    lease_expires_at = NULL, usage_accounted = TRUE,\n                    usage_accounted_json = %s,\n                    updated_at = %s\n                WHERE execution_id = %s\n                ",
+                "\n                UPDATE executions\n                SET status = %s, result_json = %s, error = %s,\n                    owner_worker_id = '', claim_token = '',\n                    lease_expires_at = NULL, usage_accounted = '1',\n                    usage_accounted_json = %s,\n                    updated_at = %s\n                WHERE execution_id = %s\n                ",
                 (
                     status,
                     compact_json(payload),

@@ -49,7 +49,7 @@ class LeaseRecovery:
         ).to_payload())
         now = execution_timestamp()
         connection.execute(
-            "\n            UPDATE executions\n            SET status = 'cancelled', cancel_requested = TRUE,\n                result_json = %s, error = %s, owner_worker_id = '',\n                claim_token = '', lease_expires_at = NULL, updated_at = %s\n            WHERE execution_id = %s\n            ",
+            "\n            UPDATE executions\n            SET status = 'cancelled', cancel_requested = '1',\n                result_json = %s, error = %s, owner_worker_id = '',\n                claim_token = '', lease_expires_at = NULL, updated_at = %s\n            WHERE execution_id = %s\n            ",
             (compact_json(result), error, now, execution_id),
         )
         connection.execute(
@@ -88,7 +88,7 @@ class LeaseRecovery:
             )
         else:
             connection.execute(
-                "UPDATE executions SET cancel_requested = TRUE, updated_at = %s WHERE execution_id = %s",
+                "UPDATE executions SET cancel_requested = '1', updated_at = %s WHERE execution_id = %s",
                 (now, execution_id),
             )
         self.changes.event(connection, execution_id, "cancellation_requested", details)
@@ -99,7 +99,7 @@ class LeaseRecovery:
             f"""
             SELECT execution_id, status, checkpoint_json, usage_accounted_json
             FROM executions
-            WHERE status IN ('queued', 'claimed', 'running') AND cancel_requested = FALSE
+            WHERE status IN ('queued', 'claimed', 'running') AND cancel_requested = '0'
               AND {ACCOUNT_CHECK_DEADLINE_SQL}
               AND (checkpoint_json #>> '{{abandoned,status}}') IS DISTINCT FROM 'cancelled'
             ORDER BY created_at
@@ -199,7 +199,7 @@ class LeaseRecovery:
             }
         execution_id = str(row["execution_id"])
         connection.execute(
-            "\n            UPDATE executions\n            SET status = 'queued', cancel_requested = FALSE, checkpoint_json = %s,\n                owner_worker_id = '', claim_token = '', lease_expires_at = NULL,\n                updated_at = %s\n            WHERE execution_id = %s\n            ",
+            "\n            UPDATE executions\n            SET status = 'queued', cancel_requested = '0', checkpoint_json = %s,\n                owner_worker_id = '', claim_token = '', lease_expires_at = NULL,\n                updated_at = %s\n            WHERE execution_id = %s\n            ",
             (compact_json({**checkpoint, "resumable": False, "abandoned": abandoned}), execution_timestamp(), execution_id),
         )
         self.changes.event(

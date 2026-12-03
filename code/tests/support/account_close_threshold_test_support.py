@@ -27,9 +27,10 @@ def scheduler():
     result = Scheduler(accounts=ExecutionAccounts((Adapter(),)), quota_reserve_enabled=True,
                        dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
     with result.changes.connect() as connection:
-        for account in result.accounts.accounts():
-            for prefix in ('quota', 'quota_threshold'):
-                connection.execute('DELETE FROM execution_store_meta WHERE key=%s', (f'{prefix}:{account.capacity_key}',))
+        connection.execute(
+            "UPDATE capacity_settings SET quota=NULL, quota_threshold=NULL WHERE capacity_key=ANY(%s)",
+            ([account.capacity_key for account in result.accounts.accounts()],),
+        )
         connection.commit()
     result.register_worker(worker_id='close-test', build_id='test', capabilities=['agent_session:claude'])
     return result

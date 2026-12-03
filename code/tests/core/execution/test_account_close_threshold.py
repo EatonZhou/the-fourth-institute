@@ -254,22 +254,19 @@ def test_used_up_account_keeps_running_work_and_unreadable_samples_keep_the_hold
 
 
 @pytest.mark.parametrize('account,unit', [('pct_a', '%'), ('cny', 'CNY'), ('usd', 'USD')])
-def test_zero_releases_queued_work_and_does_not_cancel_on_empty_balance(scheduler, account, unit):
+def test_zero_releases_queued_work_and_does_not_cancel_on_empty_balance(scheduler, account, unit, monkeypatch):
     """阈值改为 0 立即放行被保留的排队执行，余量归零也不取消运行中的执行"""
-    update(scheduler, account, 1)
-    configure(scheduler, account, 2, unit)
+    observed = time.time() - 3600
+    with monkeypatch.context() as clock:
+        clock.setattr(time, "time", lambda: observed)
+        update(scheduler, account, 1)
+        configure(scheduler, account, 2, unit)
+        assert state(scheduler, account)['fresh']
+        assert state(scheduler, account)['status'] == 'reserved'
     pending = submit(scheduler, account)
-    assert state(scheduler, account)['status'] == 'reserved'
-    # Disabling the threshold releases an old hold without another observation.
-    with scheduler.changes.connect() as connection:
-        import json
-        row = connection.execute('SELECT value FROM execution_store_meta WHERE key=%s',
-                                 (f'quota:account:{account}',)).fetchone()
-        sample = json.loads(row['value'])
-        sample['observed_at'] = 1
-        connection.execute('UPDATE execution_store_meta SET value=%s WHERE key=%s',
-                           (json.dumps(sample), f'quota:account:{account}'))
-        connection.commit()
+    held = state(scheduler, account)
+    assert held['observed_at'] == observed and not held['fresh']
+    assert held['status'] == 'reserved'
     configure(scheduler, account, 0, unit)
     assert claim(scheduler)['execution']['execution_id'] == pending.execution_id
     update(scheduler, account, 1 if unit == '%' else 0)

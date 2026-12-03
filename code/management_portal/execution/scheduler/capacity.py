@@ -209,7 +209,7 @@ class ActiveRequests:
         )
         params: list[Any] = [list(statuses)]
         if uncancelled:
-            sql += " AND cancel_requested = FALSE"
+            sql += " AND cancel_requested = '0'"
         if exclude:
             sql += " AND execution_id != %s"
             params.append(exclude)
@@ -230,7 +230,7 @@ class ActiveRequests:
                 "SELECT execution_id, status, xmin::text AS row_version, updated_at, "
                 "pg_column_size(request_json) AS request_size, request_json "
                 "FROM executions WHERE execution_id = ANY(%s) AND status = ANY(%s)"
-                + (" AND cancel_requested = FALSE" if uncancelled else ""),
+                + (" AND cancel_requested = '0'" if uncancelled else ""),
                 (missing, list(statuses)),
             ).fetchall():
                 execution_id = str(row["execution_id"])
