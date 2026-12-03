@@ -18,13 +18,16 @@ const assets = path.resolve(__dirname, '../../../management_portal/static');
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: '<main id="workshop"></main>'});
+      if (url.pathname === '/static/portal_resident_menu.css') {
+        return route.fulfill({contentType: 'text/css', path: path.join(assets, 'portal_resident_menu.css')});
+      }
       if (/^\/static\/(?:[\w.-]+\/)*[\w.-]+\.(?:m?js|json)$/.test(url.pathname)) {
         return route.fulfill({contentType: url.pathname.endsWith('.json') ? 'application/json' : 'text/javascript', path: path.join(assets, url.pathname.slice(8))});
       }
       return route.abort();
     });
     await page.goto(origin);
-    for (const name of [...PORTAL_COMPONENTS_STYLES, 'portal_resident_menu', 'portal_workspace_menu', 'principal_backpack', 'lineage_templates', 'template_workshop']) {
+    for (const name of [...PORTAL_COMPONENTS_STYLES, 'portal_workspace_menu', 'principal_backpack', 'lineage_templates', 'template_workshop']) {
       await page.addStyleTag({path: path.join(assets, name + '.css')});
     }
     for (const name of ['portal_state', 'portal_text', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_detail_surface',
@@ -64,7 +67,7 @@ const assets = path.resolve(__dirname, '../../../management_portal/static');
           body: {presentation: {residents: {fixture: {title: 'Draft Resident', settings: {model: 'fixture'}}}}},
         }),
       });
-      templateMenu.open('fixture');
+      await templateMenu.open('fixture');
     });
     const template = activeMenu();
     assert.equal(await template.getByRole('heading', {name: 'Draft Resident'}).count(), 1);
