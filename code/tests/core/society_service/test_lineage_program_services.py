@@ -161,10 +161,7 @@ def test_public_event_and_recovery_wiring_deliver_one_persisted_input(runtime_st
     assert sent == [(WORK_A, ACTOR)]
     wire = lineage_program_runtime.read_runtime(lineage_id)["event_wires"].get("wire_composition", {})
     assert wire.get("pending_events", []) == []
-    inputs = lineage_program_resident_inputs.pending_resident_handoffs(lineage_id)
-    assert len(inputs) == 1
-    assert inputs[0]["resident_id"] == WORK_A
-    assert inputs[0]["message_id"] == "job_composition_delivery"
+    assert lineage_program_resident_inputs.resident_handoff(lineage_id, WORK_A, "job_composition_delivery")
     assert ports.directory.lineage_ids_for_resident(WORK_A) == [lineage_id]
     domain._reconcile_lineage_program_system_events(lineage_id, ACTOR)
     assert sent == [(WORK_A, ACTOR)]

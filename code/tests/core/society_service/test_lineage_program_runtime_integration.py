@@ -174,7 +174,7 @@ def test_start_requeues_completed_turns_whose_output_a_stop_dropped(
 ) -> None:
     """启动后补上停止前丢失的 Resident Output 转交
 
-    上一进程完成回合后、消费终态前停止，回复没有开启 Output Trigger Path；新进程补回一次。未完成 Family 原请求不受回看窗口限制，完成观察不能替代 Output；已取消请求、旧重试结果、已转交及仍由 Program 交接等待的回合不补。
+    上一进程完成回合后、消费终态前停止，回复没有开启 Output Trigger Path；新进程补回一次。未完成 Family 原请求不受回看窗口限制，完成观察不能替代 Output；已取消请求和旧重试结果不补，已分发的回复在重放时跳过。
 
     :module: lineage.hatg
     :importance: P1
@@ -218,7 +218,7 @@ def test_start_requeues_completed_turns_whose_output_a_stop_dropped(
     started_at = "2026-10-14T01:00:00Z"
     finished = {
         (PRODUCER_A, "job_routed"): "2026-10-14T00:50:00Z",
-        (PRODUCER_A, "job_dropped"): "2026-10-14T00:55:00Z",
+        (PRODUCER_A, "job_dropped"): "2026-10-14T00:25:00Z",
         (PRODUCER_A, "job_handoff"): "2026-10-14T00:56:00Z",
         (PRODUCER_A, "job_too_old"): "2026-10-14T00:20:00Z",
         (PRODUCER_A, "job_old_family"): "2026-10-12T00:20:00Z",
@@ -301,14 +301,20 @@ def test_start_requeues_completed_turns_whose_output_a_stop_dropped(
     monkeypatch.setattr(lost_terminal_facts, "_repository", Inputs)
     facts = lost_terminal_facts.find(started_at)
     assert [(fact["resident_id"], fact["message_id"]) for fact in facts] == [
-        (PRODUCER_A, "job_old_family"), (PRODUCER_A, "job_dropped")]
+        (PRODUCER_A, "job_old_family"), (PRODUCER_A, "job_dropped"),
+        (PRODUCER_A, "job_routed"), (PRODUCER_A, "job_handoff")]
     assert facts[0]["actor"] == ACTOR and facts[0]["terminal_status"] == "completed"
 
     for fact in facts:
         LineageBackendRuntimeAdapter().consume_terminal(ResidentTerminalFact.from_payload(fact))
-    assert sent == [(WORK_A, "job_routed"), (WORK_A, "job_old_family"), (WORK_A, "job_dropped")]
-    # The routed reply named its Execution, so a later start finds nothing.
-    assert lost_terminal_facts.find(started_at) == []
+    deliveries = [(WORK_A, name) for name in ("job_routed", "job_old_family", "job_dropped", "job_handoff")]
+    assert sent == deliveries
+    from management_portal.society_service.lineage import program_execution
+    monkeypatch.setattr(program_execution, "dispatch_program_packets",
+                        lambda *args, **kwargs: pytest.fail("A completed Output was dispatched again"))
+    for fact in lost_terminal_facts.find(started_at):
+        LineageBackendRuntimeAdapter().consume_terminal(ResidentTerminalFact.from_payload(fact))
+    assert sent == deliveries
 
 
 @pytest.mark.parametrize("maximum", [None, 0, 1, 2])
@@ -624,24 +630,22 @@ def test_effect_executes_against_external_residents_owned_lineage(
 
     # The source Path belongs to the authoring Lineage, while the Resident
     # execution belongs to its recipient. Membership must not hide that link.
-    from management_portal.society_service.resident import execution_links as resident_execution_links; from management_portal.society_service.graph import paths as trigger_paths
+    from management_portal.society_service.graph import paths as trigger_paths
     execution_id = lineage_test_support.record_terminal_execution(WORK_B, outputs["message_id"], ACTOR)
-    with state_store.get_lineage_data_store().database.transaction() as connection:
-        assert resident_execution_links.link_inputs(WORK_B, {
-            "execution_id": execution_id, "user_message_id": outputs["message_id"],
-            "started_at": "2026-10-14T00:00:00Z",
-        }, connection=connection)
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    get_repository().set_input_state(WORK_B, outputs["message_id"], "completed")
     path_id = lineage_program_identity.trigger_path_id(authoring["lineage_id"], event.id)
     path = trigger_paths.get(authoring["lineage_id"], path_id)
     assert path["status"] == "completed"
     assert any(step["kind"] == "resident" and step["node_id"] == WORK_B for step in path["steps"])
+    assert execution_id in {item["execution_id"] for item in path["executions"]}
 
 
 @pytest.mark.parametrize("explicit_effect", [False, True], ids=["resident-invoke", "deliver-effect"])
 def test_resident_invoke_and_effect_share_isa_delivery_and_durable_path(runtime_store, monkeypatch, explicit_effect):
     """Resident 调用与 Effect 共用 ISA 幂等投递及持久路径"""
     from management_portal.hatg import routing
-    from management_portal.society_service.resident import protocol as resident_protocol, execution_links as resident_execution_links; from management_portal.society_service.graph import paths as trigger_paths
+    from management_portal.society_service.resident import protocol as resident_protocol; from management_portal.society_service.graph import paths as trigger_paths
 
     delivered = []
     calls = []
@@ -689,17 +693,17 @@ def test_resident_invoke_and_effect_share_isa_delivery_and_durable_path(runtime_
     path = trigger_paths.get(lineage_id, path_id)
     assert path["status"] == "active"
     leaf = next(step for step in path["steps"] if step["kind"] == "resident")
-    parent = next(step for step in path["steps"] if step["kind"] == ("effect" if explicit_effect else "event"))
-    assert any(edge["source_step_id"] == parent["step_id"] and edge["target_step_id"] == leaf["step_id"] for edge in path["edges"])
+    if explicit_effect:
+        parent = next(step for step in path["steps"] if step["kind"] == "effect")
+        assert leaf["source_step_id"] == parent["step_id"]
+    else:
+        assert not leaf["source_step_id"]
     execution_id = lineage_test_support.record_terminal_execution(WORK_B, message_id, ACTOR)
-    with state_store.get_lineage_data_store().database.transaction() as connection:
-        assert resident_execution_links.link_inputs(WORK_B, {
-            "execution_id": execution_id, "user_message_id": message_id,
-            "started_at": "2026-10-14T00:00:00Z",
-        }, connection=connection)
-        assert connection.execute("SELECT count(*) AS n FROM trigger_path_execution_links WHERE step_id=%s AND execution_id=%s",
-                                  (leaf["step_id"], execution_id)).fetchone()["n"] == 1
-    assert trigger_paths.get(lineage_id, path_id)["status"] == "completed"
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    get_repository().set_input_state(WORK_B, message_id, "completed")
+    completed = trigger_paths.get(lineage_id, path_id)
+    assert completed["status"] == "completed"
+    assert execution_id in {item["execution_id"] for item in completed["executions"]}
 
 
 def test_send_prompt_accepts_canonical_resident_delivery_acknowledgement_contracts(subtests, isolated_portal_case):
@@ -923,9 +927,7 @@ def test_work_finished_delivery_failure_remains_pending_until_persisted(
     assert attempts == 2
     runtime = lineage_program_runtime.read_runtime(lineage_id)
     assert "wire_direct_work_done_target" not in runtime["event_wires"]
-    assert [
-        item["message_id"] for item in lineage_program_resident_inputs.pending_resident_handoffs(lineage_id)
-    ] == ["msg_durable_work_finished"]
+    assert lineage_program_resident_inputs.resident_handoff(lineage_id, WORK_B, "msg_durable_work_finished")
 
     duplicate = lineage_test_support.emit_resident_completion(
         lineage_id,
@@ -1031,7 +1033,7 @@ def test_work_finished_retry_is_idempotent_after_input_persisted_before_ack(
     assert persisted_messages == {"msg_idempotent_work_finished"}
     runtime = lineage_program_runtime.read_runtime(lineage_id)
     assert runtime["event_wires"] == {}
-    assert len(lineage_program_resident_inputs.pending_resident_handoffs(lineage_id)) == 1
+    assert lineage_program_resident_inputs.resident_handoff(lineage_id, WORK_B, "msg_idempotent_work_finished")
 
 
 def test_completion_starts_a_new_path_and_does_not_wait_for_descendant_execution(
@@ -1112,6 +1114,10 @@ def test_completion_starts_a_new_path_and_does_not_wait_for_descendant_execution
     )
     assert started["matched_count"] == 2
     assert sent[0][0] == WORK_A
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    from management_portal.society_service.graph import paths as trigger_paths
+
+    get_repository().set_input_state(WORK_A, sent[0][1], "completed")
     completed_a = lineage_test_support.complete_resident_message(
         WORK_A,
         ACTOR,
@@ -1121,11 +1127,12 @@ def test_completion_starts_a_new_path_and_does_not_wait_for_descendant_execution
     assert completed_a["agent_result_count"] == 1
     assert sent[2][0] == WORK_B
     assert "completed output" in sent[2][2]
-    parent = completed_a["agent_results"][0]["invocations"][0]["trigger_path_id"]
+    parent = started["trigger_path_id"]
     descendants = completed_a["agent_results"][0]["packet_results"]
     assert descendants
-    assert completed_a["agent_results"][0]["all_finished_results"] == []
+    assert len(sent) == 3
 
+    get_repository().set_input_state(WORK_B, sent[1][1], "completed")
     completed_b = lineage_test_support.complete_resident_message(
         WORK_B,
         ACTOR,
@@ -1134,14 +1141,10 @@ def test_completion_starts_a_new_path_and_does_not_wait_for_descendant_execution
     )
     assert completed_b["agent_result_count"] == 1
     assert sent[3][0] == WORK_A
-    finished = completed_b["agent_results"][0]["all_finished_results"]
-    assert len(finished) == 1
-    assert finished[0]["event"]["payload"]["trigger_path_id"] != parent
-    assert finished[0]["event"]["payload"]["cause"]["kind"] == "execution"
-    # The child input at sent[2] has not completed; it cannot delay its parent.
-    from management_portal.society_service.graph import paths as trigger_paths
-    pending = trigger_paths.resident_inputs(created["lineage_id"])
-    assert any(row["message_id"] == sent[2][1] and row["status"] != "completed" for row in pending)
+    child, = trigger_paths.resident_inputs(created["lineage_id"], resident_id=WORK_A, message_id=sent[3][1])
+    assert child["trigger_path_id"] != parent
+    pending, = trigger_paths.resident_inputs(created["lineage_id"], resident_id=WORK_B, message_id=sent[2][1])
+    assert pending["status"] != "completed"
 
     current = lineage_reads.get_lineage(created["lineage_id"], ACTOR)
     node_b = next(node for node in current["nodes"] if node["id"] == WORK_B)
@@ -1582,47 +1585,10 @@ def test_reconcile_recovers_exact_program_reducer_job_once(
     assert len(reducer_inputs) == 2
     reducer_job_id = reducer_inputs[0][1]
 
-    def resolve_job(
-        node: dict,
-        job_id: str,
-        _actor: str,
-    ) -> dict:
-        queries.append((str(node["id"]), job_id))
-        exact = (
-            (str(node["id"]), job_id) in reducer_inputs
-        )
-        completed = exact and queries.count((PROCESSOR, job_id)) > 1
-        if completed:
-            lineage_test_support.record_terminal_execution(PROCESSOR, job_id)
-        return {
-            "status": "completed" if completed else "unknown",
-            "job_id": job_id,
-            "evidence": {"job_id": job_id},
-        }
-
-    monkeypatch.setattr(
-        lineage_test_support,
-        "RESIDENT_INPUT_STATE_RESOLVER",
-        resolve_job,
-    )
-
-    first = lineage_domain.reconcile_lineage_runtime(
-        created["lineage_id"],
-        ACTOR,
-    )
-    second = lineage_domain.reconcile_lineage_runtime(
-        created["lineage_id"],
-        ACTOR,
-    )
-    third = lineage_domain.reconcile_lineage_runtime(
-        created["lineage_id"],
-        ACTOR,
-    )
-
-    assert first["recovered_handoff_count"] == 0
-    assert second["recovered_handoff_count"] == 2
-    assert third["recovered_handoff_count"] == 0
-    assert all(queries.count(item) == 2 for item in reducer_inputs)
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    for resident_id, message_id in reducer_inputs:
+        get_repository().set_input_state(resident_id, message_id, "completed")
+        lineage_test_support.complete_resident_message(resident_id, ACTOR, message_id, lineage_id=created["lineage_id"])
     assert [rid for rid, _ in sent[2:]] == [PROCESSOR, PROCESSOR, WORK_B, WORK_B]
     lineage_test_support.complete_resident_message(
         PROCESSOR,
@@ -1696,32 +1662,11 @@ def test_reconcile_recovers_ordinary_program_resident_terminal_once(
     )
     assert sent == [(WORK_A, "job_program_resident")]
 
-    def resolve_job(node: dict, job_id: str, _actor: str) -> dict:
-        queries.append((str(node["id"]), job_id))
-        return {
-            "status": terminal_status,
-            "job_id": job_id,
-            "evidence": {"completed_at": "2026-08-11T10:00:00Z"},
-        }
-
-    monkeypatch.setattr(
-        lineage_test_support,
-        "RESIDENT_INPUT_STATE_RESOLVER",
-        resolve_job,
-    )
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    get_repository().set_input_state(WORK_A, "job_program_resident", terminal_status)
     lineage_test_support.record_terminal_execution(WORK_A, "job_program_resident", status=terminal_status)
-    recovered = lineage_domain.reconcile_lineage_runtime(
-        created["lineage_id"],
-        ACTOR,
-    )
-    replay = lineage_domain.reconcile_lineage_runtime(
-        created["lineage_id"],
-        ACTOR,
-    )
-
-    assert recovered["recovered_handoff_count"] == 1
-    assert replay["recovered_handoff_count"] == 0
-    assert queries == [(WORK_A, "job_program_resident")]
+    lineage_domain.handle_resident_message_terminal(WORK_A, ACTOR, "job_program_resident",
+        lineage_id=created["lineage_id"], terminal_status=terminal_status)
     invocation = lineage_program_resident_inputs.resident_handoff(
         created["lineage_id"], WORK_A, "job_program_resident",
     )

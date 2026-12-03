@@ -179,7 +179,7 @@ def test_loop_recipe_resident_round_trip(runtime_store, monkeypatch, done, round
     from management_portal.society_service.templates import builtins
     from management_portal.society_service.templates.structure import _parts
     from management_portal.society_service.templates.registry import ApplyContext
-    from management_portal.society_service.graph.paths import latest_traversals
+    from management_portal.society_service.lineage.program_runtime import traversal_counts
 
     template = next(t for t in builtins.definitions() if t["builtin_key"] == "flow_loop")
     target = "resident_aaaaaaaaaaaa"
@@ -217,7 +217,7 @@ def test_loop_recipe_resident_round_trip(runtime_store, monkeypatch, done, round
             completed_at=f"2026-10-14T00:00:{index:02d}Z"))
     assert len(jobs) == 2 * rounds
     assert '"final": "done"' in json.dumps(receipts[-1])
-    assert latest_traversals(lineage, {executor}).get(executor, 0) == rounds - 1
+    assert traversal_counts(lineage, {executor}).get(executor, 0) == rounds - 1
 
 
 def test_connected_gate_pin_is_protected_by_versioned_edit(runtime_store):

@@ -303,6 +303,6 @@ def test_reset_wire_clears_trigger_origin_traversal_keys(monkeypatch):
     monkeypatch.setattr(trigger_paths, "data_store", lambda: Store())
     assert trigger_paths.clear_trigger_traversal("lineage_fixture", "wire_fixture", "loop_fixture") == 2
     assert "trigger_traversals" in calls[0][0]
-    assert calls[0][1] == (
-        "wire_fixture", "loop_fixture", "lineage_fixture", "wire_fixture", "loop_fixture",
-    )
+    assert "FROM trigger_path_work" in calls[0][0]
+    keys = ["wire_fixture", "loop_fixture"]
+    assert calls[0][1] == ("lineage_fixture", keys, keys)

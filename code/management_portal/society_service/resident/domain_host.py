@@ -20,9 +20,9 @@ class ResidentDomainHost:
         return get_repository().record_accepted_input(connection, resident_id, message_id)
 
     @staticmethod
-    def link_execution_inputs(resident_id, execution, *, connection):
-        from .execution_links import link_inputs
-        return link_inputs(resident_id, execution, connection=connection)
+    def record_execution_inputs(resident_id, execution, *, connection):
+        from .execution_links import record_execution_inputs
+        return record_execution_inputs(resident_id, execution, connection=connection)
 
     @staticmethod
     def ensure_family_reviewers(resident_id, actor, *, kind, reviewer_id=""):

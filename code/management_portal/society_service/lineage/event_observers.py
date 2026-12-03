@@ -25,19 +25,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, NamedTuple
 
-from . import blackboard_events as lineage_blackboard_events, message_events as lineage_message_events, primitives as lineage_primitives, program_observations as lineage_program_observations, program_runtime as lineage_program_runtime, program_schedules as lineage_program_schedules, release_events as lineage_release_events; from ..graph import paths as trigger_paths
+from . import blackboard_events as lineage_blackboard_events, message_events as lineage_message_events, primitives as lineage_primitives, program_observations as lineage_program_observations, program_runtime as lineage_program_runtime, program_schedules as lineage_program_schedules, release_events as lineage_release_events
 from .event_conditions import _boolean_condition_pending_state, _commit_boolean_event_condition, _elapsed_whole_seconds, _observe_boolean_event_condition, _state_condition_matches
 
 
 # A file source has no due time, so its Lineage is looked at again this often.
 FILE_SOURCE_POLL_SECONDS = 60
-# A Run whose Residents all finished longer ago than this already had its
-# chance to fire residents.all_finished.  Looking at every historical Run fires
-# again those whose fire cursor predates bounded trigger paths or has aged out
-# of the source's last MAX_EVENT_CURSORS cursors.
-RESIDENTS_FINISHED_WINDOW = timedelta(hours=24)
-
-
 @dataclass(frozen=True)
 class Facts:
     """What one pass read outside the Lineage graph lock, owned by other subsystems."""
@@ -87,7 +80,6 @@ class Scan:
     baseline_count: int = 0
     wake_times: list[datetime] = field(default_factory=list)
     resident_states: dict[str, str] = field(default_factory=dict)
-    _recent_inputs: list[dict[str, Any]] | None = None
 
     def runtime_state(self, source: Source) -> dict[str, Any]:
         return self.runtime_sources.get(source.id) or {}
@@ -97,12 +89,6 @@ class Scan:
 
     def captured_at(self) -> str:
         return str((self.facts.resident_activity or {}).get("captured_at") or "")
-
-    def recent_inputs(self) -> list[dict[str, Any]]:
-        """Resident leaves of Runs in progress or settled recently, read once per pass."""
-        if self._recent_inputs is None:
-            self._recent_inputs = _recent_resident_inputs(self.lineage_id)
-        return self._recent_inputs
 
     def wake(self, moment: datetime) -> None:
         self.wake_times.append(moment)
@@ -188,19 +174,6 @@ def _resident_suffix(subject: str) -> str:
     return f":{subject}" if subject else ""
 
 
-def _recent_resident_inputs(lineage_id: str) -> list[dict[str, Any]]:
-    """Resident leaves of Runs still in progress or finished within the window."""
-    cutoff = datetime.now(timezone.utc) - RESIDENTS_FINISHED_WINDOW
-    items = trigger_paths.resident_inputs(lineage_id, finished_since=cutoff)
-    settled: dict[str, bool] = {}
-    for item in items:
-        path_id = str(item.get("trigger_path_id") or "")
-        completed_at = str(item.get("completed_at") or "")
-        old = bool(completed_at) and datetime.fromisoformat(completed_at.replace("Z", "+00:00")) < cutoff
-        settled[path_id] = settled.get(path_id, True) and old
-    return [item for item in items if not settled.get(str(item.get("trigger_path_id") or ""), False)]
-
-
 def _ordered_fact(scan: Scan, source: Source) -> None:
     if source.exhausted:
         return
@@ -263,37 +236,6 @@ def _file_changed(scan: Scan, source: Source) -> None:
     )
     scan.emit(source, event, cursor, file_locator=locator,
               previous_signature=observed["previous_signature"], file_signature=signature)
-
-
-def _residents_all_finished(scan: Scan, source: Source) -> None:
-    """Every Resident the source names completed its work in one Run."""
-    expected = set(source.config.get("resident_ids") or [])
-    if not expected:
-        return
-    configured_path_id = str(source.config.get("trigger_path_id") or "$trigger_path.id")
-    runs: dict[str, list[dict[str, Any]]] = {}
-    for item in scan.recent_inputs():
-        trigger_path_id = str(item.get("trigger_path_id") or "")
-        if trigger_path_id and configured_path_id in ("$trigger_path.id", trigger_path_id):
-            runs.setdefault(trigger_path_id, []).append(item)
-    for trigger_path_id, run in sorted(runs.items()):
-        statuses = {
-            resident_id: [str(item.get("status") or "") for item in run
-                          if str(item.get("resident_id") or "") == resident_id]
-            for resident_id in expected
-        }
-        if any(not values or any(value != "completed" for value in values) for values in statuses.values()):
-            continue
-        event = lineage_primitives.make_event(
-            "residents.all_finished",
-            payload={
-                "trigger_path_id": trigger_path_id,
-                "resident_ids": sorted(expected),
-                "resident_count": len(expected),
-            },
-            correlation=f"{source.id}:{trigger_path_id}",
-        )
-        scan.emit(source, event, f"resident-run-finished:{trigger_path_id}")
 
 
 def _message_received(scan: Scan, source: Source) -> None:
@@ -857,7 +799,6 @@ OBSERVERS: dict[str, Callable[[Scan, Source], None]] = {
     lineage_release_events.EVENT: _ordered_fact,
     "provider.validation_timed_out": _ordered_fact,
     "file.changed": _file_changed,
-    "residents.all_finished": _residents_all_finished,
     lineage_message_events.MESSAGE_RECEIVED_EVENT: _message_received,
     lineage_blackboard_events.EVENT: _blackboard_entry_created,
     "resident.work_started": _work_started,

@@ -18,7 +18,7 @@ RELATIONS = {
         scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL, caller TEXT NOT NULL, entry TEXT NOT NULL,
         request_key TEXT NOT NULL, fingerprint TEXT NOT NULL, status TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
-        references_json JSONB NOT NULL, error_json JSONB NOT NULL, recovery_key TEXT NOT NULL DEFAULT ''"""),
+        references_json JSONB COMPRESSION lz4 NOT NULL, error_json JSONB NOT NULL, recovery_key TEXT NOT NULL DEFAULT ''"""),
     RETRY_GUARDS: ("request_digest", "request_digest TEXT NOT NULL, expired_at TIMESTAMPTZ NOT NULL"),
 }
 

@@ -446,6 +446,16 @@ def _read_object(lineage_id: str, field: str, key: str) -> Any:
         return program_work_storage.read_object(connection, clean_id, field, key)
 
 
+def traversal_counts(lineage_id: str, groups: set[str]) -> dict[str, int]:
+    with get_lineage_data_store().database.read_current() as connection:
+        rows = connection.execute(
+            "SELECT operator_id,checkpoint_json->'traversal_count' AS count FROM operator_work "
+            "WHERE lineage_id=%s AND operator_id=ANY(%s) AND checkpoint_json ? 'traversal_count'",
+            (lineage_id, sorted(groups)),
+        ).fetchall()
+    return {row["operator_id"]: row["count"] for row in rows}
+
+
 def read_component_state(lineage_id: str, component_id: str) -> dict[str, Any]:
     """Read one executable component's state from the Program-owned runtime."""
 

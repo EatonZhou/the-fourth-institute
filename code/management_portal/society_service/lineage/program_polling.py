@@ -1,5 +1,6 @@
 """Program worker polling and automation principal selection."""
 from __future__ import annotations
+from . import path_notifications
 from .. import business_fact_views
 
 from dataclasses import dataclass
@@ -7,7 +8,7 @@ from typing import Any, Callable
 
 from management_common.service.shutdown import shutdown_requested
 
-from . import instruction_context as lineage_instruction_context, program_resident_inputs as lineage_program_resident_inputs, program_runtime as lineage_program_runtime
+from . import instruction_context as lineage_instruction_context, program_runtime as lineage_program_runtime
 from ..domain_ports import resource_port
 from .program_queries import _compiled_program
 from .values import _clone_json
@@ -36,21 +37,22 @@ def _has_automatic_sources(lineage: dict[str, Any], runtime: dict[str, Any] | No
 
 
 def recovery_lineage_ids(*, include_observations: bool) -> list[str]:
-    from ..graph import graph_storage, path_storage as trigger_path_storage; from .. import program_work_storage, relation_work_storage
+    from ..graph import graph_storage; from .. import program_work_storage, relation_work_storage
     from ..state_store import get_lineage_data_store
     with get_lineage_data_store().database.read() as connection:
         ids = program_work_storage.recovery_lineage_ids(connection)
-        ids.update(trigger_path_storage.recovery_lineage_ids(connection))
         ids.update(relation_work_storage.recovery_lineage_ids(connection))
+        ids.update(row["lineage_id"] for row in connection.execute(
+            "SELECT DISTINCT lineage_id FROM trigger_path_work WHERE checkpoint_json->'outbox' <> '{}'::jsonb"
+        ).fetchall())
         if include_observations:
             ids.update(graph_storage.observation_lineage_ids(connection, AUTOMATIC_EVENT_TYPES))
     return sorted(ids)
 
 
-def _pending_recovery_events(runtime: dict[str, Any], handoffs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _pending_recovery_events(runtime: dict[str, Any]) -> list[dict[str, Any]]:
     """Only persisted activations may authorize recovery without new automation."""
     pending = [
-        *handoffs,
         *runtime.get("expired_deliveries", []),
         *(item for wire in runtime.get("event_wires", {}).values()
           for item in wire.get("pending_events", [])),
@@ -158,28 +160,24 @@ def poll_all_system_events(
         checked += 1
         try:
             from .program_wire_queue import refresh_owner_recovery_holds
+            path_notifications.drain_lineage(lineage_id)
             refresh_owner_recovery_holds(lineage_id)
             runtime = lineage_program_runtime.read_runtime(lineage_id)
-            handoffs = lineage_program_resident_inputs.pending_resident_handoffs(lineage_id)
         except errors as exc:
             failure(lineage_id, exc)
             continue
 
         # A missing/changed automation configuration must not replace or block
         # an already accepted activation's identity.
-        from . import recovery_policy as lineage_recovery_policy, event_delivery as lineage_event_delivery; from ..graph import paths as trigger_paths
+        from . import recovery_policy as lineage_recovery_policy, event_delivery as lineage_event_delivery
         from ..state_store import get_lineage_data_store
-        pending_events = _pending_recovery_events(runtime, handoffs)
+        pending_events = _pending_recovery_events(runtime)
         if any(lineage_recovery_policy.permanent_error(e) for e in pending_events):
             try:
                 blocked += lineage_event_delivery.block_unrecoverable_events(get_lineage_data_store().database, lineage_id)
-                blocked += trigger_paths.block_unrecoverable_inputs(lineage_id, handoffs)
             except errors as exc:
                 failure(lineage_id, exc)
                 continue
-        # Each identity settles only its own handoffs, but every queued Event
-        # is delivered under the identity it saved; one drain that finishes
-        # covers the Lineage for this pass.
         recovered_count, emitted_count, retry_after = _recover_pending_events(
             lineage_id, pending_events, ports=ports, failure=failure,
         )
@@ -264,12 +262,12 @@ def reconcile_system_events_as_service(
     lineage, status = _runtime_lineage(clean_id, ports=ports)
     if lineage is None:
         return {"lineage_id": clean_id, "status": status, "checked": 0}
+    path_notifications.drain_lineage(clean_id)
     runtime = lineage_program_runtime.read_runtime(clean_id)
     if not _has_automatic_sources(lineage, runtime):
-        handoffs = lineage_program_resident_inputs.pending_resident_handoffs(clean_id)
         failures: list[Exception] = []
         _, emitted, retry_after = _recover_pending_events(
-            clean_id, _pending_recovery_events(runtime, handoffs),
+            clean_id, _pending_recovery_events(runtime),
             ports=ports, failure=lambda _lineage_id, exc: failures.append(exc),
         )
         if failures and retry_after == 0:

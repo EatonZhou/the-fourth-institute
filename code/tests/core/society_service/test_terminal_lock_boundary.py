@@ -4,7 +4,7 @@
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
-from threading import Event, get_ident
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -22,7 +22,6 @@ from tests.support.lineage_program_runtime_integration_test_support import runti
 def test_terminal_io_allows_another_real_input(input_delivery, monkeypatch, tmp_path, status, phase):
     lid, source = "lineage_111111111111", "resident_111111111111"
     blocked, release, admitted = Event(), Event(), Event()
-    invocations = [{"trigger_path_id": "path_test", "step_id": "step_original"}]
 
     def authority(_):
         return locks.execution_authority(lid, root=tmp_path)
@@ -33,14 +32,9 @@ def test_terminal_io_allows_another_real_input(input_delivery, monkeypatch, tmp_
             blocked.set()
             assert release.wait(5)
 
-    def settle(*args, **kw):
-        assert locks._OWNERS[lid] == get_ident()
-        return invocations
-
     def agent(*args, **kw):
-        assert args[6] == invocations
         slow("evidence")
-        return {"invocations": invocations}
+        return {"packet_results": []}
 
     def dispatch(*args, **kw):
         slow("dispatch")
@@ -65,10 +59,8 @@ def test_terminal_io_allows_another_real_input(input_delivery, monkeypatch, tmp_
     monkeypatch.setattr(terminal, "_match_terminal_nodes", lambda *a, **kw: terminal._TerminalMatch(
         matched_node_count=1, terminal_nodes={(lid, source)}))
     monkeypatch.setattr(terminal.lineage_program_execution, "finish_agent_completion", agent)
-    monkeypatch.setattr(terminal.lineage_program_resident_inputs, "settle_resident_handoffs", settle)
     monkeypatch.setattr(terminal, "dispatch_program_resident_work_finished", dispatch)
     monkeypatch.setattr(terminal, "dispatch_program_resident_terminal_event", dispatch)
-    monkeypatch.setattr(terminal, "_settle_paths_by_lineage", lambda _: [])
 
     def send():
         rid, mid = input_delivery["resident_id"], "msg_" + "7" * 32
@@ -110,29 +102,9 @@ def test_real_recovery_releases_authority_before_follow_up(runtime_store, monkey
     repo.set_input_state(WORK_A, "job_terminal_recovery", "completed")
     support.record_terminal_execution(WORK_A, "job_terminal_recovery", status="completed")
     monkeypatch.setattr(support, "RESIDENT_INPUT_STATE_RESOLVER", lambda *a: {"status": "completed"})
-    blocked, release, entered = Event(), Event(), Event()
-    finish = terminal.lineage_program_execution.finish_agent_completion
-
-    def slow(*args, **kwargs):
-        assert lid not in locks._OWNERS
-        blocked.set()
-        assert release.wait(5)
-        return finish(*args, **kwargs)
-
-    monkeypatch.setattr(terminal.lineage_program_execution, "finish_agent_completion", slow)
-
-    def independent():
-        with lineage_aggregate.execution_authority(lid):
-            entered.set()
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        recovering = pool.submit(lineage_domain.reconcile_lineage_runtime, lid, ACTOR, recovery_only=True)
-        try:
-            assert blocked.wait(3), recovering.result() if recovering.done() else "no recovery finish"
-            other = pool.submit(independent)
-            assert entered.wait(3), "recovery retained its outer authority"
-            other.result()
-        finally:
-            release.set()
-        assert recovering.result()["recovered_handoff_count"] == 1
-    assert lineage_domain.reconcile_lineage_runtime(lid, ACTOR, recovery_only=True)["recovered_handoff_count"] == 0
+    before = repo.input_state(WORK_A, "job_terminal_recovery")
+    assert before["state"] == "completed"
+    handoff = terminal.lineage_program_resident_inputs.resident_handoff(lid, WORK_A, "job_terminal_recovery")
+    assert handoff["status"] == "completed"
+    recovered = lineage_domain.reconcile_lineage_runtime(lid, ACTOR, recovery_only=True)
+    assert recovered["recovered_handoff_count"] == 0

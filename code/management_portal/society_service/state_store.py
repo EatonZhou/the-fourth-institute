@@ -194,7 +194,7 @@ def create_lineage_data_schema(connection: Any) -> None:
             event_type TEXT NOT NULL,
             subject_id TEXT NOT NULL,
             occurred_at TIMESTAMPTZ NOT NULL,
-            payload_json JSONB NOT NULL,
+            payload_json JSONB COMPRESSION lz4 NOT NULL,
             PRIMARY KEY (resident_id, cursor),
             FOREIGN KEY (resident_id) REFERENCES conversation_states(resident_id)
                 ON DELETE CASCADE

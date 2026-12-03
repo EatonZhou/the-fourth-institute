@@ -9,11 +9,59 @@ from typing import Any
 from . import paths as trigger_paths
 
 
-def _decode_step(row):
-    step = decode_times(row, {"created_at", "started_at", "finished_at"})
-    step["checkpoint"] = located_record(step.pop("checkpoint_json"))
-    step["result"] = located_record(step.pop("result_json"))
-    return step
+def decode_path(row):
+    path = decode_times(row, {"occurred_at", "finished_at"})
+    work = located_record(path.pop("work") or {})
+    path["input"] = located_record(path.pop("input_json"))
+    path["result"] = located_record(path.pop("result_json"))
+    if path["status"] == "active":
+        path["revision"] = work.get("revision", path["revision"])
+        path["result"] = work.get("result", path["result"])
+        path["deliveries"] = list(work.get("deliveries", {}).values())
+    return path, work
+
+
+def history(connection, lineage_id, identity, *, limit=None, offset=0):
+    row = connection.execute(
+        "SELECT p.*,w.checkpoint_json AS work FROM trigger_paths p "
+        "LEFT JOIN trigger_path_work w USING(trigger_path_id) WHERE p.trigger_path_id=%s AND p.lineage_id=%s",
+        (identity, lineage_id),
+    ).fetchone()
+    if not row:
+        return None
+    path, work = decode_path(row)
+    joins = (f" FROM trigger_path_steps s JOIN {transaction_facts.input_facts()} i ON i.message_id=s.input_message_id "
+             f"JOIN {transaction_facts.execution_facts()} e ON e.execution_id=i.execution_id AND e.agent_id=s.node_id "
+             "WHERE s.trigger_path_id=%s AND s.kind='resident'")
+    executions = ("SELECT DISTINCT e.execution_id,e.agent_id,e.status,e.created_at,e.started_at,e.finished_at,"
+                  "e.final_message_id" + joins)
+    rank = connection.execute(
+        "SELECT coalesce(sum(CASE status WHEN 'preparing' THEN 0 WHEN 'queued' THEN 1 "
+        "WHEN 'running' THEN 2 ELSE 3 END),0) AS value FROM (" + executions + ") e", (identity,),
+    ).fetchone()["value"]
+    path["cursor"] = path["revision"] + rank
+    result = {"path": path}
+
+    def decode_step(row):
+        step = decode_times(row, {"created_at", "started_at", "finished_at"})
+        step["checkpoint"] = work.get("steps", {}).get(step["step_id"], {}).get("checkpoint", {})
+        step["result"] = located_record(step.pop("result_json"))
+        return step
+
+    queries = {
+        "steps": ("SELECT * FROM trigger_path_steps WHERE trigger_path_id=%s ORDER BY created_at,step_id", decode_step),
+        "edges": ("SELECT source_step_id,step_id AS target_step_id,wire_id FROM trigger_path_steps "
+                  "WHERE trigger_path_id=%s AND source_step_id IS NOT NULL ORDER BY source_step_id,step_id", dict),
+        "execution_links": ("SELECT DISTINCT s.step_id,e.execution_id" + joins + " ORDER BY s.step_id,e.execution_id", dict),
+        "executions": (executions + " ORDER BY e.created_at,e.execution_id",
+                       lambda row: decode_times(row, {"created_at", "started_at", "finished_at"})),
+    }
+    for field, (query, decode) in queries.items():
+        rows = connection.execute(query + " LIMIT %s OFFSET %s",
+                                  (identity, limit + 1 if limit is not None else None, offset)).fetchall()
+        result[field] = {"items": [decode(row) for row in rows[:limit]],
+                         "next_offset": offset + limit if limit is not None and len(rows) > limit else None}
+    return result
 
 
 def observe(lineage_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -23,40 +71,14 @@ def observe(lineage_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     if offset < 0 or not 1 <= limit <= 200:
         raise ValueError("Invalid Trigger Path page")
     if not identity:
-        paths, total = trigger_paths.list_paths(lineage_id, limit=limit, offset=offset,
-                                                resident_id=str(payload.get("resident_id") or ""))
-        return {"paths": paths, "total": total, "next_offset": offset + len(paths) if offset + len(paths) < total else None}
+        return trigger_paths.list_paths(lineage_id, limit=limit, cursor=payload.get("cursor"),
+                                        resident_id=str(payload.get("resident_id") or ""))
     artifact_key = str(payload.get("artifact_activation_key") or "")
     # One read snapshot keeps the pages, owner states and watch cursor consistent.
     with trigger_paths.data_store().database.snapshot() as connection:
-        row = connection.execute("SELECT * FROM trigger_paths WHERE trigger_path_id=%s AND lineage_id=%s",
-                                 (identity, lineage_id)).fetchone()
-        if row is None:
+        result = history(connection, lineage_id, identity, limit=limit, offset=offset)
+        if result is None:
             raise KeyError(identity)
-        path = decode_times(row, {"occurred_at", "finished_at"})
-        path["input"] = located_record(path.pop("input_json"))
-        agent = transaction_facts.execution_facts()
-        linked = (f"SELECT DISTINCT e.execution_id,e.agent_id,e.status,e.created_at,e.started_at,e.finished_at,e.final_message_id "
-                  f"FROM {agent} e JOIN trigger_path_execution_links l USING(execution_id) "
-                  "JOIN trigger_path_steps s USING(step_id) WHERE s.trigger_path_id=%s")
-        rank = connection.execute(
-            "SELECT coalesce(sum(CASE status WHEN 'preparing' THEN 0 WHEN 'queued' THEN 1 "
-            "WHEN 'running' THEN 2 ELSE 3 END),0) value FROM (" + linked + ") e", (identity,),
-        ).fetchone()["value"]
-        path["cursor"] = path["revision"] + rank
-        result = {"path": path}
-        queries = {
-            "steps": ("SELECT * FROM trigger_path_steps WHERE trigger_path_id=%s ORDER BY created_at,step_id", _decode_step),
-            "edges": ("SELECT source_step_id,target_step_id,wire_id FROM trigger_path_step_edges "
-                      "WHERE trigger_path_id=%s ORDER BY source_step_id,target_step_id,wire_id", dict),
-            "execution_links": ("SELECT l.* FROM trigger_path_execution_links l JOIN trigger_path_steps s USING(step_id) "
-                                "WHERE s.trigger_path_id=%s ORDER BY l.step_id,l.execution_id", dict),
-            "executions": (linked + " ORDER BY e.created_at,e.execution_id", lambda row: decode_times(row, {"created_at", "started_at", "finished_at"})),
-        }
-        for field, (query, decode) in queries.items():
-            rows = connection.execute(query + " LIMIT %s OFFSET %s", (identity, limit + 1, offset)).fetchall()
-            result[field] = {"items": [decode(row) for row in rows[:limit]],
-                             "next_offset": offset + limit if len(rows) > limit else None}
         steps = result["steps"]["items"]
         keys = [s["activation_key"] for s in steps if s["kind"] == "effect" and s["status"] not in trigger_paths.TERMINAL]
         current = {r["activation_key"]: located_record(r["checkpoint_json"]) for r in connection.execute(

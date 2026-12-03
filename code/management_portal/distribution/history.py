@@ -6,7 +6,7 @@ CLEAR_TABLES = {
     "resident_execution_work", "resident_execution_release_work", "input_scopes", "worker_lease",
     "operator_work", "pending_event_deliveries", "pending_expiry_notices", "resident_delivery_profiles",
     "resident_recovery", "resident_lifecycle_operations", "effect_recovery_cleanup", "resident_delivery_work",
-    "effect_work", "lineage_move_operations", "resident_creation_operations", "family_relays",
+    "effect_work", "trigger_path_work", "lineage_move_operations", "resident_creation_operations", "family_relays",
     "family_relay_entries", "family_quota_reviews", "family_quota_migrations", "family_input_duties",
     "family_recovery_notices", "collaboration_projection_work", "resident_mailbox_progress",
     "lineage_deletion_operations", "lineage_resource_projection",
@@ -63,6 +63,8 @@ def freeze(tables):
     archive = []
     counts = {}
     frozen_at = datetime.now(timezone.utc)
+    path_work = {row["trigger_path_id"]: row["checkpoint_json"]
+                 for row in tables.get(("lineage", "trigger_path_work"), [])}
     # Snapshots/session bindings are source provider control data, not chat
     # history; the independent instance must establish new provider sessions.
     for key in [('resident_context', 'snapshots'), ('lineage', 'resident_sessions')]:
@@ -103,8 +105,10 @@ def freeze(tables):
                     archive.append({'source_schema': schema, 'source_table': name, 'row': deepcopy(row)})
                     row['status'] = 'cancelled'
                     row['finished_at'] = frozen_at
-                    if name == 'trigger_path_steps':
-                        row['checkpoint_json'] = {}
+                    if name == 'trigger_paths' and row.get('trigger_path_id') in path_work:
+                        work = path_work[row['trigger_path_id']]
+                        row['revision'] = work['revision'] + 1
+                        row['result_json'] = deepcopy(work['result'])
     # Every event source is paused, even when source progress had no row.
     existing = {row["source_id"] for row in tables.get(("lineage", "event_source_progress"), [])}
     progress = tables.setdefault(("lineage", "event_source_progress"), [])

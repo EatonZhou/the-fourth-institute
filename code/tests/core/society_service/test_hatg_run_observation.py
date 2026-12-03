@@ -20,13 +20,13 @@ def execution_owner(tmp_path, monkeypatch, request):
 
 
 def test_empty_event_and_observation_permissions_contract():
-    """只有事件步骤的触发路径可观测为已完成，触发路径查询指令只读且旧 Run 指令已移除"""
+    """空事件的触发路径可观测为已完成，触发路径查询指令只读且旧 Run 指令已移除"""
     lid = lineage()
     identity, event = occurrence(lid)
     paths.event_settled(identity, "source", event["id"])
     result = observation.observe(lid, {"trigger_path_id": identity})
     assert result["path"]["status"] == "completed"
-    assert result["steps"]["items"][0]["kind"] == "event"
+    assert result["steps"]["items"] == []
     assert result["executions"]["items"] == []
     for name in ("ListTriggerPaths", "GetTriggerPath"):
         assert instruction_catalog()[name].mutates is False
@@ -61,7 +61,7 @@ def test_step_paging_and_lineage_scope():
 
 @pytest.mark.usefixtures("execution_owner")
 def test_resident_filter_precedes_paging():
-    """按 Resident 筛选触发路径先于分页，总数只计筛选后的结果
+    """按 Resident 筛选触发路径先于分页，同一时刻的多条路径连续翻页无重复
 
     :importance: P2
     :design: decision_68215b3a825b
@@ -77,9 +77,14 @@ def test_resident_filter_precedes_paging():
         if index == 0:
             selected = identity
     result = observation.observe(lid, {"resident_id": "daily", "limit": 1})
-    assert result["total"] == 1 and result["next_offset"] is None
+    assert "total" not in result and "next_cursor" not in result
     assert result["paths"][0]["trigger_path_id"] == selected
-    assert observation.observe(lid, {"limit": 2})["total"] == 5
+    page = observation.observe(lid, {"limit": 2})
+    seen = list(page["paths"])
+    while "next_cursor" in page:
+        page = observation.observe(lid, {"limit": 2, "cursor": page["next_cursor"]})
+        seen.extend(page["paths"])
+    assert len(seen) == len({item["trigger_path_id"] for item in seen}) == 5
 
 def test_watch_cursor_includes_execution_beyond_visible_page():
     """触发路径游标随当前页之外的执行变化而前进"""
@@ -94,11 +99,10 @@ def test_watch_cursor_includes_execution_beyond_visible_page():
         agent.reserve_execution(execution_id=eid, agent_id="resident-pagination",
                                 actor_ref="fixture", provider="codex", created_at=AT)
         with paths.data_store().database.transaction() as connection:
-            step = storage.admit_step(connection, trigger_path_id=identity, kind="resident",
+            storage.admit_step(connection, trigger_path_id=identity, kind="resident",
                                       node_id="resident-pagination", activation_key=eid, created_at=AT,
                                       input_message_id=f"message-{index}")
-            storage.link_execution(connection, step, eid)
-            storage.transition_step(connection, step, status="completed", at=AT)
+        agent.attach_execution_inputs(eid, [{"message_id": f"message-{index}", "role": "primary"}])
     first = observation.observe(lid, {"trigger_path_id": identity, "limit": 200})
     assert len(first["executions"]["items"]) == 200
     assert first["executions"]["next_offset"] == 200
@@ -163,3 +167,21 @@ def test_effect_observation_reads_current_owner(monkeypatch):
     with paths.data_store().effect_work.transaction(lid, "activation"):
         pass
     assert observation.observe(lid, {"trigger_path_id": identity})["path"]["cursor"] == updated_cursor
+
+
+def test_failed_path_delivery_recovers_after_commit_callback_is_lost(monkeypatch):
+    from management_portal.society_service.lineage import path_notifications
+
+    lid = lineage()
+    identity, event = occurrence(lid)
+    delivered = []
+    with monkeypatch.context() as patch:
+        patch.setattr(path_notifications, "deliver", lambda *_: (_ for _ in ()).throw(OSError("offline")))
+        paths.event_settled(identity, "source", event["id"], error="example")
+    monkeypatch.setattr(lineage_failure_notifications, "notify_failed_path", delivered.append)
+    path_notifications.drain_lineage(lid)
+    path_notifications.drain_lineage(lid)
+    assert delivered == [identity]
+    with paths.data_store().database.read() as connection:
+        assert connection.execute("SELECT 1 FROM trigger_path_work WHERE trigger_path_id=%s",
+                                  (identity,)).fetchone() is None

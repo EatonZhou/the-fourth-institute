@@ -162,6 +162,12 @@ def test_router_failure_closes_original_without_trigger_path(configured_family, 
     if initial == "cancelled":
         repository.set_input_state(family["facade"], root, "cancelled")
     repository.set_input_state(router, mid, "failed", error={"message": "Directory reserved"})
+    from management_portal.society_service.family import task_receipts
+    lineage_id = _find_resident(router)["lineage_id"]
+    targets = task_receipts.task_targets(lineage_id, family["facade"], [root])
+    assert targets == [{"message_id": mid, "target": router, "facts": {"message_id": root}}]
+    failure = task_receipts.route_progress(lineage_id, family["facade"], [root])[root]
+    assert failure["error"]["message"] == "Directory reserved"
     # With no Trigger Path, the reference alone is not proof of ownership.
     family_recovery.route_task_failed(router, mid)
     assert repository.input_state(family['facade'], root)['state'] == initial

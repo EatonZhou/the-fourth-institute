@@ -69,7 +69,7 @@ def initialize_agent_data(connection: Any) -> None:
                 sha256 TEXT NOT NULL,
                 byte_length BIGINT NOT NULL,
                 content_type TEXT NOT NULL,
-                body BYTEA NOT NULL,
+                body BYTEA COMPRESSION lz4 NOT NULL,
                 created_at TIMESTAMPTZ NOT NULL
             );
 

@@ -11,6 +11,7 @@ from typing import Any
 
 from management_common.backoff import delay_at
 from . import primitives as lineage_primitives, program_runtime as lineage_program_runtime, recurring_schedule as lineage_recurring_schedule; from ..graph import paths as trigger_paths
+from . import effect_script_journal
 from .program_occurrences import _subscriber_cursor, _subscriber_occurrence_claimed
 from .program_runtime import MAX_EVENT_CURSORS, _iso_now, _item_id, _normalize_pending_delivery, _utc_now
 from .program_vocabulary import DEFAULT_EVENT_UNAVAILABLE_POLICY
@@ -99,6 +100,14 @@ def _prune_expired_pending_events(
                 else ""
             )
             if expires_at is not None and expires_at <= current:
+                try:
+                    effect_script_journal.settle_delivery_activations(
+                        lineage_id, wire_id, pending["event"]["id"], status="failed",
+                        reason="Queued delivery expired", occurred_at=_iso_now(),
+                    )
+                except effect_script_journal.RecoveryPending:
+                    retained.append(pending)
+                    continue
                 removed += 1
                 if isinstance(pending, dict):
                     expired = {
@@ -403,6 +412,9 @@ def claim_pending_event(
         )
         if pending is None or (cursor and str(pending.get("cursor") or "") != cursor):
             return None
+        expires_at = lineage_recurring_schedule.parse_utc(pending.get("expires_at"))
+        if expires_at is not None and expires_at <= _utc_now():
+            return None
         if event_source_id and str(pending.get("event_source_id") or "") != event_source_id:
             return None
         component_ids = {identifier for identifier in (event_source_id, target_id) if identifier}
@@ -588,6 +600,10 @@ def update_pending_wire_delivery(
             raise ValueError("这条 投递 正在投递，不能编辑或删除")
         if delete:
             from ..graph import paths as trigger_paths
+            effect_script_journal.settle_delivery_activations(
+                lineage_id, wire_id, pending["event"]["id"], status="cancelled",
+                reason="Queued delivery deleted", occurred_at=_iso_now(),
+            )
             trigger_paths.delivery_settled(lineage_id, wire_id, pending, status="cancelled")
             wire["pending_events"] = [
                 item for item in pending_events if item is not pending
@@ -615,6 +631,10 @@ def forget_event_wire(
         wire = runtime["event_wires"].get(clean_wire_id) or {}
         from ..graph import paths as trigger_paths
         for pending in wire.get("pending_events", []):
+            effect_script_journal.settle_delivery_activations(
+                lineage_id, clean_wire_id, pending["event"]["id"], status="cancelled",
+                reason="Source wire removed", occurred_at=_iso_now(),
+            )
             trigger_paths.delivery_settled(lineage_id, clean_wire_id, pending, status="cancelled")
         runtime["event_wires"].pop(clean_wire_id, None)
 

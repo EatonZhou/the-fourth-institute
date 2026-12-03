@@ -176,8 +176,9 @@ def test_history_control_states_cannot_replay():
     source = {('lineage','resident_mailbox'): [{'resident_id':'r','message_id':'m'}],
               ('lineage','conversation_input_states'): [{'resident_id':'r','state':'queued'}],
               ('lineage','conversation_states'): [{'resident_id':'r','state_json':{'working':True}}],
-              ('lineage','trigger_paths'): [{'status':'active', 'finished_at':None}],
-              ('lineage','trigger_path_steps'): [{'status':'waiting', 'finished_at':None, 'checkpoint_json':{'resume':True}}],
+              ('lineage','trigger_path_work'): [{'trigger_path_id':'p', 'checkpoint_json':{'revision':4,'result':{'error':'partial'}}}],
+              ('lineage','trigger_paths'): [{'trigger_path_id':'p','status':'active', 'finished_at':None}],
+              ('lineage','trigger_path_steps'): [{'status':'waiting', 'finished_at':None}],
               ('lineage','resident_sessions'): [{'resident_id':'r','session_json':{'account_id':'source'}}],
               ('lineage','lineage_nodes'): [{'node_id':'timer','lineage_id':'l','node_type':'event_source'}]}
     source['portal_ui', 'conversation_states'] = [{'actor': 'reader', 'conversation_key': 'r', 'read_position': 7}]
@@ -188,8 +189,11 @@ def test_history_control_states_cannot_replay():
     assert not frozen['lineage','resident_mailbox'] and not frozen['lineage','resident_sessions']
     assert frozen['lineage','conversation_input_states'][0]['state'] == 'cancelled'
     assert frozen['lineage','event_source_progress'][0]['checkpoint_json'] == {'paused': True}
-    assert evidence['archived_control_rows'] == 6
+    assert evidence['archived_control_rows'] == 7
+    assert frozen['lineage','trigger_path_work'] == []
     assert frozen['lineage','trigger_paths'][0]['status'] == 'cancelled'
+    assert frozen['lineage','trigger_paths'][0]['revision'] == 5
+    assert frozen['lineage','trigger_paths'][0]['result_json'] == {'error':'partial'}
     assert frozen['lineage','trigger_path_steps'][0]['finished_at'] is not None
     assert scrub(archive[0]['row'])['session_json'] == {}
 

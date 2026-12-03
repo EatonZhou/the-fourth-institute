@@ -10,16 +10,12 @@ import json
 import hashlib
 from management_common.clock import utc_now_iso_millis as now
 from management_common.terminal_status import TERMINAL_STATUS_SQL
-from management_common.database.time import decode_times, instant, iso_time
+from management_common.database.time import instant, iso_time
 from management_common.location_records import located_record
 from copy import deepcopy
-from datetime import datetime
 from typing import Any, Iterable, Mapping
 
-from management_portal.execution import transaction_facts
 from . import path_storage as storage
-from ..domain_ports import failure_notification_port
-from management_portal.execution.input import continuations as input_continuations
 
 TERMINAL = storage.TERMINAL
 _TRIGGER_RUNTIME_PAYLOAD_FIELDS = (
@@ -59,15 +55,32 @@ def begin_resident_output(lineage_id: str, resident_id: str, message_id: str, *,
         payload=event_payload,
         correlation="packet:" + cause["id"],
     )
-    identity = begin_event(lineage_id, resident_id, event.to_dict(), cause_kind="execution", cause_id=cause["id"])
-    return lineage_primitives.normalize_event({**event.to_dict(), "payload": {**event.payload, "trigger_path_id": identity}})
+    with data_store().database.transaction() as connection:
+        # Members of one execution share an output event, even if they recover
+        # concurrently with different message IDs. Keep the first envelope.
+        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                           (storage.encode(["resident-output", lineage_id, event.id]),))
+        row = connection.execute(
+            "SELECT p.input_json,p.status,w.checkpoint_json->>'dispatch_done' AS dispatched "
+            "FROM trigger_paths p LEFT JOIN trigger_path_work w USING(trigger_path_id) "
+            "WHERE p.lineage_id=%s AND p.root_kind='event' AND p.occurrence_id=%s",
+            (lineage_id, event.id),
+        ).fetchone()
+        if row:
+            if row["status"] != "active" or row["dispatched"] == "true":
+                return None
+            return lineage_primitives.normalize_event(located_record(row["input_json"]))
+        begin_event(lineage_id, resident_id, event.to_dict(), cause_kind="execution", cause_id=cause["id"])
+        return lineage_primitives.normalize_event(accepted_input(lineage_id, event.id))
 
 
 def accepted_input(lineage_id: str, event_id: str) -> dict[str, Any]:
     """The Event input first accepted for this occurrence, or an empty mapping."""
     with data_store().database.transaction() as connection:
-        row = connection.execute("SELECT input_json FROM trigger_paths WHERE trigger_path_id=%s",
-                                 (storage.path_id(lineage_id, "event", event_id),)).fetchone()
+        row = connection.execute(
+            "SELECT input_json FROM trigger_paths WHERE lineage_id=%s AND root_kind='event' AND occurrence_id=%s",
+            (lineage_id, event_id),
+        ).fetchone()
     return located_record(row["input_json"]) if row else {}
 
 
@@ -107,9 +120,9 @@ def trigger_context_for_resident_input(
         row = connection.execute(
             "SELECT p.input_json FROM trigger_path_steps s "
             "JOIN trigger_paths p USING(trigger_path_id) "
-            "WHERE p.lineage_id=%s AND s.kind='resident' AND s.node_id=%s "
-            "AND s.input_message_id=%s ORDER BY s.created_at DESC LIMIT 1",
-            (lineage_id, resident_id, message_id),
+            "WHERE s.kind='resident' AND s.node_id=%s "
+            "AND s.input_message_id=%s ORDER BY (p.lineage_id=%s) DESC,s.created_at DESC,s.step_id LIMIT 1",
+            (resident_id, message_id, lineage_id),
         ).fetchone()
     if not row:
         return {}
@@ -128,23 +141,6 @@ def trigger_context_for_resident_input(
     return result
 
 
-def latest_traversals(lineage_id, groups):
-    """For each visible group show the latest occurrence that traversed it."""
-    if not groups:
-        return {}
-    with data_store().database.read() as connection:
-        rows = connection.execute(
-            """SELECT groups.name, latest.count FROM unnest(%s::text[]) AS groups(name)
-               CROSS JOIN LATERAL (
-                 SELECT input_json #> ARRAY['payload','trigger_traversals',groups.name] AS count
-                 FROM trigger_paths WHERE lineage_id=%s
-                   AND (input_json #> '{payload,trigger_traversals}') ? groups.name
-                 ORDER BY occurred_at DESC, trigger_path_id DESC LIMIT 1
-               ) latest""", (sorted(groups), lineage_id),
-        ).fetchall()
-    return {row["name"]: row["count"] for row in rows if type(row["count"]) is int}
-
-
 def persist_trigger_context(lineage_id: str, event: Any) -> None:
     """Persist runtime-only counters on the root Event so later Resident outputs inherit them."""
     payload = dict(getattr(event, "payload", {}) or {})
@@ -161,13 +157,18 @@ def persist_trigger_context(lineage_id: str, event: Any) -> None:
     }
     with data_store().database.transaction() as connection:
         connection.execute(
-            "UPDATE trigger_paths SET input_json=jsonb_set(" 
+            """WITH changed AS (
+                UPDATE trigger_path_work SET checkpoint_json=jsonb_set(checkpoint_json,'{revision}',
+                    to_jsonb((checkpoint_json->>'revision')::bigint+1))
+                WHERE lineage_id=%s AND trigger_path_id=%s AND NOT coalesce((checkpoint_json->>'closed')::boolean,false)
+                RETURNING trigger_path_id)
+            UPDATE trigger_paths p SET input_json=jsonb_set("""
             "jsonb_set(jsonb_set(input_json, '{payload,trigger_origin_id}', %s::jsonb, true), "
             "'{payload,trigger_origin_path_id}', %s::jsonb, true), "
-            "'{payload,trigger_traversals}', %s::jsonb, true), revision=revision+1 "
-            "WHERE trigger_path_id=%s",
-            (json.dumps(root_payload["trigger_origin_id"]), json.dumps(root_payload["trigger_origin_path_id"]),
-             json.dumps(counts), path_id),
+            "'{payload,trigger_traversals}', %s::jsonb, true) "
+            "FROM changed WHERE p.trigger_path_id=changed.trigger_path_id",
+            (lineage_id, path_id, json.dumps(root_payload["trigger_origin_id"]), json.dumps(root_payload["trigger_origin_path_id"]),
+             json.dumps(counts)),
         )
 
 
@@ -213,18 +214,26 @@ def freeze_port_barriers(lineage_id: str, event: Any, groups: list[dict[str, Any
 
 
 def clear_trigger_traversal(lineage_id: str, wire_id: str, traversal_group: str = "") -> int:
-    """Reset one Route's persisted counter, including its shared traversal group."""
+    """Reset counts on open paths, leaving the event inputs of completed chains intact."""
+    keys = [wire_id, traversal_group or wire_id]
     with data_store().database.transaction() as connection:
         result = connection.execute(
-            "UPDATE trigger_paths SET input_json=jsonb_set(input_json, "
-            "'{payload,trigger_traversals}', "
-            "(COALESCE(input_json #> '{payload,trigger_traversals}', '{}'::jsonb) - %s - %s), true), "
-            "revision=revision+1 WHERE lineage_id=%s "
-            "AND ((COALESCE(input_json #> '{payload,trigger_traversals}', '{}'::jsonb) ? %s) "
-            "OR (COALESCE(input_json #> '{payload,trigger_traversals}', '{}'::jsonb) ? %s))",
-            (wire_id, traversal_group or wire_id, lineage_id, wire_id, traversal_group or wire_id),
+            """WITH active AS MATERIALIZED (
+                   SELECT trigger_path_id FROM trigger_path_work
+                   WHERE lineage_id=%s AND NOT coalesce((checkpoint_json->>'closed')::boolean,false)
+                   ORDER BY trigger_path_id FOR UPDATE
+               ), changed AS (
+               UPDATE trigger_paths p SET input_json=jsonb_set(p.input_json, '{payload,trigger_traversals}',
+                   (p.input_json #> '{payload,trigger_traversals}') - %s::text[])
+               FROM active WHERE p.trigger_path_id=active.trigger_path_id AND p.status='active'
+                   AND (p.input_json #> '{payload,trigger_traversals}') ?| %s::text[]
+               RETURNING p.trigger_path_id)
+               UPDATE trigger_path_work w SET checkpoint_json=jsonb_set(checkpoint_json,'{revision}',
+                   to_jsonb((checkpoint_json->>'revision')::bigint+1))
+               FROM changed WHERE changed.trigger_path_id=w.trigger_path_id""",
+            (lineage_id, keys, keys),
         )
-        return int(getattr(result, "rowcount", 0) or 0)
+        return result.rowcount
 
 
 def record_port_barrier(
@@ -317,9 +326,12 @@ def begin_event(lineage_id: str, source_id: str, event: Mapping[str, Any], *, ca
         # timestamp, including its wire representation, is authoritative. SQL
         # TIMESTAMPTZ formatting may change +00:00 to Z or expand milliseconds;
         # using it here would turn identical input into a conflicting delivery.
-        existing = connection.execute("SELECT input_json FROM trigger_paths WHERE trigger_path_id=%s",
-                                      (identity,)).fetchone()
+        existing = connection.execute(
+            "SELECT input_json,trigger_path_id FROM trigger_paths WHERE lineage_id=%s AND root_kind='event' AND occurrence_id=%s",
+            (lineage_id, event["id"]),
+        ).fetchone()
         if existing:
+            identity = existing["trigger_path_id"]
             accepted = located_record(existing["input_json"])
             at = event["occurred_at"] = accepted["occurred_at"]
             accepted_payload = accepted.get("payload") if isinstance(accepted.get("payload"), dict) else {}
@@ -336,20 +348,10 @@ def begin_event(lineage_id: str, source_id: str, event: Mapping[str, Any], *, ca
                 event.pop("_port_runtime", None)
         else:
             accepted = None
-        identity = storage.begin(connection, lineage_id=lineage_id, root_kind="event", occurrence_id=event["id"],
-                                 root_node_id=source_id, cause_kind=cause_kind, cause_id=cause_id, occurred_at=at, input=event)
-        payload = dict(event.get("payload") or {})
-        payload.setdefault("trigger_origin_path_id", identity)
-        payload["trigger_path_id"] = identity
-        event["payload"] = payload
-        if accepted is None or event != accepted:
-            connection.execute(
-                "UPDATE trigger_paths SET input_json=%s::jsonb,revision=revision+1 WHERE trigger_path_id=%s",
-                (json.dumps(event, ensure_ascii=False), identity),
-            )
-        storage.admit_step(connection, trigger_path_id=identity, node_id=source_id, kind="event",
-                           activation_key=event["id"], created_at=at)
-        return identity
+        event["payload"].setdefault("trigger_origin_path_id", identity)
+        event["payload"]["trigger_path_id"] = identity
+        return storage.begin(connection, lineage_id=lineage_id, root_kind="event", occurrence_id=event["id"],
+                             root_node_id=source_id, cause_kind=cause_kind, cause_id=cause_id, occurred_at=at, input=event)
 
 
 def event_settled(
@@ -357,95 +359,23 @@ def event_settled(
     deliveries: list[dict[str, Any]] | None = None, all_dropped: bool = False,
 ) -> None:
     with data_store().database.transaction() as connection:
-        # A persisted delivery still owns transport recovery. Accepting its
-        # Event is final, while the delivery step remains waiting.
-        waiting = connection.execute(
-            "SELECT 1 FROM trigger_path_steps WHERE trigger_path_id=%s "
-            "AND kind<>'event' AND status IN ('pending','waiting','running') LIMIT 1", (identity,),
-        ).fetchone()
-        step = storage.step_id(identity, "event", source_id, occurrence_id)
-        settled = connection.execute("SELECT status FROM trigger_path_steps WHERE step_id=%s", (step,)).fetchone()
-        if settled and settled["status"] in storage.STEP_TERMINAL:
-            _settle(connection, identity)
+        work = storage.work_in(connection, identity)
+        if not work or work["dispatch_done"]:
             return
         result = {"error": error} if error else {}
         if deliveries:
             result["deliveries"] = deliveries
-        status = "completed"
-        if error and not waiting:
-            status = "failed"
-        elif all_dropped:
-            status = "skipped"
-        storage.transition_step(connection, step, status=status, at=now(), result=result)
-        _settle(connection, identity)
-
-
-def _input_outcomes(connection, executions):
-    outcomes = input_continuations.outcomes(connection, executions)
-    failed = {value["execution_id"] for value in outcomes.values() if value["status"] == "failed"}
-    if failed:
-        # A provider has ended its turn, but the Resident still has to decide
-        # whether to reserve another. Keep the path active across that gap.
-        rows = connection.execute(
-            f"SELECT i.execution_id,s.state,s.updated_at FROM {transaction_facts.continuable_turns()} t "
-            f"JOIN {transaction_facts.input_facts()} i ON t.operation_id='provider_turn_ended:' || i.execution_id "
-            "JOIN conversation_input_states s ON s.resident_id=t.agent_id AND s.message_id=i.message_id "
-            "WHERE i.role='primary' AND s.state IN ('queued','running','cancelled') AND i.execution_id=ANY(%s) "
-            f"AND NOT EXISTS (SELECT 1 FROM {transaction_facts.input_facts()} n JOIN {transaction_facts.retry_facts()} r "
-            "ON r.operation_id IN ('input_retry:' || n.execution_id, 'input_retry_member:' || n.execution_id || ':' || n.message_id) "
-            "WHERE n.message_id=i.message_id AND r.predecessor=i.execution_id)",
-            (list(failed),),
-        ).fetchall()
-        states = {row["execution_id"]: row for row in rows}
-        for value in outcomes.values():
-            state = states.get(value["execution_id"])
-            if state:
-                cancelled = state["state"] == "cancelled"
-                value.update(status="cancelled" if cancelled else "running",
-                             finished_at=state["updated_at"] if cancelled else None)
-    return outcomes
-
-
-def _settle(connection: Any, identity: str) -> str:
-    path = storage._lock(connection, identity)
-    if path["status"] != "active":
-        return path["status"]
-    executions = connection.execute(
-        f"SELECT s.step_id,s.status AS step_status,e.execution_id,e.status,e.finished_at FROM {transaction_facts.execution_facts()} e "
-        "JOIN trigger_path_execution_links l USING(execution_id) JOIN trigger_path_steps s USING(step_id) "
-        "WHERE s.trigger_path_id=%s", (identity,),
-    ).fetchall()
-    missing = connection.execute(
-        "SELECT DISTINCT s.step_id,s.node_id,s.input_message_id,s.status AS step_status FROM trigger_path_steps s "
-        "JOIN trigger_path_execution_links l USING(step_id) "
-        f"LEFT JOIN {transaction_facts.execution_facts()} e USING(execution_id) "
-        "WHERE s.trigger_path_id=%s AND e.execution_id IS NULL", (identity,),
-    ).fetchall()
-    outcomes = _input_outcomes(connection, executions)
-    receipts = input_receipts(missing)
-    steps = {}
-    for link in executions:
-        if link["step_status"] not in storage.STEP_TERMINAL:
-            steps.setdefault(link["step_id"], []).append(outcomes[link["execution_id"]])
-    for row in missing:
-        if row["step_status"] in storage.STEP_TERMINAL:
-            continue
-        receipt = receipts.get(row["step_id"], {})
-        steps.setdefault(row["step_id"], []).append({"status": receipt.get("state"), "finished_at": instant(receipt.get("updated_at"))})
-    for step_id, turns in steps.items():
-        states = {turn["status"] for turn in turns}
-        if states <= TERMINAL:
-            status = "failed" if "failed" in states else "cancelled" if "cancelled" in states else "completed"
-            finished = max((iso_time(turn["finished_at"]) for turn in turns if turn["finished_at"]), default=now())
-            storage.transition_step(connection, step_id, status=status, at=finished, input_status=status)
-    status = storage.finish(connection, identity, at=now(),
-                            execution_statuses={key: row["status"] for key, row in outcomes.items()},
-                            execution_finished_at={key: row["finished_at"] for key, row in outcomes.items()},
-                            input_states=receipts)
-    if status == "failed":
-        from ..invariant_locks import defer_until_state_unlock
-        data_store().database.after_commit(lambda: defer_until_state_unlock(lambda: failure_notification_port.notify_failed_path(identity)))
-    return status
+        waiting = work["deliveries"] or any(step["status"] not in storage.STEP_TERMINAL
+                                            for step in work["steps"].values())
+        if error:
+            result["dispatch_failed"] = not bool(waiting)
+            if result["dispatch_failed"]:
+                work["status"] = "failed"
+        at = instant(now())
+        if work["finished_at"]:
+            at = max(at, instant(work["finished_at"]))
+        work.update(result=result, dispatch_done=True, finished_at=iso_time(at))
+        storage.save_work_in(connection, identity, work)
 
 
 def input_receipts(steps: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -454,18 +384,6 @@ def input_receipts(steps: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, An
     steps = list(steps)
     states = get_repository().input_states_by_id([(s["node_id"], s["input_message_id"]) for s in steps]) if steps else {}
     return {s["step_id"]: states.get((s["node_id"], s["input_message_id"]), {}) for s in steps}
-
-
-def settle(identity: str) -> bool:
-    with data_store().database.transaction() as connection:
-        row = storage._lock(connection, identity)
-        return row["status"] == "active" and _settle(connection, identity) in TERMINAL
-
-
-def event_input(lineage_id: str, event_id: str) -> dict[str, Any] | None:
-    """The original Event behind an operational failure, within its Lineage."""
-    occurrence = event_occurrence(lineage_id, event_id)
-    return occurrence["input"] if occurrence else None
 
 
 def event_occurrence(lineage_id: str, event_id: str) -> dict[str, Any] | None:
@@ -481,344 +399,127 @@ def event_occurrence(lineage_id: str, event_id: str) -> dict[str, Any] | None:
 
 
 def get(lineage_id: str, identity: str) -> dict[str, Any] | None:
-    with data_store().database.transaction() as connection:
-        row = connection.execute("SELECT lineage_id FROM trigger_paths WHERE trigger_path_id=%s", (identity,)).fetchone()
-        if row is None or row["lineage_id"] != lineage_id:
-            return None
-        result = storage.read(connection, identity)
-        result["executions"] = [decode_times(row, {"created_at", "started_at", "finished_at"}) for row in connection.execute(
-            f"SELECT DISTINCT e.execution_id,e.agent_id,e.status,e.created_at,e.started_at,e.finished_at,e.final_message_id "
-            f"FROM {transaction_facts.execution_facts()} e JOIN trigger_path_execution_links l USING(execution_id) "
-            "JOIN trigger_path_steps s USING(step_id) WHERE s.trigger_path_id=%s", (identity,),
-        ).fetchall()]
-        return result
-
-
-
-def find_event_paths(lineage_id: str, payload: Mapping[str, str], *, limit: int = 10) -> list[dict[str, Any]]:
-    """Recent propagation attempts for an exact event payload, including failed effects."""
-    if not payload:
-        raise ValueError("An event payload selector is required")
-    with data_store().database.read() as connection:
-        rows = connection.execute(
-            "SELECT trigger_path_id,status,occurred_at,finished_at FROM trigger_paths "
-            "WHERE lineage_id=%s AND input_json->'payload' @> %s::jsonb "
-            "ORDER BY occurred_at DESC,trigger_path_id DESC LIMIT %s",
-            (lineage_id, json.dumps(dict(payload)), max(1, min(limit, 50))),
-        ).fetchall()
-        results = [decode_times(row, {"occurred_at", "finished_at"}) for row in rows]
-        for item in results:
-            steps = connection.execute(
-                "SELECT step_id,node_id,status,result_json FROM trigger_path_steps "
-                "WHERE trigger_path_id=%s ORDER BY finished_at DESC", (item["trigger_path_id"],),
-            ).fetchall()
-            links = connection.execute(
-                f"SELECT l.step_id,e.execution_id,e.status,e.finished_at FROM trigger_path_execution_links l "
-                f"JOIN {transaction_facts.execution_facts()} e USING(execution_id) JOIN trigger_path_steps s USING(step_id) "
-                "WHERE s.trigger_path_id=%s", (item["trigger_path_id"],),
-            ).fetchall()
-            outcomes = _input_outcomes(connection, links)
-            failed = {r["step_id"] for r in links if outcomes[r["execution_id"]]["status"] in {"failed", "cancelled"}}
-            item["failures"] = [{"node_id": r["node_id"], "result": located_record(r["result_json"] or {})}
-                                for r in steps if r["status"] in {"failed", "cancelled"} or r["step_id"] in failed]
-    return results
-
-
-def latest_family_attempts(lineage_id, facade_id, message_ids):
-    """The latest route attempt per input, with failures from the same path."""
-    if not message_ids:
-        return {}
+    from .path_observation import history
     with data_store().database.snapshot() as connection:
-        rows = connection.execute("""
-            SELECT wanted.mid,attempt.trigger_path_id,attempt.occurred_at,attempt.status
-            FROM unnest(%s::text[]) wanted(mid) CROSS JOIN LATERAL (
-                SELECT trigger_path_id,occurred_at,status FROM trigger_paths p WHERE lineage_id=%s
-                  AND (p.input_json->'payload' @> jsonb_build_object('resident_id',%s::text,'message_id',wanted.mid)
-                    OR p.input_json->'payload' @> jsonb_build_object('input_business_ref',%s::text||wanted.mid))
-                ORDER BY occurred_at DESC, trigger_path_id DESC LIMIT 1
-            ) attempt""", (list(message_ids), lineage_id, facade_id, f"family-route/{facade_id}/message/")).fetchall()
-        attempts = {r["mid"]: {**decode_times(r, {"occurred_at"}), "failures": []} for r in rows}
-        failed_paths = {a["trigger_path_id"]: a for a in attempts.values() if a["status"] in {"failed","cancelled"}}
-        if failed_paths:
-            steps = connection.execute("""SELECT trigger_path_id,step_id,node_id,status,result_json
-                FROM trigger_path_steps WHERE trigger_path_id=ANY(%s) ORDER BY finished_at DESC""",
-                (list(failed_paths),)).fetchall()
-            links = connection.execute(f"""SELECT l.step_id,e.execution_id,e.status,e.finished_at
-                FROM trigger_path_execution_links l JOIN {transaction_facts.execution_facts()} e USING(execution_id)
-                JOIN trigger_path_steps s USING(step_id) WHERE s.trigger_path_id=ANY(%s)""",
-                (list(failed_paths),)).fetchall()
-            outcomes = _input_outcomes(connection, links)
-            failed = {r["step_id"] for r in links if outcomes[r["execution_id"]]["status"] in {"failed","cancelled"}}
-            for step in steps:
-                if step["status"] in {"failed","cancelled"} or step["step_id"] in failed:
-                    failed_paths[step["trigger_path_id"]]["failures"].append({
-                        "node_id": step["node_id"], "result": located_record(step["result_json"] or {}),
-                    })
-        return attempts
+        view = history(connection, lineage_id, identity)
+    if view is None:
+        return None
+    return {**view["path"], **{key: page["items"] for key, page in view.items() if key != "path"}}
 
 
-def family_review_progress(lineage_id, family_id, facade_id, message_ids):
-    """Read the latest route attempt for each unresolved input, including script-driven reviews."""
-    from ..family.storage import routing_nodes
 
-    if not message_ids:
-        return {}
-    with data_store().database.read() as connection:
-        rows = connection.execute(
-            "SELECT inputs.mid, step.result_json->'outputs'->>'state' AS review_state, "
-            "step.result_json->'outputs'->>'steward_message_id' AS steward_message_id "
-            "FROM unnest(%s::text[]) inputs(mid) CROSS JOIN LATERAL ("
-            "SELECT p.trigger_path_id FROM trigger_paths p WHERE p.lineage_id=%s AND ("
-            "p.input_json->'payload' @> jsonb_build_object('resident_id', %s::text, 'message_id', inputs.mid) OR "
-            "p.input_json->'payload' @> jsonb_build_object('input_business_ref', %s::text || inputs.mid)) "
-            "ORDER BY p.occurred_at DESC,p.trigger_path_id DESC LIMIT 1) attempt "
-            "JOIN trigger_path_steps step ON step.trigger_path_id=attempt.trigger_path_id "
-            "WHERE step.node_id=ANY(%s::text[]) AND step.kind='effect' AND step.status='completed' "
-            "AND COALESCE(step.result_json->'outputs'->>'steward_message_id', '') <> ''",
-            (list(message_ids), lineage_id, facade_id, f"family-route/{facade_id}/message/",
-             sorted(routing_nodes(connection, family_id))),
-        ).fetchall()
-    states = {"waiting_for_steward": "scope_review"}
-    return {row["mid"]: {"state": states[row["review_state"]]} for row in rows if row["review_state"] in states}
-
-
-def list_paths(lineage_id: str, *, limit: int = 50, offset: int = 0, resident_id: str = "") -> tuple[list[dict[str, Any]], int]:
-    where, params = "p.lineage_id=%s", [lineage_id]
+def list_paths(lineage_id: str, *, limit: int = 50, cursor: str | None = None, resident_id: str = "") -> dict[str, Any]:
+    from .path_observation import decode_path
+    source = "trigger_paths p"
+    params = []
     if resident_id:
-        where += " AND EXISTS (SELECT 1 FROM trigger_path_steps s WHERE s.trigger_path_id=p.trigger_path_id AND s.kind='resident' AND s.node_id=%s)"
+        source = ("(SELECT DISTINCT trigger_path_id FROM trigger_path_steps WHERE kind='resident' AND node_id=%s) s "
+                  "JOIN trigger_paths p USING(trigger_path_id)")
         params.append(resident_id)
+    where = "p.lineage_id=%s"
+    params.append(lineage_id)
+    if cursor:
+        timestamp, separator, identity = cursor.partition("|")
+        if not separator or not timestamp or not identity:
+            raise ValueError("Invalid Trigger Path cursor")
+        where += " AND (p.occurred_at<=%s AND (p.occurred_at<>%s OR p.trigger_path_id>%s))"
+        at = instant(timestamp)
+        params.extend((at, at, identity))
     with data_store().database.read() as connection:
-        total = connection.execute("SELECT count(*) FROM trigger_paths p WHERE " + where, tuple(params)).fetchone()[0]
-        rows = connection.execute("SELECT p.* FROM trigger_paths p WHERE " + where +
-                                  " ORDER BY p.occurred_at DESC,p.trigger_path_id LIMIT %s OFFSET %s",
-                                  (*params, limit, offset)).fetchall()
-    return [{**{key: value for key, value in decode_times(row, {"occurred_at", "finished_at"}).items() if key != "input_json"},
-             "input": located_record(row["input_json"])} for row in rows], total
+        rows = connection.execute("SELECT p.*,w.checkpoint_json AS work FROM " + source +
+                                  " LEFT JOIN trigger_path_work w USING(trigger_path_id) WHERE " + where +
+                                  " ORDER BY p.occurred_at DESC,p.trigger_path_id LIMIT %s", (*params, limit + 1)).fetchall()
+    records = [decode_path(row)[0] for row in rows[:limit]]
+    result = {"paths": records}
+    if len(rows) > limit:
+        last = records[-1]
+        result["next_cursor"] = last["occurred_at"] + "|" + last["trigger_path_id"]
+    return result
+
+
+
+def _path_in_lineage(connection, identity, lineage_id):
+    row = connection.execute("SELECT status FROM trigger_paths WHERE trigger_path_id=%s AND lineage_id=%s",
+                             (identity, lineage_id)).fetchone()
+    if not row:
+        raise ValueError("Trigger Path belongs to another Lineage or does not exist")
+    return row
 
 
 def admit_resident(lineage_id: str, *, resident_id: str, message_id: str, trigger_path_id: str,
                    source_wire_id: str, event: Mapping[str, Any], queued_at: str = "") -> dict[str, Any]:
     with data_store().database.transaction() as connection:
-        path = storage._lock(connection, trigger_path_id)
-        if path["lineage_id"] != lineage_id:
-            raise ValueError("Resident handoff belongs to another Lineage")
+        # Acquire input locks before any path lock, in the same order as the state writer.
+        args = (resident_id, message_id)
+        receipt_sql = "SELECT state,updated_at FROM conversation_input_states WHERE resident_id=%s AND message_id=%s"
+        receipt = connection.execute(receipt_sql + " FOR UPDATE", args).fetchone()
+        if receipt is None:
+            _lock_missing_input(connection, resident_id, message_id)
+            receipt = connection.execute(receipt_sql, args).fetchone()
+        _path_in_lineage(connection, trigger_path_id, lineage_id)
         parent = str((event.get("payload") or {}).get("trigger_step_id") or "")
-        if not parent:
-            parent = storage.step_id(trigger_path_id, "event", path["root_node_id"], path["occurrence_id"])
-        storage.admit_step(connection, trigger_path_id=trigger_path_id, kind="resident", node_id=resident_id,
-                           activation_key=message_id, input_message_id=message_id, created_at=queued_at or now(),
-                           checkpoint={"event": dict(event), "source_wire_id": source_wire_id},
-                           predecessors=[(parent, source_wire_id)])
-    from ..execution_client import agent_data
-    execution = agent_data.latest_input_execution(resident_id, message_id)
-    if execution:
-        link_input(lineage_id, resident_id, message_id, execution["execution_id"])
+        queued = _delivery_for_event(storage.work_in(connection, trigger_path_id), source_wire_id, event.get("id"))
+        step = storage.admit_step(connection, trigger_path_id=trigger_path_id, kind="resident", node_id=resident_id,
+                                  activation_key=message_id, input_message_id=message_id, created_at=queued.get("queued_at") or queued_at or now(),
+                                  checkpoint={"event": dict(event), "source_wire_id": source_wire_id},
+                                  predecessors=[(parent, source_wire_id)])
+        if receipt:
+            _apply_input_state(connection, trigger_path_id, step, receipt["state"], receipt["updated_at"])
     return resident_input(lineage_id, resident_id, message_id)
 
 
-def link_input(lineage_id: str, resident_id: str, message_id: str, execution_id: str) -> bool:
-    """Link each source step to the turns of its original input delivery."""
-    with data_store().database.transaction() as connection:
-        rows = connection.execute("SELECT s.step_id,s.trigger_path_id,s.status FROM trigger_path_steps s "
-                                  "JOIN trigger_paths p USING(trigger_path_id) "
-                                  "WHERE p.lineage_id=%s AND s.node_id=%s AND s.input_message_id=%s",
-                                  (lineage_id, resident_id, message_id)).fetchall()
-        execution = connection.execute(f"SELECT agent_id,COALESCE(started_at,created_at) AS accepted_at FROM {transaction_facts.execution_facts()} e WHERE execution_id=%s", (execution_id,)).fetchone()
-        if rows and (execution is None or execution["agent_id"] != resident_id):
-            raise ValueError("Resident handoff must reference its own durable Execution")
-        for row in rows:
-            from management_portal.execution.agent_data import data_input_retries as input_retries
-            chain = input_continuations.provider_chain(connection, execution_id, resident_id=resident_id, message_id=message_id)
-            # An explicit retry is a fresh delivery, even when one of its
-            # own turns subsequently continues. A late source owns the first delivery.
-            seen = set()
-            while True:
-                if chain[0] in seen:
-                    raise ValueError("Cyclic input delivery ancestry")
-                seen.add(chain[0])
-                original = input_retries.original_execution(connection, execution_id=chain[0],
-                    resident_id=resident_id, message_id=message_id)
-                if original == chain[0]:
-                    break
-                chain = input_continuations.provider_chain(connection, original,
-                    resident_id=resident_id, message_id=message_id)
-            for turn in chain:
-                storage.link_execution(connection, row["step_id"], turn)
-            if row["status"] not in storage.STEP_TERMINAL:
-                storage.transition_step(connection, row["step_id"], status="running", at=iso_time(execution["accepted_at"]))
-            _settle(connection, row["trigger_path_id"])
-        return bool(rows)
+def _lock_missing_input(connection, resident_id, message_id):
+    # An input can be registered before its first state row exists. Coordinate
+    # that admission with a concurrent first INSERT, which a row lock cannot see.
+    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                       (storage.encode(["path-input", resident_id, message_id]),))
 
 
-def resident_inputs(lineage_id: str, *, paths: Iterable[str] = (), resident_id: str = "", message_id: str = "",
-                    pending: bool = False, finished_since: datetime | None = None) -> list[dict[str, Any]]:
-    """Read the Resident leaves, joining Execution facts instead of copying them.
+def _apply_input_state(connection, identity, step_id, state, at):
+    if state not in TERMINAL and state != "running":
+        return
+    work = storage.work_in(connection, identity)
+    step = work["steps"].get(step_id) if work else None
+    if not step or step["status"] in storage.STEP_TERMINAL or step["status"] == state:
+        return
+    storage.transition_step(connection, step_id, status=state, at=iso_time(instant(at)))
 
-    ``finished_since`` leaves out Runs that finished before it.
-    """
-    clauses = ["p.lineage_id=%s", "s.kind='resident'"]; params: list[Any] = [lineage_id]
-    if pending:
-        clauses.append("NOT s.checkpoint_json ? 'recovery_blocked'")
-        # Only a handoff still open, or accepted by an Execution not over yet,
-        # can be pending; the status rule below decides among these few.
-        clauses.append("s.step_id IN (SELECT step_id FROM trigger_path_steps WHERE status IN ('pending','running','waiting') "
-                       "AND NOT checkpoint_json ? 'recovery_blocked' UNION SELECT l.step_id "
-                       f"FROM {transaction_facts.execution_facts()} e JOIN trigger_path_execution_links l USING(execution_id) "
-                       "WHERE e.status IN ('preparing','queued','running') UNION SELECT l.step_id "
-                       f"FROM {transaction_facts.continuable_turns()} t JOIN trigger_path_execution_links l ON t.operation_id='provider_turn_ended:' || l.execution_id "
-                       "JOIN trigger_path_steps leaf USING(step_id) JOIN trigger_paths run USING(trigger_path_id) "
-                       "WHERE run.status='active' UNION SELECT l.step_id "
-                       "FROM trigger_path_execution_links l JOIN trigger_path_steps leaf USING(step_id) "
-                       f"JOIN {transaction_facts.handoff_facts()} o "
-                       "ON o.operation_id='execution_handoff:' || l.execution_id "
-                       "JOIN trigger_paths run USING(trigger_path_id) WHERE run.lineage_id=%s AND run.status='active')")
-        params.append(lineage_id)
-    if finished_since is not None:
-        # A finished Run's handoffs finished by its finished_at, unless the Run
-        # was cancelled while an Execution it had accepted went on.
-        clauses.append("s.trigger_path_id IN (SELECT trigger_path_id FROM trigger_paths WHERE lineage_id=%s "
-                       "AND status='active' UNION SELECT trigger_path_id FROM trigger_paths WHERE lineage_id=%s "
-                       "AND status<>'active' AND finished_at>=%s UNION SELECT run.trigger_path_id FROM trigger_paths run "
-                       "WHERE run.lineage_id=%s AND run.status='cancelled' AND EXISTS (SELECT 1 FROM trigger_path_steps linked "
-                       "JOIN trigger_path_execution_links l USING(step_id) "
-                       f"JOIN {transaction_facts.execution_facts()} e USING(execution_id) "
-                       "WHERE linked.trigger_path_id=run.trigger_path_id AND e.finished_at>=%s))")
-        params.extend((lineage_id, lineage_id, finished_since, lineage_id, finished_since))
-    wanted = tuple(paths)
-    if wanted:
-        clauses.append("s.trigger_path_id=ANY(%s)"); params.append(list(wanted))
-    for column, value in (("node_id", resident_id), ("input_message_id", message_id)):
-        if value:
-            clauses.append("s." + column + "=%s"); params.append(value)
-    with data_store().database.read_current() as connection:
-        # Lineages differ in size a hundredfold. A cached generic plan assumes
-        # an average one and walks a large Lineage's paths for the few candidates.
-        rows = connection.execute("SELECT s.*,p.input_json FROM trigger_path_steps s JOIN trigger_paths p USING(trigger_path_id) "
-                                  "WHERE " + " AND ".join(clauses) + " ORDER BY s.created_at,s.step_id", tuple(params),
-                                  prepare=False if pending or finished_since is not None else None).fetchall()
-        if not rows:
-            return []
-        edges = connection.execute("SELECT target_step_id,wire_id FROM trigger_path_step_edges WHERE target_step_id=ANY(%s)",
-                                   ([r["step_id"] for r in rows],)).fetchall()
-        links = connection.execute(f"SELECT l.step_id,e.execution_id,e.status,e.started_at,e.finished_at,e.final_message_id "
-                                   f"FROM trigger_path_execution_links l JOIN {transaction_facts.execution_facts()} e USING(execution_id) "
-                                   "WHERE l.step_id=ANY(%s)", ([r["step_id"] for r in rows],)).fetchall()
-        outcomes = _input_outcomes(connection, links)
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    for link in links:
-        grouped.setdefault(link["step_id"], []).append(dict(link))
-    wires: dict[str, str] = {}
-    for edge in edges:
-        wires.setdefault(edge["target_step_id"], edge["wire_id"])
-    results = []
+
+def input_state_changed_in(connection, resident_id, message_id, state, at):
+    """Project a committed input transition into every originating graph in this transaction."""
+    if state not in TERMINAL and state != "running":
+        return
+    _lock_missing_input(connection, resident_id, message_id)
+    rows = connection.execute(
+        "SELECT trigger_path_id,step_id FROM trigger_path_steps "
+        "WHERE kind='resident' AND node_id=%s AND input_message_id=%s ORDER BY trigger_path_id,step_id",
+        (resident_id, message_id),
+    ).fetchall()
     for row in rows:
-        executions = grouped.get(row["step_id"], [])
-        states = [outcomes[e["execution_id"]]["status"] for e in executions]
-        status = row["status"]
-        if executions:
-            status = "failed" if "failed" in states else "cancelled" if "cancelled" in states else (
-                "completed" if all(s == "completed" for s in states) else "running" if "running" in states else "queued")
-        elif status in {"pending", "waiting"}:
-            status = "queued"
-        if pending and status in TERMINAL:
-            continue
-        checkpoint = located_record(row["checkpoint_json"])
-        item = {"step_id": row["step_id"], "trigger_path_id": row["trigger_path_id"], "resident_id": row["node_id"],
-                "message_id": row["input_message_id"], "event": checkpoint.get("event") or located_record(row["input_json"]),
-                "source_wire_id": wires.get(row["step_id"], ""), "status": status, "queued_at": iso_time(row["created_at"]),
-                "completed_at": iso_time(max((outcomes[e["execution_id"]]["finished_at"] for e in executions
-                                               if outcomes[e["execution_id"]]["finished_at"] is not None),
-                                              default=row["finished_at"])) or "",
-                "executions": [decode_times(e, {"started_at", "finished_at"}) for e in executions]}
-        if status not in TERMINAL:
-            item["completed_at"] = ""
-        if len(executions) == 1:
-            item["execution_id"] = executions[0]["execution_id"]
-        if checkpoint.get("recovery_blocked"):
-            item["recovery_blocked"] = checkpoint["recovery_blocked"]
-        results.append(item)
-    return results
+        _apply_input_state(connection, row["trigger_path_id"], row["step_id"], state, at)
 
 
-def block_unrecoverable_inputs(lineage_id: str, inputs: list[dict[str, Any]]) -> int:
-    from ..lineage.recovery_policy import permanent_error
-    count = 0
-    for item in inputs:
-        error = permanent_error(item.get("event") or {})
-        if not error:
-            continue
-        with data_store().database.transaction() as c:
-            path = storage._lock(c, item["trigger_path_id"])
-            if path["lineage_id"] != lineage_id or path["status"] != "active":
-                continue
-            row = c.execute("SELECT checkpoint_json,input_message_id,status FROM trigger_path_steps WHERE step_id=%s AND trigger_path_id=%s", (item["step_id"], item["trigger_path_id"])).fetchone()
-            if not row or row["status"] in TERMINAL or row["input_message_id"] != item["message_id"]:
-                continue
-            checkpoint = located_record(row["checkpoint_json"])
-            current_event = checkpoint.get("event") or located_record(path["input_json"])
-            if current_event != item["event"] or checkpoint.get("recovery_blocked"):
-                continue
-            checkpoint["recovery_blocked"] = {"error": error, "at": now(), "requires_reissue": True}
-            c.execute("UPDATE trigger_path_steps SET checkpoint_json=%s WHERE step_id=%s", (storage.encode(checkpoint), item["step_id"]))
-            storage._touch(c, item["trigger_path_id"])
-            count += 1
-    return count
+def resident_inputs(lineage_id: str, *, resident_id: str, message_id: str) -> list[dict[str, Any]]:
+    with data_store().database.read_current() as connection:
+        rows = connection.execute(
+            "SELECT s.*,p.input_json,w.checkpoint_json->'steps'->s.step_id->'checkpoint' AS checkpoint "
+            "FROM trigger_path_steps s JOIN trigger_paths p USING(trigger_path_id) "
+            "LEFT JOIN trigger_path_work w USING(trigger_path_id) WHERE s.kind='resident' "
+            "AND s.node_id=%s AND s.input_message_id=%s AND p.lineage_id=%s ORDER BY s.created_at,s.step_id",
+            (resident_id, message_id, lineage_id),
+        ).fetchall()
+    return [{
+        "step_id": row["step_id"], "trigger_path_id": row["trigger_path_id"], "resident_id": resident_id,
+        "message_id": message_id, "event": located_record(row["checkpoint"] or {}).get("event") or located_record(row["input_json"]),
+        "source_wire_id": row["wire_id"] or "", "status": "queued" if row["status"] == "pending" else row["status"],
+        "queued_at": iso_time(row["created_at"]), "completed_at": iso_time(row["finished_at"]) or "",
+    } for row in rows]
+
 
 
 def resident_input(lineage_id: str, resident_id: str, message_id: str) -> dict[str, Any] | None:
     rows = resident_inputs(lineage_id, resident_id=resident_id, message_id=message_id)
     return rows[0] if rows else None
-
-
-def operator_input_owner(lineage_id: str, resident_id: str, message_id: str) -> str | None:
-    """Find the logical Operator that durably admitted this exact executor input.
-
-    An Operator asks its executor through a handoff edge named after itself.
-    Its ordinary downstream deliveries instead use a route wire ID. Ownership
-    survives a popped pending delivery and edits to the current definition.
-    """
-    with data_store().database.read_current() as connection:
-        rows = connection.execute(
-            "SELECT DISTINCT parent.node_id AS operator_id FROM trigger_path_steps leaf "
-            "JOIN trigger_paths path ON path.trigger_path_id=leaf.trigger_path_id "
-            "JOIN trigger_path_step_edges edge ON edge.target_step_id=leaf.step_id "
-            "AND edge.trigger_path_id=leaf.trigger_path_id "
-            "JOIN trigger_path_steps parent ON parent.step_id=edge.source_step_id "
-            "AND parent.trigger_path_id=edge.trigger_path_id "
-            "WHERE path.lineage_id=%s AND leaf.kind='resident' AND leaf.node_id=%s "
-            "AND leaf.input_message_id=%s AND parent.kind='operator' "
-            "AND edge.wire_id=parent.node_id LIMIT 2",
-            (lineage_id, resident_id, message_id),
-        ).fetchall()
-    if len(rows) > 1:
-        raise ValueError("Resident input belongs to more than one port barrier")
-    return str(rows[0]["operator_id"]) if rows else None
-
-
-def settle_input(lineage_id: str, resident_id: str, message_id: str, *, status: str, at: str,
-                 execution_id: str = "") -> list[dict[str, Any]]:
-    if not execution_id:
-        from ..execution_client import agent_data
-        execution = agent_data.latest_input_execution(resident_id, message_id)
-        execution_id = str((execution or {}).get("execution_id") or "")
-    if execution_id:
-        link_input(lineage_id, resident_id, message_id, execution_id)
-    rows = resident_inputs(lineage_id, resident_id=resident_id, message_id=message_id)
-    from ..resident.conversation_stream import get_repository
-    try:
-        receipt = get_repository().input_state(resident_id, message_id)
-    except KeyError:
-        receipt = {}
-    with data_store().database.transaction() as connection:
-        for row in rows:
-            if not row["executions"]:
-                if status == "completed" and receipt.get("state") != "completed":
-                    raise ValueError("Successful Resident work requires a terminal input receipt or Execution")
-                storage.transition_step(connection, row["step_id"], status=status,
-                                        at=receipt.get("updated_at") if receipt.get("state") == status else at,
-                                        input_status=str(receipt.get("state") or ""))
-            _settle(connection, row["trigger_path_id"])
-    return resident_inputs(lineage_id, resident_id=resident_id, message_id=message_id)
 
 
 def effect_started(lineage_id: str, activation_key: str, record: Mapping[str, Any]) -> tuple[str, str]:
@@ -829,34 +530,16 @@ def effect_started(lineage_id: str, activation_key: str, record: Mapping[str, An
             identity = storage.begin(connection, lineage_id=lineage_id, root_kind="effect", occurrence_id=activation_key,
                                      root_node_id=record["effect_id"], cause_kind="instruction" if record.get("instruction_id") else "external",
                                      cause_id=str(record.get("instruction_id") or activation_key), occurred_at=at, input={})
-        path = storage._lock(connection, identity)
-        predecessors = []
+        _path_in_lineage(connection, identity, lineage_id)
+        wire = str(record.get("source_wire_id") or "")
         parent = str(record.get("trigger_step_id") or "")
-        if not parent and path["root_kind"] == "event":
-            parent = storage.step_id(identity, "event", path["root_node_id"], path["occurrence_id"])
-        if parent:
-            predecessors.append((parent, str(record.get("source_wire_id") or "")))
+        work = storage.work_in(connection, identity)
+        matching = _delivery_for_event(work, wire, record.get("event_id"))
         step = storage.admit_step(connection, trigger_path_id=identity, kind="effect", node_id=record["effect_id"],
-                                  activation_key=activation_key, created_at=at, predecessors=predecessors)
+                                  activation_key=activation_key, created_at=matching.get("queued_at") or at,
+                                  predecessors=[(parent, wire)] if parent or wire else [])
         storage.transition_step(connection, step, status="running", at=at)
         return identity, step
-
-
-def operator_started(lineage_id: str, node_id: str, event: Mapping[str, Any]) -> str:
-    identity = event["payload"]["trigger_path_id"]
-    with data_store().database.transaction() as connection:
-        path = storage._lock(connection, identity)
-        if path["lineage_id"] != lineage_id:
-            raise ValueError("Operator belongs to another Lineage")
-        parent = event["payload"].get("trigger_step_id") or storage.step_id(identity, "event", path["root_node_id"], path["occurrence_id"])
-        step = storage.admit_step(connection, trigger_path_id=identity, kind="operator", node_id=node_id,
-                                  activation_key=event["id"], created_at=event["occurred_at"], predecessors=[(parent, "")])
-        return step
-
-
-def operator_settled(step: str, *, status: str, result: Mapping[str, Any] | None = None) -> None:
-    with data_store().database.transaction() as connection:
-        storage.transition_step(connection, step, status=status, at=now(), result=result)
 
 
 def effect_finished(lineage_id: str, activation_key: str) -> dict[str, Any] | None:
@@ -874,103 +557,93 @@ def effect_finished(lineage_id: str, activation_key: str) -> dict[str, Any] | No
 
 
 def effect_settled(lineage_id: str, activation_key: str, record: Mapping[str, Any]) -> bool:
+    from ..lineage.program_effect_results import record_latest_effect
+
     with data_store().database.transaction() as connection:
-        row = connection.execute("SELECT s.step_id,s.trigger_path_id FROM trigger_path_steps s JOIN trigger_paths p USING(trigger_path_id) "
-                                 "WHERE p.lineage_id=%s AND s.kind='effect' AND s.activation_key=%s", (lineage_id, activation_key)).fetchone()
-        if row is None:
-            raise ValueError("Effect completion requires its admitted activation")
-        result = {key: deepcopy(record[key]) for key in ("outputs", "explicit_output", "failure", "disposition", "calls") if key in record}
+        step_id = record.get("trigger_step_id")
+        effect_id = record.get("effect_id")
+        if not step_id or not effect_id:
+            row = connection.execute(
+                "SELECT s.step_id,s.node_id FROM trigger_path_steps s JOIN trigger_paths p USING(trigger_path_id) "
+                "WHERE p.lineage_id=%s AND s.kind='effect' AND s.activation_key=%s", (lineage_id, activation_key),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Effect completion requires its admitted activation")
+            step_id, effect_id = row["step_id"], row["node_id"]
+        result = {key: deepcopy(record[key]) for key in ("outputs", "explicit_output", "failure", "disposition", "calls", "caller") if key in record}
         if record["status"] == "timed_out":
             result["termination_reason"] = "timed_out"
-        storage.transition_step(connection, row["step_id"], status={"succeeded": "completed", "timed_out": "failed"}.get(record["status"], record["status"]),
+        record_latest_effect(lineage_id, effect_id, step_id, record["status"], record["finished_at"])
+        storage.transition_step(connection, step_id, status={"succeeded": "completed", "timed_out": "failed"}.get(record["status"], record["status"]),
                                 at=record["finished_at"], result=result)
-        _settle(connection, row["trigger_path_id"])
         return True
 
 
-def settle_disposed_delivery(lineage_id: str, activation_key: str) -> None:
-    """Finish only the queued graph delivery of a manually disposed Effect.
+def _delivery_for_event(work, wire_id, event_id):
+    for item in (work or {}).get("deliveries", {}).values():
+        if item["wire_id"] == wire_id and item["event_id"] == event_id:
+            return item
+    return {}
 
-    Edges retain the occurrence's wire and predecessor after its queue/journal
-    have gone, so the same operation also repairs an older disposition. A wire
-    name alone is insufficient: other events and branches must stay untouched.
-    """
-    from management_portal.hatg.contracts import InstructionError
 
+def settle_disposed_delivery(lineage_id: str, record: Mapping[str, Any]) -> None:
+    identity = record["trigger_path_id"]
     with data_store().database.transaction() as connection:
-        effect = connection.execute(
-            "SELECT s.* FROM trigger_path_steps s JOIN trigger_paths p USING(trigger_path_id) "
-            "WHERE p.lineage_id=%s AND s.kind='effect' AND s.activation_key=%s",
-            (lineage_id, activation_key),
-        ).fetchone()
-        if effect is None:
-            raise ValueError("Effect disposition requires its admitted activation")
-        identity = effect["trigger_path_id"]
-        path = storage._lock(connection, identity)
-        # Queued deliveries are rooted at the original Event even when an
-        # intermediate operator becomes the Effect's immediate predecessor.
-        event_root = (storage.step_id(identity, "event", path["root_node_id"], path["occurrence_id"])
-                      if path["root_kind"] == "event" else "")
-        disposition = located_record(effect["result_json"]).get("disposition") or {}
-        status = {"succeeded": "completed", "failed": "failed"}.get(disposition.get("status"))
-        if not status or effect["status"] != status:
-            raise InstructionError("instruction.conflict", "Effect 尚无人工处置终态")
-        deliveries = connection.execute(
-            "SELECT DISTINCT d.* FROM trigger_path_steps d "
-            "JOIN trigger_path_step_edges e ON e.trigger_path_id=d.trigger_path_id "
-            "AND e.target_step_id=%s AND e.wire_id=d.node_id "
-            "WHERE d.trigger_path_id=%s AND d.kind='operator' AND e.wire_id<>'' "
-            "AND (e.source_step_id=d.step_id OR EXISTS ("
-            "SELECT 1 FROM trigger_path_step_edges p WHERE p.trigger_path_id=d.trigger_path_id "
-            "AND p.target_step_id=d.step_id AND p.wire_id=e.wire_id "
-            "AND (p.source_step_id=e.source_step_id OR p.source_step_id=%s)))",
-            (effect["step_id"], identity, event_root),
-        ).fetchall()
-        if len(deliveries) > 1:
-            raise InstructionError("instruction.conflict", "Effect 对应多个连线投递步骤，无法确认本次处置目标")
-        if deliveries and deliveries[0]["status"] not in storage.STEP_TERMINAL:
-            delivery = deliveries[0]
-            if delivery["status"] != "waiting":
-                raise InstructionError("instruction.conflict", "Effect 对应连线投递步骤仍在执行")
-            storage.transition_step(
-                connection, delivery["step_id"], status=status, at=now(),
-                result={**located_record(delivery["result_json"]), "disposition": disposition},
-            )
-        _settle(connection, identity)
+        work = storage.work_in(connection, identity)
+        item = _delivery_for_event(work, record.get("source_wire_id"), record.get("event_id"))
+        if item:
+            del work["deliveries"][item["step_id"]]
+            storage.save_work_in(connection, identity, work)
 
 
 def dispose_open_steps(lineage_id: str, identity: str, disposition: Mapping[str, Any]) -> str:
     """Fail the path's remaining open steps under an admin disposition, then settle it."""
     with data_store().database.transaction() as connection:
-        path = storage._lock(connection, identity)
-        if path["lineage_id"] != lineage_id:
-            raise ValueError("Trigger Path belongs to another Lineage")
+        work = storage.work_in(connection, identity)
+        path = _path_in_lineage(connection, identity, lineage_id)
         if path["status"] != "active":
             return path["status"]
-        for step in connection.execute("SELECT step_id,result_json FROM trigger_path_steps WHERE trigger_path_id=%s "
-                                       "AND status IN ('pending','running','waiting')", (identity,)).fetchall():
-            storage.transition_step(connection, step["step_id"], status="failed", at=disposition["occurred_at"],
-                                    result={**located_record(step["result_json"]), "disposition": dict(disposition)})
-        return _settle(connection, identity)
+        if work["deliveries"]:
+            from management_portal.hatg.contracts import InstructionError
+            raise InstructionError("instruction.conflict", "流程仍有排队的投递，请先处理这些投递")
+        work["result"]["disposition"] = dict(disposition)
+        work.update(status="failed", dispatch_done=True, finished_at=disposition["occurred_at"])
+        storage.save_work_in(connection, identity, work)
+        for step_id, step in work["steps"].items():
+            if step["status"] not in storage.STEP_TERMINAL:
+                storage.transition_step(connection, step_id, status="failed", at=disposition["occurred_at"],
+                                        result={"disposition": dict(disposition)})
+        return "failed"
 
 
 def delivery_waiting(lineage_id: str, wire_id: str, delivery: Mapping[str, Any]) -> None:
     event = delivery["event"]
     identity = (event.get("payload") or {})["trigger_path_id"]
     with data_store().database.transaction() as connection:
-        path = storage._lock(connection, identity)
-        if path["lineage_id"] != lineage_id:
-            raise ValueError("Delivery belongs to another Lineage")
-        parent = storage.step_id(identity, "event", path["root_node_id"], path["occurrence_id"])
-        step = storage.admit_step(connection, trigger_path_id=identity, node_id=wire_id, kind="operator",
-                                  activation_key=str(delivery["cursor"]), created_at=delivery["queued_at"],
-                                  predecessors=[(parent, wire_id)])
-        storage.transition_step(connection, step, status="waiting", at=delivery["queued_at"])
+        _path_in_lineage(connection, identity, lineage_id)
+        step_id = storage.step_id(identity, "operator", wire_id, str(delivery["cursor"]))
+        work = storage.work_in(connection, identity)
+        if work is None or step_id in work["deliveries"]:
+            return
+        work["deliveries"][step_id] = {
+            "step_id": step_id, "event_id": event["id"], "wire_id": wire_id,
+            "cursor": delivery["cursor"], "queued_at": delivery["queued_at"],
+        }
+        storage.save_work_in(connection, identity, work)
 
 
 def delivery_settled(lineage_id: str, wire_id: str, delivery: Mapping[str, Any], *, status: str = "completed", error: str = "") -> None:
-    identity = (delivery["event"].get("payload") or {})["trigger_path_id"]
+    identity = delivery["event"]["payload"]["trigger_path_id"]
+    key = str(delivery["cursor"])
+    step_id = storage.step_id(identity, "operator", wire_id, key)
     with data_store().database.transaction() as connection:
-        storage.transition_step(connection, storage.step_id(identity, "operator", wire_id, str(delivery["cursor"])),
-                                status=status, at=now(), result={"error": error} if error else None)
-        _settle(connection, identity)
+        work = storage.work_in(connection, identity)
+        if not work or step_id not in work["deliveries"]:
+            return
+        if status != "completed":
+            storage.admit_step(connection, trigger_path_id=identity, kind="operator", node_id=wire_id,
+                               activation_key=key, created_at=delivery["queued_at"], predecessors=[("", wire_id)])
+            storage.transition_step(connection, step_id, status=status, at=now(), result={"error": error} if error else None)
+            work = storage.work_in(connection, identity)
+        del work["deliveries"][step_id]
+        storage.save_work_in(connection, identity, work)

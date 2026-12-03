@@ -61,8 +61,7 @@ def request_status(facade: Mapping[str, Any], message_id: str) -> dict:
 
 
 def _request_statuses(facade, message_ids, *, status_only=False):
-    from . import storage as family_storage
-    from ..graph import paths as trigger_paths
+    from .task_receipts import route_progress
 
     facade_id = facade["resident_id"]
     repository = resident_conversation_stream.get_repository()
@@ -83,7 +82,7 @@ def _request_statuses(facade, message_ids, *, status_only=False):
         result[mid] = state
     if not queued:
         return result
-    attempts = trigger_paths.latest_family_attempts(facade["lineage_id"], facade_id, queued)
+    attempts = route_progress(facade["lineage_id"], facade_id, queued)
     retries = repository.routing_retry_times(facade_id, queued)
     restorations = route_restorations(facade, queued)
     clocks = {mid: max([_instant(retries.get(mid)), *(_instant(item["requested_at"])
@@ -92,18 +91,10 @@ def _request_statuses(facade, message_ids, *, status_only=False):
         mid = item.get("request_message_id")
         if mid in clocks and item.get("route_occurrence"):
             clocks[mid] = max(clocks[mid], _instant(item.get("requested_at")))
-    with get_lineage_data_store().database.read() as connection:
-        routing_nodes = family_storage.routing_nodes(connection, facade["family"]["family_id"])
     for mid in queued:
-        latest = attempts.get(mid, {})
-        result[mid] = {"state": "routing"}
-        if _instant(latest.get("occurred_at")) >= clocks[mid]:
-            for failure in latest.get("failures", []):
-                if failure["node_id"] in routing_nodes:
-                    detail = failure["result"]
-                    result[mid] = {"state": "failed", "error": detail.get("failure") or detail.get("error") or detail,
-                                   "attempt_at": latest["occurred_at"]}
-                    break
+        failure = attempts.get(mid)
+        result[mid] = (failure if failure and _instant(failure["attempt_at"]) >= clocks[mid]
+                       else {"state": "routing"})
     return result
 
 
@@ -283,11 +274,11 @@ def relay_completed(facade, request_id):
 
 def reconcile_failed_route_tasks() -> None:
     """Repair lost failure notifications from durable task and input receipts."""
-    from .task_receipts import RECEIPTS
+    from .task_receipts import queued_receipts_sql
 
     with get_lineage_data_store().database.read() as connection:
         rows = connection.execute(f"""SELECT DISTINCT child.resident_id, child.message_id
-            FROM ({RECEIPTS}) task
+            FROM ({queued_receipts_sql()}) task
             JOIN conversation_input_states child
               ON child.resident_id=task.target_id
              AND child.message_id=task.message_id AND child.state='failed'

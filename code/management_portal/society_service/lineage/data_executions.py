@@ -172,7 +172,7 @@ class ResidentExecutions:
                     with execution_lifecycle._agent_transaction(connection) as agent_connection:
                         record_turn_continuation_in(agent_connection, ExecutionRequest.from_payload(payload["execution_request"]),
                                                     at=now_iso_millis())
-                resident_domain_port.link_execution_inputs(resident_id, payload, connection=connection)
+                resident_domain_port.record_execution_inputs(resident_id, payload, connection=connection)
             same_execution = previous.get('execution_id') and previous.get('execution_id') == payload.get('execution_id')
             same_input = previous.get('user_message_id') and previous.get('user_message_id') == payload.get('user_message_id')
             if (same_execution or same_input) and previous.get('intake_admitted_at'):

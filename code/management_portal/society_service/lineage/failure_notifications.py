@@ -20,7 +20,6 @@ import logging
 from management_common.database.time import instant, iso_time
 from management_common.location_records import located_record
 from management_common.message_identity import derived_message_identity
-from management_portal.execution import transaction_facts
 from management_portal import permission_system
 
 from . import human_notifications as lineage_human_notifications; from ..graph import path_storage as trigger_path_storage, paths as trigger_paths
@@ -208,6 +207,9 @@ def notify(
         )
 
 
+from .path_notifications import drain_path, finished_items_in
+
+
 def notify_failed_path(identity: str) -> None:
     from . import program_runtime as lineage_program_runtime
     store = trigger_paths.data_store()
@@ -216,10 +218,7 @@ def notify_failed_path(identity: str) -> None:
         if not path or path["status"] != "failed":
             return
         steps = [dict(row) for row in connection.execute(
-            "SELECT s.*, (SELECT max(e.finished_at) "
-            f"FROM trigger_path_execution_links l JOIN {transaction_facts.execution_facts()} e USING(execution_id) "
-            "WHERE l.step_id=s.step_id AND e.status='failed') AS execution_failed_at "
-            "FROM trigger_path_steps s WHERE s.trigger_path_id=%s", (identity,),
+            "SELECT * FROM trigger_path_steps WHERE trigger_path_id=%s", (identity,),
         ).fetchall()]
     if any((located_record(step["result_json"] or {}).get("disposition") or {}).get("scope") == "trigger_path" for step in steps):
         return  # An administrator closed the whole path (ResolveTriggerPath), earlier failures included.
@@ -227,10 +226,13 @@ def notify_failed_path(identity: str) -> None:
         source = lineage_program_runtime.read_runtime(path["lineage_id"])["event_sources"].get(path["root_node_id"], {})
         if source.get("paused"):
             return  # Reconciliation of a disabled source does not start new alerts.
+    if path["root_kind"] == "event" and path["result"].get("dispatch_failed"):
+        steps.append({"kind": "event", "node_id": path["root_node_id"], "status": "failed",
+                      "step_id": "", "result_json": path["result"], "finished_at": path["finished_at"]})
     inputs = trigger_paths.input_receipts(s for s in steps if s["kind"] == "resident")
     for step in steps:
         receipt = inputs.get(step["step_id"], {})
-        if step["status"] != "failed" and not step["execution_failed_at"] and receipt.get("state") != "failed":
+        if step["status"] != "failed":
             continue
         result = located_record(step["result_json"] or {})
         if result.get("disposition"):
@@ -240,7 +242,7 @@ def notify_failed_path(identity: str) -> None:
         failure = (receipt.get("error") if receipt.get("state") == "failed" else None) or result.get("failure") or result
         if not isinstance(failure, dict):
             failure = {"message": str(failure)}
-        failed_at = (receipt.get("updated_at") if receipt.get("state") == "failed" else None) or step["execution_failed_at"] or step["finished_at"]
+        failed_at = step["finished_at"]
         failed_at = iso_time(instant(failed_at)) or path["finished_at"]
         reason = str(failure.get("message") or failure.get("error") or failure.get("diagnostic") or
                      ("节点 " + step["node_id"] + " 执行失败，未记录具体原因。"))

@@ -1,15 +1,14 @@
-"""Attach graph input sources to an Execution; Agent owns its lifecycle."""
+"""Record the inputs and retry relations owned by an Execution."""
 from __future__ import annotations
 
 from typing import Any, Mapping
-from ..graph import paths as trigger_paths
 
 
-def link_inputs(resident_id: str, execution: Mapping[str, Any], *, connection: Any) -> bool:
+def record_execution_inputs(resident_id: str, execution: Mapping[str, Any], *, connection: Any) -> None:
     from management_portal.execution import execution_inputs
     identity = str(execution.get("execution_id") or "")
     if not identity:
-        return False
+        return
     main_message = str(execution.get("user_message_id") or "")
     messages = {main_message: "primary"} if main_message else {}
     members = execution.get("mailbox_members") or []
@@ -43,15 +42,3 @@ def link_inputs(resident_id: str, execution: Mapping[str, Any], *, connection: A
     if retry and not whole_retry and not inherited_retry:
         input_retries.record(connection, predecessor=str(execution["retry_of_execution_id"]),
                              execution_id=identity, resident_id=resident_id, message_id=main_message, at=at)
-    changed = False
-    # A delivery may originate in another Lineage, or predate a Resident move.
-    # The admitted source steps, rather than current membership, own these links.
-    sources = connection.execute(
-        "SELECT DISTINCT p.lineage_id,s.input_message_id FROM trigger_path_steps s "
-        "JOIN trigger_paths p USING(trigger_path_id) WHERE s.kind='resident' "
-        "AND s.node_id=%s AND s.input_message_id=ANY(%s)",
-        (resident_id, list(messages)),
-    ).fetchall()
-    for source in sources:
-        changed = trigger_paths.link_input(source["lineage_id"], resident_id, source["input_message_id"], identity) or changed
-    return changed

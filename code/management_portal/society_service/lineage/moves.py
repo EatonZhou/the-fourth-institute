@@ -8,11 +8,10 @@ import secrets
 from contextlib import nullcontext
 from typing import Any, Callable
 
-from management_common.terminal_status import TERMINAL_STATUSES
 from . import graph_authoring as lineage_graph_authoring
 from . import subgraph as lineage_subgraph
 from .program_contracts import _program_execution_contract_change
-from ...identity import resource_ids as identity_contract; from . import placement as lineage_placement, program as lineage_program, program_resident_inputs as lineage_program_resident_inputs, program_runtime as lineage_program_runtime; from ..resident import catalog as resident_catalog
+from ...identity import resource_ids as identity_contract; from . import placement as lineage_placement, program as lineage_program, program_runtime as lineage_program_runtime; from ..resident import catalog as resident_catalog
 from . import aggregate as lineage_aggregate
 from ..domain_ports import resident_domain_port as resident_domain
 from . import state as lineage_state, resident_nodes as lineage_resident_nodes, lifecycle as lineage_lifecycle, graph_edits as lineage_graph_edits
@@ -72,8 +71,11 @@ def _resident_move_plan(
         )):
             raise ValueError("allow_empty_source requires a source without HATG flows")
         runtime = lineage_program_runtime.read_runtime(source["lineage_id"])
-        if any(item.get("status") not in TERMINAL_STATUSES
-               for item in lineage_program_resident_inputs.pending_resident_handoffs(source["lineage_id"])) or any(
+        with lineage_aggregate.lineage_catalog_store().state_store.database.read() as connection:
+            path_work = connection.execute(
+                "SELECT 1 FROM trigger_path_work WHERE lineage_id=%s LIMIT 1", (source["lineage_id"],),
+            ).fetchone()
+        if path_work or any(
             state.get("pending_events") for state in (runtime.get("event_wires") or {}).values()
         ) or any(state.get("pending_deliveries") or state.get("inbox")
                  for state in (runtime.get("component_states") or {}).values()):

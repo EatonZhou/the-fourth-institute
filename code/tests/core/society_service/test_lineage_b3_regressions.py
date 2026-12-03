@@ -152,9 +152,13 @@ def test_profile_retention_and_terminal_cleanup(monkeypatch, tmp_path, request):
     with runtime._runtime_transaction(LINEAGE_ID) as body:
         body["delivery_profiles"] = profiles
     assert len(runtime.read_runtime(LINEAGE_ID)["delivery_profiles"]) == len(profiles)
+    from tests.support.canonical_domain_fixture import canonical_projection
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    canonical_projection(RESIDENT, lineage_id=LINEAGE_ID)
     handoff(LINEAGE_ID, "msg_00000001")
     complete_input("msg_00000001")
-    lineage_program_resident_inputs.settle_resident_handoffs(LINEAGE_ID, message_id="msg_00000001", resident_id="resident_111111111111", status="completed")
+    get_repository().set_input_state(RESIDENT, "msg_00000001", "completed")
+    lineage_program_resident_inputs.cleanup_delivery_profiles(lineage_id=LINEAGE_ID, message_id="msg_00000001")
     assert "msg_00000001" not in runtime.read_runtime(LINEAGE_ID)["delivery_profiles"]
     assert "msg_00000000" in runtime.read_runtime(LINEAGE_ID)["delivery_profiles"]
 
@@ -170,7 +174,7 @@ def test_pending_only_lineage_is_reconciled(monkeypatch):
     monkeypatch.setattr(polling.lineage_program_runtime, "read_runtime", lambda _: {})
     event = {"id": "pending-recovery", "type": "manual.triggered", "occurred_at": AT,
              "identity": OperationIdentity.for_actor(RESIDENT).to_dict()}
-    monkeypatch.setattr(polling.lineage_program_resident_inputs, "pending_resident_handoffs", lambda _: [{"event": event}])
+    monkeypatch.setattr(polling.lineage_program_runtime, "read_runtime", lambda _: {"event_wires": {"wire": {"pending_events": [{"event": event}]}}})
     ports = polling.ProgramPollingPorts(
         lineage_catalog_store=lambda: SimpleNamespace(get=lambda _: lineage),
         lineage_runtime_actor=lambda _: "portal", read_lineage_state=lambda _: lineage,
@@ -195,20 +199,10 @@ def test_departed_resident_terminal_input_settles_invocation(monkeypatch, tmp_pa
     from tests.support.lineage_catalog_test_support import _lineage_definition, LINEAGE_ID
     graph = _lineage_definition()
     LineageCatalog(LineageDataStore()).upsert(graph)
+    from tests.support.canonical_domain_fixture import canonical_projection
+    canonical_projection(RESIDENT, lineage_id=LINEAGE_ID)
     handoff(LINEAGE_ID, "msg_departed")
-    complete_input("msg_departed")
-    monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: SimpleNamespace(
-        input_state=lambda rid, mid: {"state": "completed", "updated_at": "2026-10-11T00:00:00Z"}))
-    monkeypatch.setattr(terminal, "_compiled_program", lambda _: {})
-    monkeypatch.setattr(terminal, "reconcile_terminal_absorption_edges", lambda *a, **kw: 0)
-    state = Mock(lineage_scope=lambda *a, **kw: nullcontext(), read_lineage=lambda *a, **kw: graph,
-                 ensure_manager=lambda *_: None)
-    ports = terminal.ProgramTerminalPorts(state=state, resident=Mock(),
-        directory=Mock(lineage_execution_authority=lambda _: nullcontext()),
-        flow=Mock(drain_program_event_wire_backlog=lambda *_: {}))
-    result = terminal.reconcile_runtime_with_authority(LINEAGE_ID, "portal", ports=ports)
-    assert result["recovered_handoff_count"] == 1
-    assert lineage_program_resident_inputs.pending_resident_handoffs(LINEAGE_ID) == []
+    resident_conversation_stream.get_repository().set_input_state(RESIDENT, "msg_departed", "completed")
     assert lineage_program_resident_inputs.resident_handoff(LINEAGE_ID, "resident_111111111111", "msg_departed")["status"] == "completed"
 
 

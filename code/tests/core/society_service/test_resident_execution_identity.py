@@ -61,12 +61,29 @@ def test_two_event_inputs_share_independent_execution(resident_record):
         assert data["status"] == "active"
     store.begin_execution(execution_id=identity, agent_id=resident, provider="codex", actor_ref="sample_admin", started_at=AT)
     store.finish_execution(identity, status="completed", finished_at=AT)
-    for path in paths:
-        trigger_paths.settle(path)
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    database = trigger_paths.data_store().database
+    with pytest.raises(RuntimeError, match="abort input update"):
+        with database.transaction():
+            get_repository().set_input_state(resident, "msg_input_0", "completed", updated_at=AT)
+            raise RuntimeError("abort input update")
+    for index, path in enumerate(paths):
+        assert trigger_paths.get(lineage, path)["status"] == "active"
+        get_repository().set_input_state(resident, f"msg_input_{index}", "completed", updated_at=AT)
         assert trigger_paths.get(lineage, path)["status"] == "completed"
     event = trigger_paths.begin_resident_output(lineage, resident, "msg_input_0", at=AT)
     assert event.payload["trigger_path_id"] not in paths
     assert event.payload["cause"] == {"kind": "execution", "id": identity}
+    replay = trigger_paths.begin_resident_output(lineage, resident, "msg_input_1", at=AT)
+    assert replay.to_dict() == event.to_dict()
+    output_path = event.payload["trigger_path_id"]
+    delivery = {"event": event.to_dict(), "cursor": "1", "queued_at": AT}
+    trigger_paths.delivery_waiting(lineage, "wire", delivery)
+    trigger_paths.event_settled(output_path, resident, event.id)
+    assert trigger_paths.get(lineage, output_path)["status"] == "active"
+    assert trigger_paths.begin_resident_output(lineage, resident, "msg_input_1", at=AT) is None
+    trigger_paths.delivery_settled(lineage, "wire", delivery)
+    assert trigger_paths.begin_resident_output(lineage, resident, "msg_input_0", at=AT) is None
 
 
 def test_input_replay_preserves_terminal_execution(resident_record):

@@ -313,14 +313,8 @@ def _pending_event_has_registered_invocation(
         return False
     payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
     trigger_path_id = str(payload.get("trigger_path_id") or "") or lineage_program_identity.trigger_path_id(lineage_id, event_id)
-    return any(
-        str(invocation.get("resident_id") or "") == target_id
-        and str(invocation.get("source_wire_id") or "") == wire_id
-        and str((invocation.get("event") or {}).get("id") or "") == event_id
-        for invocation in lineage_program_resident_inputs.path_resident_inputs(lineage_id, trigger_path_id)
-        if isinstance(invocation, dict)
-        and isinstance(invocation.get("event"), dict)
-    )
+    return lineage_program_resident_inputs.has_registered_delivery(lineage_id, trigger_path_id, wire_id, target_id, event_id)
+
 
 
 @_lineage_scoped

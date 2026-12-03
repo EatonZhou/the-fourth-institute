@@ -438,7 +438,7 @@ class LineageDefinitions:
                 SELECT resource_id FROM families WHERE lineage_id=%s ORDER BY resource_id
                 ON CONFLICT(resource_id) DO UPDATE SET lease_token='',available_at=now()""", (lineage_id,))
             for path in connection.execute(
-                "SELECT trigger_path_id FROM trigger_paths WHERE lineage_id=%s AND status='active' ORDER BY trigger_path_id",
+                "SELECT trigger_path_id FROM trigger_path_work WHERE lineage_id=%s ORDER BY trigger_path_id",
                 (lineage_id,),
             ).fetchall():
                 trigger_path_storage.cancel(connection, path["trigger_path_id"], at=deleted_at)

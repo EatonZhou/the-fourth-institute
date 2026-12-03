@@ -579,16 +579,18 @@ class WorkflowBindings:
             effect = next(iter(effects.values()))
             result = effect.get("result") or {}
             calls = result.get("calls") or {}
+            if isinstance(calls, dict):
+                calls = list(calls.values())
             failure = result.get("failure") or {}
             outputs = result.get("outputs") or {}
             if (effect.get("node_id") == handle["effect_id"] and effect.get("status") == "failed"
                     and effect.get("activation_key") and not result.get("disposition")
                     and failure.get("completed_calls") == 0 and failure.get("retryable") is False
                     and not any(outputs.get(key) for key in ("message_id", "execution_id", "accepted"))
-                    and isinstance(calls, dict) and len(calls) == 1):
-                call = next(iter(calls.values()))
+                    and isinstance(calls, list) and len(calls) == 1):
+                call = calls[0]
                 error = call.get("error") or {}
-                if (call.get("instruction") == "DeliverMessage" and call.get("business_ids") == {}
+                if (call.get("instruction") == "DeliverMessage" and call.get("business_ids", {}) == {}
                         and call.get("instruction_id") and call["instruction_id"] != path["cause_id"]
                         and error.get("code") and error.get("retryable") is False and submission_was_rejected(call)):
                     return {

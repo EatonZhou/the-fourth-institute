@@ -16,6 +16,7 @@ from management_common.clock import utc_now_iso_millis as utc_now
 from .conversation_events import ConversationEvents
 from .conversation_messages import ConversationMessages
 from .conversation_records import INPUT_STATES, INPUT_STATE_CHANGED, MESSAGE_UPDATED, TERMINAL_INPUT_STATES, compact_json, final_reply, input_state_value, message_from_storage, required_resident_id
+from ..graph import paths as trigger_paths
 from ..state_store import LineageDataStore
 
 
@@ -155,6 +156,12 @@ class ConversationInputs:
             self.messages.announce_message_changed(resident_id, message_id)
         return "closed"
 
+    def _record_input_change(self, connection, resident_id: str, value: dict[str, Any], **metadata) -> None:
+        message_id = value["message_id"]
+        self.events.record_event(connection, resident_id, INPUT_STATE_CHANGED,
+                                 {"input_state": value, **metadata}, subject_id=message_id)
+        trigger_paths.input_state_changed_in(connection, resident_id, message_id, value["state"], value["updated_at"])
+
     def set_input_state(
         self,
         resident_id: object,
@@ -232,13 +239,7 @@ class ConversationInputs:
                 for reply_id in final_reply(clean_state, replies.get(stream_id, {}).get(target)):
                     self.events.record_event(connection, stream_id, MESSAGE_UPDATED,
                                        {"message": {"message_id": reply_id}}, subject_id=reply_id)
-            self.events.record_event(
-                connection,
-                stream_id,
-                INPUT_STATE_CHANGED,
-                {"input_state": value},
-                subject_id=target,
-            )
+            self._record_input_change(connection, stream_id, value)
             if clean_state in TERMINAL_INPUT_STATES:
                 # An input that ended undelivered (withdrawn, stopped) leaves the Mailbox.
                 self.state_store.mailbox_forget(stream_id, [target], places=("pending",), connection=connection)
@@ -270,12 +271,9 @@ class ConversationInputs:
             ).fetchone()
             if row is None:
                 return False
-            self.events.record_event(
-                connection, resident_id, INPUT_STATE_CHANGED,
-                {"input_state": input_state_value(row), "verified_delivery": {
-                    "reviewer": reviewer, "review_message_id": review_id, "failed_at": failed_at,
-                }}, subject_id=message_id,
-            )
+            self._record_input_change(connection, resident_id, input_state_value(row), verified_delivery={
+                "reviewer": reviewer, "review_message_id": review_id, "failed_at": failed_at,
+            })
             return True
 
         with self.events.protocol_scope(resident_id):
@@ -451,10 +449,7 @@ class ConversationInputs:
                 'updated_at = %s WHERE resident_id = %s AND message_id = %s',
                 ("queued", compact_json({}), value["updated_at"], stream_id, target),
             )
-            payload: dict[str, Any] = {"input_state": value}
-            if routing_retry:
-                payload["routing_retry"] = True
-            self.events.record_event(connection, stream_id, INPUT_STATE_CHANGED, payload, subject_id=target)
+            self._record_input_change(connection, stream_id, value, **({"routing_retry": True} if routing_retry else {}))
             return value
 
         with self.events.protocol_scope(stream_id):
@@ -470,9 +465,9 @@ class ConversationInputs:
             (resident_id, message_id, utc_now()),
         ).fetchone()
         if row is not None:
-            self.events.record_event(connection, resident_id, INPUT_STATE_CHANGED,
-                               {"input_state": {"message_id": message_id, "state": "queued", "updated_at": iso_time(row["updated_at"])}},
-                               subject_id=message_id)
+            self._record_input_change(connection, resident_id, {
+                "message_id": message_id, "state": "queued", "updated_at": iso_time(row["updated_at"]),
+            })
 
     def input_state(self, resident_id: object, message_id: object) -> dict[str, Any]:
         key = (required_resident_id(resident_id), str(message_id or "").strip())

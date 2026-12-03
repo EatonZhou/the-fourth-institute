@@ -16,7 +16,6 @@ from management_common.terminal_status import TERMINAL_STATUSES
 from . import event_delivery as lineage_event_delivery, instruction_context as lineage_instruction_context, primitives as lineage_primitives, program_arguments as lineage_program_arguments, program_identity as lineage_program_identity, program_packet_routing as lineage_program_packet_routing, program_resident_inputs as lineage_program_resident_inputs, program_vocabulary as lineage_program_vocabulary, program_wire_queue as lineage_program_wire_queue; from ..resident import message_contract as resident_message_contract; from ..graph import paths as trigger_paths, delivery_budget as wire_delivery_budget
 from management_common.limit_contract import normalize_optional_limit
 from .event_claims import defer_program_event_route as _defer_program_event_route
-from .program_contracts import _program_event_source_contract_fingerprint
 from .program_packet_routing import compiled_invocation as _program_compiled_invocation
 from .program_packet_routing import resolved_invoke_arguments as _program_resolved_invoke_arguments
 from .program_queries import _compiled_program, _program_packet_wires
@@ -196,24 +195,18 @@ def _resident_output_packets(reply, packet_wires, *, message_id, trigger_path_id
     )], ""
 
 
-def complete_agent_invocations(
-    lineage_id: str,
-    source_node_id: str,
-    source_node: dict[str, Any],
-    message_id: str,
-    actor: str,
-    completed_at: str,
-    *,
-    ports: ProgramExecutionPorts,
-) -> dict[str, Any]:
-    """Settle an ordinary Resident input, then finish its output outside authority."""
-    invocations = lineage_program_resident_inputs.settle_resident_handoffs(
-        lineage_id, message_id=message_id, resident_id=source_node_id,
-        status="completed", completed_at=completed_at,
-    )
-    return finish_agent_completion(
-        lineage_id, source_node_id, source_node, message_id, actor, completed_at, invocations, ports=ports,
-    )
+def _pending_resident_output(lineage_id, resident_id, message_id, *, at, actor):
+    event = trigger_paths.begin_resident_output(lineage_id, resident_id, message_id, at=at, actor=actor)
+    if event is None:
+        return None
+    # The last target may still be running after fan-out finished. Only the
+    # dispatch checkpoint decides whether this occurrence needs its routes again.
+    with trigger_paths.data_store().database.read_current() as connection:
+        pending = connection.execute(
+            "SELECT 1 FROM trigger_path_work WHERE trigger_path_id=%s "
+            "AND NOT (checkpoint_json->>'dispatch_done')::boolean", (event.payload["trigger_path_id"],),
+        ).fetchone()
+    return event if pending else None
 
 
 def finish_agent_completion(
@@ -223,15 +216,13 @@ def finish_agent_completion(
     message_id: str,
     actor: str,
     completed_at: str,
-    invocations: list[dict[str, Any]],
     *,
     ports: ProgramExecutionPorts,
 ) -> dict[str, Any]:
-    """Read evidence and route already settled handoffs; never settle again."""
+    """Route the completed reply through its output wires."""
     _lineage_scope = ports.state.lineage_scope
     _read_lineage = ports.state.read_lineage
     _completed_message_evidence = ports.resident.completed_message_evidence
-    dispatch_lineage_program_event = ports.flow.dispatch_lineage_program_event
 
     try:
         evidence = _completed_message_evidence(source_node, message_id, actor)
@@ -249,20 +240,14 @@ def finish_agent_completion(
             and str(wire.get("kind") or "") == "route"
             and str(wire.get("source") or "") == source_node_id
         ]
-        all_finished_sources = [
-            (str(source_id), dict(source))
-            for source_id, source in (plan.get("event_sources") or {}).items()
-            if isinstance(source, dict)
-            and str(source.get("event_type") or "")
-            == "residents.all_finished"
-        ]
         lineage_snapshot = _clone_json(lineage)
 
     packet_results: list[dict[str, Any]] = []
-    finished_results: list[dict[str, Any]] = []
     reply = str(evidence.get("reply") or "").strip()
+    event = None
     if reply and packet_wires:
-        event = trigger_paths.begin_resident_output(lineage_id, source_node_id, message_id, at=completed_at, actor=actor)
+        event = _pending_resident_output(lineage_id, source_node_id, message_id, at=completed_at, actor=actor)
+    if event is not None:
         output_path_id = event.payload["trigger_path_id"]
         output_packets, output_error = _resident_output_packets(
             reply, packet_wires, message_id=message_id, trigger_path_id=output_path_id,
@@ -289,54 +274,9 @@ def finish_agent_completion(
                 )
             )
             trigger_paths.event_settled(output_path_id, source_node_id, event.id)
-    for invocation in invocations:
-        trigger_path_id = str(invocation.get("trigger_path_id") or "")
-        run_invocations = lineage_program_resident_inputs.path_resident_inputs(
-            lineage_id, trigger_path_id
-        )
-        for event_source_id, source in all_finished_sources:
-            configured_path_id = str(source.get("trigger_path_id") or "$trigger_path.id")
-            if configured_path_id not in {"$trigger_path.id", trigger_path_id}:
-                continue
-            expected = set(source.get("resident_ids") or [])
-            statuses = {
-                resident_id: [
-                    str(item.get("status") or "")
-                    for item in run_invocations
-                    if str(item.get("resident_id") or "") == resident_id
-                ]
-                for resident_id in expected
-            }
-            if not expected or any(
-                not values or any(value != "completed" for value in values)
-                for values in statuses.values()
-            ):
-                continue
-            finished_event = lineage_primitives.make_event(
-                "residents.all_finished",
-                payload={
-                    "cause": trigger_paths.execution_cause(source_node_id, message_id),
-                    "resident_ids": sorted(expected),
-                    "resident_count": len(expected),
-                },
-                correlation=f"{event_source_id}:{trigger_path_id}",
-            )
-            result = dispatch_lineage_program_event(
-                lineage_id,
-                event_source_id,
-                finished_event,
-                actor,
-                cursor=f"resident-path-finished:{trigger_path_id}",
-                expected_event_source_contract=(
-                    _program_event_source_contract_fingerprint(source)
-                ),
-            )
-            finished_results.append(result)
     return {
         "lineage_id": lineage_id,
-        "invocations": invocations,
         "packet_results": packet_results,
-        "all_finished_results": finished_results,
     }
 
 
@@ -783,7 +723,13 @@ def dispatch_program_packets(
             continue
         if route_event is not dispatch.event:
             dispatch = replace(dispatch, event=route_event)
-            trigger_paths.persist_trigger_context(dispatch.lineage_id, route_event)
+            if traversal_group:
+                from .program_runtime import component_state_transaction
+                with component_state_transaction(dispatch.lineage_id, traversal_group) as state:
+                    trigger_paths.persist_trigger_context(dispatch.lineage_id, route_event)
+                    state["traversal_count"] = route_event.payload["trigger_traversals"][traversal_group]
+            else:
+                trigger_paths.persist_trigger_context(dispatch.lineage_id, route_event)
         if traversal_group and batch.packets:
             advanced_groups.add(traversal_group)
         if join_key is not None:

@@ -25,10 +25,8 @@ def test_handoff_is_readable_by_exact_lineage_resident_and_message(lineage_id):
 
 def test_settlement_is_terminal_and_replay_does_not_reopen_handoff(lineage_id):
     row = _handoff(lineage_id, "message_terminal")
-    settled = program_resident_inputs.settle_resident_handoffs(
-        lineage_id, message_id="message_terminal", resident_id=RESIDENT, status="cancelled",
-        completed_at="2026-12-01T00:00:00Z",
-    )
-    assert settled and all(item["status"] == "cancelled" for item in settled)
+    with paths.data_store().database.transaction() as connection:
+        for state in ("cancelled", "queued", "running"):
+            paths.input_state_changed_in(connection, RESIDENT, "message_terminal", state, "2026-12-01T00:00:00Z")
     replay = program_resident_inputs.resident_handoff(lineage_id, RESIDENT, "message_terminal")
     assert replay["step_id"] == row["step_id"] and replay["status"] == "cancelled"

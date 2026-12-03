@@ -2,11 +2,11 @@
 
 :module: resident.identity
 """
-from contextlib import nullcontext
+from tests.support.lineage_program_runtime_claims_test_support import lineage_id
 from types import SimpleNamespace
 
 from management_common.principal.principal_core import OperationIdentity
-from management_portal.society_service.lineage import program_resident_inputs as lineage_program_resident_inputs, program_terminal_reconciliation as reconciliation, recovery_policy as lineage_recovery_policy; from management_portal.society_service.resident import catalog as resident_catalog; from management_portal.society_service.graph import paths as trigger_paths
+from management_portal.society_service.lineage import recovery_policy as lineage_recovery_policy; from management_portal.society_service.resident import catalog as resident_catalog; from management_portal.society_service.graph import paths as trigger_paths
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 
 LINEAGE = "lineage_aaaaaaaaaaaa"
@@ -37,32 +37,16 @@ def test_an_event_of_a_deleted_resident_needs_an_explicit_reissue(monkeypatch):
     assert lineage_recovery_policy.permanent_error(event("sample_admin")) == ""
 
 
-def test_a_handoff_to_a_deleted_resident_without_its_input_settles_cancelled(monkeypatch):
-    """交给已删除 Resident 的输入随会话一起消失时，恢复把交接按取消结算，不再反复失败"""
-    from tests.support import society_service_test_support as support
-    support._install_isolated_portal_access(monkeypatch)
-    catalog(monkeypatch, {GONE: {"resident_id": GONE, "deleted_at": "2026-10-02T21:13:10Z"}})
-    handoff = {"trigger_path_id": "trigger_path_aaaaaaaaaaaa", "step_id": "step", "resident_id": GONE,
-               "message_id": "msg_gone", "event": event("sample_admin"), "status": "queued"}
-    monkeypatch.setattr(lineage_program_resident_inputs, "pending_resident_handoffs", lambda _lineage: [handoff])
-    monkeypatch.setattr(trigger_paths, "resident_inputs", lambda *_args, **_kwargs: [handoff])
+def test_deletion_closes_accepted_handoff(lineage_id):
+    from tests.support.canonical_domain_fixture import canonical_projection
 
-    def missing(resident_id, message_id):
-        raise KeyError(message_id)
-    monkeypatch.setattr(resident_conversation_stream, "get_repository",
-                        lambda: SimpleNamespace(input_state=missing))
-    settled = []
-    monkeypatch.setattr(lineage_program_resident_inputs, "settle_resident_handoffs",
-                        lambda lineage_id, **kwargs: settled.append(kwargs) or [])
-    monkeypatch.setattr(reconciliation, "settle_program_paths", lambda *_args: None)
-    lineage = {"lineage_id": LINEAGE, "nodes": []}
-    ports = SimpleNamespace(
-        state=SimpleNamespace(read_lineage=lambda *_args, **_kwargs: lineage, ensure_manager=lambda *_args: None,
-                              lineage_scope=lambda *_args, **_kwargs: nullcontext()),
-        directory=SimpleNamespace(lineage_execution_authority=lambda _lineage: nullcontext()),
-    )
-    result = reconciliation._reconcile_resident_handoffs(LINEAGE, "sample_admin", ports=ports, recovery_only=False)
-    assert result["recovery_failures"] == []
-    assert result["recovered_handoff_count"] == 1
-    assert [item["status"] for item in settled] == ["cancelled"]
-    assert settled[0]["output"]["reply_message_ids"] == []
+    canonical_projection(GONE, lineage_id=lineage_id)
+    receipt = resident_conversation_stream.get_repository()
+    receipt.set_input_state(GONE, "msg_gone", "queued")
+    source = event(LIVE)
+    path = trigger_paths.begin_event(lineage_id, "source", source, cause_kind="external", cause_id=LIVE)
+    trigger_paths.admit_resident(lineage_id, resident_id=GONE, message_id="msg_gone",
+                                 source_wire_id="wire", trigger_path_id=path, event=source)
+    trigger_paths.event_settled(path, "source", source["id"])
+    assert resident_catalog.close_mailbox(GONE, "2026-12-03T00:00:00Z") == ["msg_gone"]
+    assert trigger_paths.get(lineage_id, path)["status"] == "cancelled"

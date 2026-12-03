@@ -5,7 +5,7 @@ and their consumption, so a stop in that gap loses them: the reply of a
 Resident with Output route wires never starts its Trigger Path, and a Family
 request stays at "Router 正在选择成员" (10-29: a publish restart came 2 s after
 the Router finished). Once after each start, completed turns that a previous
-process finalized but never routed are queued again as completed facts.
+process finalized are queued again. Output dispatch recognizes an already routed occurrence.
 Consuming a fact twice delivers its Output once. Unfinished Family routing
 requests additionally retain eligibility beyond the process-start lookback;
 their persisted dispatch intent identifies the exact Router input.
@@ -25,18 +25,25 @@ LOOKBACK = timedelta(minutes=30)
 
 
 def _candidates_sql() -> str:
-    from .family.task_receipts import RECEIPTS
+    from .family.task_receipts import queued_receipts_sql
 
     return f"""
+WITH unfinished_outputs AS MATERIALIZED (
+    SELECT p.root_node_id, p.cause_id FROM trigger_path_work w
+    JOIN trigger_paths p USING(trigger_path_id)
+    WHERE NOT (w.checkpoint_json->>'dispatch_done')::boolean AND p.root_kind='event' AND p.cause_kind='execution'
+)
 SELECT e.agent_id, e.execution_id, e.actor_ref, x.message_id
   FROM {transaction_facts.execution_facts()} e
   JOIN {transaction_facts.input_facts()} x ON x.execution_id = e.execution_id AND x.role = 'primary'
  WHERE e.status = 'completed' AND COALESCE(e.final_message_id, '') <> ''
    AND e.finished_at < %s
    AND (e.finished_at >= %s OR EXISTS (
+       SELECT 1 FROM unfinished_outputs WHERE root_node_id=e.agent_id AND cause_id=e.execution_id)
+       OR EXISTS (
        -- An unfinished Family request owns its Router's recovery regardless
        -- of age. Completed/cancelled requests must not be resurrected.
-       SELECT 1 FROM ({RECEIPTS}) task
+       SELECT 1 FROM ({queued_receipts_sql()}) task
        JOIN conversation_input_states parent
          ON parent.resident_id=task.facade_id
         AND parent.message_id=task.source_message_id
@@ -47,14 +54,6 @@ SELECT e.agent_id, e.execution_id, e.actor_ref, x.message_id
    AND EXISTS (SELECT 1 FROM lineage_edges w JOIN lineages l ON l.lineage_id = w.lineage_id
                 WHERE w.source_node_id = e.agent_id AND w.edge_type = 'route'
                   AND w.deleted_at IS NULL AND l.deleted_at IS NULL)
-   -- A crash between opening the output path and dispatching its packets
-   -- leaves only the pending root. Resume that same occurrence on startup.
-   AND NOT EXISTS (SELECT 1 FROM trigger_paths p
-                    WHERE p.root_node_id=e.agent_id
-                      AND (p.input_json -> 'payload') @> jsonb_build_object('execution_id', e.execution_id)
-                      AND (p.status <> 'active' OR EXISTS (
-                          SELECT 1 FROM trigger_path_steps s WHERE s.trigger_path_id=p.trigger_path_id
-                            AND (s.kind <> 'event' OR s.node_id <> p.root_node_id OR s.status <> 'pending'))))
    -- A requeued input belongs to its newer attempt, including a failed or
    -- still-running attempt. Do not route a previous answer in its place.
    AND NOT EXISTS (SELECT 1 FROM {transaction_facts.execution_facts()} newer
@@ -69,12 +68,6 @@ SELECT e.agent_id, e.execution_id, e.actor_ref, x.message_id
                               SELECT c.predecessor_execution_id FROM {transaction_facts.continuation_facts()} c
                                JOIN ancestry a ON c.operation_id='execution_continuation:' || a.predecessor_execution_id
                           ) SELECT predecessor_execution_id FROM ancestry))
-   -- An open Program handoff is settled by handoff recovery instead.
-   AND NOT EXISTS (SELECT 1 FROM trigger_path_steps s
-                    WHERE s.kind = 'resident' AND s.node_id = e.agent_id AND s.input_message_id = x.message_id
-                      AND s.status IN ('pending', 'running', 'waiting')
-                      AND NOT EXISTS (SELECT 1 FROM trigger_path_execution_links link
-                                      WHERE link.step_id=s.step_id AND link.execution_id=e.execution_id))
  ORDER BY e.finished_at, e.execution_id"""
 
 

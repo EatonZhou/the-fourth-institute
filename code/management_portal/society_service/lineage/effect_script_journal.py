@@ -15,6 +15,7 @@ from management_common.operation.errors import OperationError
 
 import json
 import logging
+from contextlib import ExitStack
 from copy import deepcopy
 from typing import Any
 
@@ -111,6 +112,62 @@ def ensure_deletion_can_settle(lineage_id: str, effect_ids: set[str] | None = No
             continue
         if any(entry.get("status") in {"executing", "unresolved"} for entry in (record.get("calls") or {}).values()):
             raise RecoveryPending("Confirm in-flight Effect instruction outcomes before deletion")
+
+
+def settle_delivery_activations(lineage_id, wire_id, event_id, *, status, reason, occurred_at):
+    """Fence execution before closing each journal owned by the departing delivery."""
+    from ..graph.disposition import activation_guard, has_unknown_calls
+
+    store = get_lineage_data_store()
+    with store.database.read_current() as connection:
+        keys = connection.execute(
+            "SELECT activation_key FROM effect_work WHERE lineage_id=%s "
+            "AND checkpoint_json->>'source_wire_id'=%s AND checkpoint_json->>'event_id'=%s",
+            (lineage_id, wire_id, event_id),
+        ).fetchall()
+    with ExitStack() as guards:
+        for row in keys:
+            key = row["activation_key"]
+            if not guards.enter_context(activation_guard(lineage_id, key)):
+                raise RecoveryPending("Effect activation is still executing")
+            record = store.effect_work.get(lineage_id, key)
+            if has_unknown_calls(record):
+                raise RecoveryPending("Confirm in-flight Effect instruction outcomes before deletion")
+        for row in keys:
+            finish(lineage_id, row["activation_key"], status=status, outputs={"diagnostic": reason},
+                   failure={"reason": reason, "occurred_at": occurred_at})
+
+
+def recover_orphaned_activations():
+    """Check interrupted executions once, under the same wire lock as a retry."""
+    from ..graph.disposition import activation_guard, has_unknown_calls
+    from .program_runtime import _runtime_transaction
+
+    store = get_lineage_data_store()
+    with store.database.read_current() as connection:
+        records = connection.execute(
+            "SELECT lineage_id,activation_key,checkpoint_json FROM effect_work"
+        ).fetchall()
+    for row in records:
+        lineage_id, key = row["lineage_id"], row["activation_key"]
+        source = row["checkpoint_json"]
+        with activation_guard(lineage_id, key) as acquired:
+            if not acquired:
+                continue
+            with _runtime_transaction(lineage_id) as runtime:
+                wire = runtime["event_wires"].get(source.get("source_wire_id", ""), {})
+                if any(item["event"]["id"] == source.get("event_id") for item in wire.get("pending_events", [])):
+                    continue
+                with store.effect_work.transaction(lineage_id, key) as current:
+                    if not current or has_unknown_calls(current):
+                        continue
+                    # The offline cutover may already have cancelled the step.
+                    if trigger_paths.effect_finished(lineage_id, key):
+                        _retire(store, lineage_id, key, current)
+                        continue
+                reason = "Effect execution interrupted with no queued delivery to retry"
+                finish(lineage_id, key, status="cancelled", outputs={"diagnostic": reason},
+                       failure={"reason": reason, "occurred_at": _now()})
 
 
 def cancel_removed_effects(lineage_id: str, effect_ids: set[str] | None, *, reason: str, occurred_at: str) -> None:
@@ -228,7 +285,7 @@ def finish(
             raise RecoveryPending("Cannot terminate an Effect with an unconfirmed instruction outcome")
         summary = call_summary(record)
         terminal = deepcopy(record)
-        terminal["calls"] = {item["position"]: item for item in summary}
+        terminal.update(compact_call_record({"calls": summary}))
         terminal["status"] = status
         terminal["outputs"] = deepcopy(outputs)
         if explicit_output:
@@ -241,14 +298,38 @@ def finish(
         saved = trigger_paths.effect_settled(lineage_id, key, terminal)
         if not saved and trigger_paths.effect_finished(lineage_id, key) is None:
             raise RecoveryPending("Effect terminal record was not persisted")
-        instructions: dict[str, list[str]] = {}
-        for entry in (record.get("calls") or {}).values():
-            if entry.get("caller") and entry.get("instruction_id"):
-                instructions.setdefault(entry["caller"], []).append(entry["instruction_id"])
-        store.enqueue_effect_cleanup(lineage_id, key, instructions)
-        record.clear()
+        _retire(store, lineage_id, key, record)
     cleanup(lineage_id, key)
     return summary
+
+
+def _retire(store, lineage_id, key, record):
+    instructions: dict[str, list[str]] = {}
+    for entry in (record.get("calls") or {}).values():
+        if entry.get("caller") and entry.get("instruction_id"):
+            instructions.setdefault(entry["caller"], []).append(entry["instruction_id"])
+    store.enqueue_effect_cleanup(lineage_id, key, instructions)
+    record.clear()
+
+
+def compact_call_record(record: dict[str, Any]) -> dict[str, Any]:
+    """Encode finished evidence without repeating the caller or position index."""
+    raw = record.get("calls") or []
+    if isinstance(raw, dict):
+        calls = [dict(entry, position=position) for position, entry in raw.items()]
+        calls.sort(key=lambda item: (item.get("sequence", 0), item.get("at", "")))
+    else:
+        calls = [dict(entry) for entry in raw]
+    caller = calls[0].get("caller", record.get("caller", "")) if calls else ""
+    for call in calls:
+        if call.get("caller", record.get("caller", "")) == caller:
+            call.pop("caller", None)
+        else:
+            call.setdefault("caller", record.get("caller", ""))
+        call.pop("index", None)
+        if not call.get("business_ids"):
+            call.pop("business_ids", None)
+    return {"calls": calls, **({"caller": caller} if caller else {})}
 
 
 def call_summary(record: dict[str, Any]) -> list[dict[str, Any]]:
@@ -259,17 +340,19 @@ def call_summary(record: dict[str, Any]) -> list[dict[str, Any]]:
     """
 
     items = []
-    for position, entry in (record.get("calls") or {}).items():
+    raw = record.get("calls") or {}
+    entries = raw.items() if isinstance(raw, dict) else ((entry["position"], entry) for entry in raw)
+    for position, entry in entries:
         if not isinstance(entry, dict):
             continue
         ok = entry["ok"] if "ok" in entry else entry.get("status") == "committed"
         items.append({
             "position": str(position),
-            "index": int(entry.get("index") or 0),
+            "index": int(entry["index"]) if "index" in entry else int(position.partition(".")[0][1:]),
             "line": int(entry.get("line") or 0),
             "instruction": str(entry.get("instruction") or ""),
             "instruction_id": str(entry.get("instruction_id") or ""),
-            **({"caller": entry["caller"]} if entry.get("caller") else {}),
+            **({"caller": caller} if (caller := entry.get("caller", record.get("caller"))) else {}),
             "status": str(entry.get("status") or ("committed" if ok else "failed")),
             **({} if ok else {"error_code": str((entry.get("error") or {}).get("code") or entry.get("error_code") or "")}),
             **({"script_run_id": str(entry.get("script_run_id") or (entry.get("business_ids") or {}).get("script_run_id"))}

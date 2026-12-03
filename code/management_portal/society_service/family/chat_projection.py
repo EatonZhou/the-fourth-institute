@@ -8,7 +8,7 @@ from typing import Any, Mapping
 
 from .. import personal_history
 from ..domain_ports import resident_domain_port
-from ..graph import paths as trigger_paths
+from .task_receipts import route_progress
 from ..input_progress import input_progress
 from ..resident import catalog as resident_catalog
 from ..resident import conversation_stream as resident_conversation_stream
@@ -150,11 +150,7 @@ ROUTING_STATE = "routing"
 def _pending_review_views(facade, review_candidates):
 
     facade_id = resident_lineage.resident_id(facade)
-    family_id = facade_configuration(facade).get("family_id")
-    views = trigger_paths.family_review_progress(
-        resident_lineage.lineage_id(facade), family_id, facade_id, review_candidates,
-    ) if review_candidates and family_id else {}
-    return views
+    return route_progress(resident_lineage.lineage_id(facade), facade_id, review_candidates, review=True)
 
 
 def project_messages(

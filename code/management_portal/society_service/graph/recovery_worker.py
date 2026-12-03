@@ -37,6 +37,7 @@ class EffectRecoveryWorker:
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
             return
+        journal.recover_orphaned_activations()
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="effect-recovery-cleanup", daemon=True)
         self._thread.start()

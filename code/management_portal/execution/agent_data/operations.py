@@ -18,7 +18,7 @@ CREATE TABLE agent_operations (
     agent_id TEXT NOT NULL,
     session_ref TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL,
-    data_json JSONB NOT NULL
+    data_json JSONB COMPRESSION lz4 NOT NULL
 );
 CREATE INDEX agent_operations_session_idx ON agent_operations(session_ref, agent_id, kind);
 -- A trace's last context reset (where its Chat starts) among its few resets,

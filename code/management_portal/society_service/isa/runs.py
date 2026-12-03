@@ -6,7 +6,6 @@ from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.service.shutdown import wait_for_shutdown
 from typing import Any, Iterator
 
-from management_portal.hatg.declarations import cursor_offset, offset_cursor
 from management_portal.hatg.kernel import Invocation
 
 from .common import domain
@@ -97,9 +96,14 @@ def reset_component_runtime(inv: Invocation) -> dict[str, Any]:
             lineage_aggregate.ensure_manager(lineage, inv.caller)
             config = lineage_program_queries.resident_route_config(lineage, wire_id)
             runtime = wire_delivery_budget.reset_generation(lineage_id, wire_id, config)
-            trigger_paths.clear_trigger_traversal(
-                lineage_id, wire_id, str(config.get("traversal_group") or ""),
-            )
+            group = str(config.get("traversal_group") or "")
+            if group:
+                from ..lineage.program_runtime import component_state_transaction
+                with component_state_transaction(lineage_id, group) as state:
+                    trigger_paths.clear_trigger_traversal(lineage_id, wire_id, group)
+                    state.pop("traversal_count", None)
+            else:
+                trigger_paths.clear_trigger_traversal(lineage_id, wire_id)
     else:
         from management_portal.society_service.graph import runtime as component_runtime
 
@@ -112,18 +116,9 @@ def _observe(inv: Invocation, **fields: Any) -> dict[str, Any]:
     return domain().observe_trigger_path(inv.argument("lineage_id"), payload, inv.caller)
 
 
-def _next_cursor(page: dict[str, Any]) -> dict[str, Any]:
-    """A page in the ISA's paging names: ``next_offset`` becomes ``next_cursor``, given only while a page follows."""
-    page = dict(page)
-    following = offset_cursor(page.pop("next_offset", None))
-    if following:
-        page["next_cursor"] = following
-    return page
-
-
 def list_trigger_paths(inv: Invocation) -> dict[str, Any]:
-    return _next_cursor(_observe(inv, offset=cursor_offset(inv.argument("cursor")), limit=inv.argument("limit"),
-                                 resident_id=inv.argument("resident_id")))
+    return _observe(inv, cursor=inv.argument("cursor"), limit=inv.argument("limit"),
+                    resident_id=inv.argument("resident_id"))
 
 
 def get_trigger_path(inv: Invocation) -> dict[str, Any]:

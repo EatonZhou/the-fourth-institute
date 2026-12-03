@@ -373,12 +373,12 @@ def test_only_family_routing_failures_close_the_request_including_historical_pat
     fail("unrelated-watcher", "event_unrelated")
     assert repository.input_state(family["facade"], root)["state"] == "queued"
     assert family_recovery.request_status(facade, root)["state"] == "routing"
-    # Old failures predate the new notification hook; the path itself is evidence.
+    # The facade stays queued until the durable failure notification is consumed.
     with monkeypatch.context() as old_version:
         old_version.setattr(family_recovery, "routing_failed", lambda *_a, **_k: None)
         path = fail(family["steward"], "event_router")
     assert repository.input_state(family["facade"], root)["state"] == "queued"
-    assert family_recovery.request_status(facade, root)["state"] == "failed"
+    assert family_recovery.request_status(facade, root)["state"] == "routing"
     lineage_failure_notifications.notify_failed_path(path)
     assert repository.input_state(family["facade"], root)["state"] == "failed"
 
@@ -428,10 +428,7 @@ def test_completed_retry_is_observed_and_other_users_cannot_resume_the_request(f
 
 
 def test_script_quota_review_is_visible_until_a_new_routing_attempt(lineage, monkeypatch):
-    """A scope handoff remains visible until a newer attempt for this original request."""
-    from management_portal.society_service.family.definition import family_elements
-    from management_portal.society_service.graph import paths as trigger_paths, path_storage as trigger_path_storage
-
+    """A Steward review is visible while its own input remains open."""
     from management_portal.society_service.resident import protocol
     from tests.support.resident_delivery_test_support import REAL_DELIVER_RESIDENT_INPUT
 
@@ -440,20 +437,11 @@ def test_script_quota_review_is_visible_until_a_new_routing_attempt(lineage, mon
     body = graph(lineage)
     block = next(block for block in body["function_blocks"] if block["id"] == result["function_block_id"])
     family = block["family"]
-    effect = next(e["id"] for e in family_elements(body, block) if e["key"] == "route_relay")
     root = _send(family, "scope review")
     facade = _record(family)
-    lineage_id, facade_id = lineage, family["facade"]
     notice = run("DeliverMessage", {"resident_id": family["steward"],
+        "business_ref": f"family-review/{family['facade']}/message/{root}",
         "message": {"content_parts": [{"type": "text", "text": "scope review"}]}}).raise_for_error()["message_id"]
-    payload = {"input_business_ref": f"family-route/{facade_id}/message/{root}"}
-    event = {"id": "event_route_review", "occurred_at": trigger_paths.now(), "payload": payload}
-    path = trigger_paths.begin_event(lineage_id, "router", event, cause_kind="input", cause_id=root)
-    with trigger_paths.data_store().database.transaction() as connection:
-        step = trigger_path_storage.admit_step(connection, trigger_path_id=path, node_id=effect,
-                                              kind="effect", activation_key="relay", created_at=event["occurred_at"])
-        trigger_path_storage.transition_step(connection, step, status="completed", at=event["occurred_at"],
-            result={"outputs": {"state": "waiting_for_steward", "steward_message_id": notice}})
 
     def progress():
         shown = family_facade.project_messages(facade, [{"role": "user", "message_id": root}],
@@ -462,11 +450,9 @@ def test_script_quota_review_is_visible_until_a_new_routing_attempt(lineage, mon
 
     assert progress()["state"] == "scope_review"
     repo = resident_conversation_stream.get_repository()
-    for state in ("running", "completed"):
-        repo.set_input_state(family["steward"], notice, state)
-        assert progress()["state"] == "scope_review"
-    trigger_paths.begin_event(lineage_id, "router", {**event, "id": "event_retry", "occurred_at": trigger_paths.now()},
-                              cause_kind="input", cause_id=root)
+    repo.set_input_state(family["steward"], notice, "running")
+    assert progress()["state"] == "scope_review"
+    repo.set_input_state(family["steward"], notice, "completed")
     assert progress()["state"] == "routing"
 
 

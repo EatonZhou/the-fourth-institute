@@ -169,10 +169,9 @@ def test_explicit_empty_source_move_keeps_single_resident_guards(lineage, monkey
             }},
         ]}, ACTOR, include_lineage=False)
     else:
-        monkeypatch.setattr(
-            lineage_program_resident_inputs, "pending_resident_handoffs",
-            lambda _lineage_id: [{"status": "queued", "resident_id": worker}],
-        )
+        from management_portal.society_service.graph import paths
+        event = {"id": "waiting", "type": "manual.triggered", "payload": {}, "occurred_at": "2026-12-03T00:00:00Z"}
+        paths.begin_event(lineage, "source", event, cause_kind="external", cause_id=event["id"])
     before = [graph(lineage), graph(target)]
     with pytest.raises(ValueError, match=blocker):
         lineage_moves.move_lineage_subgraph(lineage, {

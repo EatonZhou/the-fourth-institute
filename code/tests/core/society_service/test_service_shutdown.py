@@ -416,9 +416,9 @@ def test_full_reconcile_stops_between_lineages_when_the_coordinator_stops(monkey
     from management_common.principal.principal_core import OperationIdentity
     event = {"id": "shutdown-recovery", "type": "manual.triggered", "occurred_at": "2026-10-12T00:00:00Z",
              "identity": OperationIdentity.for_actor("resident_111111111111").to_dict()}
-    monkeypatch.setattr(polling, "lineage_program_runtime", SimpleNamespace(read_runtime=lambda _id: {}))
-    monkeypatch.setattr(polling, "lineage_program_resident_inputs", SimpleNamespace(
-        pending_resident_handoffs=lambda _id: [{"event": event}]))
+    monkeypatch.setattr(polling.lineage_program_runtime, "read_runtime", lambda _: {
+        "event_wires": {"wire": {"pending_events": [{"event": event}]}},
+    })
     lineages = [{"lineage_id": f"lineage_{index:012x}"} for index in range(40)]
     monkeypatch.setattr(polling, "recovery_lineage_ids", lambda **_: [x["lineage_id"] for x in lineages])
     delay = [.25]
@@ -467,62 +467,3 @@ def test_full_reconcile_stops_between_lineages_when_the_coordinator_stops(monkey
     result = polling.poll_all_system_events(ports=ports)
     assert result["stopped"] is False
     assert result["checked"] == len(seen) == len(lineages)
-
-
-def test_lineage_repair_pass_stops_between_invocations_and_resumes_on_the_next_pass(tmp_path, monkeypatch, request):
-    """Lineage 修复轮在停止时于两次调用之间收手并在下一轮续上
-
-    单个 Lineage 的运行修复轮在所属服务开始停止后，处理完当前 Resident 调用即结束并标记 stopped，跳过收尾清理；下一轮不在停止中时补完剩下的调用。
-    """
-    from contextlib import nullcontext
-    from unittest.mock import Mock
-    from management_common.service.shutdown import stopping_with
-    from management_portal.society_service.lineage import program_resident_inputs as lineage_program_resident_inputs
-    from management_portal.society_service.lineage import program_terminal_reconciliation as terminal
-    from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
-    from management_portal.society_service.lineage.catalog import LineageCatalog
-    from management_portal.society_service.state_store import LineageDataStore
-    from tests.support.lineage_catalog_test_support import _lineage_definition, LINEAGE_ID
-
-    from tests.support.execution_layer_test_support import bind_test_execution_owner
-
-    bind_test_execution_owner(tmp_path, monkeypatch, request)
-    graph = _lineage_definition()
-    LineageCatalog(LineageDataStore()).upsert(graph)
-    residents = ("resident_111111111111", "resident_222222222222")
-    from management_portal.society_service.graph import paths as trigger_paths
-    for index, resident_id in enumerate(residents):
-        from management_common.principal.principal_core import OperationIdentity
-        event = {"id": f"event-stop-{index}", "type": "manual.triggered", "occurred_at": "2026-10-12T00:00:00Z", "payload": {},
-                 "identity": OperationIdentity.for_actor(resident_id).to_dict()}
-        path = trigger_paths.begin_event(LINEAGE_ID, "event-start", event, cause_kind="external", cause_id=event["id"])
-        lineage_program_resident_inputs.register_resident_handoff(LINEAGE_ID, message_id=f"msg_stop_{index}", resident_id=resident_id,
-                                             trigger_path_id=path, event=event, source_wire_id=f"wire_stop_{index}")
-    stopping = threading.Event()
-
-    def input_state(_resident_id, _message_id):
-        stopping.set()  # The owner begins to stop while the first invocation settles.
-        return {"state": "cancelled", "updated_at": "2026-10-12T00:00:00Z"}
-
-    monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: SimpleNamespace(input_state=input_state))
-    monkeypatch.setattr(terminal, "_compiled_program", lambda _: {})
-    absorption = Mock(return_value=0)
-    monkeypatch.setattr(terminal, "reconcile_terminal_absorption_edges", absorption)
-    state = Mock(lineage_scope=lambda _, **kwargs: nullcontext(), read_lineage=lambda *a, **kw: graph,
-                 ensure_manager=lambda *_: None)
-    ports = terminal.ProgramTerminalPorts(state=state, resident=Mock(),
-                                          directory=Mock(lineage_execution_authority=lambda _: nullcontext()),
-                                          flow=Mock(drain_program_event_wire_backlog=lambda *_: {}))
-    with stopping_with(stopping):
-        stopped = terminal.reconcile_runtime_with_authority(LINEAGE_ID, "portal", ports=ports)
-    assert stopped["stopped"] is True
-    assert stopped["recovered_handoff_count"] == 1
-    assert len(lineage_program_resident_inputs.pending_resident_handoffs(LINEAGE_ID)) == 1
-    absorption.assert_not_called()
-
-    # The next pass, outside a stopping owner, settles what the stop left.
-    resumed = terminal.reconcile_runtime_with_authority(LINEAGE_ID, "portal", ports=ports)
-    assert resumed["stopped"] is False
-    assert resumed["recovered_handoff_count"] == 1
-    assert lineage_program_resident_inputs.pending_resident_handoffs(LINEAGE_ID) == []
-    assert absorption.called

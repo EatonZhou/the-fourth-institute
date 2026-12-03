@@ -357,9 +357,7 @@ class DatabaseSnapshot:
             elif 'lineage_id' in table.columns:
                 take(schema, name, lineage_id=lineage_ids)
         paths = values(output.get(('lineage', 'trigger_paths'), []), 'trigger_path_id')
-        steps = take('lineage', 'trigger_path_steps', trigger_path_id=paths)
-        take('lineage', 'trigger_path_step_edges', trigger_path_id=paths)
-        take('lineage', 'trigger_path_execution_links', step_id=values(steps, 'step_id'))
+        take('lineage', 'trigger_path_steps', trigger_path_id=paths)
         agents = take('agent', 'agents', agent_id=resident_ids)
         owned_agents = set(resident_ids)
         while True:

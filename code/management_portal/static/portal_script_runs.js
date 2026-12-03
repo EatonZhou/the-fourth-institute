@@ -15,11 +15,12 @@ window.PortalScriptRuns ??= (function (global) {
   }
 
   function effectCalls(response) {
-    return {items: (response.steps?.items || []).filter(step => step.kind === "effect").flatMap(step =>
-      Object.values((step.current || step.result || {}).calls || {}).map(call => ({
-        ...call, script_run_id: call.script_run_id || call.business_ids?.script_run_id,
-      }))
-    )};
+    return {items: (response.steps?.items || []).filter(step => step.kind === "effect").flatMap(step => {
+      const record = step.current || step.result || {};
+      return Object.values(record.calls || {}).map(call => ({
+        ...call, caller: call.caller ?? record.caller, script_run_id: call.script_run_id || call.business_ids?.script_run_id,
+      }));
+    })};
   }
 
   function mount(root, {lineageId, triggerPathId, response}) {

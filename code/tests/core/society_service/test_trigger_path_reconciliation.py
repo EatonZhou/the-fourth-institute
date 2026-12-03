@@ -2,13 +2,11 @@
 
 :module: platform.core
 """
-from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
 
 from management_portal.society_service.family import recovery as family_recovery; from management_portal.society_service.lineage import failure_notifications as lineage_failure_notifications, program_observations as lineage_program_observations, program_occurrences as lineage_program_occurrences, program_runtime as lineage_program_runtime; from management_portal.society_service.resident import conversation_stream as resident_conversation_stream; from management_portal.society_service.graph import path_storage as storage, paths as trigger_paths
-from tests.support.lineage_b3_regressions_test_support import complete_input
 from tests.support.canonical_domain_fixture import canonical_projection
 
 LINEAGE = "lineage_111111111111"
@@ -47,9 +45,7 @@ def test_input_receipt_settles_without_execution_history(recovery, status):
     repository = resident_conversation_stream.get_repository()
     repository.set_input_state(RESIDENT, MESSAGE, status, updated_at=FINISHED,
                                error={"message": "original script failure"} if status == "failed" else {})
-    for _ in range(2):
-        trigger_paths.settle_input(LINEAGE, RESIDENT, MESSAGE, status=status, at=TODAY)
-        trigger_paths.event_settled(recovery.path, SOURCE, "event-one")
+    trigger_paths.event_settled(recovery.path, SOURCE, "event-one")
     path = trigger_paths.get(LINEAGE, recovery.path)
     assert (path["status"], path["finished_at"]) == (status, FINISHED)
     assert path["executions"] == []
@@ -67,7 +63,6 @@ def test_paused_event_reconciliation_retains_failure_without_notifications(recov
     recovery.source.update(paused=True, paused_at="2026-10-11T00:00:00Z")
     resident_conversation_stream.get_repository().set_input_state(
         RESIDENT, MESSAGE, "failed", updated_at=FINISHED, error={"message": "old failure"})
-    trigger_paths.settle_input(LINEAGE, RESIDENT, MESSAGE, status="failed", at=TODAY)
     assert trigger_paths.get(LINEAGE, recovery.path)["status"] == "failed"
     assert recovery.notices == recovery.routing_failures == []
     assert recovery.source["paused"] is True
@@ -76,83 +71,30 @@ def test_paused_event_reconciliation_retains_failure_without_notifications(recov
     assert recovery.notices == recovery.routing_failures == []
 
 
-def test_completed_input_requires_positive_evidence(recovery):
-    """没有终态输入回执时，不能把触发路径的输入记为完成"""
-    with pytest.raises(ValueError, match="terminal input receipt"):
-        trigger_paths.settle_input(LINEAGE, RESIDENT, MESSAGE, status="completed", at=TODAY)
-    assert trigger_paths.get(LINEAGE, recovery.path)["status"] == "active"
-
-
-@pytest.mark.parametrize("status", ["completed", "failed", "cancelled"])
-def test_missing_linked_execution_uses_receipt_and_unknown_stays_pending(recovery, status):
-    """关联的执行记录已被清理时按输入回执收尾，回执未知时保持进行中"""
+def test_running_input_and_steps_commit_together(recovery):
+    """A rollback restores the original work checkpoint and trace."""
     database = trigger_paths.data_store().database
-    with database.transaction() as connection:
-        storage.link_execution(connection, recovery.step, "execution-pruned")
-        storage.transition_step(connection, recovery.step, status="completed", at=AT)
-    assert trigger_paths.settle(recovery.path) is False
-    resident_conversation_stream.get_repository().set_input_state(
-        RESIDENT, MESSAGE, status, updated_at=FINISHED)
-    assert trigger_paths.settle(recovery.path) is True
-    path = trigger_paths.get(LINEAGE, recovery.path)
-    assert (path["status"], path["finished_at"]) == (status, FINISHED)
+    with pytest.raises(RuntimeError):
+        with database.transaction() as connection:
+            trigger_paths.input_state_changed_in(connection, RESIDENT, MESSAGE, "running", AT)
+            assert storage.work_in(connection, recovery.path)["steps"][recovery.step]["status"] == "running"
+            raise RuntimeError("roll back")
+    assert trigger_paths.get(LINEAGE, recovery.path)["steps"][0]["status"] == "pending"
 
 
-def test_delayed_execution_link_preserves_actual_terminal_time(recovery):
-    """执行记录延迟关联时，触发路径的结束时间取实际完成时间"""
-    execution_id = complete_input(MESSAGE)
-    trigger_paths.link_input(LINEAGE, RESIDENT, MESSAGE, execution_id)
-    path = trigger_paths.get(LINEAGE, recovery.path)
-    assert path["status"] == "completed"
-    assert path["finished_at"] == "2026-10-14T00:00:00Z"
-
-
-def running_input(message_id):
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    from management_portal.execution import execution_inputs
-    store = get_agent_data_store()
-    store.ensure_agent(RESIDENT, actor_ref="sample_admin")
-    execution_id = "execution-" + message_id
-    store.begin_execution(execution_id=execution_id, agent_id=RESIDENT, actor_ref="sample_admin", provider="codex", started_at=AT)
-    execution_inputs.attach(store, execution_id, [{"message_id": message_id, "role": "primary", "accepted_at": AT}])
-    return store, execution_id
-
-
-def test_a_handoff_stays_pending_until_its_execution_is_over(recovery):
-    """交接被 Execution 接纳后步骤已完成，但直到这个 Execution 结束都还算待处理"""
-    def pending():
-        return [item["step_id"] for item in trigger_paths.resident_inputs(LINEAGE, pending=True)]
-    assert pending() == [recovery.step]
-    store, execution_id = running_input(MESSAGE)
-    trigger_paths.link_input(LINEAGE, RESIDENT, MESSAGE, execution_id)
-    assert pending() == [recovery.step]
-    store.finish_execution(execution_id, status="completed", finished_at=FINISHED)
-    assert pending() == []
-
-
-def test_a_cancelled_run_is_recent_while_its_execution_finished_recently(recovery):
-    """Run 早已取消、它接纳的 Execution 最近才结束时，这个 Run 仍在最近窗口里"""
-    store, execution_id = running_input(MESSAGE)
-    trigger_paths.link_input(LINEAGE, RESIDENT, MESSAGE, execution_id)
+def test_late_handoff_copies_receipt_once(recovery):
+    repo = resident_conversation_stream.get_repository()
+    repo.set_input_state(RESIDENT, MESSAGE, "completed", updated_at=FINISHED)
+    event = {"id": "late-source", "type": "time.reached", "occurred_at": AT, "payload": {}}
+    path = trigger_paths.begin_event(LINEAGE, SOURCE, event, cause_kind="timer", cause_id=SOURCE)
+    trigger_paths.admit_resident(LINEAGE, resident_id=RESIDENT, message_id=MESSAGE, trigger_path_id=path,
+                                 source_wire_id="wire", event=event, queued_at=AT)
+    step = trigger_paths.get(LINEAGE, path)["steps"][0]
+    assert (step["status"], step["started_at"], step["finished_at"]) == ("completed", None, FINISHED)
+    trigger_paths.event_settled(path, SOURCE, event["id"])
     with trigger_paths.data_store().database.transaction() as connection:
-        storage.cancel(connection, recovery.path, at=AT)
-    store.finish_execution(execution_id, status="completed", finished_at="2026-10-10T00:00:00Z")
-
-    def recent(since):
-        return [item["step_id"] for item in trigger_paths.resident_inputs(
-            LINEAGE, finished_since=datetime.fromisoformat(since))]
-    assert recent("2026-10-05T00:00:00+00:00") == [recovery.step]
-    assert recent("2026-10-12T00:00:00+00:00") == []
-
-
-def test_pending_and_recent_reads_are_planned_for_their_own_lineage(recovery):
-    """待处理交接和最近窗口的读取每次按实际 Lineage 规划，不会被预备成按平均 Lineage 估算的通用计划"""
-    with trigger_paths.data_store().database.read_current() as connection:
-        for _ in range(8):
-            trigger_paths.resident_inputs(LINEAGE, pending=True)
-            trigger_paths.resident_inputs(LINEAGE, finished_since=datetime.fromisoformat("2026-10-05T00:00:00+00:00"))
-        prepared = connection.execute("SELECT statement FROM pg_prepared_statements").fetchall()
-    assert not [row for row in prepared if "SELECT s.*,p.input_json" in row["statement"]]
+        trigger_paths.input_state_changed_in(connection, RESIDENT, MESSAGE, "running", TODAY)
+    assert trigger_paths.get(LINEAGE, path)["status"] == "completed"
 
 
 @pytest.mark.parametrize("occurred_at", [
@@ -187,12 +129,12 @@ def test_event_redelivery_preserves_original_timestamp_text(occurred_at):
     assert after["input"]["payload"]["script_run_id"] == "script-original"
     assert after["input"]["payload"]["trigger_path_id"] == path
     assert after["input"]["payload"]["trigger_origin_path_id"] == path
-    assert len(after["steps"]) == 1
+    assert after["steps"] == []
     assert after["status"] == "completed"
     for field, value in (("payload", {"script_run_id": "different-run"}),
                          ("identity", OperationIdentity.for_actor("different-user").to_dict())):
         changed = {**event, field: value}
-        with pytest.raises(ValueError, match="Conflicting delivery.*input_json"):
+        with pytest.raises(ValueError, match="Conflicting delivery"):
             trigger_paths.begin_event(LINEAGE, SOURCE, changed, cause_kind="external", cause_id=event["id"])
     assert trigger_paths.get(LINEAGE, path) == before
 
@@ -229,7 +171,7 @@ def test_event_redelivery_preserves_accepted_trigger_runtime_state():
     assert trigger_paths.get(LINEAGE, path) == before
 
     changed = {**event, "payload": {**event["payload"], "message_id": "msg_changed"}}
-    with pytest.raises(ValueError, match="Conflicting delivery.*input_json"):
+    with pytest.raises(ValueError, match="Conflicting delivery"):
         trigger_paths.begin_event(LINEAGE, SOURCE, changed, cause_kind="external", cause_id=MESSAGE)
     assert trigger_paths.get(LINEAGE, path) == before
 

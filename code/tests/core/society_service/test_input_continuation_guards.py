@@ -1,4 +1,4 @@
-"""Durable unstarted handoffs, not terminal status, authorize graph succession.
+"""Input state governs path completion across execution handoffs and continuations.
 
 :module: platform.core
 """
@@ -6,7 +6,8 @@ import pytest
 
 from management_portal.execution import execution_inputs, execution_lifecycle
 from management_portal.execution.agent_data.data_store import AgentDataStore
-from management_portal.society_service.resident import deferred_restart as resident_deferred_restart, execution_work as resident_execution_work, restart_domain as resident_restart_domain; from management_portal.society_service.graph import paths as trigger_paths, path_storage as trigger_path_storage
+from management_portal.society_service.resident import deferred_restart as resident_deferred_restart, execution_work as resident_execution_work
+from management_portal.society_service.graph import paths as trigger_paths
 from tests.support.quota_wait_restart_handoff_test_support import RID, MID, execution, resident
 
 pytestmark = pytest.mark.usefixtures('registered_execution_defaults')
@@ -48,64 +49,41 @@ def reserve(identity, *, resident_id=RID, actor='alice', message_id=MID):
         execution_inputs.attach_in(c, identity, [{'message_id': message_id, 'role': 'primary'}])
 
 
-@pytest.mark.parametrize('bad', ['resident', 'actor', 'input', 'replacement', 'started', 'receipt', 'path', 'step', 'replacement_started', 'replacement_terminal'])
-def test_only_exact_unstarted_handoff_can_extend_active_path(handoff, bad):
-    store, _, _, old, new, lineage, path, leaf = handoff
-    target = 'execution-not-designated' if bad == 'replacement' else new
-    reserve(target, resident_id='resident_other' if bad == 'resident' else RID,
-            actor='other' if bad == 'actor' else 'alice', message_id='msg_other' if bad == 'input' else MID)
-    if bad in {'started', 'receipt'}:
-        with AgentDataStore().database.transaction() as c:
-            if bad == 'started':
-                c.execute('UPDATE executions SET started_at=created_at WHERE execution_id=%s', (old,))
-            else:
-                c.execute('DELETE FROM agent_operations WHERE operation_id=%s', ('execution_handoff:' + old,))
-    if bad in {'replacement_started', 'replacement_terminal'}:
-        with AgentDataStore().database.transaction() as c:
-            if bad == 'replacement_started':
-                c.execute("UPDATE executions SET status='running',started_at=created_at WHERE execution_id=%s", (target,))
-            else:
-                c.execute("UPDATE executions SET status='completed',finished_at=created_at WHERE execution_id=%s", (target,))
-    if bad in {'path', 'step'}:
-        with store.database.transaction() as c:
-            if bad == 'path':
-                trigger_path_storage.cancel(c, path, at=trigger_paths.now())
-            else:
-                # Corrupt-state guard, not a permitted production transition.
-                c.execute("UPDATE trigger_path_steps SET status='failed',finished_at=now() WHERE step_id=%s", (leaf,))
-    with pytest.raises(ValueError):
-        trigger_paths.link_input(lineage, RID, MID, target)
-    assert {r['execution_id'] for r in trigger_paths.get(lineage, path)['execution_links']} == {old}
+@pytest.mark.parametrize("other_resident,other_message", [(True, False), (False, True)])
+def test_observation_filters_unrelated_executions(handoff, other_resident, other_message):
+    _, _, _, original, _, lineage, path, _ = handoff
+    reserve("execution-unrelated", resident_id="resident_other" if other_resident else RID,
+            message_id="msg_other" if other_message else MID)
+    observed = trigger_paths.get(lineage, path)
+    assert observed["status"] == "active"
+    assert [row["execution_id"] for row in observed["executions"]] == [original]
 
 
 @pytest.mark.parametrize('status', ['completed', 'failed', 'cancelled'])
-def test_business_outcome_and_failure_query_follow_designated_successor(handoff, status):
-    store, _, operations, old, new, lineage, path, _ = handoff
-    assert trigger_paths.settle(path) is False
-    pending = trigger_paths.resident_inputs(lineage, pending=True)
-    assert pending[0]['status'] == 'queued' and pending[0]['completed_at'] == ''
-    assert trigger_paths.find_event_paths(lineage, {'handoff_test': 'guards'})[0]['failures'] == []
+def test_replacement_execution_waits_for_input_outcome(handoff, status):
+    store, repo, _, old, new, lineage, path, _ = handoff
+    assert trigger_paths.resident_input(lineage, RID, MID)["status"] == "queued"
     resident_deferred_restart.advance(store.resident_record(RID))
     agent = AgentDataStore()
     agent.finish_execution(new, status=status)
-    assert trigger_paths.settle(path)
-    assert trigger_paths.get(lineage, path)['status'] == status
-    assert bool(trigger_paths.find_event_paths(lineage, {'handoff_test': 'guards'})[0]['failures']) == (status != 'completed')
-    assert trigger_paths.resident_inputs(lineage)[0]['status'] == status
-    assert agent.execution(old)['status'] == 'cancelled'
-    assert not trigger_paths.settle(path)
-    trigger_paths.link_input(lineage, RID, MID, new)  # exact replay is harmless even after terminal
+    assert trigger_paths.get(lineage, path)["status"] == "active"
+    repo.set_input_state(RID, MID, status)
+    assert trigger_paths.get(lineage, path)["status"] == status
+    assert trigger_paths.resident_input(lineage, RID, MID)["status"] == status
+    assert agent.execution(old)["status"] == "cancelled"
 
 
-def test_failed_release_rolls_back_links_reservation_and_reenters_same_handoff(handoff, monkeypatch):
+def test_failed_release_rolls_back_reservation_and_reenters_same_handoff(handoff, monkeypatch):
     store, repo, operations, old, new, lineage, path, _ = handoff
-    link = trigger_path_storage.link_execution
-    def fail_after_link(c, step, execution_id):
-        link(c, step, execution_id)
-        if execution_id == new:
-            raise ConnectionError('interrupted after association')
+    write = resident_execution_work.write
+
+    def fail_after_reservation(record, job):
+        write(record, job)
+        if job["execution_id"] == new:
+            raise ConnectionError("interrupted after reservation")
+
     with monkeypatch.context() as patch:
-        patch.setattr(trigger_path_storage, 'link_execution', fail_after_link)
+        patch.setattr(resident_execution_work, "write", fail_after_reservation)
         with pytest.raises(ConnectionError, match='interrupted'):
             resident_deferred_restart.advance(store.resident_record(RID))
     assert resident_execution_work.read(store.resident_record(RID))['execution_id'] == old
@@ -133,6 +111,7 @@ def test_provider_failure_waits_for_resident_decision_then_follows_next_turn(res
     trigger_paths.admit_resident(lineage, resident_id=RID, message_id=MID, trigger_path_id=path,
                                  source_wire_id="wire", event=event)
     trigger_paths.event_settled(path, "source", event["id"])
+    repo.set_input_state(RID, MID, "running")
     source = request.execution_id
     successor = "execution-follow-on"
     agent = AgentDataStore()
@@ -140,21 +119,19 @@ def test_provider_failure_waits_for_resident_decision_then_follows_next_turn(res
         agent.finish_execution_in(c, execution_id=source, status="failed")
         put_operation(c, operation_id="provider_turn_ended:" + source, kind="provider_turn_ended",
                       agent_id=RID, created_at=now(), data={"can_continue": True})
-    assert not trigger_paths.settle(path)
+    assert trigger_paths.get(lineage, path)["status"] == "active"
     leaf = next(s for s in trigger_paths.get(lineage, path)["steps"] if s["kind"] == "resident")
     assert leaf["status"] == "running" and not leaf["finished_at"]
-    assert trigger_paths.resident_inputs(lineage, pending=True)[0]["status"] == "running"
+    assert trigger_paths.resident_input(lineage, RID, MID)["status"] == "running"
     if stop:
         repo.set_input_state(RID, MID, "cancelled")
-        assert trigger_paths.settle(path)
         assert trigger_paths.get(lineage, path)["status"] == "cancelled"
         return
     reserve(successor)
     with agent.database.transaction() as c:
         put_operation(c, operation_id="execution_continuation:" + successor, kind="execution_continuation",
                       agent_id=RID, created_at=now(), data={"execution_id": successor, "predecessor_execution_id": source})
-    trigger_paths.link_input(lineage, RID, MID, successor)
     agent.finish_execution(successor, status="completed")
-    assert trigger_paths.settle(path)
+    repo.set_input_state(RID, MID, "completed")
     assert trigger_paths.get(lineage, path)["status"] == "completed"
     assert {link["execution_id"] for link in trigger_paths.get(lineage, path)["execution_links"]} == {source, successor}

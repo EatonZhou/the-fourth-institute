@@ -124,7 +124,7 @@ def test_an_idle_resident_takes_a_failed_round_back_as_its_next_input(team):
 @pytest.mark.parametrize("legacy_inherited_marker", [False, True])
 def test_requeued_member_group_advances_completed_head_without_rewriting_old_path(team, monkeypatch, legacy_inherited_marker):
     """原请求重试合并成新群体后，真实完成收尾可推进且原失败路径不变。"""
-    from management_portal.society_service.resident import execution_domain as resident_execution_domain; from management_portal.society_service.graph import paths as trigger_paths, path_storage as trigger_path_storage
+    from management_portal.society_service.resident import execution_domain as resident_execution_domain; from management_portal.society_service.graph import paths as trigger_paths
     resident_id, (head, waiting, tail) = _queue(team, 3)
     failed, _ = _round(resident_id, state="failed", actor=STEWARD)
     store = get_agent_data_store()
@@ -135,10 +135,8 @@ def test_requeued_member_group_advances_completed_head_without_rewriting_old_pat
     event = {"id":"regroup-source-" + uuid.uuid4().hex, "type":"manual.triggered", "occurred_at":at, "payload":{}}
     source = "event_regroup"
     path = trigger_paths.begin_event(lineage_id, source, event, cause_kind="external", cause_id=event["id"])
-    with get_lineage_data_store().database.transaction() as c:
-        trigger_path_storage.admit_step(c, trigger_path_id=path, node_id=resident_id, kind="resident",
-                                      activation_key=failed, input_message_id=failed, created_at=at)
-    trigger_paths.link_input(lineage_id, resident_id, failed, predecessor)
+    trigger_paths.admit_resident(lineage_id, resident_id=resident_id, message_id=failed,
+                                 trigger_path_id=path, source_wire_id="wire", event=event, queued_at=at)
     trigger_paths.event_settled(path, source, event["id"])
     original_path = trigger_paths.get(lineage_id, path)
     assert original_path["status"] == "failed"
@@ -169,7 +167,9 @@ def test_requeued_member_group_advances_completed_head_without_rewriting_old_pat
     current = resident_execution_work.read(_record(resident_id))
     assert current["user_message_id"] == group
     assert [item["user_message_id"] for item in current["queue"]] == [tail]
-    assert trigger_paths.get(lineage_id, path) == original_path
+    observed = trigger_paths.get(lineage_id, path)
+    for field in ("steps", "status", "finished_at", "revision"):
+        assert observed[field] == original_path[field]
     from management_portal.execution.agent_data import data_input_retries as agent_data_input_retries
     with get_lineage_data_store().database.read() as c:
         assert agent_data_input_retries.independent_of(c, predecessors=[predecessor],
@@ -184,7 +184,9 @@ def test_requeued_member_group_advances_completed_head_without_rewriting_old_pat
     assert resident_execution_domain._finalize_applied_execution(
         resident_id, current["continuation_id"], current) is True
     assert resident_execution_work.read(_record(resident_id))["user_message_id"] == tail
-    assert trigger_paths.get(lineage_id, path) == original_path
+    observed = trigger_paths.get(lineage_id, path)
+    for field in ("steps", "status", "finished_at", "revision"):
+        assert observed[field] == original_path[field]
 
 
 @pytest.mark.parametrize("damage", ["completed_source", "foreign_resident", "missing_source_member", "wrong_source_primary", "wrong_source_actor"])
@@ -248,8 +250,9 @@ def test_grouped_then_exact_retry_preserves_ancestry_and_late_graph_source(team)
         resident_id=resident_id, message_id=failed, source_wire_id="wire_late", event=event)
     trigger_paths.event_settled(path, source, event["id"])
     actual = trigger_paths.get(record["lineage_id"], path)
-    assert actual["status"] == "failed"
-    assert {item["execution_id"] for item in actual["executions"]} == {predecessor}
+    assert actual["status"] == "active"
+    assert actual["steps"][0]["status"] == "pending"
+    assert {item["execution_id"] for item in actual["executions"]} == {predecessor, previous_group, group["execution_id"]}
     with pytest.raises(resident_mailbox.MailboxConflict, match="整组重试"):
         resident_mailbox.expand([group], [group["user_message_id"]])
 

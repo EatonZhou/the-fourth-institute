@@ -165,7 +165,6 @@ def polling_ports(monkeypatch, lineages, *, stored=None, handoffs=None):
     monkeypatch.setattr(polling, "shutdown_requested", lambda: False)
     monkeypatch.setattr(polling, "recovery_lineage_ids", lambda **_: [x["lineage_id"] for x in lineages])
     monkeypatch.setattr(runtime, "read_runtime", lambda identifier: snapshots.get(identifier, {}))
-    monkeypatch.setattr(lineage_program_resident_inputs, "pending_resident_handoffs", lambda identifier: (handoffs or {}).get(identifier, []))
     monkeypatch.setattr(polling.business_fact_views, "canonical_view", lambda data, **kwargs: data)
     monkeypatch.setattr(polling, "_compiled_program", lambda data: {"event_sources": {}})
     def reconcile(identifier, actor, **kwargs):
@@ -360,7 +359,6 @@ def test_recovery_only_does_not_observe_new_completion_facts(monkeypatch):
     monkeypatch.setattr(terminal, "_compiled_program", lambda data: {})
     monkeypatch.setattr(terminal.lineage_program_event_scope, "resident_completion_subscriptions",
                         lambda *args: [(SOURCE, {RESIDENT}, False, ["consumer"])])
-    monkeypatch.setattr(lineage_program_resident_inputs, "pending_resident_handoffs", lambda identifier: [])
     monkeypatch.setattr(terminal, "reconcile_terminal_absorption_edges", forbidden)
     ports = SimpleNamespace(
         state=SimpleNamespace(lineage_scope=lambda *args: nullcontext(), read_lineage=lambda *args, **kwargs: current,

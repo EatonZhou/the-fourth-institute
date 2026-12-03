@@ -15,6 +15,16 @@ def execution_facts():
             f'finished_at, final_message_id FROM "{schema}".executions)')
 
 
+def message_business_refs():
+    """Placed messages and their owning Resident, for exact business-reference reads."""
+    schema = _database_schema("agent")
+    return f"""(SELECT a.agent_id AS resident_id, p.message_id, p.business_ref, p.created_at
+                 FROM "{schema}".chat_message_positions p
+                 JOIN "{schema}".agents a ON a.trace_sequence_id=p.sequence_id
+                WHERE p.business_ref IS NOT NULL AND p.message_id IS NOT NULL
+                  AND p.source_kind <> 'sync')"""
+
+
 def input_facts():
     schema = _database_schema("agent")
     return f'(SELECT execution_id, message_id, role FROM "{schema}".execution_inputs)'

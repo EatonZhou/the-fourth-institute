@@ -56,6 +56,9 @@ CREATE TABLE chat_actor_activity (
 );
 """
 INDEX_SQL = {
+    "chat_message_positions_business_ref_idx": (
+        "ON chat_message_positions(business_ref) WHERE business_ref IS NOT NULL"
+    ),
     "chat_message_positions_page_idx": "ON chat_message_positions(sequence_id, ordinal DESC)",
     "chat_message_positions_message_idx": (
         "ON chat_message_positions(sequence_id, message_id, ordinal) "

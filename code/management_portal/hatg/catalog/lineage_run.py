@@ -61,7 +61,7 @@ DECLARATIONS = (
     _d("ListTriggerPaths", "列出从独立 Event 或 Effect 开始、在 Resident 处终止的触发流程。", (
         R("lineage_id", description="要读取的 Lineage"), P("resident_id", description="仅包含到达该 Resident 的流程"), CURSOR(), LIMIT,
     ), (R("paths", "array", "流程记录，从新到旧：trigger_path_id、root_kind、cause_kind、status、occurred_at、input…"),
-        R("total", "integer", "符合条件的流程总数"), NEXT_CURSOR())),
+        NEXT_CURSOR())),
     _d("GetTriggerPath", "读取触发原因、图步骤、因果边和关联的 Execution；执行内容仍由 Agent 保存。"
        "steps、edges、execution_links 与 executions 各是一页 items，还有后续时各带 next_offset；offset 对四个列表同时生效。", (
         R("lineage_id", description="流程所在的 Lineage"), R("trigger_path_id", description="要读取的触发流程"),

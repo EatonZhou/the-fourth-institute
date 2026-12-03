@@ -61,7 +61,7 @@ def test_closed_event_cannot_create_trigger_path(primitive_store, monkeypatch):
     }), InstructionContext(caller=ACTOR, entry="web"))
     assert result.status == "failed"
     assert sent == []
-    assert trigger_path_observation.observe(lid, {})["total"] == 0
+    assert trigger_path_observation.observe(lid, {})["paths"] == []
     assert runtime.read_runtime(lid)["event_sources"]["event_source_start"].get("fire_count", 0) == 0
 
 
@@ -133,4 +133,4 @@ def test_closed_event_rejects_system_callbacks_and_survives_reset(primitive_stor
     event = lineage_primitives.make_event(event_type, identity=OperationIdentity.for_actor(ACTOR).to_dict())
     result = lineage_domain.dispatch_lineage_program_event(lid, "event_source_start", event, ACTOR, cursor="callback")
     assert result["paused"] is True
-    assert trigger_path_observation.observe(lid, {})["total"] == 0
+    assert trigger_path_observation.observe(lid, {})["paths"] == []

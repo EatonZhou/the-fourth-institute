@@ -1,13 +1,10 @@
-"""Program deliveries to Residents: their handoffs in trigger paths, the profile each
-delivery runs with, and settling the trigger paths they belong to.
-"""
-
+"""Delivery profiles and indexed lookups for Resident inputs admitted by a Lineage."""
 from __future__ import annotations
 
 from typing import Any
 
 from . import program_runtime as lineage_program_runtime; from .. import program_work_storage; from ..graph import paths as trigger_paths
-from .program_runtime import _delivery_profile, _iso_now, _item_id
+from .program_runtime import _delivery_profile, _item_id
 from ..state_store import get_lineage_data_store
 
 
@@ -49,34 +46,17 @@ def register_resident_handoff(lineage_id: str, *, message_id: str, resident_id: 
 
 
 
-def settle_resident_handoffs(lineage_id: str, *, message_id: str, resident_id: str,
-                                status: str, completed_at: str = "", output: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    rows = trigger_paths.settle_input(lineage_id, resident_id, message_id, status=status,
-        at=completed_at or _iso_now(), execution_id=str((output or {}).get("execution_id") or ""))
-    with lineage_program_runtime._runtime_transaction(lineage_id) as runtime:
-        runtime["delivery_profiles"].pop(message_id, None)
-    return rows
-
-
-
-def pending_resident_handoffs(lineage_id: str) -> list[dict[str, Any]]:
-    return trigger_paths.resident_inputs(lineage_id, pending=True)
-
-
-
 def resident_handoff(lineage_id: str, resident_id: str, message_id: str) -> dict[str, Any] | None:
     return trigger_paths.resident_input(lineage_id, resident_id, message_id)
 
 
 
-def path_resident_inputs(lineage_id: str, trigger_path_id: str) -> list[dict[str, Any]]:
-    return trigger_paths.resident_inputs(lineage_id, paths=[trigger_path_id])
-
-
-
-def settle_trigger_path(lineage_id: str, trigger_path_id: str) -> bool:
-    finished = trigger_paths.settle(trigger_path_id)
-    if finished:
-        from ..changes import lineage_changed
-        lineage_changed(lineage_id, runtime=True)
-    return finished
+def has_registered_delivery(lineage_id: str, path_id: str, wire_id: str, target_id: str, event_id: str) -> bool:
+    with get_lineage_data_store().database.read_current() as connection:
+        return connection.execute(
+            "SELECT 1 FROM trigger_path_work w CROSS JOIN LATERAL jsonb_each(w.checkpoint_json->'steps') step "
+            "WHERE w.trigger_path_id=%s AND w.lineage_id=%s AND step.value->>'kind'='resident' "
+            "AND step.value->>'node_id'=%s AND step.value->>'wire_id'=%s "
+            "AND step.value#>>'{checkpoint,event,id}'=%s LIMIT 1",
+            (path_id, lineage_id, target_id, wire_id, event_id),
+        ).fetchone() is not None

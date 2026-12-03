@@ -3,10 +3,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
 from typing import Any, ContextManager, Iterable, Protocol
 from management_common.terminal_status import TERMINAL_STATUSES, canonical_status_spelling
-from management_common.database.time import instant
 from management_common.principal.principal_core import OperationIdentity
 from management_common.service.shutdown import shutdown_requested
 
@@ -68,28 +66,12 @@ def reconcile_runtime_with_authority(
     recovery_only: bool = False,
     drain: bool = True,
 ) -> dict[str, Any]:
-    """Read recovery evidence outside admission authority; settle each input inside it.
-
-    Recovery observes nothing new, so without ``drain`` it only settles the
-    caller's handoffs.
-    """
-    recovered = _reconcile_resident_handoffs(lineage_id, actor, ports=ports, recovery_only=recovery_only)
-    if recovered["stopped"] or (recovery_only and not drain):
-        return {"program_completion_baseline_count": 0,
-                "created_count": recovered["program_created_count"],
-                "program_event_backlog": {}, **recovered}
     # Provider/database evidence must not occupy the Lineage admission lock.
     # Recheck the definition before consuming evidence.
     observations = _read_completion_evidence(lineage_id, actor, ports=ports) if not recovery_only else None
-    result = _reconcile_observations_with_authority(
-        lineage_id, actor, ports=ports, recovery_only=recovery_only, observations=observations,
+    return _reconcile_observations_with_authority(
+        lineage_id, actor, ports=ports, recovery_only=recovery_only, observations=observations, drain=drain,
     )
-    for key in ("checked_node_count", "recovered_handoff_count", "program_created_count",
-                "removed_absorption_count"):
-        result[key] += recovered[key]
-    result["created_count"] = result["program_created_count"]
-    result.setdefault("recovery_failures", []).extend(recovered["recovery_failures"])
-    return result
 
 
 def _observation_definition(lineage: dict[str, Any]) -> dict[str, Any]:
@@ -115,134 +97,6 @@ def _read_completion_evidence(lineage_id: str, actor: str, *, ports: ProgramTerm
         except (KeyError, PermissionError, ValueError):
             continue
     return {"definition": _clone_json(_observation_definition(lineage)), "evidence": evidence}
-
-
-# An input that finished longer ago than this missed its Run, like a Run past
-# residents.all_finished's window. Recovery only settles its handoff: Events and
-# outputs that late would start work nobody waits for any more.
-LATE_HANDOFF_AGE = timedelta(hours=24)
-
-
-def _input_receipt(resident_id: str, message_id: str, *, member: bool) -> dict[str, Any]:
-    from .recovery_policy import deleted_resident
-    from ..resident.conversation_stream import get_repository
-    try:
-        return get_repository().input_state(resident_id, message_id)
-    except KeyError:
-        if member:
-            return {}
-        if not deleted_resident(resident_id):
-            raise
-        # Deleting the Resident removed its conversation; this input never finishes.
-        return {"state": "cancelled", "updated_at": ""}
-
-
-def _finished_before(input_state: dict[str, Any], cutoff: datetime) -> bool:
-    if str(input_state.get("state") or "") not in TERMINAL_STATUSES:
-        return False
-    return bool(input_state.get("updated_at")) and instant(input_state["updated_at"]) < cutoff
-
-
-def _runs_no_turns(resident_id: str) -> bool:
-    """A Family facade relays its input to a member and never runs a turn itself."""
-    from ..family import facade as family_facade; from ..resident import record_domain as resident_record_domain
-    return family_facade.is_facade(resident_record_domain.find_resident(resident_id))
-
-
-def _reconcile_resident_handoffs(
-    lineage_id: str, actor: str, *, ports: ProgramTerminalPorts, recovery_only: bool,
-) -> dict[str, Any]:
-    from . import instruction_context as lineage_instruction_context
-
-    pending = lineage_program_resident_inputs.pending_resident_handoffs(lineage_id)
-    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for invocation in pending:
-        key = (str(invocation.get("resident_id") or ""), str(invocation.get("message_id") or ""))
-        groups.setdefault(key, []).append(invocation)
-    result: dict[str, Any] = {
-        "stopped": False, "checked_node_count": 0, "recovered_handoff_count": 0,
-        "program_created_count": 0, "removed_absorption_count": 0,
-        "recovery_failures": [],
-    }
-    # With nothing to settle there is nothing to authorize; the drain that
-    # follows checks the caller itself.
-    if not groups:
-        return result
-    lineage = ports.state.read_lineage(lineage_id, actor=actor)
-    ports.state.ensure_manager(lineage, _safe_actor(actor))
-    nodes = {str(node.get("id") or ""): node for node in lineage.get("nodes") or []}
-    for (resident_id, message_id), expected in groups.items():
-        if shutdown_requested():
-            result["stopped"] = True
-            break
-        try:
-            saved_event = lineage_primitives.normalize_event(expected[0].get("event") or {})
-            if not saved_event.identity:
-                raise PermissionError("Pending Resident input has no verified identity; explicit reissue is required")
-            saved_identity = OperationIdentity.from_dict(saved_event.identity)
-            original = lineage_instruction_context.current_event_identity()
-            if recovery_only and original is not None and saved_identity != original:
-                continue
-            invocation_actor = saved_identity.principal.id
-            with lineage_instruction_context.event_scope(saved_event, invocation_actor):
-                if not message_id:
-                    continue
-                node = nodes.get(resident_id)
-                input_state = _input_receipt(resident_id, message_id, member=bool(node))
-                late = _finished_before(input_state, datetime.now(timezone.utc) - LATE_HANDOFF_AGE)
-                # A facade's input finishes when the Router relays it, with no
-                # turn of its own to find in the Chat.
-                by_receipt = late or (bool(node) and _runs_no_turns(resident_id))
-                if node and not by_receipt:
-                    state = ports.resident.resident_input_reconciliation_state(node, message_id, invocation_actor)
-                else:
-                    # Membership does not own an already dispatched input, and
-                    # a late input's turn may be gone from the cleared Chat.
-                    state = {"status": input_state.get("state"),
-                             "completed_at": input_state.get("updated_at", "")}
-                status = str(state.get("status") or "").lower()
-                status = _program_outcome(status)
-                if status not in TERMINAL_STATUSES:
-                    continue
-                with ports.state.lineage_scope(lineage_id, operation="resident.recovery.claim"), ports.directory.lineage_execution_authority(lineage_id):
-                    # Compare the exact accepted leaves, including identity, execution
-                    # links and status. Deletion, replacement or another reconciler
-                    # invalidates this observation; never settle its successor.
-                    current = trigger_paths.resident_inputs(
-                        lineage_id, resident_id=resident_id, message_id=message_id, pending=True,
-                    )
-                    if current != expected:
-                        continue
-                    current_lineage = ports.state.read_lineage(lineage_id, actor=actor)
-                    ports.state.ensure_manager(current_lineage, _safe_actor(actor))
-                    current_node = next((item for item in current_lineage.get("nodes") or []
-                                         if str(item.get("id") or "") == resident_id), None)
-                    if bool(current_node) != bool(node):
-                        continue
-                    completed_at = str(state.get("completed_at") or (state.get("evidence") or {}).get("completed_at") or "")
-                    prepared = None
-                    if current_node and not by_receipt:
-                        prepared = prepare_resident_terminal(
-                            resident_id, invocation_actor, message_id, completed_at=completed_at,
-                            lineage_id=lineage_id, terminal_status=status, ports=ports,
-                        )
-                    else:
-                        finished = lineage_program_resident_inputs.settle_resident_handoffs(
-                            lineage_id, resident_id=resident_id, message_id=message_id,
-                            status=status, completed_at=completed_at,
-                            output={"resident_id": resident_id, "message_id": message_id,
-                                    "reply_message_ids": list(input_state.get("reply_message_ids") or [])},
-                        )
-                        settle_program_paths(lineage_id, {item["trigger_path_id"] for item in finished if item.get("trigger_path_id")})
-                    result["checked_node_count"] += 1
-                    result["recovered_handoff_count"] += 1
-                if prepared is not None:
-                    settled = finish_resident_terminal(prepared, ports=ports)
-                    for key in ("program_created_count", "removed_absorption_count"):
-                        result[key] += int(settled.get(key) or 0)
-        except (KeyError, PermissionError, ValueError) as exc:
-            result["recovery_failures"].append({"message_id": message_id, "error": str(exc)})
-    return result
 
 
 @dataclass
@@ -306,7 +160,6 @@ class _ObservationCounts:
     created_count: int = 0
     checked_count: int = 0
     completion_baseline_count: int = 0
-    recovered_handoff_count: int = 0
     removed_absorption_count: int = 0
 
 
@@ -419,6 +272,7 @@ def _reconcile_observations_with_authority(
     ports: ProgramTerminalPorts,
     recovery_only: bool = False,
     observations: dict[str, Any] | None = None,
+    drain: bool = True,
 ) -> dict[str, Any]:
     """Recover Program completion observations and one-shot absorption."""
 
@@ -461,7 +315,7 @@ def _reconcile_observations_with_authority(
         return {
             "stopped": True,
             "checked_node_count": counts.checked_count,
-            "recovered_handoff_count": counts.recovered_handoff_count,
+            "recovered_handoff_count": 0,
             "program_completion_baseline_count": counts.completion_baseline_count,
             "removed_absorption_count": counts.removed_absorption_count,
             "created_count": counts.created_count,
@@ -477,11 +331,11 @@ def _reconcile_observations_with_authority(
     program_event_backlog = ports.flow.drain_program_event_wire_backlog(
         lineage_id,
         actor_id,
-    )
+    ) if drain else {}
     return {
         "stopped": False,
         "checked_node_count": counts.checked_count,
-        "recovered_handoff_count": counts.recovered_handoff_count,
+        "recovered_handoff_count": 0,
         "program_completion_baseline_count": counts.completion_baseline_count,
         "removed_absorption_count": counts.removed_absorption_count,
         "created_count": counts.created_count,
@@ -490,22 +344,6 @@ def _reconcile_observations_with_authority(
         "recovery_failures": recovery_failures,
     }
 
-
-
-def settle_program_paths(
-    lineage_id: str,
-    trigger_path_ids: Iterable[str],
-) -> list[str]:
-    """Mark runs finalized after all resulting routes have settled."""
-
-    finished: list[str] = []
-    for trigger_path_id in sorted({str(value) for value in trigger_path_ids if str(value)}):
-        if not lineage_program_resident_inputs.settle_trigger_path(
-            lineage_id, trigger_path_id
-        ):
-            continue
-        finished.append(trigger_path_id)
-    return finished
 
 
 def remove_terminal_absorption_edges(
@@ -694,10 +532,9 @@ def _mark_sources_idle(
 
 @dataclass
 class _CompletedWork:
-    """What one finished Resident turn completed: invocations, paths and Events."""
+    """Output routes and events produced by a completed Resident turn."""
 
     agent_results: list[dict[str, Any]] = field(default_factory=list)
-    completed_path_ids_by_lineage: dict[str, set[str]] = field(default_factory=dict)
     program_event_results: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -712,7 +549,6 @@ def _complete_node_turn(
     program_event_source_ids: set[str] | None,
     *,
     ports: ProgramTerminalPorts,
-    prepared: _TerminalNode,
 ) -> None:
     """Complete one node's invocation by the turn, then report the turn to the Event Sources watching it."""
 
@@ -723,19 +559,10 @@ def _complete_node_turn(
         source_message_id,
         actor_id,
         source_completed_at,
-        prepared.invocations,
         ports=ports.flow.program_execution_ports(),
     )
     if completed_agent:
         work.agent_results.append(completed_agent)
-        work.completed_path_ids_by_lineage.setdefault(
-            current_lineage_id, set()
-        ).update(
-            str(item.get("trigger_path_id") or "")
-            for item in completed_agent.get("invocations") or []
-            if str(item.get("trigger_path_id") or "")
-        )
-
     work.program_event_results.extend(
         dispatch_program_resident_work_finished(
             current_lineage_id,
@@ -747,21 +574,6 @@ def _complete_node_turn(
             ports=ports,
         )
     )
-
-
-def _settle_paths_by_lineage(path_ids_by_lineage: dict[str, set[str]]) -> list[str]:
-    """Settle each Lineage's touched trigger paths, Lineages in order; the paths that finished."""
-
-    return [
-        trigger_path_id
-        for current_lineage_id, trigger_path_ids in sorted(
-            path_ids_by_lineage.items()
-        )
-        for trigger_path_id in settle_program_paths(
-            current_lineage_id,
-            trigger_path_ids,
-        )
-    ]
 
 
 def _drain_backlogs(lineage_ids: Iterable[str], actor_id: str, *, ports: ProgramTerminalPorts) -> dict[str, Any]:
@@ -781,13 +593,11 @@ def _finish_completed_terminal(prepared: ResidentTerminalWork, *, ports: Program
     source_completed_at, program_event_source_ids = prepared.completed_at, prepared.event_source_ids
     matched_node_count, removed_absorption_count = prepared.matched_count, prepared.removed_count
     matched_sources = [(n.lineage_id, n.node_id, n.node) for n in prepared.nodes]
-    by_node = {(n.lineage_id, n.node_id): n for n in prepared.nodes}
     work = _CompletedWork()
     for current_lineage_id, source_node_id, source_node in matched_sources:
         _complete_node_turn(
             work, current_lineage_id, source_node_id, source_node, source_message_id, actor_id,
             source_completed_at, program_event_source_ids, ports=ports,
-            prepared=by_node[(current_lineage_id, source_node_id)],
         )
 
     program_created_count = sum(
@@ -795,7 +605,6 @@ def _finish_completed_terminal(prepared: ResidentTerminalWork, *, ports: Program
         for item in work.program_event_results
     )
     program_event_backlog = _drain_backlogs((item[0] for item in matched_sources), actor_id, ports=ports)
-    settled_trigger_path_ids = _settle_paths_by_lineage(work.completed_path_ids_by_lineage)
     return {
         "matched_node_count": matched_node_count,
         "removed_absorption_count": removed_absorption_count,
@@ -804,7 +613,6 @@ def _finish_completed_terminal(prepared: ResidentTerminalWork, *, ports: Program
         "agent_result_count": len(work.agent_results),
         "program_events": work.program_event_results,
         "agent_results": work.agent_results,
-        "settled_trigger_path_ids": settled_trigger_path_ids,
         "program_event_backlog": program_event_backlog,
     }
 
@@ -897,7 +705,6 @@ class _TerminalNode:
     lineage_id: str
     node_id: str
     node: dict[str, Any]
-    invocations: list[dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -943,11 +750,7 @@ def prepare_resident_terminal(
                 matched_count += count
                 removed_count += removed
                 for current_lid, node_id, node in sources:
-                    invocations = lineage_program_resident_inputs.settle_resident_handoffs(
-                        current_lid, resident_id=node_id, message_id=mid,
-                        status=status, completed_at=at,
-                    )
-                    nodes.append(_TerminalNode(current_lid, node_id, node, invocations))
+                    nodes.append(_TerminalNode(current_lid, node_id, node))
     return ResidentTerminalWork(actor_id, mid, status, at, program_event_source_ids,
                                tuple(nodes), matched_count, removed_count)
 
@@ -956,26 +759,18 @@ def finish_resident_terminal(prepared: ResidentTerminalWork, *, ports: ProgramTe
     """Run only the already claimed terminal work, with no Lineage-wide authority."""
     if prepared.status == "completed":
         return _finish_completed_terminal(prepared, ports=ports)
-    events, paths = [], {}
-    ordinary_count = 0
+    events = []
     for item in prepared.nodes:
-        if item.invocations:
-            ordinary_count += len(item.invocations)
-            paths.setdefault(item.lineage_id, set()).update(
-                str(row["trigger_path_id"]) for row in item.invocations if row.get("trigger_path_id")
-            )
         events.extend(dispatch_program_resident_terminal_event(
             item.lineage_id, item.node_id, prepared.message_id, prepared.actor,
             event_type="resident.work_failed" if prepared.status == "failed" else "resident.work_cancelled",
             completed_at=prepared.completed_at, ports=ports,
         ))
-    settled = _settle_paths_by_lineage(paths)
     backlog = _drain_backlogs((n.lineage_id for n in prepared.nodes), prepared.actor, ports=ports)
     return {"terminal_status": prepared.status, "matched_node_count": prepared.matched_count,
             "removed_absorption_count": prepared.removed_count, "created_count": 0,
-            "agent_result_count": ordinary_count,
             "program_events": events,
-            "settled_trigger_path_ids": settled, "program_event_backlog": backlog}
+            "program_event_backlog": backlog}
 
 
 def handle_resident_message_terminal(

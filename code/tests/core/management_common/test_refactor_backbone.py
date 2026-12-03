@@ -92,9 +92,9 @@ def test_lineage_manual_event_runs_a_real_effect(owners):
     trace = trigger_path_observation.observe(
         owners.lineage_id, {"trigger_path_id": result["trigger_path_id"]},
     )
-    assert any(e["wire_id"] == wire for e in trace["edges"]["items"])
     finished, = [step for step in trace["steps"]["items"]
                  if step["kind"] == "effect" and step["node_id"] == effect]
+    assert finished["source_step_id"] is None and finished["wire_id"] == wire
     assert finished["status"] == "completed" and finished["activation_key"]
 
 

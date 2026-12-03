@@ -113,7 +113,10 @@ class WorkRepository:
             if self.table == "effect_work":
                 path = state.get("trigger_path_id") or original.get("trigger_path_id")
                 if path:
-                    connection.execute("UPDATE trigger_paths SET revision=revision+1 WHERE trigger_path_id=%s", (path,))
+                    connection.execute(
+                        "UPDATE trigger_path_work SET checkpoint_json=jsonb_set(checkpoint_json,'{revision}',"
+                        "to_jsonb((checkpoint_json->>'revision')::bigint+1)) WHERE trigger_path_id=%s", (path,),
+                    )
             if not state:
                 connection.execute(f"DELETE FROM {self.table} WHERE {self._where}", identity)
                 return

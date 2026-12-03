@@ -5,10 +5,10 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from management_common.terminal_status import TERMINAL_STATUS_SQL
-from management_common.database.time import iso_time
+from .effect_script_journal import call_summary
+from management_common.database.time import instant, iso_time
 from management_common.location_records import located_record
-from .program_runtime import _iso_now, _item_id
+from .program_runtime import _iso_now, _item_id, component_state_transaction
 from ..state_store import get_lineage_data_store
 
 
@@ -66,6 +66,17 @@ def effect_result_projection(
     return deepcopy(projection)
 
 
+def record_latest_effect(lineage_id, effect_id, step_id, status, finished_at):
+    at = instant(finished_at)
+    with component_state_transaction(lineage_id, effect_id) as state:
+        previous = state.get("latest_effect") or {}
+        if not previous or (at, step_id) >= (instant(previous["finished_at"]), previous["step_id"]):
+            state["latest_effect"] = {
+                "finished_at": iso_time(at), "step_id": step_id,
+                "status": {"succeeded": "completed", "timed_out": "failed"}.get(status, status),
+            }
+
+
 def effect_runtime_view(
     lineage_id: str,
     effect_ids: list[str] | tuple[str, ...] | set[str],
@@ -75,22 +86,19 @@ def effect_runtime_view(
     if not ids:
         return {}
     with get_lineage_data_store().database.read_current() as connection:
-        # Each Effect's newest finished step, not a sort of its whole history.
         rows = connection.execute(
-            "SELECT effect.node_id,s.step_id,s.trigger_path_id,s.status,s.finished_at,s.result_json "
-            "FROM unnest(%s::text[]) AS effect(node_id) CROSS JOIN LATERAL ("
-            "SELECT s.* FROM trigger_path_steps s JOIN trigger_paths p USING(trigger_path_id) "
-            f"WHERE s.node_id=effect.node_id AND s.kind='effect' AND s.status IN {TERMINAL_STATUS_SQL} "
-            "AND p.lineage_id=%s ORDER BY s.finished_at DESC,s.step_id DESC LIMIT 1) s", (ids, lineage_id),
+            "SELECT o.operator_id AS node_id,o.checkpoint_json,s.step_id,s.trigger_path_id,"
+            "s.status,s.finished_at,s.result_json FROM operator_work o LEFT JOIN trigger_path_steps s "
+            "ON s.step_id=o.checkpoint_json #>> '{latest_effect,step_id}' "
+            "WHERE o.lineage_id=%s AND o.operator_id=ANY(%s)", (lineage_id, ids),
         ).fetchall()
-        controls = connection.execute(
-            "SELECT operator_id,checkpoint_json FROM operator_work WHERE lineage_id=%s AND operator_id=ANY(%s)",
-            (lineage_id, ids),
-        ).fetchall()
+    states = {row["node_id"]: located_record(row["checkpoint_json"]) for row in rows}
     result = {}
     for row in rows:
+        if not row["step_id"]:
+            continue
         record = located_record(row["result_json"])
-        calls = list((record.get("calls") or {}).values())
+        calls = call_summary(record)
         last = calls[-1] if calls else {}
         failed = row["status"] == "failed"
         result[row["node_id"]] = {
@@ -105,7 +113,6 @@ def effect_runtime_view(
         }
         if failed:
             result[row["node_id"]]["error"] = str((record.get("outputs") or {}).get("diagnostic") or record.get("failure") or "")[:1000]
-    states = {row["operator_id"]: located_record(row["checkpoint_json"]) for row in controls}
     for effect_id in ids:
         state = states.get(effect_id, {})
         paused = bool(state.get("paused"))

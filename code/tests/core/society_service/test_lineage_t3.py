@@ -69,7 +69,7 @@ def test_disposition_ends_unknown_activation_and_releases_only_its_occurrence(ad
     assert result["status"] == status
     assert result["disposition"]["actor"] == "admin-subject"
     assert result["disposition"]["note"] == "已核对外部结果"
-    assert result["calls"]["c1"]["status"] == call_status  # No invented owner commit.
+    assert result["calls"][0]["status"] == call_status  # No invented owner commit.
     assert not get_lineage_data_store().effect_work.list(lid)
     assert get_lineage_data_store().effect_cleanup_task(lid, key)["instructions"] == {"original": ["inst_lin_t3"]}
     journal.ensure_deletion_can_settle(lid)
@@ -179,3 +179,98 @@ def test_diagnostics_accept_typed_literal_and_defer_dynamic_arguments(monkeypatc
     """GetLineageDiagnostics 接受类型正确的字面参数，动态引用的参数留到运行时检查"""
     found, _runnable = _effect_diagnostics(monkeypatch, f'ListTriggerPaths lineage_id="lineage_aaaaaaaaaaaa" {argument}')
     assert not [item for item in found if item["level"] == "error"]
+
+
+def stage_delivery(lid, wire, event_id):
+    source = "event_source_aaaaaaaaaaaa"
+    event = {"id": event_id, "type": "manual.triggered", "payload": {}, "occurred_at": journal._now()}
+    event["payload"]["trigger_path_id"] = trigger_paths.begin_event(lid, source, event, cause_kind="external", cause_id=event_id)
+    lineage_program_wire_queue.stage_event_delivery(lid, source, wire, event_id, event)
+    return lineage_program_wire_queue.pending_wire_deliveries(lid, wire)[0]["delivery_id"]
+
+
+@pytest.mark.parametrize("operation", ["delete", "remove_wire", "expire"])
+def test_queue_exit_settles_only_the_matching_activation(operation):
+    lid = _lineage('lineage_a6ae685f2ec0')["lineage_id"]
+    wire = "wire_aaaaaaaaaaaa"
+    delivery_id = stage_delivery(lid, wire, "event_recovery")
+    for key, event_id in (("first", "event_recovery"), ("other", "other_event")):
+        journal.begin(lid, key, effect_id="effect_aaaaaaaaaaaa", trigger_path_id="", script_sha="sha",
+                      source={"event_id": event_id, "source_wire_id": wire})
+    if operation == "delete":
+        lineage_program_wire_queue.update_pending_wire_delivery(lid, wire, delivery_id, delete=True)
+    elif operation == "remove_wire":
+        lineage_program_wire_queue.forget_event_wire(lid, wire)
+    else:
+        from management_portal.society_service.lineage.program_runtime import _runtime_transaction
+        with _runtime_transaction(lid) as runtime:
+            runtime["event_wires"][wire]["pending_events"][0]["expires_at"] = "2000-01-01T00:00:00Z"
+        assert lineage_program_wire_queue.claim_pending_event(lid, wire) is None
+    assert journal.load(lid, "first")["status"] == ("failed" if operation == "expire" else "cancelled")
+    assert journal.load(lid, "other")["status"] == "running"
+
+
+def test_orphan_recovery_protects_queued_and_uncertain_calls():
+    lid, uncertain = unknown()
+    wire = "wire_aaaaaaaaaaaa"
+    stage_delivery(lid, wire, "queued")
+    for key in ("queued", "orphan"):
+        journal.begin(lid, key, effect_id="effect_aaaaaaaaaaaa", trigger_path_id="", script_sha="sha",
+                      source={"event_id": key, "source_wire_id": wire})
+    journal.recover_orphaned_activations()
+    assert journal.load(lid, uncertain)["status"] == "running"
+    assert journal.load(lid, "queued")["status"] == "running"
+    assert journal.load(lid, "orphan")["status"] == "cancelled"
+
+
+def test_call_record_round_trip_keeps_mixed_callers_sparse_sequences_and_business_ids():
+    raw = {"calls": {"c2.0": {"sequence": 11, "caller": "two", "business_ids": {"resource_id": "r"}},
+                     "c1": {"sequence": 8, "caller": "one", "business_ids": {}}}}
+    compact = journal.compact_call_record(raw)
+    assert compact == {"caller": "one", "calls": [
+        {"position": "c1", "sequence": 8},
+        {"position": "c2.0", "sequence": 11, "caller": "two", "business_ids": {"resource_id": "r"}}]}
+    assert journal.call_summary(raw) == journal.call_summary(compact)
+    assert journal.compact_call_record(compact) == compact
+
+
+@pytest.mark.parametrize("operation", ["delete", "remove_wire"])
+def test_unknown_call_blocks_delivery_removal(operation):
+    lid, key = unknown()
+    wire = "wire_aaaaaaaaaaaa"
+    delivery_id = stage_delivery(lid, wire, "event_recovery")
+    with pytest.raises(journal.RecoveryPending):
+        if operation == "delete":
+            lineage_program_wire_queue.update_pending_wire_delivery(lid, wire, delivery_id, delete=True)
+        else:
+            lineage_program_wire_queue.forget_event_wire(lid, wire)
+    assert journal.load(lid, key)["status"] == "running"
+    assert lineage_program_wire_queue.pending_wire_deliveries(lid, wire)[0]["delivery_id"] == delivery_id
+
+
+def test_reset_leaves_finished_chain_counts_intact():
+    lid = _lineage('lineage_a6ae685f2ec0')["lineage_id"]
+    source = "event_source_aaaaaaaaaaaa"
+    ids = []
+    for event_id in ("closed", "open"):
+        event = {"id": event_id, "type": "manual.triggered", "occurred_at": journal._now(),
+                 "payload": {"trigger_traversals": {"loop": 3, "other": 2}}}
+        ids.append(trigger_paths.begin_event(lid, source, event, cause_kind="external", cause_id=event_id))
+    trigger_paths.event_settled(ids[0], source, "closed")
+    assert trigger_paths.clear_trigger_traversal(lid, "wire", "loop") == 1
+    with get_lineage_data_store().database.read_current() as connection:
+        counts = [connection.execute("SELECT input_json FROM trigger_paths WHERE trigger_path_id=%s", (path,))
+                  .fetchone()["input_json"]["payload"]["trigger_traversals"] for path in ids]
+    assert counts == [{"loop": 3, "other": 2}, {"other": 2}]
+
+
+def test_startup_retires_migrated_journal_without_overwriting_the_latest_result():
+    lid = _lineage('lineage_a6ae685f2ec0')["lineage_id"]
+    from management_portal.society_service.lineage.program_runtime import read_component_state
+    effect = "effect_aaaaaaaaaaaa"
+    record = journal.begin(lid, "migrated", effect_id=effect, trigger_path_id="", script_sha="sha")
+    trigger_paths.effect_settled(lid, "migrated", dict(record, status="cancelled", finished_at=journal._now()))
+    before = read_component_state(lid, effect)["latest_effect"]
+    journal.recover_orphaned_activations()
+    assert not get_lineage_data_store().effect_work.list(lid)
+    assert read_component_state(lid, effect)["latest_effect"] == before

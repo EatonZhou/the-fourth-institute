@@ -31,7 +31,7 @@ def store():
     return store
 
 
-@pytest.mark.parametrize("kind", ["delivery", "expiry", "operator", "path", "absorption"])
+@pytest.mark.parametrize("kind", ["delivery", "expiry", "operator", "absorption"])
 def test_only_pending_lineages_are_discovered_and_settlement_removes_them(store, kind, monkeypatch):
     """仅发现有待处理工作的 Lineage 且结算后移出候选"""
     monkeypatch.setattr(lineage_catalog.LineageCatalog, "snapshot",
@@ -48,11 +48,6 @@ def test_only_pending_lineages_are_discovered_and_settlement_removes_them(store,
             table = "operator_work"
             c.execute("INSERT INTO operator_work VALUES(%s,'busy',%s)",
                       (LINEAGE, json.dumps({"pending_deliveries": {"delivery": {"event": {}}}})))
-        elif kind == "path":
-            table = "trigger_paths"
-            c.execute("""INSERT INTO trigger_paths(trigger_path_id,lineage_id,root_kind,occurrence_id,
-                root_node_id,cause_kind,cause_id,occurred_at,input_json,status)
-                VALUES('path',%s,'event','event','source','timer','timer',%s,'{}','active')""", (LINEAGE, AT))
         else:
             table = "context_absorption_work"
             from management_common.directory.dependencies import prepare_write
@@ -64,10 +59,7 @@ def test_only_pending_lineages_are_discovered_and_settlement_removes_them(store,
                       (LINEAGE, json.dumps({"target_message_id": "message"})))
     assert polling.recovery_lineage_ids(include_observations=False) == [LINEAGE]
     with store.database.transaction() as c:
-        if kind == "path":
-            c.execute("UPDATE trigger_paths SET status='completed',finished_at=%s", (AT,))
-        else:
-            c.execute(f"DELETE FROM {table} WHERE lineage_id=%s", (LINEAGE,))
+        c.execute(f"DELETE FROM {table} WHERE lineage_id=%s", (LINEAGE,))
     assert polling.recovery_lineage_ids(include_observations=False) == []
 
 
@@ -91,24 +83,24 @@ def test_bootstrap_finds_new_timer_but_ignores_paused_sources_and_periodic_recov
         assert graph_storage.observation_lineage_ids(c, polling.AUTOMATIC_EVENT_TYPES) == {LINEAGE}
 
 
-def test_permanent_handoff_is_retained_and_excluded_without_hiding_new_work(store):
-    """阻塞交接保留且不影响新工作发现"""
-    from management_portal.society_service.graph import path_storage as paths, paths as trigger_paths
+def test_resident_input_waits_without_polling_and_other_work_is_discovered(store):
+    """等待输入的步骤保留，待发送的过期通知仍可被恢复发现"""
+    from management_portal.society_service.graph import path_storage as paths
     event = {"id": "legacy", "type": "manual.triggered", "payload": {}, "occurred_at": AT}
     with store.database.transaction() as c:
         path = paths.begin(c, lineage_id=LINEAGE, root_kind="event", occurrence_id="legacy",
                            root_node_id="source", cause_kind="input", cause_id="input", occurred_at=AT, input=event)
         step = paths.admit_step(c, trigger_path_id=path, node_id=RESIDENT, kind="resident",
                                 activation_key="input", created_at=AT, input_message_id="input")
-    item = {"trigger_path_id": path, "step_id": step, "message_id": "input", "event": event}
-    assert trigger_paths.block_unrecoverable_inputs(LINEAGE, [item]) == 1
-    assert trigger_paths.block_unrecoverable_inputs(LINEAGE, [item]) == 0
     assert polling.recovery_lineage_ids(include_observations=False) == []
     with store.database.transaction() as c:
         assert paths.read(c, path)["input"] == event
         new_step = paths.admit_step(c, trigger_path_id=path, node_id="another", kind="resident",
                                     activation_key="new", created_at=AT, input_message_id="new")
         assert new_step != step
+    assert polling.recovery_lineage_ids(include_observations=False) == []
+    with store.database.transaction() as c:
+        c.execute("INSERT INTO pending_expiry_notices VALUES(%s,'wire','cursor',0,'{}')", (LINEAGE,))
     assert polling.recovery_lineage_ids(include_observations=False) == [LINEAGE]
 
 
@@ -118,7 +110,7 @@ def test_poll_parks_missing_identity_once_and_retries_transient_failures(store, 
     support._install_isolated_portal_access(monkeypatch)
     from types import SimpleNamespace
     from management_common.principal.principal_core import OperationIdentity
-    from management_portal.society_service.lineage import program_resident_inputs as lineage_program_resident_inputs, program_runtime as runtime
+    from management_portal.society_service.lineage import program_runtime as runtime
     event = {"id": "legacy", "type": "manual.triggered", "payload": {}, "occurred_at": AT}
     with program_work_storage.transaction(store.database, LINEAGE) as state:
         state["event_wires"] = {"wire": {"pending_events": [{"claim_token": "claim", "event": event}]}}
@@ -126,7 +118,6 @@ def test_poll_parks_missing_identity_once_and_retries_transient_failures(store, 
         with store.database.read() as c:
             return program_work_storage.read(c, lid)
     monkeypatch.setattr(runtime, "read_runtime", read)
-    monkeypatch.setattr(lineage_program_resident_inputs, "pending_resident_handoffs", lambda _: [])
     calls = []
     def recover(*args, **kw):
         calls.append(args)

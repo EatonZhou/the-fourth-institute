@@ -110,16 +110,9 @@ def test_move_empty_source_requires_a_singleton_without_flow_or_work(teams, monk
             key="flow",
         )
     elif blocker == "pending_delivery":
-        from management_portal.society_service.lineage import program_resident_inputs as lineage_program_resident_inputs
-        runtime = lineage_program_resident_inputs.pending_resident_handoffs
-
-        def with_pending(lineage_id):
-            result = runtime(lineage_id)
-            if lineage_id == source["lineage_id"]:
-                result = [{"status": "queued", "resident_id": source["resident_id"]}]
-            return result
-
-        monkeypatch.setattr(lineage_program_resident_inputs, "pending_resident_handoffs", with_pending)
+        from management_portal.society_service.graph import paths
+        event = {"id": "waiting", "type": "manual.triggered", "payload": {}, "occurred_at": "2026-12-03T00:00:00Z"}
+        paths.begin_event(source["lineage_id"], "source", event, cause_kind="external", cause_id=event["id"])
     before = [graph(singleton[0]), graph(singleton[1])]
     failure(call)
     unchanged(singleton, before)

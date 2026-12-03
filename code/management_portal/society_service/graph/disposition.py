@@ -57,13 +57,11 @@ def _dispose(lineage_id: str, key: str, existing: dict, disposition: dict) -> No
     with get_lineage_data_store().database.transaction():
         journal.finish(lineage_id, key, status=disposition["status"], outputs={}, disposition=disposition)
         lineage_program_wire_queue.settle_effect_delivery(lineage_id, existing)
-        trigger_paths.settle_disposed_delivery(lineage_id, key)
+        trigger_paths.settle_disposed_delivery(lineage_id, existing)
     journal.cleanup(lineage_id, key)
 
 
 def resolve(lineage_id: str, key: str, status: str, actor: str, *, note: str = "") -> dict:
-    from . import paths as trigger_paths
-
     if status not in {"succeeded", "failed"} or not isinstance(note, str) or len(note) > 4000:
         raise invalid("处置结果须为 succeeded 或 failed，说明最长 4000 字符")
     with activation_guard(lineage_id, key) as acquired:
@@ -75,9 +73,6 @@ def resolve(lineage_id: str, key: str, status: str, actor: str, *, note: str = "
         if existing.get("status") in journal.FINISHED_STATES:
             if existing.get("disposition", {}).get("status") != status:
                 raise InstructionError("instruction.conflict", "Effect 已终结，不能改写处置结果")
-            # Older dispositions released the queue but left its graph step
-            # waiting. Reconcile that same occurrence without changing evidence.
-            trigger_paths.settle_disposed_delivery(lineage_id, key)
             journal.cleanup(lineage_id, key)
             return existing
         if not has_unknown_calls(existing):
@@ -92,19 +87,25 @@ def resolve_path(lineage_id: str, trigger_path_id: str, actor: str, *, note: str
 
     Every check runs before the first change. An Effect call with an unknown
     outcome keeps its own disposition (ResolveEffectActivation); a running
-    Effect, a Resident still handling the input, an unfinished Execution or a
+    Effect, a Resident still handling the input or a
     queued delivery refuses the request.
     """
     from ..lineage import program_runtime as lineage_program_runtime; from . import paths as trigger_paths
 
     if not isinstance(note, str) or not note.strip() or len(note) > 4000:
         raise invalid("须写明关闭原因，最长 4000 字符")
-    path = trigger_paths.get(lineage_id, trigger_path_id)
-    if path is None:
-        raise not_found("触发流程不存在")
-    if path["status"] != "active":
+    with get_lineage_data_store().database.read_current() as connection:
+        row = connection.execute(
+            "SELECT checkpoint_json FROM trigger_path_work WHERE lineage_id=%s AND trigger_path_id=%s",
+            (lineage_id, trigger_path_id),
+        ).fetchone()
+    if not row or row["checkpoint_json"].get("closed"):
+        path = trigger_paths.get(lineage_id, trigger_path_id)
+        if path is None:
+            raise not_found("触发流程不存在")
         return path
-    open_steps = [step for step in path["steps"] if step["status"] in {"pending", "running", "waiting"}]
+    open_steps = [step for step in row["checkpoint_json"]["steps"].values()
+                  if step["status"] in {"pending", "running", "waiting"}]
     effects = {step["activation_key"]: journal.load(lineage_id, step["activation_key"])
                for step in open_steps if step["kind"] == "effect"}
     if any(has_unknown_calls(record) for record in effects.values()):
@@ -112,8 +113,6 @@ def resolve_path(lineage_id: str, trigger_path_id: str, actor: str, *, note: str
     receipts = trigger_paths.input_receipts(step for step in open_steps if step["kind"] == "resident")
     if any(receipt.get("state") and receipt["state"] not in trigger_paths.TERMINAL for receipt in receipts.values()):
         raise InstructionError("instruction.conflict", "Resident 仍在处理流程中的输入，请等它结束或先取消这条输入")
-    if any(execution["status"] not in trigger_paths.TERMINAL for execution in path["executions"]):
-        raise InstructionError("instruction.conflict", "流程关联的执行尚未结束")
     # An Effect's own queued occurrence is released with its disposition.
     owned = {(str(record.get("source_wire_id") or ""), str(record.get("event_id") or "")) for record in effects.values()}
     queued = sorted({wire_id for wire_id, wire in lineage_program_runtime.read_runtime(lineage_id)["event_wires"].items()

@@ -58,7 +58,7 @@ def test_a_stalled_path_is_closed_as_failed_with_its_disposition(primitive_store
     assert result.status == "committed", result.error
     path = result.result["path"]
     assert path["status"] == "failed"
-    assert {step["kind"]: step["status"] for step in path["steps"]} == {"event": "failed", "effect": "failed"}
+    assert {step["kind"]: step["status"] for step in path["steps"]} == {"effect": "failed"}
     for step in path["steps"]:
         disposition = step["result"]["disposition"]
         assert (disposition["actor"], disposition["scope"], disposition["note"]) == (ACTOR, "trigger_path", "10-16 起停住，按失败收尾")
@@ -84,7 +84,7 @@ def test_an_unknown_effect_outcome_refuses_closing_the_path(primitive_store):
         effect_disposition.resolve_path(lineage_id, identity, ACTOR, note="  ")
     path = trigger_paths.get(lineage_id, identity)
     assert path["status"] == "active"
-    assert {step["status"] for step in path["steps"]} == {"pending", "running"}
+    assert {step["status"] for step in path["steps"]} == {"running"}
 
 
 def test_a_resident_step_records_only_a_disposition(primitive_store):
@@ -117,8 +117,8 @@ def test_repeated_step_checkpoint_preserves_row_and_path_revision(primitive_stor
 
         def position():
             return connection.execute(
-                "SELECT s.ctid::text AS version, p.revision FROM trigger_path_steps s "
-                "JOIN trigger_paths p USING (trigger_path_id) WHERE s.step_id=%s", (step,),
+                "SELECT s.ctid::text AS version, (w.checkpoint_json->>'revision')::bigint AS revision FROM trigger_path_steps s "
+                "JOIN trigger_path_work w USING (trigger_path_id) WHERE s.step_id=%s", (step,),
             ).fetchone()
 
         storage.transition_step(connection, step, status="running", checkpoint={"n": 1}, at=at)
@@ -129,15 +129,14 @@ def test_repeated_step_checkpoint_preserves_row_and_path_revision(primitive_stor
         storage.transition_step(connection, step, status="running", checkpoint={"n": True}, at=at)
         changed = position()
         assert changed["revision"] == first["revision"] + 1
-        assert changed["version"] != first["version"]
+        assert changed["version"] == first["version"]
 
 
-def test_finished_paths_are_never_deleted():
-    """已结束的触发路径是 Lineage 运行的长期轨迹，SocietyService 里没有删除它们的代码"""
-    from pathlib import Path
-
-    assert not hasattr(trigger_paths, "prune_finished") and not hasattr(storage, "prune_finished")
-    service = Path(storage.__file__).resolve().parents[1]
-    offenders = [str(source.relative_to(service)) for source in service.rglob("*.py")
-                 if "DELETE FROM trigger_path" in source.read_text(encoding="utf-8")]
-    assert offenders == []
+def test_finished_trace_survives_work_cleanup(primitive_store):
+    lineage_id = _lineage()
+    event = {"id": "event_retained", "type": "manual.triggered", "occurred_at": "2026-10-16T02:00:00Z"}
+    path = trigger_paths.begin_event(lineage_id, SOURCE, event, cause_kind="instruction", cause_id="inst_retained")
+    trigger_paths.event_settled(path, SOURCE, event["id"])
+    with get_lineage_data_store().database.read() as connection:
+        assert storage.work_in(connection, path) is None
+        assert storage.read(connection, path)["status"] == "completed"

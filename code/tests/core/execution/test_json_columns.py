@@ -350,7 +350,7 @@ def test_trigger_path_accepts_retried_native_occurrence():
 
     def advance(connection):
         step = trigger_path_storage.admit_step(
-            connection, trigger_path_id=identity, node_id="source_a", kind="event", activation_key="event_a",
+            connection, trigger_path_id=identity, node_id="effect_a", kind="effect", activation_key="activation_a",
             created_at="2026-10-16T00:00:00Z", checkpoint={"attempt": 1},
         )
         trigger_path_storage.transition_step(connection, step, status="running", at="2026-10-16T00:00:01Z",
