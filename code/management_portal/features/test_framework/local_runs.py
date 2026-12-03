@@ -45,8 +45,18 @@ def test_environment() -> Path:
     return environment_directory(ROOT, selected=("core", "test"))
 
 
+@cache
+def _has_standalone_pytest(python: str) -> bool:
+    # Groups drop the launcher's PYTHONPATH and run in their own source tree.
+    probe = subprocess.run(
+        [python, "-E", "-P", "-c", "from importlib.util import find_spec; raise SystemExit(find_spec('pytest') is None)"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+    )
+    return probe.returncode == 0
+
+
 def host_pytest_python() -> str:
-    if find_spec("pytest") is not None:
+    if find_spec("pytest") is not None and _has_standalone_pytest(sys.executable):
         return sys.executable
     environment = test_environment()
     python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
