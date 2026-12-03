@@ -12,7 +12,7 @@ from management_portal.runtime.shared_state import atomic_replace_json
 from . import tau_fixture_paths
 
 
-def prepare_workspace(root: Path, directory: Path, resident_id: str, *, instruction):
+def prepare_workspace(root: Path, directory: Path, resident_id: str, *, instruction, wall_project=False):
     """Use the case Resident's authenticated ISA and original binding request.
 
     Its allocation scope records the Workspace before a WALL background job
@@ -24,6 +24,9 @@ def prepare_workspace(root: Path, directory: Path, resident_id: str, *, instruct
     directory = Path(directory)
     if directory.is_symlink() or not directory.resolve(strict=True).is_relative_to(content):
         raise ValueError('Workspace directory is outside this content fixture')
+    if wall_project and directory.resolve() == content:
+        # WALL's fixture owner discovers projects strictly below the content root.
+        raise ValueError('Create the WALL engineering directory in a child of fixture_dir before binding')
     if not directory.is_dir() or not re.fullmatch(r'resident_[0-9a-f]{12}', resident_id):
         raise ValueError('Expected a fixture directory and exact Resident')
     path = Path(root) / 'fixture-workspaces.json'

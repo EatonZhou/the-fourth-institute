@@ -37,7 +37,7 @@ Family 门面收件和路由但自身不执行模型。助手返回 `family_faca
 
 以下是经过原生页面小样例验证的操作示例，按用例需要选用。变量来自当前页面与正式响应；不要求每个用例使用全部示例或采集全部内部字段。
 
-WALL 等后台工作使用本轮新目录时，在启动工作前通过 `tau_workspace_fixture.prepare_workspace(evidence_dir, 工程目录, 本例ResidentID, instruction=本例Resident的正式ISA)` 登记目录。其 BindWorkspace 原请求保存在 fixture-workspaces.json，并由当前资源生命周期记录新分配的 Workspace；后台只复用该目录。随后按上述精确许可助手检查清理权限。不要等后台创建未归属对象后让清理器按路径猜归属。注销 WALL 前先停本轮自动化和工作；既有 WALL 团队不能被替换或注销。
+WALL 工程使用本例 fixture_dir 内独占的新子目录。启动工作前调用 `tau_workspace_fixture.prepare_workspace(evidence_dir, 工程子目录, 本例ResidentID, instruction=本例Resident的正式ISA, wall_project=True)` 登记目录。其 BindWorkspace 原请求保存在 fixture-workspaces.json，并由当前资源生命周期记录新分配的 Workspace；后台只复用该目录。随后按上述精确许可助手检查清理权限。先停止本轮自动化和工作，经 WALL 的正式入口注销工程并核对回执，再释放它所用的 Workspace 和本例创建的 Portal Project。既有 WALL 团队不能被替换或注销。
 
 实际控件说明：
 - 整页进入或刷新可用 `navigateToVisible(targetLocator, {url, timeoutMs:60000})`（tau_evidence.js，省略 url 为刷新）。先提交一次导航，再用同一时限等待本例目标控件，包括当前 iframe 内的控件。只枚举目标面板中的控件，以实际语言、对象 ID 或可访问角色定位。

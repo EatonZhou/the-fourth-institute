@@ -167,6 +167,9 @@ def test_workspace_fixture_prepares_owned_allocation_before_background_reuse(tmp
     scope = store.open(str(tmp_path.resolve()), actor='test-actor', run_id='fixture-test', case_id='workspace')
     workspaces = get_workspace_store()
     keys = []
+    with pytest.raises(ValueError, match='child of fixture_dir'):
+        tau_workspace_fixture.prepare_workspace(tmp_path, content, R,
+            instruction=lambda *a, **kw: pytest.fail('unexpected BindWorkspace'), wall_project=True)
     def bind(name, arguments, *, key):
         assert name == 'BindWorkspace' and arguments == {'resident_id': R, 'path': str(directory)}
         keys.append(key)
@@ -177,8 +180,8 @@ def test_workspace_fixture_prepares_owned_allocation_before_background_reuse(tmp
         visible = {'exists': True, 'is_dir': True} if redacted else {'path': str(directory)}
         return {'binding': {'workspace_id': wid, **visible}}
     with pytest.raises(ConnectionError):
-        tau_workspace_fixture.prepare_workspace(tmp_path, directory, R, instruction=bind)
-    receipt = tau_workspace_fixture.prepare_workspace(tmp_path, directory, R, instruction=bind)
+        tau_workspace_fixture.prepare_workspace(tmp_path, directory, R, instruction=bind, wall_project=True)
+    receipt = tau_workspace_fixture.prepare_workspace(tmp_path, directory, R, instruction=bind, wall_project=True)
     assert len(store.pending(scope)) == 1 and store.owns(scope, receipt['workspace_id'])
     assert keys[0] == keys[1]
     # A later background worker reuses the registered path without allocating.
