@@ -69,7 +69,8 @@ def test_dynamic_invalid_message_fails_before_delivery_and_remains_failed_on_rep
     key = execution.effect_idempotency_key(lineage['lineage_id'], 'effect_aaaaaaaaaaaa', activation)
     finished = trigger_paths.effect_finished(lineage['lineage_id'], key)
     assert finished['status'] == 'failed'
-    assert finished['calls']['c1']['status'] == 'failed'
+    call, = finished['calls']
+    assert (call['position'], call['status']) == ('c1', 'failed')
     before = copy.deepcopy(finished)
     again = execution._execute_program_effect_component(lineage, plan, 'effect_aaaaaaaaaaaa', activation, 'CASE-A', host=host)
     assert again['replayed'] and again['status'] == 'failed'

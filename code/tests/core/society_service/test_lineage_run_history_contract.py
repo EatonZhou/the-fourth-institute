@@ -70,12 +70,14 @@ def test_expired_delivery_survives_queue_removal():
     assert any(step["node_id"] == "wire_deleted" and step["status"] == "failed" for step in view["steps"]["items"])
 
 
+@pytest.mark.usefixtures("directory_owners")
 def test_artifact_selector_is_scoped_and_authorized(monkeypatch, tmp_path):
     """触发路径只在有查看权且 activation 匹配时返回 Effect 产物内容，默认观察不含产物
 
     :design-point:"""
     from management_portal.society_service.graph import artifacts as effect_artifacts; from management_portal.society_service.lineage import domain as lineage_domain, state as lineage_state
     lid = lineage()
+    get_lineage_data_store().put_lineage_definition(lid, {"lineage_id": lid, "nodes": [], "edges": []}, {})
     monkeypatch.setattr(effect_artifacts, "portal_path", lambda area: tmp_path / area)
     reference =effect_artifacts.ArtifactStore().put(lid, "activation", {"text": "artifact body"}, purpose="output")
     identity, step = effect(lid)

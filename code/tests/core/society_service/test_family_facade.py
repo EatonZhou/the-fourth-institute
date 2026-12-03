@@ -911,6 +911,9 @@ def test_a_nested_family_follows_the_relay_chain_to_the_member_doing_the_work(mo
     titles = {outer: "外层", inner: "内层 Family", MEMBER: "前端"}
 
     class Repository:
+        def routing_retry_times(self, resident_id, message_ids):
+            return {}
+
         def message_positions(self, requests):
             return {}
 
@@ -1001,7 +1004,7 @@ def test_facade_batches_only_the_page_and_reuses_nested_member_lookups(monkeypat
     monkeypatch.setattr(relay_ledger, "relay_links", relays)
     _mock_batch_facts(monkeypatch, relays)
     monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: SimpleNamespace(
-        reply_blocks=replies, message_positions=lambda requests: {}))
+        reply_blocks=replies, message_positions=lambda requests: {}, routing_retry_times=lambda rid, ids: {}))
     monkeypatch.setattr(resident_mailbox, "_groups_of", lambda *_: {})
     messages = [{"message_id": f"outer_{i}", "role": "user"} for i in range(90, 100)]
     shown = family_facade.project_messages({"resident_id": outer, "lineage_id": "lineage_000000000001"}, messages)
@@ -1093,6 +1096,9 @@ def test_the_facade_conversation_reads_like_a_resident_answering_its_requests(mo
     reads = []
 
     class Repository:
+        def routing_retry_times(self, resident_id, message_ids):
+            return {}
+
         def message_positions(self, requests):
             return {}
 
@@ -1213,7 +1219,7 @@ def test_the_facade_conversation_reads_like_a_resident_answering_its_requests(mo
     # using the real repository rather than this projection-only double.
     # Once the member is idle and only waiting relays remain, the facade waits for the latest.
     input_states[(second, "msg_0000000000000e02")] = ("queued", [])
-    waiting = family_facade.project_snapshot({"resident_id": facade_id}, {
+    waiting = family_facade.project_snapshot({"resident_id": facade_id, "lineage_id": "lineage_000000000001"}, {
         "messages": [], "input_states": [], "state": {"work_state": "idle"}, "activities": [],
     })
     assert (waiting["state"]["work_state"], waiting["state"]["work_phase"]) == ("queued", family_facade.WAITING_PHASE)

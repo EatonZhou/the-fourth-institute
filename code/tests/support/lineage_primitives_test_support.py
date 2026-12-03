@@ -149,7 +149,7 @@ def exercise_effect_failure_event_source(
     finished = trigger_paths.effect_finished(created["lineage_id"], effect["activation_key"])
     assert finished["status"] == "failed"
     assert finished["outputs"] == failed["typed_outputs"]
-    [call] = finished["calls"].values()
+    [call] = finished["calls"]
     assert call["instruction"] == "DeliverMessage" and call["instruction_id"]
     assert call["error"]["commit_state"] == "not_committed"
     assert call["error"]["retryable"] is False

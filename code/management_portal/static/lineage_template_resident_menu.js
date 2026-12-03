@@ -94,7 +94,17 @@ export const LineageTemplateResidentMenu = (() => {
       input.dataset.templateHistoryKey=input.dataset.templateDuty ? `duty:${input.dataset.templateDuty}:${input.dataset.dutyField}` : input.dataset.templateMemory!==undefined ? `memory:${input.dataset.templateMemory}:${input.dataset.memoryField}` : 'resident:settings';
       event.stopPropagation();onChange(event);
     });
-    return {open(key,section='duties'){selected=key;tab=section;render();dialog.open();},close(){dialog.close();},destroy(){dialog.destroy();overlay.remove();}};
+    let opening = 0;
+    return {
+      async open(key, section='duties') {
+        const request = ++opening;
+        await window.PortalUIPrimitives.loadAsset("/static/portal_resident_menu.css").catch(() => {});
+        if (request !== opening || !overlay.isConnected) return;
+        selected=key; tab=section; render(); dialog.open();
+      },
+      close(){opening++; dialog.close();},
+      destroy(){opening++; dialog.destroy(); overlay.remove();},
+    };
   }
   return Object.freeze({create});
 })();

@@ -204,15 +204,20 @@ def test_stale_finalizer_does_not_clear_replacement(running, monkeypatch, replac
         'actor': 'CASE-A', 'submitted_at': '2026-10-16T01:00:00Z',
         'continuation_id': 'continuation-stop', 'queue': [],
     }
+    after_replace = {}
     def append_then_replace(*args, **kwargs):
         result = append(*args, **kwargs)
         resident_execution_work.write(record, replacement)
+        after_replace["old_state"] = repo.input_state(rid, MID)["state"]
         return result
     monkeypatch.setattr(resident_lifecycle_domain, 'append_conversation_message', append_then_replace)
     assert not resident_execution_domain.apply_cancelled_continuation(rid, 'continuation-stop')
     for key in ('execution_id', 'user_message_id'):
         assert resident_execution_work.read(record)[key] == replacement[key]
-    assert repo.input_state(rid, MID)['state'] == 'running'
+    # Releasing an unsubmitted execution settles its old input if both IDs changed.
+    assert after_replace["old_state"] == ("cancelled" if replaced == "both" else "running")
+    assert repo.input_state(rid, MID)["state"] == after_replace["old_state"]
+    assert repo.input_state(rid, replacement["user_message_id"])["state"] == "running"
 
 
 def test_stop_retains_visibility_and_self_stop_guards(running, monkeypatch):

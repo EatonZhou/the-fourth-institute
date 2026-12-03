@@ -14,6 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.lineage_program_runtime_claims_test_support import lineage_id  # noqa: F401 - fixture
+
 from management_portal.society_service.lineage import event_observers as observers, message_events as lineage_message_events, primitives as lineage_primitives, program_observations as lineage_program_observations, release_events as lineage_release_events
 
 LINEAGE = "lineage_0123456789ab"
@@ -129,23 +131,33 @@ def test_lineage_change_reports_the_previous_revision(monkeypatch):
     assert item["cursor"] == f"value:occ-1:{item['state_signature']}" and item["state_value"] == "6"
 
 
-def test_all_finished_fires_once_per_run_whose_named_residents_all_completed(monkeypatch):
+def test_all_finished_fires_once_per_run_whose_named_residents_all_completed(monkeypatch, lineage_id):
     """所有指定 Resident 在同一次运行中都完成时，每次运行产生一个 residents.all_finished"""
-    monkeypatch.setattr(observers.trigger_paths, "resident_inputs", lambda lineage_id, finished_since: [
-        {"trigger_path_id": "tpath_done", "resident_id": ALICE, "status": "completed"},
-        {"trigger_path_id": "tpath_done", "resident_id": BOB, "status": "completed"},
-        {"trigger_path_id": "tpath_open", "resident_id": ALICE, "status": "completed"},
-        {"trigger_path_id": "tpath_open", "resident_id": BOB, "status": "running"},
-        {"trigger_path_id": "tpath_partial", "resident_id": ALICE, "status": "completed"},
-    ])
-    state = scan()
-    observe(state, {"event_type": "residents.all_finished", "resident_ids": [ALICE, BOB]})
-    [item] = state.pending
-    assert item["cursor"] == "resident-run-finished:tpath_done"
-    assert item["event"].payload == {"trigger_path_id": "tpath_done", "resident_ids": [ALICE, BOB], "resident_count": 2}
-    observe(state, {"event_type": "residents.all_finished", "resident_ids": [ALICE, BOB],
-                    "trigger_path_id": "tpath_open"})
-    assert len(state.pending) == 1
+    from management_portal.society_service.lineage import path_notifications as notifications, domain, program_occurrences
+
+    source = {"event_type": "residents.all_finished", "resident_ids": [ALICE, BOB]}
+    monkeypatch.setattr(notifications, "definition_from_connection", lambda *_: {})
+    monkeypatch.setattr(notifications, "_compiled_program", lambda _: {"event_sources": {"watch": source}})
+    done = [{"node_id": node, "status": "completed"} for node in (ALICE, BOB)]
+    def pending(path, steps):
+        return notifications.finished_items_in(None, lineage_id, path, steps, "2026-12-01T00:00:00Z")
+
+    assert not pending("partial", done[:1])
+    assert not pending("open", [*done, {"node_id": BOB, "status": "running"}])
+    item, = pending("tpath_done", done).values()
+    calls = []
+    def claim(owner, source_id, event, actor, *, cursor, expected_event_source_contract):
+        assert cursor == "resident-run-finished:tpath_done"
+        result = program_occurrences.claim_event_occurrence(owner, source_id, cursor)
+        calls.append((event, result))
+
+    monkeypatch.setattr(domain, "dispatch_lineage_program_event", claim)
+    notifications.deliver(lineage_id, "tpath_done", item)
+    notifications.deliver(lineage_id, "tpath_done", item)
+    assert [(r["status"], r["occurrence_count"]) for _, r in calls] == [("fired", 1), ("duplicate", 1)]
+    assert calls[0][0].payload == {"trigger_path_id": "tpath_done", "resident_ids": sorted([ALICE, BOB]), "resident_count": 2}
+    source["trigger_path_id"] = "other"
+    assert not pending("tpath_done", done)
 
 
 def test_consumed_file_change_moves_the_signature_without_an_event(monkeypatch):

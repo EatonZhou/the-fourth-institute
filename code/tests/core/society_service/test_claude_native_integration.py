@@ -96,7 +96,8 @@ def test_claude_images_reach_native_client_and_common_composer(native_routes):
         bound = {**record, 'resident_id': 'resident_111111111111'}
         assert resident_execution_provider.capability_projection(bound)['image_input'] is True
         account.return_value = {'backend_route_id': 'deepseek_primary'}
-        assert resident_execution_provider.capability_projection(bound)['image_input'] is False
+        assert resident_execution_provider.provider_for(bound).capabilities.supports_media is False
+        assert resident_execution_provider.capability_projection(bound)['image_input'] is True
     projected = resident_chat_projection.project_session({
         'resident_id': 'resident_111111111111', 'resident': record,
         'backend_capabilities': capabilities, 'allows': {'DeliverMessage': True}}, 'test')

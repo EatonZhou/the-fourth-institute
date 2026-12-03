@@ -34,7 +34,7 @@ def test_expired_or_unknown_capability_reads_never_probe(tmp_path, monkeypatch, 
     monkeypatch.setattr(accounts, "AcpClient", native)
     record = {"backend": "antigravity", "backend_route_id": "one"}
     assert resident_execution_provider.provider_for(record).capabilities.supports_media is expected
-    assert resident_execution_provider.capability_projection(record)["image_input"] is expected
+    assert resident_execution_provider.capability_projection(record)["image_input"] is True
     assert AGENT_PROVIDERS["antigravity"]._route_takes_images("one") is expected
     record["resident_id"] = "resident_111111111111"
     monkeypatch.setattr(resident_backend, "execution_account", lambda _: {"backend_route_id": "one"})
@@ -43,7 +43,7 @@ def test_expired_or_unknown_capability_reads_never_probe(tmp_path, monkeypatch, 
     monkeypatch.setattr(resident_protocol, "read_resident_state_snapshots", lambda *a, **k: {
         record["resident_id"]: {"state": {"work_state": "idle"}}})
     items = resident_protocol.get_resident_states([record["resident_id"]], "test")["items"]
-    assert items[0]["controls"]["accepts_images"] is expected
+    assert items[0]["controls"]["accepts_images"] is True
     native.assert_not_called()
 
 

@@ -144,7 +144,7 @@ def test_fixed_reminder_dispatches_work_finished_through_trigger_path(lineage, m
         payload={"message_id": "msg_fixed_reminder_fixture"},
         correlation="fixed-reminder-trigger-path",
     )
-    lineage_domain.dispatch_lineage_program_event(
+    dispatched = lineage_domain.dispatch_lineage_program_event(
         lineage,
         elements["target_done"],
         event,
@@ -159,10 +159,8 @@ def test_fixed_reminder_dispatches_work_finished_through_trigger_path(lineage, m
         {"trigger_path_id": program_identity.event_path_id(lineage, event)},
     )
     assert trace["path"]["trigger_path_id"] == program_identity.event_path_id(lineage, event)
-    assert any(
-        step["node_id"] == elements["fire"]
-        for step in trace["steps"]["items"]
-    ), trace["steps"]["items"]
+    assert trace["path"]["root_node_id"] == elements["target_done"]
+    assert dispatched["results"][0]["wire_id"] == elements["fire"]
 
 
 @pytest.mark.parametrize("include_envelope", [False, True])
@@ -207,7 +205,7 @@ def test_agent_loop_delivers_reviewer_event_with_component_address(lineage, monk
     )
     assert trace["path"]["trigger_path_id"] == program_identity.event_path_id(lineage, event)
     assert any(
-        step["node_id"] == elements["ask_reviewer"]
+        step["wire_id"] == elements["ask_reviewer"] and step["node_id"] == elements["reviewer"]
         for step in trace["steps"]["items"]
     ), trace["steps"]["items"]
 

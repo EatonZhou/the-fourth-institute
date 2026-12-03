@@ -2395,7 +2395,8 @@ def test_effect_success_composes_into_second_resident_route(
     assert source_path != output_path
     child = trigger_paths.get(created["lineage_id"], output_path)
     assert child["cause_kind"] == "step"
-    assert {row["trigger_path_id"] for row in trigger_paths.resident_inputs(created["lineage_id"])} == {output_path}
+    assert {row["trigger_path_id"] for row in trigger_paths.resident_inputs(
+        created["lineage_id"], resident_id=WORK_B, message_id="job_1")} == {output_path}
 
 
 def test_effect_failure_routes_through_an_explicit_event_source(primitive_store, monkeypatch):

@@ -2229,7 +2229,15 @@ def bind_before_execution(record, actor):
     from management_portal.execution import execution_lifecycle
     from .settings_contract import stage_runtime_settings
     from management_portal.execution.resident.runtime_settings import merge_settings
-    configured = configuration(record, resident_backend.session_record(record))
+    try:
+        configured = configuration(record, resident_backend.session_record(record))
+    except AccountChoiceRequired as error:
+        from ..family.roster import is_operating_role
+
+        if not is_operating_role(record):
+            raise
+        # Router and Steward retain accepted work until their account is configured.
+        raise DefaultAccountUnavailable(str(error)) from error
     candidate = deepcopy(record)
     # The role was configured separately. Resolve no remote model catalog while
     # the execution caller holds this Resident's state lock.

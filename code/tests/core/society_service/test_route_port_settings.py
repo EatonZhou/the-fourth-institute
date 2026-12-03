@@ -101,7 +101,7 @@ def test_trigger_origin_counters_are_inherited_by_resident_output(monkeypatch):
     class Connection:
         def execute(self, sql, params):
             assert "trigger_path_steps" in sql
-            assert params == ("lineage_0123456789ab", "resident_0123456789ab", "message_1")
+            assert params == ("resident_0123456789ab", "message_1", "lineage_0123456789ab")
             payload = {
                 "payload": {
                     "trigger_origin_id": "origin_1",
@@ -134,7 +134,7 @@ def test_trigger_origin_counters_are_persisted_on_path_input(monkeypatch):
     class Connection:
         def execute(self, sql, params):
             assert "jsonb_set" in sql and "trigger_paths" in sql
-            assert params == ('"origin_1"', '"path_1"', '{"wire_route": 3}', "path_1")
+            assert params == ("lineage_0123456789ab", "path_1", '"origin_1"', '"path_1"', '{"wire_route": 3}')
 
     class Database:
         @contextmanager

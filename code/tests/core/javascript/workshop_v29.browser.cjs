@@ -37,6 +37,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
   let box=await node.boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+65,box.y+box.height/2-50,{steps:12});await page.mouse.up();
   const saved=await page.evaluate(()=>JSON.stringify(graphViews[workshop.template().template_id].positions));
   await node.click();await node.press('Enter');
+  await root.locator(".templateResidentOverlay [data-portal-detail-close]").waitFor({state:"visible"});
   const heading=await root.locator('.templateResidentOverlay .residentMenuHeading').boundingBox(),close=await root.locator('.templateResidentOverlay [data-portal-detail-close]').boundingBox();
   assert.ok(Math.abs(close.y-heading.y)<8);assert.ok(close.x>heading.x);
   await root.locator('.templateResidentOverlay [data-portal-detail-close]').click();

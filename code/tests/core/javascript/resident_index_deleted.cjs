@@ -112,7 +112,7 @@ async function deletedPin(browser, source) {
       const id = args.resident_id;
       const commit = result => reply(200, {status:'committed', result});
       if (!id) return commit({paged:true, entries:omitted ? [entry(other)] : [entry(rid),entry(other),{...entry(older),pinned:false}],
-        ready:true, read_revision:1, content_signature:omitted ? 'removed' : 'present'});
+        next_page_token:'fixture-next-page', ready:true, read_revision:1, content_signature:omitted ? 'removed' : 'present'});
       targetReads++;
       targetIds.push(id);
       if (unavailable) return reply(503, {error:'temporarily unavailable'});

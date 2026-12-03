@@ -84,9 +84,8 @@ def test_queue_full_trigger_path_retains_rejected_wire_and_drop_status(runtime_s
     assert second["results"][0]["status"] == "queue_full"
     path = trigger_paths.get(lineage_id, second["trigger_path_id"])
     assert path["status"] == "completed"
-    step, = path["steps"]
-    assert step["status"] == "skipped"
-    outcome, = step["result"]["deliveries"]
+    assert path["steps"] == []
+    outcome, = path["result"]["deliveries"]
     assert (outcome["wire_id"], outcome["status"]) == (wire, "queue_full")
 
 

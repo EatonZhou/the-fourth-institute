@@ -67,7 +67,7 @@ def test_missing_or_invalid_site_never_claims_off(config, readiness, code):
 ])
 def test_definition_validation(change, readiness):
     rows = definitions()
-    lineages, nodes, components = (rows[("lineage", key)] for key in ("lineages", "lineage_nodes", "lineage_components"))
+    lineages, nodes, components = (rows[("society", key)] for key in ("lineages", "lineage_nodes", "lineage_components"))
     if change == "missing_lineage": lineages.clear()
     elif change == "duplicate_lineage": lineages.append(deepcopy(lineages[0]))
     elif change == "missing_node": nodes.pop(0)
