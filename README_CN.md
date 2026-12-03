@@ -1,6 +1,6 @@
 # 第四大学 · The Fourth Institute
 
-[English](README.md) | **简体中文**
+[English](README.md) | **简体中文** | [📚 团队部署与实战指南（Wiki）](https://eatonzhou.github.io/the-fourth-institute/)
 
 **版本 1.0.0** · Release tag：`v1.0.0`
 
@@ -27,6 +27,18 @@
 ### 3. 给 Agent 一个任务
 
 选择一个 Agent 或团队，加入资料，直接告诉它要做什么。例如：“阅读这些论文，比较它们的实验方法，写一份带来源链接的总结。”
+
+## 团队部署与实战指南（Wiki）
+
+想从个人本地版平滑演进到 24 小时团队共享基地，并完整体验 Telepus、Daily News、Watchboard、Portal 自我开发与个性化投影等玩法，请阅读在线文档站 **[TFI Portal 团队落地与实战指南](https://eatonzhou.github.io/the-fourth-institute/)**（同时提供面向 AI Agent 的 [`llms.txt`](https://eatonzhou.github.io/the-fourth-institute/llms.txt) 与 [`llms-full.txt`](https://eatonzhou.github.io/the-fourth-institute/llms-full.txt)）：
+
+> 整套指南采用“人机双轨”排版：正文面向人类讲清前提、选型与玩法；命令、网络隧道、代理与 HATG 指令收在 `🤖` 折叠块中，支持一键复制直接交给你的 AI Agent 或站内自带的 `Portal 开发` 团队执行。
+
+- **[1. Quick Start（个人本地版）](https://eatonzhou.github.io/the-fourth-institute/guide/01-quick-start)**：单机跑通本地实例、接入订阅或跨协议 API 账号，并完成首次 `Ask Me Anything` 对话。
+- **[2. 升级到团队版（服务器与网络）](https://eatonzhou.github.io/the-fourth-institute/guide/02-team-deployment)**：服务器准备、局域网 / 虚拟内网 / 公网 VPS 隧道三种连入方案、出站代理与 `NO_PROXY` 避坑、PAR 权限管理、多 AI 账号额度池及外部 Agent 接入。
+- **[3. 按需解锁扩展能力](https://eatonzhou.github.io/the-fourth-institute/guide/03-optional-extensions)**：明确安装包自带与按需选装边界（PPT 预览、汇报视频、LaTeX、语义搜索、多机 GPU/Colab、大盘挂载、SMTP 与定时备份）。
+- **日常玩法实战**：[4A. 个人幕僚与打破网页边界（AMA / Telepus / Chatroom / Pulse）](https://eatonzhou.github.io/the-fourth-institute/guide/04a-personal-and-communication) · [4B. 每日情报与后台自动化（Daily News / Watchboard）](https://eatonzhou.github.io/the-fourth-institute/guide/04b-automation-and-daily-news) · [4C. 自我开发、投影与多 Agent 协作](https://eatonzhou.github.io/the-fourth-institute/guide/04c-self-evolution-and-multi-agent)。
+- **[5. 设计哲学与系统架构](https://eatonzhou.github.io/the-fourth-institute/guide/05-philosophy-and-architecture)** · **[6. 能力演进阶梯与避坑 FAQ](https://eatonzhou.github.io/the-fourth-institute/guide/06-maturity-roadmap-and-faq)**。
 
 ## 你可以用它做什么
 

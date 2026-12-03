@@ -1,0 +1,17 @@
+{
+  "name": "tfi-portal-wiki",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TFI Portal 团队部署与实战使用指南文档站（标准 Markdown 单一源文件 + VitePress）",
+  "scripts": {
+    "docs:prepare": "node scripts/generate-ai-assets.mjs",
+    "docs:dev": "npm run docs:prepare && vitepress dev docs",
+    "docs:build": "npm run docs:prepare && vitepress build docs",
+    "docs:preview": "vitepress preview docs"
+  },
+  "devDependencies": {
+    "mermaid": "^11.12.0",
+    "vitepress": "^1.6.4"
+  }
+}

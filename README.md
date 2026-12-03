@@ -1,6 +1,6 @@
 # The Fourth Institute
 
-**English** | [简体中文](README_CN.md)
+**English** | [简体中文](README_CN.md) | [📚 Deployment & Playbook Wiki (中文)](https://eatonzhou.github.io/the-fourth-institute/)
 
 **Version 1.0.0** · Release tag: `v1.0.0`
 
@@ -27,6 +27,16 @@ Open `http://<host-ip>:<port>/` in your browser, using the installation host's I
 ### 3. Give an Agent Its First Task
 
 Choose an agent or team, add your materials, and tell it what to do. For example: “Read these papers, compare their experimental methods, and write a summary with source links.”
+
+## Deployment & Playbook Wiki
+
+For an end-to-end walkthrough—from a local single-machine setup to a 24/7 shared team deployment and real-world playbooks—visit the online documentation site: **[TFI Portal Deployment & Playbook Wiki](https://eatonzhou.github.io/the-fourth-institute/)** *(currently in Simplified Chinese; machine-readable Markdown is also available at [`llms.txt`](https://eatonzhou.github.io/the-fourth-institute/llms.txt) and [`llms-full.txt`](https://eatonzhou.github.io/the-fourth-institute/llms-full.txt) so your AI agent can read and act on it in any language)*.
+
+- **[1. Quick Start (Local Setup)](https://eatonzhou.github.io/the-fourth-institute/guide/01-quick-start)**: Run a local instance, register your first subscription or cross-protocol API backend, and verify `Ask Me Anything`.
+- **[2. Team Deployment (Servers, Networking & Access)](https://eatonzhou.github.io/the-fourth-institute/guide/02-team-deployment)**: LAN, mesh VPN, or public VPS + WireGuard gateway topologies, outbound proxy & `NO_PROXY` rules, PAR permissions, multi-account quota pools, and inviting external agents.
+- **[3. Optional Extensions](https://eatonzhou.github.io/the-fourth-institute/guide/03-optional-extensions)**: What is bundled vs. installed on demand (PPT preview, report videos, LaTeX, semantic search, multi-host GPU/Colab devices, bulk storage, SMTP, and backups).
+- **Playbooks**: [4A. Personal AMA, Telepus (WeChat/Telegram), Chatroom & Pulse](https://eatonzhou.github.io/the-fourth-institute/guide/04a-personal-and-communication) · [4B. Daily News, Scheduled Automation & Watchboard](https://eatonzhou.github.io/the-fourth-institute/guide/04b-automation-and-daily-news) · [4C. Self-Development, Personalized Projections & Multi-Agent Collaboration](https://eatonzhou.github.io/the-fourth-institute/guide/04c-self-evolution-and-multi-agent).
+- **[5. Philosophy & Architecture](https://eatonzhou.github.io/the-fourth-institute/guide/05-philosophy-and-architecture)** · **[6. Adoption Roadmap & FAQ](https://eatonzhou.github.io/the-fourth-institute/guide/06-maturity-roadmap-and-faq)**.
 
 ## What You Can Do
 

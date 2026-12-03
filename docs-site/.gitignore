@@ -1,0 +1,8 @@
+node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+docs/.vitepress/theme/generated/
+docs/public/raw/
+docs/public/llms.txt
+docs/public/llms-full.txt
+.DS_Store
