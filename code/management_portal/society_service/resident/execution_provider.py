@@ -19,6 +19,10 @@ class ExecutionCapabilities:
     runtime_settings: tuple[str, ...] = ()
 
 
+def accepts_images(capabilities: ExecutionCapabilities) -> bool:
+    return capabilities.supports_media or capabilities.local_tools
+
+
 @dataclass(frozen=True)
 class DeliveryRequest:
     lineage_id: str
@@ -180,7 +184,7 @@ def capability_projection(record: Mapping[str, Any]) -> dict[str, Any]:
         "native_fork": capabilities.supports_fork,
         "portal_fork": capabilities.supports_fork,
         "native_permissions": capabilities.native_permissions,
-        "image_input": capabilities.supports_media,
+        "image_input": accepts_images(capabilities),
         "session_restart": capabilities.supports_session_restart,
         "active_turn_input": capabilities.supports_active_turn_input,
         "runtime_settings": list(capabilities.runtime_settings),

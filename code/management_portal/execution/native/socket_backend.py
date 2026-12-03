@@ -413,7 +413,7 @@ class NativeSocketBackend:
                 return False, "subagent_stop_unsupported"
             result = client.stop_subagent(session_key, session_id, tool_use_id=str(items[0].get("tool_use_id") or ""))
             return bool(result.get("stopped")), str(result.get("reason") or "")
-        text = text_input(items)
+        text = text_input(items, image_references=True)
         if not text:
             return False, "turn_input_not_text"
         result = self.client_factory().steer(

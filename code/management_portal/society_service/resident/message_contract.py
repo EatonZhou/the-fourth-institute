@@ -92,7 +92,9 @@ def input_parts(
     # File handles are resolved in place after attachment authorization.
     content = inline_message_text(parts)
     if not content.strip():
-        raise ValueError("Resident input requires a text content part")
+        if not media:
+            raise ValueError("Resident input requires a text content part")
+        content = "[图片]"
     return (
         content,
         media,

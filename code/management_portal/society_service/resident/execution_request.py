@@ -123,6 +123,11 @@ def build_native_turn_request(
     snapshot = (job.get('context_refs') or {}).get('verified_material_snapshot') or {}
     from management_common.feature_contributions import resident_input_variants
     canonical_prompt = str(job.get('raw_message') or '') if scoped else str(job.get('actual_sent_prompt') or job.get('message') or job.get('raw_message') or '')
+    if input_media and not definition.native_image_input(backend_route_id):
+        from .media_domain import with_image_references
+        canonical_prompt = with_image_references(canonical_prompt, (image.source for image in input_media))
+        if definition.image_input_transport != "path_reference":
+            input_media = ()
     input_variants = resident_input_variants(snapshot, canonical_prompt)
     if input_variants is not None:
         variants = {'input_variants': input_variants}
@@ -139,12 +144,7 @@ def build_native_turn_request(
     return build_agent_turn_request(
         actor=actor,
         agent_id=exact_resident_id,
-        prompt=(str(job.get("raw_message") or "") if scoped else str(
-            job.get("actual_sent_prompt")
-            or job.get("message")
-            or job.get("raw_message")
-            or ""
-        )) + (f"\n\n{review_instructions}" if review_instructions else ""),
+        prompt=canonical_prompt + (f"\n\n{review_instructions}" if review_instructions else ""),
         provider=backend,
         correlation_id=str(job.get("execution_id") or ""),
         cwd=cwd,

@@ -114,7 +114,7 @@ def _conversation_control_projection(
             # A facade routing a request can withdraw it before any member starts work.
             "can_stop": stop_allowed and (bool(active_message_id) or state.get("work_phase") == family_facade.ROUTING_PHASE),
             "active_turn_input": capabilities.supports_active_turn_input,
-            "accepts_images": capabilities.supports_media,
+            "accepts_images": resident_execution_provider.accepts_images(capabilities),
             "accepts_files": capabilities.local_tools,
             "disabled_reason": problem or ("" if allowed else "当前对话无发送权限。"),
             "quota_switch": quota_switch,

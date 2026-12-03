@@ -17,6 +17,7 @@ from management_common.portal.paths import path as portal_path
 from management_portal.execution.providers.claude_code_client import shared_client as shared_claude_client
 
 from ...backend_contracts import BackendInvocation
+from ..claude_code_client import ClaudeCodeError
 from ...contracts import positive_int
 from .transcript_compaction import claude_transcript_path, read_claude_latest_compaction
 from ...harness.core import InvocationTransformResult
@@ -154,10 +155,21 @@ class ClaudeBackend(NativeSocketBackend):
                 media.append({"media_type": "image", "source_type": "url", "source": item["url"]})
             else:
                 return False, "unsupported_turn_input"
-        result = self.client_factory().steer(
-            session_key, session_id, turn_id=turn_id, text="\n\n".join(texts), control_id=control_id,
-            input_media=media, provider_profile=self._route,
-        )
+        def send_references():
+            return super(ClaudeBackend, self).deliver_turn_input(session_key=session_key, session_id=session_id,
+                                                                 turn_id=turn_id, items=items, control_id=control_id)
+
+        if self._route and not AGENT_PROVIDERS["claude"].native_image_input(self._route):
+            return send_references()
+        try:
+            result = self.client_factory().steer(
+                session_key, session_id, turn_id=turn_id, text="\n\n".join(texts), control_id=control_id,
+                input_media=media, provider_profile=self._route,
+            )
+        except ClaudeCodeError as error:
+            if str(error) != "unsupported Claude Code backend method: turn/steer_media":
+                raise
+            return send_references()
         return bool(result.get("steered")), str(result.get("reason") or "")
 
     def media_options(self, invocation: BackendInvocation) -> dict[str, Any]:

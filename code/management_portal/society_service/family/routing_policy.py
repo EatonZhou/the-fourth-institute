@@ -190,4 +190,4 @@ def _can_take(member_id: str, message: Mapping[str, Any]) -> bool:
     kinds = {
         str(part.get("type") or "") for part in message.get("content_parts") or [] if isinstance(part, Mapping)
     }
-    return not (("image" in kinds and not capabilities.supports_media) or ("file" in kinds and not capabilities.local_tools))
+    return not (("image" in kinds and not resident_execution_provider.accepts_images(capabilities)) or ("file" in kinds and not capabilities.local_tools))

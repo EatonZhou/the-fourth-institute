@@ -28,11 +28,19 @@ STOP_WAIT_SECONDS = 60.0
 Deliver = Callable[[str, list[dict[str, Any]], str], tuple[bool, str]]
 
 
-def text_input(items: list[dict[str, Any]]) -> str:
-    """The text of input items, or "" when an item is not text."""
+def text_input(items: list[dict[str, Any]], *, image_references: bool = False) -> str:
+    """Render text and optionally staged image references for tool-capable agents."""
 
     texts: list[str] = []
     for item in items:
+        if image_references and isinstance(item, dict) and item.get("type") in {"image", "localImage"}:
+            source = item.get("path") if item["type"] == "localImage" else item.get("url")
+            if not source:
+                return ""
+            marker = f"[image: {source}]"
+            if not any(marker in text for text in texts):
+                texts.append(marker)
+            continue
         if not isinstance(item, dict) or item.get("type") != "text":
             return ""
         text = str(item.get("text") or "")

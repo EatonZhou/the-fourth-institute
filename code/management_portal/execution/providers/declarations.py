@@ -185,9 +185,12 @@ class ProviderDeclaration:
         capabilities = set(self.harness)
         if self.active_turn_input:
             capabilities.add(ACTIVE_TURN_INPUT)
-        if self.media and self.image_input_transport == "native" and self._route_takes_images(route):
+        if self.native_image_input(route):
             capabilities.add(NATIVE_IMAGE_INPUT)
         return frozenset(capabilities)
+
+    def native_image_input(self, route: str) -> bool:
+        return self.media and self.image_input_transport == "native" and self._route_takes_images(route)
 
     def _route_takes_images(self, route: str) -> bool:
         """Some Backends reach several model routes; not all of them read images."""

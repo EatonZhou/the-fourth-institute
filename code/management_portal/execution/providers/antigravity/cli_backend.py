@@ -14,6 +14,7 @@ from management_portal.execution.providers.antigravity_client import AcpError, A
 from management_portal.execution.providers.antigravity_runtime import supported_version
 from management_portal.execution.providers.antigravity_account_host import connect_account
 from management_portal.execution.providers.antigravity_input_media import prompt_content
+from ...contracts import InputMedia
 from ...turn_input_pump import TurnInputPump, text_input
 from . import cli as antigravity_cli
 from ...backend_contracts import BackendResult
@@ -426,12 +427,20 @@ class AntigravityCliBackend:
         turn.active_turn = True
         try:
             def steer(turn_id, items, control_id):
-                value = text_input(items)
-                if not value or turn_id != turn.turn_id:
+                if turn_id != turn.turn_id:
+                    return False, "no_active_turn"
+                value = text_input([item for item in items if item.get("type") == "text"])
+                media = []
+                for item in items:
+                    if item.get("type") == "localImage":
+                        media.append(InputMedia("image", "local_path", item["path"]))
+                    elif item.get("type") != "text":
+                        return False, "unsupported_turn_input"
+                if not value and not media:
                     return False, "turn_input_not_text"
                 if turn.portal_only and re.match(r"^/[a-zA-Z][\w-]*(?:\s|$)", value.lstrip()):
                     return False, "native_commands_disabled"
-                client.call("portal/steer", {"sessionId": turn.sid, "prompt": [{"type": "text", "text": value}]})
+                client.call("portal/steer", {"sessionId": turn.sid, "prompt": prompt_content(value, media)})
                 return True, ""
 
             with ExitStack() as stack:

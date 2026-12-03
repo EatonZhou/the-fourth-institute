@@ -247,3 +247,27 @@ def test_mailbox_image_reaches_active_cli_once(tmp_path, monkeypatch):
     assert cli.texts == [[{"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                        "data": "aW1hZ2U="}},
                           {"type": "text", "text": "Compare this screenshot"}]]
+
+
+def test_old_daemon_uses_staged_reference_on_unknown_media_method(monkeypatch):
+    from management_portal.execution.providers.claude.backend import ClaudeBackend
+    from management_portal.execution.providers.claude_code_client import ClaudeCodeClient, ClaudeCodeError
+
+    client = ClaudeCodeClient()
+    calls = []
+
+    def request(method, params, **kwargs):
+        calls.append((method, params))
+        if method == "turn/steer_media":
+            raise ClaudeCodeError("unsupported Claude Code backend method: turn/steer_media")
+        return {"steered": True}
+
+    monkeypatch.setattr(client, "_request", request)
+    backend = ClaudeBackend()
+    monkeypatch.setattr(backend, "client_factory", lambda: client)
+    assert backend.deliver_turn_input(session_key="r", session_id="s", turn_id="t", control_id="id",
+        items=[{"type": "text", "text": "[file: /work/spec.pdf]"}, {"type": "localImage", "path": "/work/0.png"}]
+    ) == (True, "")
+    assert [method for method, _ in calls] == ["turn/steer_media", "turn/steer"]
+    assert calls[1][1]["control_id"] == "id"
+    assert calls[1][1]["text"] == "[file: /work/spec.pdf]\n\n[image: /work/0.png]"

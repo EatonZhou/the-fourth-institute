@@ -306,8 +306,8 @@ def _context_refs_include_image(value: object) -> bool:
 
 
 def _ensure_backend_accepts_context_refs(record: dict[str, Any], context_refs: object) -> None:
-    if not resident_execution_provider.provider_for(record).capabilities.supports_media and _context_refs_include_image(context_refs):
-        raise ValueError("Claude Code + DeepSeek 当前不支持图片输入；请改用文字或文本文件")
+    if not resident_execution_provider.accepts_images(resident_execution_provider.provider_for(record).capabilities) and _context_refs_include_image(context_refs):
+        raise ValueError("该执行后端无法读取图片引用")
 
 
 def _resident_message_cwd(
@@ -995,7 +995,7 @@ def _require_supported_input(request: ResidentInput, capabilities: Any) -> None:
         ).strip().casefold()
         if media_type == "file" and not capabilities.local_tools:
             raise ValueError("该 Resident ExecutionProvider 不读取本地文件附件")
-        if media_type != "file" and not capabilities.supports_media:
+        if media_type != "file" and not resident_execution_provider.accepts_images(capabilities):
             raise ValueError("该 Resident ExecutionProvider 不读取图片输入")
 
 
@@ -1063,7 +1063,7 @@ def _prepared_input(
     }
     authored_parts = (request.protocol_input or {}).get("content_parts")
     provider_input = message_quotes.with_quote(
-        resident_message_contract.inline_message_text(authored_parts, file_references)
+        (resident_message_contract.inline_message_text(authored_parts, file_references) or message)
         if authored_parts else message,
         request.quote,
     )

@@ -260,12 +260,14 @@ def test_a_quote_of_a_members_message_goes_straight_back_to_that_member(family, 
     message = {**_stored(facade, ask("看图", quote="msg_00000000000001d1")), "content_parts": [image]}
 
     class Provider:
-        def __init__(self, reads_images):
-            self.capabilities = type("Capabilities", (), {"supports_media": reads_images, "local_tools": True})()
+        def __init__(self, reads_images, local_tools=True):
+            self.capabilities = type("Capabilities", (), {"supports_media": reads_images, "local_tools": local_tools})()
 
     monkeypatch.setattr(resident_execution_provider, "provider_for", lambda item: Provider(True))
     assert family_facade.quoted_member(record, message) == member
     monkeypatch.setattr(resident_execution_provider, "provider_for", lambda item: Provider(False))
+    assert family_facade.quoted_member(record, message) == member
+    monkeypatch.setattr(resident_execution_provider, "provider_for", lambda item: Provider(False, False))
     assert family_facade.quoted_member(record, message) == ""
 
 

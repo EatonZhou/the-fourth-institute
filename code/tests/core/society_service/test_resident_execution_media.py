@@ -380,3 +380,31 @@ def test_queue_promotion_preserves_native_input_media(
 
     assert job['execution_id'].startswith('execution-')
     assert job["input_media"] == media
+
+
+@pytest.mark.parametrize(("provider", "native"), [
+    ("antigravity", True), ("claude", True), ("codex", True),
+    ("dsh", False), ("kimi", False), ("opencode", False),
+])
+def test_running_turn_keeps_image_and_document(provider, native, monkeypatch, tmp_path):
+    from management_portal.society_service.resident import input_queue_domain as queue, backend as routing
+    from management_portal.execution.providers.declarations import ProviderDeclaration
+
+    monkeypatch.setattr(ProviderDeclaration, "_route_takes_images", lambda self, route: True)
+    monkeypatch.setattr(routing, "execution_account", lambda record: {"backend_route_id": "fixture"})
+    monkeypatch.setattr(routing, "execution_backend", lambda record: provider)
+    monkeypatch.setattr(queue.resident_prompt_domain, "build_resident_prompt", lambda record, job: job["message"])
+    image = tmp_path / "image.png"
+    image.write_bytes(VALID_PNG_BYTES)
+    text = "[file: /work/spec.pdf]"
+    item = {"message": text, "input_media": [{"media_type": "image", "source_type": "local_path", "source": str(image)}]}
+    parts = queue._queued_active_turn_input(queue._running_turn_prompt({}, item))
+    assert parts == ([{"type": "text", "text": text}, {"type": "localImage", "path": str(image)}]
+                     if native else [{"type": "text", "text": f"{text}\n\n[image: {image}]"}])
+
+
+def test_image_only_input_keeps_original_attachment():
+    from management_portal.society_service.resident.message_contract import input_parts
+    image = {"type": "image", "path": "/work/a.png"}
+    text, media, *_ = input_parts({"content_parts": [image]})
+    assert text.strip() and media == [image]

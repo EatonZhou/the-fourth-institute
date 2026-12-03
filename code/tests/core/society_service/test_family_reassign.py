@@ -326,7 +326,7 @@ def test_intake_preflight_is_read_only_and_shares_capability_checks(family, monk
     assert resident_execution_work.read(record) == before
     envelope["content_parts"].append({"type": "image", "path": "/preflight-must-not-stage-this-file.png"})
     monkeypatch.setattr(intake.resident_execution_provider, "provider_for", lambda _: SimpleNamespace(
-        capabilities=SimpleNamespace(supports_media=False, local_tools=True)))
+        capabilities=SimpleNamespace(supports_media=False, local_tools=False)))
     with operation_identity_scope(OperationIdentity.for_actor("sample_admin")), pytest.raises(ValueError, match="图片"):
         intake.preflight_resident_input(family["right"], "sample_admin", envelope, business_ref=ref)
     assert _stored(family["right"], envelope["message_id"]) is None

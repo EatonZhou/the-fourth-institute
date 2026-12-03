@@ -311,6 +311,14 @@ def resident_input_media(
     return normalized
 
 
+def with_image_references(text: str, sources: Iterable[str]) -> str:
+    for source in sources:
+        marker = f"[image: {source}]"
+        if marker not in text:
+            text = (text + "\n\n" + marker).strip()
+    return text
+
+
 def provider_message_with_native_media(
     record: dict[str, Any],
     message: str,

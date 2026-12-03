@@ -564,7 +564,17 @@ def _running_turn_prompt(record: Mapping[str, Any], item: Mapping[str, Any]) -> 
     prompt_job = dict(item)
     prompt_job["message"] = str(item.get("effective_message") or item.get("raw_message") or item.get("message") or "")
     prompt = resident_prompt_domain.build_resident_prompt(dict(record), prompt_job)
-    return {**item, "message": prompt, "actual_sent_prompt": prompt}
+    media = item.get("input_media") or []
+    if media:
+        from . import backend as resident_backend
+        from management_portal.execution.providers.catalog import AGENT_PROVIDERS
+        definition = AGENT_PROVIDERS.get(resident_backend.execution_backend(record))
+        route = resident_backend.execution_account(record).get("backend_route_id") or ""
+        if definition and not definition.native_image_input(route):
+            from .media_domain import with_image_references
+            prompt = with_image_references(prompt, [image["source"] for image in media])
+            media = []
+    return {**item, "message": prompt, "actual_sent_prompt": prompt, "input_media": media}
 
 
 def _queued_active_turn_input(selected: Mapping[str, Any]) -> list[dict[str, Any]]:
