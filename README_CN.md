@@ -1,8 +1,10 @@
 # 第四大学 · The Fourth Institute
 
-[English](README.md) | **简体中文** | [📚 团队部署与实战指南（Wiki）](https://eatonzhou.github.io/the-fourth-institute/)
+[English](README.md) | **简体中文**
 
 **版本 1.0.0** · Release tag：`v1.0.0`
+
+**完整使用文档（Wiki）**：[从零安装、团队部署到日常玩法的实战指南](https://eatonzhou.github.io/the-fourth-institute/) · [给 AI Agent 直接读取的 `llms.txt`](https://eatonzhou.github.io/the-fourth-institute/llms.txt)
 
 **在同一个工作台中，操作 AI Agent、组织团队、持续推进科研。**
 
@@ -10,35 +12,33 @@
 
 ## Install · 安装
 
-| 系统 | 下载 |
+| 系统 | 说明与指南 |
 | --- | --- |
-| Linux | [源码安装说明](INSTALL.md) |
+| Linux | [源码安装说明（命令行参考）](INSTALL.md) · [新手快速起步指南（Wiki）](https://eatonzhou.github.io/the-fourth-institute/guide/01-quick-start) |
+
+如果希望部署成整个团队长期共用的环境，或按需接入更多扩展能力，可继续参考 [团队部署指南](https://eatonzhou.github.io/the-fourth-institute/guide/02-team-deployment)。
 
 ## Quick Start · 快速开始
 
-### 1. 打开 Portal 并登录
+### 1. 启动 Portal 并登录
 
-在浏览器中输入 `http://<安装主机IP>:<端口>/` 访问 Portal，端口以安装时配置为准。按页面提示完成首次注册或登录。安装和局域网访问设置见[安装说明](INSTALL.md)。
+按 [源码安装说明](INSTALL.md) 或 [新手快速起步指南](https://eatonzhou.github.io/the-fourth-institute/guide/01-quick-start) 在本机完成安装后，在浏览器中打开安装程序生成的初始化链接（默认 `http://<安装主机IP>:<端口>/`），创建首位管理员账号并登录。
+
+> 不熟悉命令行也没关系：在线文档把所有操作命令都收进了折叠块里，支持一键复制，直接交给本机已有的 AI Agent 替你完成安装与配置即可。
 
 ### 2. 连接 AI
 
-**推荐使用本机已有的 Agent，帮助你将 AI 账号或模型 API 注册到 Portal。** 也可以在 Portal 的「执行配置」中手动添加，完成后选择默认 AI。
+**推荐使用本机已有的 Agent，帮助你将 AI 账号或模型 API 注册到 Portal。** 也可以在 Portal 的「执行配置」中手动添加订阅账号或模型 API，测试连通后设为默认 AI。完整步骤见 [快速起步指南](https://eatonzhou.github.io/the-fourth-institute/guide/01-quick-start)。
 
 ### 3. 给 Agent 一个任务
 
 选择一个 Agent 或团队，加入资料，直接告诉它要做什么。例如：“阅读这些论文，比较它们的实验方法，写一份带来源链接的总结。”
 
-## 团队部署与实战指南（Wiki）
+跑通之后，可以在 **[在线实战指南（Wiki）](https://eatonzhou.github.io/the-fourth-institute/)** 按需查阅进阶内容：
 
-想从个人本地版平滑演进到 24 小时团队共享基地，并完整体验 Telepus、Daily News、Watchboard、Portal 自我开发与个性化投影等玩法，请阅读在线文档站 **[TFI Portal 团队落地与实战指南](https://eatonzhou.github.io/the-fourth-institute/)**（同时提供面向 AI Agent 的 [`llms.txt`](https://eatonzhou.github.io/the-fourth-institute/llms.txt) 与 [`llms-full.txt`](https://eatonzhou.github.io/the-fourth-institute/llms-full.txt)）：
-
-> 整套指南采用“人机双轨”排版：正文面向人类讲清前提、选型与玩法；命令、网络隧道、代理与 HATG 指令收在 `🤖` 折叠块中，支持一键复制直接交给你的 AI Agent 或站内自带的 `Portal 开发` 团队执行。
-
-- **[1. Quick Start（个人本地版）](https://eatonzhou.github.io/the-fourth-institute/guide/01-quick-start)**：单机跑通本地实例、接入订阅或跨协议 API 账号，并完成首次 `Ask Me Anything` 对话。
-- **[2. 升级到团队版（服务器与网络）](https://eatonzhou.github.io/the-fourth-institute/guide/02-team-deployment)**：服务器准备、局域网 / 虚拟内网 / 公网 VPS 隧道三种连入方案、出站代理与 `NO_PROXY` 避坑、PAR 权限管理、多 AI 账号额度池及外部 Agent 接入。
-- **[3. 按需解锁扩展能力](https://eatonzhou.github.io/the-fourth-institute/guide/03-optional-extensions)**：明确安装包自带与按需选装边界（PPT 预览、汇报视频、LaTeX、语义搜索、多机 GPU/Colab、大盘挂载、SMTP 与定时备份）。
-- **日常玩法实战**：[4A. 个人幕僚与打破网页边界（AMA / Telepus / Chatroom / Pulse）](https://eatonzhou.github.io/the-fourth-institute/guide/04a-personal-and-communication) · [4B. 每日情报与后台自动化（Daily News / Watchboard）](https://eatonzhou.github.io/the-fourth-institute/guide/04b-automation-and-daily-news) · [4C. 自我开发、投影与多 Agent 协作](https://eatonzhou.github.io/the-fourth-institute/guide/04c-self-evolution-and-multi-agent)。
-- **[5. 设计哲学与系统架构](https://eatonzhou.github.io/the-fourth-institute/guide/05-philosophy-and-architecture)** · **[6. 能力演进阶梯与避坑 FAQ](https://eatonzhou.github.io/the-fourth-institute/guide/06-maturity-roadmap-and-faq)**。
+- **给整个团队用**：怎么把单机版升级成全员随时可连的共享服务器，让多人共用多个 AI 账号不断档，并按需接入更多工具与算力（[团队部署](https://eatonzhou.github.io/the-fourth-institute/guide/02-team-deployment) · [按需扩展](https://eatonzhou.github.io/the-fourth-institute/guide/03-optional-extensions)）。
+- **发挥日常威力**：怎样在手机上随时指挥团队的 AI、让后台 Agent 每天自动收集情报和巡检任务，以及让软件自己修 Bug 并按业务长出专属界面（[日常玩法指南](https://eatonzhou.github.io/the-fourth-institute/guide/04a-personal-and-communication)）。
+- **理念与排障**：了解系统为什么这样设计，以及新手最常遇到问题的速查解法（[设计哲学与架构](https://eatonzhou.github.io/the-fourth-institute/guide/05-philosophy-and-architecture) · [上手路线与 FAQ](https://eatonzhou.github.io/the-fourth-institute/guide/06-maturity-roadmap-and-faq)）。
 
 ## 你可以用它做什么
 
