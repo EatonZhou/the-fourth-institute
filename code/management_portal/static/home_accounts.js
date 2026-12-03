@@ -50,13 +50,33 @@
     }
 
     function accountQuotaWindows(account) {
-      const windows = Array.isArray(account.rate_limits) ? account.rate_limits : [];
+      let windows = Array.isArray(account.rate_limits) ? account.rate_limits : [];
+      const claudeSubscription = account.provider === "claude" && (!account.kind || account.kind === "subscription_login");
       const quota = account.quota_reserve || {};
       if (quota.status === "reserved" && quota.remaining_percent === 0
           && (!windows.length || windows.every(window => accountQuotaWindowIsStale(window)))) {
-        return (quota.windows || []).filter(quotaWindow => quotaWindow.remaining_percent === 0).map(quotaWindow => ({
+        const exhausted = (quota.windows || []).filter(quotaWindow => quotaWindow.remaining_percent === 0).map(quotaWindow => ({
           id: quotaWindow.window, label: rateLimitWindowLabel(quotaWindow, window.PortalI18n.t("额度")), remaining_percent: 0, stale: true, resets_at: quotaWindow.resets_at,
         }));
+        if (!claudeSubscription) return exhausted;
+        windows = [...exhausted, ...windows.filter(item => !exhausted.some(reading => reading.id === item.id))];
+      }
+      if (claudeSubscription) {
+        const ordered = [["five_hour", "5 小时"], ["seven_day", "每周"]];
+        const fable = "seven_day_overage_included";
+        const {id, name} = account.subscription?.tier || {};
+        const plan = String(id || name || "").trim().toLowerCase();
+        if (["max", "max_5x", "max_20x", "ultra"].includes(plan) || windows.some(item => item.id === fable)) {
+          ordered.push([fable, "Fable 每周"]);
+        }
+        const primaryIds = new Set(ordered.map(([key]) => key));
+        return [
+          ...ordered.map(([key, label]) => ({
+            ...(windows.find(item => item.id === key) || {id: key, remaining_percent: null}),
+            label,
+          })),
+          ...windows.filter(item => !primaryIds.has(item.id)),
+        ];
       }
       if (account.provider === "codex") {
         return windows.map(item => item.id === "primary" && Number(item.window_duration_mins) === 30 * 24 * 60

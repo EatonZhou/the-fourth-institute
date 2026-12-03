@@ -15,6 +15,14 @@ for (const name of ['accountQuotaWindow', 'accountQuotaWindowIsStale', 'accountQ
   vm.runInContext(fn.source, context);
 }
 try {
+  const claude = {provider: 'claude', kind: 'subscription_login', subscription: {tier: {id: 'ultra'}},
+    rate_limits: [{id: 'seven_day', remaining_percent: 60}, {id: 'five_hour', remaining_percent: 70}]};
+  const quotaRows = input => Array.from(context.accountSummaryQuotaWindows(input), row => [row.id, row.remaining_percent]);
+  assert.deepEqual(quotaRows(claude), [['five_hour', 70], ['seven_day', 60], ['seven_day_overage_included', null]]);
+  const pro = {...claude, subscription: {tier: {id: 'pro'}}};
+  assert.deepEqual(quotaRows(pro), [['five_hour', 70], ['seven_day', 60]]);
+  pro.rate_limits = [{id: 'seven_day_overage_included', remaining_percent: 25}, ...pro.rate_limits];
+  assert.deepEqual(quotaRows(pro), [['five_hour', 70], ['seven_day', 60], ['seven_day_overage_included', 25]]);
   const quota = {id: 'Gemini/Five Hour', label: 'Gemini · Five Hour', remaining_percent: 73,
     observed_at: Date.now() / 1000, resets_at: Date.now() / 1000 + 3600, stale: false};
   const account = {account_id: 'antigravity_one'};

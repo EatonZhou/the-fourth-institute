@@ -227,10 +227,14 @@ def test_unsent_release_cannot_erase_newer_reservation_or_prior_cooldown():
     assert not store.claim('kimi', 'one', now=1500, interval=600)
 
 
-@pytest.mark.parametrize("requested,manual,reads", [(False, False, 0), (True, False, 0), (True, True, 1)])
-def test_antigravity_quota_requires_manual_refresh(requested, manual, reads, monkeypatch):
+@pytest.mark.parametrize("requested,manual,reset_due,reads",
+                         [(False, False, False, 0), (True, False, False, 0),
+                          (True, True, False, 1), (False, False, True, 1)])
+def test_antigravity_quota_refreshes_at_reset_or_on_manual_request(requested, manual, reset_due, reads, monkeypatch):
     monitor, account, accounts, _ = make_monitor()
     account.provider = "antigravity"
+    monkeypatch.setattr('management_portal.execution.accounts.monitor.time.time', lambda: 2000)
+    monitor._antigravity_resets['one'] = (2000 if reset_due else 3000,)
     refresh = Mock()
     monkeypatch.setattr(monitor, "refresh_account", refresh)
     monkeypatch.setattr(monitor.wakeup, "wait", lambda timeout: monitor.stopped.set())
@@ -238,8 +242,52 @@ def test_antigravity_quota_requires_manual_refresh(requested, manual, reads, mon
         monitor.request_refresh(manual_quota=manual)
     monitor._run()
     assert refresh.call_count == reads
-    if manual:
-        refresh.assert_called_once_with(account, force=True, passive=False)
+    if reads:
+        refresh.assert_called_once_with(account, force=manual, passive=False)
+
+
+def test_antigravity_schedules_expired_reset_after_restart_and_consumes_it_once(monkeypatch):
+    from management_portal.execution.accounts import monitor as module
+
+    store = AccountObservationStore()
+    assert store.claim('antigravity', 'one', now=1000, interval=600)
+    store.save_success('antigravity', 'one', sample(reset=1200), now=1000)
+    store.append('antigravity', 'one', sample(reset=1200), started_at=999, finished_at=1000)
+    account = SimpleNamespace(account_id='one', provider='antigravity', kind='subscription_login',
+                              quota_policy='none', quota_enabled=False, billing_account_id='')
+    accounts = Mock(adapters={'antigravity': SimpleNamespace()})
+    accounts.accounts.return_value = [account]
+    accounts.runtime_catalog.return_value = {'models': []}
+    monkeypatch.setattr(module.time, 'time', lambda: 1300)
+    start = lambda: AccountMonitor(accounts, Mock(), usage_store=Mock(),
+                                   login_state_store=Mock(), observation_store=store)
+    monitor = start()
+    assert monitor._samples['one']['rate_limits'] == []
+    assert not monitor._real_read_due(account, 1599, requested=False)
+    assert monitor._real_read_due(account, 1600, requested=False)
+    monkeypatch.setattr(module.time, 'time', lambda: 1600)
+    accounts.observe.side_effect = TimeoutError()
+    monitor.refresh_account(account)
+    assert accounts.observe.call_count == 1
+    assert not monitor._real_read_due(account, 2800, requested=False)
+    assert not start()._real_read_due(account, 2800, requested=False)
+
+
+def test_claude_failed_sample_preserves_valid_window_readings(monkeypatch):
+    monkeypatch.setattr('management_portal.execution.accounts.monitor.time.time', lambda: 1200)
+    monitor, account, _, _ = make_monitor()
+    account.provider = 'claude'
+    monitor._samples['one'] = {'rate_limits': [
+        {'id': window, 'observed_at': 1000, 'resets_at': 1600, 'remaining_percent': 30}
+        for window in ('five_hour', 'seven_day_overage_included')
+    ]}
+    raw = {'status': 'unavailable', 'rate_limits': [
+        {'id': 'five_hour', 'remaining_percent': None},
+    ]}
+    result = monitor._failed_sample(account, raw)['rate_limits']
+    assert [(w['id'], w['remaining_percent'], w['stale']) for w in result] == [
+        ('five_hour', 30, True), ('seven_day_overage_included', 30, True),
+    ]
 
 
 def test_account_deadlines_are_independent_of_hourly_checks():

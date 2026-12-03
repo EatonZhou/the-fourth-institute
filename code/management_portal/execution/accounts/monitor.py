@@ -72,6 +72,7 @@ class AccountMonitor:
         self._inflight = {}
         self._last_read_attempt = {}
         self._last_good_read = {}
+        self._antigravity_resets = {}
         for account in accounts.accounts():
             state = self._observation_store.state(account.provider, account.account_id)
             if not isinstance(state, dict):
@@ -81,6 +82,11 @@ class AccountMonitor:
             if state.get('success_at') is not None:
                 self._last_good_read[account.account_id] = state['success_at']
                 self._samples[account.account_id] = state.get('sample') or {}
+                if account.provider == "antigravity":
+                    # Display replay drops expired windows; scheduling still needs
+                    # the reset points from the last successful native observation.
+                    self._antigravity_resets[account.account_id] = self._observed_resets(
+                        self._samples[account.account_id], state['success_at'])
             restored = self._observation_store.restore_sample(account.provider, account.account_id, now=time.time())
             if isinstance(restored, dict) and (restored.get('rate_limits') or restored.get('checked_at')):
                 self._samples[account.account_id] = restored
@@ -109,6 +115,8 @@ class AccountMonitor:
                 if not self._observation_store.claim(account.provider, account.account_id,
                         now=now, interval=MIN_READ_INTERVAL_SECONDS):
                     state = self._observation_store.state(account.provider, account.account_id)
+                    if state.get('attempted_at') is not None:
+                        self._last_read_attempt[account.account_id] = state['attempted_at']
                     self._refresh_refused = True
                     self._last_refresh_request = state.get('attempted_at') or now
                     if not self._passive_read(account):
@@ -172,6 +180,9 @@ class AccountMonitor:
                                                     sample, now=sample['checked_at'])
                 with self._lock:
                     self._last_good_read[account.account_id] = sample["checked_at"]
+                    if account.provider == "antigravity":
+                        self._antigravity_resets[account.account_id] = self._observed_resets(
+                            sample, sample["checked_at"])
             if _subscription(account):
                 if "login_observation" in sample:
                     state = sample["login_observation"]
@@ -262,6 +273,9 @@ class AccountMonitor:
 
     def _failed_sample(self, account, sample):
         previous = deepcopy(self._samples.get(account.account_id) or {})
+        if account.provider == "claude" and "rate_limits" in sample:
+            sample = merge_windows(sample, previous, now=time.time())
+            sample["rate_limits"] = [{**window, "stale": True} for window in sample["rate_limits"]]
         for window in previous.get("rate_limits") or []:
             window["stale"] = True
         for field in ("credits", "refresh_cards", "balance"):
@@ -329,19 +343,27 @@ class AccountMonitor:
             self._refresh_refused = False
             self.wakeup.set()
 
+    @staticmethod
+    def _observed_resets(sample, observed_at):
+        from ..quota_reset_time import reset_epoch_seconds
+        resets = (reset_epoch_seconds(window.get('resets_at'))
+                  for window in sample.get('rate_limits') or [] if isinstance(window, dict))
+        return tuple(reset for reset in resets if reset is not None and reset > observed_at)
+
     def _read_deadline(self, account):
         with self._lock:
+            if account.provider == "antigravity":
+                account_id = account.account_id
+                attempted = self._last_read_attempt.get(account_id, float("-inf"))
+                next_reset = min((reset for reset in self._antigravity_resets.get(account_id, ())
+                                  if reset > attempted), default=float("inf"))
+                return max(next_reset, attempted + MIN_READ_INTERVAL_SECONDS)
             good = self._last_good_read.get(account.account_id)
             sample = self._samples.get(account.account_id) or {}
         if good is None:
             return 0.0
-        deadlines = [good + READING_EXPIRES_SECONDS - READING_REFRESH_LEAD_SECONDS]
-        from ..quota_reset_time import reset_epoch_seconds
-        for window in sample.get('rate_limits') or []:
-            reset = reset_epoch_seconds(window.get('resets_at')) if isinstance(window, dict) else None
-            if reset is not None and reset > good:
-                deadlines.append(reset)
-        return min(deadlines)
+        freshness_deadline = good + READING_EXPIRES_SECONDS - READING_REFRESH_LEAD_SECONDS
+        return min((freshness_deadline, *self._observed_resets(sample, good)))
 
     def _real_read_due(self, account, now, *, requested):
         return requested or now >= self._read_deadline(account)
@@ -379,9 +401,8 @@ class AccountMonitor:
                         for account in accounts:
                             if self.stopped.is_set():
                                 break
-                            if account.provider == "antigravity" and not manual_quota:
-                                continue
-                            real = self._real_read_due(account, now, requested=force)
+                            requested = manual_quota if account.provider == "antigravity" else force
+                            real = self._real_read_due(account, now, requested=requested)
                             # Between real reads, a Provider whose turns already
                             # report quota is read from that cache only.
                             passive = self._passive_read(account)
@@ -404,7 +425,7 @@ class AccountMonitor:
                         # Wake at an account's deadline even when it falls
                         # between passive polls. Overdue failures use the poll
                         # cadence; admission alone determines when to query.
-                        remaining = [self._read_deadline(a) - time.time() for a in accounts if a.provider != "antigravity"]
+                        remaining = [self._read_deadline(a) - time.time() for a in accounts]
                         self.wakeup.wait(min([POLL_SECONDS, *[r for r in remaining if r > 0]]))
         finally:
             with self._lock:

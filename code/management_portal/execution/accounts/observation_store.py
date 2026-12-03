@@ -61,13 +61,20 @@ def evidence(sample):
 def merge_windows(sample, previous, *, now):
     """An omitted window is not a new reading. Keep its source time until reset."""
     windows = list(sample.get('rate_limits') or [])
-    present = {w.get('id') for w in windows}
+    positions = {w.get('id'): index for index, w in enumerate(windows)}
     for window in previous.get('rate_limits') or []:
         reset = window.get('resets_at')
-        if (window.get('id') in present or type(reset) not in (int, float)
-                or not math.isfinite(reset) or reset <= now):
+        if type(reset) not in (int, float) or not math.isfinite(reset) or reset <= now:
             continue
-        windows.append({**window, 'stale': bool(window.get('stale')) or sample.get('status') == 'unavailable'})
+        cached = {**window, 'stale': bool(window.get('stale')) or sample.get('status') == 'unavailable'}
+        index = positions.get(window.get('id'))
+        if index is None:
+            positions[window.get('id')] = len(windows)
+            windows.append(cached)
+        elif type(window.get('remaining_percent')) in (int, float) and all(
+                windows[index].get(key) is None for key in ('observed_at', 'remaining_percent', 'resets_at')):
+            # An undated presentation placeholder cannot replace a dated reading.
+            windows[index] = cached
     result = {**sample, 'rate_limits': windows}
     cards = sample.get('refresh_cards') or {}
     old_cards = previous.get('refresh_cards') or {}
