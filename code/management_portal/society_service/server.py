@@ -502,9 +502,8 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             get_resident_conversation_stream().prune_event_deliveries(
                 older_than=delivered_before.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             )
-            from .graph import paths as trigger_paths
+            # Finished Trigger Paths are the durable trace of Lineage runs and are never pruned.
             get_lineage_data_store().family_relays.prune()
-            trigger_paths.prune_finished(time_budget_seconds=2.0)
             from . import user_pending_questions
             # Once per store: a background thread of this service runs it to the end.
             if user_pending_questions.start_backfill():
