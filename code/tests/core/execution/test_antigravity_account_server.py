@@ -27,6 +27,7 @@ from urllib.request import Request, urlopen
 
 lock = threading.Lock()
 endpoints = {}
+tool_prompts = threading.Barrier(2)
 models = {'currentModelId': 'gemini-test', 'availableModels': [{'modelId': 'gemini-test'}]}
 
 def send(**fields):
@@ -34,6 +35,13 @@ def send(**fields):
         print(json.dumps({'jsonrpc': '2.0', **fields}), flush=True)
 
 def call_portal(sid, identifier):
+    # The identity scenario has two live sessions. Issue their tool calls
+    # together even if one session takes longer to load or configure.
+    try:
+        tool_prompts.wait(timeout=15)
+    except threading.BrokenBarrierError:
+        send(id=identifier, error={'code': -32603, 'message': 'second tool prompt did not arrive'})
+        return
     endpoint = endpoints[sid]
     headers = {item['name']: item['value'] for item in endpoint['headers']}
     body = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {
@@ -327,7 +335,9 @@ def test_resident_tools_keep_execution_identity_across_concurrent_turns(tmp_path
             request = invocation(tmp_path, "identity probe", sid=session, execution=execution, tools=[tool])
             request.request.metadata = {"resident_id": caller}
             result = provider.execute(request, context()[0])
-            assert json.loads(result.output["message"]) == {"caller": caller, "execution": execution}
+            message = result.output["message"]
+            assert not message.startswith("Harness tool failed:"), message
+            assert json.loads(message) == {"caller": caller, "execution": execution}
             return result.backend_session_id
 
         with ThreadPoolExecutor(2) as pool:
