@@ -20,9 +20,25 @@ from tests.support.isa_test_support import run
 
 
 @pytest.mark.parametrize("approval", [False, True], indirect=True, ids=["one-facade", "nested-facades"])
-def test_facade_approval_uses_real_user_and_persisted_worker(approval):
+@pytest.mark.parametrize("outward", [False, True], ids=["projected", "outward"])
+def test_facade_approval_uses_real_user_and_persisted_worker(approval, outward):
     user, permissions, repo, args, credential, _, nested_id = approval
     facade_id, message_id, worker_id = args["resident_id"], credential["message_id"], credential["principal_id"]
+    if outward:
+        from management_common.async_questions import question_message_parts
+        from management_portal.society_service.resident.input_queue_domain import build_message
+
+        question = build_message("agent", "", facade_id)
+        question["recipients"] = [{"kind": "user", "id": user}]
+        question["origin"]["initiated_by"] = {"kind": "resident", "id": worker_id}
+        question["content_parts"] = question_message_parts("", [{
+            "question_index": 0, "title": "Approve the member's request?",
+            "credentials": [{"a": credential["a"], "resource_id": credential["resource_id"]}],
+        }], facade_id, question["message_id"])
+        repo.append_message(facade_id, question)
+        message_id = question["content_parts"][0]["answer_message_id"]
+        credential["message_id"] = args["message"]["message_id"] = message_id
+        args["message"]["content_parts"][1]["source_message_id"] = question["message_id"]
     assert not permissions.holds(user, "@message", worker_id)
     receipt = run("PrepareResidentInput", args, actor=user, key="facade-prepare").raise_for_error()
     assert receipt["resident_id"] == facade_id

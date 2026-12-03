@@ -840,7 +840,9 @@ def _deliver_to_facade(
     from ..family import recovery as family_recovery
 
     approval = resident_prepared_input_admission.releasing_approval(facade_message_id)
-    if approval is not None and approval.next_hop(record_id):
+    if approval is not None:
+        if not approval.next_hop(record_id):
+            raise ValueError("旧授权回答只绑定到了门面，请由原提问成员重新发起权限请求")
         return _deliver_projected_permission_answer(request, record, facade_item, approval=approval)
 
     replayed = existing_resident_delivery(record_id, facade_item)
@@ -895,13 +897,13 @@ def _deliver_projected_permission_answer(request: ResidentInput, record: dict, m
     choose its recipient. Every nested facade follows the original question;
     normal relay admission still enforces membership, preferences and quota.
     """
-    from management_common.async_questions import answered_set
     from ..family import recovery as family_recovery
 
     resident_id, message_id = request.resident_id, request.message_id
-    projected = family_facade.relayed_reply(record, answered_set(message))
-    if (not projected or projected["worker_id"] != approval.recipient
-            or projected["member_id"] != approval.next_hop(resident_id)):
+    member_id = approval.next_hop(resident_id)
+    # accepting() validates the complete route at its source under all route
+    # locks. Nested admissions must follow that exact route in the transaction.
+    if not member_id:
         raise ValueError("原问题的提问成员已不可用，请重新加载问题")
     repository = resident_conversation_stream.get_repository()
     # The outer state lock discards deferred publication/wakes on rollback.
@@ -909,6 +911,9 @@ def _deliver_projected_permission_answer(request: ResidentInput, record: dict, m
     # approval whose permissions failed to reach the final member.
     with _input_commit(request) as connection:
         replayed = existing_resident_delivery(resident_id, message)
+        if replayed and resident_id == approval.route[0]:
+            if resident_prepared_input_admission.approval_for(resident_id, message) != approval:
+                raise ValueError("原问题的提问成员或批准集合已变化，请重新加载问题")
         if not replayed:
             family_chat_storage.capture(connection, resident_id, message["author_id"], message_id)
             resident_lifecycle_domain.accept_resident_user_message(resident_id, message)
@@ -922,13 +927,13 @@ def _deliver_projected_permission_answer(request: ResidentInput, record: dict, m
                 if not family_facade.is_facade(parent):
                     raise ValueError("原问题的门面已不可用，请重新加载问题")
                 family_facade.record_relay_link(parent, source[1], resident_id, message_id)
-        result = resident_domain_port.relay_family_message(resident_id, message_id, projected["member_id"],
+        result = resident_domain_port.relay_family_message(resident_id, message_id, member_id,
                                            request.actor_id)
         if result.get("status") != "relayed" or result.get("message_id") != message_id:
             raise ValueError("提问成员暂时不能接收授权回答，请稍后重试；尚未交出权限")
         # Persist the receipt before commit. Regular deferred relay
         # completion publishes Chat after the approval is committed.
-        family_facade.record_relay_link(record, message_id, projected["member_id"], message_id)
+        family_facade.record_relay_link(record, message_id, member_id, message_id)
     if not replayed:
         invariant_locks.defer_until_state_unlock(lambda: resident_held_infos.release_with(record, message_id))
         invariant_locks.defer_until_state_unlock(lambda: lineage_message_events.wake_watchers(record, message_id))

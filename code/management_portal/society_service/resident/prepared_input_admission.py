@@ -61,6 +61,7 @@ def approval_for(resident_id: str, message: Mapping[str, Any] | None, *, validat
     record = resident_record_domain.find_resident_for_admission(resident_id)
     facade = record if record and family_facade.is_facade(record) else None
     route = (resident_id,)
+    local_question = source is not None
     if source is None and facade is not None:
         projected = family_facade.relayed_reply(facade, source_id)
         if projected is not None:
@@ -75,6 +76,21 @@ def approval_for(resident_id: str, message: Mapping[str, Any] | None, *, validat
     permissions = approved_credentials(questions["questions"], part.get("answers"))
     if not permissions:
         return None
+    if local_question and facade is not None:
+        # SendMessage stores outward questions in the speaking facade's trace.
+        # Bind consent to the actual writer through today's Family memberships.
+        writer = ((source.get("origin") or {}).get("initiated_by") or {}).get("id")
+        current = facade
+        while family_facade.is_facade(current):
+            member = family_facade.outward_quote_owner(current, source)
+            if not member or member in route or len(route) > family_facade.MAX_RELAY_HOPS:
+                raise ValueError("原问题的提问成员已不可用，请重新加载问题")
+            route += (member,)
+            current = resident_record_domain.find_resident_for_admission(member)
+            if not current or current.get("deleted_at"):
+                raise ValueError("原问题的提问成员已不可用，请重新加载问题")
+        if route[-1] != writer:
+            raise ValueError("原问题的提问成员已不可用，请重新加载问题")
     if validate_answer:
         prepare_question_answer(resident_id, message, repository, facade=facade)
     return Approval(route, tuple(sorted((item["a"], item["resource_id"]) for item in permissions)))
