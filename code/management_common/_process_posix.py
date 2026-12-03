@@ -173,6 +173,23 @@ def process_alive(pid):
     return bool(result.stdout.strip() and not result.stdout.strip().startswith("Z"))
 
 
+def _linux_zombie_group_members(pgid):
+    """Return the observed zombie members, or None for a live or uncertain group."""
+    zombies = set()
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            fields = _linux_stat(entry.name)
+        except PermissionError:
+            return None
+        if fields and int(fields[2]) == pgid:
+            if fields[0] not in {"Z", "X"}:
+                return None
+            zombies.add(entry.name)
+    return zombies
+
+
 def _group_alive(pgid):
     signal_denied = False
     try:
@@ -188,21 +205,11 @@ def _group_alive(pgid):
     # killpg(0) includes zombies. Do not report a dead group as an active tree
     # while waiting for an external reaper (notably container PID 1).
     if sys.platform == "linux":
-        observed = False
-        for entry in Path("/proc").iterdir():
-            if not entry.name.isdigit():
-                continue
-            try:
-                fields = _linux_stat(entry.name)
-            except PermissionError:
-                return True  # Cannot prove the group empty.
-            if fields and int(fields[2]) == pgid:
-                observed = True
-                if fields[0] not in {"Z", "X"}:
-                    return True
-        # The kernel reported an existing group. An empty/hidden proc view
-        # cannot certify its end; only an observed zombie-only group can.
-        return not observed
+        # A group leader can fork after proc enumerates the PIDs and exit
+        # before its stat is read. Confirm a zombie-only observation with a
+        # fresh listing; a changed or unobservable group still owns its lease.
+        zombies = _linux_zombie_group_members(pgid)
+        return not zombies or _linux_zombie_group_members(pgid) != zombies
     result = subprocess.run(["ps", "-axo", "pgid=,stat="], capture_output=True, text=True,
                             check=True, timeout=15)
     states = [parts[1] for line in result.stdout.splitlines()

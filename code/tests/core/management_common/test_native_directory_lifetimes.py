@@ -243,9 +243,11 @@ def test_native_context_survives_parent_death(tmp_path, native_writer, kind, clo
     previous=ctypes.c_int()
     assert libc.prctl(37,ctypes.byref(previous),0,0,0)==0
     assert libc.prctl(36,1,0,0,0)==0
-    child = subprocess.Popen([sys.executable, '-c', script, kind, str(path), str(ready),
-                              str(beats), str(native_writer), str(int(close_and_fork)), scope],
-                             env=child_database_environment(), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    stderr_path = tmp_path / 'native-parent.stderr'
+    with stderr_path.open('wb') as stderr:
+        child = subprocess.Popen([sys.executable, '-c', script, kind, str(path), str(ready),
+                                  str(beats), str(native_writer), str(int(close_and_fork)), scope],
+                                 env=child_database_environment(), stdout=subprocess.DEVNULL, stderr=stderr)
     group = None
     def heartbeat():
         if beats.exists():
@@ -303,8 +305,6 @@ def test_native_context_survives_parent_death(tmp_path, native_writer, kind, clo
         if child.poll() is None:
             child.kill()
         child.wait(timeout=10)
-        error = child.stderr.read()
-        child.stderr.close()
         if group is not None:
             terminate_process_tree(group, timeout=5, force=True)
             while True:
@@ -313,6 +313,7 @@ def test_native_context_survives_parent_death(tmp_path, native_writer, kind, clo
                 except ChildProcessError:
                     break
         assert libc.prctl(36,previous.value,0,0,0)==0
+        error = stderr_path.read_text()
         assert not error, error
 
 
@@ -525,6 +526,18 @@ def test_posix_hidden_group_is_unknown_not_ended(monkeypatch):
     monkeypatch.setattr(posix.os, 'killpg', lambda *_: None)
     monkeypatch.setattr(posix.Path, 'iterdir', lambda _: iter(()))
     assert posix._group_alive(123456)
+
+
+def test_linux_zombie_leader_is_confirmed_against_current_group_members(monkeypatch):
+    """The first proc listing can precede the fork while leader stat already shows its exit."""
+    from management_common import _process_posix as posix
+
+    leader, child = Path('12345'), Path('12346')
+    listings = iter(([leader], [leader, child]))
+    monkeypatch.setattr(posix.os, 'killpg', lambda *_: None)
+    monkeypatch.setattr(posix.Path, 'iterdir', lambda _: iter(next(listings)))
+    monkeypatch.setattr(posix, '_linux_stat', lambda pid: ['Z' if pid == leader.name else 'S', '1', leader.name])
+    assert posix._group_alive(int(leader.name))
 
 
 def test_windows_receipt_precedes_suspended_launch(monkeypatch):
