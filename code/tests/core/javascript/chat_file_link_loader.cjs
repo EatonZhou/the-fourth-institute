@@ -34,7 +34,7 @@ test('Resident Menu awaits shared file links before opening dynamically loaded C
     },
   };
   const context = vm.createContext({ window, document, Element: class {}, CustomEvent: class {}, AbortController, URL, console });
-  // Link the actual Chat entry and preview/file-link sources. Other UI modules
+  // Link the actual Resident Menu host entry and preview/file-link sources. Other UI modules
   // are leaves here so the fixture can hold the file-link import in flight.
   const modules = new Map();
   async function resolveModule(specifier) {
@@ -45,11 +45,11 @@ test('Resident Menu awaits shared file links before opening dynamically loaded C
           loaded.push(name);
           await new Promise(resolve => { releaseFileLinks = resolve; });
         }
-        if (['portal_chat_navigation.mjs', 'portal_file_links.js', 'portal_preview_contract.js'].includes(name)) {
+        if (['portal_resident_menu_host.mjs', 'portal_file_links.js', 'portal_preview_contract.js'].includes(name)) {
           return new vm.SourceTextModule(fs.readFileSync(fixtureStaticPath(name), 'utf8'), { context, identifier: name });
         }
         return new vm.SyntheticModule(['default'], function () {
-          this.setExport('default', name === 'portal_resident_menu_host.mjs' ? window.PortalResidentMenu : {});
+          this.setExport('default', name === 'portal_resident_menu.mjs' ? window.PortalResidentMenu : {});
         }, { context, identifier: name });
       })());
     }

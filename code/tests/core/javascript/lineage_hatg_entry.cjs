@@ -33,6 +33,7 @@ function entry(query, {collapsed = false, hidden = true, delayed = false, worksh
   const graph = createHatgModule(selectionContext.PortalHatgCanvasSelection, 'createCanvasSelection', {
     state: graphState,
     displayProgramComponentById: id => id === componentId ? {id} : null,
+    displayNodeById: () => null,
     displayProgramWireById: () => null,
     functionBlockInstanceById: id => id === familyId ? {id, family: {}} : null,
     programFeature: {clearSelection: () => false}, publishLocation: noop,

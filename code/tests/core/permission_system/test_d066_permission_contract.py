@@ -643,7 +643,7 @@ def _cold_domain_state():
     from management_portal.resources.config import resource_database_schema
 
     result = {}
-    for schema in ("permission", "portal_identity", "resource_registry", "lineage",
+    for schema in ("permission", "portal_identity", "resource_registry", "society",
                    "research_map", "chatrooms", "portal_notice", resource_database_schema()):
         db = portal_database(schema=schema)
         with db.readonly_snapshot() as con:

@@ -101,7 +101,8 @@ async function main() {
   rosterSnapshot.family_facade.members = [];
   assert.doesNotMatch(roster().rendering.empty_text, /成员：/, 'an empty roster shows no roster');
   delete rosterSnapshot.family_facade.members;
-  assert.equal(roster().header.subtitle_parts[0].text, 'Family 门面（2 位成员）', 'partial snapshots do not replace cached metadata');
+  assert.equal(roster().header.subtitle_parts[0].text, 'Family', 'partial snapshots keep the current facade label');
+  assert.equal(roster().header.subtitle_parts[1].text, FACADE, 'partial snapshots preserve resident identity');
   assert.equal(rosterMetadata.chat_workspace.header.subtitle_parts[0].text, 'Family 门面（2 位成员）',
     'the cached metadata is not mutated');
   panel.protocol = { snapshot: () => snapshot, load: async () => { refreshes++; return snapshot; }, destroy() {} };
