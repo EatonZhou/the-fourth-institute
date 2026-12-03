@@ -14,13 +14,18 @@ const seed = '/static/hatg_seeds.js';
     for (const permanent of [false, true]) {
       const page = await browser.newPage();
       const requests = [];
-      let recovered = false, failed = 0;
+      let recovered = false, failed = 0, importFailed = false;
       await page.route('**/*', async route => {
         const request = route.request();
         const {pathname: name, searchParams} = new URL(request.url());
         if (name.startsWith('/static/')) {
           requests.push({ name, kind: request.resourceType() });
           if (name === '/static/portal_resident_menu.css') return route.abort('failed');
+          if (!permanent && name === entry && request.resourceType() === 'script') {
+            assert.match(searchParams.get('portal_v') || '', /^sha256-[a-f0-9]{64}$/);
+            if (!importFailed) { importFailed = true; return route.abort('failed'); }
+            assert.equal(searchParams.get('portal_retry'), '1');
+          }
           if (name === seed) {
             assert.match(searchParams.get('portal_v') || '', /^sha256-[a-f0-9]{64}$/);
             if (!recovered && (permanent || !failed)) {
@@ -62,16 +67,16 @@ const seed = '/static/hatg_seeds.js';
       } else {
         assert.equal(first.ready, true, first.error);
       }
-      const ready = await page.evaluate(async () => {
+      const ready = await page.evaluate(async permanent => {
         const panel = await PortalHatgLoader.load();
-        const { PortalHatgPanel } = await import('/static/hatg_panel.js');
+        const { PortalHatgPanel } = permanent ? await import('/static/hatg_panel.js') : await PortalHatgLoader.loadModule('/static/hatg_panel.js');
         return panel === PortalHatgPanel && typeof panel.mountHatgPanel === 'function'
           && !Object.hasOwn(window, 'PortalHatgSeeds') && !Object.hasOwn(window, 'PortalHatgPanel');
-      });
+      }, permanent);
       assert.ok(!requests.some(request => request.name === '/static/portal_resident_menu.css'),
         'opening the graph must not depend on the Resident menu stylesheet');
       assert.equal(ready, true, 'native import gives both callers the same private module');
-      assert.equal(requests.filter(request => request.kind === 'script' && request.name === entry).length, 1);
+      assert.equal(requests.filter(request => request.kind === 'script' && request.name === entry).length, permanent ? 1 : 2);
       console.log(JSON.stringify({ permanent, shared: first.shared, failed, recovered: ready }));
       if (!permanent) {
         const reads = [];

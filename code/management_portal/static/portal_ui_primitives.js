@@ -249,12 +249,37 @@
     return preparedModules.get(url);
   }
 
+  // A browser can remember a failed module fetch for the lifetime of the document.
+  // Keep the release revision on retries, and share the recovered module instance.
+  const entryImports = new Map();
+  const importRetries = new Map();
+  function importEntry(path) {
+    const url = new URL(moduleUrl(path), location.href);
+    const key = url.href;
+    if (entryImports.has(key)) return entryImports.get(key);
+    const load = async () => {
+      const revision = importRetries.get(key) || 0;
+      if (revision) url.searchParams.set("portal_retry", String(revision));
+      try { return await import(url.href); }
+      catch (error) {
+        if (error instanceof TypeError && /fetch dynamically imported module|loading dynamically imported module|importing a module script failed/i.test(error.message)) {
+          importRetries.set(key, revision + 1);
+          if (!revision) return load();
+        }
+        throw error;
+      }
+    };
+    const pending = load().catch(error => { entryImports.delete(key); throw error; });
+    entryImports.set(key, pending);
+    return pending;
+  }
+
   async function loadModuleGraph(entry, attempt = operation => operation()) {
     const manifest = document.getElementById("portalLazyModuleGraphs");
     const files = manifest && JSON.parse(manifest.textContent)[entry];
     await global.PortalTranslationLoader?.ensureSources(files || [entry]);
     if (files) await Promise.all(files.map(path => attempt(() => prepareModule(path), path)));
-    return import(moduleUrl(entry));
+    return importEntry(entry);
   }
 
   // Snapshot before replacements so traversal never enters newly created links.
